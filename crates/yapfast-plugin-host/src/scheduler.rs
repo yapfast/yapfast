@@ -111,9 +111,17 @@ pub enum Message {
     Load { spec: LoadSpec },
     /// Drop a module and its instance, keeping nothing.
     Unload { plugin: PluginId },
-    /// Instantiate if needed, then call `yf_activate`; answered with
-    /// [`FromHelper::Activated`].
-    Activate { id: u64, plugin: PluginId },
+    /// Load the module first when `load` is there, then instantiate and call
+    /// `yf_activate`; answered with [`FromHelper::Activated`].
+    ///
+    /// The two jobs are queued back to back in the plugin's own mailbox, so its
+    /// module is loaded and its instance started as one step of the phase, while
+    /// other plugins' loads run on other workers meanwhile.
+    Activate {
+        id: u64,
+        plugin: PluginId,
+        load: Option<LoadSpec>,
+    },
     /// Call `yf_deactivate`; answered with [`FromHelper::Deactivated`].
     Deactivate { id: u64, plugin: PluginId },
     /// Run the instance again with nothing new: a repeat timer's trigger.
@@ -362,6 +370,7 @@ impl<B: Backend + 'static> Shared<B> {
         match message {
             Message::Load { spec } => {
                 let slot = state.slot_for(&spec.plugin);
+                state.slots[slot].pending = true;
                 // A load is on the path to the plugin's first call, so it goes
                 // where that call goes: queued behind it, activation would
                 // overtake the module and find nothing to instantiate.
@@ -371,8 +380,14 @@ impl<B: Backend + 'static> Shared<B> {
                 let slot = state.slot_for(&plugin);
                 state.push(slot, Lane::Interactive, 0, Job::Unload);
             }
-            Message::Activate { id, plugin } => {
+            Message::Activate { id, plugin, load } => {
                 let slot = state.slot_for(&plugin);
+                // A module to give it: the load goes in the same mailbox, behind
+                // whatever the plugin is doing and ahead of its activation.
+                if let Some(spec) = load {
+                    state.slots[slot].pending = true;
+                    state.push(slot, Lane::Interactive, 0, Job::Load(spec));
+                }
                 state.push(slot, Lane::Interactive, id, Job::Activate);
             }
             Message::Deactivate { id, plugin } => {
@@ -495,6 +510,7 @@ impl<B: Backend + 'static> Shared<B> {
             let mut state = lock(&self.state);
             let entry = &mut state.slots[slot];
             entry.live = false;
+            entry.pending = false;
             entry.loaded = None;
         }
         self.status(slot, PluginStatus::Installed);
@@ -503,6 +519,7 @@ impl<B: Backend + 'static> Shared<B> {
 
     /// Instantiates and calls `yf_activate`, answering the parent's request.
     fn activate(&self, slot: usize, id: u64) {
+        lock(&self.state).slots[slot].pending = false;
         match self.ensure_active(slot) {
             Some(handoff) => {
                 let pages = self
@@ -835,6 +852,7 @@ impl<B: Backend + 'static> Shared<B> {
     /// Drops an instance because it has been idle, which is how its guest
     /// memory comes back: WebAssembly can't shrink.
     fn evict(&self, slot: usize) {
+        lock(&self.state).slots[slot].pending = false;
         self.drop_instance(slot);
         self.status(slot, PluginStatus::Enabled);
         self.check_empty();
@@ -964,7 +982,7 @@ impl<B: Backend + 'static> Shared<B> {
                 && !state
                     .slots
                     .iter()
-                    .any(|slot| slot.live || slot.has_work() || slot.busy)
+                    .any(|slot| slot.live || slot.has_work() || slot.busy || slot.pending)
                 && state.running.is_empty()
         };
         if empty {
@@ -1247,6 +1265,15 @@ struct Slot {
     live: bool,
     /// The module in the runtime, once the parent has loaded it.
     loaded: Option<LoadSpec>,
+    /// A module the parent loaded and hasn't activated yet.
+    ///
+    /// Loading and activating are two phases: the parent loads a plugin's whole
+    /// dependency closure in parallel and then activates it, so between the
+    /// two there is a slot with a module in the runtime and no instance. That
+    /// is work in progress, not an idle helper: counting it as idle let the
+    /// helper leave in the gap, and the activation that arrived a moment later
+    /// reached a closed pipe.
+    pending: bool,
     /// The pages its manifest allows, which is what admission control sums: a
     /// ceiling, not what the instance touched.
     memory_pages: u32,
@@ -1271,6 +1298,7 @@ impl Slot {
             busy: false,
             live: false,
             loaded: None,
+            pending: false,
             memory_pages: limits::DEFAULT_MEMORY_PAGES,
             strikes: VecDeque::new(),
             status: PluginStatus::Installed,
