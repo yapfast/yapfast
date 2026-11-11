@@ -160,6 +160,86 @@ fn dependencies(manifest: Option<&PluginManifest>) -> Vec<Dependency> {
         .unwrap_or_default()
 }
 
+/// Reads a plugin from a file on this computer: a `.wasm`, or the
+/// `yapfast-plugin.json` beside it, for trying one without a repository.
+///
+/// The manifest is what the plugin is — its id, its commands, its settings,
+/// what it may reach, and when it runs — so it is what decides what gets
+/// installed. It may be beside the file, which is how a plugin's folder is laid
+/// out, or in a folder above it: a built module usually sits in
+/// `target/wasm32-unknown-unknown/release`, two folders under its own. A module
+/// with no manifest anywhere is refused rather than installed as something
+/// nothing can call.
+pub fn from_wasm(path: &Path) -> Result<Fetched, String> {
+    let manifest_path = manifest_for(path).ok_or_else(|| missing_manifest(path))?;
+    let folder = manifest_path.parent().unwrap_or(Path::new("."));
+    let text = std::fs::read_to_string(&manifest_path)
+        .map_err(|error| format!("could not read {}: {error}", manifest_path.display()))?;
+    let manifest = PluginManifest::parse(&text)
+        .map_err(|error| format!("{} can't be used: {error}", manifest_path.display()))?;
+    // The manifest decides which module runs. A plugin that names none is one
+    // that only changes settings or the interface, and then the file the person
+    // picked is the module they meant.
+    let module_path = match &manifest.wasm {
+        Some(wasm) => folder.join(wasm),
+        None => path.to_path_buf(),
+    };
+    let module = std::fs::read(&module_path)
+        .map_err(|error| format!("could not read {}: {error}", module_path.display()))?;
+    if !module.starts_with(b"\0asm") {
+        return Err(format!(
+            "{} isn't a WebAssembly module: it doesn't start with the `\\0asm` magic",
+            module_path.display()
+        ));
+    }
+    Ok(Fetched {
+        id: manifest.id,
+        // The folder the manifest is in, so reading the plugin again finds the
+        // same files.
+        source: format!("file://{}", folder.display()),
+        path: String::new(),
+        reference: String::new(),
+        rev: String::new(),
+        manifest: text,
+        module: Some(module),
+        icon: None,
+    })
+}
+
+/// How far above a picked module its manifest is looked for: a plugin's folder,
+/// then the build tree it was built in.
+const MANIFEST_SEARCH: usize = 6;
+
+/// The manifest that describes `picked`: itself when it is one, then the one in
+/// its folder, then the ones above.
+fn manifest_for(picked: &Path) -> Option<std::path::PathBuf> {
+    if picked
+        .extension()
+        .is_some_and(|extension| extension == "json")
+        && picked.is_file()
+    {
+        return Some(picked.to_path_buf());
+    }
+    picked
+        .parent()?
+        .ancestors()
+        .take(MANIFEST_SEARCH)
+        .map(|folder| folder.join(crate::plugins::MANIFEST))
+        .find(|candidate| candidate.is_file())
+}
+
+/// Why a file on its own can't be installed, in the words of someone reading it
+/// for the first time.
+fn missing_manifest(picked: &Path) -> String {
+    format!(
+        "There's no yapfast-plugin.json for {} — not in its folder, and not in the folders above it. \
+         The manifest is what says what a plugin is called, which commands it answers and what it may \
+         reach, so a module on its own can't be one. Build the plugin the way its README says, or \
+         choose the plugin.wasm in the folder that holds its yapfast-plugin.json.",
+        picked.display()
+    )
+}
+
 /// Reads one plugin out of its repository with the helper.
 pub fn fetch(url: &str) -> Result<Outcome, String> {
     let program = spawn::program().map_err(|error| format!("{error:#}"))?;

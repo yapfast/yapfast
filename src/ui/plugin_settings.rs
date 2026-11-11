@@ -153,17 +153,22 @@ impl Page {
 pub(super) fn bind(window: &YapfastWindow, adapter: &Rc<RefCell<Adapter>>) {
     bind_page(window);
     attach(window, adapter);
-    // Load folder asks for a folder in the system's dialog, which the
-    // adapter runs.
+    // Installing a `.wasm` file asks for it in the system's dialog, which the
+    // adapter runs: the file is what a person downloads, and the manifest beside
+    // it, when there is one, comes along.
     let state = adapter.clone();
-    window.global::<PluginPage>().on_load_folder(move || {
+    window.global::<PluginPage>().on_install_wasm(move || {
         let weak = Rc::downgrade(&state);
         state.borrow_mut().dialog(async move {
-            let folder = rfd::AsyncFileDialog::new()
-                .set_title("Load a plugin from a folder")
-                .pick_folder()
+            let picked = rfd::AsyncFileDialog::new()
+                .set_title("Install a plugin")
+                .add_filter(
+                    "A plugin's module or its yapfast-plugin.json",
+                    &["wasm", "json"],
+                )
+                .pick_file()
                 .await;
-            let (Some(folder), Some(adapter)) = (folder, weak.upgrade()) else {
+            let (Some(picked), Some(adapter)) = (picked, weak.upgrade()) else {
                 return;
             };
             let Some(window) = adapter.borrow().window.upgrade() else {
@@ -172,7 +177,9 @@ pub(super) fn bind(window: &YapfastWindow, adapter: &Rc<RefCell<Adapter>>) {
             PAGE.with_borrow_mut(|page| {
                 if let Some(page) = page.as_mut() {
                     page.source
-                        .request(Request::LoadFolder(folder.path().to_owned()));
+                        .request(Request::InstallWasm(picked.path().to_owned()));
+                    // The file becomes an installed plugin, so the list that
+                    // holds it is the one to show.
                     page.tab = 1;
                     if page.open {
                         show(&window, page);
@@ -183,9 +190,28 @@ pub(super) fn bind(window: &YapfastWindow, adapter: &Rc<RefCell<Adapter>>) {
     });
 }
 
-/// Everything on the page but Load folder.
+/// Everything on the page but the file picker.
 fn bind_page(window: &YapfastWindow) {
     let page = window.global::<PluginPage>();
+    // Copy puts the open plugin's report on the clipboard: its details and every
+    // log line it has, which is more than the pane shows and what a person
+    // pastes when asking why it broke.
+    {
+        let weak = window.as_weak();
+        page.on_copy_log(move || {
+            let Some(_window) = weak.upgrade() else {
+                return;
+            };
+            let report = PAGE.with_borrow(|page| {
+                let page = page.as_ref()?;
+                let id = page.plugin.as_deref()?;
+                page.source.view().plugin(id).map(page::Installed::report)
+            });
+            if let Some(report) = report {
+                crate::copy::text(report);
+            }
+        });
+    }
     page.set_available(true);
     page.set_budgets(strings(MEMORY_BUDGETS.iter().map(|&mib| budget_text(mib))));
     page.set_idle_times(strings(IDLE_MINUTES.iter().map(|&minutes| match minutes {
@@ -495,6 +521,14 @@ fn row(plugin: &Installed) -> InstalledRow {
             .map(|update| update.version.as_str())
             .unwrap_or_default()
             .into(),
+        // The newest line, with its time, so the row itself says why: a plugin
+        // that keeps crashing logs the reason, and opening its page is how the
+        // whole ring is read.
+        log: match plugin.log.last() {
+            Some(line) => format!("{} {}", line.at, line.text).into(),
+            None => SharedString::new(),
+        },
+        log_error: plugin.log.last().is_some_and(|line| line.error),
     }
 }
 
