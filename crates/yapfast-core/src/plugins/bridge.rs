@@ -1377,7 +1377,23 @@ impl Session {
                     Err(error) => return wrong_payload(method, error),
                 };
                 let value = shared.store().storage_get(plugin, &request.key);
-                HostReturn::Ok(value.unwrap_or(serde_json::Value::Null))
+                let value = value.unwrap_or(serde_json::Value::Null);
+                // A value can be as large as the plugin's whole quota, and one
+                // answer is one frame: the guest is told rather than handed
+                // nothing, which would read as an absent key.
+                let bytes = value.to_string().len();
+                if bytes > yapfast_plugin_api::frame::MAX_FRAME - 4096 {
+                    return HostReturn::Error {
+                        message: format!(
+                            "`{}` is {} bytes, and one answer carries at most {}: \
+                             keep a value under that, or split it across keys",
+                            request.key,
+                            bytes,
+                            yapfast_plugin_api::frame::MAX_FRAME - 4096
+                        ),
+                    };
+                }
+                HostReturn::Ok(value)
             }
             call::method::STORAGE_SET => {
                 let request: StorageSet = match call.parse() {
@@ -1553,6 +1569,9 @@ impl Session {
             return;
         };
         let writer = self.writer.clone();
+        // The task outlives this call, so it owns what it reports through
+        // rather than borrowing a reference the caller is about to drop.
+        let shared = Arc::clone(shared);
         tokio::spawn(async move {
             let answer = match gate.fetch(&plugin, request, response_cap).await {
                 Ok(crate::plugins::network::Outcome::Done(answer)) => {
@@ -1566,6 +1585,12 @@ impl Session {
                 // The gate asks rather than holds the request open: the person
                 // answers about the host, and the plugin asks again.
                 Ok(crate::plugins::network::Outcome::AwaitingConsent { host }) => {
+                    // The person is asked by a page rather than by a dialog
+                    // this thread holds open, so the ask travels as a notice.
+                    shared.announce(Notice::Consent {
+                        plugin: plugin.clone(),
+                        host: host.to_string(),
+                    });
                     HostReturn::Denied {
                         reason: format!(
                             "{plugin} wants to reach {host}, which you haven't allowed yet"
