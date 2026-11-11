@@ -614,10 +614,7 @@ impl Application {
                 vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
             }
             Err(error) => {
-                self.state.notice = Some(format!(
-                    "Couldn't load {}: {error:#}",
-                    folder.display()
-                ));
+                self.state.notice = Some(format!("Couldn't load {}: {error:#}", folder.display()));
                 Vec::new()
             }
         }
@@ -709,7 +706,7 @@ mod tests {
 
         let mut app = Application::default();
         let (events, _received) = tokio::sync::mpsc::unbounded_channel();
-        app.open_plugins(directory.path(), events);
+        app.open_plugins(directory.path(), "0.3.0", events);
 
         let effects = app.plugins_page_request(Request::InstallWasm(module));
         assert_eq!(effects.len(), 1, "the page draws itself again");
@@ -749,7 +746,7 @@ mod tests {
         install_with_settings(directory.path());
         let mut app = Application::default();
         let (events, _received) = tokio::sync::mpsc::unbounded_channel();
-        app.open_plugins(directory.path(), events);
+        app.open_plugins(directory.path(), "0.0.0", events);
 
         let effects = app.plugins_page_request(Request::Setting {
             plugin: "local.settings".into(),
