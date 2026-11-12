@@ -2379,9 +2379,6 @@ pub enum Effect {
     /// Film for a preview call with the camera with this id, or the first,
     /// into this feed; or stop filming.
     PreviewCamera(Option<(Option<String>, crate::picture::Feed)>),
-    /// Hand what the person did to the plugin runtime.
-    #[cfg(feature = "plugins")]
-    PluginInput(crate::plugins::Input),
     /// Something the plugin system did, for the interface to show; see
     /// [`plugins::Effect`].
     #[cfg(feature = "plugins")]
@@ -2937,6 +2934,13 @@ impl Application {
     #[cfg(feature = "plugins")]
     fn plugin_input(&mut self, input: crate::plugins::Input) -> Vec<Effect> {
         let mut effects = Vec::new();
+        // The interface changed when the person clicked, so this is delivered
+        // here rather than handed back to the interface to deliver: the runtime
+        // that would take it is the one this application owns.
+        #[cfg(feature = "plugins")]
+        if let Some(plugins) = self.state.plugins.as_mut() {
+            plugins.deliver(&input);
+        }
         if let crate::plugins::Input::Dismissed { plugin, slot } = &input
             && let Some(slots) = &mut self.state.plugin_slots
             && slots.clear(plugin, *slot)
@@ -2945,7 +2949,6 @@ impl Application {
             // the person closed it, and the plugin hears about it afterwards.
             effects.push(Effect::Plugin(crate::application::plugins::Effect::Slots));
         }
-        effects.push(Effect::PluginInput(input));
         effects
     }
 
