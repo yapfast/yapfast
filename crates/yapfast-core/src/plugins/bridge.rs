@@ -30,10 +30,12 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use yapfast_plugin_api::call::{
-    self, ClearSlot, CommandInvocation, CommandOutcome, HostCall, HostReturn, HttpRequest, Line,
-    MessageGet, MessageHistory, OpenDialog, PeopleGet, PeopleMember, PluginCall, PluginSubscribe,
-    RoomGet, RoomsList, SetSlot, SettingsNews, SlotDrawn, StorageGet, StorageList, StorageSet,
-    TimerCancel, TimerRequest,
+    self, AddEmoji, AddSticker, ClearSlot, CommandInvocation, CommandOutcome, CopyText,
+    DraftRequest, EditMessage, HostCall, HostReturn, HttpRequest, InsertText, Line, MessageGet,
+    MessageHistory, MessageRef, Mute, NotifySend, OpenDialog, OpenUrl, PauseInvites, PeopleGet,
+    PeopleMember, PlaySound, PluginCall, PluginSubscribe, ReactMessage, RoomGet, RoomsList,
+    SendMessage, SetActivity, SetCustomStatus, SetMute, SetSlot, SetStatus, SettingsNews,
+    SlotDrawn, Speak, StorageGet, StorageList, StorageSet, TimerCancel, TimerRequest,
 };
 use yapfast_plugin_api::capability::{Capability, HostPattern};
 use yapfast_plugin_api::event::{EventEnvelope, EventKind, TopicEvent};
@@ -52,7 +54,7 @@ use crate::plugins::registry::{Registry, Subscriptions};
 use crate::plugins::settings;
 use crate::plugins::slots::{self, Slot};
 use crate::plugins::spawn::{self, Helper, Restarts};
-use crate::plugins::state::{Notice, PreSend};
+use crate::plugins::state::{AppCall, Notice, PreSend};
 use crate::plugins::store::{Module, Store};
 
 /// How long coalesced events wait for company.
@@ -128,6 +130,8 @@ impl Bridge {
             wanted: AtomicU64::new(0),
             intercepts: AtomicBool::new(false),
             decorates: AtomicBool::new(false),
+            gesture: Mutex::new(None),
+            sends: Mutex::new(BTreeMap::new()),
             off: Mutex::new(None),
             gate: Mutex::new(None),
             held: Mutex::new(BTreeMap::new()),
@@ -187,6 +191,22 @@ impl Bridge {
                 });
             }
         }
+    }
+
+    /// Answers a call the application carried out, under the number the guest
+    /// asked with, so the runtime hands it to the call that is waiting.
+    pub fn answer_call(&mut self, plugin: &PluginId, call: u64, answer: HostReturn) {
+        self.send(Request::CallAnswer {
+            plugin: plugin.clone(),
+            call,
+            answer,
+        });
+    }
+
+    /// Records that the person just did something: a plugin's send needs one
+    /// behind it unless its manifest asks for `messages.send.background`.
+    pub fn note_gesture(&self) {
+        self.shared.gesture();
     }
 
     /// Whether anything subscribed to this kind of event.
@@ -1010,6 +1030,11 @@ pub(crate) struct Shared {
     /// Whether an enabled plugin draws under messages, which a row asks before
     /// it costs one call per message on screen.
     decorates: AtomicBool,
+    /// When the person last did something a plugin's send can stand behind.
+    gesture: Mutex<Option<Instant>>,
+    /// When each plugin last sent a message, for the 5-per-10-s the plan puts
+    /// on `messages.send`.
+    sends: Mutex<BTreeMap<PluginId, Vec<Instant>>>,
     /// Why plugins are off, when they are.
     off: Mutex<Option<String>>,
     /// The one place a plugin's HTTP request can be made, once the application
@@ -1037,6 +1062,34 @@ impl Shared {
         self.wanted.store(summary.wanted, Ordering::Relaxed);
         self.intercepts.store(summary.intercepts, Ordering::Relaxed);
         self.decorates.store(summary.decorates, Ordering::Relaxed);
+    }
+
+    /// Records that the person just did something, which is what a plugin's
+    /// send needs behind it.
+    fn gesture(&self) {
+        *self.gesture.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+    }
+
+    /// Whether `plugin` may send now: five in any ten seconds, as §9.1 caps it.
+    fn may_send(&self, plugin: &PluginId) -> bool {
+        let mut sends = self.sends.lock().unwrap_or_else(PoisonError::into_inner);
+        let held = sends.entry(plugin.clone()).or_default();
+        let since = Instant::now() - SEND_WINDOW;
+        held.retain(|at| *at > since);
+        if held.len() >= SEND_LIMIT {
+            return false;
+        }
+        held.push(Instant::now());
+        true
+    }
+
+    /// Whether a person did something recently enough for a plugin's send to
+    /// stand behind it.
+    fn has_gesture(&self) -> bool {
+        self.gesture
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some_and(|at| at.elapsed() < GESTURE_WINDOW)
     }
 
     /// The registry for reading.
@@ -1411,6 +1464,13 @@ enum Request {
         plugin: PluginId,
         news: SettingsNews,
     },
+    /// What the application did with a call it answered, handed back to the
+    /// guest under its own number.
+    CallAnswer {
+        plugin: PluginId,
+        call: u64,
+        answer: HostReturn,
+    },
     /// The application is going away.
     Shutdown,
 }
@@ -1752,6 +1812,25 @@ struct DevWatch {
     /// When to look again.
     due: Instant,
 }
+
+/// How long a plugin's send stands behind the person's last action: §9.1 makes
+/// sending without one a capability of its own, and this is what "a recent
+/// gesture" means in practice.
+const GESTURE_WINDOW: Duration = Duration::from_secs(30);
+
+/// `messages.send`'s guard rail: at most this many sends in this window.
+const SEND_LIMIT: usize = 5;
+const SEND_WINDOW: Duration = Duration::from_secs(10);
+
+/// The largest picture a plugin may bring for `discord.add_emoji`, and for
+/// `discord.add_sticker`: Discord's own caps, so what Yapfast carries is what
+/// Discord would take.
+const MAX_ADDED_EMOJI_BYTES: usize = 256 << 10;
+const MAX_ADDED_STICKER_BYTES: usize = 512 << 10;
+
+/// The largest sound `audio.play` may bring. A frame carries a megabyte, so
+/// this is the sound a plugin can hand over at all.
+const MAX_PLAYED_SOUND_BYTES: usize = 512 << 10;
 
 /// How long the parent waits for one plugin's decoration: the helper's own
 /// budget is 16 ms, and the rest is the frame it takes to get there.
@@ -2139,6 +2218,14 @@ impl Session {
             }
             Request::Decorate { plugin, request } => {
                 self.decorate(shared, &plugin, request);
+                None
+            }
+            Request::CallAnswer {
+                plugin,
+                call,
+                answer,
+            } => {
+                self.reply(&plugin, call, answer);
                 None
             }
             Request::Swap {
@@ -2661,6 +2748,9 @@ impl Session {
             // A row that comes back after a swap is decorated again by the
             // interface's next report of what is on screen.
             Request::Decorate { plugin, .. } => self.in_swap(plugin),
+            // An answer to a guest's call is about a guest that may be shut
+            // down with the swap, so it goes as it comes.
+            Request::CallAnswer { .. } => false,
             // An eviction is the application asking for memory back, and one
             // that raced a swap would be undoing it; it waits the 100 ms. A
             // second swap waits for the one running for the same reason: the
@@ -2961,6 +3051,15 @@ impl Session {
             self.fetch(shared, call, plugin, request);
             return;
         }
+        // The calls only the application can answer go to it and are answered
+        // later through `PluginState::answer_call`, so the interface thread is
+        // never waited on and the guest is never left thinking nothing happened.
+        if let Some(answer) = self.forward_call(shared, call, &plugin, &request) {
+            self.reply(&plugin, call, answer);
+        }
+        if is_app_call(request.method.as_str()) {
+            return;
+        }
         // Being told of a change is the one call whose answer only exists
         // later: the guest is answered `pending` now, and every change after it
         // travels under this id.
@@ -3029,6 +3128,247 @@ impl Session {
     }
 
     /// Answers a host call that needs no waiting.
+    /// Hands a call only the application can carry out to it, or answers why it
+    /// can't.
+    ///
+    /// `None` means the call was passed on: the application answers it with
+    /// [`Bridge::answer_call`]. `Some` is the refusal or the bad payload, which
+    /// is answered here and now, because neither can change by waiting.
+    fn forward_call(
+        &mut self,
+        shared: &Shared,
+        call: u64,
+        plugin: &PluginId,
+        request: &HostCall,
+    ) -> Option<HostReturn> {
+        let method = request.method.as_str();
+        let parsed: Result<AppCall, serde_json::Error> = match method {
+            call::method::MESSAGES_SEND => {
+                request.parse::<SendMessage>().map(|sent| AppCall::Send {
+                    room: sent.room,
+                    body: sent.body,
+                })
+            }
+            call::method::MESSAGES_EDIT => {
+                request.parse::<EditMessage>().map(|edit| AppCall::Edit {
+                    room: edit.room,
+                    message: edit.message,
+                    body: edit.body,
+                })
+            }
+            call::method::MESSAGES_DELETE => {
+                request
+                    .parse::<MessageRef>()
+                    .map(|deleted| AppCall::Delete {
+                        room: deleted.room,
+                        message: deleted.message,
+                    })
+            }
+            call::method::MESSAGES_REACT => {
+                request.parse::<ReactMessage>().map(|react| AppCall::React {
+                    room: react.room,
+                    message: react.message,
+                    emoji: react.emoji,
+                })
+            }
+            call::method::MESSAGES_JUMP_TO => {
+                request.parse::<MessageRef>().map(|jump| AppCall::JumpTo {
+                    room: jump.room,
+                    message: jump.message,
+                })
+            }
+            call::method::COMPOSER_GET_DRAFT => request
+                .parse::<DraftRequest>()
+                .map(|draft| AppCall::GetDraft { room: draft.room }),
+            call::method::COMPOSER_SET_DRAFT => {
+                request
+                    .parse::<DraftRequest>()
+                    .map(|draft| AppCall::SetDraft {
+                        room: draft.room,
+                        body: draft.body.unwrap_or_default(),
+                    })
+            }
+            call::method::COMPOSER_INSERT => {
+                request.parse::<InsertText>().map(|insert| AppCall::Insert {
+                    room: insert.room,
+                    text: insert.text,
+                })
+            }
+            call::method::NOTIFY_SEND => request
+                .parse::<NotifySend>()
+                .map(|notify| AppCall::Notify { text: notify.text }),
+            call::method::CLIPBOARD_WRITE => request
+                .parse::<CopyText>()
+                .map(|copy| AppCall::Copy { text: copy.text }),
+            call::method::OPEN_URL => request
+                .parse::<OpenUrl>()
+                .map(|open| AppCall::Open { url: open.url }),
+            call::method::DISCORD_SET_STATUS => request
+                .parse::<SetStatus>()
+                .map(|set| AppCall::SetStatus { status: set.status }),
+            call::method::DISCORD_SET_CUSTOM_STATUS => {
+                request
+                    .parse::<SetCustomStatus>()
+                    .map(|set| AppCall::SetCustomStatus {
+                        emoji: set.emoji,
+                        text: set.text,
+                        clear_after: set.clear_after,
+                    })
+            }
+            call::method::DISCORD_SET_ACTIVITY => {
+                request
+                    .parse::<SetActivity>()
+                    .map(|set| AppCall::SetActivity {
+                        enabled: set.enabled,
+                    })
+            }
+            // Nothing to read: clearing an activity has no argument.
+            call::method::DISCORD_CLEAR_ACTIVITY => Ok(AppCall::SetActivity { enabled: false }),
+            call::method::DISCORD_MARK_READ => request
+                .parse::<RoomGet>()
+                .map(|room| AppCall::MarkRead { room: room.room }),
+            call::method::DISCORD_SET_MUTE => {
+                request.parse::<SetMute>().map(|set| AppCall::SetMute {
+                    room: set.room,
+                    muting: muting(set.muting),
+                })
+            }
+            call::method::DISCORD_OPEN_ROOM => request
+                .parse::<RoomGet>()
+                .map(|room| AppCall::OpenRoom { room: room.room }),
+            call::method::DISCORD_START_REPLY => {
+                request
+                    .parse::<MessageRef>()
+                    .map(|asked| AppCall::StartReply {
+                        room: asked.room,
+                        message: asked.message,
+                    })
+            }
+            call::method::DISCORD_START_EDIT => {
+                request
+                    .parse::<MessageRef>()
+                    .map(|asked| AppCall::StartEdit {
+                        room: asked.room,
+                        message: asked.message,
+                    })
+            }
+            call::method::DISCORD_REACTORS => {
+                request
+                    .parse::<MessageRef>()
+                    .map(|asked| AppCall::Reactors {
+                        room: asked.room,
+                        message: asked.message,
+                    })
+            }
+            call::method::DISCORD_PAUSE_INVITES => {
+                request
+                    .parse::<PauseInvites>()
+                    .map(|asked| AppCall::PauseInvites {
+                        server: asked.server,
+                        invites: asked.invites,
+                        dms: asked.dms,
+                        hours: asked.hours,
+                    })
+            }
+            // A picture a plugin brings is base64 inside the one frame the
+            // call arrived in, so a picture over the cap is refused here
+            // rather than carried, decoded and remembered.
+            call::method::DISCORD_ADD_EMOJI => match request.parse::<AddEmoji>() {
+                Err(error) => return Some(wrong_payload(method, error)),
+                Ok(emoji) => match brought(&emoji.image_base64, MAX_ADDED_EMOJI_BYTES) {
+                    Ok(image) => Ok(AppCall::AddEmoji {
+                        server: emoji.server,
+                        name: emoji.name,
+                        image,
+                    }),
+                    Err(message) => return Some(HostReturn::Error { message }),
+                },
+            },
+            call::method::DISCORD_ADD_STICKER => match request.parse::<AddSticker>() {
+                Err(error) => return Some(wrong_payload(method, error)),
+                Ok(sticker) => match brought(&sticker.image_base64, MAX_ADDED_STICKER_BYTES) {
+                    Ok(image) => Ok(AppCall::AddSticker {
+                        server: sticker.server,
+                        name: sticker.name,
+                        tags: sticker.tags,
+                        description: sticker.description,
+                        image,
+                    }),
+                    Err(message) => return Some(HostReturn::Error { message }),
+                },
+            },
+            call::method::AUDIO_PLAY => match request.parse::<PlaySound>() {
+                Err(error) => return Some(wrong_payload(method, error)),
+                Ok(play) => match brought(&play.sound_base64, MAX_PLAYED_SOUND_BYTES) {
+                    Ok(sound) => Ok(AppCall::PlaySound {
+                        sound,
+                        volume: play.volume,
+                    }),
+                    Err(message) => return Some(HostReturn::Error { message }),
+                },
+            },
+            call::method::AUDIO_SPEAK => request
+                .parse::<Speak>()
+                .map(|speak| AppCall::Speak { text: speak.text }),
+            _ => return None,
+        };
+        let app = match parsed {
+            Ok(app) => app,
+            Err(error) => return Some(wrong_payload(method, error)),
+        };
+        let registry = shared.registry();
+        let Some(entry) = registry.entry(plugin) else {
+            return Some(HostReturn::Error {
+                message: format!("{plugin} isn't installed"),
+            });
+        };
+        let permissions = entry.manifest.permissions.clone();
+        if let Some(capability) = app_capability(&app)
+            && let Err(denial) = crate::plugins::permissions::check(&permissions, capability)
+        {
+            return Some(HostReturn::Denied {
+                reason: denial.reason().to_owned(),
+            });
+        }
+        // §9.1's guard rails for sending: a person's action behind it, or the
+        // capability that says the plugin sends on its own, and five sends in
+        // any ten seconds either way.
+        if matches!(app, AppCall::Send { .. }) {
+            if !shared.has_gesture() && !permissions.allows(Capability::MessagesSendBackground) {
+                return Some(HostReturn::Denied {
+                    reason: format!(
+                        "{plugin} wants to send without you doing anything: that needs                          `messages.send.background`, and automated sending can get a Discord                          account banned"
+                    ),
+                });
+            }
+            if !shared.may_send(plugin) {
+                return Some(HostReturn::Denied {
+                    reason: format!(
+                        "{plugin} is sending more than {SEND_LIMIT} messages in {window} seconds",
+                        window = SEND_WINDOW.as_secs()
+                    ),
+                });
+            }
+        }
+        // A navigation or compose action needs no capability, and does need a
+        // person's own hand behind it: a plugin must not move the window or
+        // start a reply while nobody is there.
+        if needs_gesture(&app) && !shared.has_gesture() {
+            return Some(HostReturn::Denied {
+                reason: format!(
+                    "{plugin} wants to move the window or write the composer \
+                     without you doing anything: that needs a click of yours first"
+                ),
+            });
+        }
+        shared.announce(Notice::Call {
+            plugin: plugin.clone(),
+            call,
+            request: app,
+        });
+        None
+    }
+
     fn answer(&mut self, shared: &Shared, plugin: &PluginId, call: HostCall) -> HostReturn {
         let registry = shared.registry();
         let Some(entry) = registry.entry(plugin) else {
@@ -4069,6 +4409,108 @@ async fn sleep_until(deadline: Option<Instant>) {
 }
 
 /// The answer to a payload that wasn't the shape its method defines.
+/// Whether a method is one the application answers rather than this thread.
+fn is_app_call(method: &str) -> bool {
+    matches!(
+        method,
+        call::method::MESSAGES_SEND
+            | call::method::MESSAGES_EDIT
+            | call::method::MESSAGES_DELETE
+            | call::method::MESSAGES_REACT
+            | call::method::MESSAGES_JUMP_TO
+            | call::method::COMPOSER_GET_DRAFT
+            | call::method::COMPOSER_SET_DRAFT
+            | call::method::COMPOSER_INSERT
+            | call::method::NOTIFY_SEND
+            | call::method::CLIPBOARD_WRITE
+            | call::method::OPEN_URL
+            | call::method::DISCORD_SET_STATUS
+            | call::method::DISCORD_SET_CUSTOM_STATUS
+            | call::method::DISCORD_SET_ACTIVITY
+            | call::method::DISCORD_CLEAR_ACTIVITY
+            | call::method::DISCORD_MARK_READ
+            | call::method::DISCORD_SET_MUTE
+            | call::method::DISCORD_OPEN_ROOM
+            | call::method::DISCORD_START_REPLY
+            | call::method::DISCORD_START_EDIT
+            | call::method::DISCORD_REACTORS
+            | call::method::DISCORD_PAUSE_INVITES
+            | call::method::DISCORD_ADD_EMOJI
+            | call::method::DISCORD_ADD_STICKER
+            | call::method::AUDIO_PLAY
+            | call::method::AUDIO_SPEAK
+    )
+}
+
+/// The capability a call the application carries out needs, when it needs one.
+fn app_capability(call: &AppCall) -> Option<Capability> {
+    match call {
+        AppCall::Send { .. }
+        | AppCall::Edit { .. }
+        | AppCall::Delete { .. }
+        | AppCall::React { .. } => Some(Capability::MessagesSend),
+        AppCall::Notify { .. } => Some(Capability::Notifications),
+        AppCall::Copy { .. } => Some(Capability::ClipboardWrite),
+        AppCall::Open { .. } => Some(Capability::OpenApp),
+        AppCall::SetStatus { .. }
+        | AppCall::SetCustomStatus { .. }
+        | AppCall::SetActivity { .. } => Some(Capability::PresenceWrite),
+        AppCall::MarkRead { .. } | AppCall::SetMute { .. } => Some(Capability::NotificationsManage),
+        // Who reacted to a message is what people said, read the way the
+        // history and the message calls read it.
+        AppCall::Reactors { .. } => Some(Capability::MessagesRead),
+        AppCall::PauseInvites { .. } | AppCall::AddEmoji { .. } | AppCall::AddSticker { .. } => {
+            Some(Capability::ServersManage)
+        }
+        AppCall::PlaySound { .. } => Some(Capability::AudioPlay),
+        AppCall::Speak { .. } => Some(Capability::AudioSpeak),
+        // Navigation and the composer need no capability; the plan gives them
+        // a recent gesture instead, and the composer is the person's own text.
+        AppCall::JumpTo { .. }
+        | AppCall::GetDraft { .. }
+        | AppCall::SetDraft { .. }
+        | AppCall::Insert { .. }
+        | AppCall::OpenRoom { .. }
+        | AppCall::StartReply { .. }
+        | AppCall::StartEdit { .. } => None,
+    }
+}
+
+/// Whether a call stands behind a person's own gesture.
+///
+/// §9.1: opening a room, starting a reply and starting an edit need no
+/// capability, and they do need a click of the person's behind them.
+fn needs_gesture(call: &AppCall) -> bool {
+    matches!(
+        call,
+        AppCall::OpenRoom { .. } | AppCall::StartReply { .. } | AppCall::StartEdit { .. }
+    )
+}
+
+/// The bytes a plugin brought base64 inside its call, or the sentence saying
+/// why they aren't usable.
+fn brought(encoded: &str, cap: usize) -> Result<Vec<u8>, String> {
+    let bytes = call::base64::decode(encoded)
+        .ok_or_else(|| "the bytes this call carries aren't base64".to_owned())?;
+    if bytes.len() > cap {
+        return Err(format!(
+            "this call carries {} bytes, and {} is the most it may",
+            bytes.len(),
+            cap
+        ));
+    }
+    Ok(bytes)
+}
+
+/// `discord.set_mute`'s length of time, as the application mutes with.
+fn muting(mute: Mute) -> crate::chat::Muting {
+    match mute {
+        Mute::Off => crate::chat::Muting::Off,
+        Mute::Always => crate::chat::Muting::Always,
+        Mute::Minutes(minutes) => crate::chat::Muting::Minutes(minutes),
+    }
+}
+
 fn wrong_payload(method: &str, error: serde_json::Error) -> HostReturn {
     HostReturn::Error {
         message: format!("`{method}` was given a payload it can't read: {error}"),
@@ -4388,6 +4830,8 @@ mod tests {
             wanted: AtomicU64::new(0),
             intercepts: AtomicBool::new(false),
             decorates: AtomicBool::new(false),
+            gesture: Mutex::new(None),
+            sends: Mutex::new(BTreeMap::new()),
             off: Mutex::new(None),
             gate: Mutex::new(None),
             held: Mutex::new(BTreeMap::new()),
@@ -6316,6 +6760,11 @@ mod tests {
         "activation":{"on":["decorate"]},
         "permissions":{"capabilities":[]}}"#;
 
+    /// A plugin that may send messages, and may write the composer.
+    const SENDER_MANIFEST: &str = r#"{"api":1,"id":"com.example.sender","name":"Sender",
+        "version":"1.0.0","wasm":"plugin.wasm",
+        "permissions":{"capabilities":["messages.send"]}}"#;
+
     /// The reply a chain sends for the request it was handed: the helper's own
     /// frame id is the one the parent is waiting under.
     fn hook_done(id: u64, outcome: HookOutcome, by: Option<PluginId>) -> Frame {
@@ -6618,6 +7067,108 @@ mod tests {
     }
 
     #[test]
+    fn a_send_without_a_gesture_names_the_capability_it_needs() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let plugin = installed(directory.path(), SENDER_MANIFEST, b"not a real module");
+        let (wake, _notices) = notice_channel();
+        let shared = shared(directory.path(), wake);
+        let (_session_directory, mut session, written, _inbound) = session_stub();
+
+        let call = HostCall::new(
+            call::method::MESSAGES_SEND,
+            SendMessage {
+                room: "room-1".to_owned(),
+                body: "hi".to_owned(),
+            },
+        )
+        .expect("a call payload");
+        runtime().block_on(async { session.on_call(&shared, 7, plugin, call) });
+
+        let (id, answer) = returned(&next_frame(&written));
+        assert_eq!(id, 7);
+        let HostReturn::Denied { reason } = answer else {
+            panic!("a send nobody asked for is refused");
+        };
+        assert!(reason.contains("messages.send.background"), "{reason}");
+    }
+
+    #[test]
+    fn a_send_the_person_just_acted_for_goes_to_the_application() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let plugin = installed(directory.path(), SENDER_MANIFEST, b"not a real module");
+        let (wake, notices) = notice_channel();
+        let shared = shared(directory.path(), wake);
+        let (_session_directory, mut session, written, _inbound) = session_stub();
+
+        // The person typed a moment ago, which is the gesture a send stands
+        // behind.
+        shared.gesture();
+        let call = HostCall::new(
+            call::method::MESSAGES_SEND,
+            SendMessage {
+                room: "room-1".to_owned(),
+                body: "hi".to_owned(),
+            },
+        )
+        .expect("a call payload");
+        runtime().block_on(async { session.on_call(&shared, 8, plugin.clone(), call) });
+
+        let notice = notices
+            .recv_timeout(Duration::from_secs(2))
+            .expect("a notice");
+        let Notice::Call {
+            plugin: asked_by,
+            call: answered_under,
+            request,
+        } = notice
+        else {
+            panic!("a send is the application's to do: {notice:?}");
+        };
+        assert_eq!(asked_by, plugin);
+        assert_eq!(answered_under, 8);
+        assert_eq!(
+            request,
+            AppCall::Send {
+                room: "room-1".to_owned(),
+                body: "hi".to_owned()
+            }
+        );
+        assert!(
+            written.recv_timeout(Duration::from_millis(50)).is_err(),
+            "the guest waits for the application's answer, not this thread's"
+        );
+    }
+
+    #[test]
+    fn six_sends_in_ten_seconds_are_one_too_many() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let plugin = installed(directory.path(), SENDER_MANIFEST, b"not a real module");
+        let (wake, _notices) = notice_channel();
+        let shared = shared(directory.path(), wake);
+        let (_session_directory, mut session, written, _inbound) = session_stub();
+        shared.gesture();
+        for call in 1..=6u64 {
+            let request = HostCall::new(
+                call::method::MESSAGES_SEND,
+                SendMessage {
+                    room: "room-1".to_owned(),
+                    body: format!("{call}"),
+                },
+            )
+            .expect("a call payload");
+            runtime().block_on(async { session.on_call(&shared, call, plugin.clone(), request) });
+        }
+        // The first five went to the application and wrote nothing; the sixth
+        // is refused here, which is the frame this sees.
+        let (id, answer) = returned(&next_frame(&written));
+        assert_eq!(id, 6);
+        let HostReturn::Denied { reason } = answer else {
+            panic!("the sixth send in ten seconds is refused");
+        };
+        assert!(reason.contains("5 messages"), "{reason}");
+    }
+
+    #[test]
     fn nothing_holds_what_no_plugin_intercepts() {
         let directory = tempfile::tempdir().expect("a temporary directory");
         // This one intercepts sends, and neither typing nor uploads.
@@ -6656,6 +7207,272 @@ mod tests {
         assert!(
             written.recv_timeout(Duration::from_millis(50)).is_err(),
             "nothing is asked of a helper when nothing intercepts"
+        );
+    }
+
+    /// A manifest that declares `capabilities` and nothing else.
+    fn action_manifest(capabilities: &[&str]) -> String {
+        let declared: Vec<String> = capabilities
+            .iter()
+            .map(|capability| format!("\"{capability}\""))
+            .collect();
+        format!(
+            r#"{{"api":1,"id":"com.example.actions","name":"Actions","version":"1.0.0",
+                "wasm":"plugin.wasm",
+                "permissions":{{"capabilities":[{}]}}}}"#,
+            declared.join(",")
+        )
+    }
+
+    /// One curated action of PLAN §17.2 or an audio call: the method, its
+    /// payload, the capability it needs, and what the application is asked to
+    /// do.
+    #[allow(clippy::type_complexity)]
+    fn curated_actions() -> Vec<(&'static str, serde_json::Value, Option<Capability>, AppCall)> {
+        let picture = call::base64::encode(&[0x89, b'P', b'N', b'G']);
+        vec![
+            (
+                call::method::DISCORD_SET_STATUS,
+                serde_json::json!({ "status": "dnd" }),
+                Some(Capability::PresenceWrite),
+                AppCall::SetStatus {
+                    status: "dnd".into(),
+                },
+            ),
+            (
+                call::method::DISCORD_SET_CUSTOM_STATUS,
+                serde_json::json!({ "text": "away", "clear_after": 600 }),
+                Some(Capability::PresenceWrite),
+                AppCall::SetCustomStatus {
+                    emoji: None,
+                    text: "away".into(),
+                    clear_after: Some(600),
+                },
+            ),
+            (
+                call::method::DISCORD_SET_ACTIVITY,
+                serde_json::json!({ "enabled": true }),
+                Some(Capability::PresenceWrite),
+                AppCall::SetActivity { enabled: true },
+            ),
+            (
+                call::method::DISCORD_CLEAR_ACTIVITY,
+                serde_json::Value::Null,
+                Some(Capability::PresenceWrite),
+                AppCall::SetActivity { enabled: false },
+            ),
+            (
+                call::method::DISCORD_MARK_READ,
+                serde_json::json!({ "room": "room-1" }),
+                Some(Capability::NotificationsManage),
+                AppCall::MarkRead {
+                    room: "room-1".into(),
+                },
+            ),
+            (
+                call::method::DISCORD_SET_MUTE,
+                serde_json::json!({ "room": "room-1", "muting": { "minutes": 30 } }),
+                Some(Capability::NotificationsManage),
+                AppCall::SetMute {
+                    room: "room-1".into(),
+                    muting: crate::chat::Muting::Minutes(30),
+                },
+            ),
+            (
+                call::method::DISCORD_OPEN_ROOM,
+                serde_json::json!({ "room": "room-1" }),
+                None,
+                AppCall::OpenRoom {
+                    room: "room-1".into(),
+                },
+            ),
+            (
+                call::method::DISCORD_START_REPLY,
+                serde_json::json!({ "room": "room-1", "message": "message-1" }),
+                None,
+                AppCall::StartReply {
+                    room: "room-1".into(),
+                    message: "message-1".into(),
+                },
+            ),
+            (
+                call::method::DISCORD_START_EDIT,
+                serde_json::json!({ "room": "room-1", "message": "message-1" }),
+                None,
+                AppCall::StartEdit {
+                    room: "room-1".into(),
+                    message: "message-1".into(),
+                },
+            ),
+            (
+                call::method::DISCORD_REACTORS,
+                serde_json::json!({ "room": "room-1", "message": "message-1" }),
+                Some(Capability::MessagesRead),
+                AppCall::Reactors {
+                    room: "room-1".into(),
+                    message: "message-1".into(),
+                },
+            ),
+            (
+                call::method::DISCORD_PAUSE_INVITES,
+                serde_json::json!({ "server": "discord:1", "invites": true, "hours": 1 }),
+                Some(Capability::ServersManage),
+                AppCall::PauseInvites {
+                    server: "discord:1".into(),
+                    invites: true,
+                    dms: false,
+                    hours: 1,
+                },
+            ),
+            (
+                call::method::DISCORD_ADD_EMOJI,
+                serde_json::json!({ "server": "discord:1", "name": "bug", "image_base64": picture }),
+                Some(Capability::ServersManage),
+                AppCall::AddEmoji {
+                    server: "discord:1".into(),
+                    name: "bug".into(),
+                    image: vec![0x89, b'P', b'N', b'G'],
+                },
+            ),
+            (
+                call::method::DISCORD_ADD_STICKER,
+                serde_json::json!({ "server": "discord:1", "name": "bug", "image_base64": picture }),
+                Some(Capability::ServersManage),
+                AppCall::AddSticker {
+                    server: "discord:1".into(),
+                    name: "bug".into(),
+                    tags: String::new(),
+                    description: String::new(),
+                    image: vec![0x89, b'P', b'N', b'G'],
+                },
+            ),
+            (
+                call::method::AUDIO_PLAY,
+                serde_json::json!({ "sound_base64": call::base64::encode(b"a sound") }),
+                Some(Capability::AudioPlay),
+                AppCall::PlaySound {
+                    sound: b"a sound".to_vec(),
+                    volume: None,
+                },
+            ),
+            (
+                call::method::AUDIO_SPEAK,
+                serde_json::json!({ "text": "the build failed" }),
+                Some(Capability::AudioSpeak),
+                AppCall::Speak {
+                    text: "the build failed".into(),
+                },
+            ),
+        ]
+    }
+
+    /// Asks one action of a session around a plugin declaring `capabilities`,
+    /// with a gesture behind it, and answers what came back.
+    #[allow(clippy::type_complexity)]
+    fn ask_action(
+        method: &str,
+        payload: serde_json::Value,
+        capabilities: &[&str],
+    ) -> (HostReturn, std::sync::mpsc::Receiver<Notice>) {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let plugin = installed(
+            directory.path(),
+            &action_manifest(capabilities),
+            b"not a real module",
+        );
+        let (wake, notices) = notice_channel();
+        let shared = shared(directory.path(), wake);
+        // A person clicked a moment ago, so only the capability can refuse
+        // what the call asks for.
+        shared.gesture();
+        let (_session_directory, mut session, written, _inbound) = session_stub();
+        let call = HostCall {
+            method: method.to_owned(),
+            payload,
+        };
+        runtime().block_on(async { session.on_call(&shared, 9, plugin, call) });
+        let answer = match written.recv_timeout(Duration::from_millis(50)) {
+            Ok(frame) => returned(&frame).1,
+            // Nothing was written: the application is answering it.
+            Err(_) => HostReturn::Pending {
+                tag: "the application".into(),
+            },
+        };
+        (answer, notices)
+    }
+
+    /// M9's exit for the curated actions: each needs the capability §9.1 gives
+    /// it, and with it the application is asked to do it.
+    #[test]
+    fn every_curated_action_needs_its_capability_and_then_reaches_the_application() {
+        for (method, payload, capability, expected) in curated_actions() {
+            let (answer, notices) = ask_action(method, payload.clone(), &[]);
+            match capability {
+                Some(capability) => {
+                    let HostReturn::Denied { reason } = answer else {
+                        panic!("{method} should need `{capability}`: {answer:?}");
+                    };
+                    assert!(
+                        reason.contains(capability.as_str()),
+                        "{method} names the capability it needs: {reason}"
+                    );
+                    assert!(
+                        notices.recv_timeout(Duration::from_millis(50)).is_err(),
+                        "{method} reaches no one without `{capability}`"
+                    );
+                }
+                None => assert!(
+                    matches!(answer, HostReturn::Pending { .. }),
+                    "navigation needs no capability: {method} {answer:?}"
+                ),
+            }
+
+            let declared: Vec<&str> = capability.map(|c| vec![c.as_str()]).unwrap_or_default();
+            let (answer, notices) = ask_action(method, payload, &declared);
+            assert!(
+                matches!(answer, HostReturn::Pending { .. }),
+                "with its capability {method} waits for the application: {answer:?}"
+            );
+            let notice = notices
+                .recv_timeout(Duration::from_secs(2))
+                .unwrap_or_else(|_| panic!("{method} should reach the application"));
+            let Notice::Call { request, .. } = notice else {
+                panic!("{method} asks the application: {notice:?}");
+            };
+            assert_eq!(request, expected, "{method}");
+        }
+    }
+
+    /// §9.1's rule for navigation: it needs no capability, and it does need a
+    /// person's own hand behind it.
+    #[test]
+    fn a_navigation_action_without_a_gesture_is_refused() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let plugin = installed(
+            directory.path(),
+            &action_manifest(&[]),
+            b"not a real module",
+        );
+        let (wake, notices) = notice_channel();
+        let shared = shared(directory.path(), wake);
+        let (_session_directory, mut session, written, _inbound) = session_stub();
+        let call = HostCall::new(
+            call::method::DISCORD_OPEN_ROOM,
+            RoomGet {
+                room: "room-1".to_owned(),
+            },
+        )
+        .expect("a call payload");
+        runtime().block_on(async { session.on_call(&shared, 11, plugin, call) });
+        let (id, answer) = returned(&next_frame(&written));
+        assert_eq!(id, 11);
+        let HostReturn::Denied { reason } = answer else {
+            panic!("opening a room with nobody there is refused: {answer:?}");
+        };
+        assert!(reason.contains("click"), "{reason}");
+        assert!(
+            notices.recv_timeout(Duration::from_millis(50)).is_err(),
+            "the window doesn't move"
         );
     }
 }
