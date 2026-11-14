@@ -107,6 +107,11 @@ pub struct Config {
     /// minutes in a real helper; a test sets a few milliseconds, since it can't
     /// wait for the real one.
     pub idle_after: Duration,
+    /// The helper's whole budget for plugin memory. [`limits::MAX_HELPER_BYTES`]
+    /// in a real helper, and the person's choice after a
+    /// [`Scheduler::set_limits`]; a test sets a smaller one where the real
+    /// budget would need more instances than the test has.
+    pub budget_bytes: u64,
 }
 
 impl Default for Config {
@@ -114,6 +119,7 @@ impl Default for Config {
         Config {
             workers: 0,
             idle_after: Duration::from_millis(limits::IDLE_EVICTION_MS),
+            budget_bytes: limits::MAX_HELPER_BYTES,
         }
     }
 }
@@ -238,7 +244,7 @@ impl<B: Backend + 'static> Scheduler<B> {
     /// Starts the workers and the watchdog around a backend.
     pub fn start(backend: B, outbox: Outbox, waker: Waker, config: Config) -> io::Result<Self> {
         let shared = Arc::new(Shared {
-            state: Mutex::new(State::new(config.idle_after)),
+            state: Mutex::new(State::new(config.idle_after, config.budget_bytes)),
             work: Condvar::new(),
             watch: Condvar::new(),
             backend,
@@ -305,6 +311,34 @@ impl<B: Backend + 'static> Scheduler<B> {
             .index
             .get(plugin)
             .map_or(0, |&slot| state.slots[slot].waiting.len())
+    }
+
+    /// Takes new limits: how long an instance may sit without a call, and the
+    /// helper's whole memory budget, both at once.
+    ///
+    /// A budget the live caps no longer fit evicts the least recently used
+    /// instances that may go, and only those: a busy instance, one a guest is
+    /// waiting on, one holding a timer or with work in its mailbox stays, and
+    /// the helper remains over budget rather than dropping it. The victims are
+    /// queued as conditional work for a worker — this runs on the pipe loop,
+    /// which must never touch the runtime — and each one is checked again
+    /// before it is dropped: work or a hold that arrived after the victim was
+    /// chosen keeps the instance, because the choice was made under this lock
+    /// and carried out later. The parent's own `Evict` is a different thing and
+    /// stays unconditional: it is the parent saying the instance goes now.
+    /// The watchdog is woken too, so a shorter idle is measured now rather than
+    /// when the old deadline would have come round.
+    pub fn set_limits(&self, idle_after: Duration, budget_bytes: u64) {
+        let victims = {
+            let mut state = lock(&self.shared.state);
+            state.idle_after = idle_after;
+            state.budget_bytes = budget_bytes;
+            state.over_budget()
+        };
+        self.shared.watch.notify_all();
+        for plugin in victims {
+            self.shared.evict_for_limits(&plugin);
+        }
     }
 
     /// Stops the watchdog and the workers, dropping work that hasn't started.
@@ -648,6 +682,21 @@ impl<B: Backend + 'static> Shared<B> {
         self.work.notify_all();
     }
 
+    /// Queues the eviction a lowered budget wants, as work for a worker.
+    ///
+    /// The same mailbox and lane the parent's own `Evict` takes, but a job that
+    /// is conditional: the victims were chosen under the state lock and a
+    /// worker carries the drop out later, so the worker is the one that sees
+    /// whether the instance may still go. This runs on the pipe loop, which
+    /// must never touch the runtime.
+    fn evict_for_limits(&self, plugin: &PluginId) {
+        let mut state = lock(&self.state);
+        let slot = state.slot_for(plugin);
+        state.push(slot, Lane::Interactive, 0, Job::EvictIfIdle);
+        drop(state);
+        self.work.notify_all();
+    }
+
     /// Records what a guest left a plugin waiting on.
     ///
     /// The runtime calls this from the thread running the guest, which is why
@@ -674,6 +723,14 @@ impl<B: Backend + 'static> Shared<B> {
             Job::Evict => {
                 let slot = task.owner();
                 if self.is_live(slot) {
+                    self.evict(slot);
+                }
+            }
+            // A lowered budget's victim, checked against the world as it is
+            // now rather than as it was when the victim was chosen.
+            Job::EvictIfIdle => {
+                let slot = task.owner();
+                if self.may_evict_for_limits(slot) {
                     self.evict(slot);
                 }
             }
@@ -1348,12 +1405,14 @@ impl<B: Backend + 'static> Shared<B> {
     }
 
     /// Whether one more instance of this plugin's cap fits in the helper's
-    /// budget. Over it, the least recently used idle instance is evicted; if
-    /// there is none, the activation is refused with a fault the parent shows.
+    /// budget — the live one, which the person may have lowered or raised with
+    /// [`Scheduler::set_limits`]. Over it, the least recently used idle
+    /// instance is evicted; if there is none, the activation is refused with a
+    /// fault the parent shows, naming the budget in force.
     fn admit(&self, slot: usize) -> bool {
         let wanted = u64::from(self.cap_pages(slot)) * PAGE_BYTES;
         loop {
-            let (used, victim) = {
+            let (used, budget, victim) = {
                 let state = lock(&self.state);
                 let mut used = 0u64;
                 let mut victim: Option<(usize, Instant)> = None;
@@ -1369,9 +1428,9 @@ impl<B: Backend + 'static> Shared<B> {
                         victim = Some((index, entry.last_call));
                     }
                 }
-                (used, victim.map(|(index, _)| index))
+                (used, state.budget_bytes, victim.map(|(index, _)| index))
             };
-            if used + wanted <= limits::MAX_HELPER_BYTES {
+            if used + wanted <= budget {
                 return true;
             }
             match victim {
@@ -1381,7 +1440,7 @@ impl<B: Backend + 'static> Shared<B> {
                         kind: FaultKind::ActivateFailed,
                         reason: format!(
                             "the helper's {} MiB of plugin memory is taken",
-                            limits::MAX_HELPER_BYTES >> 20
+                            budget >> 20
                         ),
                     };
                     // Full memory is the helper's limit, not this plugin's
@@ -1401,6 +1460,23 @@ impl<B: Backend + 'static> Shared<B> {
                 }
             }
         }
+    }
+
+    /// Whether a lowered budget may still take this instance: live, with
+    /// nothing a guest is waiting on and no work in its mailbox.
+    ///
+    /// This is the check [`State::over_budget`] made when it chose the victim,
+    /// made again where the drop happens. The task asking holds its plugin
+    /// busy by its own claim and has taken itself out of the mailbox already,
+    /// so neither says anything here; what this sees is what arrived since the
+    /// choice — a host call a guest is now waiting on, a timer, work queued
+    /// behind this very task — and each of those keeps the instance. Work that
+    /// ran and left no hold and no queue behind it doesn't: the instance is as
+    /// idle as the choice found it.
+    fn may_evict_for_limits(&self, slot: usize) -> bool {
+        let state = lock(&self.state);
+        let entry = &state.slots[slot];
+        entry.live && entry.unheld() && !entry.has_work()
     }
 
     /// Drops an instance because it has been idle, which is how its guest
@@ -1609,11 +1685,12 @@ impl<B: Backend + 'static> Shared<B> {
                     },
                 );
             }
-            // Nothing answers an input, a load, an unload, a tick or an answer:
-            // there is no one waiting on any of them.
+            // Nothing answers an input, a load, an unload, a tick, an eviction
+            // or an answer: there is no one waiting on any of them.
             Job::Load(_)
             | Job::Unload
             | Job::Evict
+            | Job::EvictIfIdle
             | Job::Kick
             | Job::Input { .. }
             | Job::Return { .. } => {}
@@ -1850,6 +1927,9 @@ enum Job {
     Load(LoadSpec),
     Unload,
     Evict,
+    /// A lowered budget's eviction, dropped only if the instance is still one
+    /// the budget may take when a worker reaches it.
+    EvictIfIdle,
     Activate,
     Deactivate,
     Kick,
@@ -2079,11 +2159,14 @@ struct State {
     running: Vec<Running>,
     serial: u64,
     idle_after: Duration,
+    /// The helper's whole budget for plugin memory, in bytes: what admission
+    /// and eviction hold the live caps against.
+    budget_bytes: u64,
     stopping: bool,
 }
 
 impl State {
-    fn new(idle_after: Duration) -> Self {
+    fn new(idle_after: Duration, budget_bytes: u64) -> Self {
         State {
             slots: Vec::new(),
             index: HashMap::new(),
@@ -2091,8 +2174,43 @@ impl State {
             running: Vec::with_capacity(2),
             serial: 0,
             idle_after,
+            budget_bytes,
             stopping: false,
         }
+    }
+
+    /// The instances a lower budget has no room for, least recently used first,
+    /// and only those that may go.
+    ///
+    /// The eligibility is the one admission's victims have: a busy instance,
+    /// one a guest is waiting on, one holding a timer or with work in its
+    /// mailbox is not dropped to meet a number, and the helper stays over
+    /// budget for as long as only such instances are in the way. The choice is
+    /// one moment's view, and a worker checks each victim again before
+    /// dropping it: the world can move between here and there.
+    fn over_budget(&self) -> Vec<PluginId> {
+        let cap = |slot: &Slot| u64::from(slot.memory_pages) * PAGE_BYTES;
+        let mut used: u64 = self.slots.iter().filter(|slot| slot.live).map(cap).sum();
+        let mut victims = Vec::new();
+        let mut taken = vec![false; self.slots.len()];
+        while used > self.budget_bytes {
+            let victim = self
+                .slots
+                .iter()
+                .enumerate()
+                .filter(|(index, slot)| {
+                    slot.live && !taken[*index] && !slot.busy && slot.unheld() && !slot.has_work()
+                })
+                .min_by_key(|(_, slot)| slot.last_call)
+                .map(|(index, slot)| (index, cap(slot)));
+            let Some((index, bytes)) = victim else {
+                break;
+            };
+            taken[index] = true;
+            used -= bytes;
+            victims.push((*self.slots[index].id).clone());
+        }
+        victims
     }
 
     /// The slot for a plugin, making one if it is new.

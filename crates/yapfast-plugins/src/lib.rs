@@ -20,10 +20,12 @@
 //! carries it ([`bridge::world::World`]). See `docs/plugins/`.
 
 pub mod bridge;
+mod budget;
 pub mod code_block;
 pub mod fetch;
 pub mod grants;
 pub mod installing;
+mod json_file;
 pub mod marketplace;
 pub mod media;
 pub mod network;
