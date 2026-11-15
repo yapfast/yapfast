@@ -92,6 +92,7 @@ A read is the same: what it answers is what the capability names.
 | Keeping a deleted row on screen | `messages.retain`, declared and nothing more: the parent merges the row |
 | `identity.decorate`, the `identity` activation trigger | `people.read` |
 | `code_block.render`, the `code` activation trigger | `messages.read`: a block is message content |
+| The `body` of a `decorate` request | `messages.read`: without it the body is empty |
 
 `media.get` answers bytes of what the picture store already keeps: an
 attachment, an avatar or an emoji a conversation, a member list or a profile has
@@ -113,19 +114,20 @@ turn of a window. The refusal says how long to wait, and that is the whole rate
 limit a plugin meets: it never argues with Discord's own buckets, because it
 never talks to Discord.
 
-A send counts as the person's while it follows something they did. A command
-typed in the composer, a menu row chosen or a button pressed records that the
-person asked the plugin for something, and for five seconds after that
-`messages.send` alone covers what the plugin sends. Past five seconds, or with no
-gesture at all, the send is the plugin acting on its own and needs
-`messages.send.background`.
+A send counts as the person's while it follows something they did. Typing in
+the composer, sending, or using something a plugin drew records a gesture, and
+for 30 seconds after that `messages.send` alone covers what a plugin sends.
+Past 30 seconds, or with no gesture at all, the send is the plugin acting on its
+own and needs `messages.send.background`. The gesture is the window's, not one
+plugin's: any enabled plugin may act behind it.
 
 ## What each call needs
 
 | Call | Capability |
 | --- | --- |
-| `messages.send`, `edit`, `delete`, `react` | `messages.send`; a send without a recent gesture also needs `messages.send.background` |
-| `messages.jump_to`, `composer.*` | none: navigation and the person's own composer |
+| `messages.send`, `edit`, `delete`, `react` | `messages.send`; without a recent gesture any of them also needs `messages.send.background`, and together they share the limit of five in ten seconds |
+| `composer.get_draft` | none: the person's own composer |
+| `messages.jump_to`, `composer.set_draft`, `composer.insert` | none, and a recent user gesture: without one they answer `denied` |
 | `notify.send` | `notifications` |
 | `clipboard.write` | `clipboard.write` |
 | `open.url` | `open.app` |
@@ -276,6 +278,8 @@ request and not on the next start: the gate asks on every request rather than
 remembering an answer, a request already in flight finds nothing that would let
 it through, and a request waiting on a dialog about that host is refused at
 once. Turning a plugin off forgets its session answers and closes its dialog.
+Removing a plugin forgets its stored answers too, so whatever is installed under
+that id next is asked again.
 
 Disabling a plugin, or turning the plugin system off, stops all of this: no
 helper, no request, no dialog.
