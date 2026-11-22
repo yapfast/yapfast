@@ -784,10 +784,10 @@ A read answers from what the application already knows, never by asking a
 network: `app.version`, `app.locale` and `app.theme_mode` give one object;
 `account.me` the account signed in; `rooms.selected`, `rooms.get` and
 `rooms.list` the sidebar's own list; `messages.get` and `messages.history` the
-conversation on screen, because that is the timeline Yapfast keeps; and
-`people.get` and `people.member` the account, the open room's members and, for `people.get`, the friends. A
-question about a room that isn't open is answered with an error saying so, and
-`rooms.selected` names the one that is. Each read needs the capability
+conversation on screen from the timeline Yapfast keeps, and any other Discord
+conversation the account can read by asking Discord as its client asks (a page
+of at most 100, `before` a message's id), answered later; and
+`people.get` and `people.member` the account, the open room's members and, for `people.get`, the friends. `rooms.selected` names the conversation that is open. Each read needs the capability
 [`permissions.md`](permissions.md) gives it, and one answer is one frame: a page
 stops at 1 MiB rather than being cut.
 
@@ -800,7 +800,7 @@ The `ui` calls take a widget tree, the rows of cells
 | `ui.clear_slot` | `{ "slot": "banner" }` | `{ "drawn": true }` |
 | `ui.notice` | `{ "text": "…" }`, markdown | `{ "drawn": true }`; an empty line is an error |
 | `ui.toast` | `{ "text": "…" }`, plain text | `{ "drawn": true }` |
-| `ui.open_dialog` | `{ "tree": { … } }` | `{ "drawn": true }`; a second dialog from one plugin replaces the first |
+| `ui.open_dialog` | `{ "tree": { … }, "subject"? }`, `subject` what the dialog is about (a message or person a menu row asked about), which its widgets' inputs name; the open conversation when left out | `{ "drawn": true }`; a second dialog from one plugin replaces the first |
 | `overlay.set` | `{ sprites: [{ id, image, x, y, width?, height?, crop?, opacity?, clickable? }], fps? }`, with `overlay` | `true`; frames arrive at `yf_input` as `overlay_frame` ([the overlay](interface.md#the-overlay)) |
 | `overlay.clear` | `{}` | `true` |
 | `ui.redecorate` | `{}` | `true`: what this plugin drew under messages is forgotten and the rows on screen are asked again, for an answer that changed (a review that loaded, a setting of its own) |
