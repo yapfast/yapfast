@@ -241,6 +241,9 @@ pub struct EventBatch {
     /// What other plugins published to topics this one subscribed to.
     #[serde(default)]
     pub topics: Vec<TopicEvent>,
+    /// The timers that fired, by the tag each was set with.
+    #[serde(default)]
+    pub timers: Vec<String>,
 }
 
 /// One `plugin.publish`, as a plugin that subscribed to its topic receives it.
@@ -296,6 +299,9 @@ pub enum HostReturn {
 /// anything the app might answer.
 pub mod method {
     pub const APP_VERSION: &str = "app.version";
+    pub const APP_NOW: &str = "app.now";
+    pub const UI_REDECORATE: &str = "ui.redecorate";
+    pub const IDENTITY_REFRESH: &str = "identity.refresh";
     pub const APP_LOCALE: &str = "app.locale";
     pub const APP_THEME_MODE: &str = "app.theme_mode";
     pub const ACCOUNT_ME: &str = "account.me";
@@ -523,6 +529,9 @@ pub struct CommandInvocation {
     pub name: String,
     #[serde(default)]
     pub options: serde_json::Map<String, Value>,
+    /// The room it was typed in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<String>,
 }
 
 /// What a command answered.

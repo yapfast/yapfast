@@ -23,6 +23,8 @@ pub mod method {
     pub const APP_VERSION: &str = "app.version";
     pub const APP_LOCALE: &str = "app.locale";
     pub const APP_THEME_MODE: &str = "app.theme_mode";
+    /// The time now, in Unix milliseconds: a guest has no clock of its own.
+    pub const APP_NOW: &str = "app.now";
     pub const ACCOUNT_ME: &str = "account.me";
     pub const ROOMS_SELECTED: &str = "rooms.selected";
     pub const ROOMS_GET: &str = "rooms.get";
@@ -47,6 +49,11 @@ pub mod method {
     pub const UI_NOTICE: &str = "ui.notice";
     pub const UI_TOAST: &str = "ui.toast";
     pub const UI_OPEN_DIALOG: &str = "ui.open_dialog";
+    /// Ask again what it draws under messages: decorations are asked for and
+    /// kept, and a plugin whose answer changed says so with this.
+    pub const UI_REDECORATE: &str = "ui.redecorate";
+    /// Ask again how a person looks, or everyone: identities are kept too.
+    pub const IDENTITY_REFRESH: &str = "identity.refresh";
     pub const MEDIA_GET: &str = "media.get";
 
     // Named now, implemented with their capability.
@@ -151,10 +158,11 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 95] = [
+    pub const ALL: [&str; 98] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
+        APP_NOW,
         ACCOUNT_ME,
         ROOMS_SELECTED,
         ROOMS_GET,
@@ -179,6 +187,8 @@ pub mod method {
         UI_NOTICE,
         UI_TOAST,
         UI_OPEN_DIALOG,
+        UI_REDECORATE,
+        IDENTITY_REFRESH,
         MEDIA_GET,
         MESSAGES_SEND,
         MESSAGES_EDIT,
@@ -1090,6 +1100,9 @@ impl VoiceView {
 pub struct VoicePerson {
     /// Who they are, by Discord or Matrix user id.
     pub id: String,
+    /// Their name, as the call shows it.
+    #[serde(default)]
+    pub name: String,
     /// Whether it is this account.
     #[serde(default)]
     pub own: bool,
@@ -1294,6 +1307,10 @@ pub struct CommandInvocation {
     /// The options, by name.
     #[serde(default)]
     pub options: serde_json::Map<String, Value>,
+    /// The room the person typed it in, or the one on screen for a command
+    /// run from a menu row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<String>,
 }
 
 /// What a command answered.
