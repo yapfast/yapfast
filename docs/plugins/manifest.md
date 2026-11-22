@@ -113,10 +113,10 @@ time and a path inside the plugin's folder:
 
 | Rule | Why |
 | --- | --- |
-| At most 32 assets | A plugin's own furniture, not a media library |
+| At most 128 assets, and an atlas with `crop` counts as one | A plugin's own furniture, not a media library |
 | A name is 1 to 32 bytes of `a-z`, `0-9`, `-`, `_` and `.`, starting with a letter or digit | It is a key, never a path: the store files each asset under its name, so none can land outside |
 | A path is relative and stays in the folder | The same rule as `wasm` and `icon` |
-| Each file is at most 512 KiB, and all of them 4 MiB together | Measured from git's object header before a byte is read, and again by the parent before anything is stored |
+| Each file is at most 512 KiB, and all of them 16 MiB together | Measured from git's object header before a byte is read, and again by the parent before anything is stored |
 | A file is a PNG, JPEG, GIF or WebP picture, or a WAV, Ogg or MP3 sound | Read from the file's first bytes, not its name: an SVG is code, and a `.png` that isn't one is refused |
 
 The install reads every asset, checks each and their total, and writes them into
@@ -231,7 +231,24 @@ label and `when` are all the interface needs. `target` is one of `message`,
 `user`, `user_profile`, `channel`, `thread`, `group_dm`, `server`,
 `server_header`, `role`, `emoji`, `sticker`, `image`, `stream`, `game`,
 `forum_tag`, `composer` and `attach`, and Yapfast draws the rows of the menus it
-has. `action` names what the plugin receives when the row is chosen. `icon` is a
+has. `action` names what the plugin receives when the row is chosen, with the
+menu's subject as its `target`:
+
+| Target | Where | Its subject |
+| --- | --- | --- |
+| `message` | A message's menu | The message, `d:<id>` |
+| `user` | A person's menu, anywhere | Their id |
+| `user_profile` | A profile's ⋯ menu, after the `user` rows | Their id |
+| `channel`, `thread`, `group_dm` | A conversation's menu in the sidebar | The room |
+| `server`, `server_header` | A server's icon, its header's dropdown | The server |
+| `image` | A picture's menu in a message | Its attachment, `<message>:<index>` |
+| `sticker` | A sticker's menu in a message | The sticker's id |
+| `emoji` | A reaction's right-click | The reaction's key, as `messages.react` takes it |
+| `role` | A role's right-click on a profile | The role's id |
+| `composer` | The composer's menu | The room |
+| `attach` | The composer's + menu | The room |
+
+`stream`, `game` and `forum_tag` are checked, and no menu draws them yet. `icon` is a
 path in the plugin's directory, which no row draws yet.
 
 `when` is a closed set of conditions, not an expression language:
