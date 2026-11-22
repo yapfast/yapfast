@@ -533,7 +533,7 @@ while nobody is there. Without one they answer `denied`.
 | Call | Payload | Answer | Does |
 | --- | --- | --- | --- |
 | `audio.play` | `{ sound_base64, volume? }` or `{ asset, volume? }` | `true` | Plays a sound file on the speakers, at `volume` percent: one the call carries, or one of the package's sound assets by name |
-| `audio.speak` | `{ text }` | `true` | Says up to 1000 characters in the OS's own voice |
+| `audio.speak` | `{ text, voice?, rate?, volume? }` | `true` | Says up to 1000 characters in the OS's speech: `voice` one of its voices by name (spd-say `-y`, `say -v`, SAPI `SelectVoice`), `rate` percent of its own pace from 50 to 200, `volume` 0 to 100 |
 | `assets.list` | none | `[{ name, kind, bytes }]` | The pictures and sounds the package carries; `kind` is `png`, `jpeg`, `gif`, `webp`, `wav`, `ogg` or `mp3` |
 | `assets.get` | `{ name }` | `{ name, kind, bytes, bytes_base64 }` | One of them, read from the store and checked again as it is read |
 
@@ -652,14 +652,14 @@ the services' own, and the sources).
 | Call | Payload | Answer |
 | --- | --- | --- |
 | `messages.attach` | `{ room, body, attachments }`, the same as `messages.send` | `true` |
-| `activity.set` | `{ name, kind?, details?, state?, start_ms?, end_ms?, application_id?, large_image?, large_text?, small_image?, small_text?, buttons? }` | `true` once Discord took its pictures |
+| `activity.set` | `{ name, kind?, details?, state?, start_ms?, end_ms?, application_id?, large_image?, large_text?, small_image?, small_text?, buttons?, url?, party?: { id?, size?: [now, most] } }`; `kind` is `playing`, `streaming` (with `url`, a Twitch or YouTube address, as Discord shows streams), `listening`, `watching` or `competing` | `true` once Discord took its pictures |
 | `activity.clear` | none | `true` |
 | `profile.set` | `{ bio?, pronouns?, custom_status?: { text, emoji? } }` | `true`; the first time it waits for the person's answer, `pending`, then goes on or is `denied` with their no |
 | `messages.search` | `{ place, query, offset? }` | `{ total, hits: [{ room, message, author, body, at }], indexing }` |
 | `drafts.list` | none | `[{ room, body }]` |
 | `account.sessions` | none | `[{ id_hash, last_used?, os?, platform?, location? }]` |
 | `relationships.affinities` | `{ of?: "users" \| "servers", detailed? }`, or none for the people | `{ users: [{ person, affinity, is_friend?, user_segment?, other_user_segment?, dm_probability?, dm_rank?, vc_probability?, vc_rank?, server_message_probability?, server_message_rank?, communication_probability?, communication_rank? }] }` or `{ servers: [{ server, affinity }] }`, highest first |
-| `spotify.now` | none | `{ playing, track?, artists, album?, uri?, duration_ms?, position_ms?, shuffle?, repeat?, volume?, device? }`, or `null` |
+| `spotify.now` | none | `{ playing, track?, artists, album?, album_art?, uri?, duration_ms?, position_ms?, shuffle?, repeat?, volume?, device? }`, or `null` |
 | `spotify.play`, `pause`, `next`, `previous` | none | `true` |
 | `spotify.seek` | `{ position_ms }` | `true` |
 | `spotify.volume` | `{ percent }`, 0 to 100 | `true` |
@@ -848,7 +848,13 @@ person.
    parent sent them, so a guest reads every entry of `results`, not the first.
 
 That is why an event function has to handle the replies of the calls that
-answer later. A call
+answer later.
+
+An `http.fetch` answer whose body is larger than one frame carries, in place of
+`body_base64`, a `body_id` with `bytes`, its size: the body is kept on disk,
+and `http.read` `{ body, offset?, length? }` answers it 512 KiB at a time as
+`{ data_base64, offset, bytes, eof }` (the PDK's `http::body` reads it whole).
+`http.release` `{ body }` lets it go; one left unread goes after ten minutes. A call
 answered later still counts as work: an instance with one in flight is not idle,
 and is not evicted under it.
 
