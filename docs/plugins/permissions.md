@@ -56,15 +56,16 @@ audio capabilities, which share one line.
 | `keybinds` | Named actions the person binds to keys in Settings → Keybinds | Offers actions you can bind to keys; it never sees your keys |
 | `sounds.replace` | Its own sound assets in place of Yapfast's sound events | Replaces Yapfast's sounds with its own |
 | `messages.search` | Discord's search, as the search box asks it | Searches your messages through Discord's search, as the search box does |
-| `drafts.read` | The drafts the person left unsent | Reads the drafts you haven't sent |
+| `drafts.read` | The drafts the person left unsent, and `composer_change` as they type | Reads what you type before you send it, and the drafts you left |
 | `account.sessions` | The devices signed in to the account, read-only | Sees the devices signed in to your account and where they are |
 | `spotify.control` | The linked Spotify's playback: what plays, and its controls | Sees and controls what your Spotify plays |
 | `links.offer` | Be asked about a link the person clicks on one of the `link-hosts` it lists, and offer an app to open it in, through one of its `schemes` | Offers to open links you click in other apps |
 | `window.title` | A few words after the window's title | Adds a few words to the window's title |
 | `switcher.rank` | See the quick switcher's search and what it found, and reorder or leave out places | Sees what you search in the quick switcher, and can reorder it |
 | `app.timing` | `startup_timing`, once a session | Reads how long Yapfast took to start |
-| `relationships.read` | `relationship_add`, `relationship_remove` and `relationship_request` | Sees friends being added and removed, and friend requests |
+| `relationships.read` | `relationship_add`, `relationship_remove`, `relationship_request` and `relationships.affinities` | Sees friends being added and removed, friend requests, and who Discord ranks you closest to |
 | `images.web` | Pictures from the HTTPS hosts in `network`, in what it draws | Shows pictures from the sites it lists |
+| `activity.read` | `game_start` and `game_stop`, the game Yapfast sees this account playing | Sees which game you're playing, even when you hide it |
 
 One of those sentences is shown in the dialog's danger tone:
 `messages.send.background`, the one that lets a plugin act as the person without
@@ -239,7 +240,9 @@ the hosts their `link-hosts` list; `switcher_rank` asks the first plugin with
 | Event | Needs |
 | --- | --- |
 | `message_create`, `message_update`, `message_delete`, `reaction_add`, `reaction_remove`, `typing` | `messages.read` |
-| `room_selected` | `servers.read` |
+| `room_selected`, `server_join`, `server_remove`, `group_dm_remove` | `servers.read` |
+| `game_start`, `game_stop` | `activity.read` |
+| `composer_change` | `drafts.read` |
 | `voice_state`, `speaking` | `voice.read` |
 | `presence`, `member_join`, `member_leave` | `people.read` |
 | `relationship_add`, `relationship_remove`, `relationship_request` | `relationships.read` |
@@ -382,10 +385,18 @@ of a conversation or a server (Discord's page of 25), and Discord's search rate
 limit is the account's. `drafts.list` answers the drafts held in the composer.
 `account.sessions` lists the devices signed in, from `GET /auth/sessions`
 ([docs.discord.food, authentication](https://docs.discord.food/authentication#auth-session-object)),
-up to 50, and never signs any out. Relationship affinities
-(`GET /users/@me/affinities/users` on the same site) are not available:
-Yapfast never asks for them and holds nothing to answer from, so there is no
-call.
+up to 50, and never signs any out.
+
+**Affinities.** `relationships.affinities`, under `relationships.read`, reads
+Discord's own scores of who the account is closest to, the ones
+ImplicitRelationships sorts by, read-only and asked of Discord each time
+(Yapfast keeps none): `GET /users/@me/affinities/users` (`{ user_id, affinity }`
+each), `GET /users/@me/affinities/v2/users` for `"detailed": true` (the DM,
+call, server-message and overall probabilities and ranks, `is_friend` and the
+two segments), and `GET /users/@me/affinities/guilds` for `"of": "servers"`
+([docs.discord.food, user](https://docs.discord.food/resources/user#get-user-affinities)).
+People are named by their Discord user id, as the relationship events name
+them, and servers as `rooms.list` does; each list is highest first.
 
 **Spotify.** Discord lends the account's linked Spotify an access token
 (`GET /users/@me/connections/spotify/{id}/access-token`), which is how Yapfast
