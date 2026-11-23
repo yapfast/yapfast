@@ -2837,6 +2837,16 @@ pub enum PluginAsk {
     },
     /// `servers.details`.
     ServerDetails { server: String },
+    /// `servers.list`.
+    Servers,
+    /// `people.profile`, with what the open member list says they do.
+    PersonProfile {
+        person: String,
+        server: Option<String>,
+        activities: Activities,
+    },
+    /// `people.friends`, or `people.blocked`.
+    Relations { blocked: bool },
     /// `gifs.favourites`.
     FavouriteGifs,
     /// `media.get` for a file the picture store doesn't hold.

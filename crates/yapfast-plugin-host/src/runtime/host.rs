@@ -300,6 +300,10 @@ fn waits_for_answer(name: &str) -> bool {
             | method::MESSAGES_VOICE
             | method::PEOPLE_BADGES
             | method::SERVERS_DETAILS
+            | method::SERVERS_LIST
+            | method::PEOPLE_FRIENDS
+            | method::PEOPLE_BLOCKED
+            | method::PEOPLE_PROFILE
             | method::GIFS_FAVOURITES
     ) && !method::SPOTIFY.contains(&name)
 }
@@ -316,7 +320,7 @@ fn waits_for_answer(name: &str) -> bool {
 /// Every name `call::method` has belongs here: a method left out is one no
 /// guest can reach, and a test compares the two lists to keep that from
 /// happening.
-const FORWARDED: [&str; 112] = [
+const FORWARDED: [&str; 117] = [
     method::APP_VERSION,
     method::APP_NOW,
     method::APP_LOCALE,
@@ -334,6 +338,11 @@ const FORWARDED: [&str; 112] = [
     method::SERVERS_DETAILS,
     method::MESSAGES_RETAIN_STYLE,
     method::SETTINGS_SET,
+    method::SERVERS_LIST,
+    method::PEOPLE_MEMBERS,
+    method::PEOPLE_FRIENDS,
+    method::PEOPLE_BLOCKED,
+    method::PEOPLE_PROFILE,
     method::GIFS_FAVOURITES,
     method::STORAGE_GET,
     method::STORAGE_SET,
