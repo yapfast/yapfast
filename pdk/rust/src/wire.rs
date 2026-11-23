@@ -316,6 +316,7 @@ pub mod method {
     pub const APP_VERSION: &str = "app.version";
     pub const APP_NOW: &str = "app.now";
     pub const UI_REDECORATE: &str = "ui.redecorate";
+    pub const UI_REDECORATE_MEMBERS: &str = "ui.redecorate_members";
     pub const PEOPLE_BADGES: &str = "people.badges";
     pub const OVERLAY_PICTURE: &str = "overlay.picture";
     pub const SERVERS_DETAILS: &str = "servers.details";
@@ -332,6 +333,7 @@ pub mod method {
     pub const VOICE_SETTINGS: &str = "voice.settings";
     pub const VOICE_SET: &str = "voice.set";
     pub const FILES_SAVE: &str = "files.save";
+    pub const FILES_OPEN: &str = "files.open";
     pub const ASSETS_LIST: &str = "assets.list";
     pub const FS_LIST: &str = "fs.list";
     pub const FS_STAT: &str = "fs.stat";
@@ -415,6 +417,8 @@ pub mod method {
     pub const DISCORD_MARK_READ: &str = "discord.mark_read";
     pub const DISCORD_SET_MUTE: &str = "discord.set_mute";
     pub const DISCORD_OPEN_ROOM: &str = "discord.open_room";
+    pub const UI_OPEN_PROFILE: &str = "ui.open_profile";
+    pub const UI_OPEN_ROLE_SETTINGS: &str = "ui.open_role_settings";
     pub const DISCORD_START_REPLY: &str = "discord.start_reply";
     pub const DISCORD_START_EDIT: &str = "discord.start_edit";
     pub const DISCORD_REACTORS: &str = "discord.reactors";
@@ -741,6 +745,11 @@ pub struct MessageView {
     pub room: String,
     pub author: PersonView,
     pub body: String,
+    /// The body as Discord holds it: a mention is `<@id>`, `<@&role>` or
+    /// `<#channel>` where `body` reads the name the timeline shows. A Matrix
+    /// message's is its `body`.
+    #[serde(default)]
+    pub body_raw: String,
     /// Milliseconds since the Unix epoch.
     pub at: u64,
     #[serde(default)]
@@ -771,6 +780,10 @@ pub struct PersonView {
     pub own: bool,
     #[serde(default)]
     pub bot: bool,
+    /// The address of their avatar, a Discord CDN `https` address an image
+    /// cell can show as it is, when Yapfast has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
 }
 
 /// A file attached to a message.

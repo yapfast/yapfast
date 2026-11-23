@@ -1168,6 +1168,7 @@ pub(crate) fn message_view(
         display_name: None,
         own,
         bot: message.bot,
+        avatar: None,
     };
     // The message as the timeline names it, `d:<id>`, which is what
     // `messages.get`, a decoration, a menu row and every call about a message
@@ -1179,6 +1180,7 @@ pub(crate) fn message_view(
         // As Discord wrote it, its mentions still as `<@id>`: a plugin that
         // wants names calls `people.get`, rather than guessing at Markdown.
         body: message.content.clone(),
+        body_raw: message.content.clone(),
         at: message.timestamp() * 1000,
         edited: message.edited,
         deleted: false,
@@ -2333,6 +2335,40 @@ mod tests {
             },
         );
         assert!(matches!(answer, HostReturn::Error { .. }));
+    }
+
+    /// `ui.open_profile` and `ui.open_role_settings` refuse a server the
+    /// account isn't in, and the profile opens for a person it can see.
+    #[test]
+    fn a_plugin_opens_a_profile_or_a_roles_settings_only_where_the_account_is() {
+        use crate::plugins::state::AppCall;
+        let mut app = unread_and_a_discord_dm();
+        for call in [
+            AppCall::OpenProfile {
+                person: "7".into(),
+                server: Some("404".into()),
+            },
+            AppCall::OpenRoleSettings {
+                server: "404".into(),
+                role: "1".into(),
+            },
+        ] {
+            let (effects, answer) = app.plugins_call(&plugin(), call);
+            assert!(effects.is_empty());
+            assert!(
+                matches!(answer, HostReturn::Error { .. }),
+                "a server this account isn't in is refused"
+            );
+        }
+        assert!(app.state.profile.is_none() && app.state.server_settings.is_none());
+        let (_, answer) = app.plugins_call(
+            &plugin(),
+            AppCall::OpenProfile {
+                person: "discord:7".into(),
+                server: None,
+            },
+        );
+        assert!(matches!(answer, HostReturn::Ok(_)));
     }
 
     /// A plugin's notification names its plugin and the room a click opens,

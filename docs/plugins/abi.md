@@ -205,8 +205,11 @@ keeps.
 An event with a `room` whose payload is an object also carries `room_name`, the
 conversation's name as the sidebar shows it, unless the payload has its own. A
 message's payload says `pinned`, `webhook` (a Discord webhook sent it, so its
-author is the name and picture the webhook gave and no account), and
-`stickers`, `[{ id, name }]`, when it has any.
+author is the name and picture the webhook gave and no account),
+`stickers`, `[{ id, name }]`, when it has any, and `body_raw` beside `body`: the
+text as Discord holds it, each mention `<@id>`, `<@&role>` or `<#channel>` where
+the open conversation's `body` reads the name the timeline shows (a message read
+from another channel has Discord's text in both).
 
 `topics` is there only when something was published to a topic the plugin
 subscribed to; a batch with none has no field at all. Each entry is one
@@ -225,6 +228,7 @@ one call with several events rather than one call each.
 | `typing` | `{ "name": … }` | Discord's gateway, for any channel the account may read |
 | `presence` | `{ "person": …, "name": …, "presence": "online"\|"idle"\|"dnd"\|"offline", "friend"? }` | The open room's member list, once per person whose presence moved; the first list of a conversation says nothing, and someone who left is not reported. A friend's presence comes too, wherever they are, with no room and `"friend": true`, from the friends list Yapfast keeps |
 | `speaking` | `{ "person": …, "speaking": true\|false }` | The call's own voice state, once per person whose voice started or stopped, which is what `discord_audio` hears in its frames |
+| `profile_open` | `{ "person": …, "server"?: …, "large": …, "beside_dm": … }` | A person's profile opened: the card, the full profile (`large`) or the one beside a DM (`beside_dm`), with the server it shows them in; once each time it opens, with `people.read`. Draw `profile.badges` and `profile.section` for them with `ui.set_slot`'s `person` |
 | `member_join` | `{ "person": …, "name": … }` | The open room's member list, once per person who appeared in it since its last list; the first list of a conversation says nothing |
 | `member_leave` | `{ "person": … }` | The same list, once per person who left it |
 | `spotify_state` | `spotify.now`'s answer, or `{ "playing": false }` | The song the session shares for the linked Spotify, once per change |
@@ -527,6 +531,8 @@ reaches REST.
 | `discord.mark_read` | `{ room }` | `true` | Marks a conversation, server, category or folder read, as its menu does |
 | `discord.set_mute` | `{ room, muting }` | `true` | Mutes a conversation, channel or server; `muting` is `"off"`, `"always"` or `{ "minutes": n }` |
 | `discord.open_room` | `{ room }` | `true` | Opens it where a click in the sidebar does |
+| `ui.open_profile` | `{ person, server? }` | `true` | Opens the person's full profile as a click on their name does, as the open conversation shows them; `server`, when given, must be one the account is in |
+| `ui.open_role_settings` | `{ server, role }` | `true` | Opens the server's settings on Roles with that role in the editor, as Server Settings → Roles does; an error when the account can't open that server's settings |
 | `discord.start_reply` | `{ room, message }` | `true` | Puts the composer in reply to a message of the room on screen |
 | `discord.start_edit` | `{ room, message }` | `true` | The same for an edit, when it's this account's to edit |
 | `discord.reactors` | `{ room, message }` | `[{ emoji, count, me }]` | The reactions the open timeline holds for a message, and how many gave each |
@@ -539,7 +545,7 @@ nothing: Yapfast answers about what it holds. A server action the person has no
 permission for is an `error` too — `servers.manage` is what lets a plugin ask,
 and the person's own roles are what lets it happen.
 
-`discord.open_room`, `start_reply` and `start_edit` need no capability and do
+`discord.open_room`, `ui.open_profile`, `ui.open_role_settings`, `start_reply` and `start_edit` need no capability and do
 need a recent user gesture: a plugin can't move the window or write the composer
 while nobody is there. Without one they answer `denied`.
 
@@ -754,10 +760,10 @@ the services' own, and the sources).
 | `messages.retain_style` | `{ red_text?, red_ground?, strike?, faded?, tag? }`, with `messages.retain` | `true`: how a kept deleted message is drawn, any of these together, each left out staying as it was; red text, a soft red ground and a `deleted` tag beside the time (its deletion time on hover) until a plugin says. A kept row's menu has Copy text, Copy Message ID and Hide this deleted message |
 | `settings.set` | `{ key, value }` | `true`: writes one of the plugin's own settings, checked as the page checks the person's typing, a select by its option's value; a list or widget setting isn't written whole. The page shows it and `settings.on_change` hears of it |
 | `people.profile` | `{ person, server? }`, with `people.read` | `{ id, name, username, pronouns?, bio?, banner?, accent?, theme_colours?, created_ms, joined_ms?, friend_since_ms?, role_names, mutual_servers: [{ id, nick? }], mutual_friends, connections: [{ kind, name, verified, url? }], activities: [{ kind, name, details?, state?, start_ms?, end_ms?, url?, large_image?, application_id? }] }`, answered later. Activities are the open member list's; Discord sends other people's activity buttons as labels only, so no button address is there to give |
-| `servers.list` | `{}`, with `servers.read` | `[{ id, name, icon?, muted, muted_channels }]`: the account's servers, each icon's address, whether the account muted it, and its channels and categories muted now |
-| `people.members` | `{}`, with `people.read` | `[{ person, roles, presence?, colour?, activity?, timed_out_until? }]`, the open conversation's member list as Yapfast made it, answered at once |
-| `people.friends`, `people.blocked` | `{}`, with `people.read` | `[{ id, name, username?, avatar }]`: the account's friends, or those it blocked |
-| `servers.details` | `{ server }`, with `servers.read` | `{ roles: [{ id, name, colour?, icon?, position, permissions, mentionable, managed }], emojis: [{ id, name, animated, url, available }], stickers: [{ id, name, format, url }] }`, highest role first, from what Discord sent the account (a role's members aren't listed: Discord sends a server's members a list at a time) |
+| `servers.list` | `{}`, with `servers.read` | `[{ id, name, icon?, muted, muted_channels, permissions }]`: the account's servers, each icon's address, whether the account muted it, its channels and categories muted now, and what the account may do there (Discord's bit field as a decimal string, its roles' together, every bit for the owner or an administrator, none while timed out) |
+| `people.members` | `{}`, with `people.read` | `[{ person, server?, roles, presence?, colour?, activity?, timed_out_until? }]`, the open conversation's member list as Yapfast made it, `server` the id of the server it is (none in a DM or a group), answered at once |
+| `people.friends`, `people.blocked` | `{}`, with `people.read` | `[{ id, name, username?, avatar, since? }]`: the account's friends, or those it blocked; a friend's `since` is when the friendship began, in Unix milliseconds, from Discord's relationship `since` when it sent one |
+| `servers.details` | `{ server }`, with `servers.read` | `{ roles: [{ id, name, colour?, icon?, position, permissions, mentionable, managed }], emojis: [{ id, name, animated, url, available }], stickers: [{ id, name, format, url }], permissions }`, highest role first, `permissions` the account's there as `servers.list` gives them, from what Discord sent the account (a role's members aren't listed: Discord sends a server's members a list at a time) |
 | `gifs.favourites` | `{}`, with `media.read` | `[{ url, src, video, width, height }]`, the account's favourite GIFs in their order |
 | `people.badges` | `{ person, server? }`, with `people.read` | `[{ id, description, icon, link? }]`: the person's Discord badges, from their profile in that server or outside any, as Discord's profile gives them |
 | `relationships.affinities` | `{ of?: "users" \| "servers", detailed? }`, or none for the people | `{ users: [{ person, affinity, is_friend?, user_segment?, other_user_segment?, dm_probability?, dm_rank?, vc_probability?, vc_rank?, server_message_probability?, server_message_rank?, communication_probability?, communication_rank? }] }` or `{ servers: [{ server, affinity }] }`, highest first |
@@ -864,7 +870,7 @@ call this account is in says who talks); `messages.get` and `messages.history` t
 conversation on screen from the timeline Yapfast keeps, and any other Discord
 conversation the account can read by asking Discord as its client asks (a page
 of at most 100, `before` a message's id), answered later; and
-`people.get` and `people.member` the account, the open room's members and, for `people.get`, the friends. `rooms.selected` names the conversation that is open. Each read needs the capability
+`people.get` and `people.member` the account, the open room's members and, for `people.get`, the friends. A person (`PersonView`, in these answers, `people.members` and a message's `author`) carries `avatar`, their avatar's Discord CDN `https` address when Yapfast has one, which an image cell shows as it is. `rooms.selected` names the conversation that is open. Each read needs the capability
 [`permissions.md`](permissions.md) gives it, and one answer is one frame: a page
 stops at 1 MiB rather than being cut.
 
@@ -881,7 +887,9 @@ The `ui` calls take a widget tree, the rows of cells
 | `overlay.set` | `{ sprites: [{ id, image, x, y, width?, height?, crop?, opacity?, clickable? }], fps?, pointer? }`, with `overlay` | `true`; frames arrive at `yf_input` as `overlay_frame` ([the overlay](interface.md#the-overlay)), and with `pointer` also each time the pointer moves, at any pace, 0 included |
 | `overlay.picture` | `{ bytes_base64 }`, with `overlay` | `{ image: "held:<n>" }`, the name a sprite's `image` uses: a PNG, JPEG, GIF or WebP the plugin holds (a sheet the person chose, one it fetched), at most 8 MiB, 16 held and the oldest let go past that |
 | `overlay.clear` | `{}` | `true` |
+| `ui.set_slot` on `profile.badges` or `profile.section` | `{ slot, tree, part?, person? }` | With `person`, the tree is that person's alone: each plugin keeps one drawing per person (the last 32) and one without `person` for every other profile; `ui.clear_slot { slot, person? }` takes one person's away, or all of them |
 | `ui.redecorate` | `{}` | `true`: what this plugin drew under messages is forgotten and the rows on screen are asked again, for an answer that changed (a review that loaded, a setting of its own) |
+| `ui.redecorate_members` | `{}` | `true`: the member-list badges this plugin gave (`member.decorate`) are asked for again for the people on screen; they stay drawn until it answers |
 | `identity.refresh` | `{ person? }` | `true`: what plugins said about that person, or everyone, is forgotten, and a card showing them asks again |
 
 A drawing doesn't wait for the interface: the call is answered as soon as the

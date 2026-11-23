@@ -173,7 +173,7 @@ kinds of trigger are read:
 The event kinds are `message_create`, `message_update`, `message_delete`,
 `reaction_add`, `reaction_remove`, `room_selected`, `voice_state`, `app_focus`,
 `account_ready`, `spotify_state`, and the opt-in coalesced ones, `typing`,
-`presence`, `speaking`, `member_join` and `member_leave`. A plugin that holds `messages.intercept` is activated at startup
+`presence`, `speaking`, `member_join`, `member_leave` and `profile_open`. A plugin that holds `messages.intercept` is activated at startup
 whether or not it says so, because the first message must not go out before it
 is ready.
 
@@ -244,7 +244,7 @@ menu's subject as its `target`:
 | `image` | A picture's menu in a message | Its attachment, `<message>:<index>` |
 | `sticker` | A sticker's menu in a message | The sticker's id |
 | `emoji` | A reaction's right-click | The reaction's key, as `messages.react` takes it |
-| `role` | A role's right-click on a profile | The role's id |
+| `role` | A role's right-click on a profile | `<server>:<role>`, the server the profile shows (the open conversation's) and the role's id; the role's id alone outside a server |
 | `composer` | The composer's menu | The room |
 | `attach` | The composer's + menu | The room |
 

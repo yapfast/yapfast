@@ -68,11 +68,15 @@ pub enum EventKind {
     GameStop,
     /// The text in a composer changed: `drafts.read`. Opt-in and coalesced.
     ComposerChange,
+    /// A person's profile opened, as a card or full: whose, and in which
+    /// server, so a plugin draws its `profile.badges` and `profile.section`
+    /// for them: `people.read`.
+    ProfileOpen,
 }
 
 impl EventKind {
     /// Every kind a manifest may name after `event:`.
-    pub const ALL: [EventKind; 25] = [
+    pub const ALL: [EventKind; 26] = [
         EventKind::MessageCreate,
         EventKind::MessageUpdate,
         EventKind::MessageDelete,
@@ -98,6 +102,7 @@ impl EventKind {
         EventKind::GameStart,
         EventKind::GameStop,
         EventKind::ComposerChange,
+        EventKind::ProfileOpen,
     ];
 
     /// The name written after `event:` in a manifest.
@@ -128,6 +133,7 @@ impl EventKind {
             EventKind::GameStart => "game_start",
             EventKind::GameStop => "game_stop",
             EventKind::ComposerChange => "composer_change",
+            EventKind::ProfileOpen => "profile_open",
         }
     }
 
@@ -278,6 +284,11 @@ pub struct MessageView {
     pub room: String,
     pub author: PersonView,
     pub body: String,
+    /// The body as Discord holds it: a mention is `<@id>`, `<@&role>` or
+    /// `<#channel>` where `body` reads the name the timeline shows. A Matrix
+    /// message's is its `body`.
+    #[serde(default)]
+    pub body_raw: String,
     /// Milliseconds since the Unix epoch.
     pub at: u64,
     #[serde(default)]
@@ -333,6 +344,10 @@ pub struct PersonView {
     pub own: bool,
     #[serde(default)]
     pub bot: bool,
+    /// The address of their avatar, a Discord CDN `https` address an image
+    /// cell can show as it is, when Yapfast has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
 }
 
 /// A file attached to a message.

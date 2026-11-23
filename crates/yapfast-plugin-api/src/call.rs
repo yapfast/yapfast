@@ -77,6 +77,9 @@ pub mod method {
     /// Ask again what it draws under messages: decorations are asked for and
     /// kept, and a plugin whose answer changed says so with this.
     pub const UI_REDECORATE: &str = "ui.redecorate";
+    /// Ask again what badge it gives the people the member list shows
+    /// (`member.decorate`): its badges are kept and asked for once too.
+    pub const UI_REDECORATE_MEMBERS: &str = "ui.redecorate_members";
     /// Ask again how a person looks, or everyone: identities are kept too.
     pub const IDENTITY_REFRESH: &str = "identity.refresh";
     pub const MEDIA_GET: &str = "media.get";
@@ -107,6 +110,10 @@ pub mod method {
     pub const DISCORD_MARK_READ: &str = "discord.mark_read";
     pub const DISCORD_SET_MUTE: &str = "discord.set_mute";
     pub const DISCORD_OPEN_ROOM: &str = "discord.open_room";
+    /// Open a person's full profile, behind a click.
+    pub const UI_OPEN_PROFILE: &str = "ui.open_profile";
+    /// Open a role in its server's settings, behind a click.
+    pub const UI_OPEN_ROLE_SETTINGS: &str = "ui.open_role_settings";
     pub const DISCORD_START_REPLY: &str = "discord.start_reply";
     pub const DISCORD_START_EDIT: &str = "discord.start_edit";
     pub const DISCORD_REACTORS: &str = "discord.reactors";
@@ -202,7 +209,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 121] = [
+    pub const ALL: [&str; 124] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -245,6 +252,7 @@ pub mod method {
         UI_TOAST,
         UI_OPEN_DIALOG,
         UI_REDECORATE,
+        UI_REDECORATE_MEMBERS,
         IDENTITY_REFRESH,
         MEDIA_GET,
         MESSAGES_SEND,
@@ -268,6 +276,8 @@ pub mod method {
         DISCORD_MARK_READ,
         DISCORD_SET_MUTE,
         DISCORD_OPEN_ROOM,
+        UI_OPEN_PROFILE,
+        UI_OPEN_ROLE_SETTINGS,
         DISCORD_START_REPLY,
         DISCORD_START_EDIT,
         DISCORD_REACTORS,
@@ -1599,6 +1609,17 @@ pub struct SetSlot {
     pub tree: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part: Option<String>,
+    /// For `profile.badges` and `profile.section`: whose profile the tree is
+    /// for, as `profile_open` named them. Each person keeps their own drawing
+    /// (the last [`SetSlot::PEOPLE`] people per plugin and slot); without it
+    /// the tree is the plugin's drawing for every profile with none of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person: Option<String>,
+}
+
+impl SetSlot {
+    /// How many people's profile drawings one plugin keeps in a slot.
+    pub const PEOPLE: usize = 32;
 }
 
 /// `ui.set_slot` and `ui.clear_slot`'s answer: whether the interface drew
@@ -1632,6 +1653,10 @@ impl SlotDrawn {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClearSlot {
     pub slot: String,
+    /// For a profile slot: only that person's drawing goes; without it, all
+    /// of the plugin's in the slot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person: Option<String>,
 }
 
 /// `ui.notice` and `ui.toast`: a line for the person, under the plugin's
@@ -1823,6 +1848,11 @@ pub struct ActivityView {
     /// A stream's address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// What its title opens, where Discord's client has one: a Spotify
+    /// song's page (`https://open.spotify.com/track/<id>`). Discord never
+    /// sends other people's activity buttons' addresses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub large_image: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1842,6 +1872,12 @@ pub struct ServerView {
     /// Its channels and categories the account muted, by id, now.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub muted_channels: Vec<String>,
+    /// What the account may do there, Discord's bit field as a decimal
+    /// string: its roles' permissions together (every bit for the owner or an
+    /// administrator), none while it is timed out; a channel's overwrites
+    /// aren't in it.
+    #[serde(default)]
+    pub permissions: String,
 }
 
 /// One of `people.friends`' or `people.blocked`' answers.
@@ -1854,6 +1890,10 @@ pub struct RelationView {
     /// The address of their avatar.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub avatar: String,
+    /// When the friendship began, in Unix milliseconds: Discord's
+    /// relationship `since`, for a friend when Discord sent it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<u64>,
 }
 
 /// `settings.set`: one of the plugin's own settings, as its manifest declares
@@ -1895,6 +1935,12 @@ pub struct ServerDetailsView {
     pub roles: Vec<RoleView>,
     pub emojis: Vec<ServerEmojiView>,
     pub stickers: Vec<ServerStickerView>,
+    /// What the account may do there, Discord's bit field as a decimal
+    /// string: its roles' permissions together (every bit for the owner or an
+    /// administrator), none while it is timed out; a channel's overwrites
+    /// aren't in it.
+    #[serde(default)]
+    pub permissions: String,
 }
 
 /// A server's role, highest first.
@@ -1949,6 +1995,24 @@ pub struct BadgeView {
     pub link: Option<String>,
 }
 
+/// `ui.open_profile`: a person's full profile, as a click on their name opens
+/// it, optionally in a server the account is in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpenProfile {
+    pub person: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+}
+
+/// `ui.open_role_settings`: one role in its server's settings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpenRoleSettings {
+    pub server: String,
+    pub role: String,
+}
+
 /// `people.get`: one person the application knows of.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PeopleGet {
@@ -1967,6 +2031,10 @@ pub struct PeopleMember {
 pub struct MemberView {
     #[serde(flatten)]
     pub person: crate::event::PersonView,
+    /// The server whose member list this is, by its id; none for a DM's or
+    /// a group's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
     /// The ids of their roles in that server, as far as Yapfast knows.
     #[serde(default)]
     pub roles: Vec<String>,

@@ -106,6 +106,7 @@ impl yapfast_plugins::bridge::world::World for World {
                 .iter()
                 .map(|member| MemberView {
                     person: person(member),
+                    server: room_server(&members.room),
                     roles: member.roles.iter().cloned().collect(),
                     presence: member
                         .presence
@@ -533,6 +534,7 @@ impl World {
                 display_name: me.username.clone(),
                 own: true,
                 bot: false,
+                avatar: web_avatar(me.avatar.as_deref()),
             });
         }
         let member = held.members.as_ref().and_then(|members| {
@@ -568,6 +570,7 @@ impl World {
                 .find(|member| member.id == id)
                 .map(|member| MemberView {
                     person: person(member),
+                    server: room_server(&members.room),
                     roles: member.roles.iter().cloned().collect(),
                     presence: member
                         .presence
@@ -635,7 +638,17 @@ fn person(member: &ChatMember) -> PersonView {
         display_name: member.username.clone(),
         own: false,
         bot: member.bot,
+        avatar: web_avatar(member.avatar.as_deref()),
     }
+}
+
+/// An avatar's address as a plugin is given it: an `https` one only (a
+/// Discord CDN address, which an image cell shows through Yapfast's own
+/// session), never a Matrix `mxc://` or a local path.
+pub fn web_avatar(avatar: Option<&str>) -> Option<String> {
+    avatar
+        .filter(|url| url.starts_with("https://"))
+        .map(str::to_owned)
 }
 
 /// A message of the open room as a plugin sees it.
@@ -653,8 +666,10 @@ fn message_view(message: &ChatMessage, room: &str) -> MessageView {
             display_name: None,
             own: message.own,
             bot: message.bot,
+            avatar: web_avatar(message.avatar.as_deref()),
         },
         body: message.body.clone(),
+        body_raw: raw_body(message, room),
         at: message.timestamp * 1000,
         edited: message.edited,
         deleted: message.deleted,
@@ -676,6 +691,49 @@ fn message_view(message: &ChatMessage, room: &str) -> MessageView {
         webhook: message.webhook,
         stickers: chat_stickers(message),
     }
+}
+
+/// A timeline message's body as Discord holds it: each mention the timeline
+/// shows by name (`@Bob`, `@Mods`, `#general`) put back as `<@id>`,
+/// `<@&role>` or `<#channel>`, where the body says that name at the places
+/// its mention notes. `@everyone` and `@here` read the same either way, and a
+/// Matrix room's body is what it is.
+pub fn raw_body(message: &ChatMessage, room: &str) -> String {
+    use crate::mention::Target;
+    if crate::discord::parse_room(room).is_none() || message.mentions.is_empty() {
+        return message.body.clone();
+    }
+    let mut spans: Vec<(usize, usize, String)> = Vec::new();
+    for mention in &message.mentions {
+        let token = match &mention.target {
+            Target::User(id) => format!("<@{id}>"),
+            Target::Role(id) => format!("<@&{id}>"),
+            Target::Channel(room) => match crate::discord::parse_room(room) {
+                Some((_, channel)) => format!("<#{channel}>"),
+                None => continue,
+            },
+            Target::Everyone => continue,
+        };
+        for &at in &mention.at {
+            let end = at + mention.text.len();
+            if message.body.get(at..end) == Some(mention.text.as_str()) {
+                spans.push((at, end, token.clone()));
+            }
+        }
+    }
+    spans.sort_by_key(|(at, ..)| *at);
+    let mut raw = String::with_capacity(message.body.len());
+    let mut from = 0;
+    for (at, end, token) in spans {
+        if at < from {
+            continue;
+        }
+        raw.push_str(&message.body[from..at]);
+        raw.push_str(&token);
+        from = end;
+    }
+    raw.push_str(&message.body[from..]);
+    raw
 }
 
 /// The stickers a message of the timeline carries, by the id their picture's
@@ -952,7 +1010,7 @@ mod tests {
             name: "Bo".to_owned(),
             username: Some("bo".to_owned()),
             role: crate::chat::Role::Member,
-            avatar: None,
+            avatar: Some("https://cdn.discordapp.com/avatars/2/a.png".to_owned()),
             decoration: None,
             nameplate: None,
             style: None,
@@ -975,6 +1033,16 @@ mod tests {
             .expect("the server is open")
             .expect("the member");
         assert_eq!(found.person.name, "Bo");
+        assert_eq!(
+            found.person.avatar.as_deref(),
+            Some("https://cdn.discordapp.com/avatars/2/a.png"),
+            "with the avatar an image cell can show"
+        );
+        assert_eq!(
+            found.server.as_deref(),
+            Some("1"),
+            "the list says its server"
+        );
         assert_eq!(found.roles, ["7"]);
         assert_eq!(found.presence.as_deref(), Some("dnd"));
         assert_eq!(found.colour, Some(0x00ff00));
@@ -998,6 +1066,36 @@ mod tests {
             Some(true),
             "the account itself is known without a member list"
         );
+    }
+
+    #[test]
+    fn a_body_raw_puts_mentions_back_as_discord_holds_them() {
+        use crate::mention::{Mentioned, Target};
+        let mention = |text: &str, target: Target, at: usize| Mentioned {
+            text: text.to_owned(),
+            target,
+            color: None,
+            at: vec![at],
+        };
+        let mut said = (*message("1", "hi @Bob and @Mods in #general, @everyone")).clone();
+        said.mentions = vec![
+            mention("@Bob", Target::User("11".into()), 3),
+            mention("@Mods", Target::Role("20".into()), 12),
+            mention("#general", Target::Channel("discord:1:30".into()), 21),
+            mention("@everyone", Target::Everyone, 31),
+        ];
+        assert_eq!(
+            raw_body(&said, "discord:1:2"),
+            "hi <@11> and <@&20> in <#30>, @everyone"
+        );
+        assert_eq!(
+            raw_body(&said, "!room:matrix.org"),
+            said.body,
+            "a Matrix body is what it is"
+        );
+        // An offset that no longer reads the name changes nothing.
+        said.mentions[0].at = vec![0];
+        assert!(raw_body(&said, "discord:1:2").starts_with("hi @Bob and <@&20>"));
     }
 
     #[test]

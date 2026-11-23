@@ -318,6 +318,14 @@ impl Session {
                 });
                 HostReturn::Ok(serde_json::Value::Bool(true))
             }
+            call::method::UI_REDECORATE_MEMBERS => {
+                // Its badges stay drawn until it answers again, so the list
+                // doesn't blink; the people on screen are asked again.
+                shared.announce(Notice::RedecorateMembers {
+                    plugin: plugin.clone(),
+                });
+                HostReturn::Ok(serde_json::Value::Bool(true))
+            }
             call::method::IDENTITY_REFRESH => {
                 let person = call
                     .payload
@@ -429,7 +437,7 @@ impl Session {
                     Ok(request) => request,
                     Err(error) => return wrong_payload(method, error),
                 };
-                self.clear_paint(plugin, &request.slot)
+                self.clear_paint(plugin, &request.slot, request.person)
             }
             call::method::UI_NOTICE | call::method::UI_TOAST => {
                 let request: Line = match call.parse() {
@@ -462,6 +470,7 @@ impl Session {
                         slot: Slot::Dialog.id().to_owned(),
                         tree: request.tree,
                         part: None,
+                        person: None,
                     },
                     request.subject,
                 )
