@@ -2031,6 +2031,8 @@ pub struct ChatMessage {
     pub color: Option<u32>,
     /// The author is a Discord bot or webhook.
     pub bot: bool,
+    /// A Discord webhook sent it: the author is the name it gave.
+    pub webhook: bool,
     /// The server tag the author wears by their name, on Discord.
     pub tag: Option<ServerTag>,
     /// Forwarded on Discord: its body, files and embeds are the original's.
@@ -5402,6 +5404,21 @@ pub struct Alert {
     pub call: bool,
     /// A message mentioning this account.
     pub mention: bool,
+    /// The plugin that sent it with `notify.send`, which a click on it may
+    /// be for.
+    pub plugin: Option<PluginAlert>,
+}
+
+/// A plugin's own notification: which plugin, and what a click on it does
+/// when the plugin asked for one with a room or an id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginAlert {
+    pub plugin: String,
+    /// The click hands the plugin a `clicked` input with `id`, and opens
+    /// `room` when it names one.
+    pub click: bool,
+    pub id: String,
+    pub room: Option<String>,
 }
 
 /// What woke the actor. Each network's own events are handled by its module.

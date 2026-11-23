@@ -838,11 +838,14 @@ pub struct SendMessage {
 impl SendMessage {
     /// The most files one message carries, as Discord's own limit.
     pub const MAX_FILES: usize = 10;
+    /// The largest file a plugin sends, by whatever path it comes.
+    pub const MAX_FILE_BYTES: u64 = 10 << 20;
 }
 
-/// One file a plugin sends with a message: bytes it made, base64, or one of
-/// its own assets by name, and never both. The name is what Discord shows,
-/// a file name and no path.
+/// One file a plugin sends with a message: bytes it made, base64, one of its
+/// own assets by name, or a body `http.fetch` kept for `http.read` by its
+/// `body_id`, and exactly one of them. The name is what Discord shows, a file
+/// name and no path.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Attachment {
@@ -851,6 +854,12 @@ pub struct Attachment {
     pub bytes_base64: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset: Option<String>,
+    /// A fetched file too large for one answer, as `http.fetch` named it
+    /// (`body_id`): sent from where it is kept, never through the plugin, at
+    /// most [`SendMessage::MAX_FILE_BYTES`]. The body stays kept for
+    /// `http.read` afterwards.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<u64>,
     /// Covered until clicked, as a person's spoiler is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub spoiler: bool,
@@ -1083,9 +1092,17 @@ pub struct InsertText {
 }
 
 /// `notify.send`: a line for the person, as the OS notification shows it.
+///
+/// With `room` or `id`, a click on the notification is the person's: it opens
+/// `room` (a conversation this account can see), counts as their gesture for
+/// the plugin, and hands the plugin a `clicked` input with `id`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotifySend {
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
 }
 
 /// `clipboard.write`: text for the clipboard.
@@ -1528,9 +1545,17 @@ pub struct ClearSlot {
 
 /// `ui.notice` and `ui.toast`: a line for the person, under the plugin's
 /// name. `text` is markdown for a notice and plain text for a toast.
+///
+/// A toast also takes `room` and `id`, as `notify.send` does: a click on it
+/// opens `room`, counts as the person's gesture for the plugin and hands it a
+/// `clicked` input with `id`. A notice takes neither.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Line {
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
 }
 
 /// `ui.open_dialog`: a widget tree to ask the person something with; the

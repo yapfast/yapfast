@@ -204,8 +204,9 @@ keeps.
 
 An event with a `room` whose payload is an object also carries `room_name`, the
 conversation's name as the sidebar shows it, unless the payload has its own. A
-message's payload says `pinned`, and `stickers`, `[{ id, name }]`, when it has
-any.
+message's payload says `pinned`, `webhook` (a Discord webhook sent it, so its
+author is the name and picture the webhook gave and no account), and
+`stickers`, `[{ id, name }]`, when it has any.
 
 `topics` is there only when something was published to a topic the plugin
 subscribed to; a batch with none has no field at all. Each entry is one
@@ -499,7 +500,7 @@ so nothing waits on a person:
 | `composer.get_draft` | `{ room, detail? }` | The person's draft there, as a string; with `detail`, `{ body, caret, selection }`, the caret and the selection `[start, end]` (or null) as byte offsets in the body, as the composer shows them in the open conversation (the end of the draft elsewhere) |
 | `composer.set_draft` | `{ room, body }` | Replaces it, which the composer shows at once |
 | `composer.insert` | `{ room, text }` | Writes after it, never over it |
-| `notify.send` | `{ text }` | One OS notification, titled with the plugin |
+| `notify.send` | `{ text, room?, id? }` | One OS notification, titled with the plugin and tagged with it; with `room` (a conversation this account can see, refused otherwise) or `id`, a click on it opens `room`, is the person's gesture for the plugin, and arrives at `yf_input` as `{ "kind": "clicked", "from": "notification", "id": … }` (`id` empty when only a room was given) |
 | `clipboard.write` | `{ text }` | Puts text on the clipboard |
 | `open.url` | `{ url }` | Opens a page the way a message's link does |
 | `media.get` | `{ url }` | The bytes of an attachment, an avatar or an emoji the picture store already keeps; `{ "bytes": 1234, "bytes_base64": "…" }`, and never a fetch |
@@ -717,8 +718,12 @@ the services' own, and the sources).
 | `spotify.shuffle` | `{ on }` | `true` |
 | `spotify.repeat` | `{ mode }`: `off`, `track` or `context` | `true` |
 
-An attachment is `{ name, bytes_base64 }` or `{ name, asset }`, never both, and
-`spoiler: true` covers it until clicked. `messages.send` takes `attachments` as
+An attachment is `{ name, bytes_base64 }`, `{ name, asset }` or `{ name, body }`,
+exactly one of them, and `spoiler: true` covers it until clicked. `body` is the
+`body_id` `http.fetch` answered for a file too large for one answer: it goes from
+where Yapfast keeps it, never through the plugin, the plugin's own body only and
+at most 10 MiB, and stays kept for `http.read` after. A fetched file small
+enough to come back as `body_base64` goes as `bytes_base64`. `messages.send` takes `attachments` as
 well, with `messages.attach` declared. `place` is a room's id or a server's, and
 `query` takes the search box's filters. A Spotify call that fails says why: no
 Spotify linked, Premium needed, nothing playing on any device, or Spotify's own
@@ -821,7 +826,7 @@ The `ui` calls take a widget tree, the rows of cells
 | `ui.set_slot` | `{ "slot": "banner", "tree": { … } }`, and `"part": "now-playing"` for one of the names the manifest's `parts` gives that slot | `{ "drawn": true }`, or `{ "drawn": false, "reason": … }` for a slot this build has no place for, a tree over its cap, one that isn't a tree, or a part the manifest doesn't give that slot |
 | `ui.clear_slot` | `{ "slot": "banner" }` | `{ "drawn": true }` |
 | `ui.notice` | `{ "text": "…" }`, markdown | `{ "drawn": true }`; an empty line is an error |
-| `ui.toast` | `{ "text": "…" }`, plain text | `{ "drawn": true }` |
+| `ui.toast` | `{ "text": "…", "room"?, "id"? }`, plain text | `{ "drawn": true }`; with `room` or `id`, a click on the toast (not on a widget of its own or Dismiss) opens `room` while this account can see it, takes the toast away, is the person's gesture for the plugin and arrives as `{ "kind": "clicked", "from": "toast", "id": … }`; a `ui.notice` with either is an error |
 | `ui.open_dialog` | `{ "tree": { … }, "subject"? }`, `subject` what the dialog is about (a message or person a menu row asked about), which its widgets' inputs name; the open conversation when left out | `{ "drawn": true }`; a second dialog from one plugin replaces the first |
 | `overlay.set` | `{ sprites: [{ id, image, x, y, width?, height?, crop?, opacity?, clickable? }], fps?, pointer? }`, with `overlay` | `true`; frames arrive at `yf_input` as `overlay_frame` ([the overlay](interface.md#the-overlay)), and with `pointer` also each time the pointer moves, at any pace, 0 included |
 | `overlay.picture` | `{ bytes_base64 }`, with `overlay` | `{ image: "held:<n>" }`, the name a sprite's `image` uses: a PNG, JPEG, GIF or WebP the plugin holds (a sheet the person chose, one it fetched), at most 8 MiB, 16 held and the oldest let go past that |
