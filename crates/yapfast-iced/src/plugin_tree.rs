@@ -185,7 +185,7 @@ fn rows_view<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let theme = paint.look.theme;
     let mut rows = column![].spacing(6).width(Length::Fill);
-    for line in lines {
+    for (at, line) in lines.iter().enumerate() {
         // A row's cells sit side by side while they fit, and the ones that
         // don't move to a line of their own: every cell keeps its natural
         // width, so a narrow card stacks a row rather than crushing its text
@@ -227,19 +227,54 @@ fn rows_view<'a, M: Clone + 'a>(
         };
         let mut drawn = drawn;
         if line.framed {
-            let ground = theme.raised;
+            // A card on whatever it lies on (a settings page's card, a
+            // dialog, a toast): a wash over that ground and a hairline
+            // round it, so it shows on every one of them.
+            let (ground, edge) = (theme.wash(0.04), theme.line);
             drawn = container(drawn)
-                .padding(10)
+                .padding(12)
                 .width(Length::Fill)
-                .style(move |_| style::rounded(ground, 8))
+                .style(move |_| container::Style {
+                    background: Some(ground.into()),
+                    border: style::edge(edge, 8.0),
+                    ..container::Style::default()
+                })
                 .into();
         } else if line.indent > 0 {
             let indent = f32::from(line.indent.min(3)) * 16.0;
             drawn = row![Space::new().width(indent), drawn].into();
         }
+        // Settings' rhythm: a group's caption, a setting's row and a row of
+        // end buttons stand further from what is over them.
+        let above = if at == 0 { 0.0 } else { room_above(line) };
+        if above > 0.0 {
+            drawn = container(drawn)
+                .padding(iced::Padding {
+                    top: above,
+                    ..iced::Padding::ZERO
+                })
+                .width(Length::Fill)
+                .into();
+        }
         rows = rows.push(drawn);
     }
     rows.into()
+}
+
+/// The room a row takes over the 6 px between rows: 10 more over a group's
+/// caption, 6 over a setting's row (a described toggle's too), 6 over a row
+/// of buttons at its end, as a dialog's are.
+fn room_above(line: &Row) -> f32 {
+    let Some(first) = line.cells.first() else {
+        return 0.0;
+    };
+    match first.kind {
+        Kind::Caption => 10.0,
+        Kind::Setting => 6.0,
+        Kind::Toggle if !first.description.is_empty() => 6.0,
+        _ if line.cells.iter().all(|cell| cell.end) => 6.0,
+        _ => 0.0,
+    }
 }
 
 /// A cell that takes its row's whole width rather than its own.
@@ -253,6 +288,8 @@ fn wide(kind: Kind) -> bool {
             | Kind::Textarea
             | Kind::List
             | Kind::Setting
+            | Kind::Item
+            | Kind::Empty
     )
 }
 
@@ -293,6 +330,34 @@ pub fn kit_icon(name: &str) -> Option<crate::icons::Icon> {
         "refresh" => Icon::Refresh,
         "search" => Icon::Search,
         "settings" => Icon::Settings,
+        "inbox" => Icon::Inbox,
+        "users" => Icon::Users,
+        "user" => Icon::User,
+        "message" => Icon::MessageCircle,
+        "image" => Icon::Image,
+        "clock" => Icon::Clock,
+        "eye" => Icon::Eye,
+        "eye-off" => Icon::EyeOff,
+        "shield" => Icon::Shield,
+        "file" => Icon::File,
+        "sticker" => Icon::Sticker,
+        "gif" => Icon::Gif,
+        "trash" => Icon::Trash,
+        "copy" => Icon::Copy,
+        "pencil" => Icon::Pencil,
+        "plus" => Icon::Plus,
+        "check" => Icon::Check,
+        "close" => Icon::X,
+        "mic" => Icon::Mic,
+        "hash" => Icon::Hash,
+        "palette" => Icon::Palette,
+        "history" => Icon::History,
+        "ban" => Icon::Ban,
+        "at" => Icon::AtSign,
+        "calendar" => Icon::Calendar,
+        "globe" => Icon::Community,
+        "smile" => Icon::Smile,
+        "forward" => Icon::Forward,
         _ => return None,
     })
 }
@@ -404,6 +469,8 @@ fn cell_body<'a, M: Clone + 'a>(
                 .view(paint.look)
         }
         Kind::Setting => setting(paint, cell, message),
+        Kind::Item => item(paint, cell, message),
+        Kind::Empty => empty(paint, cell),
         Kind::Toggle => {
             let checked = paint.local.checked(cell);
             let on = Some(set(if checked { "false" } else { "true" }.to_owned()));
@@ -720,6 +787,150 @@ fn setting<'a, M: Clone + 'a>(
         .into()
 }
 
+/// One row of a list: its picture (32 px with a line under its name, else
+/// 24), its name (15 px) and what's under it (13 px, muted) taking the room
+/// there is, and its actions at the end. With an id the whole row is a
+/// button, lit under the pointer and while chosen.
+fn item<'a, M: Clone + 'a>(
+    paint: Paint<'a>,
+    cell: &'a Cell,
+    message: &Sender<'a, M>,
+) -> Element<'a, M> {
+    let theme = paint.look.theme;
+    let side = if cell.description.is_empty() {
+        24.0
+    } else {
+        32.0
+    };
+    let mut words = column![
+        text(cell.text.clone())
+            .size(15)
+            .color(if cell.enabled {
+                theme.text
+            } else {
+                theme.muted
+            })
+            .wrapping(text::Wrapping::WordOrGlyph)
+    ]
+    .spacing(2)
+    .width(Length::Fill);
+    if !cell.description.is_empty() {
+        words = words.push(
+            text(cell.description.clone())
+                .size(13)
+                .color(theme.muted)
+                .wrapping(text::Wrapping::WordOrGlyph),
+        );
+    }
+    let mut line = row![].spacing(12).align_y(Alignment::Center);
+    if !cell.src.is_empty() {
+        let shown = drawn(paint, cell, &cell.src, cell.crop, (side, side));
+        line = line.push(shown.unwrap_or_else(|| initial(theme, cell, side)));
+    }
+    line = line.push(words);
+    let mut controls = row![].spacing(4).align_y(Alignment::Center);
+    for inner in &cell.cells {
+        controls = controls.push(trailing(paint, inner, message));
+    }
+    line = line.push(controls);
+    if !cell.pressable() {
+        return container(line).padding([4, 0]).width(Length::Fill).into();
+    }
+    let press = {
+        let message = message.clone();
+        let id = cell.id.clone();
+        cell.enabled.then(|| {
+            message(Act::Set {
+                id: id.clone(),
+                value: id,
+            })
+        })
+    };
+    let (hover, active) = (theme.row_hover, theme.active);
+    let selected = cell.selected;
+    button(line)
+        .padding([6, 8])
+        .width(Length::Fill)
+        .on_press_maybe(press)
+        .style(move |_, status| {
+            let lit = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: if selected {
+                    Some(active.into())
+                } else {
+                    lit.then(|| hover.into())
+                },
+                border: iced::Border::default().rounded(6),
+                ..button::Style::default()
+            }
+        })
+        .into()
+}
+
+/// A list row's picture until it comes (or when it never will): its name's
+/// first letter on a faint ground, round when the picture would be, as
+/// Discord draws a server without an icon.
+fn initial<'a, M: Clone + 'a>(theme: &Theme, cell: &'a Cell, side: f32) -> Element<'a, M> {
+    let letter: String = cell
+        .text
+        .trim_start_matches(['#', '@'])
+        .chars()
+        .find(|character| character.is_alphanumeric())
+        .map(|character| character.to_uppercase().collect())
+        .unwrap_or_default();
+    let ground = theme.active;
+    let radius = if cell.round { side / 2.0 } else { 8.0 };
+    container(
+        text(letter)
+            .size(side * 0.45)
+            .font(BOLD)
+            .color(theme.secondary),
+    )
+    .width(side)
+    .height(side)
+    .align_x(Alignment::Center)
+    .align_y(Alignment::Center)
+    .style(move |_| style::rounded(ground, radius))
+    .into()
+}
+
+/// What a list shows with nothing in it, centred: its icon (40 px, faint),
+/// what isn't there (16 px, semibold) and what to do about it (14 px,
+/// muted), as Voice's camera preview says it's off.
+fn empty<'a, M: Clone + 'a>(paint: Paint<'a>, cell: &'a Cell) -> Element<'a, M> {
+    let theme = paint.look.theme;
+    let mut shown = column![]
+        .spacing(6)
+        .align_x(Alignment::Center)
+        .width(Length::Fill);
+    if let Some(icon) = kit_icon(&cell.icon) {
+        shown = shown.push(paint.look.glyph(icon, 40, theme.faint));
+        shown = shown.push(Space::new().height(4));
+    }
+    if !cell.text.is_empty() {
+        shown = shown.push(
+            text(cell.text.clone())
+                .size(16)
+                .font(crate::fonts::SEMIBOLD)
+                .color(theme.text)
+                .align_x(Alignment::Center),
+        );
+    }
+    if !cell.description.is_empty() {
+        shown = shown.push(
+            text(cell.description.clone())
+                .size(14)
+                .color(theme.muted)
+                .align_x(Alignment::Center)
+                .width(Length::Fill),
+        );
+    }
+    container(shown)
+        .padding([24, 16])
+        .width(Length::Fill)
+        .into()
+}
+
 /// A control at a row's end: a button there is drawn small.
 fn trailing<'a, M: Clone + 'a>(
     paint: Paint<'a>,
@@ -950,6 +1161,11 @@ fn drawn<'a, M: 'a>(
         .content_fit(iced::ContentFit::Contain);
     if cell.pixelated {
         shown = shown.filter_method(image::FilterMethod::Nearest);
+    }
+    if cell.round {
+        shown = shown.border_radius(width.min(height) / 2.0);
+    } else if cell.kind == Kind::Item {
+        shown = shown.border_radius(8.0);
     }
     if let Some([x, y, width, height]) = crop {
         shown = shown.crop(iced::Rectangle {
