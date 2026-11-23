@@ -1107,6 +1107,13 @@ pub enum Kind {
     #[default]
     Text,
     Heading,
+    /// A group's heading, as Settings' THEME: small bold capitals.
+    Caption,
+    /// A dialog's or a page's title, larger than a heading.
+    Title,
+    /// A setting's row, as Settings draws one: `text` with `description`
+    /// under it at the start, and `cells` (its controls) at the end.
+    Setting,
     Muted,
     Code,
     Badge,
@@ -1116,6 +1123,9 @@ pub enum Kind {
     Link,
     Toggle,
     Select,
+    /// A few choices side by side on a sunken track, the chosen one raised:
+    /// Settings' own row of choices.
+    Segmented,
     Input,
     Slider,
     Progress,
@@ -1161,6 +1171,7 @@ impl Kind {
                 | Self::Link
                 | Self::Toggle
                 | Self::Select
+                | Self::Segmented
                 | Self::Input
                 | Self::Slider
                 | Self::Dropdown
@@ -1178,7 +1189,15 @@ impl Kind {
 
     /// It holds other rows or cells.
     pub const fn container(self) -> bool {
-        matches!(self, Self::Tabs | Self::Section | Self::Grid)
+        matches!(
+            self,
+            Self::Tabs | Self::Section | Self::Grid | Self::Setting
+        )
+    }
+
+    /// It holds cells of its own (`cells`).
+    pub const fn holds_cells(self) -> bool {
+        matches!(self, Self::Grid | Self::Setting)
     }
 }
 
@@ -1213,6 +1232,21 @@ pub enum Tone {
     Success,
     Warning,
     Danger,
+}
+
+/// A button's face, as Yapfast's own buttons have them: one main action in
+/// the accent, the neutral face, a red one for what destroys, one with no
+/// face until it is pointed at, the accent's words, and the green one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Variant {
+    Primary,
+    #[default]
+    Secondary,
+    Danger,
+    Ghost,
+    Link,
+    Success,
 }
 
 /// A plugin's widgets for one slot: rows of cells, as Slint can't draw a
@@ -1311,6 +1345,10 @@ pub struct Cell {
     /// Markdown for text, a label for a control.
     #[serde(default)]
     pub text: String,
+    /// What a setting's row, a toggle or a list's row says under its label:
+    /// plain words in the muted ink.
+    #[serde(default)]
+    pub description: String,
     #[serde(default)]
     pub tone: Tone,
     /// An input's text, a select's chosen option, a slider's or a progress
@@ -1327,6 +1365,10 @@ pub struct Cell {
     pub src: String,
     #[serde(default)]
     pub options: Vec<String>,
+    /// A drop-down's pictures, one per option by its place (a server's icon,
+    /// a person's avatar), each as an image's `src`; an empty one has none.
+    #[serde(default)]
+    pub icons: Vec<String>,
     /// A slider's or progress bar's range.
     #[serde(default)]
     pub min: f32,
@@ -1343,6 +1385,16 @@ pub struct Cell {
     /// doesn't have draws the text instead.
     #[serde(default)]
     pub icon: String,
+    /// A button's face ([`Variant`]); the neutral one when not given.
+    #[serde(default)]
+    pub variant: Variant,
+    /// A button drawn small (28 px tall), as in a row or a list.
+    #[serde(default)]
+    pub small: bool,
+    /// Drawn at its row's end (with the row's other end cells after it), or
+    /// at a grid cell's end, as a dialog's buttons or a row's action are.
+    #[serde(default)]
+    pub end: bool,
     /// A section's rows.
     #[serde(default)]
     pub rows: Vec<Row>,
@@ -1396,6 +1448,23 @@ pub struct Cell {
 pub const PICTURE_SIDE: f32 = 512.0;
 
 impl Cell {
+    /// The pictures this cell shows: an image's, an icon's or a tile's own
+    /// and the one it shows while pointed at, or a drop-down's options'.
+    pub fn pictures(&self) -> impl Iterator<Item = &str> {
+        let own = matches!(self.kind, Kind::Image | Kind::Icon | Kind::Tile);
+        let options = self.kind == Kind::Dropdown;
+        [self.src.as_str(), self.hover_src.as_str()]
+            .into_iter()
+            .filter(move |_| own)
+            .chain(
+                self.icons
+                    .iter()
+                    .map(String::as_str)
+                    .filter(move |_| options),
+            )
+            .filter(|src| !src.is_empty())
+    }
+
     /// A picture that is a button: an image or a tile with an id.
     pub fn pressable(&self) -> bool {
         matches!(self.kind, Kind::Image | Kind::Tile) && !self.id.is_empty()
@@ -1483,17 +1552,22 @@ impl Default for Cell {
             kind: Kind::Text,
             id: String::new(),
             text: String::new(),
+            description: String::new(),
             tone: Tone::Normal,
             value: String::new(),
             checked: false,
             enabled: true,
             src: String::new(),
             options: Vec::new(),
+            icons: Vec::new(),
             min: 0.0,
             max: 1.0,
             step: 0.0,
             tooltip: String::new(),
             icon: String::new(),
+            variant: Variant::Secondary,
+            small: false,
+            end: false,
             rows: Vec::new(),
             cells: Vec::new(),
             columns: 0,
@@ -1643,6 +1717,7 @@ fn check_cell(cell: &mut Cell, depth: usize, most: usize) -> Result<(), String> 
     // Words that hide themselves or turn a line around are taken out, not
     // refused: a tree is a plugin's drawing, not its name.
     cell.text = words(&cell.text);
+    cell.description = words(&cell.description);
     cell.value = words(&cell.value);
     cell.tooltip = line(&cell.tooltip, TOOLTIP_CHARS);
     if !ICONS.contains(&cell.icon.as_str()) {
@@ -1653,6 +1728,18 @@ fn check_cell(cell: &mut Cell, depth: usize, most: usize) -> Result<(), String> 
     }
     for option in &mut cell.options {
         *option = line(option, LABEL_CHARS);
+    }
+    // A picture for each option at most, each one a picture's address or
+    // none; only a drop-down draws them.
+    if cell.kind == Kind::Dropdown {
+        cell.icons.truncate(cell.options.len());
+        for icon in &mut cell.icons {
+            if source(icon).is_none() {
+                icon.clear();
+            }
+        }
+    } else {
+        cell.icons.clear();
     }
     if !(cell.min.is_finite() && cell.max.is_finite() && cell.min < cell.max) {
         cell.min = 0.0;
@@ -1684,7 +1771,7 @@ fn check_cell(cell: &mut Cell, depth: usize, most: usize) -> Result<(), String> 
     if cell.kind != Kind::Section {
         cell.rows.clear();
     }
-    if cell.kind != Kind::Grid {
+    if !cell.kind.holds_cells() {
         cell.cells.clear();
     }
     if cell.kind != Kind::Tabs {
@@ -1699,6 +1786,14 @@ fn check_cell(cell: &mut Cell, depth: usize, most: usize) -> Result<(), String> 
     }
     match cell.kind {
         Kind::Section => check_rows(&mut cell.rows, depth + 1, most)?,
+        Kind::Setting => {
+            if depth + 1 > most {
+                return Err(format!("its containers nest deeper than {most} levels"));
+            }
+            for inner in &mut cell.cells {
+                check_cell(inner, depth + 1, most)?;
+            }
+        }
         Kind::Grid => {
             if depth + 1 > most {
                 return Err(format!("its containers nest deeper than {most} levels"));
@@ -2170,6 +2265,136 @@ mod tests {
         assert_eq!(overrides.header[0].0.action, "keep");
         let id = UiOverrides::row_id(0, &overrides.rail[0].0.action);
         assert_eq!(overrides.chosen(&id).unwrap().1, "wave");
+    }
+
+    #[test]
+    fn a_button_has_a_face_and_may_be_small() {
+        let tree = Tree::parse(
+            r#"{ "rows": [{ "cells": [
+                { "kind": "button", "id": "go", "text": "Go", "variant": "primary" },
+                { "kind": "button", "id": "bin", "text": "Delete", "variant": "danger", "small": true },
+                { "kind": "button", "id": "plain", "text": "Copy" }
+            ] }] }"#,
+        )
+        .unwrap();
+        let faces: Vec<_> = tree.rows[0]
+            .cells
+            .iter()
+            .map(|cell| (cell.variant, cell.small))
+            .collect();
+        assert_eq!(
+            faces,
+            [
+                (Variant::Primary, false),
+                (Variant::Danger, true),
+                (Variant::Secondary, false)
+            ]
+        );
+        assert!(
+            Tree::parse(
+                r#"{ "rows": [{ "cells": [{ "kind": "button", "id": "x", "variant": "loud" }] }] }"#
+            )
+            .is_err(),
+            "a face Yapfast doesn't have is refused"
+        );
+    }
+
+    #[test]
+    fn a_cell_may_sit_at_its_rows_end() {
+        let tree = Tree::parse(
+            r#"{ "rows": [{ "cells": [
+                { "kind": "text", "text": "Delete it?" },
+                { "kind": "button", "id": "no", "text": "Cancel", "end": true },
+                { "kind": "button", "id": "yes", "text": "Delete", "variant": "danger", "end": true }
+            ] }] }"#,
+        )
+        .unwrap();
+        let ends: Vec<bool> = tree.rows[0].cells.iter().map(|cell| cell.end).collect();
+        assert_eq!(ends, [false, true, true]);
+    }
+
+    #[test]
+    fn captions_and_titles_are_words() {
+        let tree = Tree::parse(
+            r#"{ "rows": [{ "cells": [
+                { "kind": "title", "text": "Roles" },
+                { "kind": "caption", "text": "Permissions" }
+            ] }] }"#,
+        )
+        .unwrap();
+        let kinds: Vec<Kind> = tree.rows[0].cells.iter().map(|cell| cell.kind).collect();
+        assert_eq!(kinds, [Kind::Title, Kind::Caption]);
+        assert!(!Kind::Caption.interactive() && !Kind::Title.container());
+    }
+
+    #[test]
+    fn a_setting_row_holds_its_controls() {
+        let tree = Tree::parse(
+            r#"{ "rows": [{ "cells": [
+                { "kind": "setting", "text": "Sound", "description": "Plays when it starts.",
+                  "cells": [{ "kind": "toggle", "id": "sound", "checked": true }] },
+                { "kind": "text", "text": "Hi", "description": "kept", "cells": [{ "kind": "text" }] }
+            ] }] }"#,
+        )
+        .unwrap();
+        let setting = &tree.rows[0].cells[0];
+        assert_eq!(setting.description, "Plays when it starts.");
+        assert_eq!(setting.cells.len(), 1);
+        assert!(
+            tree.rows[0].cells[1].cells.is_empty(),
+            "only a container holds cells"
+        );
+        assert!(
+            Tree::parse(
+                r#"{ "rows": [{ "cells": [{ "kind": "setting", "cells": [{ "kind": "toggle" }] }] }] }"#
+            )
+            .is_err(),
+            "its controls need ids"
+        );
+    }
+
+    #[test]
+    fn a_segmented_cell_is_a_control() {
+        let tree = Tree::parse(
+            r#"{ "rows": [{ "cells": [
+                { "kind": "segmented", "id": "size", "options": ["Small", "Large"], "value": "Large" }
+            ] }] }"#,
+        )
+        .unwrap();
+        assert_eq!(tree.rows[0].cells[0].options, ["Small", "Large"]);
+        assert!(
+            Tree::parse(
+                r#"{ "rows": [{ "cells": [{ "kind": "segmented", "options": ["A"] }] }] }"#
+            )
+            .is_err(),
+            "it needs an id"
+        );
+    }
+
+    #[test]
+    fn a_dropdowns_options_may_have_pictures() {
+        let tree = Tree::parse(
+            r#"{ "rows": [{ "cells": [
+                { "kind": "dropdown", "id": "server", "options": ["Cool", "Quiet"], "value": "Cool",
+                  "icons": ["https://cdn.discordapp.com/icons/1/a.png", "javascript:alert(1)", "asset:x.png"] },
+                { "kind": "input", "id": "find", "icons": ["asset:y.png"] }
+            ] }] }"#,
+        )
+        .unwrap();
+        let dropdown = &tree.rows[0].cells[0];
+        assert_eq!(
+            dropdown.icons,
+            ["https://cdn.discordapp.com/icons/1/a.png", ""],
+            "one per option, anything that isn't a picture's address cleared"
+        );
+        assert_eq!(
+            dropdown.pictures().collect::<Vec<_>>(),
+            ["https://cdn.discordapp.com/icons/1/a.png"]
+        );
+        assert!(
+            tree.rows[0].cells[1].icons.is_empty(),
+            "only a drop-down has them"
+        );
     }
 
     #[test]

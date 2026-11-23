@@ -271,15 +271,19 @@ widgets, so a theme styles a plugin's drawing as it styles Yapfast's.
 | Kind | What it draws | Its fields |
 | --- | --- | --- |
 | `text`, `muted`, `heading` | Markdown: bold, italic, strikethrough, inline code and links | `text` |
+| `title` | A dialog's or page's title, 20 px bold | `text` |
+| `caption` | A group's heading as Settings draws one (THEME, PROFILES): 12 px bold capitals in the muted ink, whatever case it was written in | `text` |
 | `code` | Monospaced text on the sunken ground | `text` |
 | `badge` | A small mark in its tone | `text`, `tone` |
 | `icon`, `image` | A picture, 16 px square or up to 240 × 135 | `src`, `text` while it isn't there |
 | `settings_form` | The manifest's settings form, drawn and saved as the plugin's page draws it, where this row is: only on the plugin's own settings page (`settings.page`), nothing anywhere else | `options`: the settings' keys it shows, every shown one when empty |
 | `tile` | A picture over its label in one card of a fixed width (96 px unless `width`), so a grid of them lines up; a button when it has an `id` | `src`, `text`, `id`, and the picture fields below |
-| `button`, `link` | A button in the kit's plain style, or a link's words | `id`, `text`, `enabled`, and a button's `icon` |
-| `toggle` | The kit's switch, its label before it | `id`, `text`, `checked` |
+| `button`, `link` | A button, or a link's words | `id`, `text`, `enabled`, and a button's `icon`, `variant` and `small` |
+| `toggle` | The kit's switch, its label before it; with a `description`, Settings' own switch row: the label, the description under it, the switch at the row's end, and a click anywhere on the row flips it | `id`, `text`, `checked`, `description` |
+| `setting` | A setting's row as Settings draws one: `text` (15 px) with `description` (13 px, muted) under it at the start, and its `cells`, the controls, at the end, a button among them drawn small | `text`, `description`, `cells` |
 | `select` | Its options as a row of buttons, the chosen one lit | `id`, `options`, `value` |
-| `dropdown` | The kit's drop-down, its label over it | `id`, `text`, `options`, `value` |
+| `segmented` | Settings' own row of choices: its options side by side on the sunken ground, the chosen one raised and bold, for two to four short options worth seeing at once; its label over it when `text` has one | `id`, `options`, `value`, `text` |
+| `dropdown` | The kit's drop-down, its label over it; with `icons`, a round picture before each option's name (a server's icon, a person's avatar), one `src` per option by its place, an empty one none | `id`, `text`, `options`, `value`, `icons` |
 | `input` | A one-line field | `id`, `text` (its placeholder), `value` |
 | `textarea` | A field of four lines, its label over it | `id`, `text`, `value` |
 | `number` | A field with − and + beside it | `id`, `text`, `value`, `min`, `max`, `step` |
@@ -294,6 +298,13 @@ widgets, so a theme styles a plugin's drawing as it styles Yapfast's.
 | `section` | A heading that folds its rows open and shut | `id`, `text`, `rows`, `collapsed` |
 | `divider`, `spacer` | A line, or a gap | |
 
+A button's `variant` is its face, as Yapfast's own buttons have them:
+`primary` (the accent, for the one main action of a dialog or page),
+`secondary` (the neutral face, and what a button without one has), `danger`
+(red, for what deletes or can't be undone), `ghost` (no face until the pointer
+is on it, as a list row's Remove), `link` (the accent's words) or `success`. A
+`small` button is 28 px tall rather than 36, as Settings' buttons in a row are.
+
 A button may name one of Yapfast's own icons in `icon` — `previous`, `play`,
 `pause`, `next`, `stop`, `volume`, `volume-off`, `music`, `star`, `bell`,
 `pin`, `link`, `download`, `refresh`, `search` or `settings` — and is drawn as
@@ -302,7 +313,10 @@ it looks like the buttons beside it; a name this build doesn't have draws the
 text. In the voice panel each button is a tile of the panel's own row, its
 tooltip naming the plugin (*Next song · Controls plugin*).
 
-Any cell takes a `tooltip`, plain text shown when the pointer rests on it. A
+Any cell takes a `tooltip`, plain text shown when the pointer rests on it, and
+`end`: the row's cells with `end` sit together at its end, in their order, and
+the rest wrap from its start, so a dialog's Cancel and Delete sit at its right
+as Yapfast's own do; in a grid, an `end` cell sits at its column's end. A
 cell's `tone` is `normal`, `muted`, `accent`, `success`, `warning` or `danger`,
 never a colour. A row's cells sit side by side while they fit the slot and wrap
 onto lines of their own when they don't, each at its natural width, so a plugin

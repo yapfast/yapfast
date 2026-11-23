@@ -20,7 +20,7 @@ use iced::{
     Alignment, Color, Element, Length, font,
     widget::{Space, button, column, container, image, rich_text, row, text, tooltip},
 };
-use yapfast_core::plugins::ui::{Cell, Kind, Row, Tone, Tree, parse_colour};
+use yapfast_core::plugins::ui::{Cell, Kind, Row, Tone, Tree, Variant, parse_colour};
 
 use crate::{
     controls::{self, Kind as ActionKind},
@@ -198,14 +198,32 @@ fn rows_view<'a, M: Clone + 'a>(
             }
             cells.into()
         } else {
+            // The cells marked `end` sit together at the row's end, as a
+            // dialog's buttons do; the rest wrap from its start.
             let mut cells = row![]
                 .spacing(8)
                 .align_y(Alignment::Center)
                 .width(Length::Fill);
+            let mut ends = row![].spacing(8).align_y(Alignment::Center);
+            let mut any_end = false;
             for cell in &line.cells {
-                cells = cells.push(cell_view(paint, cell, message));
+                if cell.end {
+                    ends = ends.push(cell_view(paint, cell, message));
+                    any_end = true;
+                } else {
+                    cells = cells.push(cell_view(paint, cell, message));
+                }
             }
-            cells.wrap().vertical_spacing(6).into()
+            let start: Element<'a, M> = cells.wrap().vertical_spacing(6).into();
+            if any_end {
+                row![container(start).width(Length::Fill), ends]
+                    .spacing(8)
+                    .align_y(Alignment::Center)
+                    .width(Length::Fill)
+                    .into()
+            } else {
+                start
+            }
         };
         let mut drawn = drawn;
         if line.framed {
@@ -228,7 +246,13 @@ fn rows_view<'a, M: Clone + 'a>(
 fn wide(kind: Kind) -> bool {
     matches!(
         kind,
-        Kind::Tabs | Kind::Section | Kind::Grid | Kind::Table | Kind::Textarea | Kind::List
+        Kind::Tabs
+            | Kind::Section
+            | Kind::Grid
+            | Kind::Table
+            | Kind::Textarea
+            | Kind::List
+            | Kind::Setting
     )
 }
 
@@ -317,6 +341,18 @@ fn cell_body<'a, M: Clone + 'a>(
         Kind::Text => prose(theme, &cell.text, 14.0, ink, false),
         Kind::Muted => prose(theme, &cell.text, 13.0, theme.muted, false),
         Kind::Heading => prose(theme, &cell.text, 15.0, ink, true),
+        // Settings' group heading (`form::heading`): 12 px bold capitals in
+        // the muted ink, whatever case the plugin wrote.
+        Kind::Caption => text(cell.text.to_uppercase())
+            .size(12)
+            .font(BOLD)
+            .color(theme.muted)
+            .into(),
+        Kind::Title => text(cell.text.clone())
+            .size(20)
+            .font(BOLD)
+            .color(theme.text)
+            .into(),
         Kind::Code => {
             let ground = theme.sunken;
             container(
@@ -350,28 +386,24 @@ fn cell_body<'a, M: Clone + 'a>(
                     cell.enabled.then(|| set(cell.id.clone())),
                 )
                 .into(),
-            None => controls::action(
+            None => action_button(
                 theme,
-                cell.text.clone(),
-                ActionKind::Plain,
+                cell,
+                cell.small,
                 cell.enabled.then(|| set(cell.id.clone())),
-            )
-            .into(),
+            ),
         },
-        Kind::Link => {
-            let accent = theme.accent;
-            let lit = theme.text;
-            button(
-                text(cell.text.clone())
-                    .size(14)
-                    .color(accent)
-                    .wrapping(text::Wrapping::None),
-            )
-            .padding(0)
-            .on_press_maybe(cell.enabled.then(|| set(cell.id.clone())))
-            .style(controls::ink_style(accent, lit))
-            .into()
+        Kind::Link => link_words(theme, cell, cell.enabled.then(|| set(cell.id.clone()))),
+        Kind::Toggle if !cell.description.is_empty() => {
+            // Settings' own switch: the label, what it does under it, the
+            // toggle at the end, and a click anywhere on it flips it.
+            let checked = paint.local.checked(cell);
+            let flip = set(if checked { "false" } else { "true" }.to_owned());
+            form::switch(cell.text.as_str(), checked, cell.enabled.then_some(flip))
+                .description(cell.description.as_str())
+                .view(paint.look)
         }
+        Kind::Setting => setting(paint, cell, message),
         Kind::Toggle => {
             let checked = paint.local.checked(cell);
             let on = Some(set(if checked { "false" } else { "true" }.to_owned()));
@@ -397,6 +429,37 @@ fn cell_body<'a, M: Clone + 'a>(
             }
             choices.into()
         }
+        Kind::Segmented => {
+            // Settings' row of choices: as wide as its options' words need,
+            // never more than the kit's widest.
+            let value = paint.local.value(cell);
+            let current = cell
+                .options
+                .iter()
+                .position(|option| option == value)
+                .unwrap_or(usize::MAX);
+            let options: Vec<&str> = cell.options.iter().map(String::as_str).collect();
+            let width = cell
+                .options
+                .iter()
+                .map(|option| option.chars().count() as f32 * 8.0 + 32.0)
+                .sum::<f32>()
+                .clamp(120.0, SEGMENTED_WIDTH);
+            let names = cell.options.clone();
+            let enabled = cell.enabled;
+            let choices = controls::choices_within(theme, &options, current, width, move |index| {
+                set(if enabled {
+                    names.get(index).cloned().unwrap_or_default()
+                } else {
+                    value_of(&names, current)
+                })
+            });
+            labelled_above(
+                theme,
+                &cell.text,
+                container(choices).width(Length::Fixed(width)).into(),
+            )
+        }
         Kind::Dropdown => {
             let key = format!("open:{}", cell.id);
             let open = paint.local.shown(&key) == Some(1);
@@ -411,9 +474,26 @@ fn cell_body<'a, M: Clone + 'a>(
                 let options = options.clone();
                 move |index: usize| set(options.get(index).cloned().unwrap_or_default())
             };
+            // Each option's picture, once the window has it.
+            let pictures = cell
+                .icons
+                .iter()
+                .map(|src| {
+                    paint
+                        .images
+                        .get(&image_key(paint.plugin, src))
+                        .cloned()
+                        .flatten()
+                })
+                .collect();
             let list = form::dropdown(options, current, open, toggle, pick)
-                .width(Length::Fixed(FIELD_WIDTH))
+                .width(Length::Fixed(if cell.icons.is_empty() {
+                    FIELD_WIDTH
+                } else {
+                    PICTURED_FIELD_WIDTH
+                }))
                 .enabled(cell.enabled)
+                .pictures(pictures)
                 .view(paint.look);
             labelled_above(theme, &cell.text, list)
         }
@@ -585,6 +665,11 @@ fn cell_body<'a, M: Clone + 'a>(
                     line = line.push(
                         container(cell_view(paint, inner, message))
                             .width(Length::FillPortion(1))
+                            .align_x(if inner.end {
+                                Alignment::End
+                            } else {
+                                Alignment::Start
+                            })
                             .clip(true),
                     );
                 }
@@ -599,10 +684,130 @@ fn cell_body<'a, M: Clone + 'a>(
     }
 }
 
+/// A setting's row: its label (15 px) and what it does under it (13 px,
+/// muted) taking the room there is, and its controls at the end, centred
+/// against the words, a button among them drawn small, as Settings' rows
+/// put theirs.
+fn setting<'a, M: Clone + 'a>(
+    paint: Paint<'a>,
+    cell: &'a Cell,
+    message: &Sender<'a, M>,
+) -> Element<'a, M> {
+    let theme = paint.look.theme;
+    let mut words = column![
+        text(cell.text.clone())
+            .size(15)
+            .color(if cell.enabled {
+                theme.text
+            } else {
+                theme.muted
+            })
+            .wrapping(text::Wrapping::WordOrGlyph)
+    ]
+    .spacing(4)
+    .width(Length::Fill);
+    if !cell.description.is_empty() {
+        words = words.push(form::note(theme, cell.description.clone()));
+    }
+    let mut controls = row![].spacing(8).align_y(Alignment::Center);
+    for inner in &cell.cells {
+        controls = controls.push(trailing(paint, inner, message));
+    }
+    row![words, controls]
+        .spacing(16)
+        .align_y(Alignment::Center)
+        .width(Length::Fill)
+        .into()
+}
+
+/// A control at a row's end: a button there is drawn small.
+fn trailing<'a, M: Clone + 'a>(
+    paint: Paint<'a>,
+    cell: &'a Cell,
+    message: &Sender<'a, M>,
+) -> Element<'a, M> {
+    if cell.kind == Kind::Button && kit_icon(&cell.icon).is_none() {
+        let message = message.clone();
+        let id = cell.id.clone();
+        let press = cell.enabled.then(|| {
+            message(Act::Set {
+                id: id.clone(),
+                value: id,
+            })
+        });
+        let drawn = action_button(paint.look.theme, cell, true, press);
+        if cell.tooltip.is_empty() {
+            return drawn;
+        }
+        return tooltip(
+            drawn,
+            controls::tip(paint.look.theme, cell.tooltip.as_str()),
+            tooltip::Position::Top,
+        )
+        .into();
+    }
+    cell_view(paint, cell, message)
+}
+
+/// A button in its face ([`Variant`]), small when `small` says: the kit's
+/// own, so it reads as Yapfast's buttons beside it.
+fn action_button<'a, M: Clone + 'a>(
+    theme: &Theme,
+    cell: &'a Cell,
+    small: bool,
+    press: Option<M>,
+) -> Element<'a, M> {
+    let kind = match cell.variant {
+        Variant::Link => return link_words(theme, cell, press),
+        Variant::Primary => ActionKind::Primary,
+        Variant::Secondary => ActionKind::Plain,
+        Variant::Danger => ActionKind::Danger,
+        Variant::Ghost => ActionKind::Ghost,
+        Variant::Success => ActionKind::Success,
+    };
+    let action = controls::action(theme, cell.text.clone(), kind, press);
+    if small {
+        action.small().into()
+    } else {
+        action.into()
+    }
+}
+
+/// A link's words, or a button drawn as one: the accent's ink, lit under
+/// the pointer.
+fn link_words<'a, M: Clone + 'a>(
+    theme: &Theme,
+    cell: &'a Cell,
+    press: Option<M>,
+) -> Element<'a, M> {
+    let accent = theme.accent;
+    let lit = theme.text;
+    button(
+        text(cell.text.clone())
+            .size(14)
+            .color(accent)
+            .wrapping(text::Wrapping::None),
+    )
+    .padding(0)
+    .on_press_maybe(press)
+    .style(controls::ink_style(accent, lit))
+    .into()
+}
+
 /// How wide a field, a drop-down or a slider is drawn: wide enough to use,
 /// narrow enough to sit beside another cell.
 const SLIDER_WIDTH: f32 = 200.0;
+/// The widest a row of choices draws.
+const SEGMENTED_WIDTH: f32 = 420.0;
+
+/// The option at `index`, or nothing: what a disabled row of choices sends
+/// when pressed, which changes nothing.
+fn value_of(options: &[String], index: usize) -> String {
+    options.get(index).cloned().unwrap_or_default()
+}
 const FIELD_WIDTH: f32 = 200.0;
+/// A drop-down with pictures, whose names start further in.
+const PICTURED_FIELD_WIDTH: f32 = 260.0;
 
 /// A small mark in its tone on the raised ground.
 fn badge<'a, M: Clone + 'a>(theme: &Theme, words: &str, ink: Color) -> Element<'a, M> {
