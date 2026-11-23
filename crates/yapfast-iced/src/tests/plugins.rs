@@ -680,6 +680,241 @@ fn a_plugins_settings_page_draws_and_saves() {
     );
 }
 
+/// A `settings_form` row on a plugin's own page is its manifest's form, drawn
+/// where the row is, with only the settings it names, between what the plugin
+/// drew around it.
+#[test]
+fn a_plugins_own_page_embeds_its_settings_form() {
+    use crate::settings::{Event, PluginEvent, Section};
+
+    let (mut app, _data) = super::preview();
+    let source = folder_plugin_with(
+        r#""settings": [
+            { "key": "loud", "type": "bool", "label": "Loud mode" },
+            { "key": "greeting", "type": "string", "label": "Greeting", "default": "hey" }
+        ],"#,
+    );
+    load(&mut app, source.path());
+    app.shell.frame.height = 2400.0;
+    crate::window_bar::fit_window(&mut app);
+    let _ = app.update(crate::app::Message::Settings(Event::Open(Section::Plugins)));
+    let _ = app.update(crate::app::Message::Settings(Event::Plugin(
+        PluginEvent::OpenSettings(PLUGIN.into()),
+    )));
+    draw(
+        &mut app,
+        Slot::SettingsPage,
+        r#"{ "rows": [
+            { "cells": [{ "kind": "heading", "text": "Before the form" }] },
+            { "cells": [{ "kind": "settings_form", "options": ["greeting"] }] },
+            { "cells": [{ "text": "After the form" }] }
+        ] }"#,
+    );
+    assert!(shows(&app, "Before the form"));
+    assert!(shows(&app, "Greeting"), "the setting it names");
+    assert!(shows(&app, "hey"), "with its value");
+    assert!(!shows(&app, "Loud mode"), "and not the one it leaves out");
+    assert!(shows(&app, "After the form"));
+    // Naming no keys, it shows them all.
+    draw(
+        &mut app,
+        Slot::SettingsPage,
+        r#"{ "rows": [{ "cells": [{ "kind": "settings_form" }] }] }"#,
+    );
+    assert!(
+        shows(&app, "Loud mode") && shows(&app, "Greeting"),
+        "every setting"
+    );
+}
+
+/// A Discord message's subject is its timeline id, `d:<id>`, on both of the
+/// real paths a plugin's button about a message is pressed from: the hover
+/// bar (`message.actions`) and the message's menu (`menu.message`).
+#[test]
+fn message_actions_and_menu_rows_name_the_message_by_its_timeline_id() {
+    use crate::menus::MenuAct;
+
+    const ITEM: &str = "d:1300000000000000001";
+    let (mut app, _data) = super::preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    let button = |id: &str, label: &str| {
+        format!(
+            r#"{{ "rows": [{{ "cells": [{{ "kind": "button", "id": "{id}", "text": "{label}" }}] }}] }}"#
+        )
+    };
+    draw(&mut app, Slot::HoverBar, &button("pin-it", "Pin it"));
+    draw(
+        &mut app,
+        Slot::MenuMessage,
+        &button("translate", "Translate"),
+    );
+    // A Discord message, as the timeline holds one.
+    super::change(&mut app, |state| {
+        let template = state.messages.last().cloned().expect("a message");
+        let mut messages = (*state.messages).clone();
+        messages.push(std::sync::Arc::new(yapfast_core::chat::ChatMessage {
+            id: ITEM.trim_start_matches("d:").into(),
+            item: ITEM.into(),
+            body: "Which one is this".into(),
+            timestamp: template.timestamp + 600,
+            ..(*template).clone()
+        }));
+        state.messages = std::sync::Arc::new(messages);
+    });
+    let index = app
+        .timeline
+        .messages
+        .iter()
+        .position(|message| message.item == ITEM)
+        .expect("the row");
+
+    // The hover bar: each of its buttons pressed, as the bar draws them.
+    let mut pressed = Vec::new();
+    for at in 0..8 {
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(400.0, 40.0),
+            crate::message::hover_bar::hover_bar(app.ctx(), index).expect("its bar"),
+        );
+        ui.point_at(iced::Point::new(3.0 + 16.0 + 32.0 * at as f32, 19.0));
+        ui.simulate(iced_test::simulator::click());
+        pressed.extend(ui.into_messages().filter_map(|message| match message {
+            crate::app::Message::PluginAct(scope, act) => Some((scope, act)),
+            _ => None,
+        }));
+    }
+    let (scope, act) = pressed.first().expect("the plugin's hover button");
+    assert_eq!(scope.slot, Slot::HoverBar);
+    assert_eq!(
+        scope.subject, ITEM,
+        "the hover bar names the message by d:<id>"
+    );
+    assert!(matches!(act, crate::plugin_tree::Act::Set { id, .. } if id == "pin-it"));
+
+    // The menu, opened on the row as a right click opens it.
+    let _ = crate::menus::open_menu(&mut app, index, iced::Point::new(100.0, 100.0));
+    let menu = app.win.menu.as_ref().expect("the message's menu");
+    let subjects: Vec<&str> = menu
+        .rows
+        .iter()
+        .filter_map(|row| match &row.act {
+            MenuAct::PluginAct(scope, _) if scope.slot == Slot::MenuMessage => {
+                Some(scope.subject.as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(subjects, vec![ITEM], "the menu's row names it by d:<id>");
+}
+
+/// A decoration's `hide` takes its row out of the timeline, and `hide_media`
+/// takes a row's pictures and files out of it, the text staying; turning the
+/// plugin off brings both back.
+#[test]
+fn a_decoration_hides_its_row_or_its_pictures_and_files() {
+    use yapfast_core::chat::{Attachment, ChatMessage, Placement};
+    use yapfast_core::plugins::slots::Hidden;
+
+    let (mut app, _data) = super::preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    let attachment = |name: &str, image: bool| Attachment {
+        name: name.into(),
+        size: Some(12),
+        image,
+        dimensions: image.then_some((40, 30)),
+        preview: None,
+        preview_failed: false,
+        placement: Placement::Message,
+        gif: None,
+        spoiler: image,
+        video: false,
+        url: None,
+        description: None,
+    };
+    super::change(&mut app, |state| {
+        let template = state.messages.last().cloned().expect("a message");
+        let said = |item: &str, body: &str, at: u64, attachments: Vec<Attachment>| {
+            std::sync::Arc::new(ChatMessage {
+                id: item.into(),
+                item: item.into(),
+                body: body.into(),
+                timestamp: template.timestamp + at,
+                attachments,
+                ..(*template).clone()
+            })
+        };
+        state.messages = std::sync::Arc::new(vec![
+            said("h1", "Nobody should read this", 600, Vec::new()),
+            said(
+                "h2",
+                "Look at these",
+                660,
+                vec![
+                    attachment("kitten.png", true),
+                    attachment("notes.txt", false),
+                ],
+            ),
+        ]);
+    });
+    assert!(shows(&app, "Nobody should read this"));
+    assert!(shows(&app, "SPOILER"), "the picture, covered as a spoiler");
+    assert!(shows(&app, "notes.txt"), "the file's card");
+
+    let decorate = |app: &mut App, item: &str, hide: Hidden| {
+        let slots = app.client.app.state.plugin_slots.as_mut().expect("slots");
+        assert!(slots.decorate(PLUGIN, item, None, hide));
+        // The core hands the timeline a new list when a decoration moves.
+        super::change(app, |state| {
+            state.messages = std::sync::Arc::new((*state.messages).clone());
+        });
+    };
+    decorate(
+        &mut app,
+        "h1",
+        Hidden {
+            row: true,
+            ..Hidden::default()
+        },
+    );
+    decorate(
+        &mut app,
+        "h2",
+        Hidden {
+            media: true,
+            ..Hidden::default()
+        },
+    );
+    assert!(!present(&app, "Nobody should read this"), "the hidden row");
+    assert!(shows(&app, "Look at these"), "the other row's text stays");
+    assert!(!present(&app, "SPOILER"), "its picture goes");
+    assert!(!present(&app, "notes.txt"), "and its file");
+    let index = |app: &App, item: &str| {
+        app.timeline
+            .messages
+            .iter()
+            .position(|message| message.item == item)
+            .expect("the row")
+    };
+    let hidden = index(&app, "h1");
+    assert!(app.timeline.looks[hidden].body.plugin_hidden);
+    assert!(
+        app.timeline.looks[index(&app, "h2")].first,
+        "the row after a hidden one shows its author"
+    );
+
+    // The plugin turned off: what it hid comes back.
+    let slots = app.client.app.state.plugin_slots.as_mut().expect("slots");
+    assert!(slots.forget(PLUGIN));
+    super::change(&mut app, |state| {
+        state.messages = std::sync::Arc::new((*state.messages).clone());
+    });
+    assert!(shows(&app, "Nobody should read this"));
+    assert!(shows(&app, "SPOILER"));
+    assert!(shows(&app, "notes.txt"));
+}
+
 /// A plugin's keybind action is offered on the Keybinds page as
 /// "<plugin>: <label>", a binding to it is watched by its own id, and keys
 /// Yapfast already uses are refused for it with a note.
