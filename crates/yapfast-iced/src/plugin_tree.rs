@@ -108,8 +108,10 @@ impl Local {
             }
             Act::Set { id, .. } => {
                 // A choice closes the list it was made in, and the field
-                // shows what the plugin settles on from now on.
+                // shows what the plugin settles on from now on; a seek bar
+                // let go shows the plugin's position again.
                 self.open.remove(&format!("open:{id}"));
+                self.open.remove(&format!("seek:{id}"));
                 true
             }
         }
@@ -190,7 +192,7 @@ fn rows_view<'a, M: Clone + 'a>(
         // don't move to a line of their own: every cell keeps its natural
         // width, so a narrow card stacks a row rather than crushing its text
         // into a column a letter wide. A container takes the row's width.
-        let wide = line.cells.iter().any(|cell| wide(cell.kind));
+        let wide = line.cells.iter().any(|cell| wide(cell.kind) || cell.fill);
         let drawn: Element<'a, M> = if wide {
             let mut cells = column![].spacing(6).width(Length::Fill);
             for cell in &line.cells {
@@ -214,7 +216,16 @@ fn rows_view<'a, M: Clone + 'a>(
                     cells = cells.push(cell_view(paint, cell, message));
                 }
             }
-            let start: Element<'a, M> = cells.wrap().vertical_spacing(6).into();
+            let start: Element<'a, M> = if line.center {
+                // Centred: the cells' own widths, in the middle of the row.
+                let mut centred = row![].spacing(8).align_y(Alignment::Center);
+                for cell in line.cells.iter().filter(|cell| !cell.end) {
+                    centred = centred.push(cell_view(paint, cell, message));
+                }
+                container(centred).center_x(Length::Fill).into()
+            } else {
+                cells.wrap().vertical_spacing(6).into()
+            };
             if any_end {
                 row![container(start).width(Length::Fill), ends]
                     .spacing(8)
@@ -315,6 +326,9 @@ pub fn kit_icon(name: &str) -> Option<crate::icons::Icon> {
     use crate::icons::Icon;
     Some(match name {
         "previous" => Icon::SkipBack,
+        "shuffle" => Icon::Shuffle,
+        "repeat" => Icon::Repeat,
+        "repeat-one" => Icon::RepeatOne,
         "play" => Icon::Play,
         "pause" => Icon::Pause,
         "next" => Icon::SkipForward,
@@ -443,14 +457,28 @@ fn cell_body<'a, M: Clone + 'a>(
         // A button that names one of Yapfast's icons draws it, its words the
         // tooltip, so it looks like the icon buttons beside it.
         Kind::Button => match kit_icon(&cell.icon) {
-            Some(icon) => paint
-                .look
-                .icon_button(
+            Some(icon) => {
+                let mut shown = paint.look.icon_button(
                     icon,
                     cell.text.clone(),
                     cell.enabled.then(|| set(cell.id.clone())),
-                )
-                .into(),
+                );
+                // `width` sizes it (its glyph three quarters of that), as a
+                // player's 32 px buttons; chosen, it sits on a wash of its
+                // tone, as a player's shuffle and repeat do while on.
+                if let Some(side) = cell.width {
+                    shown = shown.size(side, (side * 0.75).round() as u32);
+                }
+                if cell.selected {
+                    let tint = if cell.tone == Tone::Normal {
+                        theme.accent
+                    } else {
+                        ink
+                    };
+                    shown = shown.fill(Color { a: 0.16, ..tint });
+                }
+                shown.into()
+            }
             None => action_button(
                 theme,
                 cell,
@@ -659,33 +687,7 @@ fn cell_body<'a, M: Clone + 'a>(
             .width(Length::Fixed(SLIDER_WIDTH))
             .into()
         }
-        Kind::Progress => {
-            let span = (cell.max - cell.min).max(f32::EPSILON);
-            let done =
-                ((cell.value.parse::<f32>().unwrap_or(cell.min) - cell.min) / span).clamp(0.0, 1.0);
-            let fill = if cell.tone == Tone::Normal {
-                theme.accent
-            } else {
-                ink
-            };
-            let ground = theme.sunken;
-            let bar = container(
-                container(Space::new())
-                    .width(Length::Fixed(200.0 * done))
-                    .height(Length::Fixed(6.0))
-                    .style(move |_| style::rounded(fill, 3.0)),
-            )
-            .width(Length::Fixed(200.0))
-            .height(Length::Fixed(6.0))
-            .style(move |_| style::rounded(ground, 3.0));
-            if cell.text.is_empty() {
-                bar.into()
-            } else {
-                column![text(cell.text.clone()).size(12).color(theme.muted), bar]
-                    .spacing(4)
-                    .into()
-            }
-        }
+        Kind::Progress => progress(paint, cell, message),
         Kind::Spinner => spinner(theme, &cell.text, ink),
         Kind::Divider => {
             let line = theme.line;
@@ -797,35 +799,80 @@ fn item<'a, M: Clone + 'a>(
     message: &Sender<'a, M>,
 ) -> Element<'a, M> {
     let theme = paint.look.theme;
-    let side = if cell.description.is_empty() {
+    // `small` is a player's compact row: 14 px semibold over 12 px lines,
+    // on one line each and cut short, as Vencord's and Discord's are.
+    let compact = cell.small;
+    let side = cell.width.unwrap_or(if cell.description.is_empty() {
         24.0
     } else {
         32.0
+    });
+    let (name_size, line_size) = if compact { (14, 12) } else { (15, 13) };
+    let one_line = if compact {
+        text::Wrapping::None
+    } else {
+        text::Wrapping::WordOrGlyph
     };
     let mut words = column![
         text(cell.text.clone())
-            .size(15)
+            .size(name_size)
+            .font(if compact {
+                crate::fonts::SEMIBOLD
+            } else {
+                REGULAR
+            })
             .color(if cell.enabled {
                 theme.text
             } else {
                 theme.muted
             })
-            .wrapping(text::Wrapping::WordOrGlyph)
+            .wrapping(one_line)
     ]
-    .spacing(2)
-    .width(Length::Fill);
-    if !cell.description.is_empty() {
+    .spacing(if compact { 0 } else { 2 })
+    .width(Length::Fill)
+    .clip(compact);
+    // Each line of the description is a line of its own.
+    for line in cell
+        .description
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+    {
         words = words.push(
-            text(cell.description.clone())
-                .size(13)
-                .color(theme.muted)
-                .wrapping(text::Wrapping::WordOrGlyph),
+            text(line.to_owned())
+                .size(line_size)
+                .color(if compact {
+                    theme.secondary
+                } else {
+                    theme.muted
+                })
+                .wrapping(one_line),
         );
     }
-    let mut line = row![].spacing(12).align_y(Alignment::Center);
-    if !cell.src.is_empty() {
-        let shown = drawn(paint, cell, &cell.src, cell.crop, (side, side));
-        line = line.push(shown.unwrap_or_else(|| initial(theme, cell, side)));
+    let mut line = row![]
+        .spacing(if compact { 8 } else { 12 })
+        .align_y(Alignment::Center);
+    // A row given a picture size keeps its picture's box even without one
+    // (its name's initial), so a list of servers with and without icons
+    // lines up.
+    if !cell.src.is_empty() || cell.width.is_some() {
+        let shown = drawn(paint, cell, &cell.src, cell.crop, (side, side))
+            .unwrap_or_else(|| initial(theme, cell, side));
+        // `hover_src`: the picture shown large while the pointer rests on
+        // the small one, as a player's album art.
+        let large = (!cell.hover_src.is_empty())
+            .then(|| drawn(paint, cell, &cell.hover_src, None, (LARGE, LARGE)))
+            .flatten();
+        line = line.push(match large {
+            Some(large) => tooltip(
+                shown,
+                container(large)
+                    .padding(4)
+                    .style(controls::menu_panel(theme)),
+                tooltip::Position::Top,
+            )
+            .into(),
+            None => shown,
+        });
     }
     line = line.push(words);
     let mut controls = row![].spacing(4).align_y(Alignment::Center);
@@ -866,6 +913,9 @@ fn item<'a, M: Clone + 'a>(
         })
         .into()
 }
+
+/// How large a list row's picture shows while the pointer rests on it.
+const LARGE: f32 = 220.0;
 
 /// A list row's picture until it comes (or when it never will): its name's
 /// first letter on a faint ground, round when the picture would be, as
@@ -958,6 +1008,104 @@ fn trailing<'a, M: Clone + 'a>(
         .into();
     }
     cell_view(paint, cell, message)
+}
+
+/// A progress bar, its label over it: 200 px, or its row's width with
+/// `fill`; 6 px tall, or 3 with `small`, as a player's seek bar, whose fill is
+/// the text's ink rather than the accent. With an id it can be seeked: a
+/// drag moves it at once and the plugin hears where it was let go.
+fn progress<'a, M: Clone + 'a>(
+    paint: Paint<'a>,
+    cell: &'a Cell,
+    message: &Sender<'a, M>,
+) -> Element<'a, M> {
+    let theme = paint.look.theme;
+    let ink = tone_colour(theme, cell.tone);
+    let thick = if cell.small { 3.0 } else { 6.0 };
+    let width = if cell.fill {
+        Length::Fill
+    } else {
+        Length::Fixed(200.0)
+    };
+    let fill = match cell.tone {
+        Tone::Normal if cell.small => theme.text,
+        Tone::Normal => theme.accent,
+        _ => ink,
+    };
+    // A thin bar's rest is a wash that shows on any ground (the sidebar's,
+    // a card's), as Discord's seek bar track.
+    let ground = if cell.small {
+        theme.wash(0.16)
+    } else {
+        theme.sunken
+    };
+    let seek_key = format!("seek:{}", cell.id);
+    let at = paint
+        .local
+        .shown(&seek_key)
+        .map(|held| held as f32)
+        .unwrap_or_else(|| cell.value.parse::<f32>().unwrap_or(cell.min))
+        .clamp(cell.min, cell.max);
+    let bar: Element<'a, M> = if cell.id.is_empty() {
+        let span = (cell.max - cell.min).max(f32::EPSILON);
+        let done = ((at - cell.min) / span).clamp(0.0, 1.0);
+        let filled = (done * 1000.0).round() as u16;
+        container(row![
+            container(Space::new())
+                .width(Length::FillPortion(filled))
+                .height(Length::Fixed(thick))
+                .style(move |_| style::rounded(fill, thick / 2.0)),
+            Space::new().width(Length::FillPortion(1000 - filled)),
+        ])
+        .width(width)
+        .height(Length::Fixed(thick))
+        .style(move |_| style::rounded(ground, thick / 2.0))
+        .into()
+    } else {
+        let (moved, released) = (message.clone(), message.clone());
+        let id = cell.id.clone();
+        let let_go = released(Act::Set {
+            id: id.clone(),
+            value: trim(f64::from(at)),
+        });
+        iced::widget::slider(cell.min..=cell.max, at, move |value: f32| {
+            moved(Act::Local {
+                key: format!("seek:{id}"),
+                value: value.max(0.0).round() as usize,
+            })
+        })
+        .on_release(let_go)
+        .step(1.0_f32)
+        .width(width)
+        .height(12.0)
+        .style(move |_, status| {
+            let lit = !matches!(status, iced::widget::slider::Status::Active);
+            iced::widget::slider::Style {
+                rail: iced::widget::slider::Rail {
+                    backgrounds: (fill.into(), ground.into()),
+                    width: thick,
+                    border: iced::Border::default().rounded(thick / 2.0),
+                },
+                handle: iced::widget::slider::Handle {
+                    shape: iced::widget::slider::HandleShape::Circle {
+                        radius: if lit { 6.0 } else { 0.0 },
+                    },
+                    background: fill.into(),
+                    border_width: 0.0,
+                    border_color: Color::TRANSPARENT,
+                },
+            }
+        })
+        .into()
+    };
+    if cell.text.is_empty() {
+        bar
+    } else {
+        column![text(cell.text.clone()).size(12).color(theme.muted), bar]
+            .spacing(4)
+            .width(width)
+            .into()
+    }
 }
 
 /// A button in its face ([`Variant`]), small when `small` says: the kit's
@@ -1129,7 +1277,8 @@ fn picture_at<'a, M: Clone + 'a>(
             yapfast_core::plugins::ui::source(&cell.src),
             Some(yapfast_core::plugins::ui::Source::Web { .. })
         );
-    let label = if !worded {
+    // A small box has no room for words: only its ground shows.
+    let label = if !worded || width < 64.0 {
         String::new()
     } else if loading && cell.text.is_empty() {
         "Loading picture…".to_owned()
@@ -1141,6 +1290,7 @@ fn picture_at<'a, M: Clone + 'a>(
         .height(height)
         .align_x(Alignment::Center)
         .align_y(Alignment::Center)
+        .clip(true)
         .style(move |_| style::rounded(ground, 6))
         .into()
 }
@@ -1165,7 +1315,7 @@ fn drawn<'a, M: 'a>(
     if cell.round {
         shown = shown.border_radius(width.min(height) / 2.0);
     } else if cell.kind == Kind::Item {
-        shown = shown.border_radius(8.0);
+        shown = shown.border_radius(if cell.small { 4.0 } else { 8.0 });
     }
     if let Some([x, y, width, height]) = crop {
         shown = shown.crop(iced::Rectangle {

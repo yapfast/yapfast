@@ -281,7 +281,7 @@ widgets, so a theme styles a plugin's drawing as it styles Yapfast's.
 | `button`, `link` | A button, or a link's words | `id`, `text`, `enabled`, and a button's `icon`, `variant` and `small` |
 | `toggle` | The kit's switch, its label before it; with a `description`, Settings' own switch row: the label, the description under it, the switch at the row's end, and a click anywhere on the row flips it | `id`, `text`, `checked`, `description` |
 | `empty` | What a list or page shows with nothing in it, centred: one of Yapfast's icons (`icon`, 40 px and faint), what isn't there (`text`) and what to do about it (`description`) | `icon`, `text`, `description` |
-| `item` | One row of a list as Settings draws one: a picture (`src`, 32 px with a `description`, else 24; round when `round`), its name (`text`) with the `description` under it, and its `cells`, its actions, at the end, a button among them drawn small; with an `id` the whole row is pressed, lit while `selected` | `src`, `round`, `text`, `description`, `cells`, `id`, `selected` |
+| `item` | One row of a list as Settings draws one: a picture (`src`, 32 px with a `description`, else 24; round when `round`), its name (`text`) with the `description` under it, and its `cells`, its actions, at the end, a button among them drawn small; with an `id` the whole row is pressed, lit while `selected`. Each line of the `description` is a line of its own; `width` sizes the picture, and a row with a `width` keeps the picture's box with the name's initial when it has no `src`, so a list with and without pictures lines up; `hover_src` is a picture shown large while the pointer rests on the small one; `small` is a player's compact row: the name 14 px semibold over 12 px lines, each on one line and cut short | `src`, `round`, `width`, `hover_src`, `text`, `description`, `cells`, `id`, `selected`, `small` |
 | `setting` | A setting's row as Settings draws one: `text` (15 px) with `description` (13 px, muted) under it at the start, and its `cells`, the controls, at the end, a button among them drawn small | `text`, `description`, `cells` |
 | `select` | Its options as a row of buttons, the chosen one lit | `id`, `options`, `value` |
 | `segmented` | Settings' own row of choices: its options side by side on the sunken ground, the chosen one raised and bold, for two to four short options worth seeing at once; its label over it when `text` has one | `id`, `options`, `value`, `text` |
@@ -291,7 +291,7 @@ widgets, so a theme styles a plugin's drawing as it styles Yapfast's.
 | `number` | A field with − and + beside it | `id`, `text`, `value`, `min`, `max`, `step` |
 | `color` | A swatch, the `#rrggbb` field and eight colours to pick | `id`, `text`, `value` |
 | `slider` | The kit's slider, showing the plugin's own number | `id`, `text`, `value`, `min`, `max` |
-| `progress` | A bar, its label over it | `text`, `value`, `min`, `max`, `tone` |
+| `progress` | A bar, its label over it: 200 px, or its row's width with `fill`; 6 px tall, or 3 with `small` (a player's seek bar, filled in the text's ink); with an `id`, a seek bar: dragged at once, the plugin told the value where it's let go | `text`, `value`, `min`, `max`, `tone`, `fill`, `small`, `id` |
 | `spinner` | Eight dots turning, beside its label | `text`, `tone` |
 | `list` | Its items, numbered when `ordered`, each markdown | `items`, `ordered` |
 | `table` | Its column names over its rows, each cell markdown | `header`, `table` |
@@ -308,10 +308,13 @@ is on it, as a list row's Remove), `link` (the accent's words) or `success`. A
 `small` button is 28 px tall rather than 36, as Settings' buttons in a row are.
 
 A button may name one of Yapfast's own icons in `icon` — `previous`, `play`,
+`shuffle`, `repeat`, `repeat-one`,
 `pause`, `next`, `stop`, `volume`, `volume-off`, `music`, `star`, `bell`,
 `pin`, `link`, `download`, `refresh`, `search`, `settings`, `inbox`, `users`, `user`, `message`, `image`, `clock`, `eye`, `eye-off`, `shield`, `file`, `sticker`, `gif`, `trash`, `copy`, `pencil`, `plus`, `check`, `close`, `mic`, `hash`, `palette`, `history`, `ban`, `at`, `calendar`, `globe`, `smile` or `forward` — and is drawn as
 an icon button with its `text` as what the tooltip and a screen reader say, so
-it looks like the buttons beside it; a name this build doesn't have draws the
+it looks like the buttons beside it (28 px, or `width` across with a glyph
+three quarters of that; `selected` sits it on a light wash of its tone, the
+accent's when `normal`, as a player's shuffle and repeat show they're on); a name this build doesn't have draws the
 text. In the voice panel each button is a tile of the panel's own row, its
 tooltip naming the plugin (*Next song · Controls plugin*).
 
@@ -321,7 +324,8 @@ over a `setting` row, a toggle with a `description` and a row of `end` cells.
 
 A row with `framed` is a card: a light wash over the ground it lies on and a
 hairline round it, so it shows on a settings page, in a dialog and on a toast
-alike; `indent` (0 to 3) steps a row in from the start.
+alike; `indent` (0 to 3) steps a row in from the start, and `center` puts its
+cells in the middle of its width, as a player's buttons sit.
 
 Any cell takes a `tooltip`, plain text shown when the pointer rests on it, and
 `end`: the row's cells with `end` sit together at its end, in their order, and
@@ -646,7 +650,7 @@ count of changes moved, and only the message rows whose decorations changed.
 | Person menu | `menu.user` | A person's menu, the same way | 4 buttons | 4 | 64 |
 | Profile section | `profile.section` | On a person's card and full profile, under the badges, headed by the plugin's name | Any widget | 4 | 256 |
 | Voice panel | `voice.panel` | In the voice panel over the account while in a call, on a line under Yapfast's buttons | 3 buttons | 4 | 64 |
-| Account panel | `account.panel` | Over the account at the sidebar's foot, always shown, in or out of a call, under a line crediting the plugin: a small player, a status, buttons | Any widget | 2 | 64 |
+| Account panel | `account.panel` | Over the account at the sidebar's foot, always shown, in or out of a call: 12 px in with a line under it, as Vencord's players there, the plugin named in a tooltip beside it: a small player, a status, buttons | Any widget | 2 | 64 |
 | Call controls | `call.actions` | In a call's controls, after a line, before Leave | 2 buttons | 2 | 64 |
 | Picker tab | `picker.tab` | A tab of the composer's emoji and sticker picker, named by the plugin, after Yapfast's three | Any widget | 4 | 256 |
 | Settings page | `settings.page` | The plugin's own page under Settings → Plugins ([settings](settings.md#a-plugins-own-page)) | Any widget | its own | 256 |
