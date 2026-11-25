@@ -16,7 +16,7 @@ use yapfast_core::{
     discord,
 };
 
-use super::{change, interact, last, preview, right_click, shows};
+use super::{change, clipboard_writes, interact, last, preview, right_click, shows};
 use crate::{
     app::{App, Message},
     friends, person_menu, profile,
@@ -1158,29 +1158,10 @@ fn select_and_copy(app: &mut App, line: iced::Rectangle) -> (Vec<String>, iced::
             c,
             keyboard::Modifiers::CTRL,
             physical,
+            None,
         ))));
     }
     (written, status)
-}
-
-/// What a task the window's update returned writes to the clipboard.
-fn clipboard_writes(task: iced::Task<Message>) -> Vec<String> {
-    use iced::futures::StreamExt;
-    let Some(mut actions) = iced_runtime::task::into_stream(task) else {
-        return Vec::new();
-    };
-    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-    let mut written = Vec::new();
-    while let std::task::Poll::Ready(Some(action)) = actions.poll_next_unpin(&mut cx) {
-        if let iced_runtime::Action::Clipboard(iced_runtime::clipboard::Action::Write {
-            contents,
-            ..
-        }) = action
-        {
-            written.push(contents);
-        }
-    }
-    written
 }
 
 #[test]
@@ -1492,7 +1473,7 @@ fn every_name_style_draws_a_name_that_shows() {
                     let [gr, gg, gb] = [(ground >> 16) & 255, (ground >> 8) & 255, ground & 255];
                     let mut over = Vec::with_capacity(canvas.pixels.len());
                     let mut seen = 0;
-                    for pixel in canvas.pixels.chunks_exact(4) {
+                    for pixel in canvas.pixels.as_chunks::<4>().0 {
                         let a = u32::from(pixel[3]);
                         let mix = |c: u8, g: u32| (u32::from(c) * a + g * (255 - a)) / 255;
                         let (r, g, b) = (mix(pixel[0], gr), mix(pixel[1], gg), mix(pixel[2], gb));

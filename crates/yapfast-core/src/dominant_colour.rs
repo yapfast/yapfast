@@ -20,7 +20,9 @@ pub enum Order {
 /// pixel.
 pub fn dominant(pixels: &[u8], order: Order) -> Option<u32> {
     let samples: Vec<[u8; 3]> = pixels
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .step_by(10)
         .filter(|pixel| pixel[3] >= 125)
         .map(|pixel| match order {
