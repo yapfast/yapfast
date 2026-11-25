@@ -1,19 +1,35 @@
 //! The client's icons, from the kit's `icons/`, and the pictures drawn of
 //! them: each at a size and colour drawn once and kept until the window
-//! goes or the theme changes.
+//! goes, the theme changes or the window's pixels per unit do.
+//!
+//! An icon is drawn at the window's own pixels, its size times the display
+//! scale and zoom, and shown at the size asked: drawn at the size asked and
+//! stretched by the renderer, as at 110%, every edge of a flat icon blurs.
 
-use std::{borrow::Cow, cell::RefCell, collections::HashMap, sync::Arc};
+use std::{
+    borrow::Cow,
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    sync::Arc,
+};
 
 use iced::advanced::image::Handle;
 
 use crate::canvas::{self, handle};
 
-/// Icons drawn, by icon, size and colour; [`Look`](crate::look::Look)
-/// draws from it.
-#[derive(Default)]
+/// Icons drawn, by icon, size in the window's pixels and colour;
+/// [`Look`](crate::look::Look) draws from it.
 pub struct Icons {
     drawn: RefCell<HashMap<Drawn, Handle>>,
     replacements: HashMap<String, Replacement>,
+    /// The window's pixels to the view's units, which icons are drawn at.
+    scale: Cell<f32>,
+}
+
+impl Default for Icons {
+    fn default() -> Self {
+        Self::new(HashMap::new())
+    }
 }
 
 /// A checked installed-theme SVG and how it is coloured.
@@ -48,7 +64,25 @@ impl Icons {
         Self {
             drawn: RefCell::default(),
             replacements,
+            scale: Cell::new(1.0),
         }
+    }
+
+    /// Draws icons at `scale` window pixels to the view's unit from now on
+    /// (the display's scale times the zoom), letting go of those drawn at
+    /// another.
+    pub fn set_scale(&self, scale: f32) {
+        if !scale.is_finite() || scale <= 0.0 || scale == self.scale.get() {
+            return;
+        }
+        self.scale.set(scale);
+        self.forget();
+    }
+
+    /// The window's pixels across an icon `size` units across, rounded as
+    /// the renderer rounds a picture's span, so it's copied in unscaled.
+    fn pixels(&self, size: u32) -> u32 {
+        ((size as f32 * self.scale.get()).round() as u32).max(1)
     }
 
     /// Replaces the active package's icon pack and lets go of every raster
@@ -75,6 +109,7 @@ impl Icons {
     }
 
     fn get(&self, drawn: Drawn) -> Handle {
+        let drawn = drawn.at(self.pixels(drawn.size()));
         if let Some(handle) = self.drawn.borrow().get(&drawn) {
             return handle.clone();
         }
@@ -126,6 +161,21 @@ impl Drawn {
     fn icon(self) -> Icon {
         match self {
             Self::Coloured(icon, ..) | Self::Own(icon, ..) | Self::Tinted(icon, ..) => icon,
+        }
+    }
+
+    fn size(self) -> u32 {
+        match self {
+            Self::Coloured(_, size, _) | Self::Own(_, size) | Self::Tinted(_, size, _) => size,
+        }
+    }
+
+    /// The same icon `size` pixels across.
+    fn at(self, size: u32) -> Self {
+        match self {
+            Self::Coloured(icon, _, rgb) => Self::Coloured(icon, size, rgb),
+            Self::Own(icon, _) => Self::Own(icon, size),
+            Self::Tinted(icon, _, rgb) => Self::Tinted(icon, size, rgb),
         }
     }
 }
@@ -228,10 +278,17 @@ pub enum Icon {
     Search,
     /// Up and down arrows: a Sort menu.
     ArrowsUpDown,
+    /// Two sliders: a Filter menu, as the inbox's Mentions tab has.
+    FiltersHorizontal,
     ForumPost,
     /// The curve from a reply's line down to its avatar, in the top 13
     /// of its 33 px square.
     ReplySpine,
+    /// Sidebar connectors spanning a 32 px thread row and its 2 px gap.
+    ThreadBranch,
+    ThreadEnd,
+    /// The rounded top of a thread connector in the gap below its parent.
+    ThreadCap,
     File,
     Download,
     /// A filled triangle, the mark over a video's poster.
@@ -388,6 +445,7 @@ impl Icon {
             Icon::ChartBar => icon!("chart-bar.svg"),
             Icon::Search => icon!("search.svg"),
             Icon::ArrowsUpDown => icon!("arrows-up-down.svg"),
+            Icon::FiltersHorizontal => icon!("filters-horizontal.svg"),
             Icon::ForumPost => icon!("message-square-text.svg"),
             Icon::SmilePlus => icon!("smile-plus.svg"),
             Icon::Smile => icon!("smile.svg"),
@@ -427,6 +485,17 @@ impl Icon {
             Icon::ChevronRight => icon!("chevron-right.svg"),
             Icon::ReplySpine => {
                 r#"<svg xmlns="http://www.w3.org/2000/svg" width="33" height="33" viewBox="0 0 33 33" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 14 V7 A6 6 0 0 1 7 1 H33" /></svg>"#
+            }
+            // A single silhouette keeps the 2 px stem and arm joined.
+            // The terminal bend has a taller outer curve than its inner one.
+            Icon::ThreadBranch => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34" fill="currentColor"><path d="M16 0 H18 V12 A3.25 3 0 0 0 21.25 15 H25.4 A.6 .6 0 0 1 26 15.6 V16.4 A.6 .6 0 0 1 25.4 17 H21.25 A3.25 3 0 0 0 18 20 V34 H16 Z" /></svg>"#
+            }
+            Icon::ThreadEnd => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34" fill="currentColor"><path d="M16 0 H18 V12 A3.25 3 0 0 0 21.25 15 H24.6 A1.4 1 0 0 1 26 16 A1.05 1 0 0 1 24.95 17 H20.75 A4.75 6.75 0 0 1 16 10.25 Z" /></svg>"#
+            }
+            Icon::ThreadCap => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2" viewBox="0 0 2 2" fill="currentColor"><path d="M0 1 A1 1 0 0 1 2 1 Z" /></svg>"#
             }
             Icon::UserPlus => icon!("user-plus.svg"),
             Icon::Calendar => icon!("calendar.svg"),
@@ -540,4 +609,37 @@ fn kebab(name: &str) -> String {
         out.push(letter.to_ascii_lowercase());
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use iced::advanced::image::Handle;
+
+    use super::{Icon, Icons};
+
+    fn pixels(handle: &Handle) -> (u32, u32) {
+        match handle {
+            Handle::Rgba { width, height, .. } => (*width, *height),
+            _ => panic!("icons are drawn as pixels"),
+        }
+    }
+
+    #[test]
+    fn icons_are_drawn_at_the_windows_pixels() {
+        let icons = Icons::default();
+        assert_eq!(
+            pixels(&icons.coloured(Icon::Gamepad, 15, 0x23a55a)),
+            (15, 15)
+        );
+        // At 110%, 15 units span 16.5 pixels, which the renderer rounds to 17.
+        icons.set_scale(1.1);
+        assert_eq!(icons.drawn.borrow().len(), 0, "the 100% drawings go");
+        assert_eq!(
+            pixels(&icons.coloured(Icon::Gamepad, 15, 0x23a55a)),
+            (17, 17)
+        );
+        assert_eq!(pixels(&icons.own(Icon::Gamepad, 16)), (18, 18));
+        icons.set_scale(1.1);
+        assert_eq!(icons.drawn.borrow().len(), 2, "the same scale keeps them");
+    }
 }

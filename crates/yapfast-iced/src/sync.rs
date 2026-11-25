@@ -121,7 +121,7 @@ pub fn lists_key(state: &yapfast_core::application::AppState, theme: &str) -> u6
         yapfast_core::voice::Phase::Joining | yapfast_core::voice::Phase::Leaving
     );
     (moving, state.busy, state.online, state.trusted).hash(&mut hasher);
-    (state.people_changes, theme).hash(&mut hasher);
+    (state.people_changes, state.reading, theme).hash(&mut hasher);
     hasher.finish()
 }
 
@@ -144,7 +144,7 @@ impl App {
         }
         let categories = match &state.navigation {
             Navigation::Server(server) => self.client.app.categories(server),
-            Navigation::DirectMessages => Vec::new(),
+            Navigation::DirectMessages | Navigation::Favorites => Vec::new(),
         };
         let state = self.client.state();
         let side = sidebar(
@@ -162,7 +162,7 @@ impl App {
                 .servers
                 .iter()
                 .any(|known| known.discord && &known.id == server),
-            Navigation::DirectMessages => false,
+            Navigation::DirectMessages | Navigation::Favorites => false,
         };
         let places =
             crate::arrange::places(&self.sidebar.rows, discord, !self.sidebar.filter.is_empty());
@@ -208,6 +208,25 @@ impl App {
     /// Takes in what changed in the client's state; returns the work that
     /// follows (a scroll, pictures to ask for, rows to report).
     pub fn sync(&mut self) -> Task<Message> {
+        // Discord's Mentions inbox fills the inbox's tab as it first shows
+        // (`window_bar.rs`), again after Discord went away and came back,
+        // and while only one server's list, once another room opened, as
+        // Discord's client asks again after a channel is selected.
+        if !self.client.state().discord_online {
+            self.mentions_fetched = false;
+        }
+        if self.mentions_room != self.client.state().selected {
+            self.mentions_room.clone_from(&self.client.state().selected);
+            if !self.layout.mention_filter.all_servers {
+                self.mentions_fetched = false;
+            }
+        }
+        crate::window_bar::fetch_mentions(self);
+        // A ping in an open room joins the inbox's Mentions tab, open or
+        // not; the open inbox shows it at once.
+        if crate::window_bar::mentions_sync(self) && self.inbox.is_some() {
+            crate::window_bar::inbox_sync(self);
+        }
         let state = self.client.state();
         // The DM search's filter is the DM home's: it goes as the rail
         // goes to a server, or back home.
@@ -351,6 +370,9 @@ impl App {
             let old = std::mem::replace(&mut self.timeline.messages, messages);
             self.measure(&old, edge_changed);
             tasks.push(crate::timeline::scroll::keep_reading(self, reading));
+            if self.timeline.at_end && self.timeline.from_end > 0.0 {
+                tasks.push(crate::timeline::scroll::go_to_end(self));
+            }
             // Sent from a window of older messages, or Jump to present: the
             // newest show at the end once they've replaced the window.
             if messages_changed && !self.client.state().detached && self.timeline.latest_due {
@@ -369,6 +391,7 @@ impl App {
         }
         tasks.push(crate::thread::thread_sync(self));
         crate::header_popovers::popovers_sync(self);
+        crate::peek::sync(self);
         crate::search::search_sync(self);
         crate::forum::forum_sync(self);
         self.modal.sync(self.client.state(), &self.theme);
@@ -676,7 +699,7 @@ impl App {
         self.timeline.from_end = viewport.absolute_offset().y;
         self.timeline.height = viewport.bounds().height;
         self.timeline.place.set(viewport.bounds());
-        self.timeline.at_end = self.timeline.from_end <= 2.0;
+        self.timeline.at_end = self.timeline.from_end <= timeline::TAIL;
         let width = viewport.bounds().width;
         if (width - self.timeline.width).abs() > 1.0 {
             self.timeline.width = width;
@@ -689,7 +712,7 @@ impl App {
         // as read.
         if let Some(left_at) = self.timeline.left_at.take() {
             let back = crate::timeline::scroll::keep_reading(self, Some(left_at));
-            self.timeline.at_end = self.timeline.from_end <= 2.0;
+            self.timeline.at_end = self.timeline.from_end <= timeline::TAIL;
             return Task::batch([back, self.report(), self.ask()]);
         }
         Task::batch([self.report(), self.ask()])
@@ -702,6 +725,7 @@ impl App {
         }
         let (first, last) = self.timeline.in_view(0.0);
         let reads = self.reads();
+        let was_reading = self.client.state().reading;
         if !self.client.visible(
             first,
             last.saturating_sub(1).max(first),
@@ -713,7 +737,9 @@ impl App {
         }
         // What the report changed (earlier history asked for) shows later,
         // through events; the state it set is taken in here.
-        if Arc::ptr_eq(&self.timeline.messages, &self.client.state().messages) {
+        if Arc::ptr_eq(&self.timeline.messages, &self.client.state().messages)
+            && was_reading == self.client.state().reading
+        {
             Task::none()
         } else {
             self.sync()
@@ -981,6 +1007,9 @@ impl App {
         }
         for url in crate::profile::profile_pictures(self.ctx()) {
             want(Some(&url));
+        }
+        for url in self.status.activity_pictures() {
+            want(Some(url));
         }
         for url in crate::friends::friends_pictures(self) {
             want(Some(&url));

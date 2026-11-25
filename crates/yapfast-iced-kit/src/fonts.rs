@@ -26,7 +26,12 @@ use iced::{
     futures::{Stream, StreamExt, channel::mpsc},
 };
 
-pub const REGULAR: Font = Font::with_name("DM Sans");
+/// The family the window draws its text in: DM Sans, or while the person's
+/// own font files are loaded ([`crate::custom_font`]), their faces under
+/// the same name.
+pub const FAMILY: &str = "DM Sans";
+
+pub const REGULAR: Font = Font::with_name(FAMILY);
 pub const MEDIUM: Font = Font {
     weight: Weight::Medium,
     ..REGULAR
@@ -51,22 +56,49 @@ const DM_SANS: &[u8] = include_bytes!("../fonts/DMSans[opsz,wght].ttf");
 /// Its italic, for Markdown's emphasis.
 const DM_SANS_ITALIC: &[u8] = include_bytes!("../fonts/DMSans-Italic[opsz,wght].ttf");
 
+/// The theme's body face that text asking for DM Sans takes, and the one
+/// it takes now: none while the person's own font files are loaded.
+struct Alias {
+    theme: Option<&'static str>,
+    shown: Option<&'static str>,
+}
+
+static ALIAS: Mutex<Alias> = Mutex::new(Alias {
+    theme: None,
+    shown: None,
+});
+
 /// Makes `family` (a theme's body face, loaded) the face of all text that
 /// asks for the app's own DM Sans, as Slint's `default-font-family`
-/// follows a theme's body face; `None` gives DM Sans back. Text already
-/// shown is shaped again in the new face.
+/// follows a theme's body face; `None` gives DM Sans back. The person's own
+/// font files ([`crate::custom_font`]) stand in for both while they're
+/// loaded. Text already shown is shaped again in the new face.
 pub fn set_default_family(family: Option<&'static str>) {
-    static ALIAS: Mutex<Option<&'static str>> = Mutex::new(None);
-    let family = family.filter(|family| *family != "DM Sans");
+    update_alias(Some(family.filter(|family| *family != FAMILY)));
+}
+
+/// Has text asking for DM Sans take the person's own font files, or the
+/// theme's body face again, after they changed.
+pub(crate) fn own_font_changed() {
+    update_alias(None);
+}
+
+/// Sets the theme's body face to `theme`, when given, and the alias to it
+/// unless the person's own font files are loaded.
+fn update_alias(theme: Option<Option<&'static str>>) {
     // Held while the alias is set, so the two never fall out of step.
     let mut alias = ALIAS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if *alias == family {
+    if let Some(theme) = theme {
+        alias.theme = theme;
+    }
+    let shown = alias.theme.filter(|_| !crate::custom_font::in_use());
+    if alias.shown == shown {
         return;
     }
-    *alias = family;
-    cosmic_text::set_family_alias(family.map(|family| ("DM Sans", family)));
+    alias.shown = shown;
+    cosmic_text::set_family_alias(shown.map(|family| (FAMILY, family)));
     let mut fonts = font_system().write().expect("font system");
     // The fallback's matches are cached by what text asks for, which
     // doesn't change.
@@ -111,8 +143,8 @@ pub fn install(twemoji: &'static [u8]) {
     if let Some(mono) = mono {
         db.set_monospace_family(mono);
     }
-    db.set_sans_serif_family("DM Sans");
-    let fallback = Fallback(&["DM Sans", TWEMOJI]);
+    db.set_sans_serif_family(FAMILY);
+    let fallback = Fallback(&[FAMILY, TWEMOJI]);
     let mut system = font_system().write().expect("font system");
     *system.raw() =
         cosmic_text::FontSystem::new_with_locale_and_db_and_fallback("en-US".into(), db, fallback);
@@ -121,12 +153,50 @@ pub fn install(twemoji: &'static [u8]) {
 /// The system's monospace face, as fontconfig ranks them.
 #[cfg(not(windows))]
 fn monospace_file() -> Option<String> {
-    std::process::Command::new("fc-match")
-        .args(["-f", "%{file}", "monospace"])
-        .output()
-        .ok()
-        .and_then(|output| String::from_utf8(output.stdout).ok())
-        .filter(|path| !path.is_empty())
+    fc_match(&["-f", "%{file}", "monospace"]).filter(|path| !path.is_empty())
+}
+
+/// What `fc-match` prints for `args`, if it ran. A copy that can't run
+/// (missing, or exiting on a library it can't link) is reported once and
+/// not started again, so a system without it spends nothing on each
+/// script and character.
+#[cfg(not(windows))]
+fn fc_match(args: &[&str]) -> Option<String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static BROKEN: AtomicBool = AtomicBool::new(false);
+    if BROKEN.load(Ordering::Relaxed) {
+        return None;
+    }
+    let failure = match fc_match_command(args).output() {
+        Ok(output) if output.status.success() => return String::from_utf8(output.stdout).ok(),
+        Ok(output) => format!(
+            "{}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        ),
+        Err(error) => error.to_string(),
+    };
+    if !BROKEN.swap(true, Ordering::Relaxed) {
+        tracing::warn!(
+            failure,
+            "fc-match did not run; text in scripts DM Sans lacks shows as boxes"
+        );
+    }
+    None
+}
+
+/// `fc-match` without `LD_LIBRARY_PATH`: the libraries Yapfast was started
+/// to find, as from its development shell or the Nix package's wrapper, are
+/// other versions than the system's `fc-match` was built for, and it exits
+/// at once on them ("undefined symbol: FcConfigSetWarningFlags").
+#[cfg(not(windows))]
+fn fc_match_command(args: &[&str]) -> std::process::Command {
+    let mut command = std::process::Command::new("fc-match");
+    command
+        .args(args)
+        .env_remove("LD_LIBRARY_PATH")
+        .stdin(std::process::Stdio::null());
+    command
 }
 
 /// Windows has no fontconfig: Consolas, which it ships.
@@ -279,17 +349,15 @@ fn script_language(script: unicode_script::Script) -> Option<&'static str> {
         Script::Hangul => "ko",
         Script::Hiragana | Script::Katakana => "ja",
         Script::Han => {
-            let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
-                .iter()
-                .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
-                .unwrap_or_default()
-                .to_lowercase();
-            match locale.get(..5).unwrap_or(&locale) {
-                tag if tag.starts_with("ja") => "ja",
-                tag if tag.starts_with("ko") => "ko",
-                "zh_tw" | "zh_hk" | "zh_mo" => "zh-tw",
-                _ => "zh-cn",
-            }
+            static HAN: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+            HAN.get_or_init(|| {
+                let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
+                    .iter()
+                    .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
+                    .or_else(sys_locale::get_locale)
+                    .unwrap_or_default();
+                han_language(&locale)
+            })
         }
         Script::Bopomofo => "zh-tw",
         Script::Cyrillic => "ru",
@@ -317,19 +385,30 @@ fn script_language(script: unicode_script::Script) -> Option<&'static str> {
     })
 }
 
+/// The language Han ideographs are drawn for in `locale`, a POSIX one
+/// (`ja_JP.UTF-8`) or, from the system where no variable sets one (Windows,
+/// macOS), a BCP 47 tag (`zh-Hant-TW`): Simplified Chinese unless it says
+/// otherwise.
+fn han_language(locale: &str) -> &'static str {
+    let locale = locale.to_lowercase().replace('-', "_");
+    let mut parts = locale.split(['_', '.', '@']);
+    match parts.next().unwrap_or_default() {
+        "ja" => "ja",
+        "ko" => "ko",
+        "zh" if parts.any(|part| matches!(part, "hant" | "tw" | "hk" | "mo")) => "zh-tw",
+        _ => "zh-cn",
+    }
+}
+
 /// The system's font for a language, as fontconfig ranks them, if it covers
 /// the language: its file and face index.
 #[cfg(not(windows))]
 fn language_font(language: &str) -> Option<(String, u32)> {
-    let output = std::process::Command::new("fc-match")
-        .args([
-            "-f",
-            "%{file}\n%{index}\n%{lang}",
-            &format!(":lang={language}"),
-        ])
-        .output()
-        .ok()?;
-    let output = String::from_utf8(output.stdout).ok()?;
+    let output = fc_match(&[
+        "-f",
+        "%{file}\n%{index}\n%{lang}",
+        &format!(":lang={language}"),
+    ])?;
     let mut lines = output.lines();
     let (file, index, languages) = (
         lines.next()?,
@@ -456,17 +535,23 @@ pub fn load_wanted() -> bool {
     }
     if changed {
         tracing::info!(elapsed = ?start.elapsed(), "fallback fonts chosen");
-        // iced shapes text again only when its font system's version moves,
-        // and only `load_font` moves it. It would copy a real font, so it
-        // gets a one-byte stand-in, which fontdb rejects. An owned one: iced
-        // takes borrowed bytes at an address it has seen before as loaded
-        // already, and the version wouldn't move a second time.
-        font_system()
-            .write()
-            .expect("font system")
-            .load_font(Cow::Owned(vec![0]));
+        shape_again();
     }
     changed
+}
+
+/// Has iced shape all its text again, after the fonts in the font system
+/// changed. iced shapes text again only when its font system's version
+/// moves, and only `load_font` moves it. It would copy a real font, so it
+/// gets a one-byte stand-in, which fontdb rejects. An owned one: iced takes
+/// borrowed bytes at an address it has seen before as loaded already, and
+/// the version wouldn't move a second time. The window then lays out again
+/// (`Message::FontsLoaded`).
+pub fn shape_again() {
+    font_system()
+        .write()
+        .expect("font system")
+        .load_font(Cow::Owned(vec![0]));
 }
 
 /// The faces chosen for characters, by the block of 128 code points each
@@ -591,17 +676,13 @@ fn char_fonts(chars: &[char]) -> Vec<(String, u32)> {
         .iter()
         .map(|&c| format!("{:x}", u32::from(c)))
         .collect();
-    let Ok(output) = std::process::Command::new("fc-match")
-        .args([
-            "-f",
-            "%{file}\n%{index}",
-            &format!(":charset={}", charset.join(" ")),
-        ])
-        .output()
-    else {
+    let Some(output) = fc_match(&[
+        "-f",
+        "%{file}\n%{index}",
+        &format!(":charset={}", charset.join(" ")),
+    ]) else {
         return Vec::new();
     };
-    let output = String::from_utf8_lossy(&output.stdout);
     let mut lines = output.lines();
     match (
         lines.next(),
@@ -613,33 +694,65 @@ fn char_fonts(chars: &[char]) -> Vec<(String, u32)> {
     }
 }
 
-/// Windows has no fontconfig: the fonts it ships for symbols, letter-like
-/// characters and the scripts its UI font lacks, in the order they're tried.
+/// Windows has no fontconfig: the fonts it ships that may have `chars`, in
+/// the order they're tried ([`windows_char_files`]).
 #[cfg(windows)]
-fn char_fonts(_chars: &[char]) -> Vec<(String, u32)> {
-    const FILES: &[(&str, u32)] = &[
-        ("segoeui.ttf", 0),
-        ("seguisym.ttf", 0),
-        // Cambria Math.
-        ("cambria.ttc", 1),
-        ("seguihis.ttf", 0),
-        ("gadugi.ttf", 0),
-        ("ebrima.ttf", 0),
-        ("himalaya.ttf", 0),
-        ("msgothic.ttc", 0),
-        ("simsunb.ttf", 0),
-        ("seguiemj.ttf", 0),
-    ];
+fn char_fonts(chars: &[char]) -> Vec<(String, u32)> {
     let Ok(windows) = std::env::var("WINDIR") else {
         return Vec::new();
     };
     let fonts = std::path::Path::new(&windows).join("Fonts");
-    FILES
-        .iter()
+    windows_char_files(chars)
         .map(|&(file, index)| (fonts.join(file), index))
         .filter(|(path, _)| path.exists())
         .map(|(path, index)| (path.to_string_lossy().into_owned(), index))
         .collect()
+}
+
+/// The fonts Windows ships for symbols, letter-like characters and the
+/// scripts its UI font lacks, and the file's face for each.
+#[cfg(any(windows, test))]
+const WINDOWS_SYMBOLS: &[(&str, u32)] = &[
+    ("segoeui.ttf", 0),
+    ("seguisym.ttf", 0),
+    // Cambria Math.
+    ("cambria.ttc", 1),
+    ("seguihis.ttf", 0),
+    ("gadugi.ttf", 0),
+    ("ebrima.ttf", 0),
+    ("himalaya.ttf", 0),
+    ("msgothic.ttc", 0),
+    ("simsunb.ttf", 0),
+    ("seguiemj.ttf", 0),
+];
+
+/// Windows' fonts for Han ideographs, kana and hangul, each with its own
+/// part of them: Microsoft YaHei (Simplified Chinese), Microsoft JhengHei
+/// (Traditional Chinese), Yu Gothic (Japanese), Malgun Gothic (Korean),
+/// then SimSun's wide set. The font for the locale's language
+/// ([`script_language`]) lacks many of the others' ideographs.
+#[cfg(any(windows, test))]
+const WINDOWS_CJK: &[(&str, u32)] = &[
+    ("msyh.ttc", 0),
+    ("msjh.ttc", 0),
+    ("YuGothM.ttc", 0),
+    ("malgun.ttf", 0),
+    ("simsun.ttc", 0),
+];
+
+/// The Windows fonts tried for `chars`, in order: the CJK ones first for
+/// a Han, kana or hangul character, then the symbol fonts.
+#[cfg(any(windows, test))]
+fn windows_char_files(chars: &[char]) -> impl Iterator<Item = &'static (&'static str, u32)> {
+    use unicode_script::{Script, UnicodeScript};
+    let cjk = chars.iter().any(|c| {
+        matches!(
+            c.script(),
+            Script::Han | Script::Hiragana | Script::Katakana | Script::Hangul | Script::Bopomofo
+        )
+    });
+    let cjk: &[_] = if cjk { WINDOWS_CJK } else { &[] };
+    cjk.iter().chain(WINDOWS_SYMBOLS)
 }
 
 /// The font of a display name style's `family` at `weight`, or DM Sans.
@@ -1002,7 +1115,7 @@ mod tests {
         let raw = system.raw();
         let mut buffer = Buffer::new(raw, Metrics::new(16.0, 20.0));
         let attrs = Attrs::new()
-            .family(cosmic_text::Family::Name("DM Sans"))
+            .family(cosmic_text::Family::Name(FAMILY))
             .weight(cosmic_text::Weight(weight))
             .style(if italic {
                 cosmic_text::Style::Italic
@@ -1044,12 +1157,16 @@ mod tests {
     #[test]
     fn a_character_no_font_has_gets_the_systems_font_once() {
         crate::testing::install_fonts();
-        let Some((file, _)) = char_fonts(&['𝔟']).into_iter().next() else {
+        let name = "𝔟";
+        let Some(file) = char_fonts(&['𝔟']).into_iter().find_map(|(file, index)| {
+            let bytes = std::fs::read(&file).ok()?;
+            let face = ttf_parser::Face::parse(&bytes, index).ok()?;
+            face.glyph_index('𝔟')?;
+            Some(std::path::PathBuf::from(file))
+        }) else {
             eprintln!("no system font has 𝔟; nothing to test");
             return;
         };
-        let file = std::path::PathBuf::from(file);
-        let name = "\u{1d51f}\u{1d51e}\u{1d531}";
         assert!(
             shape(name, 400, false).iter().all(|(glyph, _)| *glyph == 0),
             "boxes before"
@@ -1076,6 +1193,82 @@ mod tests {
         );
         load_wanted();
         assert_eq!(faces_from(&file), faces);
+    }
+
+    /// Each script DM Sans lacks asks fontconfig for its language's font;
+    /// Latin and the Common script (digits, emoji) ask for none.
+    #[test]
+    fn a_script_asks_for_its_languages_font() {
+        use unicode_script::Script;
+        for (script, language) in [
+            (Script::Arabic, "ar"),
+            (Script::Hebrew, "he"),
+            (Script::Hiragana, "ja"),
+            (Script::Katakana, "ja"),
+            (Script::Hangul, "ko"),
+            (Script::Devanagari, "hi"),
+            (Script::Thai, "th"),
+            (Script::Cyrillic, "ru"),
+            (Script::Greek, "el"),
+        ] {
+            assert_eq!(script_language(script), Some(language), "{script:?}");
+        }
+        assert!(
+            script_language(Script::Han)
+                .is_some_and(|han| han.starts_with("zh") || han == "ja" || han == "ko")
+        );
+        assert_eq!(script_language(Script::Latin), None);
+        assert_eq!(script_language(Script::Common), None);
+    }
+
+    /// Han goes by the locale, from a variable or the system.
+    #[test]
+    fn han_is_drawn_for_the_locales_language() {
+        for (locale, language) in [
+            ("ja_JP.UTF-8", "ja"),
+            ("ja-JP", "ja"),
+            ("ko_KR.UTF-8", "ko"),
+            ("zh_TW.UTF-8", "zh-tw"),
+            ("zh_HK", "zh-tw"),
+            ("zh-Hant-TW", "zh-tw"),
+            ("zh-Hans-CN", "zh-cn"),
+            ("zh_CN.UTF-8", "zh-cn"),
+            ("en_US.UTF-8", "zh-cn"),
+            ("C", "zh-cn"),
+            ("", "zh-cn"),
+        ] {
+            assert_eq!(han_language(locale), language, "{locale}");
+        }
+    }
+
+    /// fontconfig's program runs without the library path Yapfast was
+    /// started with, whose libraries it can't link against.
+    #[cfg(not(windows))]
+    #[test]
+    fn fc_match_runs_without_the_apps_library_path() {
+        let command = fc_match_command(&["monospace"]);
+        assert!(
+            command
+                .get_envs()
+                .any(|(name, value)| name == "LD_LIBRARY_PATH" && value.is_none())
+        );
+    }
+
+    /// On Windows a Han, kana or hangul character tries the CJK fonts
+    /// first, Simplified Chinese's first (#192), and anything else only
+    /// the symbol fonts.
+    #[test]
+    fn windows_tries_its_cjk_fonts_for_ideographs() {
+        let files = |chars: &[char]| -> Vec<&str> {
+            windows_char_files(chars).map(|&(file, _)| file).collect()
+        };
+        for ideograph in ['湊', '这', 'み', '한'] {
+            let tried = files(&[ideograph]);
+            assert_eq!(tried[..2], ["msyh.ttc", "msjh.ttc"], "{ideograph}");
+            assert_eq!(tried.len(), WINDOWS_CJK.len() + WINDOWS_SYMBOLS.len());
+        }
+        assert_eq!(files(&['⓪']), files(&[]));
+        assert_eq!(files(&['⓪'])[0], "segoeui.ttf");
     }
 
     /// The shaper is told the family chosen for a character, and a

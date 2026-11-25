@@ -516,6 +516,33 @@ fn the_unread_bar_jumps_to_the_new_divider_out_of_view() {
 }
 
 #[test]
+fn the_unread_bar_stays_while_the_new_divider_is_above_whats_loaded() {
+    let (mut app, _folder) = preview();
+    long_history(&mut app, 30);
+    change(&mut app, |state| {
+        // Discord's items, the newest loaded after a reply from a window of
+        // older ones: the first unread is older than all of them.
+        for (index, message) in Arc::make_mut(&mut state.messages).iter_mut().enumerate() {
+            let message = Arc::make_mut(message);
+            message.item = format!("d:{}", 1000 + index);
+        }
+        state.first_unread = Some("d:5".into());
+        state.caught_up = false;
+    });
+    assert!(!present(&app, "NEW"), "the divider isn't loaded");
+    let mut found = false;
+    interact(&mut app, |ui| {
+        found = starting(ui, "30+ new messages").is_some();
+    });
+    assert!(found, "the banner back to it stays");
+    change(&mut app, |state| state.first_unread = Some("d:2000".into()));
+    assert!(
+        !shows(&app, "Mark as read"),
+        "a divider past what's loaded shows no banner"
+    );
+}
+
+#[test]
 fn a_link_preview_and_a_file_show_in_their_cards() {
     let (mut app, _folder) = preview();
     change(&mut app, |state| {
@@ -591,6 +618,29 @@ fn new_messages_leave_the_earlier_ones_being_read_where_they_are() {
     assert!(
         !shows(&app, "Message number 85"),
         "the newest is out of view"
+    );
+}
+
+#[test]
+fn a_view_in_the_room_under_the_last_message_follows_new_ones() {
+    let (mut app, _folder) = preview();
+    long_history(&mut app, 80);
+    // Up a few pixels, into the room under the last message, which a
+    // touchpad leaves easily.
+    scroll_up(&mut app, 5.0);
+    assert!(
+        app.timeline.at_end && app.timeline.from_end > 0.0,
+        "the last message is still all in view"
+    );
+    let new = numbered(&app, 80, 81);
+    change(&mut app, |state| {
+        let mut messages = (*state.messages).clone();
+        messages.extend(new);
+        state.messages = Arc::new(messages);
+    });
+    assert!(
+        app.timeline.at_end && app.timeline.from_end == 0.0,
+        "the view went to the end"
     );
 }
 
@@ -1870,5 +1920,59 @@ fn a_threads_card_shows_its_count_and_newest_message_as_discords_does() {
     assert!(
         count.x < left + 480.0,
         "{count:?} past the card's 480 from {left}"
+    );
+}
+
+/// A link's card in a packaged theme is at most as wide as Discord's, the
+/// theme's ground under it included: the ground stops at the card's edge
+/// rather than running on to the timeline's right.
+#[test]
+fn a_cards_ground_in_a_packaged_theme_stops_at_the_cards_edge() {
+    let (mut app, _folder) = themed_messages(serde_json::json!({}));
+    assert!(app.theme.packaged());
+    // A wide window, whose timeline is far wider than a card.
+    app.shell.frame.width = 1600.0;
+    crate::window_bar::fit_window(&mut app);
+    change(&mut app, |state| {
+        let mut message = (**state.messages.last().expect("a message")).clone();
+        message.id = "card".into();
+        message.item = "card".into();
+        message.body = "Look at this".into();
+        message.reply = None;
+        message.reactions = Vec::new();
+        message.attachments = Vec::new();
+        message.embeds = vec![yapfast_core::chat::Embed {
+            provider: "Example".into(),
+            title: "Trip notes".into(),
+            url: "https://example.com/notes".into(),
+            ..Default::default()
+        }];
+        let mut messages = (*state.messages).clone();
+        messages.push(Arc::new(message));
+        state.messages = Arc::new(messages);
+    });
+    let frame = app.shell.frame;
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), frame, app.view());
+    let bounds = |ui: &mut iced_test::Simulator<'_, Message>, text: &str| {
+        ui.find(text)
+            .expect(text)
+            .visible_bounds()
+            .expect("in view")
+    };
+    let title = bounds(&mut ui, "Trip notes");
+    let said = bounds(&mut ui, "Look at this");
+    // Past the widest a card is, still in the timeline.
+    let past = title.x + 432.0 + 40.0;
+    assert!(past < crate::conversation::chat_right(&app) - 24.0);
+    let (width, _, pixels) = drawn(&mut ui);
+    let scale = width as f32 / frame.width;
+    let at = |x: f32, y: f32| {
+        let i = ((y * scale) as usize * width as usize + (x * scale) as usize) * 4;
+        pixels[i..i + 3].to_vec()
+    };
+    assert_eq!(
+        at(past, title.center_y()),
+        at(past, said.center_y()),
+        "beside the card, the chat's ground, as beside the message's text"
     );
 }
