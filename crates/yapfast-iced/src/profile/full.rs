@@ -269,7 +269,7 @@ pub(super) fn tab_page<'a>(
                 );
             }
             for (index, friend) in profile.friends.iter().enumerate() {
-                if !search.is_empty() && !friend.name.to_lowercase().contains(&search) {
+                if !crate::profile::friend_found(&search, &friend.name) {
                     continue;
                 }
                 let presence = look.presences.get(index).copied();

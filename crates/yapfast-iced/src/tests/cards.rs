@@ -760,12 +760,93 @@ fn a_card_shows_the_call_theyre_in() {
 #[test]
 fn a_mutual_tab_asks_only_for_the_rows_shown() {
     use crate::profile::rows_shown;
-    assert_eq!(rows_shown((0.0, 400.0), 40.0), (0, 30));
-    assert_eq!(rows_shown((4000.0, 400.0), 40.0), (90, 30));
+    assert_eq!(rows_shown((0.0, 400.0), 40.0, 40.0), (0, 20));
+    assert_eq!(rows_shown((4000.0, 400.0), 40.0, 40.0), (90, 30));
     assert_eq!(
-        rows_shown((0.0, 0.0), 40.0),
-        (0, 43),
+        rows_shown((0.0, 0.0), 40.0, 40.0),
+        (0, 33),
         "a screenful before it scrolls"
+    );
+    // Rows of two heights: from the first the tall ones could put on
+    // screen to the last the short ones could.
+    assert_eq!(rows_shown((4000.0, 400.0), 40.0, 46.0), (76, 44));
+}
+
+/// A mutual tab's pictures follow what it lists: the friends a search
+/// leaves, and the first rows of a tab chosen after another scrolled.
+#[test]
+fn a_mutual_tab_asks_for_what_the_search_and_tab_leave() {
+    use std::sync::Arc;
+    use yapfast_core::{
+        application::ProfileView,
+        chat::{Profile, ProfileFriend, ProfileServer},
+    };
+    let (mut app, _folder) = preview();
+    let friends: Vec<ProfileFriend> = (0..200)
+        .map(|at| ProfileFriend {
+            id: format!("10{at}"),
+            name: format!("Friend {at:03}"),
+            avatar: Some(format!("https://cdn.example/friend-{at}.png")),
+        })
+        .collect();
+    let servers: Vec<ProfileServer> = (0..5)
+        .map(|at| ProfileServer {
+            id: format!("20{at}"),
+            name: format!("Server {at}"),
+            icon: Some(format!("https://cdn.example/server-{at}.png")),
+            banner: None,
+            members: None,
+            channels: 0,
+            nick: None,
+        })
+        .collect();
+    super::change(&mut app, |state| {
+        state.profile = Some(Arc::new(ProfileView {
+            profile: Profile {
+                id: "123456789".into(),
+                name: "Zed".into(),
+                handle: "zed".into(),
+                friends,
+                servers,
+                ..Default::default()
+            },
+            large: true,
+            kept: true,
+            ..Default::default()
+        }));
+    });
+    let _ = app.sync();
+    let _ = app.update(Message::Profile(crate::profile::Event::Tab(
+        crate::profile::look::Tab::Friends,
+    )));
+    let _ = app.sync();
+    let asked = |app: &crate::app::App, url: &str| {
+        crate::profile::profile_pictures(app.ctx())
+            .iter()
+            .any(|asked| asked == url)
+    };
+    assert!(!asked(&app, "https://cdn.example/friend-199.png"));
+    let _ = app.update(Message::Profile(crate::profile::Event::FriendSearch(
+        "friend 199".into(),
+    )));
+    assert!(
+        asked(&app, "https://cdn.example/friend-199.png"),
+        "the one the search leaves"
+    );
+    let _ = app.update(Message::Profile(crate::profile::Event::FriendSearch(
+        String::new(),
+    )));
+    let _ = app.update(Message::Profile(crate::profile::Event::TabScrolled(
+        6000.0, 400.0,
+    )));
+    assert!(!asked(&app, "https://cdn.example/friend-20.png"));
+    let _ = app.update(Message::Profile(crate::profile::Event::Tab(
+        crate::profile::look::Tab::Servers,
+    )));
+    let _ = app.sync();
+    assert!(
+        asked(&app, "https://cdn.example/server-4.png"),
+        "a short list fits, and is never told it scrolled"
     );
 }
 

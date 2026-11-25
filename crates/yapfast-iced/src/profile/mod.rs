@@ -258,6 +258,9 @@ impl Profiles {
             return;
         }
         self.told = Some(told);
+        // Another tab, or another person's, starts with its first rows: a
+        // list short enough to fit is never told it scrolled.
+        self.tab_scroll = (0.0, 0.0);
         let tab = match tab {
             Tab::Activity => ProfileTab::Activity,
             Tab::Board => ProfileTab::Board,
@@ -414,7 +417,11 @@ impl Profiles {
             }
             Event::EffectTick(generation) => return self.effect_tick(generation, cx.state()),
             Event::FriendSearch(words) => {
+                // The list it leaves starts at its top, and one short
+                // enough to fit is never told it scrolled.
                 self.friend_search = words;
+                self.tab_scroll = (0.0, 0.0);
+                cx.request(Request::Ask);
                 return Task::none();
             }
             Event::TabScrolled(offset, height) => {
@@ -575,14 +582,22 @@ pub(crate) fn live_of(state: &yapfast_core::application::AppState, id: &str) -> 
         })
 }
 
-/// The rows of a list `row` px each that show at `(offset, height)`, and
-/// ten either side: the first and how many. Before it has scrolled, the
-/// first screenful.
-pub(crate) fn rows_shown((offset, height): (f32, f32), row: f32) -> (usize, usize) {
+/// The rows of a list that show at `(offset, height)`, and ten either side:
+/// the first and how many. Rows are `short` to `tall` px each, so the first
+/// counts by the tallest and the last by the shortest. Before it has
+/// scrolled, the first screenful.
+pub(crate) fn rows_shown((offset, height): (f32, f32), short: f32, tall: f32) -> (usize, usize) {
     let height = if height > 0.0 { height } else { 900.0 };
-    let first = (offset / row).floor().max(0.0) as usize;
-    let first = first.saturating_sub(10);
-    (first, (height / row).ceil() as usize + 20)
+    let offset = offset.max(0.0);
+    let first = ((offset / tall).floor() as usize).saturating_sub(10);
+    let last = ((offset + height) / short).ceil() as usize + 10;
+    (first, last.saturating_sub(first))
+}
+
+/// Whether a mutual friend shows under the Mutual Friends search, already
+/// trimmed and in lower case: all of them without one.
+pub(crate) fn friend_found(search: &str, name: &str) -> bool {
+    search.is_empty() || name.to_lowercase().contains(search)
 }
 
 /// The card's frame: its ground (a theme's gradient, or plain), corners and
@@ -916,18 +931,22 @@ pub fn profile_pictures(ctx: crate::ctx::Ctx<'_>) -> Vec<String> {
             // Only the rows on screen, and a few either side: a long list
             // asked for every picture as it opened, and lagged.
             Tab::Friends => {
-                let (first, count) = rows_shown(ctx.profiles.tab_scroll, 40.0);
+                // The rows the search leaves, as the tab lists them.
+                let (first, count) = rows_shown(ctx.profiles.tab_scroll, 40.0, 40.0);
+                let search = ctx.profiles.friend_search.trim().to_lowercase();
                 urls.extend(
                     profile
                         .friends
                         .iter()
+                        .filter(|friend| friend_found(&search, &friend.name))
                         .skip(first)
                         .take(count)
                         .filter_map(|friend| friend.avatar.clone()),
                 );
             }
             Tab::Servers => {
-                let (first, count) = rows_shown(ctx.profiles.tab_scroll, 40.0);
+                // A server with a nickname there takes a taller row.
+                let (first, count) = rows_shown(ctx.profiles.tab_scroll, 40.0, 46.0);
                 urls.extend(
                     profile
                         .servers
