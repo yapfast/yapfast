@@ -61,25 +61,27 @@ pub struct Profile {
     pub members: Option<u64>,
     pub online: Option<u64>,
     /// The address of the picture across its card's top, its discovery
-    /// splash, when it has one.
+    /// splash, when it has one and Discord lists it in Discover.
     pub banner: Option<String>,
     /// Its accent colour, as RGB, which fills the card's top without a banner.
     pub color: Option<u32>,
     /// The words it describes itself with, at most five, each with its
     /// emoji, if any, in order.
     pub traits: Vec<(String, String)>,
-    /// Anyone may join it from its card: its `visibility` is public (1).
+    /// Anyone may join it from its card: Discord lists it in Discover (its
+    /// `features` hold DISCOVERABLE), as the client's card offers Join.
     pub joinable: bool,
 }
-
-/// A server profile's `visibility` for a server anyone may see and join;
-/// 2 needs an invite, and 3 takes requests to join.
-const PUBLIC: u64 = 1;
 
 impl Profile {
     /// The profile of server `guild`, as `GET /guilds/{guild.id}/profile`
     /// answers it; none for an answer without a name.
     pub fn of(guild: &str, profile: &Value) -> Option<Self> {
+        // Discord's card shows the banner, and offers Join, only for a
+        // server it lists in Discover.
+        let discoverable = profile["features"]
+            .as_array()
+            .is_some_and(|features| features.iter().any(|feature| feature == "DISCOVERABLE"));
         Some(Self {
             name: profile["name"].as_str()?.to_owned(),
             icon: profile["icon_hash"]
@@ -91,12 +93,15 @@ impl Profile {
                 .to_owned(),
             members: profile["member_count"].as_u64(),
             online: profile["online_count"].as_u64(),
-            banner: profile["custom_banner_hash"].as_str().map(|hash| {
-                format!(
-                    "{}/discovery-splashes/{guild}/{hash}.png?size=600",
-                    ready::cdn()
-                )
-            }),
+            banner: profile["custom_banner_hash"]
+                .as_str()
+                .filter(|_| discoverable)
+                .map(|hash| {
+                    format!(
+                        "{}/discovery-splashes/{guild}/{hash}.png?size=600",
+                        ready::cdn()
+                    )
+                }),
             color: profile["brand_color_primary"]
                 .as_str()
                 .and_then(|hex| u32::from_str_radix(hex.trim_start_matches('#'), 16).ok()),
@@ -123,7 +128,7 @@ impl Profile {
                     .map(|(_, emoji, label)| (emoji, label))
                     .collect()
             },
-            joinable: profile["visibility"].as_u64() == Some(PUBLIC),
+            joinable: discoverable,
         })
     }
 }
@@ -141,7 +146,7 @@ mod tests {
         let profile = Profile::of(
             "10",
             &json!({"name": "Home", "custom_banner_hash": "ghi", "brand_color_primary": "#7cf895",
-            "visibility": 1, "traits": [
+            "features": ["COMMUNITY", "DISCOVERABLE"], "visibility": 1, "traits": [
                 {"emoji_name": "video_game", "label": "games", "position": 1},
                 {"emoji_name": null, "label": "friendly", "position": 0},
             ]}),
@@ -161,8 +166,14 @@ mod tests {
             ]
         );
         assert!(profile.joinable);
-        let bare = Profile::of("10", &json!({"name": "Home", "visibility": 2})).unwrap();
-        assert!(!bare.joinable, "a restricted one takes an invite");
+        let unlisted = Profile::of(
+            "10",
+            &json!({"name": "Home", "custom_banner_hash": "ghi", "visibility": 1,
+                "features": ["COMMUNITY"]}),
+        )
+        .unwrap();
+        assert!(!unlisted.joinable, "one not in Discover takes an invite");
+        assert_eq!(unlisted.banner, None, "and shows no banner");
     }
 
     #[test]
