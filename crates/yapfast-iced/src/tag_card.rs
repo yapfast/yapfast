@@ -34,11 +34,11 @@ use crate::{
 };
 
 /// The card's width, as Discord's, and the server's icon.
-/// The banner's height across the card's top.
-const BANNER: f32 = 92.0;
-
 const WIDTH: f32 = 300.0;
 const ICON: f32 = 64.0;
+
+/// The banner's height across the card's top.
+const BANNER: f32 = 92.0;
 
 #[derive(Clone, Debug)]
 pub enum Event {
