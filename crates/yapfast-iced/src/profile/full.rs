@@ -224,7 +224,7 @@ pub(super) fn tab_page<'a>(
         Tab::Activity => {
             look.activities.is_empty()
                 && profile.recent.is_empty()
-                && !crate::people::voice_spots(ctx.state).contains_key(profile.id.as_str())
+                && crate::people::voice_spot(ctx.state, &profile.id).is_none()
         }
         Tab::Friends => profile.friends.is_empty(),
         Tab::Servers => profile.servers.is_empty(),
@@ -433,7 +433,7 @@ fn activity_tab<'a>(
     let profile = look.profile();
     let mut list = column![].spacing(8);
     // The call they're in comes first, as Discord's Activity tab has it.
-    if let Some(card) = crate::profile::activity::voice_card(ctx, &profile.id, inks) {
+    if let Some(card) = crate::profile::activity::voice_card(ctx, &profile.id, inks, false) {
         list = list.push(activity_tile(card, inks));
     }
     for activity in &look.activities {
@@ -714,7 +714,7 @@ pub(super) fn editor_tab_page<'a>(
     let page = match tab {
         Tab::Activity => {
             let mut list = column![heading("Current activity".to_owned())].spacing(10);
-            let voice = crate::profile::activity::voice_card(ctx, &profile.id, inks);
+            let voice = crate::profile::activity::voice_card(ctx, &profile.id, inks, false);
             if look.activities.is_empty() && voice.is_none() {
                 list = list.push(note(inks.ink3, "Nothing going on right now."));
             }

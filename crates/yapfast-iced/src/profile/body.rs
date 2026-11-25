@@ -243,7 +243,7 @@ pub(super) fn profile_body<'a>(
         let card =
             crate::profile::activity::activity_card_view(ctx, first, &inks, menu, false, look.bot);
         // The voice card is the last of Discord's cards: one more behind.
-        let voice = crate::people::voice_spots(ctx.state).contains_key(profile.id.as_str());
+        let voice = crate::people::voice_spot(ctx.state, &profile.id).is_some();
         body = body.push(activity_tiles(
             card,
             look.activities.len() > 1 || voice,
@@ -251,7 +251,7 @@ pub(super) fn profile_body<'a>(
             mode,
         ));
     } else if !mode.large()
-        && let Some(card) = crate::profile::activity::voice_card(ctx, &profile.id, &inks)
+        && let Some(card) = crate::profile::activity::voice_card(ctx, &profile.id, &inks, true)
     {
         // With nothing else going on, the call they're in is the card.
         body = body.push(activity_tiles(card, false, &inks, mode));

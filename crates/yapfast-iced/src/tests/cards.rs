@@ -752,7 +752,18 @@ fn a_card_shows_the_call_theyre_in() {
     let _ = app.open_card(user, Point::new(500.0, 200.0));
     let _ = app.sync();
     assert!(shows(&app, "In voice"));
-    assert!(shows(&app, "Join"));
+    assert!(shows(&app, "Join Voice"), "as Discord's popout words it");
+    // A channel this account may not join has no button, as there.
+    super::change(&mut app, |state| {
+        let party = state
+            .rooms
+            .iter_mut()
+            .find(|room| room.id == "party-voice")
+            .expect("the preview's Party");
+        Arc::make_mut(party).join_locked = true;
+    });
+    assert!(shows(&app, "In voice"));
+    assert!(!shows(&app, "Join Voice"));
 }
 
 /// A mutual tab asks only for the pictures of the rows on screen and
