@@ -228,5 +228,6 @@ in view or in the corner, at the size it shows in the window's pixels
 the zoom), as a message's video and the camera's preview in Settings
 are; `Video` lays a frame out in those pixels, so one made at its tile's
 size is copied one to one. A picture brought closer is drawn larger than
-the room it's cut at from the frame it has, upscaled by the renderer, and
-no frame of it is asked for at that size.
+the room it's cut at: a stream's or the share's frames are asked for at
+that larger size, so it stays sharp, while a camera's are made at its
+tile's and upscaled by the renderer.

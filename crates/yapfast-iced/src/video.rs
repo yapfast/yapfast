@@ -653,10 +653,9 @@ impl Video {
     }
 
     /// Drawn `by` times larger than the tile holds, its middle `pan` from
-    /// the tile's: its frame upscaled, cut at the tile.
-    ///
-    /// shortcut: the frame was made at the tile's size, so brought closer it
-    /// reads soft; ask for it at that size if that matters.
+    /// the tile's, cut at the tile. A worker's frames (a stream, the share)
+    /// are asked for at that larger size; a camera's are made at its tile's
+    /// size, so brought closer it reads soft.
     pub fn zoom(mut self, by: f32, pan: Vector) -> Self {
         self.zoom = by.max(1.0);
         self.pan = pan;
@@ -751,7 +750,10 @@ impl<M> Widget<M, Theme, Renderer> for Video {
         // In the window's pixels, which the frame was made in.
         let pixels = self.scale;
         let (tile_width, tile_height) = (tile.width * pixels, tile.height * pixels);
-        self.shared.want(&self.key, tile_width, tile_height);
+        // Brought closer it's drawn that many times larger, so a worker's
+        // frames are asked for at that size and stay sharp.
+        self.shared
+            .want(&self.key, tile_width * self.zoom, tile_height * self.zoom);
         let (width, height) = (size.0.max(1) as f32, size.1.max(1) as f32);
         let mut scale = (tile_width / width).min(tile_height / height);
         // The core makes a camera's frame at the tile's size, rounded down
