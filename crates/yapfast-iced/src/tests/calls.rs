@@ -711,7 +711,6 @@ fn the_dock_lists_whos_in_the_call_and_opens_their_menu() {
         .dispatch(Action::Navigate(Navigation::DirectMessages));
     let _ = app.sync();
     assert_ne!(app.client.state().selected.as_deref(), Some(room.as_str()));
-    assert!(shows(&app, "You"));
     assert!(shows(&app, "Bobbington"));
     interact(&mut app, |ui| super::right_click(ui, "Bobbington"));
     let volumes = app.win.menu.as_ref().and_then(|menu| menu.volumes.as_ref());
@@ -719,7 +718,8 @@ fn the_dock_lists_whos_in_the_call_and_opens_their_menu() {
         volumes.map(|volumes| volumes.name.as_str()),
         Some("Bobbington")
     );
-    // Nine and more: the first eight, and how many more.
+    // Nine others: the first eight, and how many more (this account
+    // isn't counted).
     super::change(&mut app, |state| {
         let bob = state.voice.participants[1].clone();
         for n in 0..8 {
@@ -731,9 +731,9 @@ fn the_dock_lists_whos_in_the_call_and_opens_their_menu() {
         }
     });
     app.win.menu = None;
-    assert!(shows(&app, "Guest 5"));
-    assert!(!super::present(&app, "Guest 6"));
-    assert!(shows(&app, "and 2 more"));
+    assert!(shows(&app, "Guest 6"));
+    assert!(!super::present(&app, "Guest 7"));
+    assert!(shows(&app, "and 1 more"));
     let _ = crate::call::update(&mut app, Event::Leave);
     let _ = app.sync();
     assert!(!super::present(&app, "Bobbington"), "gone with the call");

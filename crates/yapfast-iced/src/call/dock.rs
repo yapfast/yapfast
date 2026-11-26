@@ -415,18 +415,21 @@ fn sharing_line<'a>(
 /// How many people the dock lists before "and N more".
 const LISTED: usize = 8;
 
-/// Who's in the call, under the dock's status, as Discord lists a call's
-/// people: the first eight and how many more.
+/// Who else is in the call, under the dock's status: the first eight and
+/// how many more. As in Discord's panel, this account isn't listed, and
+/// alone in the call there's no list.
 fn people<'a>(ctx: crate::ctx::Ctx<'a>, voice: &'a voice::State) -> Option<Element<'a, Message>> {
     let room = voice.room.as_deref()?;
-    if voice.participants.is_empty() {
+    let others = || voice.participants.iter().filter(|person| !person.local);
+    let count = others().count();
+    if count == 0 {
         return None;
     }
     let mut list = column![].spacing(2);
-    for person in voice.participants.iter().take(LISTED) {
+    for person in others().take(LISTED) {
         list = list.push(person_row(ctx, room, person));
     }
-    let more = voice.participants.len().saturating_sub(LISTED);
+    let more = count.saturating_sub(LISTED);
     if more > 0 {
         list = list.push(
             container(
