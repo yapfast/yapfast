@@ -2430,3 +2430,70 @@ fn a_picture_brought_closer_stays_in_its_room() {
     assert!(margin < 120, "still the ground's: {margin}");
     assert!(middle > 700, "its room covered: {middle}");
 }
+
+/// A share brought closer asks its worker for frames at the size it's drawn,
+/// not its room's, so it comes closer sharp rather than upscaled.
+#[test]
+fn a_share_brought_closer_asks_for_larger_frames() {
+    let (mut app, _folder, _) = in_call();
+    let frames = std::sync::Arc::new(yapfast_core::frames::Frames::create(16, 16).unwrap());
+    let writer = yapfast_core::frames::Writer::open(&frames.path().unwrap()).unwrap();
+    super::change(&mut app, move |state| {
+        state.voice.sharing = Some(voice::Sharing {
+            phase: voice::SharePhase::Live,
+            frames,
+            viewers: Vec::new(),
+        });
+    });
+    crate::call::stage::place_videos(&mut app);
+    let _ = crate::call::update(
+        &mut app,
+        Event::PopOut(crate::call::stage::OWN_SCREEN.into()),
+    );
+    app.video
+        .showed(crate::call::stage::OWN_SCREEN, (1600, 900));
+    app.call.popout_reveal = None;
+    let draw = |app: &App| {
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            Size::new(960.0, 540.0),
+            crate::call::popout::view(app),
+        );
+        let _ = super::drawn(&mut ui);
+    };
+    draw(&app);
+    let (fitted, _) = writer.wanted().expect("drawn at its room");
+    let _ = crate::call::update(&mut app, Event::ZoomTo(3.0));
+    draw(&app);
+    let (closer, _) = writer.wanted().expect("drawn closer");
+    assert!(
+        closer.abs_diff(fitted * 3) <= 3,
+        "three times its room: {fitted} then {closer}"
+    );
+}
+
+/// The picture's own window goes with the call, as Discord's tile window
+/// does: nothing of a call that's over stays in a window of its own, and
+/// Yapfast's own window has the next call whole.
+#[test]
+fn the_pictures_window_closes_as_the_call_ends() {
+    let (mut app, _folder, _) = in_call();
+    super::change(&mut app, move |state| {
+        state.voice.sharing = Some(voice::Sharing {
+            phase: voice::SharePhase::Live,
+            frames: std::sync::Arc::new(yapfast_core::frames::Frames::create(16, 16).unwrap()),
+            viewers: Vec::new(),
+        });
+    });
+    let _ = crate::call::update(
+        &mut app,
+        Event::PopOut(crate::call::stage::OWN_SCREEN.into()),
+    );
+    assert!(crate::call::in_window(&app), "out in its window");
+    super::change(&mut app, |state| {
+        state.voice.phase = voice::Phase::Disconnected;
+        state.voice.sharing = None;
+    });
+    assert!(app.call.popout.is_none(), "the window went with the call");
+    assert!(!crate::call::in_window(&app));
+}

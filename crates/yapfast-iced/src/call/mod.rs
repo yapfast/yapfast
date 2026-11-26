@@ -577,7 +577,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
 /// After the core's state changed: a new stream starts large, the call
 /// unmutes or deafens as it connects, as the next one should, a call
 /// rings while one does, and the frames follow what shows.
-pub fn call_sync(app: &mut App) {
+pub fn call_sync(app: &mut App) -> Task<Message> {
     for sound in app.client.take_sounds() {
         play(app, sound);
     }
@@ -616,9 +616,15 @@ pub fn call_sync(app: &mut App) {
         app.call.details.pointed = false;
     }
     let voice = &app.client.state().voice;
+    let mut task = Task::none();
     if !voice.active() {
         app.call.full = false;
         app.call.zoom = Zoom::default();
+        // A picture's own window goes with the call, as Discord's does.
+        if let Some(id) = app.call.popout.as_ref().map(|popout| popout.id) {
+            popout::closed(app);
+            task = window::close(id);
+        }
         if matches!(app.call.popup, Some(Popup::Share | Popup::Soundboard))
             || app.call.share_listing.is_some()
         {
@@ -629,6 +635,7 @@ pub fn call_sync(app: &mut App) {
     crate::call::dock::time_call(app);
     ring(app);
     crate::call::stage::place_videos(app);
+    task
 }
 
 /// One of Yapfast's sounds, as loud as Voice's settings say, unless a
