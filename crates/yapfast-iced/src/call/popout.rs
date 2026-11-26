@@ -351,8 +351,15 @@ fn demo<'a>(
     // The note once the share has ended, and the window's button still. Cut
     // at its room: brought closer the frame is drawn larger than that, and
     // no further than it.
-    let picture: Element<'_, Message> = match frame_zoom(app, &popout.key, corners, ground) {
-        Some(picture) => container(wheeled(picture))
+    // A stream or the share comes closer; a camera doesn't, as in Discord.
+    let stream = popout.key.starts_with("stream:") || popout.key == crate::call::stage::OWN_SCREEN;
+    let picture = if stream {
+        frame_zoom(app, &popout.key, corners, ground).map(wheeled)
+    } else {
+        crate::call::stage::frame_in(app, &popout.key, corners, ground)
+    };
+    let picture: Element<'_, Message> = match picture {
+        Some(picture) => container(picture)
             .width(Length::Fill)
             .height(Length::Fill)
             .clip(true)

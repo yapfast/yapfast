@@ -2200,18 +2200,18 @@ fn the_wheel_brings_the_pictures_window_closer_about_the_pointer() {
     let zoom = app.call.zoom;
     assert!(zoom.by > 1.0, "closer: {}", zoom.by);
     assert!(
-        (zoom.pan.x - 36.0).abs() < 0.1 && (zoom.pan.y - 20.25).abs() < 0.1,
+        (zoom.pan.x - 24.0).abs() < 0.1 && (zoom.pan.y - 13.5).abs() < 0.1,
         "the pointer's place on the picture stays there: {:?}",
         zoom.pan
     );
 
     // Every notch adds, and none takes it further than the room shows it
     // whole: its middle stays where the picture still covers the room.
-    for _ in 0..20 {
+    for _ in 0..30 {
         turn(&mut app, 1.0, at);
     }
     let zoom = app.call.zoom;
-    assert!((zoom.by - 4.0).abs() < 0.01, "as close as it comes");
+    assert!((zoom.by - 5.0).abs() < 0.01, "as close as it comes");
     assert!(
         zoom.pan.x.abs() <= (960.0 * zoom.by - 960.0) / 2.0 + 0.1
             && zoom.pan.y.abs() <= (540.0 * zoom.by - 540.0) / 2.0 + 0.1,
@@ -2220,7 +2220,7 @@ fn the_wheel_brings_the_pictures_window_closer_about_the_pointer() {
     );
 
     // Down lets it back, and at its room's size it stops.
-    for _ in 0..40 {
+    for _ in 0..60 {
         turn(&mut app, -1.0, at);
     }
     let zoom = app.call.zoom;

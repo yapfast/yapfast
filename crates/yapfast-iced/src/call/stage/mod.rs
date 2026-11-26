@@ -454,9 +454,9 @@ pub(crate) fn zoom_bar(app: &App) -> Option<Element<'_, Message>> {
     Some(
         container(
             row![
-                magnifier(Icon::ZoomOut, "Zoom out", by / ZOOM_STEP),
+                magnifier(Icon::ZoomOut, "Zoom out", by - ZOOM_BUTTON_STEP),
                 track,
-                magnifier(Icon::ZoomIn, "Zoom in", by * ZOOM_STEP),
+                magnifier(Icon::ZoomIn, "Zoom in", by + ZOOM_BUTTON_STEP),
             ]
             .spacing(6)
             .align_y(Alignment::Center),
@@ -487,10 +487,12 @@ pub(crate) fn fitted_in(app: &App, key: &str, room: Size) -> Size {
     )
 }
 
-/// How much closer a notch of the wheel brings the picture, and how close it
-/// comes at most.
-const ZOOM_STEP: f32 = 1.15;
-const ZOOM_MOST: f32 = 4.0;
+/// How much closer a notch of the wheel brings the picture, how much a
+/// magnifier adds or takes, and how close it comes at most: Discord's 1.1
+/// a notch, 0.25 a press and 5× (its stream zoom's `doZoom` and `maxZoom`).
+const ZOOM_STEP: f32 = 1.1;
+const ZOOM_BUTTON_STEP: f32 = 0.25;
+const ZOOM_MOST: f32 = 5.0;
 
 /// The wheel over a picture on its own: turned up it comes closer about the
 /// pointer, down it goes back, and its room's size again at the first, its
@@ -1168,7 +1170,8 @@ fn stage_tile(
                 .video
                 .as_ref()
                 .filter(|_| !popped_out(app, &person.id))
-                .and_then(|_| picture(&person.id));
+                // A camera isn't brought closer: Discord zooms streams only.
+                .and_then(|_| frame(app, &person.id, corners));
             let (content, ground) = if let Some(filmed) = filmed {
                 (filmed, Color::BLACK)
             } else if watched {

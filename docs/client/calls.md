@@ -37,7 +37,8 @@ The call's views and what they do are in `call/`.
   the tray meanwhile, the tile is back in the call and the next window
   opens as a window; brought forward while full screen, it stays so. A tile
   of the stage takes no wheel; full screen the picture is the wheel's, a
-  notch up bringing it closer about the pointer, up to 4×, and down letting
+  notch up bringing it closer about the pointer, 1.1 a notch up to 5× as
+  Discord's stream zoom has it (a camera isn't brought closer), and down letting
   it back to its room (`Event::Zoom`, `stage::turn_zoom`): its frame drawn
   larger within the picture's own box, cut by that box, its middle kept over
   the box's, so the ground about a share of another shape stays as it was,
@@ -47,9 +48,9 @@ The call's views and what they do are in `call/`.
   when the stage filled the window would otherwise leave them away for
   good): while the picture has come closer, the bar says how far, at the
   window's bottom left corner (`stage::zoom_bar`), a magnifier letting it
-  back and one bringing it closer, a notch either way (`Event::ZoomTo`), and
+  back and one bringing it closer, 0.25 either way (`Event::ZoomTo`), and
   the track between them, which takes the picture anywhere from its room's
-  size to 4×, where the bar goes again. Fitted, there's none to see: the
+  size to 5×, where the bar goes again. Fitted, there's none to see: the
   wheel is what brings it closer. A
   right click opens the person's voice menu.
 - Participants whose speaking permission Discord denies show a red blocked
