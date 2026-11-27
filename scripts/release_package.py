@@ -17,6 +17,7 @@ SOURCE_FILES = (
     "rust-toolchain.toml",
     "README.md",
     "LICENSE",
+    ".gitattributes",
     ".gitignore",
 )
 SOURCE_DIRECTORIES = (
