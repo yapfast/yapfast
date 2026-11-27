@@ -58,7 +58,8 @@
 // latest speaking value, and whether it ever said it was speaking. POST /_control/bob-speak makes Bob say two
 // seconds of a tone in every call Alice is in. POST /_control/voice-drop closes her call's voice
 // connections with 4015, as a voice server restarting does, for them to
-// resume with op 7. POST /_control/voice-discovery?off makes the voice
+// resume with op 7. Add ?failures=N to reject the first N call reconnect
+// handshakes while the voice server restarts. POST /_control/voice-discovery?off makes the voice
 // server ignore UDP address discovery, so that joining fails as a blocked
 // network makes it, and without ?off answer again. Each call connection gets an RTCP receiver report about
 // its audio every 50 packets, as Discord's voice server sends; POST
@@ -91,8 +92,9 @@
 // Carol's instead; &stop stops him), as STREAM_UPDATE's viewer_ids tell; with
 // &decodes=h264,vp8 his client decodes only those, and Alice's stream switches
 // to the most wanted codec every viewer decodes, with op 14, as Discord does,
-// and back when he stops. Watching
-// Bob's stream gets testing/fixtures' recording once the viewer asks for video
+// and back when he stops. POST /_control/stream-start?user=carol has Carol go
+// live as well, in the channel she's in, and with &stop stop. Watching
+// Bob's stream, or hers, gets testing/fixtures' recording once the viewer asks for video
 // with op 15: VP8 or, after POST /_control/stream-codec with "h264", H264;
 // with "h265" or "av1", that codec to viewers that decode it, and H264 to
 // the rest.
@@ -2536,7 +2538,7 @@ function guildChannels(): GuildChannel[] {
     channel(CATEGORY, "Channels", 4, 0, null),
     channel(GENERAL, "general", 0, 0, CATEGORY),
     channel(FORUM, "ideas", 15, 1, CATEGORY),
-    channel(LOUNGE, "Lounge", 2, 1, CATEGORY),
+    { ...channel(LOUNGE, "Lounge", 2, 1, CATEGORY), user_limit: 4 },
     channel(CREATE_ROOM, "Create Room", 2, 2, CATEGORY),
     ...(roomMade ? [channel(ALICES_ROOM, "Alice's room", 2, 3, CATEGORY)] : []),
     ...(leadsRoomMade ? [leadsRoom()] : []),
@@ -3938,6 +3940,7 @@ type CallAudio = {
 };
 /** What /_control/voice-link set: a heartbeat ACK's delay, and the audio lost. */
 const voiceLink = { ping: 0, loss: 0 };
+const voiceRecovery = { failures: 0, holdResume: false, rateLimit: false, resumes: 0, limited: 0 };
 /** Address discovery asks the voice server passes over, as if lost on the
  *  way: POST /_control/discovery-drop?count=N sets how many more; GET
  *  reports those lost and answered so far. */
@@ -5029,6 +5032,16 @@ function voiceMessage(ws: Socket, text: string) {
   }
   const d = payload.d ?? {};
   const reply = (op: number, data: unknown) => ws.send(JSON.stringify({ op, d: data }));
+  if (payload.op === 7) {
+    voiceRecovery.resumes++;
+    if (voiceRecovery.holdResume) return;
+  }
+  if (voiceRecovery.failures > 0 && (payload.op === 7 ||
+      (payload.op === 0 && !String(d.token).startsWith("stream-token-")))) {
+    voiceRecovery.failures--;
+    ws.close(4015, "Voice server crashed.");
+    return;
+  }
   switch (payload.op) {
     case 0: // Identify
       if (d.token !== VOICE_TOKEN && d.token !== MOVED_VOICE_TOKEN && !String(d.token).startsWith("stream-token-") && !String(d.token).startsWith("call-token-")) {
@@ -9044,6 +9057,10 @@ const server = Bun.serve<SocketData>({
       return new Response("upgrade failed", { status: 400 });
     }
     if (path === "/voice/" && req.headers.get("upgrade")?.toLowerCase() === "websocket") {
+      if (voiceRecovery.rateLimit && voiceRecovery.resumes > 0) {
+        voiceRecovery.limited++;
+        return new Response("rate limited", { status: 429, headers: { "Retry-After": "60" } });
+      }
       if (server.upgrade(req, { data: { sequence: 0, identified: false, session: "", origin, voice: true } })) {
         return undefined;
       }
@@ -9314,8 +9331,18 @@ const server = Bun.serve<SocketData>({
     }
     if (req.method === "POST" && path === "/_control/voice-drop") {
       const calls = [...voiceSockets].filter((ws) => !ws.data.stream && ws.data.callKey);
-      for (const ws of calls) ws.close(4015, "Voice server crashed.");
+      voiceRecovery.failures = Number(url.searchParams.get("failures") ?? 0);
+      voiceRecovery.holdResume = url.searchParams.has("hold-resume");
+      voiceRecovery.rateLimit = url.searchParams.has("rate-limit-reconnect");
+      voiceRecovery.resumes = 0;
+      voiceRecovery.limited = 0;
+      const code = Number(url.searchParams.get("code") ?? 4015);
+      const reason = code === 4015 ? "Voice server crashed." : "Call terminated.";
+      for (const ws of calls) ws.close(code, reason);
       return new Response(`dropped ${calls.length} call connection(s)\n`, { status: calls.length ? 200 : 409 });
+    }
+    if (req.method === "GET" && path === "/_control/voice-drop") {
+      return Response.json({ resumes: voiceRecovery.resumes, limited: voiceRecovery.limited });
     }
     if (req.method === "POST" && path === "/_control/voice-move") {
       // Discord moves Alice's call in the server to another voice server: it
@@ -9368,6 +9395,21 @@ const server = Bun.serve<SocketData>({
       }
       moved(ALICE, before, origin);
       return new Response(url.searchParams.has("leave") ? "Alice left on another client\n" : "Alice joined the Lounge on another client\n");
+    }
+    if (req.method === "POST" && path === "/_control/stream-start") {
+      // Someone in a call goes live, or with ?stop stops, as Alice's viewers see.
+      const streamer = users[url.searchParams.get("user") ?? ""];
+      const state = streamer && voice.get(streamer.id);
+      if (!state) return new Response("name someone in a call\n", { status: 400 });
+      const key = streamKey(state.guild, state.channel, streamer.id);
+      if (url.searchParams.has("stop")) {
+        endStream(key, "user_requested");
+      } else {
+        state.self_stream = true;
+        streams.set(key, { viewers: new Set(), paused: false });
+      }
+      announce(streamer.id);
+      return new Response(`${key}\n`);
     }
     if (req.method === "POST" && path === "/_control/stream-viewer") {
       // Someone starts watching, or with ?stop stops watching, a stream:

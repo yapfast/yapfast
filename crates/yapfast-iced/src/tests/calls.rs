@@ -134,23 +134,24 @@ fn call_volumes_play_while_dragged_and_are_remembered() {
     // Other tests' windows play their volumes as they open.
     let _volumes = crate::layout::tests::hold_volumes();
     let stored = || crate::layout::Layout::read(folder.path()).voice;
-    let _ = crate::call::update(&mut app, Event::DeviceVolume(true, 200, false));
+    let _ = crate::call::update(&mut app, Event::DeviceVolume(true, 400, false));
     let _ = crate::call::update(&mut app, Event::DeviceVolume(false, 50, false));
-    assert!((yapfast_core::volume::microphone() - 1.995).abs() < 1e-3);
+    assert!((yapfast_core::volume::microphone() - 7.943).abs() < 1e-3);
     assert!((yapfast_core::volume::speakers() - 0.143).abs() < 1e-3);
     assert_eq!(
         stored().microphone_volume,
         None,
         "a drag's steps aren't saved"
     );
-    let _ = crate::call::update(&mut app, Event::DeviceVolume(true, 200, true));
+    let _ = crate::call::update(&mut app, Event::DeviceVolume(true, 400, true));
     let _ = crate::call::update(&mut app, Event::DeviceVolume(false, 50, true));
-    assert_eq!(stored().microphone_volume, Some(200));
+    assert_eq!(stored().microphone_volume, Some(400));
     assert_eq!(stored().speaker_volume, Some(50));
     // A new window plays at the volumes kept, and the defaults at none.
     crate::layout::Voice::default().play_volumes();
     assert_eq!(yapfast_core::volume::microphone(), 1.0);
     stored().play_volumes();
+    assert!((yapfast_core::volume::microphone() - 7.943).abs() < 1e-3);
     assert!((yapfast_core::volume::speakers() - 0.143).abs() < 1e-3);
     crate::layout::Voice::default().play_volumes();
 }
@@ -737,8 +738,9 @@ fn someones_tile_right_clicked_sets_their_volume_and_keeps_it() {
     assert!(halved < 1.0, "plays quieter while dragged: {halved}");
     let stored = || crate::layout::Layout::read(folder.path()).voice.volumes;
     assert!(stored().is_empty(), "a drag's steps aren't saved");
-    let _ = crate::call::update(&mut app, Event::Volume(false, 50, true));
-    assert_eq!(stored().get("bob"), Some(&halved));
+    let _ = crate::call::update(&mut app, Event::Volume(false, 400, true));
+    assert!((gain() - 7.943).abs() < 1e-3);
+    assert_eq!(stored().get("bob"), Some(&gain()));
     // Back at its default it's forgotten.
     let default = yapfast_core::volume::to_slider(yapfast_core::volume::Kind::Voice.default_gain());
     let _ = crate::call::update(&mut app, Event::Volume(false, default.round() as u32, true));
@@ -1467,4 +1469,87 @@ fn everyone_in_a_call_of_nine_shows_by_name_over_the_controls() {
             assert!(shows(&app, name), "{name} in {width}x{height}");
         }
     }
+}
+
+/// Several streams watched at once, as Discord's client allows: one
+/// watched in place of another shows large, one beside it leaves what's
+/// large, one stopped while large leaves the grid; each tile's frames are
+/// looked for only while it's in sight, and the corner shows the stream
+/// watched last.
+#[test]
+fn several_streams_watched_share_the_stage_and_only_those_in_sight_decode() {
+    use crate::call::stage::{Focus, Pip, stream_key};
+    use std::sync::Arc;
+    use yapfast_core::frames::Frames;
+
+    let (mut app, _folder, _) = in_call();
+    let bob_frames = Arc::new(Frames::create(16, 16).unwrap());
+    let cy_frames = Arc::new(Frames::create(16, 16).unwrap());
+    let streamer = |state: &yapfast_core::application::AppState, id: &str, name: &str| {
+        let mut person = state.voice.participants[0].clone();
+        person.id = id.into();
+        person.person = id.into();
+        person.user = name.into();
+        person.local = false;
+        person.streaming = true;
+        person.video = None;
+        person
+    };
+    let watching = |id: &str, name: &str, frames: &Arc<Frames>| voice::Watching {
+        user: id.into(),
+        name: name.into(),
+        opening: false,
+        frames: Some(frames.clone()),
+        viewers: vec![],
+    };
+    let (bob, cy) = ("preview-bob", "preview-cy");
+    super::change(&mut app, |state| {
+        let people = [streamer(state, bob, "Bob"), streamer(state, cy, "Cy")];
+        state.voice.participants.extend(people);
+    });
+    app.shell.frame = Size::new(1400.0, 760.0);
+    crate::window_bar::fit_window(&mut app);
+
+    // Bob's alone: it shows large.
+    let bob_watched = watching(bob, "Bob", &bob_frames);
+    super::change(&mut app, move |state| {
+        state.voice.watching = vec![bob_watched];
+    });
+    assert_eq!(app.call.focus, Some(Focus::Stream(bob.into())));
+    // Cy's beside it leaves Bob's large, and both decode for their tiles.
+    let cy_watched = watching(cy, "Cy", &cy_frames);
+    super::change(&mut app, move |state| state.voice.watching.push(cy_watched));
+    assert_eq!(app.call.focus, Some(Focus::Stream(bob.into())));
+    assert!(app.video.looks_at(&stream_key(bob)));
+    assert!(app.video.looks_at(&stream_key(cy)), "in the strip");
+    // Full screen shows Bob's alone, and Cy's isn't looked at.
+    let _ = crate::call::update(&mut app, Event::Full(true));
+    assert!(app.video.looks_at(&stream_key(bob)));
+    assert!(!app.video.looks_at(&stream_key(cy)), "nothing shows it");
+    let _ = crate::call::update(&mut app, Event::Full(false));
+    assert!(app.video.looks_at(&stream_key(cy)));
+
+    // Off screen, the corner shows the one watched last.
+    let _ = crate::call::update(&mut app, Event::Focus(None));
+    app.client.dispatch(Action::SelectRoom("general".into()));
+    let _ = app.sync();
+    let corner = crate::call::stage::corner(&app);
+    let cy_place = app
+        .client
+        .state()
+        .voice
+        .participants
+        .iter()
+        .position(|person| person.id == cy);
+    assert_eq!(Some(corner), cy_place.map(Pip::Watched));
+    assert!(app.video.looks_at(&stream_key(cy)));
+    assert!(!app.video.looks_at(&stream_key(bob)), "not in the corner");
+
+    // Back in the call, Bob's large; stopping it leaves the grid.
+    let _ = crate::call::update(&mut app, Event::OpenCall);
+    app.call.focus = Some(Focus::Stream(bob.into()));
+    super::change(&mut app, |state| {
+        state.voice.watching.retain(|watching| watching.user != bob);
+    });
+    assert_eq!(app.call.focus, None, "the grid, with Cy's in it");
 }

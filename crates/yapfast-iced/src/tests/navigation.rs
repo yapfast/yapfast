@@ -23,6 +23,21 @@ fn a_channel_clicked_in_the_list_opens() {
 }
 
 #[test]
+fn a_short_server_rail_recovers_from_a_stale_viewport() {
+    let (mut app, _folder) = preview();
+    // A newly laid out rail can still carry the old window's scroll offset.
+    app.rail.scroll.offset = 2000.0;
+    assert!(!shows(&app, "CC"));
+    interact(&mut app, |ui| {
+        ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
+            std::time::Instant::now(),
+        ))]);
+    });
+    assert_eq!(app.rail.scroll.offset, 0.0);
+    assert!(shows(&app, "CC"), "the Co-op crew server tile");
+}
+
+#[test]
 fn an_unread_dm_shows_on_the_rail_above_the_servers_and_opens() {
     use crate::rail::{Event, Kind};
     let (mut app, _folder) = preview();
@@ -721,6 +736,85 @@ fn a_dms_nameplate_fills_its_row_to_the_edges() {
 }
 
 #[test]
+fn a_dm_someone_types_in_shows_typing_dots_in_place_of_its_status_dot() {
+    use yapfast_core::chat::Presence;
+    let (mut app, _folder) = preview();
+    // Still dots, so one pixel says which is drawn.
+    app.layout.prefs.animate = crate::layout::Animate::Never;
+    let _ = app.update(Message::Rail(crate::rail::Event::Home));
+    // Sam is online; someone types in their DM or doesn't.
+    let typing = |app: &mut App, typing: bool| {
+        change(app, |state| {
+            let room = state
+                .rooms
+                .iter_mut()
+                .find(|room| room.direct && room.name == "Sam")
+                .expect("Sam's DM");
+            Arc::make_mut(room).presence = Some(Presence::Online);
+            let id = room.id.clone();
+            if typing {
+                state.typing_dms.insert(id);
+            } else {
+                state.typing_dms.remove(&id);
+            }
+        });
+    };
+    // Pixels at `x` across the avatar's middle row of the dot, 28 px down
+    // its 32 px face, which sits 12 px before the name and centred on it.
+    // The dot's middle is at 28; the badge, 31 px wide with its 3 px ring,
+    // is centred there, from 12.5 to 43.5.
+    let pixels_at = |app: &mut App, xs: &[f32]| {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        let name = ui
+            .find("Sam")
+            .expect("Sam's row")
+            .visible_bounds()
+            .expect("in view");
+        let (left, y) = (name.x - 12.0 - 32.0, name.center_y() - 16.0 + 28.0);
+        let (width, _, pixels) = super::drawn(&mut ui);
+        xs.iter()
+            .map(|x| {
+                let at = (((y * 2.0) as usize) * width as usize + ((left + x) * 2.0) as usize) * 4;
+                [pixels[at], pixels[at + 1], pixels[at + 2]]
+            })
+            .collect::<Vec<_>>()
+    };
+    let live = app.look().theme.live;
+    let near = |drawn: u8, want: f32| (drawn as f32 / 255.0 - want).abs() < 0.08;
+    let green =
+        |pixel: [u8; 3]| near(pixel[0], live.r) && near(pixel[1], live.g) && near(pixel[2], live.b);
+    // In the pill's fill each side of the dots (its ring ends at 15.5 and
+    // 40.5, the dots run 19.25 to 36.75), the middle dot, and past it.
+    let xs = [17.0, 28.0, 39.0, 45.0];
+    typing(&mut app, false);
+    let at_rest = pixels_at(&mut app, &xs);
+    assert!(green(at_rest[1]), "the online dot: {:?}", at_rest[1]);
+    typing(&mut app, true);
+    let typing_now = pixels_at(&mut app, &xs);
+    assert!(
+        typing_now[1].iter().all(|&channel| channel > 230),
+        "the badge's white middle dot: {:?}",
+        typing_now[1]
+    );
+    // The pill's green each side of the dots, as wide as Discord's, and
+    // the row's own ground past its end, as at rest.
+    assert!(green(typing_now[0]), "the pill's left: {:?}", typing_now[0]);
+    assert!(
+        green(typing_now[2]),
+        "the pill's right: {:?}",
+        typing_now[2]
+    );
+    assert_eq!(typing_now[3], at_rest[3], "the row past the pill");
+    typing(&mut app, false);
+    assert_eq!(
+        pixels_at(&mut app, &xs),
+        at_rest,
+        "the dot again once they stop"
+    );
+}
+
+#[test]
 fn the_account_cards_carets_sit_at_the_middle_of_their_toggles() {
     use crate::call::{Event, Popup};
     let (app, _folder) = preview();
@@ -791,6 +885,47 @@ fn voice_server(app: &mut App) {
             avatar: None,
         }];
     });
+}
+
+/// A capped voice channel's row shows Discord's pill: who is in it against
+/// its limit, zero-padded, kept up as people leave; not on the open channel,
+/// nor where this account may not connect, and a mention badge takes its
+/// place.
+#[test]
+fn a_capped_voice_channel_shows_its_limit_pill() {
+    let (mut app, _folder) = preview();
+    voice_server(&mut app);
+    let set_lounge = |app: &mut App, set: fn(&mut yapfast_core::chat::ChatRoom)| {
+        change(app, |state| {
+            let lounge = state
+                .rooms
+                .iter_mut()
+                .find(|room| room.id == "lounge")
+                .expect("Lounge");
+            set(Arc::make_mut(lounge));
+        });
+    };
+    assert!(!shows(&app, "07"));
+    set_lounge(&mut app, |lounge| {
+        lounge.voice_limit = std::num::NonZeroU8::new(7);
+    });
+    assert!(shows(&app, "02") && shows(&app, "07"));
+    set_lounge(&mut app, |lounge| lounge.people.clear());
+    assert!(shows(&app, "00") && !shows(&app, "02"));
+    set_lounge(&mut app, |lounge| lounge.join_locked = true);
+    assert!(
+        !shows(&app, "07"),
+        "no pill where this account may not connect"
+    );
+    set_lounge(&mut app, |lounge| {
+        lounge.join_locked = false;
+        lounge.mentions = 3;
+    });
+    assert!(!shows(&app, "07"), "a mention badge takes the pill's place");
+    set_lounge(&mut app, |lounge| lounge.mentions = 0);
+    assert!(shows(&app, "07"));
+    change(&mut app, |state| state.selected = Some("lounge".into()));
+    assert!(!shows(&app, "07"), "no pill on the open channel");
 }
 
 /// A voice channel hidden from this account, listed with Show channels you

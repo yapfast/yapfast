@@ -52,10 +52,22 @@ pub struct Layout {
     /// Slint build's defaults: notification replacements on, interface cues off,
     /// interface volume 50%.
     pub theme_sounds: BTreeMap<String, crate::themes::SoundPrefs>,
-    /// How much of an installed theme runs, and whether its motion stays
-    /// still. Colours and fonts apply at every setting.
+    /// How much of an installed theme runs. Colours and fonts apply at
+    /// every setting.
     pub theme_performance: Performance,
+    /// Reduced motion, as Settings → Accessibility (or Themes) chose it.
+    /// While `sync_reduced_motion` is on, what the desktop asks for decides
+    /// instead (`system_reduced_motion`, read as the window opens and each
+    /// time it takes the focus), as Discord's "Sync with computer setting";
+    /// [`Layout::reduced_motion`] is the one that counts.
     pub reduce_motion: bool,
+    pub sync_reduced_motion: bool,
+    #[serde(skip)]
+    pub system_reduced_motion: bool,
+    /// Reduced motion came on and stilled GIFs, emoji and stickers, as
+    /// Discord's client overrides its animation settings then; choosing
+    /// when they play, or reduced motion going, lets go of it.
+    pub animate_stilled: bool,
     /// Whether an installed theme's channel transition is allowed. Off by
     /// default, matching the Slint build.
     pub theme_transitions: bool,
@@ -219,14 +231,19 @@ impl KeptSticker {
 #[serde(default)]
 pub struct Prefs {
     /// Messages: the clock, its seconds, the date's order (an index into
-    /// `clock::DateFormat::ALL`, following the clock unless chosen), the
-    /// text's size (0 small, 1 default, 2 large), link previews, boost gems,
-    /// mentioning those replied to, tracking taken out of links sent,
-    /// sharing that this account types, and when animations play.
+    /// `clock::DateFormat::ALL`, following the clock unless chosen), link
+    /// previews, boost gems, mentioning those replied to, tracking taken out
+    /// of links sent, sharing that this account types; and Accessibility's
+    /// text size in chat and when animations play. The text size is
+    /// `chat_text_size` in pixels; before it, older versions kept
+    /// `text_size` (0 small, 1 default, 2 large), which counts while the
+    /// pixels are unset ([`Prefs::text_px`]).
     pub twelve_hour_clock: bool,
     pub clock_seconds: bool,
     pub date_format: Option<i32>,
     pub text_size: Option<i32>,
+    pub chat_text_size: Option<u8>,
+    pub scroll_speed: Option<u16>,
     pub link_previews: Option<bool>,
     pub boost_gems: Option<bool>,
     pub reply_ping: Option<bool>,
@@ -272,6 +289,10 @@ pub struct Prefs {
     pub gpu_rendering: bool,
     pub close_to_tray: Option<bool>,
     pub multiple_windows: bool,
+    /// Advanced's Start minimized: the startup entry is the setting while
+    /// it's on, and this keeps the choice while it's off, as Discord keeps
+    /// `START_MINIMIZED` apart from opening on startup. Off until chosen.
+    pub start_minimized: bool,
     /// Discord: channels this account can't see listed locked, reading
     /// marked on Discord, idle shown while away.
     pub show_hidden_channels: bool,
@@ -321,7 +342,53 @@ pub enum Animate {
     Never,
 }
 
+/// The text sizes in chat Accessibility offers, in pixels, as Discord's
+/// `FONT_SIZES`; 15 is Yapfast's default, where Discord's is 16.
+pub const TEXT_SIZES: [u8; 7] = [12, 14, 15, 16, 18, 20, 24];
+pub const DEFAULT_TEXT_SIZE: u8 = 15;
+
+impl Layout {
+    /// Whether motion is reduced: the system's wish while synced to it, the
+    /// person's choice otherwise.
+    pub fn reduced_motion(&self) -> bool {
+        if self.sync_reduced_motion {
+            self.system_reduced_motion
+        } else {
+            self.reduce_motion
+        }
+    }
+
+    /// When GIFs, emoji and stickers play: never while reduced motion
+    /// stills them, as chosen otherwise.
+    pub fn animate(&self) -> Animate {
+        if self.animate_stilled && self.reduced_motion() {
+            Animate::Never
+        } else {
+            self.prefs.animate
+        }
+    }
+}
+
+pub const SCROLL_SPEEDS: [u16; 5] = [50, 100, 150, 200, 300];
+
 impl Prefs {
+    pub fn scroll_speed(&self) -> u16 {
+        self.scroll_speed
+            .filter(|speed| SCROLL_SPEEDS.contains(speed))
+            .unwrap_or(100)
+    }
+
+    /// Messages' text size in pixels: the one chosen, at the nearest size
+    /// offered, or what older versions' three sizes were (14, 15 and 18).
+    pub fn text_px(&self) -> u8 {
+        match (self.chat_text_size, self.text_size) {
+            (Some(px), _) => nearest_text_size(px),
+            (None, Some(0)) => 14,
+            (None, Some(2)) => 18,
+            (None, _) => DEFAULT_TEXT_SIZE,
+        }
+    }
+
     pub fn tray_uses_application_icon(&self) -> bool {
         use crate::desktop::IconChoice;
         self.tray_uses_application_icon.unwrap_or_else(|| {
@@ -377,6 +444,29 @@ impl Prefs {
         // After the date's order, which Discord's timestamps follow.
         clock::set_twelve_hour_clock(self.twelve_hour_clock);
     }
+}
+
+/// The text size offered nearest to `px`, the smaller of two as near.
+pub fn nearest_text_size(px: u8) -> u8 {
+    TEXT_SIZES
+        .into_iter()
+        .min_by_key(|size| size.abs_diff(px))
+        .unwrap_or(DEFAULT_TEXT_SIZE)
+}
+
+#[cfg(test)]
+#[test]
+fn the_text_size_carries_over_and_snaps_to_the_sizes_offered() {
+    use serde_json::json;
+
+    let size = |value| serde_json::from_value::<Prefs>(value).unwrap().text_px();
+    assert_eq!(size(json!({})), 15, "today's default");
+    assert_eq!(size(json!({"text_size": 0})), 14, "older Small");
+    assert_eq!(size(json!({"text_size": 2})), 18, "older Large");
+    assert_eq!(size(json!({"text_size": 2, "chat_text_size": 20})), 20);
+    assert_eq!(size(json!({"chat_text_size": 22})), 20);
+    assert_eq!(size(json!({"chat_text_size": 99})), 24);
+    assert_eq!(size(json!({"chat_text_size": 1})), 12);
 }
 
 #[cfg(test)]
@@ -436,9 +526,9 @@ pub struct Voice {
     pub push_to_talk_key: Option<Shortcut>,
     pub push_to_talk_release_delay: Option<u32>,
     /// How loud calls send the microphone and play, as sliders'
-    /// percentages from 0% to 200%; 100% unless changed.
-    pub microphone_volume: Option<u8>,
-    pub speaker_volume: Option<u8>,
+    /// percentages from 0% to 400%; 100% unless changed.
+    pub microphone_volume: Option<u16>,
+    pub speaker_volume: Option<u16>,
     /// People's own volumes and their streams', by Discord or Matrix id.
     pub volumes: std::collections::BTreeMap<String, f32>,
     pub stream_volumes: std::collections::BTreeMap<String, f32>,
@@ -507,9 +597,9 @@ impl Voice {
         // as it opens: one checking them holds them meanwhile.
         #[cfg(test)]
         let _held = (!tests::HOLDING.get()).then(tests::lock);
-        let gain = |value: Option<u8>| {
-            yapfast_core::volume::from_slider(f32::from(value.unwrap_or(100).min(200)))
-        };
+        use yapfast_core::volume::{MAX_PERCENT, from_slider};
+        let gain =
+            |value: Option<u16>| from_slider(f32::from(value.unwrap_or(100).min(MAX_PERCENT)));
         yapfast_core::volume::set_microphone(gain(self.microphone_volume));
         yapfast_core::volume::set_speakers(gain(self.speaker_volume));
     }
