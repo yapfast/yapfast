@@ -1,8 +1,8 @@
 //! Every operation Fluxer documents is in the catalog, and the catalog has
 //! nothing the documentation does not.
 //!
-//! The appendix in `PLAN.md` is the inventory: 576 operations across 74
-//! documents, generated from the official source. This test reads it and
+//! `docs/fluxer/api.md` is the inventory: 576 operations across 74 documents,
+//! taken from the official source. This test reads it and
 //! compares it with `api::catalog::all()` in both directions, so an operation
 //! cannot be dropped, invented, or quietly re-pointed at another base.
 
@@ -63,9 +63,12 @@ fn base_of(path: &str) -> (Base, &str) {
     }
 }
 
-/// The appendix, as `METHOD base path` with its document.
+/// The inventory, as `METHOD base path` with its document.
 fn inventory() -> Vec<(String, String)> {
-    let plan = std::fs::read_to_string("../../PLAN.md").expect("PLAN.md is in the repository");
+    // The manifest's own directory, so the test finds the inventory whichever
+    // directory cargo runs it from.
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/fluxer/api.md");
+    let plan = std::fs::read_to_string(path).expect("the inventory is in docs/fluxer");
     let mut document = String::new();
     let mut operations = Vec::new();
     for line in plan.lines() {

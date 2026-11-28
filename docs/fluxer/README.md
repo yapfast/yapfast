@@ -4,6 +4,10 @@ Fluxer is a chat network with its own discovery, sign-in, Gateway and voice
 grants. Yapfast speaks to it as a first-class network beside Matrix and Discord,
 in `crates/yapfast-fluxer`, behind the Cargo feature `fluxer`.
 
+The documented inventory this all answers to is [`api.md`](api.md): every
+operation Fluxer's documentation describes, which `tests/coverage.rs` compares
+with the catalog in both directions.
+
 ## What works today
 
 - **Discovery.** An instance describes itself at `/.well-known/fluxer`. Yapfast
