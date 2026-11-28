@@ -16,6 +16,7 @@ use crate::{
     ctx::{Cx, Pref as Shown, Request},
     custom_font::{self, Entry},
     form,
+    layout::FontSmoothing,
     pictures::Icon,
 };
 
@@ -31,7 +32,7 @@ pub enum FontEvent {
     /// Goes back to DM Sans.
     Reset,
     /// Saves the smoothing mode for the next start.
-    Antialiasing(bool),
+    Smoothing(FontSmoothing),
 }
 
 fn font_message(event: FontEvent) -> Message {
@@ -51,9 +52,9 @@ impl Settings {
                     use_files(&paths, cx);
                 }
             }
-            FontEvent::Antialiasing(enabled) => {
-                cx.layout.prefs.font_antialiasing = Some(enabled);
-                cx.keep("font_antialiasing", enabled);
+            FontEvent::Smoothing(mode) => {
+                cx.layout.prefs.font_smoothing = Some(mode);
+                cx.keep("font_smoothing", mode);
                 cx.touch();
             }
             FontEvent::Reset => {
@@ -206,26 +207,32 @@ impl<'a> Page<'a> {
             );
         }
         parts.push(form::buttons(buttons));
-        let enabled = self.cx.layout.prefs.font_antialiasing.unwrap_or(true);
+        let smoothing = self.cx.layout.prefs.font_smoothing();
         parts.push(form::heading(theme, "FONT SMOOTHING"));
         parts.push(form::buttons(
-            [("None", false), ("Grayscale", true)]
-                .into_iter()
-                .map(|(label, choice)| {
-                    action(
-                        theme,
-                        label,
-                        if choice == enabled {
-                            Kind::Primary
-                        } else {
-                            Kind::Plain
-                        },
-                        Some(font_message(FontEvent::Antialiasing(choice))),
-                    )
-                    .into()
-                }),
+            [
+                ("None", FontSmoothing::None),
+                ("Grayscale", FontSmoothing::Grayscale),
+                ("Subpixel", FontSmoothing::Subpixel),
+            ]
+            .into_iter()
+            .map(|(label, choice)| {
+                action(
+                    theme,
+                    label,
+                    if choice == smoothing {
+                        Kind::Primary
+                    } else {
+                        Kind::Plain
+                    },
+                    Some(font_message(FontEvent::Smoothing(choice))),
+                )
+                .into()
+            }),
         ));
-        if enabled != iced::advanced::graphics::text::cosmic_text::window_antialiasing() {
+        if smoothing.renderer_mode()
+            != iced::advanced::graphics::text::cosmic_text::window_font_smoothing()
+        {
             parts.push(form::note(
                 theme,
                 "Restart Yapfast to apply font smoothing. Restarting leaves any call.",

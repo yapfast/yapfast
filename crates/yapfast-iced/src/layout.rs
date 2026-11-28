@@ -260,7 +260,9 @@ pub struct Prefs {
     /// The font files Appearance's Font chose to draw the window in, in the
     /// order they were added; none keeps DM Sans.
     pub ui_font_files: Vec<String>,
-    /// None keeps the default grayscale smoothing.
+    /// Font smoothing set in Appearance.
+    pub font_smoothing: Option<FontSmoothing>,
+    /// The previous format, kept for existing layout files.
     pub font_antialiasing: Option<bool>,
     /// Notifications: shown, saying what messages say, flashing the
     /// taskbar.
@@ -321,7 +323,51 @@ pub enum Animate {
     Never,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FontSmoothing {
+    None,
+    Grayscale,
+    Subpixel,
+}
+
+impl FontSmoothing {
+    pub fn renderer_mode(self) -> iced::advanced::graphics::text::cosmic_text::FontSmoothing {
+        use iced::advanced::graphics::text::cosmic_text::FontSmoothing as Mode;
+
+        match self {
+            Self::None => Mode::None,
+            Self::Grayscale => Mode::Grayscale,
+            Self::Subpixel => Mode::Subpixel,
+        }
+    }
+}
+
+#[test]
+fn font_smoothing_reads_existing_layouts() {
+    for (json, expected) in [
+        (r#"{}"#, FontSmoothing::Subpixel),
+        (r#"{"font_antialiasing":true}"#, FontSmoothing::Grayscale),
+        (r#"{"font_antialiasing":false}"#, FontSmoothing::None),
+        (
+            r#"{"font_antialiasing":false,"font_smoothing":"subpixel"}"#,
+            FontSmoothing::Subpixel,
+        ),
+    ] {
+        let layout: Layout = serde_json::from_str(json).expect("valid layout");
+        assert_eq!(layout.prefs.font_smoothing(), expected);
+    }
+}
+
 impl Prefs {
+    pub fn font_smoothing(&self) -> FontSmoothing {
+        self.font_smoothing.unwrap_or(match self.font_antialiasing {
+            Some(false) => FontSmoothing::None,
+            Some(true) => FontSmoothing::Grayscale,
+            None => FontSmoothing::Subpixel,
+        })
+    }
+
     pub fn tray_uses_application_icon(&self) -> bool {
         use crate::desktop::IconChoice;
         self.tray_uses_application_icon.unwrap_or_else(|| {

@@ -248,8 +248,8 @@ pub fn run(
     frames::install();
     fonts::install(TWEMOJI);
     let prefs = layout::Layout::read(&root).prefs;
-    iced::advanced::graphics::text::cosmic_text::set_window_antialiasing(
-        prefs.font_antialiasing.unwrap_or(true),
+    iced::advanced::graphics::text::cosmic_text::set_window_font_smoothing(
+        prefs.font_smoothing().renderer_mode(),
     );
     if !prefs.ui_font_files.is_empty() {
         custom_font::set(&prefs.ui_font_files);
