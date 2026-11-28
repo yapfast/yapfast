@@ -28,11 +28,11 @@ pub struct Language {
 }
 
 macro_rules! language {
-    ($tag:literal, $name:literal) => {
+    ($tag:literal, $name:literal, $file:literal) => {
         Language {
             tag: $tag,
             name: $name,
-            source: Some(include_str!(concat!("../assets/i18n/", $tag, ".po"))),
+            source: Some(include_str!(concat!("../../../assets/i18n/", $file))),
         }
     };
 }
@@ -44,8 +44,8 @@ const ENGLISH: Language = Language {
 };
 pub static LANGUAGES: &[Language] = &[
     ENGLISH,
-    language!("ru", "Русский"),
-    language!("de", "Deutsch"),
+    language!("ru", "Русский", "ru.po"),
+    language!("de", "Deutsch", "de-DE.po"),
 ];
 
 /// The dropdown's first choice follows the system.
