@@ -9,7 +9,7 @@ repository = "https://github.com/iced-rs/cryoglyph"
 
 [dependencies]
 cosmic-text = "0.15"
-etagere = "0.2"
-lru = { version = "0.16", default-features = false }
+etagere = "0.3.0"
+lru = { version = "0.19.2", default-features = false }
 rustc-hash = "2"
 wgpu = { version = "27", default-features = false, features = ["wgsl"] }
