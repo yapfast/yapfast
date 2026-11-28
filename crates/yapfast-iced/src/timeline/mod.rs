@@ -64,6 +64,10 @@ pub const GROUP_GAP: f32 = 18.0;
 
 /// The gap between message groups: a plugin's, while one sets it, else
 /// [`GROUP_GAP`].
+#[allow(
+    dead_code,
+    reason = "plugin sizing is asserted through this helper in the UI tests"
+)]
 pub fn group_gap() -> f32 {
     #[cfg(feature = "plugins")]
     if let Some(gap) = crate::plugins_ui::group_gap() {
@@ -76,6 +80,7 @@ const ROW_GAP: f32 = 1.0;
 
 /// The space above and under each message inside a group: half the gap a
 /// plugin sets between two messages, while one does, else [`ROW_GAP`].
+#[cfg(test)]
 pub fn row_gap() -> f32 {
     #[cfg(feature = "plugins")]
     if let Some(gap) = crate::plugins_ui::message_gap() {
@@ -83,7 +88,6 @@ pub fn row_gap() -> f32 {
     }
     ROW_GAP
 }
-
 pub fn avatar(theme: &crate::theme::Theme) -> f32 {
     theme.spacing().avatar_size.unwrap_or(AVATAR)
 }
@@ -568,44 +572,6 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::JumpInRoom { room, item } => {
             app.client.dispatch(Action::JumpInRoom { room, item });
             app.sync()
-        }
-    }
-}
-
-/// A theme switch: the text laid out in the old theme's inks (its
-/// mentions', a notice's) is laid out again in the new one's, in the
-/// channel's timeline and the thread beside, the rows keeping their
-/// heights. A switch that keeps those inks costs nothing.
-pub fn recolour(app: &mut App, old: &crate::theme::Theme) {
-    let theme = &app.theme;
-    if (theme.mention, theme.text, theme.muted) == (old.mention, old.text, old.muted) {
-        return;
-    }
-    let (mention, ink, muted) = (rgb(theme.mention), rgb(theme.text), rgb(theme.muted));
-    let revealed = &app.timeline.revealed;
-    let state = app.client.state();
-    let lay = |message: &ChatMessage| {
-        Arc::new(body_of(
-            message,
-            mention,
-            ink,
-            muted,
-            |spoiler| revealed.contains(&format!("{}/{spoiler}", message.item)),
-            |block| crate::code::spans(state, block),
-            |item| crate::code::decor(state, item),
-        ))
-    };
-    for (look, message) in app
-        .timeline
-        .looks
-        .iter_mut()
-        .zip(app.timeline.messages.iter())
-    {
-        look.body = lay(message);
-    }
-    if let Some(aside) = &mut app.aside {
-        for (look, message) in aside.looks.iter_mut().zip(aside.messages.iter()) {
-            look.body = lay(message);
         }
     }
 }

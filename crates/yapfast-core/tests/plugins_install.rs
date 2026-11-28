@@ -346,11 +346,23 @@ fn locate() -> PathBuf {
 /// The directory this test binary was built into, which is its profile's.
 fn profile() -> PathBuf {
     let exe = std::env::current_exe().expect("a test binary has a path");
-    let directory = exe
-        .parent()
+    let name = if cfg!(windows) {
+        "yapfast-plugins.exe"
+    } else {
+        "yapfast-plugins"
+    };
+    // Unit tests are in `target/<profile>/deps`; integration tests are in
+    // `target/<profile>/build/<crate>/out`. Find the profile by what it holds,
+    // rather than assuming how many directories separate the binary from it.
+    for directory in exe.ancestors().skip(1) {
+        if directory.join(name).is_file() {
+            return directory.to_path_buf();
+        }
+    }
+    exe.parent()
         .and_then(Path::parent)
-        .expect("a target directory above the test binary's deps");
-    directory.to_path_buf()
+        .expect("a target directory above the test binary's deps")
+        .to_path_buf()
 }
 
 /// What to say when the helper isn't where it should be: the command that builds

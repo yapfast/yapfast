@@ -513,11 +513,10 @@ pub fn play_replaced(file: Vec<u8>, volume: f32, speaker: Option<&str>) {
         .name("yapfast-sound".into())
         .spawn(move || {
             let played = crate::plugins::audio::decode(&file).and_then(|decoded| {
-                let samples: Vec<f32> = decoded
+                let samples = decoded
                     .iter()
-                    .map(|sample| f32::from(*sample) / f32::from(i16::MAX) * volume)
-                    .collect();
-                play_samples(samples.into_iter(), speaker.as_deref())
+                    .map(|sample| f32::from(*sample) / f32::from(i16::MAX) * volume);
+                play_samples(samples, speaker.as_deref())
             });
             if let Err(error) = played {
                 tracing::warn!(

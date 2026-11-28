@@ -99,7 +99,7 @@ fn place_menu(
         Vec::new()
     };
     let mut group = None;
-    let mut rows: Vec<MenuRow> = choices
+    let rows: Vec<MenuRow> = choices
         .into_iter()
         .filter(|choice| developer || *choice != MenuChoice::CopyId)
         .map(|choice| {

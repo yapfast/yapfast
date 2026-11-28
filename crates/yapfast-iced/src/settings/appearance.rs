@@ -790,6 +790,9 @@ fn change_sound_prefs(
     let active = cx.themes.chosen_id().to_owned();
     if active == id {
         cx.themes.apply_sounds(&active);
+        // Sound preferences also arm or disarm the cues in the theme metrics;
+        // the root takes the refreshed package on this pass.
+        cx.request(Request::ThemeApplied);
     }
 }
 

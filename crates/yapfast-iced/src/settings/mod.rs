@@ -54,8 +54,6 @@ use crate::{
 };
 
 use appearance::Editor;
-#[cfg(test)]
-pub use appearance::Event as ThemeEvent;
 #[cfg(feature = "plugins")]
 pub use pages::PluginEvent;
 #[cfg(all(test, feature = "plugins"))]
@@ -63,6 +61,7 @@ pub use pages::{DevTab, Tab as PluginTab};
 #[cfg(feature = "plugins")]
 pub use pages::{PLUGIN_SEARCH, searches_installed};
 
+#[cfg(test)]
 pub(crate) use appearance::{COLOUR_CODE as THEME_COLOUR_CODE, Event as ThemeEvent};
 pub(crate) use font::FontEvent;
 

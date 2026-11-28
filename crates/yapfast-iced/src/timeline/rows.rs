@@ -17,8 +17,8 @@ use crate::{
 
 use super::{
     AUTHOR_GAP, AUTHOR_LINE, AVATAR, CHAR, CONTENT_PAD, Clock, DIVIDED_GAP, DIVIDER, EDGE, EMBED,
-    EMBED_ROOM, END_PAD, FILE_CARD, GUTTER, INTRO_CHANNEL, INTRO_DIRECT, INTRO_SERVER, LINE_HEIGHT,
-    GROUP_GAP, ROW_GAP, TAIL, THREAD_CARD,
+    EMBED_ROOM, END_PAD, FILE_CARD, GROUP_GAP, GUTTER, INTRO_CHANNEL, INTRO_DIRECT, INTRO_SERVER,
+    LINE_HEIGHT, ROW_GAP, TAIL, THREAD_CARD,
 };
 
 /// Whether `message` continues the group of the one `before` it, as
@@ -590,7 +590,11 @@ pub(crate) fn row_gap(spacing: crate::theme::Spacing) -> f32 {
     if spacing.cards_gap.is_some() {
         0.0
     } else {
-        crate::plugins_ui::message_gap().unwrap_or_else(|| spacing.message_gap.unwrap_or(ROW_GAP))
+        #[cfg(feature = "plugins")]
+        if let Some(gap) = crate::plugins_ui::message_gap() {
+            return gap;
+        }
+        spacing.message_gap.unwrap_or(ROW_GAP)
     }
 }
 

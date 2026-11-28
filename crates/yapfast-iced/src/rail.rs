@@ -1813,8 +1813,11 @@ impl<'a> View<'a> {
             ..Marks::default()
         };
         let cell = self.tile_cell(
-            id.clone(),
-            (label.clone().into(), controls::tip(self.cx.look.theme, label)),
+            id,
+            (
+                label.clone().into(),
+                controls::tip(self.cx.look.theme, label),
+            ),
             face,
             (width, height, 0.0),
             marks,

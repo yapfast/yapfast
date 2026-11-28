@@ -161,6 +161,7 @@ mod tests {
             role_icon: None,
             presence: Some(presence),
             color: None,
+            color_end: None,
             activity: None,
             activities: crate::chat::Activities::default(),
             roles: std::sync::Arc::from(Vec::new()),

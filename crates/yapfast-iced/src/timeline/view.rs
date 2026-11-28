@@ -164,6 +164,12 @@ pub(crate) fn row_ground(ctx: crate::ctx::Ctx<'_>, index: usize, look: &RowLook)
         } else {
             theme.token_colour("mentioned", MENTIONED)
         })
+    } else if retained_ground(ctx, message) {
+        // A kept deleted row's soft red ground, as its plugin chose.
+        Some(Color {
+            a: if pointed { 0.14 } else { 0.08 },
+            ..ctx.look.theme.danger
+        })
     } else if pointed && !crate::theme_effects::message_row_active(ctx) && !bubbled(ctx, message) {
         // Slint lays no band under a bubble's row; the bubble is the
         // message.
@@ -196,7 +202,6 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
     };
     let theme = ctx.look.theme;
     let spacing = theme.spacing();
-    let message_gap = super::rows::row_gap(spacing);
     let message_gap = super::rows::row_gap(spacing);
     let aside = index >= ASIDE;
     let edge = if aside {

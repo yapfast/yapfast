@@ -27,7 +27,7 @@ wasmtime nor `gix`, and carries no plugin state.
 | [`examples/mcp-bridge`](../../examples/mcp-bridge/README.md), [`examples/media-picker`](../../examples/media-picker/README.md) | Two plugins the powerful tier was made for, as manifests and designs |
 | [`audio-processing.md`](audio-processing.md) | The microphone stage a voice changer or a soundboard would use: a design, not yet built |
 | [`marketplace.md`](marketplace.md) | The registry repository: entries, icons, review and CI, browsing and updates |
-| [`pdk.md`](pdk.md) | Writing a plugin: AssemblyScript first, then TinyGo, Rust, C and Zig, with what each costs |
+| [`pdk.md`](pdk.md) | Writing a plugin: cargo-generate for a standalone starter, AssemblyScript first, then TinyGo, Rust, C and Zig, with what each costs |
 | [`testing.md`](testing.md) | Fixtures, fake Discord, and the measurements |
 
 ## The lifecycle
