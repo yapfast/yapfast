@@ -317,6 +317,53 @@ fn ctrl_shift_t_lets_go_of_the_creators_preview() {
     assert_eq!(stored(&folder)["theme"], "sakura");
 }
 
+/// Editing a locally installed theme's folder or reinstalling it externally
+/// updates the live window without restarting.
+#[test]
+fn local_theme_hot_reloads_through_app_messages() {
+    let folder = tempfile::tempdir_in(local()).expect("test folder");
+    let source = tempfile::tempdir_in(local()).expect("theme source");
+    let manifest = source.path().join(yapfast_core::themes::MANIFEST);
+    std::fs::write(
+        &manifest,
+        r##"{ "theme_api": 1, "id": "dev.example.live", "name": "Live", "version": "1.0.0",
+            "variants": { "dark": { "base": "yap", "colours": { "chat": "#181828" } } } }"##,
+    )
+    .unwrap();
+    let fetched = yapfast_core::themes::install::Fetched::local(source.path()).unwrap();
+    yapfast_core::themes::install::Themes::open(folder.path())
+        .install(&fetched)
+        .unwrap();
+
+    let mut app = start(&folder, true);
+    assert!(app.choose_theme("installed:dev.example.live"));
+    assert_eq!(app.theme.chat, crate::style::hex(0x181828));
+
+    // Edit source folder and deliver the watch tick: updates live without reinstall or restart.
+    std::fs::write(
+        &manifest,
+        r##"{ "theme_api": 1, "id": "dev.example.live", "name": "Live", "version": "1.0.10",
+            "variants": { "dark": { "base": "yap", "colours": { "chat": "#2a1a3a" } } } }"##,
+    )
+    .unwrap();
+    let _ = app.update(Message::ThemeWatchTick);
+    assert_eq!(app.theme.chat, crate::style::hex(0x2a1a3a));
+
+    // External CLI install updates lock.json: ThemeStoreTick reloads live.
+    std::fs::write(
+        &manifest,
+        r##"{ "theme_api": 1, "id": "dev.example.live", "name": "Live", "version": "1.0.200",
+            "variants": { "dark": { "base": "yap", "colours": { "chat": "#142824" } } } }"##,
+    )
+    .unwrap();
+    let updated = yapfast_core::themes::install::Fetched::local(source.path()).unwrap();
+    yapfast_core::themes::install::Themes::open(folder.path())
+        .install(&updated)
+        .unwrap();
+    let _ = app.update(Message::ThemeStoreTick);
+    assert_eq!(app.theme.chat, crate::style::hex(0x142824));
+}
+
 #[test]
 fn themes_is_its_own_settings_section_while_appearance_keeps_shortcuts() {
     let (mut app, _folder) = preview();

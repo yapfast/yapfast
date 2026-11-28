@@ -107,6 +107,10 @@ pub enum Message {
     ThemeTrial(bool),
     /// Twice a second while `--theme-dev` watches a folder.
     ThemeDevTick,
+    /// Fired when the active local theme's source folder (or custom folder) changes on disk.
+    ThemeWatchTick,
+    /// Fired when `<data>/themes/lock.json` changes externally.
+    ThemeStoreTick,
     /// Frame tick for declared `Slot::Accent` colour animations.
     ThemeAccentTick(std::time::Instant),
     /// A retained conversation reached the end of its theme transition.

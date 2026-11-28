@@ -64,6 +64,8 @@ pub struct Installed {
     /// Resolved palette for miniature colour previews when no preview image exists.
     pub palette_preview: palette::Theme,
     folder: PathBuf,
+    /// Original local folder for `origin == "local"` installs, watched for live hot reload.
+    source: Option<PathBuf>,
     package: package::Package,
     /// Whether its fonts, icons, sounds and art are loaded: only while it
     /// shows (chosen, on trial, in the creator's preview). The others
@@ -533,15 +535,22 @@ pub struct Themes {
     creator_preview: Option<Installed>,
     /// `--theme-dev`'s folder as last read, shown over the theme chosen,
     /// and the newest change in it then.
-    dev: Option<(Installed, Option<std::time::SystemTime>)>,
+    dev: Option<(Installed, FolderStamp)>,
     /// The newest change in `--theme-dev`'s folder when it was last read,
     /// whether that read passed or not, so a folder that fails is read
     /// again only once it's saved again.
-    dev_seen: Option<Option<std::time::SystemTime>>,
+    dev_seen: Option<FolderStamp>,
     /// Ctrl+Shift+T turned `--theme-dev` off for the rest of this run.
     dev_off: bool,
     /// `--theme-dev`'s folder.
     dev_folder: Option<PathBuf>,
+    /// Last seen fingerprint of the active local theme's source folder (or
+    /// custom companion folder), so a failing save is logged once until the
+    /// next save.
+    watched_seen: Option<(PathBuf, FolderStamp)>,
+    /// Last seen fingerprint of `<data>/themes/lock.json`, so external CLI
+    /// installs or updates reload live while our own writes are ignored.
+    store_seen: Option<FileStamp>,
     /// Moves on with each resize, so glass baked for an older size is let go.
     glass_generation: Arc<std::sync::atomic::AtomicU64>,
     system_mode: Mode,
@@ -588,6 +597,23 @@ pub fn develop(folder: PathBuf) {
     DEV.set(folder).ok();
 }
 
+/// Lightweight fingerprint of a theme folder (two levels deep): detects edits
+/// even within the same second, as well as added or removed files, with no
+/// extra syscalls beyond `entry.metadata()`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct FolderStamp {
+    newest: Option<std::time::SystemTime>,
+    files: u64,
+    bytes: u64,
+}
+
+/// Lightweight fingerprint of a single file (`lock.json`): one `stat` call.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct FileStamp {
+    modified: Option<std::time::SystemTime>,
+    bytes: u64,
+}
+
 /// When `--theme-dev`'s folder last changed, looked at off the window's
 /// thread every half second; it says so only when that changes.
 pub fn dev_saves(folder: PathBuf) -> impl iced::futures::Stream<Item = ()> + Send + 'static {
@@ -595,7 +621,7 @@ pub fn dev_saves(folder: PathBuf) -> impl iced::futures::Stream<Item = ()> + Sen
         loop {
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
             let looked = folder.clone();
-            let Ok(stamp) = tokio::task::spawn_blocking(move || newest(&looked)).await else {
+            let Ok(stamp) = tokio::task::spawn_blocking(move || folder_stamp(&looked)).await else {
                 continue;
             };
             if last != Some(stamp) {
@@ -606,9 +632,59 @@ pub fn dev_saves(folder: PathBuf) -> impl iced::futures::Stream<Item = ()> + Sen
     })
 }
 
-/// The newest change in a folder, two levels deep, as Slint's watch reads.
-fn newest(folder: &Path) -> Option<std::time::SystemTime> {
-    fn walk(folder: &Path, depth: usize, newest: &mut Option<std::time::SystemTime>) {
+/// Watches an active local theme's source folder (or a custom theme's folder)
+/// off the window's thread every half second, waking the window only when a
+/// file in it changes from its initial state.
+pub fn folder_saves(folder: PathBuf) -> impl iced::futures::Stream<Item = ()> + Send + 'static {
+    iced::futures::stream::unfold((folder, None), |(folder, mut last)| async move {
+        if last.is_none() {
+            let looked = folder.clone();
+            if let Ok(initial) = tokio::task::spawn_blocking(move || folder_stamp(&looked)).await {
+                last = Some(initial);
+            }
+        }
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            let looked = folder.clone();
+            let Ok(stamp) = tokio::task::spawn_blocking(move || folder_stamp(&looked)).await else {
+                continue;
+            };
+            if last != Some(stamp) {
+                last = Some(stamp);
+                return Some(((), (folder, last)));
+            }
+        }
+    })
+}
+
+/// Watches `<data>/themes/lock.json` off the window's thread every half
+/// second with a single `stat` call, waking the window only when the store
+/// changes externally (for example after `yapfast theme install`).
+pub fn store_saves(lock: PathBuf) -> impl iced::futures::Stream<Item = ()> + Send + 'static {
+    iced::futures::stream::unfold((lock, None), |(lock, mut last)| async move {
+        if last.is_none() {
+            let looked = lock.clone();
+            if let Ok(initial) = tokio::task::spawn_blocking(move || file_stamp(&looked)).await {
+                last = Some(initial);
+            }
+        }
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            let looked = lock.clone();
+            let Ok(stamp) = tokio::task::spawn_blocking(move || file_stamp(&looked)).await else {
+                continue;
+            };
+            if last != Some(stamp) {
+                last = Some(stamp);
+                return Some(((), (lock, last)));
+            }
+        }
+    })
+}
+
+/// Fingerprint of a folder, two levels deep, as Slint's watch reads.
+fn folder_stamp(folder: &Path) -> FolderStamp {
+    fn walk(folder: &Path, depth: usize, out: &mut FolderStamp) {
         let Ok(entries) = std::fs::read_dir(folder) else {
             return;
         };
@@ -617,16 +693,29 @@ fn newest(folder: &Path) -> Option<std::time::SystemTime> {
                 continue;
             };
             if let Ok(modified) = metadata.modified() {
-                *newest = (*newest).max(Some(modified));
+                out.newest = out.newest.max(Some(modified));
             }
-            if metadata.is_dir() && depth > 0 {
-                walk(&entry.path(), depth - 1, newest);
+            if metadata.is_dir() {
+                if depth > 0 {
+                    walk(&entry.path(), depth - 1, out);
+                }
+            } else {
+                out.files = out.files.saturating_add(1);
+                out.bytes = out.bytes.saturating_add(metadata.len());
             }
         }
     }
-    let mut found = None;
+    let mut found = FolderStamp::default();
     walk(folder, 2, &mut found);
     found
+}
+
+fn file_stamp(path: &Path) -> Option<FileStamp> {
+    let metadata = std::fs::metadata(path).ok()?;
+    Some(FileStamp {
+        modified: metadata.modified().ok(),
+        bytes: metadata.len(),
+    })
 }
 
 struct ThemeTrial {
@@ -652,6 +741,7 @@ pub struct TrialInfo {
 struct ResolveSource {
     id: String,
     folder: PathBuf,
+    source: Option<PathBuf>,
     package: package::Package,
     previous: Option<String>,
     cost: String,
@@ -670,6 +760,7 @@ fn resolve_package(
     let ResolveSource {
         id,
         folder,
+        source,
         package,
         previous,
         cost,
@@ -727,6 +818,7 @@ fn resolve_package(
         preview,
         palette_preview: palette,
         folder,
+        source,
         package,
         live,
         shown,
@@ -981,6 +1073,7 @@ impl Themes {
     fn read_live(root: &Path, layout: &Layout, window: (u32, u32), live: Option<&str>) -> Self {
         let mut custom = layout.custom_themes.clone();
         palette::tidy(&mut custom);
+        let store_seen = file_stamp(&Self::lock_path(root));
         let (read, refused) = install::Themes::open(root).installed_and_refused();
         let thumbnails = thumbnails(
             root,
@@ -1017,10 +1110,14 @@ impl Themes {
                         .map(|files| check::check(&files, Strictness::Install).cost.text())
                         .unwrap_or_default()
                 };
+                let source = (installed.entry.origin == "local"
+                    && !installed.entry.source.is_empty())
+                .then(|| PathBuf::from(&installed.entry.source));
                 match resolve_package(
                     ResolveSource {
                         id,
                         folder: installed.folder,
+                        source,
                         package: installed.package,
                         previous,
                         cost,
@@ -1081,6 +1178,7 @@ impl Themes {
                         ResolveSource {
                             id: custom.id.clone(),
                             folder,
+                            source: None,
                             package,
                             previous: None,
                             cost: String::new(),
@@ -1118,6 +1216,8 @@ impl Themes {
             dev_seen: None,
             dev_off: false,
             dev_folder: None,
+            watched_seen: None,
+            store_seen,
             glass_generation: Arc::default(),
             system_mode: Mode::Dark,
             window,
@@ -1137,6 +1237,7 @@ impl Themes {
         let dev = self.dev.take();
         let (dev_seen, dev_off) = (self.dev_seen, self.dev_off);
         let dev_folder = self.dev_folder.take();
+        let watched_seen = self.watched_seen.take();
         let system_mode = self.system_mode;
         let mut refreshed = Self::read_live(root, layout, self.window, chosen.as_deref());
         refreshed.chosen = chosen;
@@ -1147,6 +1248,7 @@ impl Themes {
         refreshed.dev_seen = dev_seen;
         refreshed.dev_off = dev_off;
         refreshed.dev_folder = dev_folder;
+        refreshed.watched_seen = watched_seen;
         refreshed.glass_generation = self.glass_generation.clone();
         *self = refreshed;
         self.system_mode_changed(system_mode);
@@ -1408,6 +1510,7 @@ impl Themes {
             ResolveSource {
                 id: CREATOR_PREVIEW_ID.to_owned(),
                 folder: folder.to_owned(),
+                source: None,
                 package,
                 previous: None,
                 cost: report.cost.text(),
@@ -1449,7 +1552,7 @@ impl Themes {
         let Some(folder) = self.dev_folder() else {
             return false;
         };
-        let stamp = newest(folder);
+        let stamp = folder_stamp(folder);
         if self.dev_seen == Some(stamp) {
             return false;
         }
@@ -1464,7 +1567,7 @@ impl Themes {
 
     fn read_dev(&mut self, layout: &Layout) -> Result<(), String> {
         let folder = self.dev_folder().ok_or("no --theme-dev folder")?.to_owned();
-        let stamp = newest(&folder);
+        let stamp = folder_stamp(&folder);
         // Not read again until the next save, whether it passes or not.
         self.dev_seen = Some(stamp);
         let files = check::Files::read(&folder)?;
@@ -1481,6 +1584,7 @@ impl Themes {
             ResolveSource {
                 id: DEV_ID.to_owned(),
                 folder: folder.clone(),
+                source: None,
                 package,
                 previous: None,
                 cost: report.cost.text(),
@@ -1494,6 +1598,218 @@ impl Themes {
         tracing::info!("--theme-dev: showing {} as saved", folder.display());
         self.dev = Some((resolved, stamp));
         Ok(())
+    }
+
+    /// Path to `<data>/themes/lock.json` for watching external store updates.
+    pub fn lock_path(root: &Path) -> PathBuf {
+        root.join("themes").join("lock.json")
+    }
+
+    /// The folder on disk to watch for live hot reload of the currently shown
+    /// theme: either a locally installed theme's original source folder or a
+    /// custom theme's companion folder. `None` when `--theme-dev` or the
+    /// creator preview is active, or for built-in / remote themes.
+    pub fn watch_folder(&self) -> Option<&Path> {
+        if self.dev_folder().is_some() || self.creator_preview.is_some() {
+            return None;
+        }
+        let active = self.active_watch_id()?;
+        if let Some(installed) = self.installed.iter().find(|p| p.id == active) {
+            return installed.source.as_deref();
+        }
+        self.companions
+            .iter()
+            .find(|c| c.id == active)
+            .map(|c| c.folder.as_path())
+    }
+
+    fn active_watch_id(&self) -> Option<&str> {
+        self.trial
+            .as_ref()
+            .filter(|trial| trial.reviewed.is_none())
+            .map(|trial| trial.id.as_str())
+            .or(self.chosen.as_deref())
+    }
+
+    /// Hot-reloads the currently active local installed theme (persisting the
+    /// valid update into the theme store so no manual reinstall or restart is
+    /// needed) or custom companion folder when its files changed on disk.
+    /// Returns whether the shown theme changed.
+    pub fn watched_saved(&mut self, root: &Path, layout: &Layout) -> bool {
+        if self.dev_folder().is_some() || self.creator_preview.is_some() {
+            return false;
+        }
+        let Some(active_id) = self.active_watch_id().map(str::to_owned) else {
+            return false;
+        };
+        if let Some(index) = self.installed.iter().position(|p| p.id == active_id) {
+            let Some(source) = self.installed[index].source.clone() else {
+                return false;
+            };
+            let stamp = folder_stamp(&source);
+            if self.watched_seen.as_ref() == Some(&(source.clone(), stamp)) {
+                return false;
+            }
+            self.watched_seen = Some((source.clone(), stamp));
+            return self.reload_local_installed(root, layout, index, &source);
+        }
+        if let Some(index) = self.companions.iter().position(|c| c.id == active_id) {
+            let folder = self.companions[index].folder.clone();
+            let stamp = folder_stamp(&folder);
+            if self.watched_seen.as_ref() == Some(&(folder.clone(), stamp)) {
+                return false;
+            }
+            self.watched_seen = Some((folder.clone(), stamp));
+            return self.reload_companion(layout, index, &folder);
+        }
+        false
+    }
+
+    fn reload_local_installed(
+        &mut self,
+        root: &Path,
+        layout: &Layout,
+        index: usize,
+        source: &Path,
+    ) -> bool {
+        let fetched = match install::Fetched::local(source) {
+            Ok(fetched) => fetched,
+            Err(reason) => {
+                tracing::warn!(
+                    folder = %source.display(),
+                    "theme hot-reload: {reason}; keeping the look before"
+                );
+                return false;
+            }
+        };
+        let expected_id = &self.installed[index].id;
+        let fetched_id = format!("{INSTALLED}{}", fetched.package().id);
+        if fetched_id != *expected_id {
+            tracing::warn!(
+                expected = %expected_id,
+                found = %fetched_id,
+                folder = %source.display(),
+                "theme hot-reload: theme.json id changed; keeping the look before"
+            );
+            return false;
+        }
+        let store = install::Themes::open(root);
+        if let Err(error) = store.install(&fetched) {
+            tracing::warn!(
+                folder = %source.display(),
+                %error,
+                "theme hot-reload: could not update the theme store; keeping the look before"
+            );
+            return false;
+        }
+        // Record our own lock.json write so `store_saved` won't do a redundant full refresh.
+        self.store_seen = file_stamp(&Self::lock_path(root));
+        let pkg_id = fetched.package().id.as_str();
+        let entry = store
+            .entries()
+            .ok()
+            .and_then(|mut entries| entries.remove(pkg_id));
+        let store_folder = entry
+            .as_ref()
+            .map(|e| store.root().join("store").join(&e.store))
+            .unwrap_or_else(|| source.to_owned());
+        let previous = entry
+            .as_ref()
+            .and_then(|e| e.previous.as_ref())
+            .map(|prev| earlier_version(&store_folder, prev));
+        let thumbnail = thumbnails(
+            root,
+            &[(store_folder.as_path(), fetched.package().preview.as_slice())],
+        )
+        .into_iter()
+        .next();
+        match resolve_package(
+            ResolveSource {
+                id: expected_id.clone(),
+                folder: store_folder,
+                source: Some(source.to_owned()),
+                package: fetched.package().clone(),
+                previous,
+                cost: fetched.report.cost.text(),
+                thumbnail,
+            },
+            self.system_mode,
+            layout,
+            self.window,
+            true,
+        ) {
+            Ok(resolved) => {
+                tracing::info!("theme hot-reload: showing {} as saved", source.display());
+                self.installed[index] = resolved;
+                true
+            }
+            Err(reason) => {
+                tracing::warn!(
+                    folder = %source.display(),
+                    "theme hot-reload: {reason}; keeping the look before"
+                );
+                false
+            }
+        }
+    }
+
+    fn reload_companion(&mut self, layout: &Layout, index: usize, folder: &Path) -> bool {
+        let id = self.companions[index].id.clone();
+        let Some(custom) = self.custom.iter().find(|c| c.id == id) else {
+            return false;
+        };
+        let result = check::Files::read(folder).and_then(|mut files| {
+            if custom.creator.is_none() {
+                files.manifest = package::export_custom(custom, "", Some(&files.manifest))?;
+            }
+            let report = check::check(&files, Strictness::Install);
+            if let Some(reason) = report.reason() {
+                return Err(reason);
+            }
+            let package = report.package.expect("a passed check has its package");
+            resolve_package(
+                ResolveSource {
+                    id,
+                    folder: folder.to_owned(),
+                    source: None,
+                    package,
+                    previous: None,
+                    cost: String::new(),
+                    thumbnail: None,
+                },
+                self.system_mode,
+                layout,
+                self.window,
+                true,
+            )
+        });
+        match result {
+            Ok(resolved) => {
+                tracing::info!("theme hot-reload: showing {} as saved", folder.display());
+                self.companions[index] = resolved;
+                true
+            }
+            Err(reason) => {
+                tracing::warn!(
+                    folder = %folder.display(),
+                    "theme hot-reload: {reason}; keeping the look before"
+                );
+                false
+            }
+        }
+    }
+
+    /// Re-reads the theme store when `<data>/themes/lock.json` changed
+    /// externally (for example after `yapfast theme install`). Returns
+    /// whether the store actually changed.
+    pub fn store_saved(&mut self, root: &Path, layout: &Layout) -> bool {
+        let stamp = file_stamp(&Self::lock_path(root));
+        if self.store_seen == stamp {
+            return false;
+        }
+        self.store_seen = stamp;
+        self.refresh(root, layout);
+        true
     }
 
     pub fn clear_creator_preview(&mut self) {
@@ -1635,6 +1951,7 @@ impl Themes {
             ResolveSource {
                 id: TRIAL_ID.to_owned(),
                 folder: folder.path().to_owned(),
+                source: None,
                 package: fetched.package().clone(),
                 previous: None,
                 cost: fetched.report.cost.text(),
@@ -4602,6 +4919,112 @@ mod tests {
     }
 
     #[test]
+    fn local_installed_theme_hot_reloads_and_persists_without_reinstall() {
+        let data = tempfile::tempdir().unwrap();
+        let source = tempfile::tempdir().unwrap();
+        let manifest = source.path().join("theme.json");
+        std::fs::write(
+            &manifest,
+            r##"{ "theme_api": 1, "id": "com.example.hot", "name": "Hot", "version": "1.0.0",
+                "variants": { "dark": { "base": "yap", "colours": { "chat": "#112233" } } } }"##,
+        )
+        .unwrap();
+
+        let mut layout = Layout::default();
+        let mut themes = Themes::read(data.path(), &layout);
+        let fetched = install::Fetched::local(source.path()).unwrap();
+        let id = themes
+            .install_fetched(data.path(), &layout, &fetched)
+            .unwrap();
+        themes.choose(data.path(), &id);
+        layout.theme = Some(id.clone());
+
+        assert!(themes.watch_folder().is_some(), "local install is watched");
+        assert_eq!(themes.shown().chat, crate::style::hex(0x112233));
+
+        // First edit: reloads live and persists into the store without manual reinstall.
+        std::fs::write(
+            &manifest,
+            r##"{ "theme_api": 1, "id": "com.example.hot", "name": "Hot", "version": "1.0.10",
+                "variants": { "dark": { "base": "yap", "colours": { "chat": "#2a1a3a" } } } }"##,
+        )
+        .unwrap();
+        assert!(themes.watched_saved(data.path(), &layout));
+        assert_eq!(themes.shown().chat, crate::style::hex(0x2a1a3a));
+        assert!(
+            !themes.watched_saved(data.path(), &layout),
+            "only once per save"
+        );
+        assert!(
+            !themes.store_saved(data.path(), &layout),
+            "our own store write does not trigger a redundant refresh"
+        );
+
+        // A fresh startup reads the updated theme from the store without reinstalling.
+        let restarted = Themes::read(data.path(), &layout);
+        assert_eq!(restarted.shown().chat, crate::style::hex(0x2a1a3a));
+
+        // A broken save is logged once and keeps the previous look until the next save.
+        std::fs::write(&manifest, "{ broken json").unwrap();
+        assert!(!themes.watched_saved(data.path(), &layout));
+        assert_eq!(themes.shown().chat, crate::style::hex(0x2a1a3a));
+        assert!(!themes.watched_saved(data.path(), &layout));
+
+        // Fixing the file reloads live again.
+        std::fs::write(
+            &manifest,
+            r##"{ "theme_api": 1, "id": "com.example.hot", "name": "Hot", "version": "1.0.200",
+                "variants": { "dark": { "base": "yap", "colours": { "chat": "#142824" } } } }"##,
+        )
+        .unwrap();
+        assert!(themes.watched_saved(data.path(), &layout));
+        assert_eq!(themes.shown().chat, crate::style::hex(0x142824));
+
+        // Switching to a built-in theme stops watching the folder.
+        themes.choose(data.path(), "bonfire");
+        assert!(themes.watch_folder().is_none());
+    }
+
+    #[test]
+    fn external_store_install_reloads_live_via_store_saved() {
+        let data = tempfile::tempdir().unwrap();
+        let source = tempfile::tempdir().unwrap();
+        let manifest = source.path().join("theme.json");
+        std::fs::write(
+            &manifest,
+            r##"{ "theme_api": 1, "id": "com.example.cli", "name": "Cli", "version": "1.0.0",
+                "variants": { "dark": { "base": "yap", "colours": { "chat": "#102030" } } } }"##,
+        )
+        .unwrap();
+
+        let layout = Layout::default();
+        let mut themes = Themes::read(data.path(), &layout);
+        let fetched = install::Fetched::local(source.path()).unwrap();
+        let id = themes
+            .install_fetched(data.path(), &layout, &fetched)
+            .unwrap();
+        themes.choose(data.path(), &id);
+        assert_eq!(themes.shown().chat, crate::style::hex(0x102030));
+        assert!(!themes.store_saved(data.path(), &layout));
+
+        // Simulate `yapfast theme install` running externally.
+        std::fs::write(
+            &manifest,
+            r##"{ "theme_api": 1, "id": "com.example.cli", "name": "Cli", "version": "2.0.0",
+                "variants": { "dark": { "base": "yap", "colours": { "chat": "#281824" } } } }"##,
+        )
+        .unwrap();
+        let updated = install::Fetched::local(source.path()).unwrap();
+        install::Themes::open(data.path())
+            .install(&updated)
+            .unwrap();
+
+        assert!(themes.store_saved(data.path(), &layout));
+        assert_eq!(themes.shown().chat, crate::style::hex(0x281824));
+        assert!(!themes.store_saved(data.path(), &layout));
+    }
+
+    #[test]
     fn a_shown_themes_transition_comes_from_its_resolution_not_the_disk() {
         let data = tempfile::tempdir().unwrap();
         let layout = Layout::default();
@@ -4878,6 +5301,8 @@ mod tests {
             dev_seen: None,
             dev_off: false,
             dev_folder: None,
+            watched_seen: None,
+            store_seen: None,
             glass_generation: Arc::default(),
             system_mode: Mode::Dark,
             window: (1024, 768),
@@ -4900,6 +5325,8 @@ mod tests {
             dev_seen: None,
             dev_off: false,
             dev_folder: None,
+            watched_seen: None,
+            store_seen: None,
             glass_generation: Arc::default(),
             system_mode: Mode::Dark,
             window: (1024, 768),

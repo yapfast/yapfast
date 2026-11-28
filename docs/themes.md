@@ -293,7 +293,14 @@ on one with no window (`crates/yapfast-iced/src/theme_cli.rs`):
   request adding its entry to `catalog.json` in
   [yapfast/themes](https://github.com/yapfast/themes), whose README says how.
 - `yapfast theme install FOLDER [--data-dir PATH]` installs a checked local
-  folder into the store, as Add from URL does a repository's.
+  folder into the store, as Add from URL does a repository's. While Yapfast is
+  running, changes to `<data>/themes/lock.json` are picked up live (looked at
+  twice a second off the window's thread), so a CLI install or update applies
+  without restarting. When an installed local theme (or a custom theme with a
+  folder) is active, Yapfast also watches its source folder twice a second off
+  the window's thread: each valid save updates the installed copy in the store
+  and reloads the window live with no reinstall or restart; a save that fails
+  the checks is logged once and keeps the look before until the next save.
 - `yapfast theme export CUSTOM-THEME FOLDER [--author NAME] [--data-dir PATH]`
   writes one of
   the person's own themes as a package, as the creator's Export does, only

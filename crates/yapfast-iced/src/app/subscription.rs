@@ -75,6 +75,30 @@ impl App {
                 })
                 .map(|()| Message::ThemeDevTick),
             );
+        } else if self.shell.window.is_some()
+            && let Some(folder) = self.themes.watch_folder()
+        {
+            // Active local installed theme or custom theme folder: watched off
+            // the window's thread while a window is open; a message comes only
+            // when a file changes.
+            subscriptions.push(
+                Subscription::run_with(folder.to_path_buf(), |folder| {
+                    crate::themes::folder_saves(folder.clone())
+                })
+                .map(|()| Message::ThemeWatchTick),
+            );
+        }
+        // `<data>/themes/lock.json`: one stat every half second off the
+        // window's thread while a window is open so CLI installs/updates apply
+        // live without a restart.
+        if self.shell.window.is_some() {
+            subscriptions.push(
+                Subscription::run_with(
+                    crate::themes::Themes::lock_path(self.client.root()),
+                    |lock| crate::themes::store_saves(lock.clone()),
+                )
+                .map(|()| Message::ThemeStoreTick),
+            );
         }
         if self.themes.trial().is_some() {
             subscriptions

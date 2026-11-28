@@ -633,6 +633,23 @@ impl App {
                 }
                 Task::none()
             }
+            Message::ThemeWatchTick => {
+                let root = self.client.root().to_owned();
+                if self.themes.watched_saved(&root, &self.layout) {
+                    self.show_wanted_theme();
+                }
+                Task::none()
+            }
+            Message::ThemeStoreTick => {
+                let root = self.client.root().to_owned();
+                if self.themes.store_saved(&root, &self.layout)
+                    && (self.theme.id.starts_with(crate::themes::INSTALLED)
+                        || self.themes.shown().id != self.theme.id)
+                {
+                    self.show_wanted_theme();
+                }
+                Task::none()
+            }
             Message::ThemeTrial(keep) => {
                 // Settings, when open, does it as its own Keep or Revert.
                 if self.win.settings.get().is_some() {
