@@ -1,5 +1,8 @@
 # Discord voice
 
+The gateway voice state reports denied speaking permission through `suppress`.
+Yapfast keeps this flag separate from self-mute and moderator mute.
+
 Scope for the beta:
 
 - Server voice channels: join, leave, a participant list, speaking indicators,
@@ -32,8 +35,8 @@ call ends. Someone moving the account to a channel on another voice server
 goes that way: its voice state names the channel, the old server closes the
 connection with 4014, and `VOICE_SERVER_UPDATE` follows some 40 ms later.
 The call's connection, closed with 4014, keeps its media and waits those
-five seconds for the move; being disconnected from voice gets no new
-server, and the call ends then. A stream moves the same way, with a new `STREAM_CREATE` and
+five seconds for the move. It reports a disconnect to the window if the
+wait expires. A stream moves the same way, with a new `STREAM_CREATE` and
 `STREAM_SERVER_UPDATE`: sharing sends to the new server, after waiting up to
 five seconds for it when the old connection ends, and watching connects again.
 
@@ -44,7 +47,11 @@ the voice server didn't answer address discovery, asked 5 times over 5 s.",
 where address discovery is the UDP exchange a firewall or VPN may block. The log has a warning at the
 default level with the whole chain of causes, whether it was a server's
 channel or a DM, and the step: asking Discord, or connecting to its voice
-server. A stream that can't start or be watched logs its chain the same way.
+server. A join that times out (Discord sent no complete answer in 15 s) also
+logs, without ids, which half of the answer came (this session's voice state in
+the channel, the voice server), this session's voice states for no channel or
+another, other sessions' voice states, and voice servers still being allocated.
+A stream that can't start or be watched logs its chain the same way.
 `a_call_that_cant_connect_says_why` checks it, with the fake's voice server
 ignoring address discovery (`POST /_control/voice-discovery?off`).
 
@@ -117,7 +124,8 @@ its minute, which changes only as the minute turns.
 ## Who is in a voice channel
 
 Discord reports who is in every voice channel, and the channel list shows
-them under each one without joining it. As in Discord's client, pointing at
+them under each one without joining it, a hidden one's too while the list
+shows hidden channels. As in Discord's client, pointing at
 a busy voice channel's row also opens a card beside it: a line summing the
 channel up, "3 people · 1 live · 1 camera", then each person with their
 camera and LIVE marks, the first eight and how many more. It comes from the
@@ -178,16 +186,29 @@ the loss are measured.
 
 While this account's screen is live, a Stream tab says how it goes out:
 the encoder and where it runs ("NVENC on the GPU", "x264 on the CPU"), the
-codec Discord chose, the size and frame rate sent, the bitrate sent over
-the last second beside the one aimed for, which follows what the uplink
-carries ([Go Live](go-live.md)), and the keyframes viewers asked for and the packets resent to
-them. Discord's client shows its stream's numbers only in developer mode.
-The stream worker reports them once a second while live
-(`Report::Sending`), counting what `StreamSender` sends; the call keeps
-the last report beside its own numbers, without refreshing the UI's state,
-and the popout reads it as it reads the pings. A report more than 3 s old
-means the stream stopped, and the tab goes. `talks_to_the_fake_server`
-checks the bytes counted and a resend.
+codec Discord chose, what's captured and its size before it's fitted to the
+stream ("2560×1440 screen"), the size and frame rate sent, the bitrate sent
+over the last second beside the one aimed for, which follows what the uplink
+carries ([Go Live](go-live.md)), the keyframes viewers asked for, and the
+packets sent and how many of them were resent. While this account watches a
+stream, the tab says how it comes in: the decoder ("dav1d on the CPU"), the
+codec, the size and pictures decoded a second, the bitrate received, and
+since watching began the packets received, those lost even after asking
+again, those a resend brought back, the keyframes asked for, and the frames
+dropped because they wouldn't decrypt or decode or the decoder was behind.
+With both, each comes under its name. Discord's client shows its stream's
+numbers only in developer mode. "Copy diagnostics" copies the build, the
+system, the connection's numbers and each stream's rows as text for a bug
+report, never the privacy code.
+
+The stream worker reports them once a second (`Report::Sending` while it
+shares, counting what `StreamSender` sends; `Report::Receiving` while it
+watches, from what `StreamReceiver` tallies and copies out each second); the
+call keeps the last of each beside its own numbers, without refreshing the
+UI's state, and the popout reads them as it reads the pings. A report more
+than 3 s old means the stream stopped, and its rows go. `talks_to_the_fake_server`
+checks the bytes and packets counted and a resend, and the watching tests
+the receiving tally.
 
 Matrix calls don't have these yet. LiveKit's SDK measures its signal
 connection's round trip but doesn't expose it, and `Room::get_stats`
@@ -220,7 +241,11 @@ that stopped during pauses, every packet after a pause looked as late as the
 pause was long, and the start of speech was held back by up to half the pause
 (`decision_logic.cc`, `packet_arrival_history.cc` in NetEq's source). When the
 voice gateway drops, the connection resumes with op 7, and connects again
-from scratch if resuming fails.
+from scratch if resuming fails. Temporary transport failures and voice server
+crashes can use the rest of the call's three-attempt recovery limit, with
+increasing delays. Rate limits and terminal close codes end recovery on
+that server assignment. Leaving or moving the call interrupts recovery.
+A connection that stays up for a minute resets the retry limit.
 
 ### Playing what others say
 
@@ -230,7 +255,10 @@ tick of the call's thread decodes one frame from everyone and mixes them
 (`Hearing` in `discord_audio.rs`). A packet that hasn't come yet plays as
 Opus's loss concealment, and the packet itself plays next when it comes, so
 nothing is cut; a packet lost while the next has come is rebuilt from the
-next one's forward error correction. A speaker's audio plays to its end: the
+next one's forward error correction. A packet that has come but that Opus
+can't read, or that decodes to nothing, is concealed the same way, so the
+sound carries on rather than leaving 20 ms of nothing in a word. A speaker's
+audio plays to its end: the
 five silent frames Discord's clients send as they stop, and a speaking
 message saying they stopped, change nothing, and only after 100 ms with no
 packets do they drop out of the mix until they speak again.
@@ -410,6 +438,20 @@ type `call` and no server, and the stream key `call:{channel}:{user}`. The
 fake server covers all of this. Message requests
 have no call until accepted. A DM call through real Discord, and Go Live in
 one, haven't been checked by hand yet.
+
+As Discord's client does (its `CallIdleManager`), Yapfast leaves a DM's call,
+or a group DM's of one other person, after 3 minutes with nobody else in it,
+whether they left or never answered; someone being rung doesn't count until
+they join. A group DM of more people is never left, and there is no setting.
+The wait starts as the call becomes empty and stops when someone comes.
+Leaving, Clyde says why in the DM, a note only this account sees, which
+Discord never hears of, as its client's `sendBotMessage` makes one: "It
+appears you've been by yourself in this call for more than 3 minutes. The
+bandwidth patrol has asked me to disconnect you to save bandwidth. That stuff
+doesn't grow on trees!" It stays until dismissed or Yapfast closes. The
+timer is in `discord_voice.rs`, the note `Discord::bot_message`;
+`a_dm_call_left_alone_ends_with_a_note` checks both against the fake with a
+shorter wait.
 
 ## Soundboard
 

@@ -249,17 +249,14 @@ mod tests {
             unread_start: false,
             highlighted: false,
             last: true,
+            group_end: true,
+            group: Arc::from(""),
             body: Arc::new(body_of(
-                &message,
-                0,
-                0,
-                0,
-                |_| false,
-                |_| None,
-                crate::timeline::undecorated,
+                &message, 0, 0, 0, |_| false, |_| None, crate::timeline::undecorated,
             )),
             date: None,
             time: Arc::default(),
+            forward_time: None,
         };
         assert!(look.body.parts.len() > 300, "{}", look.body.parts.len());
         let start = Mark {
@@ -295,6 +292,7 @@ mod tests {
                 gif: None,
                 spoiler: false,
                 video: false,
+                audio: false,
                 url: None,
                 description: None,
             }],
@@ -307,17 +305,14 @@ mod tests {
             unread_start: false,
             highlighted: false,
             last: true,
+            group_end: true,
+            group: Arc::from(""),
             body: Arc::new(body_of(
-                &message,
-                0,
-                0,
-                0,
-                |_| false,
-                |_| None,
-                crate::timeline::undecorated,
+                &message, 0, 0, 0, |_| false, |_| None, crate::timeline::undecorated,
             )),
             date: None,
             time: Arc::default(),
+            forward_time: None,
         };
         let mark = |row, part| Mark {
             row,

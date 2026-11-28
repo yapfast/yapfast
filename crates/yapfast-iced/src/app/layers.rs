@@ -23,6 +23,8 @@ use crate::{
 pub enum Layer {
     Inbox,
     Mfa,
+    /// Manage Accounts, with Add Account's linking in it.
+    ManageAccounts,
     ConfirmDelete,
     /// A plugin asks to reach a site nobody allowed: asked wherever the
     /// person is, under only MFA and Delete's confirmation.
@@ -76,9 +78,10 @@ pub enum Layer {
 }
 
 /// Every layer, in the order they take keys and Escape.
-const LAYERS: [Layer; 44] = [
+const LAYERS: [Layer; 45] = [
     Layer::Inbox,
     Layer::Mfa,
+    Layer::ManageAccounts,
     Layer::ConfirmDelete,
     Layer::PluginConsent,
     Layer::SelectMenu,
@@ -172,6 +175,7 @@ impl Layer {
         matches!(
             self,
             Layer::Mfa
+                | Layer::ManageAccounts
                 | Layer::Switcher
                 | Layer::NewDm
                 | Layer::Poll
@@ -198,6 +202,11 @@ impl Layer {
                 | Layer::Card
                 | Layer::RoleCard
         )
+    }
+
+    /// Whether opening and closing this layer uses a theme's popup cue.
+    pub(super) fn cued_popup(self) -> bool {
+        self.moves()
     }
 
     /// Whether it takes every key no field took while it's open; the
@@ -241,6 +250,7 @@ impl Layer {
             self,
             Layer::AddFriend
                 | Layer::PluginDialog
+                | Layer::ManageAccounts
                 | Layer::PersonDialog
                 | Layer::Forwarding
                 | Layer::Settings
@@ -269,6 +279,7 @@ impl App {
         match layer {
             Layer::Inbox => self.inbox.is_some(),
             Layer::Mfa => self.client.app.mfa_prompt().is_some(),
+            Layer::ManageAccounts => state.manage_accounts.is_some(),
             Layer::ConfirmDelete => state.confirm_delete.is_some(),
             Layer::SelectMenu => state.select_menu.is_some(),
             Layer::Modal => state.interaction_modal.is_some() && state.select_menu.is_none(),
@@ -321,6 +332,7 @@ impl App {
     /// drawn going starts closing, and the rest forget theirs. Nothing
     /// changes while the same popups stay open and the same go.
     pub(super) fn follow_popups(&mut self) {
+        let popup_motion = self.theme.motion();
         let mut open = 0u64;
         for (at, layer) in LAYERS.iter().enumerate() {
             if layer.moves() && self.is_open(*layer) {
@@ -361,8 +373,8 @@ impl App {
             // One opened again as it closes grows on from there.
             let start = match opening.moving.iter().position(|each| each.bit == bit) {
                 Some(at) => match opening.moving.remove(at).start.get() {
-                    Some(closing) => Some(motion::reopened(closing, now)),
-                    None => now.checked_sub(motion::DURATION),
+                    Some(closing) => Some(motion::reopened(popup_motion, closing, now)),
+                    None => now.checked_sub(popup_motion.duration(false)),
                 },
                 None => None,
             };
@@ -428,11 +440,12 @@ impl App {
         layer: iced::Element<'a, Message>,
     ) -> iced::Element<'a, Message> {
         let bit = popup.bit();
+        let style = self.theme.motion();
         match self.opening.moving.iter().find(|each| each.bit == bit) {
             Some(moving) if moving.closing => {
-                motion::leave(layer, &moving.start, Message::PopupGone(popup))
+                motion::leave(layer, &moving.start, Message::PopupGone(popup), style)
             }
-            Some(moving) => motion::motion(layer, &moving.start),
+            Some(moving) => motion::motion(layer, &moving.start, style),
             None => layer,
         }
     }
@@ -459,11 +472,28 @@ impl App {
     /// keyboard's steps through messages, Ctrl+C for the
     /// timeline's selection, Escape for the first thing it closes, and
     /// typing and Ctrl+V for the composer.
-    pub fn key(&mut self, key: keyboard::Key, modifiers: keyboard::Modifiers) -> Task<Message> {
+    pub fn key(
+        &mut self,
+        key: keyboard::Key,
+        modifiers: keyboard::Modifiers,
+        typed: Option<yapfast_iced_kit::field::Typed>,
+    ) -> Task<Message> {
         let named = match &key {
             keyboard::Key::Named(named) => Some(*named),
             _ => None,
         };
+        // The Slint build's emergency way back from a theme that made the window
+        // difficult to use. This runs before any overlay takes keys, and
+        // `Message::Pressed` has already mapped the physical T to Latin for
+        // keyboard layouts without Latin letters.
+        if modifiers.control()
+            && modifiers.shift()
+            && !modifiers.alt()
+            && key.as_ref() == keyboard::Key::Character("t")
+        {
+            self.turn_package_off();
+            return Task::none();
+        }
         let taker = self.layers().find(|layer| layer.takes_keys());
         if let Some(layer) = taker {
             return self.layer_key(layer, named, modifiers);
@@ -479,6 +509,9 @@ impl App {
         {
             return task;
         }
+        if let Some(task) = crate::sidebar::tree::pressed(self, &key, modifiers) {
+            return task;
+        }
         if modifiers.command()
             && key.as_ref() == keyboard::Key::Character("c")
             && let Some(copied) = crate::timeline::selection::copied_selection(self)
@@ -488,7 +521,7 @@ impl App {
         if named == Some(key::Named::Escape) {
             return self.escape();
         }
-        crate::composer::type_anywhere(self, &key, modifiers)
+        crate::composer::type_anywhere(self, &key, modifiers, typed)
     }
 
     /// A key for a layer that takes them all: those with keys of their own
@@ -528,6 +561,23 @@ impl App {
                 crate::call::update(self, crate::call::Event::Switch(true))
             }
             (Layer::Leaving, Some(key::Named::Enter)) => crate::dialogs::leave(self, true),
+            // Settings → Themes from the keyboard.
+            (
+                Layer::Settings,
+                Some(named @ (key::Named::Tab | key::Named::Enter | key::Named::Space)),
+            ) if self
+                .win
+                .settings
+                .get()
+                .is_some_and(|settings| settings.section() == crate::settings::Section::Themes) =>
+            {
+                let key = match named {
+                    key::Named::Tab if modifiers.shift() => crate::settings::ThemeKey::Previous,
+                    key::Named::Tab => crate::settings::ThemeKey::Next,
+                    _ => crate::settings::ThemeKey::Activate,
+                };
+                self.settings_event(crate::settings::Event::ThemeKey(key))
+            }
             (_, Some(key::Named::Escape)) => self.shut(layer),
             _ => Task::none(),
         }
@@ -553,6 +603,7 @@ impl App {
                 let mut cx = crate::ctx::cx!(self);
                 self.mfa.update(mfa::Event::Cancel, &mut cx)
             }
+            Layer::ManageAccounts => crate::accounts::escape(self),
             Layer::SelectMenu => {
                 let mut cx = crate::ctx::cx!(self);
                 crate::bot_select::update(crate::bot_select::Event::Close, &mut cx)
@@ -633,6 +684,9 @@ impl App {
                 self.win.menu = None;
                 crate::composer::refocus(self)
             }
+            // A setting's choices beside the share menu go first, as a
+            // menu's submenu does.
+            Layer::CallPopup if crate::call::popups::share::close_side(self) => Task::none(),
             Layer::CallPopup => {
                 crate::call::popups::close_popup(self);
                 crate::composer::refocus(self)

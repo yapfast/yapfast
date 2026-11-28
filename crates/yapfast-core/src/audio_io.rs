@@ -422,7 +422,8 @@ impl<S: Sample> Input<S> {
 /// What [`others`] hears from the other applications playing.
 #[cfg(feature = "discord")]
 pub enum Heard<'a> {
-    /// An application started playing, from this process when the system says.
+    /// An application started playing, and the process playing it when the
+    /// system says which.
     Started {
         source: u32,
         process: Option<u32>,
@@ -438,9 +439,11 @@ pub enum Heard<'a> {
 }
 
 /// Hears what every other application plays, at [`RATE`] in stereo, on a
-/// thread of its own until `stop`. Yapfast's own processes are left out. On
-/// Linux each application comes on its own, and those whose name or program
-/// `skip` picks are left out too; Windows mixes them all into one.
+/// thread of its own until `stop`. Yapfast's own processes are left out, and
+/// nothing else is: on Linux each application comes on its own, and those
+/// whose name or program `skip` picks are left out too, so another Discord
+/// client's call is; Windows mixes them all into one stream and can leave out
+/// only Yapfast's processes, so its call is shared.
 /// Returns once it hears, or with why it can't.
 #[cfg(feature = "discord")]
 pub fn others(
@@ -452,6 +455,40 @@ pub fn others(
         anyhow::bail!("Yapfast hears no other applications in tests");
     }
     platform::others(skip, Box::new(heard), stop)
+}
+
+/// Captures only the application owning a window and its child processes.
+/// Unsupported platforms fail without falling back to a broader audio source.
+#[cfg(feature = "discord")]
+pub fn window_audio(
+    window: u64,
+    heard: impl FnMut(Heard<'_>) + Send + 'static,
+    stop: Arc<AtomicBool>,
+) -> Result<JoinHandle<()>> {
+    #[cfg(windows)]
+    {
+        platform::window_audio(window, Box::new(heard), stop)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, heard, stop);
+        anyhow::bail!("Application audio capture is only supported on Windows")
+    }
+}
+
+/// The program each of `windows` belongs to, by its file's name in lower
+/// case (`game.exe`), where the system names it: what an application chosen
+/// for a stream's sound is remembered by, as its windows' ids end with it.
+/// Only Windows names it.
+pub fn window_programs(windows: &[u64]) -> Vec<Option<String>> {
+    #[cfg(all(windows, feature = "discord"))]
+    {
+        platform::window_programs(windows)
+    }
+    #[cfg(not(all(windows, feature = "discord")))]
+    {
+        vec![None; windows.len()]
+    }
 }
 
 #[cfg(feature = "discord")]
@@ -586,7 +623,7 @@ mod tests {
                 .unwrap();
         let mut frame = [0f32; RATE as usize / 50 * 2];
         for start in (0..RATE as usize).step_by(frame.len() / 2) {
-            for (at, pair) in frame.chunks_exact_mut(2).enumerate() {
+            for (at, pair) in frame.as_chunks_mut::<2>().0.iter_mut().enumerate() {
                 pair.fill(tone(start + at));
             }
             output.write(&frame).unwrap();
@@ -645,7 +682,9 @@ mod tests {
         hearing.join().unwrap();
         let other = heard.lock().unwrap().clone();
         let crossings = other
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|pair| pair[0])
             .collect::<Vec<_>>()
             .windows(2)

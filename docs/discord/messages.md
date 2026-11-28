@@ -7,7 +7,12 @@ Yapfast lists the linked account's Discord servers in the rail with their
 channels. Channels the account's roles and channel overwrites keep it out of
 show greyed out with a lock, as in Discord; channels hidden from it appear the
 same way only with the "Show channels you can't access" setting, which is off
-by default. Server text channels are listed under their Discord categories and
+by default. Discord sends a hidden channel with the `OBFUSCATED` flag
+(`1 << 17`) and its name and topic as `___hidden___`, so such a channel, or
+category, is named "No Access", as Discord's client names it, has no topic,
+and counts as hidden whatever its overwrites say. A hidden voice channel
+still lists who is in it, from the voice states Discord sends for every
+voice channel, as any voice channel does; a click on it joins nothing. Server text channels are listed under their Discord categories and
 open in Yapfast's timeline. Clicking a category's heading collapses it, leaving
 the open channel, unread ones and voice channels with people in them, as in
 Discord; Yapfast remembers which categories are collapsed, per server. History
@@ -87,6 +92,8 @@ roles. A ping reply puts the account in `mentions`, so it is a mention,
 highlighted always, as Discord's client does. A reply to its message with the
 ping off is highlighted too, but only while it's new: after the last message
 read when the channel or thread opened, by snowflake.
+The account's own message that names it is highlighted as well, as
+Discord's client does, though it counts as no mention.
 Each server in the rail shows its mentions as a count, and the DM button
 counts DM mentions and the friend requests waiting for an answer. A voice
 channel's unread chat marks its server in the rail only by mentions, as
@@ -200,8 +207,14 @@ Yapfast is back, rather than showing an error.
   open folders on this device, in `layout.json`, as Discord's client keeps
   them per device. Settings entries with an id are folders, read with their
   name and colour (`GuildFolder` fields 2 to 4, each in a wrapper); one
-  without is a server on its own. Folders can't be made or changed in Yapfast
-  yet.
+  without is a server on its own. Dropping a server on another server or
+  folder, or moving a server or a whole folder between tiles, saves the new
+  arrangement through `PATCH /users/@me/settings-proto/1`.
+  The rail applies the move immediately from the last known server list.
+  The update replaces the `guild_folders` field. A failed save restores the
+  previous arrangement unless Discord has since sent a newer one.
+  A folder's menu leaves out Discord's Move to and Folder Settings; what it
+  offers is in [Notification settings](#notification-settings).
 - A server out of reach in a Discord outage (`GUILD_DELETE` with
   `unavailable`, or READY listing it so) stays in the rail, faded, as last
   known, until its `GUILD_CREATE` brings it back. Only a `GUILD_DELETE`
@@ -263,7 +276,9 @@ Yapfast is back, rather than showing an error.
   offers Copy Image, Save Image, Copy Link and Open Link, as the message's
   menu does. A linked image or GIF
   shows with the message's images, without its address when that's all the
-  message says. Pictures come through Discord's
+  message says. A link straight to a video file, which Discord embeds as the
+  video alone, plays under the message as an attached video does, its first
+  frame from the media proxy as its poster. Pictures come through Discord's
   media proxy (`images-ext-*.discordapp.net`), so Yapfast never contacts the
   linked site, and embeds of a message marked to hide them don't show.
 - Discord's own links to a server, channel, message or person open that
@@ -326,9 +341,11 @@ Yapfast is back, rather than showing an error.
   its cell. A right click on it offers Save Video, Copy Link and Open Link. The worker draws its pictures at the size they show: playing,
   the next ones come at a new size; paused, the one showing is redrawn,
   which moving back to it would hold up while playing. MP4, MOV and WebM
-  play, with H264, VP8, VP9 or AV1 pictures in 4:2:0, 4:2:2 or 4:4:4 at
-  8 or 10 bits, or 4:2:0 at 12, and AAC, Opus, MP3, Vorbis or FLAC sound;
-  HEVC, which iPhones record, doesn't, as libwebrtc's FFmpeg lacks it.
+  play, with H264, VP8, VP9, AV1 or HEVC pictures in 4:2:0, 4:2:2 or 4:4:4
+  at 8 or 10 bits, or 4:2:0 at 12, and AAC, Opus, MP3, Vorbis or FLAC sound.
+  HEVC uses the separate FFmpeg decoder on Windows and Linux x86-64.
+  MP4 and MOV display matrices with quarter turns and reflections are applied
+  to the picture and its display size.
   A WebM's transparency shows, at 8 bits: it's a second video, in each block's
   BlockAdditional, whose brightness is the picture's alpha, which
   `native/video.c` decodes with a second libvpx decoder when a packet has one.
@@ -350,6 +367,21 @@ Yapfast is back, rather than showing an error.
   squared, so its middle sounds about half as loud. Turning it to nothing
   mutes, and unmuting brings back the level it had. The next video plays as
   loud, until Yapfast closes.
+- Attached sound files play in their cards, as Discord's audio player has
+  them: a file whose name ends `.mp3`, `.m4a`, `.ogg`, `.opus`, `.wav` or
+  `.flac`, in any case, and that has no picture's width and height, which is
+  Discord's client's own test (`plays_as_audio` in `yapfast-discord`). The
+  card is the file's, with a note for its icon, over the controls of a video
+  without full screen: Play, its time, the track to move through it, and
+  the mute with its volume, which a video's sets too. It plays as a video
+  does, from the file's own `url`: the same download in parts into
+  `discord-videos/`, the same worker, and one at a time, so it stops a
+  video and a video stops it. The worker opens only the file's sound
+  (`Job::Play` with `audio`), plays it on the call's speakers, and reports
+  its clock's time four times a second and after a move
+  (`Report::Played`), as it has no pictures to carry it. It needs the
+  speakers: without them it stops and says so. FFmpeg's MP3, AAC, FLAC,
+  Ogg (Vorbis and Opus) and WAV (PCM, A-law and mu-law) readers play them.
 - A voice message, a message flagged `IS_VOICE_MESSAGE` (`1 << 13`) whose
   only attachment is its Ogg Opus recording, shows as a pill instead of a file
   card, mixing Discord's phone and desktop players: a round button that plays
@@ -407,7 +439,9 @@ Yapfast is back, rather than showing an error.
   a reply
   or a notification reads "(spoiler)". Attachments named `SPOILER_...` or
   flagged as spoilers, and pictures linked inside a spoiler, show blurred with
-  a "Spoiler" label until clicked. Revealing lasts while Yapfast runs. The eye
+  a "Spoiler" label until clicked. A spoiler uncovered stays so while its
+  channel is open, and covers again once another opens, as Discord's
+  client's do: it keeps the reveal only in the message on screen. The eye
   on a file waiting in the composer marks it as a spoiler, which blurs its
   thumbnail; Yapfast uploads it as `SPOILER_` and its name, as Discord's client
   does. Matrix has no spoiler for a file, so its rooms don't offer the eye.
@@ -475,6 +509,8 @@ Yapfast is back, rather than showing an error.
   message", which "Show it" opens, and they don't notify or show typing.
   Yapfast learns the blocked from READY's relationships (type 2) and keeps them
   current from RELATIONSHIP_ADD and RELATIONSHIP_REMOVE.
+- Messages from ignored users show collapsed in the timeline with a Show
+  button and don't notify. Yapfast reads `user_ignored` from relationships.
 - A reply's quoted line jumps to the original and highlights it for a
   moment, as described under [jumping to a message](#jumping-to-a-message).
   It says the original was deleted only when `referenced_message` is
@@ -519,11 +555,14 @@ Yapfast is back, rather than showing an error.
   card beside the mention, and a role's lists the members Yapfast has seen with it (from member lists, messages
   and member requests), each opening their card in turn.
 - Typing `@` suggests who to mention: the channel's listed members, those who
-  wrote lately, and server members a search by name finds (the gateway's
+  wrote lately, this account among them as in Discord's client, and server
+  members a search by name finds (the gateway's
   member request with a query, as Discord's client does), then the roles
   anyone may mention, and every role with @everyone and @here for those
   allowed to mention everyone. Sending turns each `@Name` into Discord's
-  `<@id>` or `<@&id>`.
+  `<@id>` or `<@&id>`. Saving an edit also turns the `@Name` of anyone the
+  message mentioned into their `<@id>`, even someone no longer suggested; a
+  name two of them share stays text.
 - Typing `#` in a server channel suggests the server's text and voice
   channels this account can see, in Discord's order, under CHANNELS, voice
   channels with a speaker. Sending turns each `#name` into Discord's `<#id>`;
@@ -532,8 +571,10 @@ Yapfast is back, rather than showing an error.
   server shows as a mention, and clicking it opens the channel, a voice
   channel's chat without joining its call. Any other shows as `#channel`.
 - Who else is typing shows above the composer, for ten seconds after Discord
-  last said so or until their message arrives. Writing tells Discord Alice is
-  typing, at most every eight seconds, unless a setting turns it off.
+  last said so or until their message arrives, and on a DM's row in the DM
+  list, in place of the status dot, whichever conversation is open. Writing
+  tells Discord Alice is typing, at most every eight seconds, unless a
+  setting turns it off.
 - Clicking the account's avatar or name, bottom left, opens a menu of Online,
   Idle, Do Not Disturb and Invisible, as in Discord. Yapfast saves the choice in
   the settings below and sends it with opcode 3. Do Not Disturb holds back
@@ -564,6 +605,49 @@ Yapfast is back, rather than showing an error.
   as when another device clears it or it runs out there. Each session shows the status to others itself, so Yapfast sends it with
   opcode 3 once connected, whenever the settings change, and clears it when
   it ends. A custom emoji in a status needs Nitro.
+
+## Recent mentions
+
+When the inbox's Mentions tab first shows, as Discord's client asks, Yapfast
+asks Discord for this account's recent mentions,
+`GET /users/@me/mentions?limit=100&roles=…&everyone=…[&guild_id=…]`: the
+messages that called on it in the past week, by name, by a reply that
+pinged it, through one of its roles in the message's server, or with
+@everyone or @here, newest first (docs.discord.food, "List Recent
+Mentions", where `roles` and `everyone` default to true). Discord keeps
+only that week, so an older ping never comes from this page: opening its
+channel brings it into the Mentions tab instead, which merges the open
+rooms' pings with the fetch, newest first. A reply that didn't ping, or
+the account's own message, isn't one. It keeps up to 100 of each in
+memory, one per message, and shows the newest 30 as a pinned message or a
+search result shows: the author's name, colour and avatar in their server,
+and the message's text, files and embeds, their pictures coming when they
+show. Nothing is acknowledged at Discord, so the inbox there stays as it
+is.
+
+The tab's Filter button (Discord's `navId:"mentions-filter"` menu) holds
+three boxes, as Discord's client words them and starts them, all on:
+"Include @everyone mentions", sent as `everyone`; "Include @role
+mentions", sent as `roles`; and, only while the open room is in a server,
+"Include all servers": off, the request names that server as `guild_id`.
+The client sends `roles` and `everyone` with every request and `guild_id`
+only for one server. A box changed asks again at once; so does the tab
+showing after Discord reconnects, and, while only one server's list,
+after another channel opened, as the client marks its list unloaded on
+selecting a channel. Asked without a server (in a DM, say), "Include all
+servers" turns back on, as the client's store does. A narrower filter
+keeps the list until the answer replaces it, and hides meanwhile what it
+leaves out, as does every ping the open rooms bring: one in another server
+while only this one's list, one that calls on the account only with
+@everyone or @here, or only through a role, while that kind is left out;
+naming it or replying to it always shows. A wider one empties the list
+until the answer comes, as the client clears its own. Like the client's
+`recentMentionFilterSettings` in local storage, the filter stays on the
+device (`recent_mention_filter` in `layout.json`), not with the account.
+All of this is from the client's code (the menu, the store's defaults and
+its `SET_RECENT_MENTIONS_FILTER` and `CHANNEL_SELECT` handlers, and
+`fetchRecentMentions`); which kind a ping in the open rooms is comes from
+the mentions its text shows, Yapfast's own reading.
 
 ## Bots' buttons, menus and forms
 
@@ -1019,8 +1103,11 @@ the width is the same for all three tabs and comes back at the next start
   scrolls out of sight.
 - A click sends `POST /channels/{id}/messages` with `sticker_ids`, a message of
   the sticker alone as Discord's client sends it; the gateway's MESSAGE_CREATE
-  shows it, as it shows a poll. A sticker that couldn't be sent says why in
-  the channel.
+  shows it, as it shows a poll. While the composer replies, it goes as the
+  reply, with the same `message_reference` and, with the mention off,
+  `allowed_mentions` a text reply has, and the reply bar goes once Discord
+  took it, as Discord's client sends it through its composer's send. A
+  sticker that couldn't be sent says why in the channel.
 - Discord's default packs are anyone's to send, and the open server's own
   stickers too; another server's, and every server's in a DM, need Nitro and
   show greyed with a lock until then, as Discord's client has them
@@ -1062,6 +1149,13 @@ window goes. Leaving the channel lets the window go too, and only the
 newest go to disk. Pages loading for a window that a newer jump or the
 present replaced are dropped when they come.
 
+Scrolling up by hand makes a window too, as Discord's client does once it
+holds more than 120 messages: past the 200 a channel keeps, an earlier page
+leaves the oldest 200 showing as a window, and those after them wait beside
+it as above, so the pill shows. Scrolling down loads them back a page at a
+time; Jump to present, or leaving the channel, shows the newest 200 of the
+window and those beside it together, without asking Discord.
+
 The window holds what was asked for, not every page between it and the
 present. Growing upwards past 200 messages, it lets go of its newest,
 below the screen, which load again; growing downwards it keeps its oldest,
@@ -1089,6 +1183,17 @@ each conversation the forward reached. A slowmode channel this account
 doesn't bypass gets the forward alone, as the dialog warns, since the
 second message would wait out the slowmode. `@silent` at the start of the
 message added notifies nobody of either.
+
+Under a forward, a footer says where the original came from, as Discord's
+client words it: from a channel of the same server, its name (`#general`,
+a thread's in quotes); from another server this account is in, or a
+channel of this one it doesn't list, that server's icon and name. Then `•`
+and when the original was sent, from its id's snowflake: the time today,
+`Yesterday at …`, the weekday within the week before, the date alone
+beyond. Clicking it opens the original's conversation at it; one that
+isn't listed is asked for, as a link to a thread is. A forward from a DM,
+or from a listed channel of the same server this account can't read, has
+no footer.
 
 Messages forward as Discord's client allows: those written, by a person or
 an app's command, with no poll, call or activity, and none of the flags it
@@ -1186,6 +1291,20 @@ Discord's do, built alike in `crates/yapfast-iced/src/place_menus.rs`
   heading names its first channel, and Yapfast finds the channel's category
   (`Application::category_of`); an empty category's heading names the
   category itself.
+
+A folder's menu changes its servers together, which Discord's own folder
+menu doesn't offer: `Action::ChangeNotifications` with the folder's id sends
+`DiscordCommand::FolderNotifications`, one `PATCH
+/users/@me/guilds/settings` with the same partial settings for each server,
+`{"guilds": {"<id>": {"muted": true, "mute_config": {...}}, ...}}`, the
+request Discord's client sends a server's own settings through. A mute with
+an end ends at the same moment for each. Discord answers with a
+USER_GUILD_SETTINGS_UPDATE for each server. A server right-clicked under
+Servers opens its own choices, which change that server alone with the
+same request its own menu sends.
+Mark folder as read marks every server's unread channels read, as each
+server's Mark as read does, which is what Discord's client does for a
+folder.
 
 ## Writing without permission
 

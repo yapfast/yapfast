@@ -59,6 +59,30 @@ pub fn set_custom_games(games: &[(String, String)]) {
     let _ = games;
 }
 
+/// The programs and games this device never shows as the game being played,
+/// each an executable (a file name or a full path) or the name shown after
+/// Playing. Detection running takes them at once.
+pub fn set_blocked_games(blocked: &[String]) {
+    #[cfg(feature = "discord")]
+    yapfast_discord::game_detection::custom_games::set_blocked(blocked.to_vec());
+    #[cfg(not(feature = "discord"))]
+    let _ = blocked;
+}
+
+/// The games the running programs are taken for now, each by the name that
+/// would show after Playing; none while detection isn't scanning, as when
+/// sharing the game is off.
+pub fn detected_games() -> Vec<String> {
+    #[cfg(feature = "discord")]
+    {
+        yapfast_discord::game_detection::custom_games::detected()
+    }
+    #[cfg(not(feature = "discord"))]
+    {
+        Vec::new()
+    }
+}
+
 #[cfg(feature = "discord")]
 use crate::chat::is_frame_layer;
 
@@ -134,8 +158,12 @@ pub(crate) fn read_kept(url: &str, mut picture: chat::Picture) -> chat::Picture 
 }
 
 /// The start of a Discord folder's [`chat::ServerFolder::id`].
-#[cfg(feature = "discord")]
 const FOLDER_PREFIX: &str = "discord-folder:";
+
+/// The Discord folder a rail tile names.
+pub fn parse_folder(id: &str) -> Option<&str> {
+    id.strip_prefix(FOLDER_PREFIX)
+}
 
 pub fn server_id(guild: &str) -> String {
     format!("{PREFIX}{guild}")
@@ -265,10 +293,13 @@ fn voice_person(member: &yapfast_discord::service::VoiceMember) -> VoicePerson {
         muted: member.muted,
         deafened: member.deafened,
         server_muted: member.server_muted,
+        speaking_blocked: member.speaking_blocked,
         server_deafened: member.server_deafened,
         streaming: member.streaming,
         video: member.video,
         elsewhere: member.elsewhere,
+        style: member.style.map(|style| Arc::new(style.into())),
+        tag: server_tag(member.tag.clone()),
     }
 }
 
@@ -736,6 +767,7 @@ fn dm_room(snapshot: &Snapshot, dm: &Conversation, premium: u8, me: &str) -> Cha
         } else {
             Reacts::Any
         },
+        voice_limit: None,
         slowmode: 0,
         slowed: false,
         timed_out_until: None,
@@ -757,6 +789,13 @@ fn dm_room(snapshot: &Snapshot, dm: &Conversation, premium: u8, me: &str) -> Cha
             .collect(),
         incoming: dm.ringing.iter().any(|person| person.user_id == me),
         avatar: dm.avatar.clone(),
+        group_avatars: dm.group_avatars.as_ref().map(|pair| {
+            pair.clone().map(|member| chat::GroupAvatar {
+                id: member.id,
+                name: member.name,
+                avatar: member.avatar,
+            })
+        }),
         decoration: dm.decoration.clone(),
         nameplate: dm.nameplate.clone().map(|plate| Arc::new(plate.into())),
         style: dm.style.map(|style| Arc::new(style.into())),
@@ -897,11 +936,12 @@ fn server_rooms(
                 join_locked: marks.access != Access::Join,
                 read_only: !server.may_send(channel, me, &server.marks.roles),
                 reacts: reacts(server, channel, me),
+                voice_limit: channel.voice_limit,
                 slowmode: channel.slowmode,
                 slowed: server.slowed(channel, me, &server.marks.roles),
                 timed_out_until: server.my_timeout.as_ref().map(|timeout| timeout.until),
                 category,
-                category_id: category_id.clone(),
+                category_id,
                 request: false,
                 person: None,
                 people: in_voice(snapshot, &channel.id),
@@ -909,6 +949,7 @@ fn server_rooms(
                 ringing: vec![],
                 incoming: false,
                 avatar: None,
+                group_avatars: None,
                 decoration: None,
                 nameplate: None,
                 style: None,
@@ -950,6 +991,7 @@ fn server_rooms(
                 muted: marks.muted,
                 last_read: read_item(marks.last_read),
                 locked: marks.access == Access::Hidden,
+                voice_limit: None,
                 join_locked: false,
                 read_only: marks.access == Access::Locked,
                 reacts: reacts(server, channel, me),
@@ -957,13 +999,14 @@ fn server_rooms(
                 slowed: server.slowed(channel, me, &server.marks.roles),
                 timed_out_until: server.my_timeout.as_ref().map(|timeout| timeout.until),
                 category,
-                category_id: category_id.clone(),
+                category_id,
                 request: false,
                 person: None,
                 people: vec![],
                 ringing: vec![],
                 incoming: false,
                 avatar: None,
+                group_avatars: None,
                 decoration: None,
                 nameplate: None,
                 style: None,
@@ -1014,6 +1057,16 @@ fn server_rooms(
         pinned,
         banner: server.banner.clone(),
         verified: server.verified,
+        // Only those who may Manage Server hear of it, as in Discord's
+        // client (its module 347951). The permissions are worked out only
+        // for a server whose invites are paused.
+        invites_paused_until: server
+            .invites_paused(crate::clock::now_ms() / 1000)
+            .filter(|_| {
+                server.server_permissions(me, &server.marks.roles)
+                    & yapfast_discord::ready::permission::MANAGE_GUILD
+                    != 0
+            }),
         boosts: server.boost_bar.then_some(server.boosts),
         premium_tier: (server.premium_tier > 0).then_some(server.premium_tier),
         events: server
@@ -1113,6 +1166,7 @@ fn thread_room(
         // Locked, or this account may not write in threads here.
         read_only: thread.marks.access == Access::Locked,
         reacts: reacts(server, &thread, me),
+        voice_limit: None,
         slowmode: thread.slowmode,
         slowed: server.slowed(&thread, me, &server.marks.roles),
         timed_out_until: server.my_timeout.as_ref().map(|timeout| timeout.until),
@@ -1124,6 +1178,7 @@ fn thread_room(
         ringing: vec![],
         incoming: false,
         avatar: None,
+        group_avatars: None,
         decoration: None,
         nameplate: None,
         style: None,
@@ -2551,7 +2606,10 @@ mod tests {
             video: false,
             elsewhere: false,
             server_muted: false,
+            speaking_blocked: false,
             server_deafened: false,
+            style: None,
+            tag: None,
         };
         let first = Snapshot {
             servers: vec![server("10", "11", "12"), server("20", "21", "22")],
@@ -2716,10 +2774,13 @@ mod tests {
                 muted: false,
                 deafened: false,
                 server_muted: false,
+                speaking_blocked: false,
                 server_deafened: false,
                 streaming: false,
                 video: false,
                 elsewhere: false,
+                style: None,
+                tag: None,
             }],
         );
         assert!(kept.update_into(&call, false, &mut rooms, &mut servers));
@@ -2810,10 +2871,13 @@ mod tests {
             muted: false,
             deafened: false,
             server_muted: false,
+            speaking_blocked: false,
             server_deafened: false,
             streaming: false,
             video: false,
             elsewhere: false,
+            style: None,
+            tag: None,
         };
         let snapshot = Snapshot {
             servers: vec![MarkedServer::marked(
@@ -2885,21 +2949,45 @@ mod tests {
                     _ => access(Access::Join),
                 },
             )],
-            voice: [(
-                "11".to_owned(),
-                vec![yapfast_discord::service::VoiceMember {
-                    user_id: "2".into(),
-                    name: "Ann".into(),
-                    avatar: "ann.png".into(),
-                    muted: true,
-                    deafened: false,
-                    streaming: true,
-                    video: false,
-                    elsewhere: false,
-                    server_muted: false,
-                    server_deafened: false,
-                }],
-            )]
+            voice: [
+                (
+                    "11".to_owned(),
+                    vec![yapfast_discord::service::VoiceMember {
+                        user_id: "2".into(),
+                        name: "Ann".into(),
+                        avatar: "ann.png".into(),
+                        muted: true,
+                        deafened: false,
+                        streaming: true,
+                        video: false,
+                        elsewhere: false,
+                        server_muted: false,
+                        speaking_blocked: false,
+                        server_deafened: false,
+                        style: None,
+                        tag: None,
+                    }],
+                ),
+                // Discord sends who is in a hidden voice channel too.
+                (
+                    "13".to_owned(),
+                    vec![yapfast_discord::service::VoiceMember {
+                        user_id: "3".into(),
+                        name: "Bea".into(),
+                        avatar: "bea.png".into(),
+                        muted: false,
+                        deafened: true,
+                        streaming: false,
+                        video: false,
+                        elsewhere: false,
+                        server_muted: false,
+                        speaking_blocked: false,
+                        server_deafened: false,
+                        style: None,
+                        tag: None,
+                    }],
+                ),
+            ]
             .into(),
             ..Default::default()
         };
@@ -2943,7 +3031,46 @@ mod tests {
         );
         let (rooms, _) = index(&snapshot, true);
         assert!(rooms.len() == 6 && rooms[2].locked && rooms[5].locked);
+        // A hidden voice channel lists who is in it, as a voice channel
+        // does, though it can't be joined.
+        assert_eq!(rooms[5].id, "discord:10:13");
+        assert!(rooms[5].voice && rooms[5].join_locked);
+        assert_eq!(rooms[5].people.len(), 1);
+        assert_eq!(rooms[5].people[0].name, "Bea");
+        assert!(rooms[5].people[0].deafened && rooms[5].members == 1);
         assert_eq!(parse_room("discord:10:11"), Some(("10", "11")));
         assert_eq!(parse_room("!room:example.org"), None);
+    }
+
+    #[test]
+    fn only_one_who_may_manage_a_server_hears_its_invites_are_paused() {
+        use yapfast_discord::ready::permission::MANAGE_GUILD;
+        let now = crate::clock::now_ms() / 1000;
+        // This account, 1, with @everyone's permissions `everyone`.
+        let paused = |everyone: u64, disabled: bool, until: Option<u64>| {
+            let snapshot = Snapshot {
+                user_id: Some("1".into()),
+                servers: vec![MarkedServer::from(Server {
+                    id: "10".into(),
+                    owner_id: Some("99".into()),
+                    roles: std::sync::Arc::new([("10".to_owned(), everyone)].into_iter().collect()),
+                    invites_disabled: disabled,
+                    invites_paused_until: until,
+                    ..Default::default()
+                })],
+                ..Default::default()
+            };
+            index(&snapshot, false).1[0].invites_paused_until
+        };
+        let later = now + 600;
+        assert_eq!(paused(MANAGE_GUILD, false, Some(later)), Some(later));
+        assert_eq!(paused(MANAGE_GUILD, true, None), Some(u64::MAX), "no end");
+        assert_eq!(paused(0, false, Some(later)), None, "without Manage Server");
+        assert_eq!(paused(0, true, None), None, "without Manage Server");
+        assert_eq!(
+            paused(MANAGE_GUILD, false, Some(now - 600)),
+            None,
+            "resumed"
+        );
     }
 }

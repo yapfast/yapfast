@@ -19,6 +19,7 @@ use yapfast_core::{
     noise::{Strength, Suppressor},
     picture::Feed,
     voice::Command,
+    volume::MAX_PERCENT,
 };
 
 use super::{Drop, Event as SettingsEvent, Page, Settings};
@@ -241,7 +242,7 @@ impl Settings {
                 return;
             }
             Event::Volume(input, value, done) => {
-                let value = value.min(200) as u8;
+                let value = value.min(u32::from(MAX_PERCENT)) as u16;
                 let (kept, key) = if input {
                     (&mut voice.microphone_volume, "microphone_volume")
                 } else {
@@ -375,7 +376,7 @@ impl<'a> Page<'a> {
                 options,
                 current,
                 open == Some(drop),
-                Message::Settings(SettingsEvent::Drop(drop)),
+                crate::app::settings(SettingsEvent::Drop(drop)),
                 move |index| voice_message(Event::Device(drop, index)),
             )
             .view(self.cx.look)
@@ -388,18 +389,24 @@ impl<'a> Page<'a> {
                 form::group([
                     form::heading(theme, "MICROPHONE"),
                     device(Drop::Microphone, microphones, microphone),
-                    slider("Microphone volume", mic_volume, 200, |value| {
-                        voice_message(Event::Volume(true, value, false))
-                    })
+                    slider(
+                        "Microphone volume",
+                        mic_volume,
+                        u32::from(MAX_PERCENT),
+                        |value| voice_message(Event::Volume(true, value, false)),
+                    )
                     .on_release(voice_message(Event::Volume(true, mic_volume, true)))
                     .view(theme),
                 ]),
                 form::group([
                     form::heading(theme, "SPEAKERS"),
                     device(Drop::Speaker, speakers, speaker),
-                    slider("Speaker volume", speaker_volume, 200, |value| {
-                        voice_message(Event::Volume(false, value, false))
-                    })
+                    slider(
+                        "Speaker volume",
+                        speaker_volume,
+                        u32::from(MAX_PERCENT),
+                        |value| voice_message(Event::Volume(false, value, false)),
+                    )
                     .on_release(voice_message(Event::Volume(false, speaker_volume, true)))
                     .view(theme),
                 ]),
@@ -671,7 +678,7 @@ impl<'a> Page<'a> {
                     names,
                     Some(chosen),
                     open == Some(Drop::Entrance),
-                    Message::Settings(SettingsEvent::Drop(Drop::Entrance)),
+                    crate::app::settings(SettingsEvent::Drop(Drop::Entrance)),
                     |index| voice_message(Event::EntranceServer(index)),
                 )
                 .view(self.cx.look),
@@ -694,16 +701,15 @@ impl<'a> Page<'a> {
                 false,
                 |sound| voice_message(Event::Entrance(Some(sound.id.clone()))),
             );
-            container(board)
-                .style(crate::controls::menu_panel(theme))
-                .into()
+            let panel = container(board).style(crate::controls::menu_panel(theme));
+            crate::controls::themed_outline(panel, theme, "menu", theme.menu_line, 1.0, 8.0)
         });
         let choose: Element<'a, Message> = crate::popover::Popover::new(
             action(
                 theme,
                 "Choose",
                 Kind::Plain,
-                nitro.then(|| Message::Settings(SettingsEvent::Drop(Drop::Start))),
+                nitro.then(|| crate::app::settings(SettingsEvent::Drop(Drop::Start))),
             ),
             board,
             crate::popover::Side::Below,
@@ -713,7 +719,7 @@ impl<'a> Page<'a> {
         ))
         .right()
         .gap(6.0)
-        .outside(Message::Settings(SettingsEvent::Drop(Drop::Start)))
+        .outside(crate::app::settings(SettingsEvent::Drop(Drop::Start)))
         .into();
         line.push(choose);
         if sound.is_some() {
@@ -1006,7 +1012,7 @@ fn notches(
 }
 
 fn voice_message(event: Event) -> Message {
-    Message::Settings(SettingsEvent::Voice(event))
+    crate::app::settings(SettingsEvent::Voice(event))
 }
 
 /// The gate meter's colours: green up to -18 dB, orange to -6 dB, red

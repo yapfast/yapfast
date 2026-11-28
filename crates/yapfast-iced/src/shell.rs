@@ -16,7 +16,7 @@ use yapfast_core::{application::Action, chat::Alert, sounds::Sound, voice, zoom}
 use crate::{
     after,
     app::{App, Message},
-    desktop::{self, ABOUT, Heard, Notifier, Tell, Tray, TrayChoice},
+    desktop::{self, ABOUT, Heard, IconTarget, Notifier, Tell, Tray, TrayChoice},
 };
 
 /// The least size the window lays out in.
@@ -49,7 +49,10 @@ pub struct Start {
 pub struct Shell {
     /// The window, while open.
     pub window: Option<window::Id>,
+    #[cfg(windows)]
+    pub(crate) taskbar_unread: Option<(window::Id, u8)>,
     pub focused: bool,
+    pub minimized: bool,
     pub maximized: bool,
     pub full_screen: bool,
     /// The size the window had while it wasn't maximized, which one made
@@ -91,6 +94,10 @@ pub struct Shell {
     /// The window's own title bar is drawn (`window_bar.rs`), its frame left
     /// out.
     pub own_title_bar: bool,
+    /// Under the desktop's own title bar, or none, Discord's bar still
+    /// shows, without the window's buttons; the tests lay the window out
+    /// without it unless one asks.
+    pub bar_under_frame: bool,
     /// That the GPU failed to start, until the banner is dismissed.
     pub gpu_notice: bool,
     /// Plugins' notifications that asked for a click, by the name the
@@ -137,12 +144,31 @@ pub enum Event {
     MonitorScaled(window::Id, Option<f32>),
     /// The banner that the GPU failed to start, dismissed.
     DismissGpuNotice,
-    /// The window took another size, or opened at one.
+    /// The size iced laid out for the window.
     Resized(Size),
+    /// Glass art baked for the window's new size, off its thread.
+    GlassBaked(Option<crate::themes::GlassBaked>),
     /// A key pressed with Ctrl, which may zoom.
     Zoom(keyboard::Key, key::Physical),
     /// Ctrl and the wheel.
     ZoomStep(zoom::Step),
+    /// Whether the desktop asks for reduced motion, as read off the
+    /// window's thread; none where it doesn't say.
+    SystemMotion(Option<bool>),
+}
+
+/// Reads whether the desktop asks for reduced motion, off the window's
+/// thread, as its settings may take a moment over D-Bus.
+pub fn read_system_motion() -> Task<Message> {
+    Task::perform(
+        async {
+            tokio::task::spawn_blocking(|| desktop::desktop().reduced_motion())
+                .await
+                .ok()
+                .flatten()
+        },
+        |reduce| Message::Shell(Event::SystemMotion(reduce)),
+    )
 }
 
 impl App {
@@ -155,14 +181,20 @@ impl App {
         });
         let desktop = desktop::desktop();
         desktop.start(tell.clone());
-        self.shell.tray = desktop.tray(tell.clone());
+        let (source, choice) = self.layout.prefs.tray_artwork();
+        self.shell.tray = desktop.tray(tell.clone(), self.client.root(), source, choice);
         self.shell.notifier = desktop.notifier(self.client.root(), tell.clone());
         self.shell.tell = Some(tell);
         self.shell.pending_link = start.link;
         self.shell.gpu_notice = start.gpu_failed;
         self.shell.fixed_size = start.fixed_size;
         self.place_as_kept();
-        self.show_tray();
+        if let Some(tray) = &self.shell.tray {
+            tray.show(
+                self.desktop_unread() > 0,
+                self.client.state().voice.active(),
+            );
+        }
         // Once at start with the check on.
         if self.layout.prefs.check_for_updates {
             crate::updates::look_for_updates(self, true);
@@ -200,10 +232,24 @@ impl App {
             Event::CloseRequested(_) => Task::none(),
             Event::Focused(id, focused) if self.shell.window == Some(id) => {
                 self.focus_changed(focused);
+                crate::call::stage::place_videos(self);
                 if focused {
-                    return window::request_user_attention(id, None);
+                    // The desktop's reduced motion may have changed while
+                    // Yapfast was in the background.
+                    let motion = if self.layout.sync_reduced_motion {
+                        read_system_motion()
+                    } else {
+                        Task::none()
+                    };
+                    return Task::batch([window::request_user_attention(id, None), motion]);
                 }
-                Task::none()
+                // Alt may be let go elsewhere.
+                self.modifiers = iced::keyboard::Modifiers::default();
+                Task::batch([
+                    crate::peek::follow(self),
+                    window::is_minimized(id)
+                        .map(|min| Message::Bar(crate::window_bar::Event::Minimized(min))),
+                ])
             }
             Event::Focused(..) => Task::none(),
             Event::Closed(id) => {
@@ -233,6 +279,7 @@ impl App {
                     self.shell.display_scale = Some(scale);
                     // Frames are made at the window's pixels.
                     crate::call::stage::place_videos(self);
+                    crate::playback::resize_full_clip(self);
                 }
                 Task::none()
             }
@@ -254,20 +301,56 @@ impl App {
                     tracing::info!(?scale, window = ?self.shell.display_scale, "the monitor's scale");
                     self.shell.monitor_scale = scale;
                     crate::call::stage::place_videos(self);
+                    crate::playback::resize_full_clip(self);
                 }
                 Task::none()
             }
             Event::Resized(size) => {
                 self.shell.frame = size;
+                // Glass shows its old blur stretched, and bakes the new one
+                // off the window's thread once the size rests.
+                let glass = if self.themes.resized((
+                    size.width.round().max(1.0) as u32,
+                    size.height.round().max(1.0) as u32,
+                )) && let Some((jobs, generation, latest)) = self.themes.glass_jobs()
+                {
+                    Task::perform(
+                        crate::themes::bake_glass_later(jobs, generation, latest),
+                        |baked| Message::Shell(Event::GlassBaked(baked)),
+                    )
+                } else {
+                    Task::none()
+                };
                 self.shell.sized = self.shell.sized.wrapping_add(1);
                 self.fit_zoom();
                 let fitted = crate::active_now::active_now_fits(self.ctx());
                 crate::window_bar::fit_window(self);
+                crate::playback::resize_full_clip(self);
                 if crate::active_now::active_now_fits(self.ctx()) == fitted {
-                    return crate::window_bar::read_window_state(self);
+                    return Task::batch([glass, crate::window_bar::read_window_state(self)]);
                 }
                 crate::active_now::active_now_sync(self);
-                Task::batch([crate::window_bar::read_window_state(self), self.ask()])
+                Task::batch([
+                    glass,
+                    crate::window_bar::read_window_state(self),
+                    self.ask(),
+                ])
+            }
+            Event::GlassBaked(baked) => {
+                if let Some(baked) = baked {
+                    self.themes.glass_baked(baked);
+                }
+                Task::none()
+            }
+            Event::SystemMotion(reduce) => {
+                if let Some(reduce) = reduce
+                    && reduce != self.layout.system_reduced_motion
+                {
+                    tracing::info!(reduce, "the desktop's reduced motion");
+                    let mut cx = crate::ctx::cx!(self);
+                    crate::settings::system_motion(&mut cx, reduce);
+                }
+                Task::none()
             }
             Event::Zoom(key, physical) => self.zoom_key(&key, physical).unwrap_or_else(Task::none),
             Event::ZoomStep(step) => self.zoom_step(step),
@@ -279,10 +362,15 @@ impl App {
     /// only while someone may be looking, and counts the open conversation
     /// as read only while the window is in front.
     fn focus_changed(&mut self, focused: bool) {
+        if focused {
+            self.shell.minimized = false;
+        }
         if std::mem::replace(&mut self.shell.focused, focused) != focused {
             self.client.dispatch(Action::WindowFocused(focused));
             let reads = self.reads();
             self.client.dispatch(Action::Reading(reads));
+            self.sync_cues();
+            self.dirty = true;
         }
     }
 
@@ -387,6 +475,13 @@ impl App {
                 self.client.dispatch(Action::Voice(voice::Command::Leave));
                 self.sync()
             }
+            // About isn't open to show what the look finds, so a newer
+            // release is told of in a notification, as a timed look does.
+            Heard::Tray(TrayChoice::CheckForUpdates) => {
+                crate::updates::look_for_updates(self, true);
+                Task::none()
+            }
+            Heard::Tray(TrayChoice::Restart) => self.restart(),
             Heard::Tray(TrayChoice::Quit) => self.quit(),
             Heard::Tray(TrayChoice::Available) => {
                 let available = self
@@ -494,11 +589,7 @@ impl App {
             min_size: Some(MIN_SIZE),
             decorations: !self.shell.own_title_bar,
             exit_on_close_request: false,
-            icon: desktop::desktop()
-                .window_icon()
-                .and_then(|(pixels, width, height)| {
-                    window::icon::from_rgba(pixels, width, height).ok()
-                }),
+            icon: self.window_icon(),
             ..window::Settings::default()
         };
         #[cfg(target_os = "linux")]
@@ -511,14 +602,57 @@ impl App {
         settings
     }
 
+    fn window_icon(&self) -> Option<window::Icon> {
+        let (pixels, width, height) = desktop::desktop()
+            .window_icon(self.client.root(), &self.layout.prefs.application_icon)?;
+        window::icon::from_rgba(pixels, width, height).ok()
+    }
+
+    pub(crate) fn change_desktop_icon(&self, target: IconTarget) -> Task<Message> {
+        let prefs = &self.layout.prefs;
+        if (target == IconTarget::Tray || prefs.tray_uses_application_icon())
+            && let Some(tray) = &self.shell.tray
+        {
+            let (source, choice) = prefs.tray_artwork();
+            tray.set_icon(self.client.root(), source, choice);
+        }
+        if target == IconTarget::Application
+            && let Some(id) = self.shell.window
+        {
+            #[cfg(windows)]
+            return self.set_native_window_icon(id);
+            #[cfg(not(windows))]
+            if let Some(icon) = self.window_icon() {
+                return window::set_icon(id, icon);
+            }
+        }
+        Task::none()
+    }
+
+    #[cfg(windows)]
+    fn set_native_window_icon(&self, id: window::Id) -> Task<Message> {
+        let root = self.client.root().to_owned();
+        let choice = self.layout.prefs.application_icon.clone();
+        let unread = self.desktop_unread();
+        window::run(id, move |window| {
+            desktop::desktop().set_window_icon(window, &root, &choice, unread);
+        })
+        .discard()
+    }
+
     /// The window opened: what iced doesn't give it, then the focus with a
     /// later start's token, and what was waiting for it.
     fn opened(&mut self, id: window::Id) -> Task<Message> {
         if self.shell.window != Some(id) {
             return Task::none();
         }
+        self.shell.minimized = false;
         self.focus_changed(true);
         let tell = self.shell.tell.clone();
+        #[cfg(windows)]
+        {
+            self.shell.taskbar_unread = Some((id, self.desktop_unread()));
+        }
         let decorate = window::run(id, move |window| {
             if let Some(tell) = tell {
                 desktop::desktop().decorate(window, tell);
@@ -534,6 +668,8 @@ impl App {
             window::scale_factor(id).map(move |scale| Message::Shell(Event::Scaled(id, scale))),
             Self::read_monitor_scale(id),
         ];
+        #[cfg(windows)]
+        tasks.push(self.set_native_window_icon(id));
         let maximize = self.shell.maximized.then(|| window::maximize(id, true));
         tasks.push(match self.shell.position {
             // Made hidden: put where the last one was, maximized on the
@@ -636,6 +772,7 @@ impl App {
     /// stop being made for tiles nobody sees.
     fn forget_window(&mut self, keep: crate::app::Keep) -> Task<Message> {
         use crate::slot::Why;
+        self.shell.minimized = false;
         self.focus_changed(false);
         // The next window's timeline starts at its end: where this one was
         // read is kept for it.
@@ -676,6 +813,11 @@ impl App {
         settled
     }
 
+    pub fn restart(&mut self) -> Task<Message> {
+        crate::exit_for(crate::Exit::Restart);
+        self.quit()
+    }
+
     /// Ends Yapfast: the icon goes first, rather than when the desktop next
     /// looks at it.
     pub fn quit(&mut self) -> Task<Message> {
@@ -683,32 +825,60 @@ impl App {
         iced::exit()
     }
 
-    /// The tray icon's unread dot, for a mention or an unread DM as Discord
-    /// counts them, and Disconnect in its menu during a call.
-    pub fn show_tray(&self) {
-        let Some(tray) = &self.shell.tray else {
-            return;
-        };
-        let state = self.client.state();
-        tray.show(
-            state
-                .rooms
-                .iter()
-                .any(|room| room.mentions > 0 || (room.direct && !room.muted && room.unread > 0)),
-            state.voice.active(),
-        );
+    /// Discord already counts DM messages as mentions. Fall back to the
+    /// unread state for unmuted DMs when there is no count.
+    fn desktop_unread(&self) -> u8 {
+        let limit = if cfg!(windows) { 10 } else { 1 };
+        let mut total = 0;
+        for room in &self.client.state().rooms {
+            let unread_dm = if room.direct && !room.muted {
+                room.unread
+            } else {
+                0
+            };
+            total += room.mentions.max(unread_dm).min(u64::from(limit)) as u8;
+            if total >= limit {
+                return limit;
+            }
+        }
+        total
     }
 
     /// After each change: the tray's icon, the alerts the core raised, and a
     /// link waiting for Discord.
     pub fn shell_sync(&mut self) -> Task<Message> {
-        self.show_tray();
+        let unread = if cfg!(windows) || self.shell.tray.is_some() {
+            self.desktop_unread()
+        } else {
+            0
+        };
+        if let Some(tray) = &self.shell.tray {
+            tray.show(unread > 0, self.client.state().voice.active());
+        }
         let mut tasks = Vec::new();
+        #[cfg(windows)]
+        if let Some((id, shown)) = self.shell.taskbar_unread
+            && self.shell.window == Some(id)
+            && shown != unread
+        {
+            self.shell.taskbar_unread = Some((id, unread));
+            tasks.push(
+                window::run(id, move |window| {
+                    desktop::desktop().taskbar_unread(window, unread);
+                })
+                .discard(),
+            );
+        }
         for alert in self.client.take_alerts() {
             tasks.push(self.alert(alert));
         }
         if let Some(bytes) = self.client.take_copied_picture() {
             desktop::desktop().copy_picture(bytes);
+        }
+        // The question before leaving takes the keys, as a masked link's does.
+        if let Some(link) = self.client.take_leaving() {
+            self.leaving = Some(link);
+            tasks.push(iced::widget::operation::focus(crate::app::NOBODY));
         }
         if self.shell.pending_link.is_some() && self.shell.window.is_some() {
             tasks.push(self.open_pending_link());
@@ -718,8 +888,7 @@ impl App {
 
     /// A new message the core says to tell of: it sounds unless it's in the
     /// conversation in front (a call rings instead); while Yapfast isn't in
-    /// front, the taskbar flashes and a notification shows, as the settings
-    /// allow.
+    /// front, a notification shows and the taskbar may flash, as settings allow.
     fn alert(&mut self, mut alert: Alert) -> Task<Message> {
         let focused = self.shell.focused;
         let reading = focused && self.client.state().selected.as_ref() == Some(&alert.room);
@@ -735,9 +904,7 @@ impl App {
         }
         let prefs = &self.layout.prefs;
         let mut task = Task::none();
-        if !focused
-            && !alert.call
-            && prefs.flash_taskbar.unwrap_or(true)
+        if flashes(alert.call, prefs.flash_taskbar)
             && let Some(id) = self.shell.window
         {
             task = window::request_user_attention(id, Some(window::UserAttention::Informational));
@@ -944,4 +1111,11 @@ impl App {
             _ => None,
         })
     }
+}
+
+/// Whether a message's notification flashes the taskbar: on Windows, as
+/// "Flash the taskbar" has it (on unless turned off), never for a call,
+/// which rings; never elsewhere.
+fn flashes(call: bool, flash_taskbar: Option<bool>) -> bool {
+    cfg!(windows) && !call && flash_taskbar.unwrap_or(true)
 }

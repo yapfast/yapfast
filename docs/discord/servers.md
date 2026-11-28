@@ -52,17 +52,32 @@ copying them.
   editor](people.md#editing-ones-server-profile).
 - Roles needs Manage Roles in the server, whatever the channel's overwrites
   say. Its submenu lists the roles this account can give or take, highest
-  first, ticked where they hold it. A role at or above this account's highest,
+  first, ticked where they hold it, and scrolls when it's taller than the
+  window, as Discord's does. A role at or above this account's highest,
   or one an integration manages, shows only while they hold it, greyed, as in
   Discord's. Ticking one is `PUT` or `DELETE
   /guilds/{id}/members/{user}/roles/{role}`; the box changes at once and the
-  menu stays open.
+  menu stays open. Once Discord takes it, the member's known roles change,
+  and the member list with them, without waiting for GUILD_MEMBER_UPDATE,
+  as Discord's client does.
 - Time out needs Moderate Members and outranking them, and isn't offered for
   administrators, whom Discord doesn't let anyone time out. Its dialog offers
   Discord's lengths, 60 seconds to a week, and a reason, then `PATCH
   /guilds/{id}/members/{user}` with `communication_disabled_until`. Someone
   timed out is offered Remove timeout instead, which sends null, and the
   member list marks them with a red clock beside their name.
+- Their messages carry a red clock before their name too, but only for an
+  account with Moderate Members in the server (not the channel) that
+  outranks them, as Discord's client asks before it draws one
+  (`canManageUser(MODERATE_MEMBERS, author, guild)` in its message header):
+  never on the owner, oneself, or someone whose highest role is as high.
+  Its tooltip reads "This is only visible to moderators and indicates this
+  user is timed out." The open channel works the permission out once a
+  publish (`Rendering::moderates`), and looks an author's roles up only
+  while the names say they're timed out (`shown_timeout`); a member update
+  that starts or ends a timeout changes the names' version, so the
+  channel's messages render again. The end itself wakes nothing: the row
+  checks it when it's drawn, as Discord's client checks it when it renders.
 - Kick needs Kick Members and outranking them: a confirmation with a reason,
   then `DELETE /guilds/{id}/members/{user}`.
 - Ban needs Ban Members and outranking them: how far back their messages go
@@ -198,36 +213,29 @@ without the field, even when the link's text says something else, instead
 of the browser. Either looks the invite up first and shows its server,
 icon, and how many members it has and how many are online, or the channel
 when it has fewer than five members and none online, as Discord's invite
-card does; nothing joins until the Join Server click. Discord's docs warn
-that accounts joining many servers in a short time get flagged, so Yapfast
-never joins by itself.
+card does; nothing joins until the Join in Browser click.
 
 - `GET /invites/{code}?with_counts=true&with_expiration=true&with_permissions=true`,
   as Discord's client resolves an invite, with `&inputValue=` and what was
   typed into the dialog when it was. An invite that isn't to a server's
   channel, such as a friend invite, is refused.
-- `POST /invites/{code}` with `{"session_id": ...}`, this gateway session's
-  id from READY, and an `X-Context-Properties` of the location, "Join Guild"
-  from the dialog or "Desktop Invite Modal" from a link, with
-  `location_guild_id`, `location_channel_id` and `location_channel_type`
-  naming the invite's server and channel, as Discord's client sends them.
 
-Discord often asks for a captcha before joining. Yapfast shows it as linking
-does (`application/join.rs`), and the dialog says so and can open it again. The
-server's GUILD_CREATE lists it, and Yapfast opens the invite's channel once
-it's listed. An invite to a server the account is in opens the server
-instead of joining, at once for a link; the dialog says so and its button
-opens it. Discord's refusals come back in the dialog's words: an invalid or
-expired invite (10006, 50020), a ban (40007), too many servers (30001), a
-full server (30019) and paused invites (40069).
+An invite to a server the account is in opens the server instead of
+joining, at once for a link; the dialog says so and its button opens it.
+For any other server, Join in Browser closes the dialog and opens the
+invite's page, `https://discord.gg/{code}`, where Discord's web app joins
+it, with its captcha and the server's form for new members. Accounts were
+signed out of every device after joining in Yapfast, so until Yapfast's
+join request matches Discord's client, Yapfast sends none. Once joined,
+the server's GUILD_CREATE lists it, and Yapfast opens the invite's channel
+when it does; a voice channel's invite opens the channel without joining
+the call. An invalid or expired invite (10006, 50020) shows Discord's
+refusal in the dialog.
 
-When the answer has `show_verification_form`, the server asks new members
-to fill in its form, such as accepting its rules, before they may talk.
-Yapfast doesn't show forms or onboarding questions yet, so the dialog says
-so and opens the channel in Discord's web app, where the form waits. A voice
-channel's invite joins the server and opens the channel without joining the
-call. Discord's client also sends `invite_instance_id` from a message's
-invite card, which Yapfast doesn't show yet, so it leaves that out.
+The in-app join stays in the code, unreached: `POST /invites/{code}` with
+`{"session_id": ...}` and Discord's `X-Context-Properties`, its captcha,
+its refusals, and a server form (`show_verification_form`) sent to
+Discord's web app (`application/join.rs`, `invite.rs`).
 
 ## Event links
 
@@ -633,15 +641,18 @@ message, or by when they were made if the forum sorts by creation, then
 "Older posts", the archived ones by latest message, then what a search of
 their titles finds while one shows. Each card shows, as Discord's list
 layout does: a pin for a pinned post and its first three tags, "+N" for
-more; its title, bright when the account opened it and has messages to
-read there, and "NEW" for a post made since the forum was last read that
-the account never opened (it has no read state of its own); the first
-message's author in their role colour and its text, or "Original message
-was deleted"; the reaction most given, with super reactions, or the
+more; its title and first message's author and preview, bright only for
+an active post with messages to read (one never opened has them all), so
+muted for a read post and for every archived one; "NEW" for a post made
+since the forum was last read that has no read state of its own; the
+reaction most given, with super reactions, or the
 forum's default reaction without a count; the replies; how long ago it was
 last active, or made; and its first picture, a 72px thumbnail from a file
 or an embed. Clicking a card opens the post beside the forum, as Discord's
 does, and Shift-click in its place.
+
+The author keeps their role colour on read cards too. A deleted first
+message shows "Original message was deleted" in the preview.
 
 First messages, as Discord's client gets them: an archived page or a
 search brings its posts' `first_messages`; the active posts' come from

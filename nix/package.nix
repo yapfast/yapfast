@@ -20,10 +20,9 @@ rustPlatform.buildRustPackage {
     root = ../.;
     fileset = lib.fileset.unions [
       ../Cargo.toml ../Cargo.lock ../build.rs ../src ../crates ../vendor ../packaging
-      # The plugins page's fixture, which `--preview` shows, embeds this
-      # sample's manifest; the lib is built with it, not only the tests.
+      # The plugins page's preview fixture and `yapfast theme new`'s template.
       ../testing/plugins/word-filter/yapfast-plugin.json
-
+      ../themes/template
       # A workspace member, which cargo reads even though the build leaves it out.
       ../testing/hosts/Cargo.toml ../testing/tray_host.rs ../testing/record_host.rs
     ];
@@ -68,15 +67,14 @@ rustPlatform.buildRustPackage {
     install -Dm644 packaging/linux/${id}.desktop -t "$out/share/applications"
     install -Dm644 packaging/linux/${id}.metainfo.xml -t "$out/share/metainfo"
     # The GPU, audio and screen capture libraries are loaded at runtime, and
-    # NixOS keeps the GPU driver's in /run/opengl-driver.
+    # NixOS keeps the GPU driver's in /run/opengl-driver. fc-match finds the
+    # system's font for a script or character the UI font lacks; the
+    # system's own comes first, and NixOS may have none on its PATH.
     wrapProgram "$out/bin/yapfast" \
       --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath native.runtimeLibraries} \
-      --suffix LD_LIBRARY_PATH : /run/opengl-driver/lib
-    # The helper the plugin system starts. It is a binary of its own, so a
-    # package that ships only `yapfast` has the feature and nothing to run it
-    # with. cargoInstallHook installs it beside the app, from the target
-    # directory the build hook names; here it gets the same library path, since
-    # it links libc and libgcc through the same toolchain as the app.
+      --suffix LD_LIBRARY_PATH : /run/opengl-driver/lib \
+      --suffix PATH : ${lib.makeBinPath [ pkgs.fontconfig ]}
+    # The plugin helper is installed beside the app and needs the same libraries.
     wrapProgram "$out/bin/yapfast-plugins" \
       --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath native.runtimeLibraries}
   '';

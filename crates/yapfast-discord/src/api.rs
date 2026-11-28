@@ -83,6 +83,9 @@ const SUPPRESS_NOTIFICATIONS: u64 = 1 << 12;
 const FORWARD: u64 = 1;
 /// The most messages one history request returns.
 pub const PAGE: usize = 50;
+/// The most mentions one request to the Mentions inbox returns: Discord's
+/// whole page, up to which Yapfast keeps them.
+pub const MENTIONS_PAGE: usize = 100;
 
 /// How many archived threads a page of a channel's list of threads holds,
 /// as Discord's client asks for them.
@@ -172,6 +175,18 @@ pub fn upload_limit(premium_type: u8, premium_tier: Option<u8>) -> u64 {
         _ => 0,
     };
     own.max(boosted)
+}
+
+/// The longest message this account may send or edit to, in characters, by
+/// its Nitro, as [`crate::service::Account::premium_type`]: 4,000 with
+/// Nitro (2) alone, whose perks are the only ones in Discord's client with
+/// `INCREASED_MESSAGE_LENGTH`; 2,000 without, or with Nitro Classic (1) or
+/// Nitro Basic (3).
+pub fn message_limit(premium_type: u8) -> usize {
+    match premium_type {
+        2 => 4000,
+        _ => 2000,
+    }
 }
 
 /// Discord answered a download with this error status.
@@ -508,7 +523,7 @@ impl Api {
 
     /// The application a game's Rich Presence names, for its name, as the
     /// desktop client asks when a game connects.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(crate) async fn rpc_application(&self, id: &str) -> Result<Value> {
         let path = format!("/oauth2/applications/{id}/rpc");
         self.json(self.request(Method::GET, &path)).await
@@ -517,6 +532,7 @@ impl Api {
     /// Discord's media proxy's names for images a game's Rich Presence gives
     /// by address, as the desktop client asks for them; a plugin's activity
     /// names its pictures the same way.
+
     pub(crate) async fn rpc_external_assets(&self, id: &str, urls: &[&str]) -> Result<Value> {
         let path = format!("/applications/{id}/external-assets");
         self.json(with_json(
@@ -544,6 +560,16 @@ impl Api {
         if let Some((side, id)) = from {
             let _ = write!(path, "&{side}={id}");
         }
+        match self.json(self.request(Method::GET, &path)).await? {
+            Value::Array(messages) => Ok(messages),
+            _ => bail!("could not understand Discord's answer"),
+        }
+    }
+
+    /// A channel's newest `limit` messages, newest first, as a glance at it
+    /// takes them: no read acknowledgement goes with them.
+    pub async fn newest(&self, channel: &str, limit: usize) -> Result<Vec<Value>> {
+        let path = format!("/channels/{channel}/messages?limit={limit}");
         match self.json(self.request(Method::GET, &path)).await? {
             Value::Array(messages) => Ok(messages),
             _ => bail!("could not understand Discord's answer"),
@@ -594,22 +620,7 @@ impl Api {
         if !uploads.is_empty() {
             body["attachments"] = attachments(uploads);
         }
-        if let Some(reply) = options.reply {
-            body["message_reference"] = json!({
-                "guild_id": guild,
-                "channel_id": channel,
-                "message_id": reply,
-                "type": 0,
-            });
-            // As Discord's client asks for a reply with its mention off:
-            // everyone the text mentions, but not the author replied to.
-            if !options.ping_reply {
-                body["allowed_mentions"] = json!({
-                    "parse": ["users", "roles", "everyone"],
-                    "replied_user": false,
-                });
-            }
-        }
+        reply_to(&mut body, guild, channel, &options);
         let path = format!("/channels/{channel}/messages");
         self.json(with_json(self.request(Method::POST, &path), &body))
             .await
@@ -651,10 +662,18 @@ impl Api {
     }
 
     /// Posts a sticker, a message with nothing else, as Discord's client
-    /// does when a sticker is clicked in its picker.
-    pub async fn send_sticker(&self, channel: &str, sticker: &str, nonce: &str) -> Result<Value> {
-        let mut body = message_body("", nonce);
+    /// does when a sticker is clicked in its picker: as a reply when
+    /// `options` names one, as its composer's send does.
+    pub async fn send_sticker(
+        &self,
+        guild: Option<&str>,
+        channel: &str,
+        sticker: &str,
+        options: Sending<'_>,
+    ) -> Result<Value> {
+        let mut body = message_body("", options.nonce);
         body["sticker_ids"] = json!([sticker]);
+        reply_to(&mut body, guild, channel, &options);
         let path = format!("/channels/{channel}/messages");
         self.json(with_json(self.request(Method::POST, &path), &body))
             .await
@@ -739,6 +758,35 @@ impl Api {
     pub async fn badges(&self, user: &str) -> Result<Value> {
         self.json(self.request(Method::GET, &format!("/users/{user}/badges")))
             .await
+    }
+
+    /// What someone's activity carries beyond their presence, by its
+    /// session and application (`0` for none, as Discord's client sends),
+    /// as the client asks for it when a Rich Presence button whose address
+    /// the presence didn't carry is clicked: `{button_urls}`, or none when
+    /// Discord answers 204, having none.
+    pub async fn activity_metadata(
+        &self,
+        user: &str,
+        session: &str,
+        application: &str,
+    ) -> Result<Option<Value>> {
+        let path = format!(
+            "/users/{user}/sessions/{}/activities/{}/metadata",
+            encode(session),
+            encode(application)
+        );
+        let response = self.execute(self.request(Method::GET, &path)).await?;
+        if response.status() == StatusCode::NO_CONTENT {
+            return Ok(None);
+        }
+        let body = response
+            .bytes()
+            .await
+            .context("could not read Discord's answer")?;
+        serde_json::from_slice(&body)
+            .map(Some)
+            .context("could not understand Discord's answer")
     }
 
     /// A shop product, such as the profile effect of a SKU, as the client
@@ -1090,6 +1138,30 @@ impl Api {
         }
     }
 
+    /// This account's recent mentions, the newest first: the messages that
+    /// called on it in the past week, up to [`MENTIONS_PAGE`]; Discord's
+    /// Mentions inbox. `everyone` counts @everyone and @here mentions,
+    /// `roles` role mentions, and a `guild` keeps to that server's. See
+    /// "List Recent Mentions" in <https://docs.discord.food/resources/user>;
+    /// Discord's client sends `roles` and `everyone` every time, and
+    /// `guild_id` only for one server.
+    pub async fn recent_mentions(
+        &self,
+        everyone: bool,
+        roles: bool,
+        guild: Option<&str>,
+    ) -> Result<Vec<Value>> {
+        let mut path =
+            format!("/users/@me/mentions?limit={MENTIONS_PAGE}&roles={roles}&everyone={everyone}");
+        if let Some(guild) = guild {
+            let _ = write!(path, "&guild_id={guild}");
+        }
+        match self.json(self.request(Method::GET, &path)).await? {
+            Value::Array(items) => Ok(items),
+            _ => bail!("could not understand Discord's answer"),
+        }
+    }
+
     /// Discord's answer to a search of messages in `sort`'s order, from the
     /// `offset`th; see [`crate::service::Found`]. With a server, it searches
     /// the server, in the channels `params` names with `channel_id`, or all
@@ -1317,7 +1389,10 @@ impl Api {
         let answer = self
             .json(self.request(Method::GET, "/users/@me/settings-proto/1"))
             .await?;
-        Ok(answer["settings"].as_str().unwrap_or_default().to_owned())
+        answer["settings"]
+            .as_str()
+            .map(str::to_owned)
+            .context("Discord did not return account settings")
     }
 
     /// Replaces the top-level fields `settings`, base64
@@ -2680,6 +2755,31 @@ fn encoded_context(context: &Value) -> String {
     base64::engine::general_purpose::STANDARD.encode(context.to_string())
 }
 
+/// Makes a message a reply when `options` names one, as Discord's client
+/// does for its composer's sends, text or sticker: the reference without
+/// a type (and without a server in a DM), and with the mention off, everyone the text mentions but not
+/// the author replied to.
+fn reply_to(body: &mut Value, guild: Option<&str>, channel: &str, options: &Sending<'_>) {
+    let Some(reply) = options.reply else {
+        return;
+    };
+    let mut reference = json!({
+        "channel_id": channel,
+        "message_id": reply,
+    });
+    // A DM's has no server, which the client leaves out.
+    if let Some(guild) = guild {
+        reference["guild_id"] = guild.into();
+    }
+    body["message_reference"] = reference;
+    if !options.ping_reply {
+        body["allowed_mentions"] = json!({
+            "parse": ["users", "roles", "everyone"],
+            "replied_user": false,
+        });
+    }
+}
+
 /// A new message's body as Discord's client sends it, before attachments
 /// and a reply.
 fn message_body(content: &str, nonce: &str) -> Value {
@@ -2904,6 +3004,15 @@ mod tests {
         assert_eq!(upload_limit(0, Some(2)), 50 * MIB);
         assert_eq!(upload_limit(0, Some(3)), 100 * MIB);
         assert_eq!(upload_limit(2, Some(3)), 500 * MIB, "the larger wins");
+    }
+
+    #[test]
+    fn message_limits_follow_nitro() {
+        use super::message_limit;
+        assert_eq!(message_limit(0), 2000, "without Nitro");
+        assert_eq!(message_limit(3), 2000, "Nitro Basic has no longer messages");
+        assert_eq!(message_limit(1), 2000, "nor has Nitro Classic");
+        assert_eq!(message_limit(2), 4000, "Nitro");
     }
 
     #[test]
