@@ -1614,9 +1614,17 @@ fn preferences_are_kept_across_a_restart() {
         "{time}"
     );
     open(&mut app, Section::Notifications);
-    interact(&mut app, |ui| {
-        ui.click("Flash the taskbar").expect("the switch");
-    });
+    // Only Windows offers it, as Discord's client does.
+    if cfg!(windows) {
+        interact(&mut app, |ui| {
+            ui.click("Flash the taskbar").expect("the switch");
+        });
+    } else {
+        assert!(!shows(&app, "Flash the taskbar"));
+        let _ = app.update(crate::settings::pref_message(
+            crate::settings::Pref::FlashTaskbar(false),
+        ));
+    }
     open(&mut app, Section::Advanced);
     interact(&mut app, |ui| {
         ui.click("Developer Mode").expect("the switch");
@@ -2454,4 +2462,33 @@ fn a_theme_review_shows_the_whole_window_in_the_stock_look() {
         Market::CancelReview,
     )));
     assert_eq!(app.theme.id, "nord");
+}
+
+/// Under the desktop's title bar, Appearance turns Discord's bar off and
+/// on again, and the content takes its room; Yapfast's own bar has no such
+/// switch.
+#[test]
+fn discords_bar_under_the_desktops_can_be_turned_off() {
+    let (mut app, folder) = preview();
+    app.shell.own_title_bar = false;
+    app.shell.bar_under_frame = true;
+    open(&mut app, Section::Appearance);
+    let frame = app.shell.frame;
+    assert_eq!(app.window.height, frame.height - crate::window_bar::HEIGHT);
+    interact(&mut app, |ui| {
+        ui.click("Show Discord's bar under it").expect("the switch");
+    });
+    assert!(!app.shell.bar_under_frame);
+    assert_eq!(
+        app.window.height, frame.height,
+        "the content takes its room"
+    );
+    assert_eq!(stored(&folder)["discord_bar"], false);
+    interact(&mut app, |ui| {
+        ui.click("Show Discord's bar under it").expect("the switch");
+    });
+    assert!(app.shell.bar_under_frame);
+    assert_eq!(app.window.height, frame.height - crate::window_bar::HEIGHT);
+    app.shell.own_title_bar = true;
+    assert!(!shows(&app, "Show Discord's bar under it"));
 }
