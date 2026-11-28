@@ -172,6 +172,7 @@ fn escape_denies_the_site_question() {
     let _ = app.key(
         iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
         iced::keyboard::Modifiers::empty(),
+        None,
     );
     assert!(app.client.state().plugin_consent.is_none());
 }
@@ -202,7 +203,6 @@ fn a_plugin_link_waits_in_the_leaving_dialog() {
 /// with its Revoke, and Uninstall asks whether to keep the plugin's data.
 #[test]
 fn the_plugin_page_shows_allowed_hosts_and_asks_before_uninstalling() {
-    use crate::app::Message;
     use crate::settings::{Event, PluginEvent, Section};
 
     let (mut app, _data) = preview();
@@ -225,8 +225,8 @@ fn the_plugin_page_shows_allowed_hosts_and_asks_before_uninstalling() {
         .expect("the grant is kept");
     app.shell.frame.height = 2400.0;
     crate::window_bar::fit_window(&mut app);
-    let _ = app.update(Message::Settings(Event::Open(Section::Plugins)));
-    let _ = app.update(Message::Settings(Event::Plugin(PluginEvent::Open(
+    let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Open(
         "local.window-test".into(),
     ))));
     assert!(
@@ -234,13 +234,13 @@ fn the_plugin_page_shows_allowed_hosts_and_asks_before_uninstalling() {
         "an allowed host is listed on the plugin's page"
     );
 
-    let _ = app.update(Message::Settings(Event::Plugin(PluginEvent::AskUninstall(
-        Some("local.window-test".into()),
-    ))));
+    let _ = app.update(crate::app::settings(Event::Plugin(
+        PluginEvent::AskUninstall(Some("local.window-test".into())),
+    )));
     assert!(shows(&app, "Uninstall and delete its data"));
-    let _ = app.update(Message::Settings(Event::Plugin(PluginEvent::AskUninstall(
-        None,
-    ))));
+    let _ = app.update(crate::app::settings(Event::Plugin(
+        PluginEvent::AskUninstall(None),
+    )));
     assert!(!shows(&app, "Uninstall and delete its data"));
 }
 
@@ -330,6 +330,7 @@ fn every_slot_draws_under_its_plugins_name() {
     let _ = app.key(
         iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
         iced::keyboard::Modifiers::empty(),
+        None,
     );
     draw(
         &mut app,
@@ -494,15 +495,19 @@ fn a_plugins_colours_apply_except_on_protected_screens() {
     let pink = iced::Color::from_rgb8(0x7a, 0x1f, 0xa2);
     assert_eq!(app.theme.accent, pink, "the plugin's accent");
     assert_eq!(app.theme.text, stock.text, "unreadable text is left out");
-    assert_eq!(crate::sidebar::width(&app.layout), 333.0, "its size");
+    assert_eq!(
+        crate::sidebar::width(&app.layout, &app.theme),
+        333.0,
+        "its size"
+    );
     assert!(crate::plugins_ui::hides(
         app.plugin_ui.as_deref(),
         yapfast_core::plugins::ui::Part::TimelineTyping
     ));
     // Settings → Plugins shows Yapfast's own look.
-    let _ = app.update(crate::app::Message::Settings(Event::Open(Section::Plugins)));
+    let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
     assert_eq!(app.theme.accent, stock.accent, "protected");
-    let _ = app.update(crate::app::Message::Settings(Event::Open(Section::Account)));
+    let _ = app.update(crate::app::settings(Event::Open(Section::Account)));
     assert_eq!(app.theme.accent, pink, "and the plugin's again elsewhere");
     // So does a plugin's question about a site.
     app.client.app.state.plugin_consent = Some(ConsentAsk {
@@ -516,15 +521,13 @@ fn a_plugins_colours_apply_except_on_protected_screens() {
     let _ = app.update(crate::app::Message::Nothing);
     assert_eq!(app.theme.accent, pink);
     // Turned off on its page: Yapfast's own look, and its width goes.
-    let _ = app.update(crate::app::Message::Settings(Event::Plugin(
-        PluginEvent::SetLooks {
-            id: PLUGIN.into(),
-            on: false,
-        },
-    )));
-    let _ = app.update(crate::app::Message::Settings(Event::Open(Section::Account)));
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::SetLooks {
+        id: PLUGIN.into(),
+        on: false,
+    })));
+    let _ = app.update(crate::app::settings(Event::Open(Section::Account)));
     assert_eq!(app.theme.accent, stock.accent, "turned off");
-    assert_ne!(crate::sidebar::width(&app.layout), 333.0);
+    assert_ne!(crate::sidebar::width(&app.layout, &app.theme), 333.0);
 }
 
 /// The devtools are off until Advanced turns them on, and then a plugin's
@@ -539,12 +542,12 @@ fn the_devtools_are_off_until_turned_on() {
     load(&mut app, source.path());
     app.shell.frame.height = 2400.0;
     crate::window_bar::fit_window(&mut app);
-    let _ = app.update(crate::app::Message::Settings(Event::Open(Section::Plugins)));
-    let _ = app.update(crate::app::Message::Settings(Event::Plugin(
-        PluginEvent::Open(PLUGIN.into()),
-    )));
+    let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Open(
+        PLUGIN.into(),
+    ))));
     assert!(!shows(&app, "DEVTOOLS"));
-    let _ = app.update(crate::app::Message::Settings(Event::Plugin(
+    let _ = app.update(crate::app::settings(Event::Plugin(
         PluginEvent::SetDevtools(true),
     )));
     assert!(app.layout.plugin_devtools);
@@ -556,11 +559,11 @@ fn the_devtools_are_off_until_turned_on() {
         Slot::Toast,
         r#"{ "rows": [{ "cells": [{ "text": "Hi" }] }] }"#,
     );
-    let _ = app.update(crate::app::Message::Settings(Event::Plugin(
-        PluginEvent::DevTab(crate::settings::DevTab::Slots),
-    )));
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::DevTab(
+        crate::settings::DevTab::Slots,
+    ))));
     assert!(present(&app, "toast  1 cells  text"), "the slot inspector");
-    let _ = app.update(crate::app::Message::Settings(Event::Plugin(
+    let _ = app.update(crate::app::settings(Event::Plugin(
         PluginEvent::SetDevtools(false),
     )));
     assert!(!shows(&app, "DEVTOOLS"));
@@ -628,9 +631,9 @@ fn a_plugins_settings_page_draws_and_saves() {
     load(&mut app, source.path());
     app.shell.frame.height = 2400.0;
     crate::window_bar::fit_window(&mut app);
-    let _ = app.update(crate::app::Message::Settings(Event::Open(Section::Plugins)));
+    let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
     assert!(shows(&app, "Settings"), "the row offers its page");
-    let _ = app.update(crate::app::Message::Settings(Event::Plugin(
+    let _ = app.update(crate::app::settings(Event::Plugin(
         PluginEvent::OpenSettings(PLUGIN.into()),
     )));
     assert!(shows(&app, "Window Test settings"));
@@ -646,15 +649,13 @@ fn a_plugins_settings_page_draws_and_saves() {
     assert!(shows(&app, "Basics"), "its own page");
     assert!(shows(&app, "hey"), "a setting's value in its cell");
     assert!(shows(&app, "Reset to defaults"));
-    let _ = app.update(crate::app::Message::Settings(Event::Plugin(
-        PluginEvent::Act {
-            key: None,
-            act: Act::Set {
-                id: "loud".into(),
-                value: "true".into(),
-            },
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Act {
+        key: None,
+        act: Act::Set {
+            id: "loud".into(),
+            value: "true".into(),
         },
-    )));
+    })));
     // The store writes on a thread of its own, once 500 ms pass quietly.
     let saved = || {
         app.client
@@ -697,8 +698,8 @@ fn a_plugins_own_page_embeds_its_settings_form() {
     load(&mut app, source.path());
     app.shell.frame.height = 2400.0;
     crate::window_bar::fit_window(&mut app);
-    let _ = app.update(crate::app::Message::Settings(Event::Open(Section::Plugins)));
-    let _ = app.update(crate::app::Message::Settings(Event::Plugin(
+    let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
+    let _ = app.update(crate::app::settings(Event::Plugin(
         PluginEvent::OpenSettings(PLUGIN.into()),
     )));
     draw(
@@ -874,6 +875,7 @@ fn a_decoration_hides_its_row_or_its_pictures_and_files() {
         gif: None,
         spoiler: image,
         video: false,
+        audio: false,
         url: None,
         description: None,
     };
@@ -972,14 +974,10 @@ fn a_plugins_keybind_action_is_offered_and_refuses_taken_keys() {
         "keybinds": [{ "action": "next", "label": "Next song" }],"#,
     );
     load(&mut app, source.path());
-    let _ = app.update(crate::app::Message::Settings(Event::Open(
-        Section::Keybinds,
-    )));
-    let _ = app.update(crate::app::Message::Settings(Event::Keybind(
-        keybinds::Event::Add,
-    )));
+    let _ = app.update(crate::app::settings(Event::Open(Section::Keybinds)));
+    let _ = app.update(crate::app::settings(Event::Keybind(keybinds::Event::Add)));
     let row = app.layout.keybinds.len() - 1;
-    let _ = app.update(crate::app::Message::Settings(Event::Keybind(
+    let _ = app.update(crate::app::settings(Event::Keybind(
         keybinds::Event::Action(row, Action::OFFERED.len()),
     )));
     let binding = app.layout.keybinds[row].clone();
@@ -1001,18 +999,16 @@ fn a_plugins_keybind_action_is_offered_and_refuses_taken_keys() {
     };
     app.layout.voice.push_to_talk_key = Shortcut::new(vec![v.clone()]);
     let record = |app: &mut App, key: &Key| {
-        let _ = app.update(crate::app::Message::Settings(Event::Record(
+        let _ = app.update(crate::app::settings(Event::Record(
             keybinds::Target::Row(row),
             true,
         )));
         for pressed in [true, false] {
-            let _ = app.update(crate::app::Message::Settings(Event::Heard(
-                keybinds::Heard::Key {
-                    key: key.clone(),
-                    pressed,
-                    escape: false,
-                },
-            )));
+            let _ = app.update(crate::app::settings(Event::Heard(keybinds::Heard::Key {
+                key: key.clone(),
+                pressed,
+                escape: false,
+            })));
         }
         let _ = app.sync();
     };
@@ -1084,6 +1080,7 @@ fn the_replaced_parts_rows_and_the_last_two_sizes_apply() {
         check: Default::default(),
         key: String::new(),
         submenu: Vec::new(),
+        side: Vec::new(),
         click: None,
     };
     let mut rows = vec![

@@ -405,6 +405,7 @@ pub fn message_gap() -> Option<f32> {
 }
 
 /// The channel row's height a plugin sets, if any does.
+#[cfg(test)]
 pub fn channel_row() -> Option<f32> {
     CHANNEL_ROW.with(std::cell::Cell::get)
 }

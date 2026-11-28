@@ -210,6 +210,7 @@ pub const HEADER: f32 = 50.0;
 pub const ROW: f32 = 32.0;
 
 /// A channel row's height: a plugin's, while one sets it, else [`ROW`].
+#[cfg(test)]
 pub fn channel_row() -> f32 {
     #[cfg(feature = "plugins")]
     if let Some(height) = crate::plugins_ui::channel_row() {

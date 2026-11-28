@@ -36,26 +36,47 @@ the installer refuses it), and Haskell (74–142 pages, and it retries a refused
 
 ## Starting here
 
-Every PDK has a `template` folder: a manifest, one handler and a build script,
-all of them the same `/hello` command, so the difference you see is the
-language's. Start one with the line for your language.
+Use [cargo-generate](https://github.com/cargo-generate/cargo-generate) to make a
+standalone plugin with its manifest, `/hello` handler, PDK and build scripts:
 
-| Language | Start it | Builds in | Produces |
-| --- | --- | --- | --- |
-| AssemblyScript | `cp -r pdk/assemblyscript/template ../my-plugin` | a second | 11.4 KiB, 1 page |
-| Rust | `cargo generate --path pdk/rust/template` | a cargo build | 160.8 KiB, 17 pages |
-| C | `cp -r pdk/c/template ../my-plugin` | a second | 10.7 KiB, 5 pages |
-| Zig | `cp -r pdk/zig/template ../my-plugin` | a second | 55.1 KiB, 19 pages |
-| TinyGo | `cp -r pdk/tinygo/template ../my-plugin` | a second | see [TinyGo](#go) |
+```sh
+cargo install cargo-generate --locked
+cargo generate --git https://github.com/yapfast/yapfast.git pdk/template
+```
 
-`cargo generate` is how Rust goes, because its template has prompts and
-placeholders (`{{project-name}}`, `{{plugin_id}}`); the other three are folders
-with nothing to fill in, and their manifests are edited in place. Each has
-`build.sh` for a Unix shell and `build.cmd` for Windows, so a plugin builds the
-same way on either.
+The prompt asks which language to use, in recommendation order:
 
-There is no `yfp init`. A template and one line is what that command would do,
-and a command would then have to keep working for ever.
+1. **AssemblyScript** — **the best measured for memory and cold-compile
+   performance**: one page (64 KiB) at load, an 11.4 KiB module and the fastest
+   cold compile of the set. It is the default and the one to choose unless
+   another language's library or PDK is the reason for the plugin.
+2. **TinyGo** — Go without the standard toolchain's large runtime.
+3. **Rust** — the most documented PDK and a published crate.
+4. **C** — no runtime or SDK, for careful low-level control.
+5. **Zig** — no runtime, with its default 1 MiB stack.
+
+Choose a name and a reverse-DNS plugin id at the other prompts. The generated
+folder is self-contained: the selected language's PDK is included, so building
+does not need a Yapfast checkout. Run its `build.sh` (`build.cmd` on Windows)
+in the language folder, then install the generated folder with Plugins → Add →
+from a folder and type `/hello`. The README in it names the toolchain.
+
+For a non-interactive start, give the language and id explicitly, for example:
+
+```sh
+cargo generate --git https://github.com/yapfast/yapfast.git pdk/template \
+  --name my-plugin --define language=assemblyscript \
+  --define plugin_id=com.example.my_plugin --no-workspace
+```
+
+The choices are the language identifiers `assemblyscript`, `tinygo`, `rust`,
+`c` and `zig`. The same template works locally as
+`cargo generate --path pdk/template` from a checkout. The individual templates
+under each PDK remain for working on that PDK itself; the unified one is the
+way to start a plugin.
+
+There is no `yfp init`: cargo-generate is the one command, and a second command
+would have to keep doing the same thing for ever.
 
 ## The manifest, checked as you type
 

@@ -209,6 +209,7 @@ mod tests {
             group: None,
             presence: None,
             color: None,
+            color_end: None,
             activity: None,
             activities: Default::default(),
             roles: Default::default(),

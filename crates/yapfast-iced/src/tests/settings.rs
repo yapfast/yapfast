@@ -53,7 +53,7 @@ fn plugin_advanced_controls_have_their_own_tab() {
         "The plugin helper isn't running: it starts with the first plugin that runs."
     ));
 
-    let _ = app.update(Message::Settings(Event::Plugin(PluginEvent::Tab(
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
         PluginTab::Advanced,
     ))));
     assert!(present(&app, "Memory budget"));
@@ -61,7 +61,7 @@ fn plugin_advanced_controls_have_their_own_tab() {
     assert!(present(&app, "Install a plugin"));
     assert!(present(&app, "Load development folder"));
 
-    let _ = app.update(Message::Settings(Event::Plugin(PluginEvent::Tab(
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
         PluginTab::Installed,
     ))));
     assert!(!present(&app, "Memory budget"));
@@ -86,7 +86,7 @@ fn ctrl_f_on_the_installed_plugins_focuses_their_search() {
         ctrl_f(&mut app) > 0,
         "the installed plugins' search focused"
     );
-    let _ = app.update(Message::Settings(Event::Plugin(PluginEvent::Tab(
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
         PluginTab::Marketplace,
     ))));
     assert_eq!(ctrl_f(&mut app), 0, "not the marketplace's");
@@ -120,9 +120,9 @@ fn local_plugins_are_installed_from_settings() {
     .expect("a manifest");
     open(&mut app, Section::Plugins);
 
-    let _ = app.update(Message::Settings(Event::Plugin(PluginEvent::InstallWasm(
-        module,
-    ))));
+    let _ = app.update(crate::app::settings(Event::Plugin(
+        PluginEvent::InstallWasm(module),
+    )));
 
     let view = app.client.app.plugins_page();
     let plugin = view
@@ -133,9 +133,9 @@ fn local_plugins_are_installed_from_settings() {
     assert!(!plugin.enabled);
     assert!(shows(&app, "Settings test"));
 
-    let _ = app.update(Message::Settings(Event::Plugin(PluginEvent::LoadFolder(
-        source.path().to_owned(),
-    ))));
+    let _ = app.update(crate::app::settings(Event::Plugin(
+        PluginEvent::LoadFolder(source.path().to_owned()),
+    )));
     let view = app.client.app.plugins_page();
     let plugin = view
         .installed
@@ -1996,10 +1996,6 @@ fn a_new_setting_is_tagged_until_its_page_is_left() {
     let folder = tempfile::tempdir_in(super::local()).expect("test folder");
     std::fs::write(folder.path().join("layout.json"), b"{}").expect("layout");
     let mut app = start(&folder, true);
-    let _ = app.update(Message::Settings(Settings::Open(Section::Account)));
-    // About's row sits below the sections' fold now that Plugins has one of
-    // its own, so the tag is read on About's page rather than in the column.
-    let _ = app.update(Message::Settings(Settings::Open(Section::About)));
     // Use the same full-page fixture as the other Settings view checks. With
     // Themes restored to the Slint build, the deliberately short
     // preview viewport otherwise clips About's row before this checks its tag.

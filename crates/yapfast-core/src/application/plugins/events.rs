@@ -1681,7 +1681,11 @@ impl Application {
             && before.sharing.is_some() == after.sharing.is_some()
             && before.camera_phase == after.camera_phase
             && before.watching.len() == after.watching.len()
-            && before.watching.iter().map(|watching| &watching.user).eq(after.watching.iter().map(|watching| &watching.user))
+            && before
+                .watching
+                .iter()
+                .map(|watching| &watching.user)
+                .eq(after.watching.iter().map(|watching| &watching.user))
             && before.participants.len() == after.participants.len()
             && before
                 .participants

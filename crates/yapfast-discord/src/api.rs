@@ -532,7 +532,6 @@ impl Api {
     /// Discord's media proxy's names for images a game's Rich Presence gives
     /// by address, as the desktop client asks for them; a plugin's activity
     /// names its pictures the same way.
-
     pub(crate) async fn rpc_external_assets(&self, id: &str, urls: &[&str]) -> Result<Value> {
         let path = format!("/applications/{id}/external-assets");
         self.json(with_json(

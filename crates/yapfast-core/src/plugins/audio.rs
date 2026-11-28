@@ -135,7 +135,9 @@ pub fn play_recording(path: &std::path::Path, volume: Option<u8>) -> Result<()> 
                         .chunks(RATE as usize / 50 * 2)
                     {
                         let stereo: Vec<i16> = frame
-                            .chunks_exact(2)
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
                             .flat_map(|pair| {
                                 let sample = i16::from_le_bytes([pair[0], pair[1]]);
                                 [sample, sample]

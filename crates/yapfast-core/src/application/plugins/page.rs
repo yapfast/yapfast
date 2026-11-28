@@ -880,13 +880,21 @@ mod tests {
             "a field that changed forgets its refusal: {:?}",
             view.installed[0].settings.refused
         );
-        std::thread::sleep(std::time::Duration::from_millis(700));
-        assert_eq!(
-            app.plugins_page().installed[0]
+        let mut stored = None;
+        for _ in 0..20 {
+            stored = app.plugins_page().installed[0]
                 .settings
                 .values
-                .get("shortest"),
-            Some(&SettingValue::Integer(5)),
+                .get("shortest")
+                .cloned();
+            if stored == Some(SettingValue::Integer(5)) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert_eq!(
+            stored,
+            Some(SettingValue::Integer(5)),
             "and the value it took is written down"
         );
     }
