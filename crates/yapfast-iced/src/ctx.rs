@@ -136,6 +136,8 @@ pub enum Request {
     ThemeApplied,
     /// The window's title bar: the system's, or Yapfast's own.
     TitleBar(bool),
+    /// Discord's bar under the system's title bar, or none.
+    DiscordBar(bool),
     /// A look at the releases, telling of a newer one if `true`.
     LookForUpdates(bool),
     /// The pictures in view are asked for, as a list scrolls.
@@ -165,6 +167,9 @@ pub enum Request {
     /// The menu of the games detection has found, where the pointer was
     /// pressed, to choose one never to show.
     DetectedGamesMenu,
+    /// What the desktop says of reduced motion is read again, for
+    /// Accessibility's Sync with computer setting.
+    ReadSystemMotion,
 }
 
 /// Where the keys go.
