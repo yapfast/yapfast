@@ -115,6 +115,9 @@ pub struct App {
     pub post_author: Option<String>,
     /// The account's card, and whether the pointer is on its names.
     pub account: crate::account::Account,
+    /// Fluxer's accounts, the sign-in that adds one, and their rooms.
+    #[cfg(feature = "fluxer")]
+    pub fluxer: crate::fluxer::Fluxer,
     pub account_pointed: bool,
     /// The composer, the edit in its row and the suggestions over them.
     pub composer: crate::composer::Composer,
@@ -337,6 +340,8 @@ impl App {
             in_server: false,
             post_author: None,
             account: Default::default(),
+            #[cfg(feature = "fluxer")]
+            fluxer: Default::default(),
             account_pointed: false,
             composer: Default::default(),
             uploads: Default::default(),
@@ -756,6 +761,21 @@ impl App {
             }
             Message::Call(event) => crate::call::update(self, event),
             Message::Settings(event) => self.settings_event(*event),
+            #[cfg(feature = "fluxer")]
+            Message::Fluxer(event) => {
+                let task = self.fluxer.update(event);
+                // What the step needs the core to do, taken once and handed to
+                // the application, which owns the accounts.
+                if let Some(request) = self.fluxer.request() {
+                    self.client.dispatch(crate::fluxer::action(request));
+                }
+                task
+            }
+            #[cfg(feature = "fluxer")]
+            Message::FluxerSaid(event) => {
+                crate::fluxer::apply(&mut self.fluxer, &event);
+                Task::none()
+            }
             Message::Updates(event) => crate::updates::update(self, event),
             Message::Keybinds(count, told) => crate::keybinds::keybinds_told(self, count, told),
             Message::ServerSettings(event) => self.server_settings_event(event),

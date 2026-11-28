@@ -100,6 +100,8 @@ pub enum Section {
     Accessibility,
     Notifications,
     Discord,
+    #[cfg(feature = "fluxer")]
+    Fluxer,
     Sounds,
     Advanced,
     Appearance,
@@ -127,6 +129,8 @@ impl Section {
             Section::Accessibility => "Accessibility",
             Section::Notifications => "Notifications",
             Section::Discord => "Discord",
+            #[cfg(feature = "fluxer")]
+            Section::Fluxer => "Fluxer",
             Section::Sounds => "Sounds",
             Section::Advanced => "Advanced",
             Section::Appearance => "Appearance",
@@ -145,6 +149,8 @@ impl Section {
             Section::Accessibility => Icon::Accessibility,
             Section::Notifications => Icon::Bell,
             Section::Discord => Icon::Discord,
+            #[cfg(feature = "fluxer")]
+            Section::Fluxer => Icon::MessageCircle,
             Section::Sounds => Icon::Volume,
             Section::Advanced => Icon::Settings,
             Section::Appearance => Icon::Palette,
@@ -175,6 +181,8 @@ const GROUPS: [(&str, &[Section]); 3] = [
         "App Settings",
         &[
             Section::Discord,
+            #[cfg(feature = "fluxer")]
+            Section::Fluxer,
             Section::Games,
             Section::Themes,
             Section::Keybinds,
@@ -567,6 +575,8 @@ impl<'a> Page<'a> {
             Section::Accessibility => self.accessibility_page(),
             Section::Notifications => self.notifications_page(),
             Section::Discord => self.discord_page(),
+            #[cfg(feature = "fluxer")]
+            Section::Fluxer => self.fluxer_page(),
             Section::Sounds => self.sounds_page(),
             Section::Advanced => self.advanced_page(),
             Section::Appearance => self.appearance_page(),

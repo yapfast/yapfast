@@ -151,10 +151,18 @@ A visible change usually touches each of these steps:
    `discord_audio.rs` and `discord_link.rs`, all under
    `crates/yapfast-core/src/`. The Discord protocol itself is in
    `crates/yapfast-discord`, and `src/event.rs` there names the gateway's
-   events. Backend events come back through `Application::apply`.
+   events. Fluxer is in `crates/yapfast-fluxer` — a crate of its own, behind the
+   `fluxer` feature, with `crates/yapfast-core/src/fluxer.rs` holding the ids
+   core reads and its arm of this actor next — see
+   [Fluxer](fluxer/README.md). Backend events come back through
+   `Application::apply`.
 5. **State to window.** After a dispatch or a batch of events, `sync.rs`
    takes in what changed (the core counts changes to its rooms, servers and
    people lists, and shares messages by `Arc`), and the next view draws it.
+
+A room id names its network: a Discord id, a Matrix room, or a Fluxer room,
+whose id also names the account it belongs to, so two accounts never share one.
+`Network::of` reads all three, and `Network::capabilities` says what each offers.
 
 Yapfast's own sound outside LiveKit's calls goes through
 [`audio_io.rs`](../crates/yapfast-core/src/audio_io.rs): Discord voice, the input

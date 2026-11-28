@@ -1,0 +1,273 @@
+//! Fluxer: the accounts signed in on this computer, and adding one, with what
+//! its instance said about itself before a password is asked for.
+
+use iced::{
+    Alignment, Element, Length,
+    widget::{column, container, row, text},
+};
+
+use crate::{
+    app::Message,
+    controls::{Kind, action},
+    fluxer::{Event, Fluxer, Section, Step},
+    form,
+    settings::Page,
+};
+
+/// The message an event becomes.
+fn said(event: Event) -> Message {
+    Message::Fluxer(event)
+}
+
+impl<'a> Page<'a> {
+    pub(in crate::settings) fn fluxer_page(self) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        let fluxer: &Fluxer = self.cx.fluxer;
+        let section = &fluxer.section;
+        let mut parts = vec![
+            form::title(theme, "Fluxer"),
+            form::note(
+                theme,
+                "Each Fluxer account is its own login, on fluxer.com or on any server you \
+                 run, and two accounts never wait for each other.",
+            ),
+        ];
+        if let Some(sign_in) = &section.sign_in {
+            parts.push(self.fluxer_sign_in(section, sign_in));
+        } else {
+            if section.accounts.is_empty() {
+                parts.push(form::note(
+                    theme,
+                    "No Fluxer account is signed in on this computer yet.",
+                ));
+            } else {
+                parts.push(self.fluxer_list(section));
+            }
+            parts.push(self.fluxer_start(section));
+            if !section.accounts.is_empty() {
+                parts.push(self.fluxer_rooms(fluxer));
+            }
+        }
+        form::page(parts)
+    }
+
+    /// The rooms an account's list gave, and the open one's timeline.
+    ///
+    /// This is the Fluxer timeline: a room is opened from here, its messages
+    /// are drawn oldest first with their author and their reactions, and only
+    /// the open room keeps any, which is the bound the core's tracker keeps too.
+    fn fluxer_rooms(self, fluxer: &'a crate::fluxer::Fluxer) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        let raised = theme.raised;
+        let rooms = fluxer.rooms.all();
+        let mut panel = column![].spacing(10).width(Length::Fill);
+        if rooms.is_empty() {
+            return form::note(
+                theme,
+                "No rooms yet: a room appears here once an account's server list arrives.",
+            );
+        }
+        for (key, room) in &rooms {
+            let open = fluxer.rooms.open_key() == Some(key.as_str());
+            let name = if room.name.is_empty() {
+                "a room".to_owned()
+            } else {
+                room.name.clone()
+            };
+            let pick = if open {
+                said(Event::Close)
+            } else {
+                said(Event::Open((*key).clone()))
+            };
+            panel = panel.push(
+                row![
+                    text(name).size(14).color(theme.text).width(Length::Fill),
+                    action(
+                        theme,
+                        if open { "Close" } else { "Open" },
+                        if open { Kind::Plain } else { Kind::Primary },
+                        Some(pick),
+                    ),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            );
+        }
+        if let Some(room) = fluxer.rooms.open() {
+            let mut timeline = column![].spacing(6).width(Length::Fill);
+            if room.timeline.is_empty() {
+                timeline = timeline.push(text("Nothing here yet.").size(13).color(theme.secondary));
+            }
+            for row in room.timeline.rows() {
+                let mut line = column![
+                    row![
+                        text(row.author.clone()).size(13).color(theme.text),
+                        text(if row.edited { "edited" } else { "" })
+                            .size(11)
+                            .color(theme.secondary),
+                    ]
+                    .spacing(6),
+                    text(row.body.clone()).size(14).color(theme.text),
+                ]
+                .spacing(2)
+                .width(Length::Fill);
+                if row.attachments > 0 {
+                    line = line.push(
+                        text(format!(
+                            "{} attachment{}",
+                            row.attachments,
+                            if row.attachments == 1 { "" } else { "s" }
+                        ))
+                        .size(12)
+                        .color(theme.secondary),
+                    );
+                }
+                if !row.reactions.is_empty() {
+                    let chips: Vec<String> = row
+                        .reactions
+                        .iter()
+                        .map(|(emoji, count)| format!("{emoji} {count}"))
+                        .collect();
+                    line = line.push(text(chips.join("  ")).size(12).color(theme.secondary));
+                }
+                timeline = timeline.push(
+                    container(line)
+                        .padding(8)
+                        .width(Length::Fill)
+                        .style(move |_| crate::style::fill(raised)),
+                );
+            }
+            panel = panel.push(timeline);
+        }
+        panel.into()
+    }
+
+    /// The field an instance's address is typed into, and the way to the
+    /// official one.
+    fn fluxer_start(self, section: &'a Section) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        let field = form::entry(theme, "fluxer-origin", "chat.example.com", &section.origin)
+            .on_input(|text| said(Event::Origin(text)))
+            .on_submit(said(Event::Begin));
+        let mut start = column![field].spacing(12).width(Length::Fill);
+        if let Some(error) = &section.error {
+            start = start.push(form::error(theme, error.clone()).width(Length::Fill));
+        }
+        start
+            .push(
+                row![
+                    action(
+                        theme,
+                        "Use fluxer.com",
+                        Kind::Plain,
+                        Some(said(Event::Official(
+                            yapfast_fluxer::instance::OFFICIAL_ORIGIN.to_owned()
+                        ))),
+                    ),
+                    action(
+                        theme,
+                        "Add account",
+                        Kind::Primary,
+                        Some(said(Event::Begin)),
+                    ),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )
+            .into()
+    }
+
+    /// The accounts already signed in, each with its origin and its state.
+    fn fluxer_list(self, section: &'a Section) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        let raised = theme.raised;
+        let mut list = column![].spacing(8).width(Length::Fill);
+        for (index, account) in section.accounts.iter().enumerate() {
+            list = list.push(
+                container(
+                    row![
+                        column![
+                            text(account.username.clone())
+                                .size(15)
+                                .color(theme.text)
+                                .width(Length::Fill),
+                            text(format!(
+                                "{} · {}",
+                                account.origin,
+                                account.status.describe()
+                            ))
+                            .size(13)
+                            .color(theme.secondary)
+                            .width(Length::Fill),
+                        ]
+                        .spacing(2),
+                        action(
+                            theme,
+                            "Sign out",
+                            Kind::Danger,
+                            Some(said(Event::Remove(index))),
+                        ),
+                    ]
+                    .spacing(12)
+                    .align_y(Alignment::Center),
+                )
+                .padding(12)
+                .width(Length::Fill)
+                .style(move |_| crate::style::fill(raised)),
+            );
+        }
+        list.into()
+    }
+
+    /// A sign-in mid-way: the step's field and its buttons.
+    fn fluxer_sign_in(
+        self,
+        section: &'a Section,
+        sign_in: &'a crate::fluxer::SignIn,
+    ) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        let mut parts = column![
+            form::title(theme, "Sign in to Fluxer"),
+            form::note(
+                theme,
+                format!("{} · {}", sign_in.origin, sign_in.step.headline())
+            ),
+        ]
+        .spacing(12)
+        .width(Length::Fill);
+        if let Some(error) = &sign_in.error {
+            parts = parts.push(form::error(theme, error.clone()).width(Length::Fill));
+        }
+        if let Some(placeholder) = sign_in.step.field() {
+            parts = parts.push(
+                form::entry(theme, "fluxer-step", placeholder, &sign_in.text)
+                    .on_input(|text| said(Event::Typed(text)))
+                    .on_submit(said(Event::Continue)),
+            );
+        }
+        if let Some(note) = sign_in.step.note() {
+            parts = parts.push(form::note(theme, note));
+        }
+        if matches!(sign_in.step, Step::Failed(_)) && !section.accounts.is_empty() {
+            parts = parts.push(form::note(theme, "The accounts above are still signed in."));
+        }
+        parts = parts.push(
+            row![
+                action(theme, "Cancel", Kind::Plain, Some(said(Event::Cancel))),
+                action(
+                    theme,
+                    sign_in.step.action(),
+                    if sign_in.step.takes_input() {
+                        Kind::Primary
+                    } else {
+                        Kind::Plain
+                    },
+                    Some(said(Event::Continue)),
+                ),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        );
+        parts.into()
+    }
+}

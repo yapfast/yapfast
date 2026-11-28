@@ -26,6 +26,12 @@ const EVENT_BATCH: usize = 64;
 
 #[derive(Clone)]
 pub enum Message {
+    /// Fluxer: its section in Settings, the sign-in and the rooms.
+    #[cfg(feature = "fluxer")]
+    Fluxer(crate::fluxer::Event),
+    /// A Fluxer account said something, or could not do it.
+    #[cfg(feature = "fluxer")]
+    FluxerSaid(Box<yapfast_core::fluxer_chat::FluxerEvent>),
     Shortcut(
         crate::shortcuts::Shortcut,
         keyboard::key::Physical,
@@ -179,6 +185,13 @@ pub enum Message {
     Shell(crate::shell::Event),
     /// The window's own title bar (`window_bar.rs`).
     Bar(crate::window_bar::Event),
+}
+
+/// A Fluxer event: the section, the sign-in, a room or its timeline.
+#[cfg(feature = "fluxer")]
+#[expect(dead_code, reason = "the page builds its own messages")]
+pub fn fluxer(event: crate::fluxer::Event) -> Message {
+    Message::Fluxer(event)
 }
 
 pub fn settings(event: crate::settings::Event) -> Message {

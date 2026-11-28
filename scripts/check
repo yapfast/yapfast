@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Formatting, doc links, Clippy, tests and a smoke run of the default build,
-# the window with Discord; --matrix adds the builds with Matrix.
-# Usage: scripts/check [--fast] [--matrix]
+# the window with Discord; --matrix adds the builds with Matrix, and --fluxer
+# the builds with Fluxer.
+# Usage: scripts/check [--fast] [--matrix] [--fluxer]
 # --fast builds with the `fast` profile, which local work uses. Each step
 # prints `=== step` and `rc=N` when it ends; its full output is in
 # target/check/. The script exits non-zero when any step failed, after running
@@ -17,11 +18,13 @@ fi
 profile=()
 profile_dir=debug
 matrix=
+fluxer=
 for argument in "$@"; do
   case $argument in
     --fast) profile=(--profile fast) profile_dir=fast ;;
     --matrix) matrix=1 ;;
-    *) echo "usage: scripts/check [--fast] [--matrix]" >&2; exit 2 ;;
+    --fluxer) fluxer=1 ;;
+    *) echo "usage: scripts/check [--fast] [--matrix] [--fluxer]" >&2; exit 2 ;;
   esac
 done
 
@@ -81,6 +84,25 @@ if [[ $matrix ]]; then
   run clippy-headless "${clippy[@]}" -p yapfast --no-default-features --features matrix,discord -- -D warnings
   run smoke-headless cargo run --locked "${profile[@]}" --no-default-features --features matrix,discord -- --smoke-test
   steps+=(clippy-matrix test-matrix clippy-matrix-only clippy-headless smoke-headless)
+fi
+
+# The builds with Fluxer: the window with Fluxer beside Discord, then, in a
+# target directory of their own, Fluxer alone in the program and the shared
+# core, and Fluxer with Matrix. They run after the steps above for the same
+# reason the Matrix ones do.
+if [[ $fluxer ]]; then
+  feat=(--features yapfast/fluxer,yapfast-core/fluxer)
+  run clippy-fluxer "${clippy[@]}" --workspace "${feat[@]}" -- -D warnings
+  run test-fluxer cargo test --locked "${profile[@]}" --workspace "${feat[@]}"
+  export CARGO_TARGET_DIR=target/check-combinations
+  run clippy-fluxer-only "${clippy[@]}" -p yapfast -p yapfast-core \
+    --no-default-features --features yapfast/fluxer,yapfast-core/fluxer -- -D warnings
+  run clippy-fluxer-matrix "${clippy[@]}" -p yapfast -p yapfast-core \
+    --no-default-features --features yapfast/matrix,yapfast/fluxer,yapfast-core/matrix,yapfast-core/fluxer -- -D warnings
+  run smoke-fluxer cargo run --locked "${profile[@]}" \
+    --no-default-features --features fluxer,discord -- --smoke-test
+  run fake-fluxer scripts/test-fake-fluxer
+  steps+=(clippy-fluxer test-fluxer clippy-fluxer-only clippy-fluxer-matrix smoke-fluxer fake-fluxer)
 fi
 
 failed=()

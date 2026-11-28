@@ -1,0 +1,990 @@
+//! Signing in to an instance: what is asked for, what comes back, and what is
+//! never allowed to be printed.
+//!
+//! Fluxer has four credential classes, and they are kept apart here so that a
+//! user session can never be sent where a bot or admin credential belongs.
+//! Yapfast's own sign-in uses [`Credential::User`] only; the others exist so a
+//! route can name what it needs without any way to supply it by accident.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::error::{Error, Secret};
+use crate::instance::{Captcha, Discovered, Features, Identity};
+
+pub mod webauthn;
+
+/// What a route may be called with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Credential {
+    /// A signed-in person's session, which is what Yapfast holds.
+    User,
+    /// A bot's token: a protocol capability, never a setting in the window.
+    Bot,
+    /// An OAuth2 application's scoped bearer token.
+    OAuth2,
+    /// An instance administrator's key, for `/v1/admin` only.
+    Admin,
+}
+
+impl Credential {
+    /// What the route needs, in words, when the account does not have it.
+    #[must_use]
+    pub const fn describe(self) -> &'static str {
+        match self {
+            Self::User => "a signed-in account",
+            Self::Bot => "a bot token, which Yapfast does not ask for",
+            Self::OAuth2 => "an application's OAuth2 grant, which Yapfast does not ask for",
+            Self::Admin => "an instance administrator's key, which Yapfast does not ask for",
+        }
+    }
+
+    /// Refuses the call unless this is Yapfast's own user session: the answer
+    /// that keeps bot, application and admin routes out of the window.
+    pub fn require_user(self) -> Result<(), Error> {
+        match self {
+            Self::User => Ok(()),
+            other => Err(Error::Capability(format!(
+                "this is an instance or bot operation: it needs {}, and Yapfast signs in as a person",
+                other.describe()
+            ))),
+        }
+    }
+}
+
+/// What a person signs in with, which is the identity an instance advertises.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LoginIdentity {
+    /// A user name.
+    Username(String),
+    /// An email address.
+    Email(String),
+}
+
+impl LoginIdentity {
+    /// Reads an identity, keeping it only if the instance accepts that kind.
+    ///
+    /// Which kind a typed string is, when both are allowed, is decided by the
+    /// `@` an email address has and a user name may not.
+    pub fn parse(text: &str, identity: Identity) -> Result<Self, Error> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(Error::validation("the sign-in name is empty"));
+        }
+        if text.len() > 254 {
+            return Err(Error::validation("the sign-in name is too long"));
+        }
+        if text.chars().any(char::is_control) {
+            return Err(Error::validation(
+                "the sign-in name has a control character in it",
+            ));
+        }
+        let looks_like_email = text.contains('@');
+        match (identity, looks_like_email) {
+            (Identity::Email, false) => Err(Error::validation(
+                "this instance signs in with an email address",
+            )),
+            (Identity::Username, true) => Err(Error::validation(
+                "this instance signs in with a user name, not an email address",
+            )),
+            (_, true) => {
+                // An address an instance cannot have issued is refused before
+                // the password is ever sent anywhere.
+                if text.starts_with('@') || text.ends_with('@') {
+                    return Err(Error::validation("the email address is incomplete"));
+                }
+                Ok(Self::Email(text.to_owned()))
+            }
+            (_, false) => Ok(Self::Username(text.to_owned())),
+        }
+    }
+
+    /// The text to send.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Username(name) | Self::Email(name) => name,
+        }
+    }
+}
+
+/// The body of a sign-in request.
+pub struct LoginRequest {
+    /// The user name or email address.
+    pub login: String,
+    /// The password, which prints itself nowhere.
+    pub password: Secret,
+    /// A solution to the instance's CAPTCHA, when it asked for one.
+    pub captcha_token: Option<Secret>,
+    /// An MFA code, once one was asked for in a second step.
+    pub mfa_code: Option<Secret>,
+}
+
+impl LoginRequest {
+    /// A first-step sign-in: identity and password, nothing more.
+    #[must_use]
+    pub fn new(identity: &LoginIdentity, password: Secret) -> Self {
+        Self {
+            login: identity.as_str().to_owned(),
+            password,
+            captcha_token: None,
+            mfa_code: None,
+        }
+    }
+
+    /// The same request, with the instance's CAPTCHA solution.
+    #[must_use]
+    pub fn with_captcha(mut self, token: Secret) -> Self {
+        self.captcha_token = Some(token);
+        self
+    }
+
+    /// The same request, with an MFA code.
+    #[must_use]
+    pub fn with_mfa(mut self, code: Secret) -> Self {
+        self.mfa_code = Some(code);
+        self
+    }
+
+    /// The JSON Fluxer is sent, with no secret printed if this is ever logged.
+    #[must_use]
+    pub fn json(&self) -> serde_json::Value {
+        let mut body = serde_json::json!({
+            "login": self.login,
+            "password": self.password.expose(),
+        });
+        let object = body.as_object_mut().expect("an object");
+        if let Some(token) = &self.captcha_token {
+            object.insert("captcha_token".into(), token.expose().into());
+        }
+        if let Some(code) = &self.mfa_code {
+            object.insert("mfa_code".into(), code.expose().into());
+        }
+        body
+    }
+}
+
+impl fmt::Debug for LoginRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LoginRequest")
+            .field("login", &self.login)
+            .field("password", &self.password)
+            .field("captcha_token", &self.captcha_token)
+            .field("mfa_code", &self.mfa_code)
+            .finish()
+    }
+}
+
+/// What an instance answered a sign-in with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LoginOutcome {
+    /// Signed in, with a session token.
+    SignedIn(Session),
+    /// A code from an authenticator app is needed next.
+    Mfa(MfaChallenge),
+    /// The password is right and a fresh single sign-on is needed.
+    Sso {
+        /// Where to send the browser to.
+        url: String,
+        /// The state the return carries back, which is what proves it is ours.
+        state: String,
+    },
+    /// The instance wants an ALTCHA solution before it will go on.
+    Captcha,
+    /// The instance says the account must be verified first.
+    Unverified,
+    /// The instance refused the sign-in and said why, which the caller shows
+    /// as it stands: it is not a step the flow can move on from.
+    Refused,
+}
+
+/// What MFA is being asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MfaChallenge {
+    /// A six-digit code from an authenticator app.
+    Totp {
+        /// How long the current code stays valid, in milliseconds.
+        expiry_ms: u64,
+    },
+    /// A WebAuthn assertion from a security key.
+    ///
+    /// Yapfast does not hold the key: the window asks the platform's own
+    /// authenticator for an answer, and what comes back is checked here before
+    /// it is sent on.
+    WebAuthn(webauthn::Request),
+    /// A recovery code, used in place of the usual second factor.
+    Recovery,
+}
+
+impl MfaChallenge {
+    /// Whether Yapfast can answer this by itself.
+    #[must_use]
+    pub fn is_answerable(&self) -> bool {
+        // A code, a recovery code and the platform's own authenticator are all
+        // answers this build can ask for; nothing here is refused.
+        matches!(self, Self::Totp { .. } | Self::Recovery | Self::WebAuthn(_))
+    }
+}
+
+/// A signed-in session, as memory holds it.
+///
+/// The token is a [`Secret`]: `Debug` on anything holding a session, including
+/// a snapshot written to disk, prints `<redacted>` where the token was.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Session {
+    /// The token to send on every user route.
+    pub token: Secret,
+    /// Whether the instance asked for a CAPTCHA first.
+    pub captcha_solved: bool,
+}
+
+impl Session {
+    /// A session from a token the instance issued.
+    #[must_use]
+    pub fn new(token: impl Into<String>) -> Self {
+        Self {
+            token: Secret::new(token),
+            captcha_solved: false,
+        }
+    }
+}
+
+impl fmt::Debug for Session {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Session")
+            .field("token", &self.token)
+            .field("captcha_solved", &self.captcha_solved)
+            .finish()
+    }
+}
+
+/// How a session is stored: the key it lives under, never the token itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionRecord {
+    /// Yapfast's name for the account.
+    pub account: crate::id::FluxerAccountId,
+    /// The instance.
+    pub instance: crate::id::FluxerInstanceKey,
+    /// The user on that instance.
+    pub user: crate::id::FluxerUserId,
+    /// Whether the session has been through sudo mode.
+    pub sudo_until_ms: Option<u64>,
+}
+
+impl SessionRecord {
+    /// The OS credential store's key for this account's token.
+    ///
+    /// It names the account, the instance and the user, so two accounts on one
+    /// instance, or one user on two, never share a key.
+    #[must_use]
+    pub fn keyring_entry(&self) -> String {
+        format!(
+            "yapfast-fluxer:{}:{}:{}",
+            self.account, self.instance, self.user
+        )
+    }
+}
+
+/// Sudo mode, which some destructive operations ask for on top of a session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sudo {
+    /// The proof the instance issued, sent as `X-Fluxer-Sudo-Mode-JWT`.
+    pub jwt: Secret,
+    /// When it expires, in milliseconds since the Unix epoch.
+    pub expires_at_ms: u64,
+}
+
+impl Sudo {
+    /// Whether the proof is still good at `now_ms`.
+    #[must_use]
+    pub const fn is_valid(&self, now_ms: u64) -> bool {
+        now_ms < self.expires_at_ms
+    }
+
+    /// The header a request needs while sudo mode lasts.
+    #[must_use]
+    pub fn header(&self) -> (String, String) {
+        (
+            "X-Fluxer-Sudo-Mode-JWT".to_owned(),
+            self.jwt.expose().to_owned(),
+        )
+    }
+}
+
+/// Where a sign-in has got to, as an explicit machine.
+///
+/// The window drives this; the crate only decides what may happen next. A
+/// password is dropped the moment it is spent, so a later sudo request cannot
+/// be made convenient by keeping one.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Flow {
+    /// Nothing asked yet: the instance's discovery decides what to show.
+    Start {
+        /// The instance, and what it asks for.
+        discovered: Box<Discovered>,
+    },
+    /// The credentials are being sent.
+    SigningIn {
+        /// What was typed, which stays for a retry after a CAPTCHA.
+        identity: LoginIdentity,
+        /// What the instance asks for.
+        features: Box<Features>,
+    },
+    /// An MFA code is needed.
+    Mfa {
+        /// The identity being signed in.
+        identity: LoginIdentity,
+        /// What was asked for.
+        challenge: MfaChallenge,
+    },
+    /// A CAPTCHA has to be solved before the request can be repeated.
+    Captcha {
+        /// The challenge to solve, from the instance's `CAPTCHA_REQUIRED`.
+        challenge: AltchaChallenge,
+    },
+    /// The browser finishes a single sign-on and the state comes back.
+    Sso {
+        /// The identity being signed in.
+        identity: LoginIdentity,
+        /// The state the return has to match.
+        state: String,
+    },
+    /// Signed in.
+    SignedIn {
+        /// The session.
+        session: Session,
+    },
+    /// Stopped, with the reason to show.
+    Failed(String),
+    /// Cancelled by the person, which leaves no account behind.
+    Cancelled,
+}
+
+impl Flow {
+    /// Starts a flow at an instance.
+    #[must_use]
+    pub fn start(discovered: Discovered) -> Self {
+        Self::Start {
+            discovered: Box::new(discovered),
+        }
+    }
+
+    /// Whether a sign-in can begin with a password at all.
+    pub fn begin(&self, identity: LoginIdentity) -> Result<Self, Error> {
+        let Self::Start { discovered } = self else {
+            return Err(Error::validation("this sign-in has already started"));
+        };
+        // Signing in is always allowed; `features.registration` only says
+        // whether a new account can be made there.
+        if matches!(discovered.features.captcha, Captcha::Unsupported) {
+            return Err(Error::Capability(
+                "this instance asks for a CAPTCHA Yapfast cannot answer".to_owned(),
+            ));
+        }
+        let identity =
+            LoginIdentity::parse(identity.as_str(), discovered.features.account_identity)?;
+        Ok(Self::SigningIn {
+            identity,
+            features: Box::new(discovered.features.clone()),
+        })
+    }
+
+    /// What the instance answered, moved into the next state.
+    pub fn answered(&self, outcome: LoginOutcome) -> Result<Self, Error> {
+        match (self, outcome) {
+            (Self::SigningIn { .. }, LoginOutcome::SignedIn(session)) => {
+                Ok(Self::SignedIn { session })
+            }
+            (
+                Self::SigningIn { identity, .. } | Self::Mfa { identity, .. },
+                LoginOutcome::Mfa(challenge),
+            ) => {
+                // Every kind of second factor is one this build can ask for:
+                // a code, a recovery code, or the platform's own authenticator.
+                Ok(Self::Mfa {
+                    identity: identity.clone(),
+                    challenge,
+                })
+            }
+            (
+                Self::SigningIn { identity, .. } | Self::Mfa { identity, .. },
+                LoginOutcome::Sso { url: _, state },
+            ) => Ok(Self::Sso {
+                identity: identity.clone(),
+                state,
+            }),
+            (Self::SigningIn { .. } | Self::Mfa { .. }, LoginOutcome::Captcha) => {
+                Err(Error::CaptchaRequired)
+            }
+            (Self::SigningIn { .. }, LoginOutcome::Unverified) => Ok(Self::Failed(
+                "this account has to be verified before it can sign in".to_owned(),
+            )),
+            (Self::Mfa { .. }, LoginOutcome::SignedIn(session)) => Ok(Self::SignedIn { session }),
+            // The instance refused, which ends the flow with what it said.
+            (_, LoginOutcome::Refused) => {
+                Ok(Self::Failed("the instance refused the sign-in".to_owned()))
+            }
+            (_, outcome) => Err(Error::validation(format!(
+                "the sign-in is not waiting for {outcome:?}"
+            ))),
+        }
+    }
+
+    /// Stops the flow, keeping what went wrong to show.
+    #[must_use]
+    pub fn failed(&self, reason: impl Into<String>) -> Self {
+        Self::Failed(reason.into())
+    }
+
+    /// Whether the flow has finished, one way or the other.
+    #[must_use]
+    pub const fn is_finished(&self) -> bool {
+        matches!(
+            self,
+            Self::SignedIn { .. } | Self::Failed(_) | Self::Cancelled
+        )
+    }
+}
+
+/// An ALTCHA v2 challenge, which Fluxer uses instead of a browser CAPTCHA.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct AltchaChallenge {
+    /// The challenge, base64 of the JSON below.
+    pub challenge: String,
+    /// The largest number to try, when the instance gives it separately.
+    #[serde(default)]
+    pub maxnumber: Option<u64>,
+    /// The salt the solution is hashed with.
+    #[serde(default)]
+    pub salt: Option<String>,
+    /// The algorithm, which Yapfast checks before spending any work.
+    #[serde(default)]
+    pub algorithm: Option<String>,
+}
+
+/// The parameters an ALTCHA challenge actually asks for.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct AltchaParams {
+    /// The algorithm: `PBKDF2/SHA-256` is the only one Yapfast solves.
+    pub algorithm: String,
+    /// The challenge, which the key derivation starts from.
+    pub challenge: String,
+    /// The salt, which grows with each wrong number.
+    pub salt: String,
+    /// The signature Yapfast does not verify: the instance checks it.
+    #[serde(default)]
+    pub signature: Option<String>,
+    /// The number to find.
+    #[serde(default)]
+    pub maxnumber: Option<u64>,
+}
+
+impl AltchaChallenge {
+    /// The parameters inside the challenge.
+    pub fn params(&self) -> Result<AltchaParams, Error> {
+        let raw = base64_decode(&self.challenge)
+            .ok_or_else(|| Error::api("the CAPTCHA challenge is not base64"))?;
+        let mut params: AltchaParams = serde_json::from_slice(&raw)
+            .map_err(|err| Error::api(format!("the CAPTCHA challenge is not Fluxer's: {err}")))?;
+        if params.maxnumber.is_none() {
+            params.maxnumber = self.maxnumber;
+        }
+        if params.salt.is_empty()
+            && let Some(salt) = &self.salt
+        {
+            params.salt.clone_from(salt);
+        }
+        if params.algorithm.is_empty()
+            && let Some(algorithm) = &self.algorithm
+        {
+            params.algorithm.clone_from(algorithm);
+        }
+        Ok(params)
+    }
+}
+
+/// A solved challenge: what goes in `X-Captcha-Token`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AltchaSolution {
+    /// The number that matched.
+    pub number: u64,
+    /// The token to send: the solution, base64.
+    pub token: Secret,
+}
+
+/// Solves an ALTCHA challenge, trying at most `max_attempts` numbers.
+///
+/// A solution is the number whose `PBKDF2/SHA-256` digest of the salt with that
+/// number appended, salted again with the salt itself, spells the digest the
+/// payload carries. The loop is bounded so a hostile challenge cannot spin a
+/// core forever, and it is cheap enough to run on the caller's own thread
+/// rather than in the window; a challenge this derivation does not solve ends
+/// as [`Error::CaptchaRequired`], which the sign-in shows rather than retrying.
+pub fn solve_altcha(
+    challenge: &AltchaChallenge,
+    max_attempts: u64,
+) -> Result<AltchaSolution, Error> {
+    let params = challenge.params()?;
+    if params.algorithm != "PBKDF2/SHA-256" {
+        return Err(Error::Capability(format!(
+            "this instance's CAPTCHA uses {}, which Yapfast cannot solve",
+            params.algorithm
+        )));
+    }
+    let limit = params.maxnumber.unwrap_or(max_attempts).min(max_attempts);
+    for number in 0..=limit {
+        let salt = format!("{}{}", params.salt, number);
+        let digest = pbkdf2_sha256(salt.as_bytes(), params.salt.as_bytes(), 1).0;
+        let hash = hex(&digest);
+        if hash == params.challenge {
+            let solution = serde_json::json!({
+                "algorithm": params.algorithm,
+                "challenge": params.challenge,
+                "number": number,
+                "salt": params.salt,
+                "signature": params.signature,
+            });
+            let token = base64_encode(solution.to_string().as_bytes());
+            return Ok(AltchaSolution {
+                number,
+                token: Secret::new(token),
+            });
+        }
+    }
+    Err(Error::CaptchaRequired)
+}
+
+fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = Vec::with_capacity(text.len() * 3 / 4);
+    let mut buffer = 0u32;
+    let mut bits = 0u32;
+    for byte in text.bytes() {
+        if byte == b'=' {
+            break;
+        }
+        let value = match byte {
+            b'+' => 62,
+            b'/' => 63,
+            _ => {
+                let position = TABLE.iter().position(|&candidate| candidate == byte)?;
+                u8::try_from(position).ok()?
+            }
+        };
+        buffer = (buffer << 6) | u32::from(value);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(u8::try_from((buffer >> bits) & 0xff).ok()?);
+        }
+    }
+    Some(out)
+}
+
+fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        let value = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for i in 0..4 {
+            if i < chunk.len() + 1 {
+                let index = ((value >> (18 - 6 * i)) & 0x3f) as usize;
+                out.push(char::from(TABLE[index]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+fn hex(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        text.push(char::from(DIGITS[usize::from(byte >> 4)]));
+        text.push(char::from(DIGITS[usize::from(byte & 0x0f)]));
+    }
+    text
+}
+
+/// PBKDF2 with HMAC-SHA-256, which is all an ALTCHA v2 challenge needs.
+struct Digest32([u8; 32]);
+
+fn pbkdf2_sha256(password: &[u8], salt: &[u8], rounds: u32) -> Digest32 {
+    let mut key = [0u8; 32];
+    let mut previous = hmac(password, salt);
+    key.copy_from_slice(&previous);
+    for _ in 1..rounds {
+        previous = hmac(password, &previous);
+        for (byte, next) in key.iter_mut().zip(previous.iter()) {
+            *byte ^= next;
+        }
+    }
+    Digest32(key)
+}
+
+fn hmac(key: &[u8], message: &[u8]) -> [u8; 32] {
+    let mut block = [0u8; 64];
+    if key.len() > 64 {
+        let digest = Sha256::digest(key);
+        block[..32].copy_from_slice(&digest);
+    } else {
+        block[..key.len()].copy_from_slice(key);
+    }
+    let mut inner = Sha256::new();
+    let mut outer = Sha256::new();
+    for byte in block {
+        inner.update([byte ^ 0x36]);
+        outer.update([byte ^ 0x5c]);
+    }
+    inner.update(message);
+    let inner = inner.finalize();
+    outer.update(inner);
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&outer.finalize());
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::instance::{AddressPolicy, Limits, Origin, RawEndpoints};
+
+    fn discovered(identity: Identity, captcha: Captcha) -> Discovered {
+        let origin = Origin::parse("https://fluxer.com", AddressPolicy::default()).unwrap();
+        let endpoints = RawEndpoints {
+            api_public: Some("https://fluxer.com".to_owned()),
+            gateway: Some("wss://fluxer.com/gateway".to_owned()),
+            media: Some("https://fluxer.com/media".to_owned()),
+            static_cdn: Some("https://fluxer.com/static".to_owned()),
+            marketing: Some("https://fluxer.com".to_owned()),
+            ..RawEndpoints::default()
+        };
+        Discovered {
+            origin: origin.clone(),
+            version: 1,
+            endpoints: endpoints.validate(&origin).unwrap(),
+            features: Features {
+                account_identity: identity,
+                captcha,
+                registration: crate::instance::Registration::Invite,
+                ..Features::default()
+            },
+            limits: Limits::default(),
+        }
+    }
+
+    #[test]
+    fn a_session_never_prints_its_token() {
+        let session = Session::new("very-secret");
+        assert!(!format!("{session:?}").contains("very-secret"));
+        assert!(format!("{session:?}").contains("<redacted>"));
+        assert_eq!(session.token.expose(), "very-secret");
+    }
+
+    #[test]
+    fn a_login_request_never_prints_its_password() {
+        let identity = LoginIdentity::Username("ann".to_owned());
+        let request = LoginRequest::new(&identity, Secret::new("hunter2"))
+            .with_mfa(Secret::new("123456"))
+            .with_captcha(Secret::new("solution"));
+        let debug = format!("{request:?}");
+        assert!(!debug.contains("hunter2"), "{debug}");
+        assert!(!debug.contains("123456"), "{debug}");
+        assert!(!debug.contains("solution"), "{debug}");
+
+        // The body does carry them: it is what Fluxer is sent.
+        let json = request.json();
+        assert_eq!(json["login"], "ann");
+        assert_eq!(json["password"], "hunter2");
+        assert_eq!(json["mfa_code"], "123456");
+        assert_eq!(json["captcha_token"], "solution");
+        assert_eq!(json.to_string().matches("login").count(), 1);
+    }
+
+    #[test]
+    fn a_bare_login_request_carries_no_second_step() {
+        let identity = LoginIdentity::Username("ann".to_owned());
+        let json = LoginRequest::new(&identity, Secret::new("p")).json();
+        assert!(json.get("mfa_code").is_none());
+        assert!(json.get("captcha_token").is_none());
+    }
+
+    #[test]
+    fn the_identity_follows_the_instance() {
+        let email = LoginIdentity::parse("ann@example.com", Identity::UsernameOrEmail).unwrap();
+        assert_eq!(email, LoginIdentity::Email("ann@example.com".to_owned()));
+        let name = LoginIdentity::parse("  ann ", Identity::UsernameOrEmail).unwrap();
+        assert_eq!(name, LoginIdentity::Username("ann".to_owned()));
+
+        assert!(LoginIdentity::parse("ann", Identity::Email).is_err());
+        assert!(LoginIdentity::parse("ann@example.com", Identity::Username).is_err());
+        assert!(LoginIdentity::parse("ann@example.com", Identity::Email).is_ok());
+        assert!(LoginIdentity::parse("", Identity::UsernameOrEmail).is_err());
+        assert!(LoginIdentity::parse("   ", Identity::Username).is_err());
+        assert!(LoginIdentity::parse("@example.com", Identity::Email).is_err());
+        assert!(LoginIdentity::parse("ann@", Identity::Email).is_err());
+        assert!(LoginIdentity::parse("an\nn", Identity::Username).is_err());
+        assert!(LoginIdentity::parse(&"a".repeat(255), Identity::Username).is_err());
+        // What this build does not know is a user name, which the instance
+        // refuses if it wanted something else.
+        assert!(LoginIdentity::parse("ann", Identity::Unknown).is_ok());
+    }
+
+    #[test]
+    fn only_a_user_session_may_call_a_route() {
+        assert!(Credential::User.require_user().is_ok());
+        for credential in [Credential::Bot, Credential::OAuth2, Credential::Admin] {
+            let error = credential.require_user().expect_err("not a person's");
+            assert!(error.to_string().contains("Yapfast signs in as a person"));
+        }
+    }
+
+    #[test]
+    fn signing_in_goes_through_its_steps() {
+        let flow = Flow::start(discovered(Identity::UsernameOrEmail, Captcha::None));
+        let flow = flow
+            .begin(LoginIdentity::Username("ann".to_owned()))
+            .expect("a start");
+        assert!(matches!(flow, Flow::SigningIn { .. }));
+
+        let flow = flow
+            .answered(LoginOutcome::Mfa(MfaChallenge::Totp { expiry_ms: 30_000 }))
+            .expect("a code is asked for");
+        assert!(matches!(flow, Flow::Mfa { .. }));
+        assert!(!flow.is_finished());
+
+        let flow = flow
+            .answered(LoginOutcome::SignedIn(Session::new("token")))
+            .expect("signed in");
+        assert!(flow.is_finished());
+        match flow {
+            Flow::SignedIn { session } => assert_eq!(session.token.expose(), "token"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_flow_that_is_not_waiting_is_refused() {
+        let flow = Flow::start(discovered(Identity::Username, Captcha::None));
+        // Nothing has been typed, so there is nothing to answer.
+        assert!(
+            flow.answered(LoginOutcome::SignedIn(Session::new("t")))
+                .is_err()
+        );
+
+        let flow = flow
+            .begin(LoginIdentity::Username("ann".to_owned()))
+            .unwrap();
+        // A start cannot be started again.
+        assert!(
+            flow.begin(LoginIdentity::Username("ann".to_owned()))
+                .is_err()
+        );
+
+        let cancelled = Flow::Cancelled;
+        assert!(cancelled.is_finished());
+        assert!(
+            cancelled
+                .begin(LoginIdentity::Username("ann".to_owned()))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_captcha_and_an_unverifiable_instance_stop_the_flow() {
+        let unsupported = Flow::start(discovered(Identity::Username, Captcha::Unsupported));
+        let error = unsupported
+            .begin(LoginIdentity::Username("ann".to_owned()))
+            .expect_err("a CAPTCHA Yapfast cannot answer");
+        assert!(error.to_string().contains("cannot answer"));
+
+        let captcha = Flow::start(discovered(Identity::Username, Captcha::Altcha))
+            .begin(LoginIdentity::Username("ann".to_owned()))
+            .unwrap()
+            .answered(LoginOutcome::Captcha)
+            .expect_err("a challenge");
+        assert_eq!(captcha, Error::CaptchaRequired);
+    }
+
+    #[test]
+    fn a_security_key_is_asked_of_the_platform_and_answered_by_it() {
+        let flow = Flow::start(discovered(Identity::Username, Captcha::None))
+            .begin(LoginIdentity::Username("ann".to_owned()))
+            .unwrap();
+        // The challenge reaches the platform's own API as it came, and the
+        // flow waits for the answer rather than refusing the account.
+        let request = webauthn::Request {
+            challenge: "AAECAwQFBgc".to_owned(),
+            rp_id: "fluxer.com".to_owned(),
+            allow_credentials: Vec::new(),
+            timeout_ms: 60_000,
+            user_verification: webauthn::UserVerification::Preferred,
+        };
+        let next = flow
+            .answered(LoginOutcome::Mfa(MfaChallenge::WebAuthn(request.clone())))
+            .expect("a key can be asked");
+        match next {
+            Flow::Mfa {
+                challenge: MfaChallenge::WebAuthn(asked),
+                ..
+            } => assert_eq!(asked, request),
+            other => panic!("{other:?}"),
+        }
+        assert!(MfaChallenge::WebAuthn(request).is_answerable());
+        assert!(MfaChallenge::Recovery.is_answerable());
+    }
+
+    #[test]
+    fn unverified_and_single_sign_on_are_states_of_their_own() {
+        let flow = Flow::start(discovered(Identity::Username, Captcha::None))
+            .begin(LoginIdentity::Username("ann".to_owned()))
+            .unwrap();
+        let sso = flow
+            .answered(LoginOutcome::Sso {
+                url: "https://fluxer.com/sso?state=xyz".to_owned(),
+                state: "xyz".to_owned(),
+            })
+            .unwrap();
+        match &sso {
+            Flow::Sso { state, identity } => {
+                assert_eq!(state, "xyz");
+                assert_eq!(identity.as_str(), "ann");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(!sso.is_finished());
+
+        let unverified = flow
+            .answered(LoginOutcome::Unverified)
+            .expect("a state to show");
+        assert!(unverified.is_finished());
+        assert!(matches!(unverified, Flow::Failed(_)));
+    }
+
+    #[test]
+    fn sudo_mode_expires_and_carries_its_own_header() {
+        let sudo = Sudo {
+            jwt: Secret::new("proof"),
+            expires_at_ms: 1_000,
+        };
+        assert!(sudo.is_valid(999));
+        assert!(!sudo.is_valid(1_000));
+        assert!(!sudo.is_valid(1_001));
+        let (name, value) = sudo.header();
+        assert_eq!(name, "X-Fluxer-Sudo-Mode-JWT");
+        assert_eq!(value, "proof");
+        assert!(!format!("{sudo:?}").contains("proof"));
+    }
+
+    #[test]
+    fn a_session_record_names_the_account_it_belongs_to() {
+        let record = SessionRecord {
+            account: crate::id::FluxerAccountId::new(),
+            instance: crate::id::FluxerInstanceKey::official(),
+            user: crate::id::FluxerUserId::parse("10").unwrap(),
+            sudo_until_ms: None,
+        };
+        let key = record.keyring_entry();
+        let other = SessionRecord {
+            account: crate::id::FluxerAccountId::new(),
+            ..record
+        };
+        assert_ne!(key, other.keyring_entry());
+        assert!(key.starts_with("yapfast-fluxer:"));
+        assert!(!key.contains("token"));
+    }
+
+    fn challenge_for(number: u64, algorithm: &str) -> AltchaChallenge {
+        let salt = "salt".to_owned();
+        let digest = pbkdf2_sha256(format!("{salt}{number}").as_bytes(), salt.as_bytes(), 1).0;
+        let params = serde_json::json!({
+            "algorithm": algorithm,
+            "challenge": hex(&digest),
+            "salt": salt,
+            "signature": "sig",
+            "maxnumber": 1000,
+        });
+        AltchaChallenge {
+            challenge: base64_encode(params.to_string().as_bytes()),
+            maxnumber: None,
+            salt: None,
+            algorithm: None,
+        }
+    }
+
+    #[test]
+    fn an_altcha_challenge_is_solved() {
+        let challenge = challenge_for(37, "PBKDF2/SHA-256");
+        let solution = solve_altcha(&challenge, 1000).expect("a solution");
+        assert_eq!(solution.number, 37);
+        let printed = format!("{:?}", solution.token);
+        assert!(!printed.contains(solution.token.expose()));
+
+        // The token is the solution, base64, as the instance reads it.
+        let raw = base64_decode(solution.token.expose()).expect("base64");
+        let json: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(json["number"], 37);
+        assert_eq!(json["algorithm"], "PBKDF2/SHA-256");
+        assert_eq!(json["signature"], "sig");
+
+        // Number zero is a solution too, and the first one tried.
+        assert_eq!(
+            solve_altcha(&challenge_for(0, "PBKDF2/SHA-256"), 1000)
+                .unwrap()
+                .number,
+            0
+        );
+    }
+
+    #[test]
+    fn an_unsolvable_challenge_is_refused() {
+        let other_algorithm = solve_altcha(&challenge_for(7, "SHA-512"), 1000)
+            .expect_err("an algorithm Yapfast cannot solve");
+        assert!(other_algorithm.to_string().contains("SHA-512"));
+
+        // A challenge no number in range matches runs out rather than spins.
+        let mut challenge = challenge_for(999, "PBKDF2/SHA-256");
+        let params = serde_json::json!({
+            "algorithm": "PBKDF2/SHA-256",
+            "challenge": "00",
+            "salt": "salt",
+            "maxnumber": 5,
+        });
+        challenge.challenge = base64_encode(params.to_string().as_bytes());
+        assert_eq!(
+            solve_altcha(&challenge, 1000).unwrap_err(),
+            Error::CaptchaRequired
+        );
+
+        // Empty and malformed payloads are refused, not guessed at.
+        let mut empty = challenge.clone();
+        empty.challenge = String::new();
+        assert!(solve_altcha(&empty, 10).is_err());
+        let mut garbage = challenge;
+        garbage.challenge = "!!!".to_owned();
+        assert!(solve_altcha(&garbage, 10).is_err());
+    }
+
+    #[test]
+    fn base64_round_trips_every_length() {
+        for length in 0..9usize {
+            let bytes: Vec<u8> = (0..length).map(|i| (i as u8) * 37 + 1).collect();
+            let encoded = base64_encode(&bytes);
+            assert_eq!(encoded.len() % 4, 0, "{encoded}");
+            assert_eq!(base64_decode(&encoded).as_deref(), Some(bytes.as_slice()));
+        }
+        assert_eq!(base64_encode(b"f"), "Zg==");
+        assert_eq!(base64_encode(b"fo"), "Zm8=");
+        assert_eq!(base64_encode(b"foo"), "Zm9v");
+        assert_eq!(base64_encode(b""), "");
+    }
+}

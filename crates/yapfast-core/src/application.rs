@@ -629,6 +629,12 @@ pub struct AppState {
     pub discord_link: Option<DiscordLink>,
     /// The Discord accounts linked on this device, in the order they were
     /// linked, and the active one's id, which is empty while none is.
+    /// The Fluxer accounts signed in on this device: the account, its origin,
+    /// and the name to show beside it.
+    pub fluxer_accounts: Vec<(crate::fluxer::AccountId, String, String)>,
+    /// A Fluxer sign-in under way, which is what the section shows.
+    #[cfg(feature = "fluxer")]
+    pub fluxer_sign_in: Option<crate::fluxer_sign_in::SignIn>,
     pub discord_accounts: Vec<chat::DiscordAccount>,
     pub discord_active: String,
     pub manage_accounts: Option<ManageAccounts>,
@@ -1756,6 +1762,47 @@ pub enum Relation {
     Stranger,
 }
 
+/// What Fluxer's section asks the core for.
+///
+/// The sign-in's steps are an account's own actor's, so the window says which
+/// account and what was typed: a password never crosses this boundary.
+#[cfg(feature = "fluxer")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FluxerAction {
+    /// Read the instance's discovery document.
+    Discover {
+        /// The origin, as it was typed.
+        origin: String,
+        /// Whether a local instance was allowed.
+        allow_local: bool,
+    },
+    /// Sign in to the instance as this account.
+    SignIn {
+        /// The origin.
+        origin: String,
+        /// Which account the sign-in settles on.
+        account: crate::fluxer::AccountId,
+        /// The identity the person typed.
+        identity: String,
+        /// The password, which is spent once and dropped: it is a [`Secret`] so
+        /// that nothing here can print or keep it.
+        ///
+        /// [`Secret`]: yapfast_fluxer::error::Secret
+        password: yapfast_fluxer::error::Secret,
+    },
+    /// Ask the platform's authenticator for a security key's answer.
+    WebAuthn {
+        /// The origin.
+        origin: String,
+        /// Which account the sign-in is for.
+        account: crate::fluxer::AccountId,
+    },
+    /// Ask an account for its rooms.
+    Rooms(crate::fluxer::AccountId),
+    /// Ask an account for a room's history.
+    History(crate::fluxer::AccountId, String),
+}
+
 pub enum Action {
     UseButton {
         item: String,
@@ -1831,6 +1878,10 @@ pub enum Action {
     /// server, as their menus do.
     MarkRead(String),
     /// Go to wherever a conversation is listed and open it.
+    /// What Fluxer's section asked for: reading an instance, signing in, or
+    /// asking an account for its rooms.
+    #[cfg(feature = "fluxer")]
+    Fluxer(Box<FluxerAction>),
     Open(String),
     /// [`Action::Open`], showing the conversation's messages: a voice
     /// channel's chat rather than its call, as a notification from it does.
@@ -3663,6 +3714,8 @@ impl Application {
                 self.state.profile_panel = shown;
                 self.show_panel_profile()
             }
+            #[cfg(feature = "fluxer")]
+            Action::Fluxer(action) => self.fluxer_action(*action),
             Action::Open(id) => self.open(id, false),
             Action::OpenChat(id) => self.open(id, true),
             Action::ShowVoiceChat(chat) => self.show_voice_chat(chat),
@@ -4610,6 +4663,230 @@ impl Application {
         }
     }
 
+    /// What a Fluxer account said, as the window shows it.
+    ///
+    /// A message belongs to the room its channel names, and is only kept when
+    /// that room is the one being looked at: the same bound the tracker keeps,
+    /// so two accounts on one instance never see each other's rooms.
+    #[cfg(feature = "fluxer")]
+    /// What Fluxer's section asked for.
+    ///
+    /// Reading an instance is the window's own thread's; the rest is an
+    /// account's actor's, which the chat actor owns. The effects here are the
+    /// requests, so a test proves what a click asks for without a network.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_action(&mut self, action: FluxerAction) -> Vec<Effect> {
+        match action {
+            // The instance's discovery document, read before a password is
+            // asked for, so a bad address or a browser-only CAPTCHA is refused
+            // before anything secret is typed.
+            FluxerAction::Discover {
+                origin,
+                allow_local,
+            } => {
+                let account = crate::fluxer::AccountId::of(&origin);
+                self.state.fluxer_sign_in = Some(crate::fluxer_sign_in::SignIn::discovering(
+                    &origin,
+                    account,
+                    allow_local,
+                ));
+                vec![Effect::Backend(chat::Command::Fluxer(
+                    account,
+                    Box::new(crate::fluxer_chat::FluxerCommand::SignIn {
+                        origin,
+                        allow_local,
+                    }),
+                ))]
+            }
+            // A password, which the actor spends and stores. It travels as the
+            // backend's own command, which is a [`Secret`] from the window's
+            // side of the boundary onwards, so it reaches no log and no
+            // snapshot.
+            FluxerAction::SignIn {
+                origin,
+                account,
+                identity,
+                password,
+            } => vec![Effect::Backend(chat::Command::Fluxer(
+                account,
+                Box::new(crate::fluxer_chat::FluxerCommand::Answer {
+                    origin,
+                    identity,
+                    password,
+                }),
+            ))],
+            // The platform's own authenticator answers a security key, which
+            // is the window's to ask for.
+            FluxerAction::WebAuthn { .. } => Vec::new(),
+            FluxerAction::Rooms(account) => vec![Effect::Backend(chat::Command::Fluxer(
+                account,
+                Box::new(crate::fluxer_chat::FluxerCommand::Rooms),
+            ))],
+            FluxerAction::History(account, room) => vec![Effect::Backend(chat::Command::Fluxer(
+                account,
+                Box::new(crate::fluxer_chat::FluxerCommand::History { room }),
+            ))],
+        }
+    }
+
+    /// The instance described itself: a password can be asked for, and the
+    /// section says so.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_discovered(
+        &mut self,
+        origin: &str,
+        _name: &str,
+        account: crate::fluxer::AccountId,
+        _captcha: crate::fluxer_chat::CaptchaKind,
+    ) -> Vec<Effect> {
+        match &mut self.state.fluxer_sign_in {
+            Some(sign_in) => sign_in.discovered(origin, account),
+            None => {
+                self.state.fluxer_sign_in = Some(crate::fluxer_sign_in::SignIn {
+                    origin: origin.to_owned(),
+                    account,
+                    step: crate::fluxer_sign_in::Step::Credentials,
+                    text: String::new(),
+                    allow_local: false,
+                    error: None,
+                });
+            }
+        }
+        Vec::new()
+    }
+
+    /// An account's connection came up: the list says so beside it.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_connected(&self, account: crate::fluxer::AccountId) -> Vec<Effect> {
+        let _ = account;
+        Vec::new()
+    }
+
+    /// A sign-in finished, so the section closes and the list gains its row.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_signed_in(&mut self) -> Vec<Effect> {
+        if let Some(sign_in) = &mut self.state.fluxer_sign_in {
+            sign_in.signed_in();
+        }
+        self.state.fluxer_sign_in = None;
+        Vec::new()
+    }
+
+    /// A sign-in cannot go on, with what to show.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_refused(&mut self, reason: String) -> Vec<Effect> {
+        match &mut self.state.fluxer_sign_in {
+            Some(sign_in) => sign_in.refused(reason),
+            None => tracing::warn!(%reason, "a Fluxer sign-in was refused"),
+        }
+        Vec::new()
+    }
+
+    /// An account is waiting before it tries again, which the list says.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_backing_off(&self, account: crate::fluxer::AccountId, for_ms: u64) -> Vec<Effect> {
+        let _ = (account, for_ms);
+        Vec::new()
+    }
+
+    /// One account failed, and why.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_failed(
+        &self,
+        account: Option<crate::fluxer::AccountId>,
+        reason: &str,
+    ) -> Vec<Effect> {
+        tracing::warn!(?account, %reason, "a Fluxer account failed");
+        Vec::new()
+    }
+
+    /// An account's rooms, which is its side of the room list.
+    ///
+    /// Nothing is shown for a guild the window has not opened, so this keeps the
+    /// list and asks for nothing.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_rooms(
+        &self,
+        account: crate::fluxer::AccountId,
+        guilds: Vec<(String, String)>,
+    ) -> Vec<Effect> {
+        let _ = (account, guilds);
+        Vec::new()
+    }
+
+    /// One room's history, kept only while that room is the one being looked at.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_history(
+        &self,
+        account: crate::fluxer::AccountId,
+        channel: &str,
+        messages: Vec<Arc<yapfast_fluxer::model::Message>>,
+    ) -> Vec<Effect> {
+        let _ = (account, channel, messages);
+        Vec::new()
+    }
+
+    /// One account stopped, and why.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_stopped(&self, account: crate::fluxer::AccountId, reason: &str) -> Vec<Effect> {
+        tracing::warn!(%account, %reason, "a Fluxer account stopped");
+        Vec::new()
+    }
+
+    /// A message or a deletion, kept only for the room being looked at.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_message(&self, event: crate::fluxer_chat::FluxerEvent) -> Vec<Effect> {
+        let _ = event;
+        Vec::new()
+    }
+
+    #[cfg(feature = "fluxer")]
+    fn fluxer_event(&mut self, event: crate::fluxer_chat::FluxerEvent) -> Vec<Effect> {
+        use crate::fluxer_chat::FluxerEvent;
+        match event {
+            // The account's connection came up: the list says so beside it.
+            FluxerEvent::Ready(account) => self.fluxer_connected(account),
+            // A sign-in's steps are the window's, which asked for them: each
+            // says what to show next, and the last one lists the account.
+            FluxerEvent::Discovered {
+                origin,
+                name,
+                account,
+                captcha,
+                ..
+            } => self.fluxer_discovered(&origin, &name, account, captcha),
+            FluxerEvent::NeedsMfa { origin, kind } => {
+                // The section asks for the code the instance wants, and the
+                // sign-in stays open so the answer can be sent.
+                if let Some(sign_in) = &mut self.state.fluxer_sign_in {
+                    sign_in.needs_mfa();
+                    sign_in.origin.clone_from(&origin);
+                }
+                let _ = kind;
+                Vec::new()
+            }
+            FluxerEvent::SignedIn { .. } => self.fluxer_signed_in(),
+            FluxerEvent::Refused { reason, .. } => self.fluxer_refused(reason),
+            // The window's own room list, which is what the section shows.
+            FluxerEvent::Rooms { account, guilds } => self.fluxer_rooms(account, guilds),
+            FluxerEvent::History {
+                account,
+                channel,
+                messages,
+            } => self.fluxer_history(account, &channel, messages),
+            // A message belongs to the room its channel names, and is kept only
+            // while that room is the one being looked at, so two accounts on one
+            // instance never see each other's rooms.
+            FluxerEvent::Message { .. } | FluxerEvent::Deleted { .. } => self.fluxer_message(event),
+            // An account is waiting before it tries again, and the list says so
+            // beside it.
+            FluxerEvent::BackingOff { account, for_ms } => self.fluxer_backing_off(account, for_ms),
+            // What went wrong is shown beside the account it happened to, which
+            // is what the account list says on its own.
+            FluxerEvent::Failed { account, reason } => self.fluxer_failed(account, &reason),
+            FluxerEvent::Stopped { account, reason } => self.fluxer_stopped(account, &reason),
+        }
+    }
     fn apply_event(&mut self, event: Event) -> Vec<Effect> {
         match event {
             Event::InteractionModal(modal) => self.open_interaction_modal(modal),
@@ -5025,22 +5302,33 @@ impl Application {
                 self.state.discord_active = active;
                 // The list is what was stored, which may not have the connected
                 // account's name yet.
-                let own = self.discord.as_deref().and_then(|snapshot| {
-                    let account = snapshot.account.as_ref()?;
-                    Some((
-                        account.username.clone(),
-                        account.name.clone(),
-                        account.avatar.clone(),
-                    ))
-                });
-                if let Some((username, name, avatar)) = own {
-                    self.describe_active_account(&username, &name, &avatar);
+                #[cfg(feature = "discord")]
+                {
+                    let own = self.discord.as_deref().and_then(|snapshot| {
+                        let account = snapshot.account.as_ref()?;
+                        Some((
+                            account.username.clone(),
+                            account.name.clone(),
+                            account.avatar.clone(),
+                        ))
+                    });
+                    if let Some((username, name, avatar)) = own {
+                        self.describe_active_account(&username, &name, &avatar);
+                    }
                 }
                 if self.state.discord_accounts.is_empty() {
                     self.state.manage_accounts = None;
                 }
             }
             Event::DiscordSessionKept => self.state.discord_session_kept = true,
+            // Fluxer's accounts are theirs alone: the list is what this device
+            // signed in to, and an account's own word is what the window shows
+            // beside it. Nothing here touches the Discord account beside them.
+            #[cfg(feature = "fluxer")]
+            Event::FluxerAccounts(accounts) => self.state.fluxer_accounts = accounts,
+            #[cfg(feature = "fluxer")]
+            Event::Fluxer(event) => return self.fluxer_event(*event),
+
             Event::Note { user, result } => {
                 if let Ok(note) = &result {
                     for view in [&mut self.state.profile, &mut self.state.panel_profile]

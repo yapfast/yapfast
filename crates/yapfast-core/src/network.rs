@@ -10,12 +10,17 @@ pub enum Network {
     #[default]
     Matrix,
     Discord,
+    /// Fluxer, whose ids name their account: `f:<account>:g:<guild>:c:<channel>`
+    /// and `f:<account>:dm:<channel>`; see [`crate::fluxer`].
+    Fluxer,
 }
 
 impl Network {
     /// The network a room or server id names.
     pub fn of(id: &str) -> Self {
-        if id.starts_with(crate::discord::PREFIX) {
+        if crate::fluxer::is_fluxer_id(id) {
+            Self::Fluxer
+        } else if id.starts_with(crate::discord::PREFIX) {
             Self::Discord
         } else {
             Self::Matrix
@@ -38,6 +43,19 @@ impl Network {
             Self::Discord => Capabilities {
                 forward: true,
                 spoilers: true,
+                categories: true,
+                dm_calls: true,
+                pins: true,
+                search: true,
+                group_dms: true,
+                threads: true,
+            },
+            // What Fluxer offers once discovery says so; a room whose instance
+            // has voice or search turned off hides them, so this is the most it
+            // can be rather than the least.
+            Self::Fluxer => Capabilities {
+                forward: true,
+                spoilers: false,
                 categories: true,
                 dm_calls: true,
                 pins: true,
@@ -93,5 +111,9 @@ mod tests {
             Network::Discord
         );
         assert_eq!(Network::of(""), Network::Matrix);
+        assert_eq!(
+            Network::of("f:4f1e7f5c-2d3a-4b8e-9c7a-1b2c3d4e5f60:g:10:c:11"),
+            Network::Fluxer
+        );
     }
 }

@@ -2,8 +2,12 @@
 //! Matrix and Discord are the `matrix` and `discord` Cargo features.
 // Matrix sync's encrypted-event futures exceed rustc's default trait depth.
 #![recursion_limit = "256"]
-// A build without networks only runs the preview and device checks.
-#![cfg_attr(not(any(feature = "matrix", feature = "discord")), allow(dead_code))]
+// A build without networks only runs the preview and device checks, so items
+// only a network reaches are unused here rather than dead.
+#![cfg_attr(
+    not(any(feature = "matrix", feature = "discord")),
+    allow(dead_code, reason = "a build without networks runs the preview only")
+)]
 
 use anyhow::Context;
 /// The Discord protocol, for clients that hand the application Discord's
@@ -48,6 +52,17 @@ pub mod emoji;
 pub mod encode;
 #[cfg(feature = "matrix")]
 pub mod experiment;
+// Fluxer's ids are core's own, so the network and room ids work in every
+// build; the protocol and the accounts are what the feature adds.
+pub mod fluxer;
+#[cfg(feature = "fluxer")]
+pub mod fluxer_chat;
+#[cfg(feature = "fluxer")]
+pub mod fluxer_sign_in;
+#[cfg(feature = "fluxer")]
+pub mod fluxer_store;
+#[cfg(feature = "fluxer")]
+pub mod fluxer_voice;
 pub mod frames;
 pub mod keybinds;
 pub mod layout_file;

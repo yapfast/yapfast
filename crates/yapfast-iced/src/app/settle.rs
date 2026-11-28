@@ -37,6 +37,9 @@ impl App {
                 self.themes.unfocused(&self.theme.id),
             ),
             account: &self.account,
+
+            #[cfg(feature = "fluxer")]
+            fluxer: &self.fluxer,
             build: &self.build,
             video: &self.video,
             scale: self.device_scale(),

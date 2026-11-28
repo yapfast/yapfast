@@ -319,7 +319,13 @@ can add Matrix:
 ```sh
 cargo build --release                    # Discord only
 cargo build --release --features matrix  # Discord and Matrix
+cargo build --release --features fluxer  # Discord and Fluxer
 ```
+
+Fluxer is its own feature, `fluxer`, and its own crate,
+`crates/yapfast-fluxer`; see [Fluxer](fluxer/README.md). It is off by default,
+so the release's build is unchanged, and it needs neither Matrix nor Discord:
+`cargo check -p yapfast-fluxer --profile fast` is the crate on its own.
 
 Releases are the Discord-only build: `nix/package.nix` (`buildFeatures`) and
 `scripts/package-linux.py` (`FEATURES`) name its features, `desktop,discord`,

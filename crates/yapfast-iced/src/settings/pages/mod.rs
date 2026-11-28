@@ -29,6 +29,8 @@ mod account;
 pub(super) use account::BLOCKED_STEP;
 mod advanced;
 mod discord;
+#[cfg(feature = "fluxer")]
+mod fluxer;
 mod games;
 pub use games::{block_game, open_detected_games_menu};
 mod messages;

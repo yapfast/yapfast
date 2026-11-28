@@ -7,7 +7,7 @@ publish = false
 license = "GPL-3.0-or-later"
 
 [workspace]
-members = ["crates/yapfast-core", "crates/yapfast-discord", "crates/yapfast-iced", "crates/yapfast-iced-kit", "testing/hosts"]
+members = ["crates/yapfast-core", "crates/yapfast-discord", "crates/yapfast-fluxer", "crates/yapfast-iced", "crates/yapfast-iced-kit", "testing/hosts"]
 default-members = ["."]
 exclude = ["vendor/matrix-rtc-livekit", "vendor/webrtc-sys", "vendor/davey", "vendor/deep_filter", "vendor/x264-src", "vendor/ffmpeg-src"]
 resolver = "3"
@@ -49,6 +49,9 @@ workspace = true
 # it; scripts/check --matrix checks the builds with Matrix.
 default = ["desktop", "discord"]
 matrix = ["yapfast-core/matrix", "yapfast-iced?/matrix"]
+# Fluxer beside Discord: its own accounts, discovery and Gateway, in a crate of
+# its own; see docs/fluxer/README.md.
+fluxer = ["yapfast-core/fluxer", "yapfast-iced?/fluxer"]
 # yapfast-core/default too, though it adds only discord: --workspace selects
 # yapfast-core with its default features, and without them here a plain
 # cargo build would have a feature set of its own and compile yapfast-core,

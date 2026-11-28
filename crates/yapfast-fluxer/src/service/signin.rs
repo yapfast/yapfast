@@ -1,0 +1,358 @@
+//! Signing in to an instance: from what a person typed to a stored session.
+//!
+//! This is the piece that turns a password into an account. It reads the
+//! instance's discovery document, checks the origin and every redirect against
+//! the address policy, posts the credentials through a client of its own — so a
+//! sign-in has its own rate limits and shares nothing with any running account
+//! — and reports what came back.
+//!
+//! Nothing here sleeps and nothing here keeps a password: [`SignIn::spend`]
+//! takes the password by value and drops it before it returns, whichever way
+//! the instance answered.
+
+use serde_json::Value;
+
+use crate::auth::{Flow, LoginIdentity, LoginOutcome, LoginRequest, MfaChallenge, Session};
+use crate::client::Client;
+use crate::error::{Error, Secret};
+use crate::http::rate_limit::Limiter;
+use crate::http::{Bounds, Session as Headers, Transport};
+use crate::id::{FluxerAccountId, FluxerAccountKey, FluxerUserId};
+use crate::instance::{AddressPolicy, Discovered, Origin, Resolver, discover};
+
+/// What a finished sign-in produced.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignedIn {
+    /// The session the instance issued.
+    pub session: Session,
+    /// The account's own user id there, as Fluxer numbers it.
+    pub user: String,
+    /// The name to show beside the account.
+    pub name: String,
+    /// The origin, normalised, which is what an account stores.
+    pub origin: String,
+}
+
+/// Where a sign-in has got to, with what to show for it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Step {
+    /// The instance described itself and is waiting for a password.
+    Ready {
+        /// What the instance published about itself.
+        discovered: Box<Discovered>,
+    },
+    /// A second factor is needed before the sign-in can go on.
+    Mfa(MfaChallenge),
+    /// Signed in, with the session to keep.
+    SignedIn(Box<SignedIn>),
+    /// Something went wrong, with what to show the person.
+    Failed(String),
+}
+
+/// Why a sign-in cannot go on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The instance's address, or one of its redirects, is not allowed.
+    Address(String),
+    /// The instance could not describe itself.
+    Discovery(String),
+    /// There is no such operation in this build, which would be a bug.
+    Unsupported(String),
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Address(why) | Self::Discovery(why) | Self::Unsupported(why) => f.write_str(why),
+        }
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+/// A sign-in under way at one instance.
+pub struct SignIn {
+    origin: Origin,
+    discovered: Discovered,
+    flow: Flow,
+}
+
+impl std::fmt::Debug for SignIn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The flow holds no password — `LoginRequest` drops it — so the whole
+        // object is safe to print.
+        f.debug_struct("SignIn")
+            .field("origin", &self.origin)
+            .field("flow", &self.flow)
+            .finish()
+    }
+}
+
+impl SignIn {
+    /// Reads `origin`'s discovery document, which decides whether a sign-in can
+    /// be attempted at all.
+    ///
+    /// The origin is checked against `policy` before anything is fetched, and
+    /// every redirect hop is checked the same way, so an instance that redirects
+    /// to a private address or another scheme is refused rather than signed in
+    /// to.
+    pub fn start(
+        typed: &str,
+        policy: AddressPolicy,
+        allow_local: bool,
+        transport: &dyn crate::instance::DiscoveryTransport,
+        resolver: &dyn Resolver,
+        bounds: &crate::instance::Bounds,
+    ) -> Result<Self, Refusal> {
+        // A local instance is only allowed when the caller asks for one *and*
+        // the policy already permits it, so a caller cannot widen the policy.
+        let policy = AddressPolicy {
+            allow_local: allow_local && policy.allow_local,
+        };
+        let origin =
+            Origin::parse(typed, policy).map_err(|error| Refusal::Address(error.to_string()))?;
+        let discovered = discover(&origin, transport, resolver, policy, bounds)
+            .map_err(|error| Refusal::Discovery(error.to_string()))?;
+        Ok(Self {
+            flow: Flow::start(discovered.clone()),
+            origin,
+            discovered,
+        })
+    }
+
+    /// Resumes a sign-in that was already signed in, which a restart needs to
+    /// keep the session it has.
+    #[must_use]
+    pub fn resumed(origin: Origin, discovered: Discovered, session: Session) -> Self {
+        Self {
+            origin,
+            discovered,
+            flow: Flow::SignedIn { session },
+        }
+    }
+
+    /// The instance's origin, normalised.
+    #[must_use]
+    pub fn origin(&self) -> &Origin {
+        &self.origin
+    }
+
+    /// What the instance published about itself.
+    #[must_use]
+    pub const fn discovered(&self) -> &Discovered {
+        &self.discovered
+    }
+
+    /// Where the sign-in has got to.
+    #[must_use]
+    pub fn step(&self) -> Step {
+        match &self.flow {
+            Flow::Start { discovered } => Step::Ready {
+                discovered: discovered.clone(),
+            },
+            Flow::Mfa { challenge, .. } => Step::Mfa(challenge.clone()),
+            Flow::SignedIn { session } => Step::SignedIn(Box::new(SignedIn {
+                session: session.clone(),
+                // The account's own id comes from `name_itself`, which is the
+                // only call that can know it.
+                user: String::new(),
+                name: String::new(),
+                origin: self.origin.to_string(),
+            })),
+            Flow::Failed(reason) => Step::Failed(reason.clone()),
+            Flow::Cancelled => Step::Failed("the sign-in was cancelled".to_owned()),
+            Flow::SigningIn { .. } => Step::Failed("this sign-in is already under way".to_owned()),
+            Flow::Sso { .. } => Step::Failed(
+                "this instance signs in through a browser, which Yapfast cannot complete for you"
+                    .to_owned(),
+            ),
+            Flow::Captcha { .. } => Step::Failed(
+                "this instance asks for a CAPTCHA before it signs anyone in".to_owned(),
+            ),
+        }
+    }
+
+    /// Spends a password on the instance.
+    ///
+    /// `captcha` is a solved ALTCHA token, when the instance asked for one, and
+    /// `mfa` a code, when that is what is missing. The password is dropped
+    /// before this returns.
+    pub fn spend(
+        &mut self,
+        password: Secret,
+        identity: &str,
+        captcha: Option<Secret>,
+        mfa: Option<Secret>,
+        transport: &dyn Transport,
+    ) -> Result<Step, Error> {
+        let parsed = match LoginIdentity::parse(identity, self.discovered.features.account_identity)
+        {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                // The password is dropped here rather than sent to an instance
+                // that would only refuse it.
+                drop(password);
+                self.flow = self.flow.failed(error.to_string());
+                return Ok(Step::Failed(error.to_string()));
+            }
+        };
+        // An instance whose CAPTCHA this build cannot answer is refused before a
+        // password is ever sent anywhere.
+        if let Err(error) = self.flow.begin(parsed.clone()) {
+            drop(password);
+            self.flow = self.flow.failed(error.to_string());
+            return Ok(Step::Failed(error.to_string()));
+        }
+        // The flow the request was made from, which is what `answered` checks
+        // the instance's reply against.
+        let flow = match &self.flow {
+            Flow::SigningIn { features, .. } => Flow::SigningIn {
+                identity: parsed.clone(),
+                features: features.clone(),
+            },
+            other => other.clone(),
+        };
+
+        let mut request = LoginRequest::new(&parsed, password);
+        if let Some(token) = captcha {
+            request = request.with_captcha(token);
+        }
+        if let Some(code) = mfa {
+            request = request.with_mfa(code);
+        }
+        let body = request.json();
+        drop(request);
+
+        let answered = self.post(&body, transport)?;
+        self.settle(flow, answered)
+    }
+
+    /// Posts the credentials, through a client that belongs to this sign-in and
+    /// nobody else.
+    ///
+    /// The session is anonymous: a sign-in carries no token, and its buckets are
+    /// its own, so an attempt in progress never spends a running account's
+    /// allowance.
+    fn post(&self, body: &Value, transport: &dyn Transport) -> Result<LoginOutcome, Error> {
+        let session = Headers {
+            token: Secret::new(String::new()),
+            language: "en".to_owned(),
+            user_agent: user_agent(),
+        };
+        let mut limiter = Limiter::new(std::time::Duration::from_secs(30));
+        let operation = crate::api::catalog::find("POST /v1/auth/login")
+            .ok_or_else(|| Error::unsupported("this build has no POST /v1/auth/login"))?;
+        let answer = Client {
+            session: &session,
+            limiter: &mut limiter,
+            transport,
+            endpoints: &self.discovered.endpoints,
+            bounds: Bounds::default(),
+        }
+        .call_with(operation, &[], &[], Some(body));
+        Ok(read_outcome(answer))
+    }
+
+    /// Moves the flow on with what the instance answered.
+    fn settle(&mut self, flow: Flow, outcome: LoginOutcome) -> Result<Step, Error> {
+        // `answered` needs the flow the request was made from, which `spend`
+        // kept; the state machine refuses anything it did not ask for.
+        let next = match flow.answered(outcome) {
+            Ok(next) => next,
+            Err(error) => {
+                let reason = error.to_string();
+                self.flow = self.flow.failed(reason.clone());
+                return Ok(Step::Failed(reason));
+            }
+        };
+        self.flow = next;
+        Ok(self.step())
+    }
+
+    /// Reads the account's own user and name, which a finished sign-in needs
+    /// before the account can be listed.
+    pub fn name_itself(
+        &mut self,
+        transport: &dyn Transport,
+        signed_in: &mut SignedIn,
+    ) -> Result<(), Error> {
+        let session = Headers {
+            token: signed_in.session.token.clone(),
+            language: "en".to_owned(),
+            user_agent: user_agent(),
+        };
+        let mut limiter = Limiter::new(std::time::Duration::from_secs(30));
+        let operation = crate::api::catalog::find("GET /v1/users/@me")
+            .ok_or_else(|| Error::unsupported("this build has no GET /v1/users/@me"))?;
+        let body = Client {
+            session: &session,
+            limiter: &mut limiter,
+            transport,
+            endpoints: &self.discovered.endpoints,
+            bounds: Bounds::default(),
+        }
+        .call(operation, &[])?;
+        let me = crate::model::read::<crate::model::User>("user", &body)?;
+        me.id.as_str().clone_into(&mut signed_in.user);
+        me.display_name().clone_into(&mut signed_in.name);
+        Ok(())
+    }
+
+    /// The key an account signed in to this instance is stored under.
+    #[must_use]
+    pub fn key(&self, account: FluxerAccountId, user: &str) -> Option<FluxerAccountKey> {
+        Some(FluxerAccountKey::new(
+            account,
+            self.origin.key(),
+            FluxerUserId::parse(user).ok()?,
+        ))
+    }
+}
+
+/// What Yapfast calls itself to an instance.
+fn user_agent() -> String {
+    format!("Yapfast/{}", env!("CARGO_PKG_VERSION"))
+}
+
+/// Reads a sign-in answer as what the instance meant.
+///
+/// A successful sign-in names a token, at the top level or under `token`; a
+/// second factor comes back as a challenge, and a CAPTCHA as a challenge that
+/// has to be solved before the request is repeated.
+fn read_outcome(answer: Result<Value, Error>) -> LoginOutcome {
+    let body = match answer {
+        Ok(body) => body,
+        // A refusal is not an outcome the flow can move on from: the caller
+        // shows what the instance said, which is the one thing a person can act
+        // on.
+        Err(_) => return LoginOutcome::Refused,
+    };
+    if let Some(token) = body
+        .get("token")
+        .or_else(|| body.get("session_token"))
+        .and_then(Value::as_str)
+    {
+        return LoginOutcome::SignedIn(Session::new(token));
+    }
+    if body.get("mfa").is_some_and(Value::is_boolean) {
+        let expiry_ms = body
+            .get("expiry_ms")
+            .and_then(Value::as_u64)
+            .unwrap_or_default();
+        return LoginOutcome::Mfa(MfaChallenge::Totp { expiry_ms });
+    }
+    if body.get("captcha").is_some() || body.get("altcha").is_some() {
+        return LoginOutcome::Captcha;
+    }
+    if body.get("unverified").is_some_and(Value::is_boolean) {
+        return LoginOutcome::Unverified;
+    }
+    // A second factor asked for by a second answer is a code, and the flow
+    // knows how to ask for one.
+    LoginOutcome::Mfa(MfaChallenge::Totp {
+        expiry_ms: body
+            .get("expiry_ms")
+            .and_then(Value::as_u64)
+            .unwrap_or_default(),
+    })
+}

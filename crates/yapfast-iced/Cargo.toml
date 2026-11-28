@@ -17,12 +17,16 @@ doctest = false
 # Matrix beside Discord: its sign-in in place of linking Discord, and the
 # banner that asks to verify the device.
 matrix = ["yapfast-core/matrix"]
+# Fluxer's accounts in the window: signing in to an instance, its server list
+# and its rooms.
+fluxer = ["yapfast-core/fluxer", "dep:yapfast-fluxer"]
 
 [dependencies]
 anyhow.workspace = true
 # The pieces the screens are built from.
 yapfast-iced-kit = { path = "../yapfast-iced-kit" }
 # Discord's names, activities and stream worker, which the window shows.
+yapfast-fluxer = { path = "../yapfast-fluxer", optional = true }
 yapfast-core = { path = "../yapfast-core", default-features = false, features = ["discord"] }
 tokio.workspace = true
 tracing.workspace = true

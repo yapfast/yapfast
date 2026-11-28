@@ -882,6 +882,7 @@ impl Matrix {
             // Matrix videos and voice messages are files to save for now.
             Command::Voice(_)
             | Command::Discord(_)
+            | Command::Fluxer(_, _)
             | Command::Aside(_)
             | Command::PlayVideo { .. }
             | Command::Video(_)
@@ -1962,6 +1963,7 @@ async fn publish_timeline(
                             url: None,
                             spoiler: false,
                             video: false,
+                            audio: false,
                             preview: cached.flatten(),
                             description: None,
                         }];
@@ -1984,6 +1986,7 @@ async fn publish_timeline(
                             url: None,
                             spoiler: false,
                             video: false,
+                            audio: false,
                             description: None,
                         }];
                     }
@@ -2005,6 +2008,7 @@ async fn publish_timeline(
                             url: None,
                             spoiler: false,
                             video: false,
+                            audio: false,
                             description: None,
                         }];
                     }
@@ -2026,6 +2030,7 @@ async fn publish_timeline(
                             url: None,
                             spoiler: false,
                             video: false,
+                            audio: true,
                             description: None,
                         }];
                     }

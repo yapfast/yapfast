@@ -1,0 +1,42 @@
+[package]
+name = "yapfast-fluxer"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Fluxer's protocol: discovery, authentication, HTTP, Gateway, state and voice; see docs/fluxer/README.md"
+
+[lints]
+workspace = true
+
+[lib]
+# No documentation examples run as tests: rustdoc would read the whole
+# crate on every `cargo test` for none.
+doctest = false
+
+[dependencies]
+# The digests an ALTCHA challenge is solved with, and nothing else's.
+sha2 = "0.10"
+# The real transport: the caller supplies it, and this is the one the desktop
+# supplies. Discovery and every API call go through it.
+reqwest = { version = "0.13", default-features = false, features = ["http2", "rustls-no-provider", "json", "stream", "gzip", "deflate", "zstd"] }
+futures-util.workspace = true
+# The TLS provider reqwest and the socket share, which the desktop installs
+# once at startup and this crate installs for itself in tests.
+rustls = { version = "0.23", features = ["aws_lc_rs"] }
+# The Gateway's socket, and its per-connection zstd stream.
+tokio-tungstenite = { version = "0.26", default-features = false, features = ["connect", "__rustls-tls"] }
+rustls-platform-verifier = "0.6"
+zstd = "0.13"
+serde.workspace = true
+serde_json.workspace = true
+# Instance origins, endpoint URLs and query strings.
+url.workspace = true
+# The account actor's channels, and cancellable waits for a bucket; `macros`
+# is for `select!`, which is how a wait is cancelled.
+tokio = { workspace = true, features = ["macros"] }
+uuid.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
