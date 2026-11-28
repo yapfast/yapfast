@@ -465,7 +465,11 @@ impl Account {
         Ok(())
     }
 
-    /// Searches a guild's messages.
+    /// Searches a guild's messages, one page at a time.
+    ///
+    /// The term goes in the body rather than the query string, so the page's own
+    /// cursor goes there too: a search reads newest first, and `offset` is what
+    /// asks for the next page of the same term.
     pub fn search(
         &mut self,
         transport: &dyn Transport,
@@ -473,12 +477,21 @@ impl Account {
         query: &str,
         page: &Page,
     ) -> Result<Vec<Message>, Error> {
-        let operation = named("POST /v1/search/messages")?;
+        let operation = named(crate::api::messages::MessageRoute::Search.key())?;
+        let mut body = json!({ "guild_id": guild.as_str(), "content": query });
+        if let Some(cursor) = &page.cursor {
+            let (name, value) = cursor.pair();
+            // An offset is a number to the instance, and the rest are ids.
+            body[name] = match name {
+                "offset" => json!(value.parse::<u64>().unwrap_or_default()),
+                _ => json!(value),
+            };
+        }
         let body = self.client(transport).call_with(
             operation,
             &[],
             &[("limit", page.limit.to_string())],
-            Some(&json!({ "guild_id": guild.as_str(), "content": query })),
+            Some(&body),
         )?;
         read_list::<Message>("message", &body)
     }

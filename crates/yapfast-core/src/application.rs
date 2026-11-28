@@ -1864,6 +1864,17 @@ pub enum FluxerAction {
         /// The message.
         item: String,
     },
+    /// Search a guild's messages.
+    Search {
+        /// The account.
+        account: crate::fluxer::AccountId,
+        /// The guild.
+        guild: String,
+        /// What to look for.
+        query: String,
+        /// Which page.
+        page: u32,
+    },
     /// Ask for a guild's active threads.
     Threads {
         /// The account.
@@ -4844,6 +4855,15 @@ impl Application {
             )],
             // The four newer areas: each names its account, because none of
             // them is a room, so nothing else can say whose it is.
+            FluxerAction::Search {
+                account,
+                guild,
+                query,
+                page,
+            } => vec![Self::fluxer_effect(
+                account,
+                crate::fluxer_chat::FluxerCommand::Search { guild, query, page },
+            )],
             FluxerAction::Threads { account, guild } => {
                 vec![Self::fluxer_effect(
                     account,
@@ -5036,6 +5056,18 @@ impl Application {
         Vec::new()
     }
 
+    /// A guild's messages matching a search.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_searched(
+        &self,
+        account: crate::fluxer::AccountId,
+        query: String,
+        messages: Vec<Arc<yapfast_fluxer::model::Message>>,
+    ) -> Vec<Effect> {
+        let _ = (account, query, messages);
+        Vec::new()
+    }
+
     /// A guild's active threads.
     #[cfg(feature = "fluxer")]
     fn fluxer_threads(
@@ -5173,6 +5205,11 @@ impl Application {
             // The window's own room list, which is what the section shows.
             FluxerEvent::Rooms { account, guilds } => self.fluxer_rooms(account, guilds),
             // The four newer areas, each shown beside the account it belongs to.
+            FluxerEvent::Searched {
+                account,
+                query,
+                messages,
+            } => self.fluxer_searched(account, query, messages),
             FluxerEvent::Threads { account, threads } => self.fluxer_threads(account, threads),
             FluxerEvent::ThreadCreated { account, thread } => {
                 self.fluxer_thread_created(account, thread)

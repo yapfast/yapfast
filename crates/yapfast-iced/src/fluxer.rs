@@ -80,7 +80,11 @@ pub enum Event {
     Browse,
     /// Joining a listed guild.
     Join(String),
-    /// What the GIF picker is searching for.
+    /// What the message search is looking for.
+    Search(String),
+    /// Running the search that was typed.
+    RunSearch,
+    // The GIF picker's own term.
     Gif(String),
     /// Sending the chosen GIF.
     SendGif(String),
@@ -100,6 +104,12 @@ pub struct Fluxer {
     pub listed: Vec<(String, String, Option<String>)>,
     /// Which page of the listing is shown.
     pub listed_page: u32,
+    /// What the message search is looking for.
+    pub search_query: String,
+    /// What the last search found, newest first.
+    pub results: Vec<rooms::Row>,
+    /// Whether a search is running, which the field says.
+    pub searching: bool,
     /// The GIFs the picker found, and what was searched for.
     pub gifs: Vec<yapfast_core::fluxer_chat::Gif>,
     /// What the picker is searching for.
@@ -206,6 +216,24 @@ impl Fluxer {
             Event::Join(guild) => {
                 if let Some(account) = self.section.active() {
                     self.queued.push(Request::JoinGuild { account, guild });
+                }
+            }
+            // The search is the window's own: it keeps the term so the field
+            // still shows it, and asks the account whose guild is showing.
+            Event::Search(query) => self.search_query = query,
+            Event::RunSearch => {
+                let query = self.search_query.trim().to_owned();
+                if !query.is_empty()
+                    && let (Some(account), Some(guild)) =
+                        (self.section.active(), self.section.guild.clone())
+                {
+                    self.searching = true;
+                    self.queued.push(Request::Search {
+                        account,
+                        guild,
+                        query,
+                        page: 0,
+                    });
                 }
             }
             Event::Gif(query) => {
@@ -399,6 +427,17 @@ pub fn action(request: Request) -> yapfast_core::application::Action {
         Request::Unreact { room, item, emoji } => {
             yapfast_core::application::FluxerAction::Unreact { room, item, emoji }
         }
+        Request::Search {
+            account,
+            guild,
+            query,
+            page,
+        } => yapfast_core::application::FluxerAction::Search {
+            account,
+            guild,
+            query,
+            page,
+        },
         Request::Threads { account, guild } => {
             yapfast_core::application::FluxerAction::Threads { account, guild }
         }
@@ -542,6 +581,14 @@ pub fn apply(fluxer: &mut Fluxer, event: &yapfast_core::fluxer_chat::FluxerEvent
                 fluxer.section.show_guild(guild.clone());
             }
         }
+        // A search's answer, which the results list shows.
+        FluxerEvent::Searched { messages, .. } => {
+            fluxer.searching = false;
+            fluxer.results = messages
+                .iter()
+                .map(|message| rooms::Row::of(message))
+                .collect();
+        }
         // A guild's active threads, which the thread list shows.
         FluxerEvent::Threads { account, threads } => {
             fluxer.section.threads(*account, threads);
@@ -676,6 +723,17 @@ pub enum Request {
         item: String,
         /// What the reaction was.
         emoji: String,
+    },
+    /// Search a guild's messages.
+    Search {
+        /// The account.
+        account: yapfast_core::fluxer::AccountId,
+        /// The guild.
+        guild: String,
+        /// What to look for.
+        query: String,
+        /// Which page.
+        page: u32,
     },
     /// Ask a guild for its active threads.
     Threads {

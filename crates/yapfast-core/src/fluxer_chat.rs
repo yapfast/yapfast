@@ -105,6 +105,15 @@ pub enum FluxerCommand {
     },
     /// Ask the open account for its rooms.
     Rooms,
+    /// Search a guild's messages.
+    Search {
+        /// The guild.
+        guild: String,
+        /// What to look for.
+        query: String,
+        /// Which page.
+        page: u32,
+    },
     /// Ask for a guild's active threads.
     Threads {
         /// The guild.
@@ -184,7 +193,8 @@ impl FluxerCommand {
             | Self::Expressions { .. }
             | Self::Discover { .. }
             | Self::JoinGuild { .. }
-            | Self::Gifs { .. } => None,
+            | Self::Gifs { .. }
+            | Self::Search { .. } => None,
             Self::Close => None,
         }
     }
@@ -258,6 +268,11 @@ impl FluxerCommand {
             Self::Close => WorkerCommand::Close,
             // These are carried out by the actor itself, which owns the
             // discovery fetch, the credential store and the listing.
+            Self::Search { guild, query, page } => WorkerCommand::Search {
+                guild: Id::new(guild),
+                query: query.clone(),
+                page: *page,
+            },
             Self::Threads { guild } => WorkerCommand::Threads {
                 guild: Id::new(guild),
             },
@@ -328,6 +343,15 @@ pub enum FluxerEvent {
         account: AccountId,
         /// The guilds, in the order the instance gave them.
         guilds: Vec<(String, String)>,
+    },
+    /// A guild's messages matching a search, newest first.
+    Searched {
+        /// The account.
+        account: AccountId,
+        /// The term that was searched for, which the view echoes.
+        query: String,
+        /// The messages.
+        messages: Vec<Arc<Message>>,
     },
     /// A guild's active threads.
     Threads {
@@ -1347,6 +1371,13 @@ fn translate(account: AccountId, event: WorkerEvent) -> Option<FluxerEvent> {
         WorkerEvent::History { room, messages } => FluxerEvent::History {
             account,
             channel: room.as_str().to_owned(),
+            messages: messages.into_iter().map(Arc::new).collect(),
+        },
+        WorkerEvent::Searched(messages) => FluxerEvent::Searched {
+            account,
+            // The term is the window's, which it already knows; a search that
+            // answers with nothing still has to say whose it was.
+            query: String::new(),
             messages: messages.into_iter().map(Arc::new).collect(),
         },
         WorkerEvent::Threads(threads) => FluxerEvent::Threads {

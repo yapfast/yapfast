@@ -49,6 +49,7 @@ impl<'a> Page<'a> {
             }
             if !section.accounts.is_empty() {
                 parts.push(self.fluxer_rooms(fluxer));
+                parts.push(self.fluxer_search(fluxer));
                 parts.push(self.fluxer_threads(section));
                 parts.push(self.fluxer_expressions(fluxer));
                 parts.push(self.fluxer_discovery(fluxer));
@@ -56,6 +57,60 @@ impl<'a> Page<'a> {
             }
         }
         form::page(parts)
+    }
+
+    /// Searching the showing guild's messages, and what the search found.
+    ///
+    /// The term stays in the field after a search, so a second one narrows the
+    /// first rather than starting again from nothing.
+    fn fluxer_search(self, fluxer: &'a Fluxer) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        let mut panel = column![text("Search").size(15).color(theme.text)]
+            .spacing(8)
+            .width(Length::Fill);
+        panel = panel.push(
+            row![
+                form::entry(
+                    theme,
+                    "fluxer-search",
+                    "Search this guild",
+                    &fluxer.search_query
+                )
+                .on_input(|text| said(Event::Search(text)))
+                .on_submit(said(Event::RunSearch)),
+                action(
+                    theme,
+                    if fluxer.searching {
+                        "Searching…"
+                    } else {
+                        "Search"
+                    },
+                    Kind::Primary,
+                    (!fluxer.searching).then_some(said(Event::RunSearch)),
+                ),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        );
+        if fluxer.results.is_empty() {
+            panel = panel.push(form::note(
+                theme,
+                "Nothing found: a search reads the guild whose rooms are shown.",
+            ));
+        }
+        for row in &fluxer.results {
+            let line = row![
+                text(row.author.clone()).size(13).color(theme.secondary),
+                text(row.body.clone())
+                    .size(13)
+                    .color(theme.text)
+                    .width(Length::Fill),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center);
+            panel = panel.push(line);
+        }
+        panel.into()
     }
 
     /// The guild's active threads, each openable as a room.

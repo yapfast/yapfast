@@ -57,6 +57,9 @@ with the catalog in both directions.
   listed and open as rooms; its emoji and stickers go into the draft; an
   instance's public guilds are listed, joined and browsed a page at a time; and
   the instance's own GIF provider is searched and sent.
+- **Message search.** The guild whose rooms are shown is searched for a term,
+  newest match first, a page at a time. The term stays in the field, so a second
+  search narrows the first.
 - **Answering an instance that is ahead of us.** An event this build does not
   know is kept whole, without its token fields, so a newer instance does not end
   a session. A known event with a payload that is not what was documented is a

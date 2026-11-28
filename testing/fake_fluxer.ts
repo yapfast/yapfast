@@ -316,6 +316,22 @@ async function api(request: Request, url: URL, state: InstanceState): Promise<Re
   if (path === "/channels/10/messages" && method === "POST") {
     return json({ id: "101", channel_id: "10", content: JSON.parse(body).content });
   }
+  if (path === "/search/messages" && method === "POST") {
+    if (!account) return json({ code: "UNAUTHORIZED", message: "no session" }, 401);
+    // A search reads a guild's messages for a term; the fake answers with the
+    // term it was given, so a test can tell whether the term arrived.
+    const parsed = JSON.parse(body) as { guild_id?: string; content?: string; offset?: number };
+    if (!parsed.guild_id) {
+      return json({ code: "INVALID_FORM_BODY", message: "guild_id is required" }, 400);
+    }
+    const offset = parsed.offset ?? 0;
+    const found = Array.from({ length: 3 }, (_, at) => ({
+      id: `${offset + at + 1}`,
+      channel_id: "10",
+      content: `match for ${parsed.content ?? ""} in ${parsed.guild_id}`,
+    }));
+    return json(found);
+  }
   if (path === "/gateway") {
     return json({ url: `${url.origin.replace(/^http/, "ws")}/gateway` });
   }

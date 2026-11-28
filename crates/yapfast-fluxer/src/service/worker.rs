@@ -92,6 +92,15 @@ pub enum Command {
     /// Ask for the guilds this account is in, which is what its room list is
     /// built from. [`Event::Rooms`] answers.
     Rooms,
+    /// Search a guild's messages. [`Event::Searched`] answers.
+    Search {
+        /// The guild.
+        guild: Id,
+        /// What to look for.
+        query: String,
+        /// Which page.
+        page: u32,
+    },
     /// Ask for a guild's active threads. [`Event::Threads`] answers.
     Threads {
         /// The guild.
@@ -167,6 +176,8 @@ pub enum Event {
     Failed(String),
     /// The account's guilds, as the instance lists them.
     Rooms(Vec<crate::model::Guild>),
+    /// A guild's messages matching a search, newest first.
+    Searched(Vec<crate::model::Message>),
     /// A guild's active threads.
     Threads(Vec<crate::model::Channel>),
     /// A thread that was just made.
@@ -398,6 +409,19 @@ impl Worker {
                 self.account.close_room_everywhere();
                 Event::Nothing
             }
+            Command::Search { guild, query, page } => self
+                .account
+                .search(
+                    transport,
+                    guild,
+                    query,
+                    &Page {
+                        limit: 25,
+                        cursor: Some(Cursor::Offset(u64::from(*page) * 25)),
+                    },
+                )
+                .map(Event::Searched)
+                .unwrap_or_else(failed),
             Command::Threads { guild } => self
                 .account
                 .threads(transport, guild)

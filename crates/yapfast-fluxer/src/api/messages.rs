@@ -40,6 +40,8 @@ pub enum MessageRoute {
     BulkDelete,
     /// Publishing an announcement.
     Crosspost,
+    /// Searching a guild's messages.
+    Search,
 }
 
 impl MessageRoute {
@@ -60,6 +62,7 @@ impl MessageRoute {
         Self::AckLatest,
         Self::BulkDelete,
         Self::Crosspost,
+        Self::Search,
     ];
 
     /// The catalog key: method, base and template.
@@ -85,6 +88,7 @@ impl MessageRoute {
             Self::AckLatest => "DELETE /v1/channels/{channel_id}/messages/ack",
             Self::BulkDelete => "POST /v1/channels/{channel_id}/messages/bulk-delete",
             Self::Crosspost => "POST /v1/channels/{channel_id}/messages/{message_id}/crosspost",
+            Self::Search => "POST /v1/search/messages",
         }
     }
 

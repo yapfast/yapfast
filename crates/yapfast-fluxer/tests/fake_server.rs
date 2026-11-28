@@ -131,6 +131,45 @@ fn sign_in(url: &str, username: &str) -> (Discovered, String) {
 
 #[test]
 #[ignore = "needs testing/fake_fluxer.ts; run scripts/test-fake-fluxer"]
+fn a_search_sends_its_term_and_reads_what_matched() {
+    let url = server();
+    control("POST", "/_control/rate-limit/clear", None);
+    let (discovered, token) = sign_in(&url, "ann");
+
+    // The term and the guild go in the body; the page's own cursor goes there
+    // with them, because a search reads a body and not a query string.
+    let operation = api::MessageRoute::Search.operation();
+    assert_eq!(operation.method, yapfast_fluxer::http::Method::Post);
+    let request = operation
+        .request(&discovered.endpoints, &[])
+        .expect("a request");
+    let body = r#"{"guild_id":"7","content":"hello","offset":2}"#;
+    let (status, answer) = http("POST", &request.url, &[("Authorization", &token)], body);
+    assert_eq!(status, 200, "{answer}");
+
+    // The fake echoes the term and the offset, so this proves both arrived.
+    assert!(answer.contains("hello"), "{answer}");
+    assert!(answer.contains("in 7"), "{answer}");
+    assert!(answer.contains("\"id\":\"3\""), "{answer}");
+}
+
+#[test]
+#[ignore = "needs testing/fake_fluxer.ts; run scripts/test-fake-fluxer"]
+fn a_search_without_a_session_is_refused() {
+    let url = server();
+    control("POST", "/_control/rate-limit/clear", None);
+    let discovered = discover(&url);
+    let request = api::MessageRoute::Search
+        .operation()
+        .request(&discovered.endpoints, &[])
+        .expect("a request");
+    let body = r#"{"guild_id":"7","content":"hello"}"#;
+    let (status, answer) = http("POST", &request.url, &[], body);
+    assert_eq!(status, 401, "{answer}");
+}
+
+#[test]
+#[ignore = "needs testing/fake_fluxer.ts; run scripts/test-fake-fluxer"]
 fn discovery_reads_what_the_instance_publishes() {
     let url = server();
     let discovered = discover(&url);
