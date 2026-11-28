@@ -143,7 +143,6 @@ impl Rooms {
         self.rooms.insert(key, room);
     }
 
-    /// The open room.
     #[must_use]
     pub fn open(&self) -> Option<&Room> {
         self.open.as_deref().and_then(|key| self.rooms.get(key))

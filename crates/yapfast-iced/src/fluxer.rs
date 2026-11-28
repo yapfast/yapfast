@@ -40,6 +40,22 @@ pub enum Event {
     Remove(usize),
     /// The allow-local choice, for an instance on this computer's network.
     AllowLocal(bool),
+    /// What the person typed into the room's compose field.
+    Draft(String),
+    /// Sending the draft to the open room.
+    Send,
+    /// Reacting to a message in the open room.
+    React(String, String),
+    /// Taking a reaction back.
+    Unreact(String, String),
+    /// Changing one of this account's own messages.
+    Edit(String, String),
+    /// Deleting one of this account's own messages.
+    Delete(String),
+    /// Asking for the page before the oldest message shown.
+    Older,
+    /// Scrolling to the newest, which is a fresh history.
+    Newest,
 }
 
 /// Everything Fluxer shows in the window.
@@ -49,6 +65,11 @@ pub struct Fluxer {
     pub section: Section,
     /// The rooms the accounts know, and the open one's timeline.
     pub rooms: Rooms,
+    /// What is typed into the open room's compose field. It is cleared the
+    /// moment the message is sent, so a send cannot be repeated by accident.
+    pub draft: String,
+    /// What the window has asked the core to do since it last asked anything.
+    queued: Vec<Request>,
 }
 
 impl Fluxer {
@@ -79,22 +100,104 @@ impl Fluxer {
             Event::Typed(text) => self.section.typed(text),
             Event::Continue => self.section.step_on(),
             Event::Cancel => self.section.cancel(),
-            Event::Open(room) => self.rooms.open_room(&room),
+            // Opening a room keeps its messages and asks its account for the
+            // newest page, which is the only thing that fills a timeline.
+            Event::Open(room) => {
+                if let Ok(id) = room.parse::<yapfast_core::fluxer::RoomId>() {
+                    let account = id.account();
+                    self.rooms.open_room(&room);
+                    self.queued.push(Request::History {
+                        account,
+                        room,
+                        before: None,
+                    });
+                } else {
+                    self.rooms.close();
+                }
+            }
+
             Event::Close => self.rooms.close(),
             Event::Remove(index) => {
                 self.section.removed(index);
             }
             Event::AllowLocal(on) => self.section.allow_local = on,
+            Event::Draft(text) => self.draft = text,
+            // Opening a room asks its account for the room's newest page,
+            // which is the only thing that fills a timeline.
+            // Every one of these names the open room, so the window asks the
+            // core about the room it is showing and nothing else.
+            Event::Send
+            | Event::React(_, _)
+            | Event::Unreact(_, _)
+            | Event::Edit(_, _)
+            | Event::Delete(_)
+            | Event::Older
+            | Event::Newest => self.timeline(event),
         }
         Task::none()
     }
+
+    /// The timeline's own controls: sending, reacting, editing, and paging back.
+    ///
+    /// Each is refused here rather than after a round trip when it makes no
+    /// sense: a send with nothing in it, or a control for a room nobody opened.
+    fn timeline(&mut self, event: Event) {
+        let Some(key) = self.rooms.open_key().map(str::to_owned) else {
+            return;
+        };
+        let Ok(room) = key.parse::<yapfast_core::fluxer::RoomId>() else {
+            return;
+        };
+        match event {
+            Event::Send => {
+                let body = self.draft.trim();
+                if body.is_empty() {
+                    return;
+                }
+                // The draft is taken before the request is queued, so a second
+                // press of Send cannot send it twice.
+                let body = std::mem::take(&mut self.draft);
+                self.queued.push(Request::Send {
+                    room,
+                    body,
+                    reply: None,
+                });
+            }
+            Event::React(item, emoji) => self.queued.push(Request::React { room, item, emoji }),
+            Event::Unreact(item, emoji) => self.queued.push(Request::Unreact { room, item, emoji }),
+            Event::Edit(item, body) => self.queued.push(Request::Edit { room, item, body }),
+            Event::Delete(item) => self.queued.push(Request::Delete { room, item }),
+            // Older asks for the page before the oldest shown; newest asks for
+            // the newest page again.
+            Event::Older => {
+                let before = self
+                    .rooms
+                    .open()
+                    .and_then(|room| room.timeline.rows().first())
+                    .map(|row| row.id.clone());
+                self.queued.push(Request::History {
+                    account: room.account(),
+                    room: key,
+                    before,
+                });
+            }
+            Event::Newest => self.queued.push(Request::History {
+                account: room.account(),
+                room: key,
+                before: None,
+            }),
+            _ => {}
+        }
+    }
+
     /// What the window has to carry out, given where the sign-in is.
     ///
     /// A sign-in that has just been discovered, or has a step that needs the
-    /// core, says so here rather than the state machine opening a socket.
+    /// core, says so here rather than the state machine opening a socket; the
+    /// timeline's own controls queue their requests the same way.
     #[must_use]
     pub fn request(&mut self) -> Option<Request> {
-        self.section.take_request()
+        self.queued.pop().or_else(|| self.section.take_request())
     }
 }
 
@@ -138,8 +241,29 @@ pub fn action(request: Request) -> yapfast_core::application::Action {
             yapfast_core::application::FluxerAction::WebAuthn { origin, account }
         }
         Request::Rooms(account) => yapfast_core::application::FluxerAction::Rooms(account),
-        Request::History(account, room) => {
-            yapfast_core::application::FluxerAction::History(account, room)
+        Request::History {
+            account,
+            room,
+            before,
+        } => yapfast_core::application::FluxerAction::History {
+            account,
+            room,
+            before,
+        },
+        Request::Send { room, body, reply } => {
+            yapfast_core::application::FluxerAction::Send { room, body, reply }
+        }
+        Request::Edit { room, item, body } => {
+            yapfast_core::application::FluxerAction::Edit { room, item, body }
+        }
+        Request::Delete { room, item } => {
+            yapfast_core::application::FluxerAction::Delete { room, item }
+        }
+        Request::React { room, item, emoji } => {
+            yapfast_core::application::FluxerAction::React { room, item, emoji }
+        }
+        Request::Unreact { room, item, emoji } => {
+            yapfast_core::application::FluxerAction::Unreact { room, item, emoji }
         }
     }))
 }
@@ -224,6 +348,9 @@ pub fn apply(fluxer: &mut Fluxer, event: &yapfast_core::fluxer_chat::FluxerEvent
             name,
         } => {
             fluxer.section.signed_in_as(*account, origin, name);
+            // A fresh account has no rooms until its instance lists its
+            // guilds, which is what fills the room list.
+            fluxer.queued.push(Request::Rooms(*account));
         }
         // The sign-in cannot go on, which the section says.
         FluxerEvent::Refused { reason, .. } => {
@@ -289,12 +416,59 @@ pub enum Request {
         /// Which account the sign-in is for.
         account: yapfast_core::fluxer::AccountId,
     },
-    /// Ask an account for its rooms, which core sends once the room list
-    /// lands.
-    #[expect(dead_code, reason = "the room list is core's next step")]
+    /// Ask an account for its rooms, which core answers with its guilds.
     Rooms(yapfast_core::fluxer::AccountId),
-    /// Ask an account for a room's history, which core sends once the room
-    /// list lands.
-    #[expect(dead_code, reason = "the room list is core's next step")]
-    History(yapfast_core::fluxer::AccountId, String),
+    /// Ask an account for a room's history: the newest page, or the one before
+    /// a message already shown.
+    History {
+        /// The account.
+        account: yapfast_core::fluxer::AccountId,
+        /// The room's channel.
+        room: String,
+        /// The oldest message already shown.
+        before: Option<String>,
+    },
+    /// Say something in a room.
+    Send {
+        /// The room, which names its account.
+        room: yapfast_core::fluxer::RoomId,
+        /// What it says.
+        body: String,
+        /// The message it answers.
+        reply: Option<String>,
+    },
+    /// Change one of this account's own messages.
+    Edit {
+        /// The room.
+        room: yapfast_core::fluxer::RoomId,
+        /// The message.
+        item: String,
+        /// The new text.
+        body: String,
+    },
+    /// Delete one of this account's own messages.
+    Delete {
+        /// The room.
+        room: yapfast_core::fluxer::RoomId,
+        /// The message.
+        item: String,
+    },
+    /// React to a message.
+    React {
+        /// The room.
+        room: yapfast_core::fluxer::RoomId,
+        /// The message.
+        item: String,
+        /// What to react with.
+        emoji: String,
+    },
+    /// Take a reaction back.
+    Unreact {
+        /// The room.
+        room: yapfast_core::fluxer::RoomId,
+        /// The message.
+        item: String,
+        /// What the reaction was.
+        emoji: String,
+    },
 }

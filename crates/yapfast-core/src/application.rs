@@ -1799,8 +1799,71 @@ pub enum FluxerAction {
     },
     /// Ask an account for its rooms.
     Rooms(crate::fluxer::AccountId),
-    /// Ask an account for a room's history.
-    History(crate::fluxer::AccountId, String),
+    /// Ask an account for a room's history: the newest page, or the one before a
+    /// message already shown.
+    History {
+        /// The account.
+        account: crate::fluxer::AccountId,
+        /// The room's channel.
+        room: String,
+        /// The oldest message already shown.
+        before: Option<String>,
+    },
+    /// Say something in a room.
+    Send {
+        /// The room, which names its account.
+        room: crate::fluxer::RoomId,
+        /// What it says.
+        body: String,
+        /// The message it answers.
+        reply: Option<String>,
+    },
+    /// Change one of this account's own messages.
+    Edit {
+        /// The room.
+        room: crate::fluxer::RoomId,
+        /// The message.
+        item: String,
+        /// The new text.
+        body: String,
+    },
+    /// Delete one of this account's own messages.
+    Delete {
+        /// The room.
+        room: crate::fluxer::RoomId,
+        /// The message.
+        item: String,
+    },
+    /// React to a message.
+    React {
+        /// The room.
+        room: crate::fluxer::RoomId,
+        /// The message.
+        item: String,
+        /// What to react with.
+        emoji: String,
+    },
+    /// Take a reaction back.
+    Unreact {
+        /// The room.
+        room: crate::fluxer::RoomId,
+        /// The message.
+        item: String,
+        /// What the reaction was.
+        emoji: String,
+    },
+    /// Say that this account is typing in a room.
+    Typing {
+        /// The room.
+        room: crate::fluxer::RoomId,
+    },
+    /// Mark a room read up to a message.
+    MarkRead {
+        /// The room.
+        room: crate::fluxer::RoomId,
+        /// The message.
+        item: String,
+    },
 }
 
 pub enum Action {
@@ -4722,10 +4785,62 @@ impl Application {
                 account,
                 Box::new(crate::fluxer_chat::FluxerCommand::Rooms),
             ))],
-            FluxerAction::History(account, room) => vec![Effect::Backend(chat::Command::Fluxer(
+            FluxerAction::History {
                 account,
-                Box::new(crate::fluxer_chat::FluxerCommand::History { room }),
+                room,
+                before,
+            } => vec![Effect::Backend(chat::Command::Fluxer(
+                account,
+                Box::new(crate::fluxer_chat::FluxerCommand::History { room, before }),
             ))],
+            // Every one of these names its room, so the room's own account
+            // carries it out and no other.
+            FluxerAction::Send { .. }
+            | FluxerAction::Edit { .. }
+            | FluxerAction::Delete { .. }
+            | FluxerAction::React { .. }
+            | FluxerAction::Unreact { .. }
+            | FluxerAction::Typing { .. }
+            | FluxerAction::MarkRead { .. } => {
+                let account = match &action {
+                    FluxerAction::Send { room, .. }
+                    | FluxerAction::Edit { room, .. }
+                    | FluxerAction::Delete { room, .. }
+                    | FluxerAction::React { room, .. }
+                    | FluxerAction::Unreact { room, .. }
+                    | FluxerAction::Typing { room }
+                    | FluxerAction::MarkRead { room, .. } => room.account(),
+                    _ => unreachable!("the match above bounds this"),
+                };
+                let command = match action {
+                    FluxerAction::Send { room, body, reply } => {
+                        crate::fluxer_chat::FluxerCommand::Send { room, body, reply }
+                    }
+                    FluxerAction::Edit { room, item, body } => {
+                        crate::fluxer_chat::FluxerCommand::Edit { room, item, body }
+                    }
+                    FluxerAction::Delete { room, item } => {
+                        crate::fluxer_chat::FluxerCommand::Delete { room, item }
+                    }
+                    FluxerAction::React { room, item, emoji } => {
+                        crate::fluxer_chat::FluxerCommand::React { room, item, emoji }
+                    }
+                    FluxerAction::Unreact { room, item, emoji } => {
+                        crate::fluxer_chat::FluxerCommand::Unreact { room, item, emoji }
+                    }
+                    FluxerAction::Typing { room } => {
+                        crate::fluxer_chat::FluxerCommand::Typing { room }
+                    }
+                    FluxerAction::MarkRead { room, item } => {
+                        crate::fluxer_chat::FluxerCommand::MarkRead { room, item }
+                    }
+                    _ => unreachable!("the match above bounds this"),
+                };
+                vec![Effect::Backend(chat::Command::Fluxer(
+                    account,
+                    Box::new(command),
+                ))]
+            }
         }
     }
 

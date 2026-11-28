@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use super::Account;
 use crate::api::catalog::Operation;
+use crate::client::Cursor;
 use crate::client::Page;
 use crate::error::{Error, Secret};
 use crate::gateway::codec::{Decoder, Encoder, Passthrough, Plain, Zstd, ZstdEncoder};
@@ -91,10 +92,14 @@ pub enum Command {
     /// Ask for the guilds this account is in, which is what its room list is
     /// built from. [`Event::Rooms`] answers.
     Rooms,
-    /// Ask for one room's newest messages. [`Event::History`] answers.
+    /// Ask for one room's newest messages, or the page before one that is
+    /// already shown. [`Event::History`] answers.
     History {
         /// The room, as its id names it.
         room: Id,
+        /// The oldest message already shown, which a page goes before; `None`
+        /// asks for the newest.
+        before: Option<Id>,
     },
 }
 
@@ -337,14 +342,24 @@ impl Worker {
                 .guilds(transport)
                 .map(Event::Rooms)
                 .unwrap_or_else(failed),
-            Command::History { room } => self
-                .account
-                .history(transport, room, &Page::first(50), 3)
-                .map(|messages| Event::History {
-                    room: room.clone(),
-                    messages,
-                })
-                .unwrap_or_else(failed),
+            Command::History { room, before } => {
+                // One page at a time: scrolling back is a page older than the
+                // oldest already shown, and a fresh room is the newest page.
+                let page = match before {
+                    Some(oldest) => Page {
+                        limit: 50,
+                        cursor: Some(Cursor::Before(oldest.as_str().to_owned())),
+                    },
+                    None => Page::first(50),
+                };
+                self.account
+                    .history(transport, room, &page, 1)
+                    .map(|messages| Event::History {
+                        room: room.clone(),
+                        messages,
+                    })
+                    .unwrap_or_else(failed)
+            }
         }
     }
 

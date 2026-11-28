@@ -46,8 +46,9 @@ in `crates/yapfast-fluxer`, behind the Cargo feature `fluxer`.
   Microphone, camera and screen share are that session's tracks: turning either
   picture off closes the device and releases its encoder.
 - **The window.** A Fluxer section in settings lists the accounts on this
-  computer, adds one from any instance, and shows each account's rooms as its
-  own server list arrives.
+  computer and adds one from any instance. The room list fills from each
+  account's own guilds, opening a room reads its newest page, and the timeline's
+  controls send, edit, delete, react, unreact and page back one page at a time.
 - **Answering an instance that is ahead of us.** An event this build does not
   know is kept whole, without its token fields, so a newer instance does not end
   a session. A known event with a payload that is not what was documented is a
@@ -58,8 +59,9 @@ in `crates/yapfast-fluxer`, behind the Cargo feature `fluxer`.
 - Threads, forums, polls, scheduled events, expressions, discovery and GIF search
   have their routes typed in `src/api/catalog.rs` and are listed with a status in
   `crates/yapfast-fluxer/tests/coverage.rs`. The window draws none of them yet.
-- A room's messages arrive when it is opened and as the Gateway dispatches them;
-  scrolling back through a long room asks for one page, not every page.
+- Nothing yet asks for a page older than the one a room opened with; the model
+  and the worker both support it, so wiring the timeline's scroll is what is
+  left.
 
 ## What it does not claim
 

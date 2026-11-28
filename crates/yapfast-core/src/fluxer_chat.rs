@@ -105,10 +105,13 @@ pub enum FluxerCommand {
     },
     /// Ask the open account for its rooms.
     Rooms,
-    /// Ask the open account for one room's history.
+    /// Ask the open account for one room's history: the newest page, or the
+    /// page before a message already shown.
     History {
         /// The room, as its id names it.
         room: String,
+        /// The oldest message already shown.
+        before: Option<String>,
     },
 }
 
@@ -895,7 +898,9 @@ impl Chat {
                 self.report(event);
             }
             FluxerCommand::Rooms => self.report_rooms(account),
-            FluxerCommand::History { room } => self.report_history(account, room),
+            FluxerCommand::History { room, before } => {
+                self.report_history(account, room, before.as_deref());
+            }
             _ => {
                 let Some(translated) = command.to_worker() else {
                     return;
@@ -929,7 +934,7 @@ impl Chat {
     }
 
     /// Asks one account for one room's history.
-    fn report_history(&self, account: AccountId, room: &str) {
+    fn report_history(&self, account: AccountId, room: &str, before: Option<&str>) {
         let Some(running) = self.accounts.get(&account) else {
             self.report(FluxerEvent::Failed {
                 account: Some(account),
@@ -939,6 +944,7 @@ impl Chat {
         };
         let _ = running.commands.try_send(WorkerCommand::History {
             room: Id::new(room),
+            before: before.map(Id::new),
         });
     }
 
