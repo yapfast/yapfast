@@ -37,6 +37,9 @@ pub const CONTROLS: f32 = 111.0;
 const CHIP_ROOM: f32 = 40.0;
 /// How wide the Watch stream pill draws, its 13 px bold words and padding.
 const WATCH_PILL: f32 = 112.0;
+/// What Start watching multiple streams takes beside it: its 32 px button
+/// and the gap.
+const ALONGSIDE: f32 = 40.0;
 
 /// About how wide a tile's name chip draws: 14 px bold, a mark's 20 px each,
 /// LIVE's 44, and its padding. Enough to tell whether Watch stream fits
@@ -153,21 +156,18 @@ pub fn corner(app: &App) -> Pip {
     {
         return Pip::None;
     }
-    let watching = voice
+    let watching: Vec<&str> = voice
         .watching
-        .as_ref()
-        .map(|watching| watching.user.as_str());
-    Stage::of(voice).pip(app.call.focus.as_ref(), watching)
+        .iter()
+        .map(|watching| watching.user.as_str())
+        .collect();
+    Stage::of(voice).pip(app.call.focus.as_ref(), &watching)
 }
 
 /// The corner's tile, by its place on the stage.
 pub fn corner_place(app: &App) -> Option<usize> {
     let voice = &app.client.state().voice;
-    let watching = voice
-        .watching
-        .as_ref()
-        .map(|watching| watching.user.as_str());
-    Stage::of(voice).pip_slot(corner(app), watching)
+    Stage::of(voice).pip_slot(corner(app))
 }
 
 /// A tile shown large that's gone (its stream ended, they left) shows
@@ -189,8 +189,10 @@ pub fn keep_focus(app: &mut App) {
 /// Tells each camera where its tile shows, or that it doesn't, so frames
 /// are made only for tiles in sight, at their size, and whether it's
 /// large; and has [`video::frames`] look for frames from those that
-/// show: cameras, the stream watched, the screen shared, a message's
-/// video. With the call off screen, the corner's shows there.
+/// show: cameras, each stream watched whose tile is in sight, the screen
+/// shared, a message's video. With the call off screen, the corner's
+/// shows there. A stream watched that shows nowhere has its frames left
+/// untaken, so its worker makes it no pictures.
 pub fn place_videos(app: &mut App) {
     let shown = stage_shown(app);
     let (slots, focused, tiles, content) = stage(app);
@@ -240,20 +242,45 @@ pub fn place_videos(app: &mut App) {
             sources.feeds.push((person.id.clone(), feed.clone()));
         }
     }
-    if (shown || corner == Pip::Watched)
-        && let Some(watching) = &voice.watching
-        && let Some(frames) = &watching.frames
-    {
-        sources
-            .mapped
-            .push((format!("stream:{}", watching.user), frames.clone()));
+    let stage = Stage::of(voice);
+    for watching in &voice.watching {
+        let Some(frames) = &watching.frames else {
+            continue;
+        };
+        let streamer = voice
+            .participants
+            .iter()
+            .position(|person| person.id == watching.user);
+        let in_corner = streamer.is_some_and(|person| corner == Pip::Watched(person));
+        let in_sight = shown
+            && stage
+                .slot(&Focus::Stream(watching.user.clone()))
+                .and_then(|place| tiles.get(place))
+                .and_then(|&bounds| shown_at(bounds, scrolled, height, scale))
+                .is_some();
+        if in_corner || in_sight {
+            sources
+                .mapped
+                .push((stream_key(&watching.user), frames.clone()));
+        }
     }
-    if (shown || corner == Pip::Shared)
-        && let Some(sharing) = &voice.sharing
-    {
-        sources
-            .mapped
-            .push((OWN_SCREEN.to_owned(), sharing.frames.clone()));
+    if let Some(sharing) = &voice.sharing {
+        let in_sight = shown
+            && stage
+                .slot(&Focus::OwnScreen)
+                .and_then(|place| tiles.get(place))
+                .and_then(|&bounds| shown_at(bounds, scrolled, height, scale))
+                .is_some();
+        let visible = in_sight || corner == Pip::Shared;
+        sharing
+            .frames
+            .set_preview_paused(!visible || !app.shell.focused);
+        // Keep the last frame in the visible tile while the window is unfocused.
+        if visible {
+            sources
+                .mapped
+                .push((OWN_SCREEN.to_owned(), sharing.frames.clone()));
+        }
     }
     // A message's video, wherever it plays.
     let mut clip = false;
@@ -306,6 +333,36 @@ pub fn frame<'a>(
         };
         Element::from(video)
     })
+}
+
+/// Holds the last frame under a note while the outgoing preview is paused,
+/// in the words of Discord's client.
+pub(super) fn paused_share_preview(content: Element<'_, Message>) -> Element<'_, Message> {
+    let note = column![
+        text("Your stream is still running!")
+            .size(14)
+            .color(Color::WHITE)
+            .align_x(Alignment::Center),
+        text("We’ve paused this preview to save your resources.")
+            .size(13)
+            .color(NOTE)
+            .align_x(Alignment::Center),
+    ]
+    .spacing(4)
+    .align_x(Alignment::Center);
+    stack![
+        content,
+        container(note)
+            .padding([0, 12])
+            .center(Length::Fill)
+            .style(|_| container::Style {
+                background: Some(Color::from_rgba(0.07, 0.08, 0.11, 0.85).into()),
+                ..Default::default()
+            }),
+    ]
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .into()
 }
 
 /// A voice channel's view: its header, then its call's stage with the
@@ -687,15 +744,9 @@ fn stage_tile(
     let size = bounds.size();
     let pointed = app.call.pointed == Some(place);
     let corners = (!full).then(|| (tile::RADIUS as u32, rgb(theme.stage)));
-    let watch_user = voice
-        .watching
-        .as_ref()
-        .map(|watching| watching.user.as_str());
-    let watch_viewers = || {
-        voice
-            .watching
-            .as_ref()
-            .and_then(|watching| stream_viewers(app, &watching.viewers, Some(&watching.user)))
+    let watched = |id: &str| voice.watching.iter().find(|watching| watching.user == id);
+    let watch_viewers = |watching: &'_ voice::Watching| {
+        stream_viewers(app, &watching.viewers, Some(&watching.user))
     };
     let mut stop = None;
     let mut viewers = None;
@@ -711,6 +762,11 @@ fn stage_tile(
             viewers = sharing.and_then(|sharing| stream_viewers(app, &sharing.viewers, None));
             let content =
                 framed.unwrap_or_else(|| tile::note(app.look(), Some(Icon::ScreenShare), status));
+            let content = if live && !app.shell.focused {
+                paused_share_preview(content)
+            } else {
+                content
+            };
             Tile::new(size, content, Some(Color::BLACK)).chip(tile::chip(
                 app.look(),
                 Vec::new(),
@@ -721,18 +777,17 @@ fn stage_tile(
         }
         Slot::Stream(index) => {
             let person = &voice.participants[index];
-            let watched = watch_user == Some(person.id.as_str());
             right = Some(person.id.clone());
-            let content = if watched {
-                viewers = watch_viewers();
-                stop = Some("Stop watching");
-                frame(app, &format!("stream:{}", person.id), corners)
-                    .unwrap_or_else(|| tile::note(app.look(), None, watch_status(app)))
+            let content = if let Some(watching) = watched(&person.id) {
+                viewers = watch_viewers(watching);
+                stop = Some(person.id.clone());
+                frame(app, &stream_key(&person.id), corners)
+                    .unwrap_or_else(|| tile::note(app.look(), None, watch_status(watching)))
             } else {
                 on_press = Message::Call(Event::Watch(person.id.clone()));
                 let column = column![
                     app.look().glyph(Icon::ScreenShare, 30, NOTE),
-                    tile::pill("Watch stream", theme.danger, theme.on_danger),
+                    watch_offer(app, &person.id, watch_pill(app)),
                 ]
                 .spacing(10)
                 .align_x(Alignment::Center);
@@ -753,18 +808,19 @@ fn stage_tile(
             // their tile, once it's watched; until then a click watches
             // it.
             let streams_here = person.streaming && !person.local && person.video.is_none();
-            let watched = streams_here && watch_user == Some(person.id.as_str());
+            let watching = watched(&person.id).filter(|_| streams_here);
+            let watched = watching.is_some();
             let filmed = person
                 .video
                 .as_ref()
                 .and_then(|_| frame(app, &person.id, corners));
             let (content, ground) = if let Some(filmed) = filmed {
                 (filmed, Color::BLACK)
-            } else if watched {
-                viewers = watch_viewers();
-                stop = Some("Stop watching");
-                let content = frame(app, &format!("stream:{}", person.id), corners)
-                    .unwrap_or_else(|| tile::note(app.look(), None, watch_status(app)));
+            } else if let Some(watching) = watching {
+                viewers = watch_viewers(watching);
+                stop = Some(person.id.clone());
+                let content = frame(app, &stream_key(&person.id), corners)
+                    .unwrap_or_else(|| tile::note(app.look(), None, watch_status(watching)));
                 (content, Color::BLACK)
             } else {
                 // Their picture until their camera's first frame, as
@@ -828,9 +884,11 @@ fn stage_tile(
                 // its icon alone where both don't fit.
                 let chip = chip_width(&person.user, marks_count, live);
                 let room = size.width - 2.0 * 10.0 - 8.0;
-                let corner: Element<'_, Message> = if room >= chip + WATCH_PILL {
+                let corner: Element<'_, Message> = if room >= chip + WATCH_PILL + ALONGSIDE {
+                    watch_offer(app, &person.id, watch_pill(app))
+                } else if room >= chip + WATCH_PILL {
                     // As tall as the chip, so the two share its line.
-                    tile::pill("Watch stream", theme.danger, theme.on_danger)
+                    watch_pill(app)
                 } else {
                     tile::glass_button(
                         app.look(),
@@ -841,7 +899,7 @@ fn stage_tile(
                 };
                 tile = tile.bottom_right(corner);
             } else if streams_here && !watched {
-                tile = tile.top_right(tile::pill("Watch stream", theme.danger, theme.on_danger));
+                tile = tile.top_right(watch_offer(app, &person.id, watch_pill(app)));
             }
             tile
         }
@@ -855,14 +913,14 @@ fn stage_tile(
     }
     // The stream's stop shows on the large tile, and on another while
     // the pointer is on it.
-    if let Some(label) = stop
+    if let Some(user) = stop
         && (pointed || large)
     {
         tile = tile.top_right(tile::glass_button(
             app.look(),
             Icon::X,
-            label,
-            Message::Call(Event::StopWatching),
+            "Stop watching",
+            Message::Call(Event::StopWatching(user)),
         ));
     }
     if large && pointed {
@@ -894,11 +952,38 @@ fn stage_tile(
         .into()
 }
 
+/// The pill on a stream not watched, which a click on its tile watches.
+fn watch_pill(app: &App) -> Element<'_, Message> {
+    let theme = &app.theme;
+    tile::pill("Watch stream", theme.danger, theme.on_danger)
+}
+
+/// Watch stream, and while another stream is watched, Start watching
+/// multiple streams beside it, which watches this one beside the others
+/// and leaves what shows large, as Discord's client does.
+fn watch_offer<'a>(app: &'a App, user: &str, pill: Element<'a, Message>) -> Element<'a, Message> {
+    if app.client.state().voice.watching.is_empty() {
+        return pill;
+    }
+    let alongside = tile::glass_button(
+        app.look(),
+        Icon::EyePlus,
+        "Start watching multiple streams",
+        Message::Call(Event::WatchAlongside(user.to_owned())),
+    );
+    row![pill, alongside]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .into()
+}
+
+/// The key a watched stream's frames go by, by its streamer's id.
+pub fn stream_key(user: &str) -> String {
+    format!("stream:{user}")
+}
+
 /// What a watched stream's tile says until its first picture.
-pub fn watch_status(app: &App) -> String {
-    let Some(watching) = &app.client.state().voice.watching else {
-        return String::new();
-    };
+pub fn watch_status(watching: &voice::Watching) -> String {
     if watching.frames.is_none() {
         format!("Connecting to {}'s stream...", watching.name)
     } else {

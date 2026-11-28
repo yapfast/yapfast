@@ -35,8 +35,8 @@ call ends. Someone moving the account to a channel on another voice server
 goes that way: its voice state names the channel, the old server closes the
 connection with 4014, and `VOICE_SERVER_UPDATE` follows some 40 ms later.
 The call's connection, closed with 4014, keeps its media and waits those
-five seconds for the move; being disconnected from voice gets no new
-server, and the call ends then. A stream moves the same way, with a new `STREAM_CREATE` and
+five seconds for the move. It reports a disconnect to the window if the
+wait expires. A stream moves the same way, with a new `STREAM_CREATE` and
 `STREAM_SERVER_UPDATE`: sharing sends to the new server, after waiting up to
 five seconds for it when the old connection ends, and watching connects again.
 
@@ -241,7 +241,11 @@ that stopped during pauses, every packet after a pause looked as late as the
 pause was long, and the start of speech was held back by up to half the pause
 (`decision_logic.cc`, `packet_arrival_history.cc` in NetEq's source). When the
 voice gateway drops, the connection resumes with op 7, and connects again
-from scratch if resuming fails.
+from scratch if resuming fails. Temporary transport failures and voice server
+crashes can use the rest of the call's three-attempt recovery limit, with
+increasing delays. Rate limits and terminal close codes end recovery on
+that server assignment. Leaving or moving the call interrupts recovery.
+A connection that stays up for a minute resets the retry limit.
 
 ### Playing what others say
 
@@ -434,6 +438,20 @@ type `call` and no server, and the stream key `call:{channel}:{user}`. The
 fake server covers all of this. Message requests
 have no call until accepted. A DM call through real Discord, and Go Live in
 one, haven't been checked by hand yet.
+
+As Discord's client does (its `CallIdleManager`), Yapfast leaves a DM's call,
+or a group DM's of one other person, after 3 minutes with nobody else in it,
+whether they left or never answered; someone being rung doesn't count until
+they join. A group DM of more people is never left, and there is no setting.
+The wait starts as the call becomes empty and stops when someone comes.
+Leaving, Clyde says why in the DM, a note only this account sees, which
+Discord never hears of, as its client's `sendBotMessage` makes one: "It
+appears you've been by yourself in this call for more than 3 minutes. The
+bandwidth patrol has asked me to disconnect you to save bandwidth. That stuff
+doesn't grow on trees!" It stays until dismissed or Yapfast closes. The
+timer is in `discord_voice.rs`, the note `Discord::bot_message`;
+`a_dm_call_left_alone_ends_with_a_note` checks both against the fake with a
+shorter wait.
 
 ## Soundboard
 
