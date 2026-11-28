@@ -66,6 +66,27 @@ pub use open_channel::{Load, OpenChannel};
 
 /// Discord's message length limit without Nitro, in characters.
 pub const MAX_CHARS: usize = 2000;
+
+/// The longest message the linked account may send, in characters, by its
+/// Nitro; see [`yapfast_discord::api::message_limit`].
+fn max_chars(discord: &Discord) -> usize {
+    let premium = discord
+        .snapshots()
+        .borrow()
+        .account
+        .as_ref()
+        .map_or(0, |account| account.premium_type);
+    yapfast_discord::api::message_limit(premium)
+}
+
+/// Why a message can't go: it's empty or over `limit` characters.
+fn too_long(limit: usize) -> &'static str {
+    if limit > MAX_CHARS {
+        "Discord messages must contain text and be at most 4,000 characters."
+    } else {
+        "Discord messages must contain text and be at most 2,000 characters."
+    }
+}
 /// How long someone shows as typing after Discord says they started.
 const TYPING: Duration = Duration::from_secs(10);
 /// How often Discord hears that this account is still typing.
@@ -408,8 +429,8 @@ impl Chat {
         self.voice_message = Some(player);
     }
 
-    /// Plays an attachment's video in place of its poster, as it downloads,
-    /// in place of any other.
+    /// Plays an attachment's video in place of its poster, or a sound
+    /// file in its card, as it downloads, in place of any other.
     fn play_video(
         &mut self,
         room: String,
@@ -424,7 +445,9 @@ impl Chat {
             room,
             item,
             index,
+            audio: false,
             frames: None,
+            played_ms: None,
             duration_ms: None,
             size: None,
             loading: true,
@@ -435,17 +458,26 @@ impl Chat {
             volume: self.video_sound.0,
             error: None,
         };
+        // A sound file plays from the file itself, as a video does.
         let found = self
             .channels
             .shown_mut(&video.room)
             .and_then(|channel| channel.attachment(&video.item, index))
-            .and_then(|attachment| Some((attachment.video_url.clone()?, attachment.size)));
-        let Some((url, size)) = found else {
+            .and_then(|attachment| {
+                let url = match &attachment.video_url {
+                    Some(url) => url.clone(),
+                    None if attachment.audio => attachment.url.to_string(),
+                    None => return None,
+                };
+                Some((url, attachment.size, attachment.audio))
+            });
+        let Some((url, size, audio)) = found else {
             video.loading = false;
             video.error = Some("This video is no longer available.".into());
             let _ = events.send(Event::Video(Some(video)));
             return;
         };
+        video.audio = audio;
         let directory = yapfast_discord::cache::videos()
             .unwrap_or_else(|| std::env::temp_dir().join("yapfast-videos"));
         let discord = self.discord.clone();
@@ -457,7 +489,7 @@ impl Chat {
             video.clone(),
             &directory,
             size,
-            frame,
+            if audio { None } else { Some(frame) },
             speakers,
             fetch,
         ) {
@@ -468,7 +500,11 @@ impl Chat {
             Err(error) => {
                 tracing::warn!(error = format!("{error:#}"), "could not play a video");
                 video.loading = false;
-                video.error = Some("Yapfast couldn't play this video.".into());
+                video.error = Some(if audio {
+                    "Yapfast couldn't play this file.".into()
+                } else {
+                    "Yapfast couldn't play this video.".into()
+                });
                 let _ = events.send(Event::Video(Some(video)));
             }
         }
@@ -508,14 +544,17 @@ impl Chat {
                 #[cfg(feature = "plugins")]
                 plugins_ready(&snapshot, online && !self.online, events);
                 self.online = online;
-                // A thread a message leads to shows its new count on the link.
+                // Refresh collapsed messages and thread links when their snapshot data changes.
                 for channel in self
                     .channels
                     .open
                     .iter_mut()
                     .chain(&mut self.channels.aside)
                 {
-                    if channel.loaded && channel.links_changed(&snapshot) {
+                    if channel.loaded
+                        && (channel.message_visibility_changed(&snapshot)
+                            || channel.links_changed(&snapshot))
+                    {
                         render::publish(channel, &self.discord, &self.done, events);
                     }
                 }

@@ -54,13 +54,12 @@
             nasm
           ];
           buildInputs = libraries;
-          # The C++ runtime is not a library of ours, but two things reach for
-          # it. rustc links with its own rust-lld, which skips the Nix ld
-          # wrapper that would put libstdc++'s directory in the binary's
-          # runpath. And libwebrtc is C++, so a test binary that pulls in the
-          # media stack dies before its first test with a missing
-          # libstdc++.so.6. It stays out of `native.runtimeLibraries`, which
-          # the shipped binary's wrapper uses.
+          # mold through the Nix ld wrapper, which puts linked libraries in the
+          # binary's runpath. LD_LIBRARY_PATH also covers libraries loaded at
+          # run time, and libstdc++ when rustc's rust-lld skips the wrapper.
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = pkgs.writeShellScript "yapfast-linker" ''
+            exec ${pkgs.llvmPackages_21.clang}/bin/clang --ld-path=${pkgs.mold-wrapped}/bin/ld.mold "$@"
+          '';
           LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath (runtimeLibraries ++ [ pkgs.stdenv.cc.cc.lib ]);
           CC = "clang";
           CXX = "clang++";

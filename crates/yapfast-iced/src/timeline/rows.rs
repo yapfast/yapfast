@@ -18,7 +18,7 @@ use crate::{
 use super::{
     AUTHOR_GAP, AUTHOR_LINE, AVATAR, CHAR, CONTENT_PAD, Clock, DIVIDED_GAP, DIVIDER, EDGE, EMBED,
     EMBED_ROOM, END_PAD, FILE_CARD, GUTTER, INTRO_CHANNEL, INTRO_DIRECT, INTRO_SERVER, LINE_HEIGHT,
-    TAIL, THREAD_CARD, group_gap,
+    GROUP_GAP, ROW_GAP, TAIL, THREAD_CARD,
 };
 
 /// Whether `message` continues the group of the one `before` it, as
@@ -54,12 +54,19 @@ pub struct RowLook {
     pub unread_start: bool,
     pub highlighted: bool,
     pub last: bool,
+    /// The last of its group: the next message starts one of its own.
+    pub group_end: bool,
+    /// Its group's first message's item, which seeds the group's looks
+    /// (a card's lean), as Slint's `group_seed`.
+    pub group: Arc<str>,
     pub body: Arc<Laid>,
     /// Its message's local date, worked out once.
     pub date: Option<chrono::NaiveDate>,
     /// When it was sent, on the clock Messages' settings chose, shared
     /// with the look it was worked out for.
     pub time: Arc<str>,
+    /// When a forwarded message's original was sent, on the chosen clock.
+    pub forward_time: Option<Arc<str>>,
 }
 
 /// A message's text laid out: its body, which it derefs to, and its
@@ -106,10 +113,11 @@ impl RowLook {
             && self.day == other.day
             && self.unread_start == other.unread_start
             && self.last == other.last
+            && self.group_end == other.group_end
             && Arc::ptr_eq(&self.body, &other.body)
     }
 
-    pub(super) fn divided(&self) -> bool {
+    pub(crate) fn divided(&self) -> bool {
         self.day.is_some() || self.unread_start
     }
 }
@@ -143,18 +151,20 @@ pub fn row_looks<'a>(
         .enumerate()
         .map(|(index, message)| {
             let before = shown.map(|before| &*messages[before]);
-            let (item, laid, date, time) = match old(index) {
+            let (item, laid, date, time, forward_time) = match old(index) {
                 Some(look) => (
                     look.item.clone(),
                     look.body.clone(),
                     look.date,
                     look.time.clone(),
+                    look.forward_time.clone(),
                 ),
                 None => (
                     Arc::from(message.item.as_str()),
                     body(index),
                     yapfast_core::clock::date(message.timestamp),
                     clock.sent(message, now).into(),
+                    clock.forwarded(message, now),
                 ),
             };
             let last = index + 1 == messages.len();
@@ -169,6 +179,9 @@ pub fn row_looks<'a>(
                     body: laid,
                     date,
                     time,
+                    forward_time,
+                    group_end: true,
+                    group: Arc::from(""),
                 };
             }
             shown = Some(index);
@@ -176,6 +189,7 @@ pub fn row_looks<'a>(
             before_date = date;
             // The author shows again below the "New" divider.
             let unread_start = marks.first_unread == Some(message.item.as_str());
+            let group = Arc::clone(&item);
             RowLook {
                 item,
                 first: new_day
@@ -185,12 +199,34 @@ pub fn row_looks<'a>(
                 unread_start,
                 highlighted: message.highlighted(index >= first_new),
                 last,
+                group_end: true,
+                group,
                 body: laid,
                 date,
                 time,
+                forward_time,
             }
         })
-        .collect()
+        .collect::<Vec<_>>()
+        .tap_group_ends()
+}
+
+trait GroupEnds {
+    fn tap_group_ends(self) -> Self;
+}
+
+impl GroupEnds for Vec<RowLook> {
+    /// Marks each look whose next starts a group of its own.
+    fn tap_group_ends(mut self) -> Self {
+        for index in 1..self.len() {
+            let next_first = self[index].first;
+            self[index - 1].group_end = next_first;
+            if !next_first {
+                self[index].group = Arc::clone(&self[index - 1].group);
+            }
+        }
+        self
+    }
 }
 
 /// Whether [`body_of`] lays two forms of a message out the same: its text,
@@ -417,19 +453,31 @@ impl Edge {
 
 /// A row's height before it's measured: the lines its text wraps to,
 /// estimated by character count at the timeline's width, its pictures and
-/// reactions, and the space and dividers above it.
-pub fn row_height(message: &ChatMessage, look: &RowLook, width: f32, edge: f32) -> f32 {
-    // A row a plugin hides draws only what the list puts around it: the
-    // history's edge over the first, the tail under the last.
+/// reactions, and the space and dividers above it. In a log (`irc`, where
+/// its text column starts) the nick shares the first line, with no author
+/// line or avatar over it.
+pub fn row_height(
+    message: &ChatMessage,
+    look: &RowLook,
+    width: f32,
+    edge: f32,
+    spacing: crate::theme::Spacing,
+    irc: Option<f32>,
+) -> f32 {
+    // A row a plugin hides draws only what the list puts around it.
     if look.body.plugin_hidden {
         let tail = if look.last {
-            TAIL - super::row_gap()
+            (TAIL - row_gap(spacing)).max(0.0)
         } else {
             0.0
         };
         return (edge + tail).round();
     }
-    let text_width = (width - GUTTER - END_PAD).max(100.0);
+    let avatar = spacing.avatar_size.unwrap_or(AVATAR);
+    let gutter = avatar + 2.0 * spacing.chat_padding.unwrap_or((GUTTER - AVATAR) / 2.0);
+    let irc = irc.filter(|_| message.notice.is_none());
+    let text_width = (width - irc.unwrap_or(gutter) - END_PAD).max(100.0);
+    let headed = look.first && message.notice.is_none() && irc.is_none();
     let per_line = (text_width / CHAR).floor().max(1.0) as usize;
     let text = look.body.plain();
     let lines: usize = if text.is_empty() {
@@ -447,8 +495,18 @@ pub fn row_height(message: &ChatMessage, look: &RowLook, width: f32, edge: f32) 
     if header {
         content += LINE_HEIGHT;
     }
-    if look.first && message.notice.is_none() {
+    if headed {
         content += AUTHOR_LINE + AUTHOR_GAP;
+    }
+    if message.forwarded {
+        content += LINE_HEIGHT;
+    }
+    // Discord's client has no footer under a forward from a DM.
+    if message.forward_origin.as_ref().is_some_and(|origin| {
+        yapfast_core::discord::parse_room(&origin.room)
+            .is_none_or(|(guild, _)| guild != yapfast_core::discord::DM_GUILD)
+    }) {
+        content += 22.0;
     }
     // Pictures, stickers and files a plugin hides take no room.
     if !look.body.media_hidden {
@@ -469,6 +527,13 @@ pub fn row_height(message: &ChatMessage, look: &RowLook, width: f32, edge: f32) 
             content += crate::playback::VOICE_CARD - FILE_CARD - 4.0;
         }
     }
+    // A sound file's card has its controls under it; a voice message's
+    // recording, its first, is the voice card.
+    let sounds = crate::message::files(message, Placement::Message)
+        .enumerate()
+        .filter(|&(at, (_, attachment))| attachment.audio && !(at == 0 && message.voice.is_some()))
+        .count();
+    content += sounds as f32 * crate::playback::AUDIO_CONTROLS;
     if let Some(poll) = &message.poll {
         content += crate::polls::estimate(poll);
     }
@@ -493,26 +558,40 @@ pub fn row_height(message: &ChatMessage, look: &RowLook, width: f32, edge: f32) 
     if message.thread.is_some() {
         content += THREAD_CARD;
     }
-    if look.first && message.notice.is_none() {
-        content = content.max(if header { 64.0 } else { AVATAR });
+    if headed {
+        content = content.max(if header { avatar + 24.0 } else { avatar });
     }
     // Whole pixels, as rows are measured, so rows sit on whole pixels.
-    (top_space(look) + edge + content + CONTENT_PAD * 2.0 + bottom_space(look)).round()
+    (top_space(look, spacing) + edge + content + CONTENT_PAD * 2.0 + bottom_space(look, spacing))
+        .round()
 }
 
 /// The space above a row's message, its dividers' included.
-pub(super) fn top_space(look: &RowLook) -> f32 {
+pub(super) fn top_space(look: &RowLook, spacing: crate::theme::Spacing) -> f32 {
     if look.divided() {
         DIVIDED_GAP + DIVIDER
+    } else if let Some(gap) = spacing.cards_gap {
+        // As Slint: a card's first row has the gap above it, and the rows
+        // after it run on inside the card.
+        if look.first { gap } else { 0.0 }
     } else if look.first {
-        group_gap()
+        spacing.message_group_gap.unwrap_or(GROUP_GAP)
     } else {
-        super::row_gap()
+        row_gap(spacing)
     }
 }
 
-pub(super) fn bottom_space(look: &RowLook) -> f32 {
-    if look.last { TAIL } else { super::row_gap() }
+pub(super) fn bottom_space(look: &RowLook, spacing: crate::theme::Spacing) -> f32 {
+    if look.last { TAIL } else { row_gap(spacing) }
+}
+
+/// The space under a row that isn't the last: none between cards' rows.
+pub(crate) fn row_gap(spacing: crate::theme::Spacing) -> f32 {
+    if spacing.cards_gap.is_some() {
+        0.0
+    } else {
+        crate::plugins_ui::message_gap().unwrap_or_else(|| spacing.message_gap.unwrap_or(ROW_GAP))
+    }
 }
 
 #[cfg(test)]

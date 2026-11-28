@@ -84,10 +84,19 @@ pub fn row_gap() -> f32 {
     ROW_GAP
 }
 
+pub fn avatar(theme: &crate::theme::Theme) -> f32 {
+    theme.spacing().avatar_size.unwrap_or(AVATAR)
+}
+
+pub fn gutter(theme: &crate::theme::Theme) -> f32 {
+    let spacing = theme.spacing();
+    avatar(theme) + 2.0 * spacing.chat_padding.unwrap_or((GUTTER - AVATAR) / 2.0)
+}
+
 /// The divider's line and what's on it, and the space under the last row,
 /// over the typing strip, as Discord's.
 const DIVIDER: f32 = 26.0;
-const TAIL: f32 = 8.0;
+pub(crate) const TAIL: f32 = 8.0;
 /// A message's content is padded 2 px above and below.
 pub const CONTENT_PAD: f32 = 2.0;
 /// The history's edge: its button's line, Discord's welcome blocks.
@@ -106,8 +115,8 @@ const PRESENT_BAR: f32 = 50.0;
 /// Discord's dark theme: its gold (#ea9800) at 8.6% over the chat, 11%
 /// under the pointer, with a 2 px edge of the full gold. Fixed colours:
 /// Discord's gold doesn't follow the palette.
-const MENTIONED: Color = Color::from_rgba8(0xea, 0x98, 0x00, 0x16 as f32 / 255.0);
-const MENTIONED_HOVER: Color = Color::from_rgba8(0xea, 0x98, 0x00, 0x1c as f32 / 255.0);
+pub(crate) const MENTIONED: Color = Color::from_rgba8(0xea, 0x98, 0x00, 0x16 as f32 / 255.0);
+pub(crate) const MENTIONED_HOVER: Color = Color::from_rgba8(0xea, 0x98, 0x00, 0x1c as f32 / 255.0);
 const MENTION_GOLD: Color = Color::from_rgb8(0xea, 0x98, 0x00);
 const MENTION_EDGE: f32 = 2.0;
 /// The message a reply being written answers: blurple at 17% (21% under the
@@ -333,6 +342,21 @@ impl<'a> Lanes<'a> {
             None => self.timeline.looks.get(row),
         }
     }
+
+    /// Whether `pointed` is a message of the group row `head` starts: its
+    /// author's avatar and decoration play then, as Discord's client plays
+    /// them while the pointer is on any message of the group
+    /// (`ANIMATE_CHAT_AVATAR`, keyed by the group and its author).
+    pub fn group_pointed(self, head: usize, pointed: Option<&str>) -> bool {
+        let Some(pointed) = pointed else {
+            return false;
+        };
+        (head..)
+            .map_while(|row| self.row_look(row))
+            .enumerate()
+            .take_while(|(at, look)| *at == 0 || !look.first)
+            .any(|(_, look)| &*look.item == pointed)
+    }
 }
 
 /// The channel's timeline and the thread's, for what reads rows.
@@ -361,6 +385,10 @@ pub fn row_item(app: &App, row: usize) -> Arc<str> {
 pub enum Event {
     /// The timeline's viewport, as its scrollable reports it.
     Scrolled(Viewport),
+    /// The timeline's size, as it's laid out: a list too short to scroll
+    /// reports no viewport when the window grows, nor one that isn't
+    /// scrolled when the window is made narrower.
+    Viewport(iced::Size),
     /// The timeline's rows built took other heights than they were given.
     Measured(Vec<(u64, f32)>),
     /// The history's Earlier messages button; the jump bars; a jump's
@@ -404,12 +432,33 @@ pub enum Event {
     /// An app's slash command a row names, by its name: written in the
     /// composer for its list to find.
     UseCommand(String),
+    /// Jump to a message in `room`, such as a forwarded message's original.
+    JumpInRoom {
+        room: String,
+        item: String,
+    },
 }
 
 /// What each of the timeline's events does.
 pub fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
         Event::Scrolled(viewport) => app.timeline_scrolled(viewport),
+        Event::Viewport(size) => {
+            if (app.timeline.height - size.height).abs() > 0.5 {
+                app.timeline.height = size.height;
+            }
+            // The window was made narrower or wider: the rows are measured
+            // again at the list's width, and what's sized from it (pictures,
+            // embeds) follows, as a scroll's report would do; else they kept
+            // the old width and ran past the list's edge.
+            if size.width > 0.0 && (size.width - app.timeline.width).abs() > 1.0 {
+                app.timeline.width = size.width;
+                app.timeline.heights.clear();
+                let same = app.timeline.messages.clone();
+                app.measure(&same, true);
+            }
+            Task::none()
+        }
         Event::Measured(heights) => scroll::measured(app, heights),
         Event::Earlier => {
             app.client.dispatch(Action::Earlier);
@@ -515,6 +564,10 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 app.sync(),
                 iced::widget::operation::focus(crate::composer::COMPOSER),
             ])
+        }
+        Event::JumpInRoom { room, item } => {
+            app.client.dispatch(Action::JumpInRoom { room, item });
+            app.sync()
         }
     }
 }
@@ -625,18 +678,27 @@ impl<'a> crate::ctx::Ctx<'a> {
                     + (aside.height - aside.total_height()).max(0.0)
                     - aside.view_top(),
             ),
-            _ => (
-                LanePlace {
-                    left: crate::conversation::navigation(self.layout),
-                    width: self.lanes.timeline.width,
-                    top: Some(self.lanes.timeline.place.get())
-                        .filter(|place| place.height > 0.0)
-                        .map_or(crate::header::HEIGHT + 1.0, |place| place.y),
-                },
-                self.lanes.timeline.tops.get(row).copied().unwrap_or(0.0)
-                    + (self.lanes.timeline.height - self.lanes.timeline.total_height()).max(0.0)
-                    - self.lanes.timeline.view_top(),
-            ),
+            _ => {
+                // Where the list really is, once it has been laid out: a
+                // theme's narrower chat is centred in its lane (Zine), so
+                // the list's left isn't the navigation's edge.
+                let place = Some(self.lanes.timeline.place.get())
+                    .filter(|place| place.width > 0.0 && place.height > 0.0);
+                (
+                    LanePlace {
+                        left: place.map_or_else(
+                            || crate::conversation::navigation_left_ctx(self),
+                            |place| place.x,
+                        ),
+                        width: self.lanes.timeline.width,
+                        top: place.map_or(crate::header::HEIGHT + 1.0, |place| place.y),
+                    },
+                    self.lanes.timeline.tops.get(row).copied().unwrap_or(0.0)
+                        + (self.lanes.timeline.height - self.lanes.timeline.total_height())
+                            .max(0.0)
+                        - self.lanes.timeline.view_top(),
+                )
+            }
         }
     }
 
@@ -651,6 +713,12 @@ impl<'a> crate::ctx::Ctx<'a> {
             None if row == 0 => self.lanes.timeline.edge_height(),
             None => 0.0,
         };
-        lane.top + top + edge + self.row_look(row).map_or(0.0, top_space)
+        let spacing = self.look.theme.spacing();
+        lane.top
+            + top
+            + edge
+            + self
+                .row_look(row)
+                .map_or(0.0, |look| top_space(look, spacing))
     }
 }

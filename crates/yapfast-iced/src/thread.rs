@@ -328,8 +328,12 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
 /// `width` within what the panel may take: 320 to 800 px, and no more
 /// than leaves the conversation 420 px.
 fn aside_room(app: &App, width: f32) -> f32 {
+    let package = app.themes.package_layout(&app.theme.id);
+    let navigation_right =
+        crate::conversation::right_rail(package, app.themes.chrome(&app.theme.id));
     let most =
-        (app.window.width - CHAT_KEPT - crate::conversation::chat_left(app)).clamp(LEAST, MOST);
+        (app.window.width - navigation_right - crate::conversation::chat_left(app) - CHAT_KEPT)
+            .clamp(LEAST, MOST);
     width.clamp(LEAST, most)
 }
 
@@ -465,6 +469,13 @@ fn measure_aside(app: &mut App, old: &Messages, edge_changed: bool) {
         aside.heights = heights;
         aside.place_rows();
     }
+}
+
+/// A resolved theme can change the thread's fonts and geometry without
+/// changing any palette-valued field in the kit Theme. Rebuild every cached
+/// thread row after that resolution changes.
+pub fn theme_changed(app: &mut App) {
+    measure_aside(app, &Messages::default(), true);
 }
 
 /// Heights the thread's rows found at their last layout.
@@ -708,7 +719,7 @@ impl<'a> SideComposer<'a> {
                 ground: iced::Color::TRANSPARENT,
                 text: theme.text,
                 placeholder: theme.placeholder,
-                selection: theme.selection,
+                selection: theme.token_colour("selection", theme.selection),
             },
         )
         .padding(Padding {
@@ -718,6 +729,7 @@ impl<'a> SideComposer<'a> {
             left: 6.0,
         })
         .enabled(self.enabled)
+        .message_height(cx.look.window.height, scrollbar(theme))
         .suggesting(crate::suggest::suggesting(cx, self.which));
         // Ctrl+V takes files and pictures in the thread's composer, the
         // New Thread form's and a new post's message, as in the channel's
@@ -852,10 +864,10 @@ pub fn aside_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> 
     let head = row![
         ctx.look.glyph(Icon::Thread, 18, theme.muted),
         container(
-            elide(aside.name.as_str())
-                .size(15)
-                .font(BOLD)
-                .color(theme.text)
+            elide(theme.heading(aside.name.as_str()).into_owned())
+                .size(theme.header_size(15.0))
+                .font(theme.header_font(BOLD))
+                .color(theme.text),
         )
         .width(Length::Fill),
         ctx.look
@@ -941,8 +953,8 @@ fn aside_list<'a>(ctx: crate::ctx::Ctx<'a>, aside: &'a Aside) -> Element<'a, Mes
         |heights| Message::Thread(Event::Measured(heights)),
         aside.found.clone(),
         None,
+        aside.height,
     );
-    let lead = (aside.height - aside.total_height()).max(0.0);
     for index in first..last {
         rows.push(
             key(&aside.messages[index].item),
@@ -951,7 +963,7 @@ fn aside_list<'a>(ctx: crate::ctx::Ctx<'a>, aside: &'a Aside) -> Element<'a, Mes
             crate::timeline::view::timeline_row(ctx, ASIDE + index),
         );
     }
-    let list = scroll_view(column![Space::new().height(lead), rows])
+    let list = scroll_view(rows)
         .id(LIST)
         .anchor_bottom()
         .on_scroll(|viewport| Message::Thread(Event::Scrolled(viewport)))

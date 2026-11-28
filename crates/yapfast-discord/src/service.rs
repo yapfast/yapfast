@@ -67,6 +67,9 @@ pub struct VoiceMember {
     /// Muted or deafened by the server, which a moderator chose, and
     /// Discord's client shows in red.
     pub server_muted: bool,
+    /// The voice state's `suppress`: not allowed to speak here, from the
+    /// channel's permissions, the AFK channel or a stage's audience.
+    pub speaking_blocked: bool,
     pub server_deafened: bool,
     /// Sharing their screen with Go Live.
     pub streaming: bool,
@@ -75,6 +78,11 @@ pub struct VoiceMember {
     /// This account, in the call on another client, such as Discord's app
     /// on a phone, rather than on this gateway session.
     pub elsewhere: bool,
+    /// The display name style they draw their name with in the call's
+    /// server, or everywhere, and the server tag they wear by it, as their
+    /// member row has them: voice states carry neither.
+    pub style: Option<crate::collectibles::Style>,
+    pub tag: Option<crate::message::Tag>,
 }
 
 /// The linked account, as Discord shows it outside any server.
@@ -114,13 +122,27 @@ pub struct Account {
     pub nsfw_commands_in_dms: bool,
 }
 
+/// One of the two members shown on a group DM's fallback icon when it has no
+/// custom icon and more than two members.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct GroupMemberAvatar {
+    pub id: String,
+    pub name: String,
+    pub avatar: String,
+}
+
 /// A DM or group DM, as the DM list shows it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Conversation {
     pub id: String,
     pub name: String,
-    /// The other person's avatar in a DM, or a group DM's icon.
+    /// The other person's avatar in a DM, or a group DM's custom icon.
     pub avatar: Option<String>,
+    /// When a group DM has no custom icon and more than two members, the first
+    /// two other members (sorted by user id) whose avatars layer to form its
+    /// fallback icon.
+    #[serde(default)]
+    pub group_avatars: Option<[GroupMemberAvatar; 2]>,
     /// The decoration the other person in a DM wears around their avatar.
     #[serde(default)]
     pub decoration: Option<Arc<str>>,
@@ -239,6 +261,9 @@ pub struct Friend {
     pub activity: Option<String>,
     #[serde(skip)]
     pub activities: crate::activity::Activities,
+    /// Their display name style, as `Names` knows it.
+    #[serde(skip)]
+    pub style: Option<crate::collectibles::Style>,
 }
 
 /// Someone this account can start a DM with.
@@ -407,6 +432,9 @@ pub struct Snapshot {
     /// in [`Self::servers`], in the folder's order.
     #[serde(default)]
     pub folders: Vec<settings::Folder>,
+    /// Shared until the account's Favorites change, including empty updates.
+    #[serde(default)]
+    pub favorites: Arc<crate::favorites::Favorites>,
     /// DMs and group DMs, the latest conversation first. Each DM, and each
     /// list of people below, is shared between snapshots while it stays the
     /// same.
@@ -692,6 +720,15 @@ pub enum Live {
     FavoriteSounds(Vec<String>),
 }
 
+/// Someone's presence in a server, as [`Discord::member_presence`] asks for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MemberPresence {
+    pub presence: Presence,
+    /// Their custom status, else what they're doing, on one line.
+    pub activity: Option<String>,
+    pub activities: crate::activity::Activities,
+}
+
 /// What a call needs to open the voice connection Discord assigned.
 #[derive(Clone)]
 pub struct VoiceServer {
@@ -712,7 +749,23 @@ impl std::fmt::Debug for VoiceServer {
     }
 }
 
+struct ServerListWrite {
+    patch: String,
+    previous: Arc<settings::ServerList>,
+    shown: Arc<settings::ServerList>,
+}
+
 enum Request {
+    FileServer {
+        server: String,
+        source_folder: bool,
+        target: String,
+        folder: bool,
+        before: Option<bool>,
+        reply: oneshot::Sender<Option<ServerListWrite>>,
+    },
+    RestoreServerList(ServerListWrite),
+    Favorites(String),
     /// A thread about to open, from its channel object, for the tracker to
     /// know and list: in place of the channel on screen, or beside it.
     OpenThread {
@@ -746,12 +799,24 @@ enum Request {
         guild: String,
         channel: Option<String>,
     },
+    /// Asks for someone's presence in a server; `reply` hears it, or none.
+    Presence {
+        guild: String,
+        user: String,
+        reply: oneshot::Sender<Option<Value>>,
+    },
     /// Asks for these members' server profiles; with `reply`, says when
     /// they arrived.
     Members {
         guild: String,
         users: Vec<String>,
         reply: Option<oneshot::Sender<Vec<String>>>,
+    },
+    MemberRole {
+        guild: String,
+        users: Vec<String>,
+        role: String,
+        add: bool,
     },
     Search {
         guild: String,
@@ -892,6 +957,8 @@ pub struct Discord {
     spotify_control: Arc<crate::spotify::Control>,
     /// The song the session shares, for a plugin's `spotify_state`.
     shared_music: watch::Receiver<Option<Arc<Value>>>,
+    folder_writes: Arc<tokio::sync::Mutex<()>>,
+    favorite_writes: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// This account's changes to the settings' `status` on their way.
@@ -1069,6 +1136,8 @@ impl Discord {
             status_writes: Arc::default(),
             spotify_control,
             shared_music,
+            folder_writes: Arc::default(),
+            favorite_writes: Arc::default(),
         })
     }
 
@@ -1557,11 +1626,56 @@ impl Discord {
             .collect()
     }
 
+    /// A channel's newest `limit` messages, oldest first, to peek at: a
+    /// server's channel, or with [`PRIVATE`] a DM. It reads nothing, and
+    /// keeps nothing of them but their authors' names.
+    pub async fn peek(&self, guild: &str, channel: &str, limit: usize) -> Result<Vec<Message>> {
+        let values = self.api.newest(channel, limit).await?;
+        let mut messages = self.learn_authors(guild, &values).await;
+        messages.sort_by_key(Message::order);
+        Ok(messages)
+    }
+
     /// A channel's pinned messages, the latest pinned first: a server's
     /// channel, or with [`PRIVATE`] a DM.
     pub async fn pins(&self, guild: &str, channel: &str) -> Result<Vec<Message>> {
         let values = self.api.pins(channel).await?;
         Ok(self.learn_authors(guild, &values).await)
+    }
+
+    /// This account's recent mentions, the newest first: the messages that
+    /// called on it in the past week, up to [`api::MENTIONS_PAGE`], counting
+    /// @everyone and role mentions as `everyone` and `roles` say, and only
+    /// those in `guild` with one; Discord's Mentions inbox. Each author is
+    /// learned in the server of their message, so names, avatars and
+    /// colours show there.
+    pub async fn recent_mentions(
+        &self,
+        everyone: bool,
+        roles: bool,
+        guild: Option<&str>,
+    ) -> Result<Vec<Message>> {
+        let values = self.api.recent_mentions(everyone, roles, guild).await?;
+        // A page comes from many servers, or from DMs: ask each server for
+        // its authors' profiles, all at once, then wait for them.
+        let mut by_guild: HashMap<String, Vec<Value>> = HashMap::new();
+        for value in values {
+            let guild = value["guild_id"].as_str().unwrap_or(PRIVATE).to_owned();
+            by_guild.entry(guild).or_default().push(value);
+        }
+        let mut messages = Vec::new();
+        let mut waits = Vec::new();
+        for (guild, values) in by_guild {
+            let (found, arrived) = self.learn(&guild, &values, true);
+            messages.extend(found);
+            waits.extend(arrived);
+        }
+        for arrived in waits {
+            let _ = tokio::time::timeout(SEARCH_TIMEOUT, arrived).await;
+        }
+        // Discord lists them newest first; every page does, wherever it's from.
+        messages.sort_by_key(|message| std::cmp::Reverse(message.order()));
+        Ok(messages)
     }
 
     /// A page of the messages a search finds, in `sort`'s order, from the
@@ -2430,6 +2544,12 @@ impl Discord {
         Ok(server_settings::parse_roles_page(&settings?, &counts?))
     }
 
+    /// Refreshes the roles after a role change, which leaves membership counts intact.
+    pub async fn roles_without_member_counts(&self, guild: &str) -> Result<server_settings::Roles> {
+        let settings = self.api.guild(guild).await?;
+        Ok(server_settings::parse_roles_page(&settings, &Value::Null))
+    }
+
     /// How many members hold each role, by role id.
     pub async fn role_member_counts(&self, guild: &str) -> Result<HashMap<String, u64>> {
         let counts = self.api.role_member_counts(guild).await?;
@@ -2495,10 +2615,9 @@ impl Discord {
         role: &str,
         members: &[String],
     ) -> Result<()> {
-        self.api
-            .add_role_members(guild, role, members)
-            .await
-            .map(drop)
+        self.api.add_role_members(guild, role, members).await?;
+        self.member_role_changed(guild, members.to_vec(), role, true);
+        Ok(())
     }
 
     /// Takes a role from a member, as Manage Members does: by setting the
@@ -2511,7 +2630,9 @@ impl Discord {
             bail!("Yapfast doesn't know that member's roles yet. Try again.");
         }
         let kept: Vec<String> = held.iter().filter(|held| *held != role).cloned().collect();
-        self.api.set_member_roles(guild, user, &kept).await
+        self.api.set_member_roles(guild, user, &kept).await?;
+        self.member_role_changed(guild, vec![user.to_owned()], role, false);
+        Ok(())
     }
 
     /// Changes this account's main profile as Discord's client does:
@@ -2694,6 +2815,18 @@ impl Discord {
         self.api.logout().await
     }
 
+    /// Signs this device out, as unlinking does, for a login linked as
+    /// `origin`: ends the session only if it's Yapfast's own, by QR code. A
+    /// pasted token's session is the app or browser it came from, which
+    /// Discord would sign out too, so it stays. Says whether it ended it.
+    pub async fn sign_out(&self, origin: crate::token::Origin) -> Result<bool> {
+        if !origin.ends_session() {
+            return Ok(false);
+        }
+        self.logout().await?;
+        Ok(true)
+    }
+
     /// Sends a friend request to whoever has this username.
     pub async fn add_friend_by_username(&self, username: &str) -> Result<()> {
         self.api.add_friend_by_username(username).await
@@ -2710,6 +2843,77 @@ impl Discord {
             move |current| settings::write_custom(current, custom.as_ref(), now_ms()),
             |now| Request::CustomStatus(now.custom.flatten()),
         )
+    }
+
+    /// Changes Discord's account-wide list. Serialize read/modify/write operations
+    /// so rapid edits in this client cannot replace one another. Publish only
+    /// after success; gateway updates also refresh this field on other clients.
+    pub async fn favorite_channel(&self, channel: &str, favorite: bool) -> Result<()> {
+        let _turn = self.favorite_writes.lock().await;
+        let id = channel.parse::<u64>().context("Invalid channel")?;
+        let kind = {
+            let snapshot = self.snapshots.borrow();
+            if let Some(dm) = snapshot.conversations.iter().find(|dm| dm.id == channel) {
+                if dm.request || dm.spam {
+                    bail!("Accept the message request first");
+                }
+                if dm.group { 3 } else { 1 }
+            } else {
+                snapshot
+                    .servers
+                    .iter()
+                    .flat_map(|server| server.channels())
+                    .find(|known| known.id == channel)
+                    .and_then(|known| known.channel_type)
+                    .filter(|kind| *kind != 4)
+                    .context("That channel is unavailable")? as u32
+            }
+        };
+        // Nitro (2) alone lifts the limit of three, in Discord's client.
+        let nitro = self
+            .snapshots
+            .borrow()
+            .account
+            .as_ref()
+            .is_some_and(|account| account.premium_type == 2);
+        let current = self.api.user_settings().await?;
+        if let Some(patch) = crate::favorites::change(&current, id, kind, favorite, nitro)? {
+            self.api.set_user_settings(&patch).await?;
+        }
+        // Reconcile with the server instead of installing a possibly stale
+        // local patch after a concurrent USER_SETTINGS_PROTO_UPDATE.
+        let current = self.api.user_settings().await?;
+        let _ = self.requests.send(Request::Favorites(current));
+        Ok(())
+    }
+
+    /// Moves a server beside or into the target, or moves a whole folder.
+    pub async fn file_server(
+        &self,
+        server: &str,
+        source_folder: bool,
+        target: &str,
+        folder: bool,
+        before: Option<bool>,
+    ) -> Result<()> {
+        let _turn = self.folder_writes.lock().await;
+        let (reply, changed) = oneshot::channel();
+        let _ = self.requests.send(Request::FileServer {
+            server: server.to_owned(),
+            source_folder,
+            target: target.to_owned(),
+            folder,
+            before,
+            reply,
+        });
+        let Some(change) = changed.await.context("Discord isn't connected right now")? else {
+            return Ok(());
+        };
+        let result = self.api.set_user_settings(&change.patch).await;
+        if result.is_err() {
+            let _ = self.requests.send(Request::RestoreServerList(change));
+        }
+        result
     }
 
     /// Sets the status, `online`, `idle`, `dnd` or `invisible`, everywhere
@@ -2882,10 +3086,28 @@ impl Discord {
     }
 
     /// Posts sticker `id` in `channel`, as Discord's client does when one is
-    /// clicked in the picker. The gateway shows the message.
-    pub async fn send_sticker(&self, guild: &str, channel: &str, id: &str) -> Result<()> {
+    /// clicked in the picker: a reply to message `reply` of the channel when
+    /// one is given, notifying its author with `ping_reply`. The gateway
+    /// shows the message.
+    pub async fn send_sticker(
+        &self,
+        guild: &str,
+        channel: &str,
+        id: &str,
+        reply: Option<&str>,
+        ping_reply: bool,
+    ) -> Result<()> {
         let nonce = crate::message::nonce();
-        let sent = self.api.send_sticker(channel, id, &nonce).await?;
+        let options = crate::api::Sending {
+            nonce: &nonce,
+            reply,
+            ping_reply,
+            silent: false,
+        };
+        let sent = self
+            .api
+            .send_sticker(server(guild), channel, id, options)
+            .await?;
         self.write_names().learn_message(server(guild), &sent);
         Ok(())
     }
@@ -2996,6 +3218,25 @@ impl Discord {
         Ok(profile::recent_entries(&self.api.outbox(user).await?))
     }
 
+    /// The addresses Discord gives for someone's Rich Presence buttons, by
+    /// the activity's session and application, in the buttons' order: asked
+    /// only on a click, as Discord's client asks.
+    pub async fn activity_button_urls(
+        &self,
+        user: &str,
+        session: &str,
+        application: &str,
+    ) -> Result<Box<[Option<Box<str>>]>> {
+        let metadata = self
+            .api
+            .activity_metadata(user, session, application)
+            .await?;
+        Ok(metadata
+            .as_ref()
+            .map(activity::button_urls)
+            .unwrap_or_default())
+    }
+
     /// Names a board's games and applications. What Discord doesn't say
     /// stays as it is, and the board shows without it.
     pub async fn name_widgets(&self, widgets: &mut [crate::widgets::Widget]) {
@@ -3070,7 +3311,18 @@ impl Discord {
 
     /// Gives a member a role, or takes it away.
     pub async fn member_role(&self, guild: &str, user: &str, role: &str, add: bool) -> Result<()> {
-        self.api.member_role(guild, user, role, add).await
+        self.api.member_role(guild, user, role, add).await?;
+        self.member_role_changed(guild, vec![user.to_owned()], role, add);
+        Ok(())
+    }
+
+    fn member_role_changed(&self, guild: &str, users: Vec<String>, role: &str, add: bool) {
+        let _ = self.requests.send(Request::MemberRole {
+            guild: guild.to_owned(),
+            users,
+            role: role.to_owned(),
+            add,
+        });
     }
 
     /// Times a member out until `until_ms`, in Unix milliseconds, or with
@@ -3155,6 +3407,22 @@ impl Discord {
             .body(channel)
             .ok_or_else(|| anyhow!("Only a server has that setting."))?;
         self.api.guild_settings(guild, &body).await
+    }
+
+    /// Makes the same change to this account's notification settings for
+    /// each server of `guilds`, in one request, as a rail folder's menu
+    /// does; see [`crate::notifications::servers_body`]. Snapshots show it
+    /// when Discord confirms it.
+    pub async fn change_servers_notifications(
+        &self,
+        guilds: &[&str],
+        change: Change,
+    ) -> Result<()> {
+        if guilds.is_empty() {
+            return Ok(());
+        }
+        let body = crate::notifications::servers_body(guilds, change);
+        self.api.guilds_settings(&body).await
     }
 
     /// Sets the `flags` of a server's channel's override, which pin it to
@@ -4020,6 +4288,12 @@ impl Discord {
         self.read_names().joined_at(guild, user)
     }
 
+    /// When a member's timeout ends, in Unix milliseconds, if they're timed
+    /// out as far as Yapfast knows; it may have ended already.
+    pub fn timed_out_until(&self, guild: &str, user: &str) -> Option<u64> {
+        self.read_names().timed_out_until(guild, user)
+    }
+
     /// The server tag a user wears beside their name, if they do.
     pub fn server_tag(&self, user: &str) -> Option<crate::message::Tag> {
         self.read_names().server_tag(user).cloned()
@@ -4148,8 +4422,39 @@ impl Discord {
 
     /// The RGB colour of a member's name in a server: their highest coloured
     /// role's, once their roles are known.
+    /// Someone's presence in server `guild`, as Discord's client asks for
+    /// it when it opens their profile there: the member list has it only for
+    /// the rows it has loaded, so a card opened from a message had no
+    /// status. Asked over the gateway with the member (Request Guild
+    /// Members with `presences`), waiting a while; none in a DM, or when
+    /// Discord doesn't say.
+    pub async fn member_presence(&self, guild: &str, user: &str) -> Option<MemberPresence> {
+        let guild = server(guild)?;
+        let (reply, answer) = oneshot::channel();
+        let _ = self.requests.send(Request::Presence {
+            guild: guild.into(),
+            user: user.into(),
+            reply,
+        });
+        let presence = tokio::time::timeout(SEARCH_TIMEOUT, answer)
+            .await
+            .ok()?
+            .ok()??;
+        Some(MemberPresence {
+            presence: Presence::parse(&presence),
+            activity: crate::member_list::activity(&presence["activities"]),
+            activities: crate::activity::activities(&presence["activities"]),
+        })
+    }
+
     pub fn color(&self, server: &Server, user: &str) -> Option<u32> {
         server.color(self.read_names().roles(&server.id, user))
+    }
+
+    /// Where a member's name's gradient ends in a server, when their
+    /// highest coloured role's name is one; see [`Server::gradient`].
+    pub fn gradient(&self, server: &Server, user: &str) -> Option<(u32, Option<u32>)> {
+        server.gradient(self.read_names().roles(&server.id, user))
     }
 
     /// [`Discord::render`], with the users and roles the message mentions and
@@ -4204,6 +4509,24 @@ impl Discord {
         let _ = self.requests.send(Request::Leave {
             guild: guild.into(),
         });
+    }
+
+    /// Shows a note from Clyde in `channel`, as Discord's client's
+    /// `sendBotMessage` does: an ephemeral message made here, which Discord
+    /// never hears of. It shows until dismissed or Yapfast closes.
+    pub fn bot_message(&self, channel: &str, content: &str) {
+        let data = json!({
+            "id": message::nonce(),
+            "type": 0,
+            "flags": message::EPHEMERAL,
+            "channel_id": channel,
+            "content": content,
+            "author": {"id": "1", "username": "Clyde", "discriminator": "0000", "bot": true},
+        });
+        self.write_names().learn_message(None, &data);
+        if let Some(message) = message::parse(&data) {
+            let _ = self.live.send(Live::Created(message));
+        }
     }
 
     /// Shows others whether this account is muted or deafened, and whether

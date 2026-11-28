@@ -10,7 +10,7 @@ use yapfast_core::chat::{self, Attachment, ChatMessage, Placement};
 use crate::{
     app::Message,
     controls::placed,
-    fonts::{BOLD, MEDIUM},
+    fonts::{BOLD, MEDIUM, REGULAR},
     media::{self, Fit, Gallery, Shot},
     pictures::Icon,
     style::rounded,
@@ -91,11 +91,48 @@ fn cells<'a>(
     for &(at, cell) in &gallery.cells {
         let attachment = &message.attachments[at];
         let covered = covered(ctx, message, at);
-        let shot = ctx.shot(
-            Shot::new(attachment.preview.as_ref(), cell.size())
-                .radius(CELL_RADIUS)
-                .covered(covered),
-        );
+        // A picture smaller than its tile shows at its own size, centred,
+        // not blown up to the tile, as Discord's (a 48 px icon among
+        // photos).
+        let natural = attachment
+            .dimensions
+            .map(|(width, height)| Size::new(width as f32, height as f32))
+            .or_else(|| {
+                attachment
+                    .preview
+                    .as_ref()
+                    .map(|picture| Size::new(picture.width as f32, picture.height as f32))
+            })
+            .filter(|natural| {
+                gallery.cells.len() > 1
+                    && natural.width >= 1.0
+                    && natural.height >= 1.0
+                    && natural.width < cell.width
+                    && natural.height < cell.height
+            });
+        let shot = match natural {
+            Some(natural) => {
+                let ground = ctx.look.theme.raised;
+                container(
+                    ctx.shot(
+                        Shot::new(attachment.preview.as_ref(), natural)
+                            .fit(media::Fit::Contain)
+                            .covered(covered),
+                    ),
+                )
+                .width(cell.width)
+                .height(cell.height)
+                .align_x(Alignment::Center)
+                .align_y(Alignment::Center)
+                .style(move |_| crate::style::rounded(ground, CELL_RADIUS))
+                .into()
+            }
+            None => ctx.shot(
+                Shot::new(attachment.preview.as_ref(), cell.size())
+                    .radius(CELL_RADIUS)
+                    .covered(covered),
+            ),
+        };
         let mut shot: Element<'a, Message> = if covered {
             pressed(ctx, index, message, at, shot)
         } else if attachment.video && !media::loading(attachment) && !ctx.state.preview {
@@ -337,6 +374,29 @@ pub fn file_card<'a>(
     attachment: &'a Attachment,
 ) -> Element<'a, Message> {
     let theme = ctx.look.theme;
+    let (ground, edge) = (theme.sidebar, theme.edge);
+    container(file_row(ctx, item, index, attachment, Icon::File))
+        .padding(Padding {
+            top: 12.0,
+            bottom: 12.0,
+            left: 12.0,
+            right: 8.0,
+        })
+        .max_width(FILE_CARD_WIDTH)
+        .style(move |_| crate::style::outlined(ground, edge, 8.0))
+        .into()
+}
+
+/// What a file's card says of it, on one row: `icon` in the accent, its
+/// name and size, and Save.
+pub fn file_row<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    item: &str,
+    index: usize,
+    attachment: &'a Attachment,
+    icon: Icon,
+) -> Element<'a, Message> {
+    let theme = ctx.look.theme;
     let size = attachment.size.map(chat::file_size);
     let detail = match (attachment.image, attachment.preview_failed, size) {
         (true, true, Some(size)) => format!("{size} · Preview unavailable"),
@@ -346,15 +406,21 @@ pub fn file_card<'a>(
     };
     let mut words = column![
         text(attachment.name.as_str())
-            .font(MEDIUM)
+            .size(theme.type_size("body", 14.0))
+            .font(theme.font("body", MEDIUM))
             .color(theme.text)
             .wrapping(text::Wrapping::None)
     ];
     if !detail.is_empty() {
-        words = words.push(text(detail).size(12).color(theme.muted));
+        words = words.push(
+            text(detail)
+                .size(theme.type_size("small", 12.0))
+                .font(theme.font("small", REGULAR))
+                .color(theme.muted),
+        );
     }
-    let card = row![
-        ctx.look.glyph(Icon::File, FILE_ICON, theme.accent),
+    row![
+        ctx.look.glyph(icon, FILE_ICON, theme.accent),
         container(words).width(Length::Fill).clip(true),
         ctx.look
             .icon_button(
@@ -365,16 +431,6 @@ pub fn file_card<'a>(
             .size(32.0, 20),
     ]
     .spacing(12)
-    .align_y(Alignment::Center);
-    let (ground, edge) = (theme.sidebar, theme.edge);
-    container(card)
-        .padding(Padding {
-            top: 12.0,
-            bottom: 12.0,
-            left: 12.0,
-            right: 8.0,
-        })
-        .max_width(FILE_CARD_WIDTH)
-        .style(move |_| crate::style::outlined(ground, edge, 8.0))
-        .into()
+    .align_y(Alignment::Center)
+    .into()
 }

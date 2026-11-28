@@ -33,6 +33,7 @@ pub struct Ctx<'a> {
     /// What `layout.json` keeps, and the themes it offers.
     pub layout: &'a Layout,
     pub themes: &'a Themes,
+    pub pace: crate::themes::Pace,
     /// The account's card, as the rail's foot shows it.
     pub account: &'a Account,
     /// Which build this is.
@@ -139,8 +140,13 @@ pub enum Request {
     Focus(Focus),
     /// A preference changed that others show: each screen hears of it.
     Changed(Pref),
+    /// A different theme was deliberately applied. Unlike a live preview or
+    /// option refresh, this also emits the package's applied cue/effect.
+    ThemeApplied,
     /// The window's title bar: the system's, or Yapfast's own.
     TitleBar(bool),
+    /// Discord's bar under the system's title bar, or none.
+    DiscordBar(bool),
     /// A look at the releases, telling of a newer one if `true`.
     LookForUpdates(bool),
     /// The pictures in view are asked for, as a list scrolls.
@@ -171,6 +177,12 @@ pub enum Request {
     /// changes were turned on or off.
     #[cfg(feature = "plugins")]
     RefreshPlugins,
+    /// The menu of the games detection has found, where the pointer was
+    /// pressed, to choose one never to show.
+    DetectedGamesMenu,
+    /// What the desktop says of reduced motion is read again, for
+    /// Accessibility's Sync with computer setting.
+    ReadSystemMotion,
 }
 
 /// Where the keys go.
@@ -210,6 +222,7 @@ pub enum Pref {
     /// The theme chosen, or the one a screen previews: the window shows
     /// it again.
     Theme,
+    DesktopIcon(crate::desktop::IconTarget),
     /// Noise suppression chosen: the call's switch puts back the last one
     /// that wasn't off.
     Noise,

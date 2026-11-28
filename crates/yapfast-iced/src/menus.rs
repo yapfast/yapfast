@@ -8,25 +8,32 @@
 
 use crate::widgets::scroll_view;
 use iced::{
-    Element, Length, Padding, Point, Task,
+    Element, Length, Padding, Point, Rectangle, Task, Vector,
+    advanced::widget::{Id, Operation, operation::Scrollable},
     keyboard::key,
-    widget::{Space, column, container, mouse_area, opaque, operation, row},
+    widget::{
+        Space, column, container, mouse_area, opaque, operation, row, scrollable::AbsoluteOffset,
+    },
 };
-use yapfast_core::application::{Action, ThreadFrom};
+use yapfast_core::application::{Action, MenuChoice, ThreadFrom};
 
 use crate::{
     app::{App, Message, NOBODY},
-    controls::{Item, Light, menu_panel},
+    controls::{Item, Light, menu_panel_over},
     ctx::Ctx,
     field::MenuEdit,
     picker::{Tab, Target},
     pictures::Icon,
     style::blend,
-    widgets::{Anchor, Place},
+    widgets::{Anchor, Place, RightPress},
 };
 
 /// How far a menu stays in from the window's edges.
 const MENU_MARGIN: f32 = 8.0;
+/// The Roles submenu's scrollable, and its rows' height, which
+/// [`RevealRole`] counts on.
+const ROLE_LIST: &str = "menu-roles";
+const ROLE_ROW_HEIGHT: f32 = 36.0;
 
 /// A message's menu's width; the composer's is wider.
 pub const WIDTH: f32 = 224.0;
@@ -66,6 +73,10 @@ pub struct Menu {
     /// The row whose submenu shows, and the submenu's row the keys light.
     pub sub: Option<usize>,
     pub sub_lit: Option<usize>,
+    /// A submenu's row right-clicked, and its own choices beside the
+    /// submenu (a folder's server's), with the row the keys light.
+    pub side: Option<(usize, Vec<MenuRow>)>,
+    pub side_lit: Option<usize>,
     /// How far down its rows are scrolled, when it's taller than the
     /// window: a submenu opens beside its row where it shows.
     pub scrolled: f32,
@@ -93,6 +104,8 @@ impl Menu {
             volumes: None,
             sub: None,
             sub_lit: None,
+            side: None,
+            side_lit: None,
             scrolled: 0.0,
             fits: Default::default(),
         }
@@ -224,6 +237,20 @@ pub enum MenuAct {
     ActivityPrivacy,
     /// An order of the search's Sort menu, by its row's `key`.
     SearchSort,
+    /// A game the detected games' menu lists, by its name in the row's
+    /// `key`: never shown as the game played.
+    BlockGame,
+    /// A server of a folder's Servers list, by its row's `key`: it opens,
+    /// as its icon on the rail does.
+    GoServer,
+    /// Close every open folder on the rail, as Discord's folder menu does.
+    CloseFolders,
+    /// A change to the notifications of the server in the row's `key`,
+    /// from its own choices beside a folder's Servers list: that server
+    /// alone, not the folder.
+    NotifyServer(yapfast_core::chat::NotificationChange),
+    /// A box of the inbox's Mentions filter, by its row's `key`.
+    MentionsFilter,
 }
 
 #[derive(Clone)]
@@ -249,9 +276,19 @@ pub struct MenuRow {
     /// What a click on the row itself does instead of opening its submenu,
     /// as a mute row mutes until it's turned back on.
     pub click: Option<MenuAct>,
+    /// What a right click on it opens beside its submenu: a folder's
+    /// server's own choices. Empty for none.
+    pub side: Vec<MenuRow>,
 }
 
 impl MenuRow {
+    fn opens_roles(&self) -> bool {
+        matches!(
+            self.act,
+            MenuAct::Person(MenuChoice::Roles) | MenuAct::Place(MenuChoice::Roles)
+        )
+    }
+
     /// A row with its icon.
     pub fn new(act: MenuAct, label: &'static str, icon: Icon) -> Self {
         Self {
@@ -274,6 +311,7 @@ impl MenuRow {
             key: String::new(),
             submenu: Vec::new(),
             click: None,
+            side: Vec::new(),
         }
     }
 
@@ -287,10 +325,10 @@ impl MenuRow {
 /// A submenu's width, the composer's menu's.
 pub const SUB_WIDTH: f32 = FIELD_WIDTH;
 /// Between a menu and its submenu.
-const SUB_GAP: f32 = 4.0;
+pub(crate) const SUB_GAP: f32 = 4.0;
 /// A menu's padding, which lifts a submenu so its first row is level with
 /// the row that opened it.
-const PAD: f32 = 9.0;
+pub(crate) const PAD: f32 = 9.0;
 
 /// What's done in the open menu, its submenu and a message's hover bar.
 #[derive(Clone, Debug)]
@@ -303,6 +341,11 @@ pub enum Event {
     /// The open submenu's row under the pointer, or chosen.
     SubLight(usize),
     SubChoose(usize),
+    /// A right click on the open submenu's row: its own choices beside it.
+    SideOpen(usize),
+    /// The row of those choices under the pointer, or chosen.
+    SideLight(usize),
+    SideChoose(usize),
     Close,
     /// A button of a message's hover bar: what it does, to which message,
     /// and where what it opens goes.
@@ -322,6 +365,27 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             Task::none()
         }
         Event::SubChoose(index) => choose_sub(app, index),
+        Event::SideOpen(index) => {
+            if let Some(menu) = &mut app.win.menu
+                && let Some(side) = menu
+                    .sub
+                    .and_then(|sub| menu.rows.get(sub)?.submenu.get(index))
+                    .map(|row| row.side.clone())
+                    .filter(|side| !side.is_empty())
+            {
+                menu.sub_lit = Some(index);
+                menu.side = Some((index, side));
+                menu.side_lit = None;
+            }
+            Task::none()
+        }
+        Event::SideLight(index) => {
+            if let Some(menu) = &mut app.win.menu {
+                menu.side_lit = Some(index);
+            }
+            Task::none()
+        }
+        Event::SideChoose(index) => choose_side(app, index),
         Event::Choose(index) => {
             // Shift and a click on Delete message deletes without asking,
             // as the hover bar's Delete under Shift does.
@@ -348,6 +412,13 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::React(item, key) => {
             app.win.menu = None;
             app.client.dispatch(Action::React { item, key });
+            app.cue(yapfast_core::themes::media::SoundSlot::ReactionAdd);
+            let at = app.pressed.get();
+            app.themes.particle_event(
+                &app.theme.id,
+                yapfast_core::themes::package::art::Trigger::ReactionAdded,
+                Some((at.x, at.y)),
+            );
             Task::batch([app.sync(), crate::composer::refocus(app)])
         }
     }
@@ -610,6 +681,8 @@ pub fn menu_light(app: &mut App, index: usize) -> Task<Message> {
         if menu.sub != Some(index) {
             menu.sub = opens.then_some(index);
             menu.sub_lit = None;
+            menu.side = None;
+            menu.side_lit = None;
         }
     }
     Task::none()
@@ -624,7 +697,6 @@ pub fn choose(app: &mut App, index: usize) -> Task<Message> {
         .as_ref()
         .and_then(|menu| menu.rows.get(index))
         .filter(|row| !row.disabled)
-        .cloned()
     else {
         return Task::none();
     };
@@ -635,12 +707,16 @@ pub fn choose(app: &mut App, index: usize) -> Task<Message> {
                 let row = MenuRow {
                     act: click,
                     check: crate::controls::Check::None,
-                    ..row
+                    ..row.clone()
                 };
                 return pick(app, row, None);
             }
             None => {
                 if let Some(menu) = &mut app.win.menu {
+                    if menu.sub != Some(index) {
+                        menu.side = None;
+                        menu.side_lit = None;
+                    }
                     menu.sub = Some(index);
                     menu.lit = Some(index);
                 }
@@ -648,7 +724,7 @@ pub fn choose(app: &mut App, index: usize) -> Task<Message> {
             }
         }
     }
-    pick(app, row, Some(index))
+    pick(app, row.clone(), Some(index))
 }
 
 /// A row of the open submenu was chosen.
@@ -675,6 +751,59 @@ pub fn choose_sub(app: &mut App, index: usize) -> Task<Message> {
     carry_out(app, &row, None, false)
 }
 
+/// A row of the choices beside the submenu was chosen: it applies and the
+/// menu stays, its choice checked in place (a level, a switch); a mute,
+/// whose rows change once Discord confirms it, puts the choices away.
+pub fn choose_side(app: &mut App, index: usize) -> Task<Message> {
+    let Some(row) = app
+        .win
+        .menu
+        .as_ref()
+        .and_then(|menu| menu.side.as_ref()?.1.get(index))
+        .filter(|row| !row.disabled)
+        .cloned()
+    else {
+        return Task::none();
+    };
+    let ticked = match row.check {
+        crate::controls::Check::Box(ticked) => Some(!ticked),
+        _ => None,
+    };
+    if let Some(menu) = &mut app.win.menu
+        && let Some((_, rows)) = &mut menu.side
+    {
+        match row.check {
+            crate::controls::Check::Box(ticked) => {
+                rows[index].check = crate::controls::Check::Box(!ticked);
+            }
+            crate::controls::Check::Current | crate::controls::Check::None
+                if matches!(
+                    row.act,
+                    MenuAct::NotifyServer(yapfast_core::chat::NotificationChange::Level(_))
+                ) =>
+            {
+                for (at, shown) in rows.iter_mut().enumerate() {
+                    if matches!(
+                        shown.act,
+                        MenuAct::NotifyServer(yapfast_core::chat::NotificationChange::Level(_))
+                    ) {
+                        shown.check = if at == index {
+                            crate::controls::Check::Current
+                        } else {
+                            crate::controls::Check::None
+                        };
+                    }
+                }
+            }
+            _ => {
+                menu.side = None;
+                menu.side_lit = None;
+            }
+        }
+    }
+    carry_out(app, &row, ticked, true)
+}
+
 /// Carries out a chosen row of the menu's own: a checkbox's flips and
 /// the menu stays; anything else closes it.
 fn pick(app: &mut App, row: MenuRow, index: Option<usize>) -> Task<Message> {
@@ -695,6 +824,13 @@ fn pick(app: &mut App, row: MenuRow, index: Option<usize>) -> Task<Message> {
 /// What a chosen row does, in the open menu's place: `ticked` is a
 /// checkbox's new state, and `stays` keeps the menu open.
 fn carry_out(app: &mut App, row: &MenuRow, ticked: Option<bool>, stays: bool) -> Task<Message> {
+    if let Some(on) = ticked {
+        app.cue(if on {
+            yapfast_core::themes::media::SoundSlot::ToggleOn
+        } else {
+            yapfast_core::themes::media::SoundSlot::ToggleOff
+        });
+    }
     let Some(menu) = (if stays {
         app.win.menu.as_ref().map(Menu::context)
     } else {
@@ -728,6 +864,7 @@ fn carry_out(app: &mut App, row: &MenuRow, ticked: Option<bool>, stays: bool) ->
             }
         },
         MenuAct::Notify(_)
+        | MenuAct::NotifyServer(_)
         | MenuAct::MuteDm(_)
         | MenuAct::ShowAll
         | MenuAct::Role
@@ -748,6 +885,10 @@ fn carry_out(app: &mut App, row: &MenuRow, ticked: Option<bool>, stays: bool) ->
             ])
         }
         MenuAct::CopyTextLink => Task::batch([focus, iced::clipboard::write(row.key.clone())]),
+        MenuAct::BlockGame => {
+            crate::settings::block_game(app, &row.key);
+            focus
+        }
         MenuAct::SearchSort => {
             let sort = crate::search::sort_of(&row.key);
             app.client
@@ -756,6 +897,36 @@ fn carry_out(app: &mut App, row: &MenuRow, ticked: Option<bool>, stays: bool) ->
         }
         MenuAct::OpenTextLink => {
             crate::browser::open(&row.key);
+            focus
+        }
+        MenuAct::GoServer => {
+            let server = row.key.clone();
+            app.client
+                .dispatch(yapfast_core::application::Action::Navigate(
+                    yapfast_core::application::Navigation::Server(server),
+                ));
+            Task::batch([focus, app.sync()])
+        }
+        MenuAct::CloseFolders => {
+            // A tree that opens one folder at a time keeps it apart from
+            // the rail's open folders, as a click on a folder does.
+            if crate::sidebar::tree::one_folder(app) {
+                app.layout.tree_folder = None;
+                crate::layout::store(app.client.root(), "tree_folder", &app.layout.tree_folder);
+            } else {
+                app.layout.open_folders.clear();
+                crate::layout::store(app.client.root(), "open_folders", &app.layout.open_folders);
+            }
+            app.rail.items = crate::rail::rail(
+                app.client.state(),
+                &crate::sidebar::tree::folders_shown(app),
+            );
+            Task::batch([focus, app.ask()])
+        }
+        MenuAct::MentionsFilter => {
+            if let Some(on) = ticked {
+                crate::window_bar::change_filter(app, &row.key, on);
+            }
             focus
         }
         act => {
@@ -932,6 +1103,10 @@ pub fn act(
         }
         // A menu's own, which `carry_out` hands to `sub_act`.
         MenuAct::SearchSort
+        | MenuAct::GoServer
+        | MenuAct::CloseFolders
+        | MenuAct::NotifyServer(_)
+        | MenuAct::MentionsFilter
         | MenuAct::Notify(_)
         | MenuAct::MuteDm(_)
         | MenuAct::ShowAll
@@ -944,7 +1119,8 @@ pub fn act(
         | MenuAct::CopyMediaLink
         | MenuAct::OpenMediaLink
         | MenuAct::CopyTextLink
-        | MenuAct::OpenTextLink => focus,
+        | MenuAct::OpenTextLink
+        | MenuAct::BlockGame => focus,
     }
 }
 
@@ -960,6 +1136,30 @@ pub fn menu_key(app: &mut App, named: Option<key::Named>) -> Task<Message> {
     let Some(menu) = &mut app.win.menu else {
         return Task::none();
     };
+    // Beside a submenu, a row's own choices take the keys first.
+    if let Some((_, rows)) = &menu.side {
+        let count = rows.len();
+        match named {
+            Some(key::Named::ArrowDown | key::Named::Tab) => {
+                menu.side_lit = step(rows, menu.side_lit.map_or(0, |lit| lit + 1), 1);
+            }
+            Some(key::Named::ArrowUp) if count > 0 => {
+                let from = menu.side_lit.map_or(count - 1, |lit| lit + count - 1);
+                menu.side_lit = step(rows, from, count - 1);
+            }
+            Some(key::Named::Enter | key::Named::Space) => {
+                if let Some(lit) = menu.side_lit {
+                    return choose_side(app, lit);
+                }
+            }
+            Some(key::Named::ArrowLeft | key::Named::Escape) => {
+                menu.side = None;
+                menu.side_lit = None;
+            }
+            _ => {}
+        }
+        return Task::none();
+    }
     // In a submenu the keys move through its rows.
     if let Some(sub) = menu.sub {
         let rows = &menu.rows[sub].submenu;
@@ -983,6 +1183,13 @@ pub fn menu_key(app: &mut App, named: Option<key::Named>) -> Task<Message> {
                     menu.sub_lit = None;
                 }
                 _ => {}
+            }
+            if menu.sub == Some(sub)
+                && menu.sub_lit != Some(lit)
+                && menu.rows[sub].opens_roles()
+                && let Some(index) = menu.sub_lit
+            {
+                return iced_runtime::task::widget(RevealRole(index));
             }
             return Task::none();
         }
@@ -1016,6 +1223,11 @@ pub fn menu_key(app: &mut App, named: Option<key::Named>) -> Task<Message> {
             if !rows[lit].submenu.is_empty() && !rows[lit].disabled {
                 menu.sub = Some(lit);
                 menu.sub_lit = step(&rows[lit].submenu, 0, 1);
+                if rows[lit].opens_roles()
+                    && let Some(index) = menu.sub_lit
+                {
+                    return iced_runtime::task::widget(RevealRole(index));
+                }
             } else if named != Some(key::Named::ArrowRight) {
                 return choose(app, lit);
             }
@@ -1024,6 +1236,45 @@ pub fn menu_key(app: &mut App, named: Option<key::Named>) -> Task<Message> {
         _ => {}
     }
     Task::none()
+}
+
+/// Keeps the keyboard selection in view using the scrollable's current layout.
+struct RevealRole(usize);
+
+impl Operation<Message> for RevealRole {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Message>)) {
+        operate(self);
+    }
+
+    fn scrollable(
+        &mut self,
+        id: Option<&Id>,
+        bounds: Rectangle,
+        content_bounds: Rectangle,
+        translation: Vector,
+        state: &mut dyn Scrollable,
+    ) {
+        if id != Some(&Id::new(ROLE_LIST)) {
+            return;
+        }
+        let top = self.0 as f32 * ROLE_ROW_HEIGHT;
+        let bottom = top + ROLE_ROW_HEIGHT;
+        let offset = if top < translation.y {
+            top
+        } else if bottom > translation.y + bounds.height {
+            bottom - bounds.height
+        } else {
+            return;
+        };
+        state.scroll_by(
+            AbsoluteOffset {
+                x: 0.0,
+                y: offset - translation.y,
+            },
+            bounds,
+            content_bounds,
+        );
+    }
 }
 
 /// The menu open, at its place, with its submenu beside its row.
@@ -1042,6 +1293,8 @@ impl<'a> View<'a> {
     fn view(self) -> Option<Element<'a, Message>> {
         let menu = self.s;
         let theme = self.cx.look.theme;
+        let surface = yapfast_core::themes::package::art::ArtSurface::Menu;
+        let decorated = self.cx.themes.decorates(&theme.id, surface);
         let mut rows = column![].padding(PAD);
         let volumes = menu
             .volumes
@@ -1101,38 +1354,90 @@ impl<'a> View<'a> {
         let panel: Element<'a, Message> = if menu.rows.is_empty() {
             Space::new().into()
         } else {
-            container(rows).width(width).style(menu_panel(theme)).into()
+            container(rows)
+                .width(width)
+                .style(menu_panel_over(theme, decorated))
+                .into()
         };
         // Someone's volumes, in a panel of their own over their rows.
         let panel: Element<'a, Message> = match volumes {
             Some(volumes) => column![
-                container(volumes).width(width).style(menu_panel(theme)),
+                container(volumes)
+                    .width(width)
+                    .style(menu_panel_over(theme, decorated)),
                 panel
             ]
             .spacing(8)
             .into(),
             None => panel,
         };
-        // A menu taller than the window scrolls.
+        let panel = crate::theme_art::surface(panel, self.cx, surface);
+        let panel = crate::theme_art::outlined(
+            panel,
+            self.cx,
+            yapfast_core::themes::layout::BorderPlace::Menu,
+            "menu",
+            8.0,
+            1.0,
+            theme.menu_line,
+        );
+        // A menu taller than the window scrolls. Its shadow lies outside the
+        // scroll, which would cut it off (Zine's hard blue offset).
+        let shadow = theme.surface_shadow("menu", iced::Shadow::default());
         let panel = container(
             scroll_view(panel)
                 .height(Length::Shrink)
                 .on_scroll(|viewport| Message::Menu(Event::Scrolled(viewport.absolute_offset().y)))
                 .style(crate::style::scrollbar(theme)),
         )
-        .max_height(self.cx.look.window.height - 2.0 * MENU_MARGIN);
+        .max_height(self.cx.look.window.height - 2.0 * MENU_MARGIN)
+        .style(move |_| container::Style {
+            shadow,
+            ..Default::default()
+        });
         let mut place = Place::new(opaque(panel), menu.at, MENU_MARGIN).anchor(menu.anchor);
         if let (Some(sub), Some(child)) = (menu.sub, sub_child) {
             // Through the frame and the scrollable to the rows.
-            let mut path = if menu.volumes.is_some() {
-                vec![0, 0, 1, 0]
+            let mut path = vec![0, 0];
+            if self
+                .cx
+                .themes
+                .package_layout(&theme.id)
+                .and_then(|layout| {
+                    layout
+                        .borders
+                        .get(&yapfast_core::themes::layout::BorderPlace::Menu)
+                })
+                .is_some()
+            {
+                path.push(0);
+            }
+            if !self.cx.themes.overlays(&theme.id, false).is_empty()
+                || !self
+                    .cx
+                    .themes
+                    .procedural_overlays(&theme.id, false)
+                    .is_empty()
+                || self.cx.themes.particles(&theme.id).is_some()
+            {
+                path.push(0);
+            }
+            // The rows over what `theme_art::surface` lays under them.
+            if let Some(index) = crate::theme_art::surface_content_index(self.cx, surface) {
+                path.push(index);
+            }
+            if self.cx.themes.art_reserve(&theme.id, surface).is_some() {
+                path.push(0);
+            }
+            if menu.volumes.is_some() {
+                path.extend([1, 0]);
             } else {
-                vec![0, 0, 0]
-            };
+                path.push(0);
+            }
             path.push(child);
             // The layout's places are the rows' unscrolled ones.
             let lift = PAD + menu.scrolled;
-            place = place.beside(opaque(self.submenu_view(menu, sub)), path, lift, SUB_GAP);
+            place = place.beside(self.submenu_view(menu, sub), path, lift, SUB_GAP);
         }
         Some(place.into())
     }
@@ -1158,27 +1463,156 @@ impl<'a> View<'a> {
     /// The open submenu: its rows, beside the row that opened it.
     fn submenu_view(self, menu: &'a Menu, sub: usize) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
-        let entries = &menu.rows[sub].submenu;
+        let surface = yapfast_core::themes::package::art::ArtSurface::Menu;
+        let decorated = self.cx.themes.decorates(&theme.id, surface);
+        let parent = &menu.rows[sub];
+        let roles = parent.opens_roles();
+        let entries = &parent.submenu;
         let slot = ticks(entries);
-        let mut rows = column![].padding(PAD);
+        let mut rows = column![].padding(if roles { [0.0, PAD] } else { [PAD, PAD] });
         for (index, entry) in entries.iter().enumerate() {
             if entry.separated && index > 0 {
                 rows = rows.push(crate::controls::menu_separator(theme));
             }
             let light = Light::Lit(menu.sub_lit == Some(index) && !entry.disabled);
-            rows = rows.push(
+            let item = self.menu_entry(entry, slot);
+            let press = Message::Menu(Event::SubChoose(index));
+            let row = if roles {
+                self.cx
+                    .look
+                    .menu_item_sized(item, light, press, ROLE_ROW_HEIGHT)
+            } else {
+                self.cx.look.context_item(item, light, press)
+            };
+            let item: Element<'a, Message> = mouse_area(row)
+                .on_enter(Message::Menu(Event::SubLight(index)))
+                .into();
+            // A row with choices of its own opens them on a right click.
+            rows = rows.push(if entry.side.is_empty() {
+                item
+            } else {
+                RightPress::new(item, move |_| Message::Menu(Event::SideOpen(index))).into()
+            });
+        }
+        let rows: Element<'a, Message> = if roles {
+            scroll_view(rows)
+                .id(ROLE_LIST)
+                .height(Length::Shrink)
+                .style(crate::style::scrollbar(theme))
+                .into()
+        } else {
+            rows.into()
+        };
+        // Each panel takes the pointer; the room above the choices beside
+        // it doesn't, so a click there still closes the menu.
+        let panel = self.menu_surface(
+            container(rows)
+                .width(menu.fit(Some(sub)))
+                .padding(if roles { [PAD, 0.0] } else { [0.0, 0.0] })
+                // As tall as the window allows, as Discord's submenus are.
+                .max_height(if roles {
+                    (self.cx.look.window.height - 2.0 * MENU_MARGIN).max(0.0)
+                } else {
+                    f32::INFINITY
+                })
+                .style(menu_panel_over(theme, decorated))
+                .into(),
+        );
+        let Some((at, side)) = &menu.side else {
+            return panel;
+        };
+        // The choices beside the submenu, their first row level with the
+        // row right-clicked: the rows above it are as tall as Discord's.
+        let above: f32 = entries
+            .iter()
+            .take(*at)
+            .enumerate()
+            .map(|(index, entry)| {
+                let line = if entry.separated && index > 0 {
+                    SEPARATOR
+                } else {
+                    0.0
+                };
+                line + row_height(entry)
+            })
+            .sum::<f32>()
+            + if entries.get(*at).is_some_and(|entry| entry.separated) && *at > 0 {
+                SEPARATOR
+            } else {
+                0.0
+            };
+        let side_slot = ticks(side);
+        let mut choices = column![].padding(PAD);
+        for (index, entry) in side.iter().enumerate() {
+            if entry.separated && index > 0 {
+                choices = choices.push(crate::controls::menu_separator(theme));
+            }
+            let light = Light::Lit(menu.side_lit == Some(index) && !entry.disabled);
+            choices = choices.push(
                 mouse_area(self.cx.look.context_item(
-                    self.menu_entry(entry, slot),
+                    self.menu_entry(entry, side_slot),
                     light,
-                    Message::Menu(Event::SubChoose(index)),
+                    Message::Menu(Event::SideChoose(index)),
                 ))
-                .on_enter(Message::Menu(Event::SubLight(index))),
+                .on_enter(Message::Menu(Event::SideLight(index))),
             );
         }
-        container(rows)
-            .width(menu.fit(Some(sub)))
-            .style(menu_panel(theme))
-            .into()
+        let width = fit(side, side_slot).max(SUB_WIDTH);
+        row![
+            panel,
+            column![
+                Space::new().height(above),
+                self.menu_surface(
+                    container(choices)
+                        .width(width)
+                        .style(menu_panel_over(theme, decorated))
+                        .into(),
+                ),
+            ]
+        ]
+        .spacing(SUB_GAP)
+        .into()
+    }
+}
+
+impl<'a> View<'a> {
+    /// A menu panel as the theme draws menus: its art surface and outline,
+    /// taking the pointer so a click on it doesn't close the menu.
+    fn menu_surface(self, panel: Element<'a, Message>) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        let panel = crate::theme_art::surface(
+            panel,
+            self.cx,
+            yapfast_core::themes::package::art::ArtSurface::Menu,
+        );
+        opaque(crate::theme_art::outlined(
+            panel,
+            self.cx,
+            yapfast_core::themes::layout::BorderPlace::Menu,
+            "menu",
+            8.0,
+            1.0,
+            theme.menu_line,
+        ))
+    }
+}
+
+/// A separator's height between rows, as `controls::menu_separator`
+/// draws it: a line with 8 px either side.
+const SEPARATOR: f32 = 17.0;
+
+/// How tall a menu row stands, as `Look::context_item` draws it.
+fn row_height(row: &MenuRow) -> f32 {
+    use crate::controls::Check;
+    if row.subtitle.is_some() {
+        51.0
+    } else if row.icon.is_some()
+        || (row.submenu.is_empty() && matches!(row.check, Check::Current | Check::Box(_)))
+    {
+        36.0
+    } else {
+        // 32 px and 2 under, or 34 with a submenu's arrow.
+        34.0
     }
 }
 

@@ -12,29 +12,31 @@ use iced::{
 use std::sync::Arc;
 
 use yapfast_core::chat::{self, ChatMessage, NoticeKind, Placement};
+use yapfast_core::themes::layout::MessageStyle;
 
 use crate::{
     app::{App, Message},
     controls::{self, placed},
-    fonts::{ITALIC, MEDIUM, SEMIBOLD, shown_name, style_font},
+    fonts::{ITALIC, MEDIUM, REGULAR, SEMIBOLD, shown_name, style_font},
     looks::{self, Chip},
     markdown::{FIRST_PART, Look},
     media::Gallery,
     pictures::{Face, Icon},
     piece::Piece,
     style::{CHIP, hex},
-    timeline::{
-        AUTHOR_GAP, AUTHOR_LINE, AVATAR, CONTENT_PAD, END_PAD, GUTTER, LINE_HEIGHT, RowLook,
-    },
+    timeline::{AUTHOR_GAP, AUTHOR_LINE, CONTENT_PAD, END_PAD, LINE_HEIGHT, RowLook},
     widgets::{Fold, RightPress},
 };
 
 pub mod attachments;
+mod beside;
 mod embed;
 pub mod hover_bar;
 mod reaction_chips;
 
 pub use attachments::files;
+#[cfg(test)]
+pub use reaction_chips::CHIP_HEIGHT;
 pub use reaction_chips::{emoji_shortcode, reacts};
 
 /// The line above a reply or a command's answer, and its avatar.
@@ -53,7 +55,7 @@ pub const EMBED_PARTS: crate::piece::PartNo = 16384;
 /// A thread's card under its message at its widest.
 const THREAD_WIDTH: f32 = 480.0;
 /// A file's card at its widest, and its icon.
-const FILE_CARD_WIDTH: f32 = 432.0;
+pub(crate) const FILE_CARD_WIDTH: f32 = 432.0;
 const FILE_ICON: u32 = 30;
 /// An embed's padding across, around its text and pictures.
 const EMBED_PADDING: f32 = 4.0 + 12.0 + 16.0;
@@ -69,6 +71,10 @@ const PLAY_BADGE: f32 = 48.0;
 const SPINE: u32 = 33;
 /// The hover bar's buttons.
 const BAR_BUTTON: f32 = 32.0;
+/// A message's hover bar's height: its buttons and its 3 px padding.
+pub const BAR_HEIGHT: f32 = BAR_BUTTON + 6.0;
+/// The room an author line keeps for its time and badges after the name.
+const NAME_TIME_ROOM: f32 = 64.0;
 /// Discord's flag on an answer only this account sees.
 pub const EPHEMERAL: u64 = 1 << 6;
 /// Discord's flag on an app's answer still to come.
@@ -86,11 +92,13 @@ pub fn open_author(app: &mut App, index: usize) -> iced::Task<Message> {
     let (lane, _) = app.ctx().lane_place(index);
     // The avatar's top: moved down under a reply's line.
     let header = message.reply.is_some() || message.used.is_some();
+    let avatar = crate::timeline::avatar(&app.theme);
+    let gutter = crate::timeline::gutter(&app.theme);
     let y = app.ctx().row_body_top(index) + CONTENT_PAD + if header { 24.0 } else { 2.0 };
-    let x = lane.left + (GUTTER - AVATAR) / 2.0;
+    let x = lane.left + (gutter - avatar) / 2.0;
     let width = crate::profile::WIDTH;
-    let beside = if x + AVATAR + 8.0 + width <= app.window.width - 8.0 {
-        x + AVATAR + 8.0
+    let beside = if x + avatar + 8.0 + width <= app.window.width - 8.0 {
+        x + avatar + 8.0
     } else {
         (x - width - 8.0).max(8.0)
     };
@@ -104,6 +112,16 @@ pub fn open_author(app: &mut App, index: usize) -> iced::Task<Message> {
 /// What `revealed` holds for a blocked person's message shown.
 pub fn blocked_key(item: &str) -> String {
     format!("{item}/blocked")
+}
+
+/// Whether a key `revealed` holds is a spoiler uncovered: one in a message's
+/// text (`item/index`, as `yapfast_core::spoiler::link` names it) or over
+/// its attachment ([`reveal_key`]).
+pub fn is_spoiler_key(key: &str) -> bool {
+    key.rsplit_once('/').is_some_and(|(_, index)| {
+        let index = index.strip_prefix('a').unwrap_or(index);
+        !index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit())
+    })
 }
 
 /// What `revealed` holds for a long message shown whole.
@@ -126,33 +144,55 @@ pub fn message_content<'a>(
     let Some(message) = ctx.row_message(index) else {
         return Space::new().into();
     };
-    if message.blocked
+    if (message.blocked || message.ignored)
         && !ctx
             .lanes
             .timeline
             .revealed
             .contains(&blocked_key(&message.item))
     {
-        return blocked_row(ctx, look);
+        return hidden_row(ctx, look, message.blocked);
     }
     let theme = ctx.look.theme;
+    let package_layout = ctx.themes.package_layout(&theme.id);
+    let message_style = package_layout
+        .and_then(|layout| layout.messages)
+        .unwrap_or(MessageStyle::Flat);
     let header = message.reply.is_some() || message.used.is_some();
-    let mut content = column![].width(Length::Fill);
+    // A bubble hugs its words, as the Slint build's bubbles do, up to the
+    // theme's share of the lane; anything that fills (a code block, an
+    // embed) still takes that share.
+    let hugs = message_style == MessageStyle::Bubbles
+        && message.notice.is_none()
+        && !editing_row(ctx, message);
+    let mut content = column![].width(if hugs { Length::Shrink } else { Length::Fill });
     if let Some(reply) = &message.reply {
         content = content.push(reply_line(ctx, look, reply));
     } else if let Some(used) = &message.used {
         content = content.push(used_line(ctx, index, used));
     }
-    if look.first && message.notice.is_none() {
+    if look.first
+        && message.notice.is_none()
+        && message_style != MessageStyle::Irc
+        && !(message_style == MessageStyle::Bubbles && message.own)
+    {
         content = content.push(
-            container(author_line(ctx, index, message)).padding(Padding::ZERO.bottom(AUTHOR_GAP)),
+            container(timed_out_mark(
+                ctx,
+                message,
+                author_line(ctx, index, message),
+            ))
+            .padding(Padding::ZERO.bottom(AUTHOR_GAP)),
         );
     }
     if message.forwarded {
         content = content.push(
             row![
                 ctx.look.glyph(Icon::Forward, 16, theme.muted),
-                text("Forwarded").size(14).font(ITALIC).color(theme.muted)
+                text("Forwarded")
+                    .size(theme.type_size("body", 14.0))
+                    .font(theme.font("body", ITALIC))
+                    .color(theme.muted)
             ]
             .spacing(4)
             .align_y(Alignment::Center),
@@ -187,6 +227,11 @@ pub fn message_content<'a>(
         theme.muted
     } else if message.notice.is_some() {
         theme.secondary
+    } else if message_style == MessageStyle::Bubbles && message.own {
+        package_layout
+            .and_then(|layout| layout.bubbles.own_text)
+            .map(crate::themes::argb)
+            .unwrap_or(theme.on_accent)
     } else {
         theme.text
     };
@@ -206,7 +251,7 @@ pub fn message_content<'a>(
                 FIRST_PART,
                 Look {
                     size: text_size(ctx),
-                    line_height: LINE_HEIGHT,
+                    line_height: line_height(ctx),
                     ink,
                 },
             )
@@ -235,7 +280,12 @@ pub fn message_content<'a>(
         content = content.push(thinking(ctx, message));
     }
     if message.edited && message.notice.is_none() && !editing {
-        content = content.push(text("(edited)").size(10).color(theme.muted));
+        content = content.push(
+            text("(edited)")
+                .size(theme.type_size("small", 10.0))
+                .font(theme.font("small", REGULAR))
+                .color(theme.muted),
+        );
     }
     // A plugin that hides the row's media (`hide_media`) takes its pictures,
     // stickers and files out of it.
@@ -267,6 +317,13 @@ pub fn message_content<'a>(
             && let Some(voice) = &message.voice
         {
             content = content.push(crate::playback::voice_card(ctx, message, voice));
+            continue;
+        }
+        if attachment.audio {
+            content = content.push(
+                container(crate::playback::audio_card(ctx, message, index, attachment))
+                    .padding(Padding::ZERO.top(4)),
+            );
             continue;
         }
         content = content.push(
@@ -308,13 +365,25 @@ pub fn message_content<'a>(
     if let Some(failed) = crate::components::bot_failed(ctx, message) {
         content = content.push(failed);
     }
+    if let Some(origin) = &message.forward_origin
+        && let Some(footer) = forward_footer(ctx, look, origin)
+    {
+        content = content.push(container(footer).padding(Padding::ZERO.top(4)));
+    }
+    // In bubbles the reactions sit under the bubble, on its side, as
+    // Slint's; elsewhere they end the message.
+    let bubbled = message_style == MessageStyle::Bubbles && message.notice.is_none();
+    let mut under = None;
     if !message.reactions.is_empty() {
-        content = content.push(
-            container(crate::message::reaction_chips::reactions(
-                ctx, index, message,
-            ))
-            .padding(Padding::ZERO.top(4)),
-        );
+        let chips = container(crate::message::reaction_chips::reactions(
+            ctx, index, message,
+        ))
+        .padding(Padding::ZERO.top(4));
+        if bubbled {
+            under = Some(chips);
+        } else {
+            content = content.push(chips);
+        }
     }
     if let Some(delivery) = delivery_line(ctx, message) {
         content = content.push(delivery);
@@ -331,64 +400,565 @@ pub fn message_content<'a>(
             message.notice.is_some(),
         ));
     }
-    let gutter = gutter(ctx, index, message, look, header);
-    let shown = container(row![gutter, content].spacing(16))
-        .width(Length::Fill)
-        .padding(Padding {
-            top: CONTENT_PAD,
-            bottom: CONTENT_PAD,
-            left: (GUTTER - AVATAR) / 2.0,
-            right: if editing { 21.0 } else { END_PAD },
-        });
-    if !header {
-        return shown.into();
+    let avatars = package_layout.and_then(|layout| layout.chat_avatars) != Some(false);
+    let show_gutter = message.notice.is_some()
+        || (avatars
+            && message_style != MessageStyle::Irc
+            && !(message_style == MessageStyle::Bubbles && message.own));
+    let gutter = show_gutter.then(|| gutter(ctx, index, message, look, header));
+    let avatar = crate::timeline::avatar(theme);
+    let gutter_width = if show_gutter {
+        crate::timeline::gutter(theme)
+    } else {
+        0.0
+    };
+    let lane: Element<'a, Message> = match message_style {
+        MessageStyle::Irc if message.notice.is_none() => {
+            let time_width = package_layout
+                .and_then(|layout| layout.irc.time_width)
+                .unwrap_or(64.0);
+            let nick_width = package_layout
+                .and_then(|layout| layout.irc.nick_width)
+                .unwrap_or(112.0);
+            let separator = package_layout
+                .and_then(|layout| layout.irc.separator.clone())
+                .unwrap_or_default();
+            let rule = package_layout.and_then(|layout| layout.irc.rule) == Some(true);
+            let mut line = row![].spacing(6).align_y(Alignment::Start);
+            if time_width > 0.0 {
+                line = line.push(
+                    container(
+                        text(ctx.themes.marked_time(&theme.id, &look.time))
+                            .size(theme.type_size("time", 12.0))
+                            .font(theme.font("time", MEDIUM))
+                            .color(theme.muted),
+                    )
+                    .width(time_width)
+                    .align_x(Alignment::End),
+                );
+            }
+            // As Slint's irc log: the nick on a group's first line only,
+            // its column blank under it.
+            let nick: Element<'a, Message> = if look.first {
+                // The person's own name style, as the other layouts keep it
+                // unless the theme may restyle names.
+                let style = looks::name_look(
+                    ctx.state.cosmetics.style(message.style.as_deref()),
+                    &message.author,
+                    ctx.in_server,
+                    theme.dark,
+                );
+                ctx.person_name(
+                    ctx.themes.marked(
+                        &theme.id,
+                        yapfast_core::themes::chrome::Place::Author,
+                        message.author.as_str(),
+                    ),
+                    crate::people::NameInk::new(
+                        14.0,
+                        500,
+                        message.color.map_or(theme.text, crate::style::hex),
+                    )
+                    .style(style.as_ref())
+                    .key(message.sender.as_str()),
+                )
+            } else {
+                Space::new().into()
+            };
+            line = line.push(
+                container(nick)
+                    .width(nick_width)
+                    .clip(true)
+                    .align_x(Alignment::End),
+            );
+            if rule {
+                let separator = package_layout
+                    .and_then(|layout| layout.irc.separator.clone())
+                    .unwrap_or_else(|| "│".into());
+                if !separator.is_empty() {
+                    line = line.push(crate::theme_art::irc_rule(
+                        separator,
+                        text_size(ctx),
+                        line_height(ctx),
+                        theme.font("body", REGULAR),
+                        theme.faint,
+                        content.into(),
+                    ));
+                } else {
+                    line = line.push(content);
+                }
+            } else {
+                if !separator.is_empty() {
+                    line = line.push(text(separator).size(text_size(ctx)).color(theme.faint));
+                }
+                line = line.push(content);
+            }
+            // Slint's log starts the chat's padding in, not a gutter's.
+            let lead = theme.spacing().chat_padding.unwrap_or(END_PAD);
+            container(line)
+                .width(Length::Fill)
+                .padding(Padding {
+                    top: CONTENT_PAD,
+                    bottom: CONTENT_PAD,
+                    left: lead,
+                    right: if editing { 21.0 } else { END_PAD },
+                })
+                .into()
+        }
+        MessageStyle::Bubbles if message.notice.is_none() => {
+            let stock = yapfast_core::themes::layout::Bubbles::default();
+            let bubbles = package_layout.map_or(&stock, |layout| &layout.bubbles);
+            let (across, down) = bubbles
+                .padding
+                .unwrap_or(yapfast_core::themes::layout::BUBBLE_PADDING);
+            let background = if message.own {
+                bubbles
+                    .own
+                    .as_ref()
+                    .map(crate::themes::paint)
+                    .unwrap_or_else(|| theme.accent.into())
+            } else {
+                bubbles
+                    .other
+                    .as_ref()
+                    .map(crate::themes::paint)
+                    .unwrap_or_else(|| theme.raised.into())
+            };
+            let radius = bubbles
+                .radius
+                .unwrap_or_else(|| theme.surface_radius("card", 12.0));
+            let gel = if message.own {
+                &bubbles.own_gel
+            } else {
+                &bubbles.other_gel
+            };
+            let padded = container(content).padding([down, across]);
+            // A mention's tint lies on the bubble under its words, as
+            // Slint's `mark`, and the jump's light: never a band across the
+            // row.
+            let pointed_mark = ctx.pointed.message.as_deref() == Some(message.item.as_str());
+            let jumped = ctx.lanes.timeline.jump_lit.as_deref() == Some(message.item.as_str());
+            let mark = if look.highlighted {
+                Some(if pointed_mark {
+                    theme.token_colour("mentioned-hover", crate::timeline::MENTIONED_HOVER)
+                } else {
+                    theme.token_colour("mentioned", crate::timeline::MENTIONED)
+                })
+            } else if jumped {
+                Some(iced::Color {
+                    a: 0.14,
+                    ..theme.accent
+                })
+            } else {
+                None
+            };
+            let padded: Element<'a, Message> = match mark {
+                Some(mark) => iced::widget::Stack::with_children([padded.into()])
+                    .push_under(
+                        container(Space::new())
+                            .width(Length::Fill)
+                            .height(Length::Fill)
+                            .style(move |_| container::Style {
+                                background: Some(mark.into()),
+                                border: iced::Border {
+                                    radius: radius.into(),
+                                    ..Default::default()
+                                },
+                                ..Default::default()
+                            }),
+                    )
+                    .into(),
+                None => padded.into(),
+            };
+            let mut bubble: Element<'a, Message> = if gel.is_empty() {
+                let ground = move |_: &_| container::Style {
+                    background: Some(background),
+                    border: iced::Border {
+                        radius: radius.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                };
+                // The theme's pictures on the bubble lie over its ground,
+                // under its words; the words keep the bubble's size.
+                match crate::theme_art::bubble_layers(ctx, message.own, radius) {
+                    Some(art) => iced::widget::Stack::with_children([padded])
+                        .push_under(art)
+                        .push_under(
+                            container(Space::new())
+                                .width(Length::Fill)
+                                .height(Length::Fill)
+                                .style(ground),
+                        )
+                        .into(),
+                    None => container(padded).style(ground).into(),
+                }
+            } else {
+                crate::theme_art::gel_bubble(padded, background, radius, gel.clone())
+            };
+            let pointed_here = ctx.pointed.message.as_deref() == Some(message.item.as_str());
+            // Under the pointer the bubble takes Slint's tint: the
+            // overlay colour at 8% over it.
+            if pointed_here {
+                let tint = theme.wash(0.08);
+                bubble = iced::widget::Stack::with_children([bubble])
+                    .push(
+                        container(Space::new())
+                            .width(Length::Fill)
+                            .height(Length::Fill)
+                            .style(move |_| container::Style {
+                                background: Some(tint.into()),
+                                border: iced::Border {
+                                    radius: radius.into(),
+                                    ..Default::default()
+                                },
+                                ..Default::default()
+                            }),
+                    )
+                    .into();
+            }
+            if let Some(share) = bubbles.max_width {
+                // A share of the lane the bubble is in: the theme's chat
+                // width, or the list's own while the window is narrower.
+                let lane = package_layout
+                    .and_then(|layout| layout.chat_max_width)
+                    .unwrap_or(960.0)
+                    .min(ctx.lane_place(index).0.width.max(1.0));
+                bubble = container(bubble)
+                    .max_width((lane * share / 100.0).max(120.0))
+                    .into();
+            }
+            let bubble = crate::theme_art::outlined(
+                bubble,
+                ctx,
+                yapfast_core::themes::layout::BorderPlace::Message,
+                "card",
+                radius,
+                0.0,
+                theme.line,
+            );
+            // As Slint: the hover bar beside the bubble, not at the row's
+            // end (the timeline leaves it out for bubbles).
+            let pointed = ctx.pointed.message.as_deref() == Some(message.item.as_str());
+            let bubble = match (pointed || hover_bar::kept(ctx, &message.item))
+                .then(|| hover_bar::hover_bar(ctx, index))
+                .flatten()
+            {
+                Some(bar) => beside::Beside::new(bubble, bar, message.own).into(),
+                None => bubble,
+            };
+            let bubble: Element<'a, Message> = match under {
+                Some(chips) => column![bubble, chips]
+                    .align_x(if message.own {
+                        Alignment::End
+                    } else {
+                        Alignment::Start
+                    })
+                    .into(),
+                None => bubble,
+            };
+            let aligned = if message.own {
+                row![Space::new().width(Length::Fill), bubble]
+            } else if let Some(gutter) = gutter {
+                row![gutter, bubble].spacing(16)
+            } else {
+                row![bubble, Space::new().width(Length::Fill)]
+            };
+            container(aligned)
+                .width(Length::Fill)
+                .padding(Padding {
+                    top: CONTENT_PAD,
+                    bottom: CONTENT_PAD,
+                    left: (gutter_width - avatar).max(0.0) / 2.0,
+                    right: if editing { 21.0 } else { END_PAD },
+                })
+                .into()
+        }
+        MessageStyle::Cards if message.notice.is_none() => {
+            let stock = yapfast_core::themes::layout::Cards::default();
+            let cards = package_layout.map_or(&stock, |layout| &layout.cards);
+            let ground = cards
+                .ground
+                .map(crate::themes::argb)
+                .unwrap_or(theme.raised);
+            let padding = cards.padding.unwrap_or(12.0);
+            // As in Slint, one card holds a whole group: its first row
+            // has the card's top corners and the room above it, its last
+            // the bottom corners and the room below, the rows between run
+            // on without a seam.
+            let first = look.first;
+            let end = look.group_end;
+            // A card takes the `message` shape, as in Slint: its corners
+            // and its border (the theme's `card` shape dresses profile
+            // cards, not these).
+            let corner = theme.surface_radius("message", 4.0);
+            let mut border = theme.surface_border("message", 0.0, 0.0, iced::Color::TRANSPARENT);
+            border.radius = iced::border::Radius {
+                top_left: if first { corner } else { 0.0 },
+                top_right: if first { corner } else { 0.0 },
+                bottom_right: if end { corner } else { 0.0 },
+                bottom_left: if end { corner } else { 0.0 },
+            };
+            let outline_fallback = border;
+            // A dashed or dotted card border draws instead of the solid one.
+            if package_layout.is_some_and(|layout| {
+                layout
+                    .borders
+                    .contains_key(&yapfast_core::themes::layout::BorderPlace::Card)
+            }) {
+                border.width = 0.0;
+            }
+            let shadow = cards.shadow.as_ref().map_or_else(
+                || theme.surface_shadow("card", iced::Shadow::default()),
+                |shadow| iced::Shadow {
+                    color: crate::themes::argb(shadow.colour),
+                    offset: iced::Vector::new(shadow.x, shadow.y),
+                    blur_radius: shadow.blur,
+                },
+            );
+            let mut card_content = row![];
+            if let Some(gutter) = gutter {
+                card_content = card_content.push(gutter);
+            }
+            card_content = card_content.push(content);
+            // As Slint: the group's card leans by its seed, within the
+            // theme's tilt; its words stay straight.
+            let lean = cards.tilt.map_or(0.0, |tilt| {
+                crate::themes::seeded_lean(crate::themes::slint_seed(&look.group), tilt)
+            });
+            let card = container(card_content.spacing(if show_gutter { 16 } else { 0 }))
+                .padding(Padding {
+                    // A row within the group keeps the gap above it inside
+                    // the card too.
+                    top: if first {
+                        padding
+                    } else if look.divided() {
+                        CONTENT_PAD
+                    } else {
+                        CONTENT_PAD + theme.spacing().message_gap.unwrap_or(1.0)
+                    },
+                    // Before the group's end the row's gap is the card's
+                    // own (the timeline leaves none under it), so no seam
+                    // shows between its rows.
+                    bottom: if end {
+                        padding
+                    } else {
+                        CONTENT_PAD + theme.spacing().message_gap.unwrap_or(1.0)
+                    },
+                    left: padding,
+                    right: padding,
+                })
+                .width(Length::Fill);
+            // The row's tint, a theme's highlighter, a mention's edge and the
+            // keyboard's lie on the card, as Slint's, not across the row.
+            // Lit while pointed at, or while what its bar opened is open, as
+            // Slint keeps the active message lit.
+            let pointed = ctx.pointed.message.as_deref() == Some(message.item.as_str())
+                || crate::message::hover_bar::kept(ctx, &message.item);
+            let highlighter = ctx
+                .themes
+                .event_effect(
+                    &theme.id,
+                    yapfast_core::themes::package::art::EventSlot::Row,
+                )
+                .filter(|_| pointed)
+                .map(|event| crate::themes::argb(event.colour));
+            let tint = crate::timeline::view::row_ground(ctx, index, look)
+                .filter(|tint| highlighter.is_none() || *tint != theme.row_hover);
+            let edge = if ctx.lanes.keyed == Some(message.item.as_str()) {
+                Some((theme.accent, 3.0))
+            } else if look.highlighted {
+                Some((theme.accent, 2.0))
+            } else {
+                None
+            };
+            let marks = crate::theme_art::CardMarks {
+                tint,
+                highlighter,
+                edge,
+            };
+            // Where the card's top is above this row: the rows of a group
+            // turn about one point, so they line up as one card.
+            let pivot = if first {
+                0.0
+            } else {
+                let mut start = index;
+                while start > 0
+                    && start != crate::timeline::ASIDE
+                    && ctx.row_look(start).is_some_and(|look| !look.first)
+                {
+                    start -= 1;
+                }
+                (ctx.row_body_top(index) - ctx.row_body_top(start)).max(0.0)
+            };
+            let card: Element<'a, Message> = if lean != 0.0 {
+                crate::theme_art::card_ground(
+                    card.into(),
+                    Some(ground),
+                    shadow,
+                    lean,
+                    pivot,
+                    // A row after the first reaches up under the one
+                    // before, so their turned edges leave no seam.
+                    if first { 0.0 } else { 2.0 },
+                    marks,
+                )
+            } else {
+                // The group's card casts one shadow: a row before its end
+                // keeps only the shadow beside it, none across the seam.
+                let mut shadow = shadow;
+                if !end {
+                    shadow.offset.y = 0.0;
+                }
+                container(crate::theme_art::card_ground(
+                    card.into(),
+                    None,
+                    iced::Shadow::default(),
+                    0.0,
+                    0.0,
+                    0.0,
+                    marks,
+                ))
+                .width(Length::Fill)
+                .style(move |_| container::Style {
+                    background: Some(ground.into()),
+                    border: iced::Border {
+                        width: 0.0,
+                        ..border
+                    },
+                    shadow,
+                    ..Default::default()
+                })
+                .into()
+            };
+            let card = crate::theme_art::card_edges(card, border, corner, first, end);
+            let card = crate::theme_art::outlined(
+                card,
+                ctx,
+                yapfast_core::themes::layout::BorderPlace::Card,
+                "message",
+                corner,
+                outline_fallback.width,
+                outline_fallback.color,
+            );
+            // The theme's pictures on the card's edges: on its top edge on
+            // the group's first row, its bottom edge on its last. A place
+            // with several picks one a card.
+            let mut card = iced::widget::Stack::with_children([card]);
+            for (bottom, tiles) in crate::themes::card_tiles(cards) {
+                if (bottom && !end) || (!bottom && !first) || tiles.is_empty() {
+                    continue;
+                }
+                let pick = message.item.bytes().fold(0usize, |hash, byte| {
+                    hash.wrapping_mul(31).wrapping_add(byte.into())
+                }) % tiles.len();
+                if let Some(art) = crate::theme_art::card_art(ctx, &tiles[pick], lean) {
+                    card = card.push(art);
+                }
+                // Tape cut out of the picture lies over it, across the
+                // torn edge: half on the board, pinning the card down.
+                if let Some(tape) = ctx.themes.card_tape(&theme.id, &tiles[pick])
+                    && let Some(art) = crate::theme_art::card_art(ctx, tape, lean)
+                {
+                    card = card.push(art);
+                }
+            }
+            // The card spans the lane, as Slint's: the gap between cards
+            // is the rows' (`top_space`), and a lane at the theme's widest
+            // is the card's width.
+            let side = if package_layout
+                .and_then(|layout| layout.chat_max_width)
+                .is_some()
+            {
+                0.0
+            } else {
+                16.0
+            };
+            container(card)
+                .width(Length::Fill)
+                .padding(Padding {
+                    top: 0.0,
+                    bottom: 0.0,
+                    left: side,
+                    right: if editing { 21.0 } else { side },
+                })
+                .into()
+        }
+        _ => {
+            let mut flat = row![];
+            if let Some(gutter) = gutter {
+                flat = flat.push(gutter);
+            }
+            flat = flat.push(content);
+            container(flat.spacing(if show_gutter { 16 } else { 0 }))
+                .width(Length::Fill)
+                .padding(Padding {
+                    top: CONTENT_PAD,
+                    bottom: CONTENT_PAD,
+                    left: (gutter_width - avatar).max(0.0) / 2.0,
+                    right: if editing { 21.0 } else { END_PAD },
+                })
+                .into()
+        }
+    };
+    if !header || message_style != MessageStyle::Flat {
+        return lane;
     }
     // The spine from the line above down to the avatar, over the
     // gutter's edge and the space after it.
     let spine = ctx.look.glyph(Icon::ReplySpine, SPINE, theme.reply_spine);
     stack![
-        shown,
-        placed(spine, (GUTTER - AVATAR) / 2.0 + 19.0, CONTENT_PAD + 11.0)
+        lane,
+        placed(
+            spine,
+            (gutter_width - avatar) / 2.0 + avatar / 2.0 - 1.0,
+            CONTENT_PAD + 11.0,
+        )
     ]
     .into()
 }
 
-/// A message from someone this account blocked, as Discord shows it
-/// until asked: "Blocked user" by a blank face, and "Blocked message."
-/// with Show it.
-fn blocked_row<'a>(ctx: crate::ctx::Ctx<'a>, look: &RowLook) -> Element<'a, Message> {
+/// A collapsed message from a blocked or ignored account.
+fn hidden_row<'a>(ctx: crate::ctx::Ctx<'a>, look: &RowLook, blocked: bool) -> Element<'a, Message> {
+    let (author, message, show) = if blocked {
+        ("Blocked user", "Blocked message.", "Show it")
+    } else {
+        ("Ignored user", "Ignored message.", "Show")
+    };
     let theme = ctx.look.theme;
+    let avatar = crate::timeline::avatar(theme);
+    let gutter_width = crate::timeline::gutter(theme);
     let mut content = column![].width(Length::Fill);
     let mut gutter =
         stack![
             Space::new()
-                .width(AVATAR)
-                .height(if look.first { AVATAR } else { 0.0 })
+                .width(avatar)
+                .height(if look.first { avatar } else { 0.0 })
         ];
     if look.first {
         content = content.push(
             container(
-                text("Blocked user")
+                text(author)
                     .size(text_size(ctx))
                     .font(MEDIUM)
                     .color(theme.text)
-                    .height(AUTHOR_LINE),
+                    .height(author_height(ctx)),
             )
             .padding(Padding::ZERO.bottom(AUTHOR_GAP)),
         );
         gutter = gutter.push(placed(
-            ctx.avatar(None, "?", AVATAR, AVATAR / 2.0, 1.0),
+            ctx.avatar(None, "?", avatar, avatar / 2.0, 1.0),
             0.0,
             2.0,
         ));
     }
     content = content.push(
         row![
-            text("Blocked message.")
+            text(message)
                 .size(text_size(ctx))
                 .font(ITALIC)
                 .color(theme.text),
-            button(text("Show it").size(text_size(ctx)))
+            button(text(show).size(text_size(ctx)))
                 .padding(0)
                 .on_press(Message::Timeline(crate::timeline::Event::ShowBlocked(
                     look.item.clone()
@@ -396,15 +966,15 @@ fn blocked_row<'a>(ctx: crate::ctx::Ctx<'a>, look: &RowLook) -> Element<'a, Mess
                 .style(controls::ink_style(theme.link, theme.text)),
         ]
         .spacing(4)
-        .height(LINE_HEIGHT)
+        .height(line_height(ctx))
         .align_y(Alignment::Center),
     );
-    container(row![container(gutter).width(AVATAR), content].spacing(16))
+    container(row![container(gutter).width(avatar), content].spacing(16))
         .width(Length::Fill)
         .padding(Padding {
             top: CONTENT_PAD,
             bottom: CONTENT_PAD,
-            left: (GUTTER - AVATAR) / 2.0,
+            left: (gutter_width - avatar) / 2.0,
             right: END_PAD,
         })
         .into()
@@ -441,12 +1011,13 @@ fn gutter<'a>(
     header: bool,
 ) -> Element<'a, Message> {
     let theme = ctx.look.theme;
+    let avatar = crate::timeline::avatar(theme);
     let mut layers =
         stack![
             Space::new()
-                .width(AVATAR)
+                .width(avatar)
                 .height(if look.first && message.notice.is_none() {
-                    if header { 64.0 } else { AVATAR }
+                    if header { avatar + 24.0 } else { avatar }
                 } else {
                     0.0
                 })
@@ -469,11 +1040,17 @@ fn gutter<'a>(
             .state
             .cosmetics
             .decoration(message.decoration.as_deref());
+        let pointed = ctx.pointed.message.as_deref() == Some(message.item.as_str());
+        // The avatar and its decoration play while any message of the
+        // group is pointed at.
+        let group = ctx
+            .lanes
+            .group_pointed(index, ctx.pointed.message.as_deref());
         let face = ctx.face(
-            Face::new(message.avatar.as_deref(), &message.author, AVATAR).decoration(
-                decoration,
-                ctx.pointed.message.as_deref() == Some(message.item.as_str()),
-            ),
+            Face::new(message.avatar.as_deref(), &message.author, avatar)
+                .decoration(decoration, group)
+                .animate(group)
+                .illuminated(pointed),
         );
         let face = mouse_area(face)
             .interaction(iced::mouse::Interaction::Pointer)
@@ -494,18 +1071,21 @@ fn gutter<'a>(
         layers = layers.push(placed(
             container(
                 text(clock)
-                    .size(12)
-                    .font(MEDIUM)
+                    .size(theme.type_size("time", 12.0))
+                    .font(theme.font("time", MEDIUM))
                     .color(theme.muted)
-                    .wrapping(text::Wrapping::None),
+                    .wrapping(text::Wrapping::None)
+                    // A clock too wide for the gutter, with seconds say,
+                    // grows to the left, never into the message.
+                    .align_x(Alignment::End),
             )
-            .width(AVATAR)
+            .width(avatar)
             .align_x(Alignment::End),
             0.0,
             4.0,
         ));
     }
-    container(layers).width(AVATAR).into()
+    container(layers).width(avatar).into()
 }
 
 /// What a right click on a message's author (their avatar or name) opens:
@@ -549,7 +1129,8 @@ fn reply_line<'a>(
             )))
             .push(
                 text(format!("@{}", reply.author))
-                    .size(14)
+                    .size(theme.type_size("names", 14.0))
+                    .font(theme.font("names", MEDIUM))
                     .color(reply.color.map_or(theme.secondary, hex))
                     .wrapping(text::Wrapping::None),
             );
@@ -581,7 +1162,7 @@ fn reply_line<'a>(
             &look.body.reply,
             &reply.emoji,
             Look {
-                size: 13.0,
+                size: theme.type_size("small", 13.0),
                 line_height: 18.0,
                 ink: theme.text,
             },
@@ -619,8 +1200,8 @@ fn used_line<'a>(
     use crate::timeline::Event;
     let theme = ctx.look.theme;
     let user = text(used.user.as_str())
-        .size(14)
-        .font(MEDIUM)
+        .size(theme.type_size("names", 14.0))
+        .font(theme.font("names", MEDIUM))
         .color(used.color.map_or(theme.secondary, hex));
     let user: Element<'a, Message> = if used.sender.is_empty() {
         user.into()
@@ -632,7 +1213,9 @@ fn used_line<'a>(
             .on_press(Message::Timeline(Event::OpenPerson(id.to_owned())))
             .into()
     };
-    let command = text(used.name.as_str()).size(14).font(MEDIUM);
+    let command = text(used.name.as_str())
+        .size(theme.type_size("body", 14.0))
+        .font(theme.font("body", MEDIUM));
     let command: Element<'a, Message> = match used.slash.as_deref() {
         // Written in the channel's composer, so not from the thread beside.
         Some(slash)
@@ -651,13 +1234,21 @@ fn used_line<'a>(
     let mut line = row![
         ctx.face(Face::new(used.avatar.as_deref(), &used.user, HEADER_AVATAR)),
         user,
-        text("used").size(14).color(theme.muted),
+        text("used")
+            .size(theme.type_size("small", 14.0))
+            .font(theme.font("small", REGULAR))
+            .color(theme.muted),
         command,
     ]
     .spacing(4)
     .align_y(Alignment::Center);
     if let Some(target) = used.target.as_deref().filter(|target| !target.is_empty()) {
-        line = line.push(text(format!("on @{target}")).size(14).color(theme.muted));
+        line = line.push(
+            text(format!("on @{target}"))
+                .size(theme.type_size("small", 14.0))
+                .font(theme.font("small", REGULAR))
+                .color(theme.muted),
+        );
     }
     container(line)
         .height(HEADER_LINE)
@@ -666,7 +1257,7 @@ fn used_line<'a>(
         .into()
 }
 
-/// Messages' text size, as Messages' settings chose it.
+/// Messages' text size, as Accessibility's text size in chat chose it.
 pub fn text_size(ctx: crate::ctx::Ctx<'_>) -> f32 {
     // A plugin's text size, while one sets it (`text-size`).
     #[cfg(feature = "plugins")]
@@ -676,7 +1267,22 @@ pub fn text_size(ctx: crate::ctx::Ctx<'_>) -> f32 {
     {
         return size;
     }
-    crate::settings::message_size(ctx.layout.prefs.text_size)
+    ctx.look
+        .theme
+        .type_size("body", crate::settings::message_size(&ctx.layout.prefs))
+}
+
+/// A line of message text: 19.5 px, or 1.3 times the text where that's
+/// taller (16 px text and up), so larger text doesn't run into its next
+/// line.
+pub fn line_height(ctx: crate::ctx::Ctx<'_>) -> f32 {
+    LINE_HEIGHT.max((text_size(ctx) * 1.3).round())
+}
+
+/// The author's line over a group's text: 20 px, or 1.3 times the name
+/// where that's taller.
+fn author_height(ctx: crate::ctx::Ctx<'_>) -> f32 {
+    AUTHOR_LINE.max((ctx.look.theme.type_size("names", text_size(ctx)) * 1.3).round())
 }
 
 /// When the message at `index` was sent, on the clock Messages'
@@ -684,6 +1290,41 @@ pub fn text_size(ctx: crate::ctx::Ctx<'_>) -> f32 {
 fn sent_time<'a>(ctx: crate::ctx::Ctx<'a>, index: usize, message: &'a ChatMessage) -> &'a str {
     ctx.row_look(index)
         .map_or(message.time.as_str(), |look| &*look.time)
+}
+
+/// What the timeout clock's tooltip says, as Discord's client words it.
+pub const TIMED_OUT_TIP: &str =
+    "This is only visible to moderators and indicates this user is timed out.";
+
+/// A message's author line with Discord's timeout clock before the name,
+/// while the author is timed out and this account may time them out (the
+/// core leaves [`ChatMessage::author_timed_out_until`] empty otherwise).
+/// Its end is checked when the row is drawn, as Discord's client checks it
+/// when it renders the message: nothing wakes for it.
+fn timed_out_mark<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    message: &ChatMessage,
+    line: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let now = yapfast_core::clock::now_ms();
+    if !message
+        .author_timed_out_until
+        .is_some_and(|until| until > now)
+    {
+        return line;
+    }
+    let theme = ctx.look.theme;
+    // The member list's clock, in its colour.
+    let clock = iced::widget::tooltip(
+        ctx.look.glyph(Icon::Clock, 14, theme.danger),
+        controls::tip(theme, TIMED_OUT_TIP),
+        iced::widget::tooltip::Position::Top,
+    )
+    .gap(6);
+    row![clock, line]
+        .spacing(4)
+        .align_y(Alignment::Center)
+        .into()
 }
 
 /// A message's author line: the name in its style's font (only the font, in
@@ -695,47 +1336,124 @@ fn author_line<'a>(
 ) -> Element<'a, Message> {
     let theme = ctx.look.theme;
     let cosmetics = ctx.state.cosmetics;
-    let style = looks::name_look(
+    let mut style = looks::name_look(
         cosmetics.style(message.style.as_deref()),
         &message.author,
         ctx.in_server,
         theme.dark,
     );
+    let content = ctx
+        .themes
+        .content(&theme.id, ctx.layout.theme_content.contains(&theme.id));
+    if content
+        .is_some_and(|content| content.names.styles == yapfast_core::themes::content::Follow::Theme)
+    {
+        style = None;
+    }
     let color = message.color.map_or(theme.channel_white, hex);
     // Out of a server a whole style shows; its first colour stands in
     // for the effect in a timeline row.
-    let color = match &style {
+    let mut color = match &style {
         Some(style) if !ctx.in_server => style.colors.first().map_or(color, |rgb| hex(*rgb)),
         _ => color,
     };
-    let name = Piece::new(
-        vec![
-            span(
-                shown_name(
-                    &message.author,
-                    style.as_ref().and_then(crate::looks::NameLook::font),
-                )
-                .into_owned(),
-            )
-            .font(style_font(
-                style.as_ref().and_then(crate::looks::NameLook::font),
-                500,
-            )),
-        ],
-        index,
-        0,
-        Message::Link,
-        Message::Select,
-    )
-    .item(Some(ctx.row_item(index)))
-    .size(text_size(ctx), AUTHOR_LINE)
-    .color(color)
-    .starts(false)
-    .selection(
-        ctx.selected(index, 0),
-        ctx.lanes.timeline.selecting,
-        theme.selection,
+    if let Some(names) = content.map(|content| &content.names) {
+        color = crate::people::themed_name_colour(names, Some(&message.sender), color, theme);
+    }
+    let author = ctx.themes.marked(
+        &theme.id,
+        yapfast_core::themes::chrome::Place::Author,
+        &message.author,
     );
+    let shown_author = shown_name(
+        &author,
+        style.as_ref().and_then(crate::looks::NameLook::font),
+    )
+    .into_owned();
+    let hover = crate::theme_effects::name_hover_effect(ctx, &shown_author);
+    // A name longer than its room (the bubble's share, or the lane, less
+    // its time) ends in "…" rather than widening its bubble past it.
+    let room = (content_width_of(ctx, index) - NAME_TIME_ROOM).max(48.0);
+    let name_size = theme.type_size("names", text_size(ctx));
+    let long = shown_author.chars().count() as f32 * name_size * 0.62 > room;
+    let name_font = {
+        let stock = style_font(style.as_ref().and_then(crate::looks::NameLook::font), 500);
+        if style.is_some() {
+            stock
+        } else {
+            theme.font("names", stock)
+        }
+    };
+    let elided: Option<Element<'a, Message>> = long.then(|| {
+        let mut words = crate::elide::elide(shown_author.clone())
+            .size(name_size)
+            .font(name_font)
+            .color(color)
+            .line_height(author_height(ctx))
+            .light(crate::theme_effects::text_light(
+                ctx,
+                yapfast_core::themes::package::art::TextRole::Names,
+            ))
+            .shrink();
+        if let Some(effect) = hover {
+            words = words.hover_effect(effect);
+        }
+        container(words).max_width(room).into()
+    });
+    // A gradient role colour runs across the name, letter by letter, as
+    // Discord draws it, unless the theme inks names itself; otherwise the
+    // one colour.
+    let spans = match cosmetics
+        .colours(message.color_end)
+        .filter(|_| message.color.is_some() && content.is_none())
+    {
+        Some(end) => crate::looks::gradient_letters(
+            &shown_author,
+            [color, hex(end.0)],
+            end.1.map(hex),
+            name_size * 0.6,
+        )
+        .into_iter()
+        .map(|(letter, ink)| span(letter).font(name_font).color(ink))
+        .collect(),
+        None => vec![span(shown_author).font(name_font)],
+    };
+    let mut name = Piece::new(spans, index, 0, Message::Link, Message::Select)
+        .item(Some(ctx.row_item(index)))
+        .size(theme.type_size("names", text_size(ctx)), author_height(ctx))
+        .color(color)
+        .light(crate::theme_effects::text_light(
+            ctx,
+            yapfast_core::themes::package::art::TextRole::Names,
+        ))
+        .starts(false)
+        .selection(
+            ctx.selected(index, 0),
+            ctx.lanes.timeline.selecting,
+            theme.token_colour("selection", theme.selection),
+        );
+    if let Some(effect) = hover {
+        name = name.hover_effect(effect);
+    }
+    // A theme's ransom-note names, for someone with no name style of
+    // their own (as Slint).
+    let name: Element<'a, Message> = match style
+        .is_none()
+        .then(|| {
+            // Scraps the author line's height (Slint's take its height,
+            // a little taller than this line).
+            crate::theme_chrome::name_ransom_in(
+                ctx,
+                &author,
+                theme.type_size("names", text_size(ctx)) * 0.85,
+                Some(author_height(ctx) + 2.0),
+            )
+        })
+        .flatten()
+    {
+        Some(ransom) => ransom,
+        None => elided.unwrap_or_else(|| name.into()),
+    };
     let name = mouse_area(name)
         .interaction(iced::mouse::Interaction::Pointer)
         .on_press(Message::Timeline(crate::timeline::Event::OpenAuthor(
@@ -747,8 +1465,9 @@ fn author_line<'a>(
     } else {
         let under = column![
             // Under the name's letters, and within the line at any size.
-            Space::new()
-                .height(((AUTHOR_LINE + text_size(ctx)) / 2.0 + 1.0).min(AUTHOR_LINE - 1.0)),
+            Space::new().height(
+                ((author_height(ctx) + text_size(ctx)) / 2.0 + 1.0).min(author_height(ctx) - 1.0)
+            ),
             controls::bar(color, Length::Fill, 1),
         ];
         crate::widgets::Hover::new(name, under).into()
@@ -793,15 +1512,18 @@ fn author_line<'a>(
     {
         line = line.push(ctx.blurple_tag("OP", 1.0));
     }
+    let sent = ctx
+        .themes
+        .marked_time(&theme.id, sent_time(ctx, index, message));
     let time = Piece::new(
-        vec![span(sent_time(ctx, index, message))],
+        vec![span(sent).font(theme.font("time", REGULAR))],
         index,
         1,
         Message::Link,
         Message::Select,
     )
     .item(Some(ctx.row_item(index)))
-    .size(text_size(ctx) - 4.0, 16.0)
+    .size(theme.type_size("time", text_size(ctx) - 4.0), 16.0)
     // Discord's dark theme draws the time in its channel list's grey.
     .color(if theme.bonfire {
         theme.channel_read
@@ -811,7 +1533,7 @@ fn author_line<'a>(
     .selection(
         ctx.selected(index, 1),
         ctx.lanes.timeline.selecting,
-        theme.selection,
+        theme.token_colour("selection", theme.selection),
     );
     let line = line.push(time);
     // A kept deleted row's tag, when its plugin wants one: when it went, on
@@ -850,7 +1572,7 @@ fn author_line<'a>(
     } else {
         line
     };
-    line.height(AUTHOR_LINE).into()
+    line.height(author_height(ctx)).into()
 }
 
 /// A body that folds, when long messages fold: once it's a few lines past
@@ -872,13 +1594,8 @@ fn folding<'a>(
     .padding(0)
     .on_press(Message::Timeline(crate::timeline::Event::Unfold(item)))
     .style(controls::ink_style(theme.link, theme.text));
-    Fold::new(
-        body,
-        more,
-        !whole,
-        (LINE_HEIGHT * 15.0, LINE_HEIGHT * 12.0, 3.0),
-    )
-    .into()
+    let line = line_height(ctx);
+    Fold::new(body, more, !whole, (line * 15.0, line * 12.0, 3.0)).into()
 }
 
 /// Before this thread (by its snowflake, July 2022), Discord counted a
@@ -918,7 +1635,7 @@ fn thread_card<'a>(
         crate::elide::elide(thread.name.as_str())
             .size(14)
             .line_height(18.0)
-            .font(SEMIBOLD)
+            .font(theme.font("body", SEMIBOLD))
             .color(theme.text),
         count,
     ]
@@ -1096,14 +1813,14 @@ fn delivery_line<'a>(
         chat::Delivery::Failed => ("Not sent. The server refused this message.", true, true),
     };
     let failed = message.delivery == chat::Delivery::Failed;
-    let mut line =
-        row![
-            text(words)
-                .size(13)
-                .color(if failed { theme.danger } else { theme.muted })
-        ]
-        .spacing(4)
-        .align_y(Alignment::Center);
+    let mut line = row![
+        text(words)
+            .size(theme.type_size("small", 13.0))
+            .font(theme.font("small", REGULAR))
+            .color(if failed { theme.danger } else { theme.muted })
+    ]
+    .spacing(4)
+    .align_y(Alignment::Center);
     let item = &message.item;
     if retry {
         line = line.push(
@@ -1130,23 +1847,115 @@ fn delivery_line<'a>(
     Some(line.into())
 }
 
+/// A forwarded message's footer, as Discord's client words where the
+/// original came from: from this server, its channel (`#general`); from
+/// another server this account is in, or a channel of this one it doesn't
+/// list, that server's icon and name; then `•` and when the original was
+/// sent, and a chevron. Clicking it opens the original. A forward from a
+/// DM, or from a channel this account can't read, has none.
+fn forward_footer<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    look: &'a RowLook,
+    origin: &'a chat::ForwardOrigin,
+) -> Option<Element<'a, Message>> {
+    let theme = ctx.look.theme;
+    let state = ctx.state;
+    let room = state.rooms.iter().find(|room| room.id == origin.room);
+    if room.is_some_and(|room| room.direct) {
+        return None;
+    }
+    let server = match room {
+        Some(room) => state
+            .servers
+            .iter()
+            .find(|server| server.channels.contains(&room.id)),
+        None => yapfast_core::discord::parse_room(&origin.room)
+            .filter(|(guild, _)| *guild != yapfast_core::discord::DM_GUILD)
+            .and_then(|(guild, _)| {
+                let id = yapfast_core::discord::server_id(guild);
+                state.servers.iter().find(|server| server.id == id)
+            }),
+    }?;
+    let same_server = state
+        .selected
+        .as_ref()
+        .is_some_and(|open| server.channels.contains(open));
+    let (icon, label) = match room {
+        Some(room) if same_server => {
+            if room.locked {
+                return None;
+            }
+            let label = if room.parent.is_some() {
+                format!("\"{}\"", room.name)
+            } else if room.voice {
+                room.name.clone()
+            } else {
+                format!("#{}", room.name)
+            };
+            (None, label)
+        }
+        _ => (
+            Some(ctx.avatar(server.icon.as_deref(), &server.name, 16.0, 5.0, 1.0)),
+            server.name.clone(),
+        ),
+    };
+    let can_jump = match room {
+        Some(room) => !room.locked,
+        None => state.discord_online && !state.preview,
+    };
+    let label = match look.forward_time.as_deref() {
+        Some(time) => format!("{label}  \u{2022}  {time}"),
+        None => label,
+    };
+    let mut line = row![].spacing(6).align_y(Alignment::Center);
+    if let Some(icon) = icon {
+        line = line.push(icon);
+    }
+    let line = line
+        .push(
+            text(label)
+                .size(theme.type_size("small", 12.0))
+                .font(theme.font("small", MEDIUM))
+                .wrapping(text::Wrapping::None),
+        )
+        .push(ctx.look.glyph(Icon::ChevronRight, 14, theme.muted));
+    Some(
+        button(line)
+            .padding(0)
+            .on_press_maybe(can_jump.then(|| {
+                Message::Timeline(crate::timeline::Event::JumpInRoom {
+                    room: origin.room.clone(),
+                    item: origin.item.clone(),
+                })
+            }))
+            .style(controls::ink_style(theme.muted, theme.text))
+            .into(),
+    )
+}
+
 /// As Discord's client marks an answer only this account sees.
 fn ephemeral_line<'a>(ctx: crate::ctx::Ctx<'a>, message: &ChatMessage) -> Element<'a, Message> {
     let theme = ctx.look.theme;
     let preview = ctx.state.preview;
-    let dismiss = button(text("Dismiss message").size(12))
-        .padding(0)
-        .on_press_maybe(
-            (!preview)
-                .then(|| Message::Write(crate::composer::Event::Dismiss(message.item.clone()))),
-        )
-        .style(controls::ink_style(
-            if preview { theme.muted } else { theme.link },
-            theme.text,
-        ));
+    let dismiss = button(
+        text("Dismiss message")
+            .size(theme.type_size("small", 12.0))
+            .font(theme.font("small", REGULAR)),
+    )
+    .padding(0)
+    .on_press_maybe(
+        (!preview).then(|| Message::Write(crate::composer::Event::Dismiss(message.item.clone()))),
+    )
+    .style(controls::ink_style(
+        if preview { theme.muted } else { theme.link },
+        theme.text,
+    ));
     row![
         ctx.look.glyph(Icon::Eye, 16, theme.muted),
-        text("Only you can see this ·").size(12).color(theme.muted),
+        text("Only you can see this ·")
+            .size(theme.type_size("small", 12.0))
+            .font(theme.font("small", REGULAR))
+            .color(theme.muted),
         dismiss,
     ]
     .spacing(4)
@@ -1154,9 +1963,82 @@ fn ephemeral_line<'a>(ctx: crate::ctx::Ctx<'a>, message: &ChatMessage) -> Elemen
     .into()
 }
 
+/// Where a log's (`irc`) text column starts in its row, as Slint's
+/// `column-left`: the chat's padding, the time, the nick and the separator,
+/// 6 px apart. `None` outside a log, or for a notice.
+pub fn irc_column_left(ctx: crate::ctx::Ctx<'_>, message: &ChatMessage) -> Option<f32> {
+    if message.notice.is_some() {
+        return None;
+    }
+    irc_left(
+        ctx.themes.package_layout(&ctx.look.theme.id)?,
+        ctx.look.theme,
+        text_size(ctx),
+    )
+}
+
+/// [`irc_column_left`] for a log's messages, from the theme's layout and
+/// the messages' text size; `None` outside a log.
+pub fn irc_left(
+    layout: &yapfast_core::themes::layout::Layout,
+    theme: &crate::theme::Theme,
+    text_size: f32,
+) -> Option<f32> {
+    if layout.messages != Some(MessageStyle::Irc) {
+        return None;
+    }
+    let time = layout.irc.time_width.unwrap_or(64.0);
+    let nick = layout.irc.nick_width.unwrap_or(112.0);
+    let rule = layout.irc.rule == Some(true);
+    let separator = layout
+        .irc
+        .separator
+        .clone()
+        .unwrap_or_else(|| if rule { "│".into() } else { String::new() });
+    let lead = theme.spacing().chat_padding.unwrap_or(END_PAD);
+    // A separator is a glyph or two of the log's monospaced face.
+    let sep = separator.chars().count() as f32 * text_size * 0.6;
+    let gaps = if time > 0.0 { 6.0 } else { 0.0 } + 6.0 + if sep > 0.0 { 6.0 } else { 0.0 };
+    Some(lead + if time > 0.0 { time } else { 0.0 } + nick + sep + gaps)
+}
+
 /// The room row `row`'s content has across: its timeline's width but
-/// the gutter and the room kept for its actions.
+/// the gutter and the room kept for its actions; in a log, from its text
+/// column on.
 pub fn content_width_of(ctx: crate::ctx::Ctx<'_>, row: usize) -> f32 {
     let (lane, _) = ctx.lane_place(row);
-    (lane.width - GUTTER - END_PAD).max(0.0)
+    if let Some(left) = ctx
+        .row_message(row)
+        .and_then(|message| irc_column_left(ctx, message))
+    {
+        return (lane.width - left - END_PAD).max(0.0);
+    }
+    let width = (lane.width - crate::timeline::gutter(ctx.look.theme) - END_PAD).max(0.0);
+    // In a theme's bubbles, what's sized from the room (pictures, embeds)
+    // fits inside the bubble: its share of the lane, less its padding. A
+    // picture wider than that widened the bubble's words past it.
+    let layout = ctx.themes.package_layout(&ctx.look.theme.id);
+    match layout.filter(|layout| layout.messages == Some(MessageStyle::Bubbles)) {
+        Some(layout) => {
+            let (across, _) = layout
+                .bubbles
+                .padding
+                .unwrap_or(yapfast_core::themes::layout::BUBBLE_PADDING);
+            let share = layout.bubbles.max_width.map_or(width, |share| {
+                let lane = layout
+                    .chat_max_width
+                    .unwrap_or(960.0)
+                    .min(lane.width.max(1.0));
+                (lane * share / 100.0).max(120.0)
+            });
+            (width.min(share) - 2.0 * across).max(0.0)
+        }
+        None => width,
+    }
+}
+
+/// Whether `message` is being edited in place, where the field needs the
+/// whole lane.
+fn editing_row(ctx: crate::ctx::Ctx<'_>, message: &yapfast_core::chat::ChatMessage) -> bool {
+    ctx.composer.editing.as_deref() == Some(message.item.as_str())
 }
