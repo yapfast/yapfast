@@ -34,17 +34,22 @@ The call's views and what they do are in `call/`.
   watched, unless two or more are, and Shift and a click beside them
   ([Go Live](../discord/go-live.md)). Each watched stream keeps its own
   tile, with its own Stop watching under the pointer, and its pictures are
-  looked for only while the tile is in sight. A focused stream or screen
-  share offers the full-screen button and the same zoom controls and gesture
-  as the [picture viewer](timeline.md). Zoom carries into and out of full
-  screen and resets when focus moves to another tile. A double click on
-  a focused camera still toggles full screen. The stage takes the whole
-  window and the window stays full screen until Escape, the button,
-  a double click on a camera, or
+  looked for only while the tile is in sight. A watched one shows large
+  with Stop
+  watching and the full-screen button under the pointer, and a double click
+  goes full screen too, the stage over the whole window and the window
+  full screen on the desktop until Escape, the button, a double click, or
   the tile or the call going (`call::fit_screen`, after every update). A
   window the desktop had full screen already stays so after. Closed to
   the tray meanwhile, the tile is back in the call and the next window
   opens as a window; brought forward while full screen, it stays so. A
+  stream or screen share shown large (not a camera) comes closer with the
+  wheel, as Discord's client zooms a focused stream: 1.1 times a notch
+  about the pointer, from its fitted size up to 5 times, and a drag moves
+  it while it's closer, never past its tile's edges (`media_zoom`). Its
+  frames are then wanted that much larger, which a stream's worker holds
+  to the size the stream is sent at. The zoom holds into and out of full
+  screen and goes when another tile is shown large. A
   right click opens the person's voice menu.
 - Participants whose speaking permission Discord denies show a red blocked
   microphone. The local microphone control shows the restriction in both

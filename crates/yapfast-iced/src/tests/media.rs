@@ -62,9 +62,21 @@ fn closing_the_viewer_lets_go_of_its_picture() {
     assert!(!shows(&app, "a.png"), "and the viewer is gone");
 }
 
+/// The viewer's one Zoom In / Zoom Out, as the bar's button sends it.
+fn toggle_zoom(app: &mut crate::app::App) {
+    use crate::{
+        image_viewer::Event,
+        media_zoom::{Picture, Room},
+    };
+    let _ = app.update(crate::app::Message::Image(Event::Zoom(
+        Picture::Toggle,
+        Room::default(),
+    )));
+}
+
 #[test]
-fn image_zoom_resets_when_stepping_to_the_next_picture() {
-    use crate::{app::Message, image_viewer::Event, media_zoom::Change};
+fn a_pictures_zoom_goes_when_stepping_to_the_next_picture() {
+    use crate::{app::Message, image_viewer::Event};
     let (mut app, _folder) = preview();
     only(
         &mut app,
@@ -77,19 +89,20 @@ fn image_zoom_resets_when_stepping_to_the_next_picture() {
         },
     );
     let _ = app.update(Message::Image(Event::Open("i0".into(), 0)));
-    let _ = app.update(Message::Image(Event::Zoom(Change::In)));
-    assert!(shows(&app, "125%"));
+    toggle_zoom(&mut app);
+    assert!(app.viewer.zoomed());
     let _ = app.update(Message::Image(Event::Step(1)));
     assert!(shows(&app, "second.png"));
-    assert!(shows(&app, "100%"));
+    assert!(!app.viewer.zoomed(), "Discord's viewer fits the next one");
 }
 
 #[test]
-fn a_small_picture_expands_into_the_available_viewer_space() {
-    use crate::{app::Message, image_viewer::Event, media_zoom::Change};
+fn a_zoomed_picture_takes_more_of_the_room() {
+    use crate::{app::Message, image_viewer::Event};
     let (mut app, _folder) = preview();
     viewing(&mut app);
     let window = app.shell.frame;
+    // 40 wide, so 23 right of its middle is beside it until it's zoomed.
     let point = iced::Point::new(window.width / 2.0 + 23.0, window.height / 2.0);
     let on_picture = |app: &crate::app::App| {
         clicked(app, point, iced::mouse::Button::Right)
@@ -97,50 +110,28 @@ fn a_small_picture_expands_into_the_available_viewer_space() {
             .any(|message| matches!(message, Message::Image(Event::Menu(..))))
     };
     assert!(!on_picture(&app));
-    let _ = app.update(Message::Image(Event::Zoom(Change::In)));
+    toggle_zoom(&mut app);
     assert!(on_picture(&app));
 }
 
 #[test]
-fn double_click_and_double_tap_toggle_a_pictures_zoom() {
-    use iced::{Event, mouse, touch};
+fn a_click_zooms_a_picture_in_and_another_fits_it_back() {
     let (mut app, _folder) = preview();
     viewing(&mut app);
     let window = app.shell.frame;
     let center = iced::Point::new(window.width / 2.0, window.height / 2.0);
-    super::interact(&mut app, |ui| {
-        ui.point_at(center);
-        let left = mouse::Button::Left;
-        ui.simulate([
-            Event::Mouse(mouse::Event::ButtonPressed(left)),
-            Event::Mouse(mouse::Event::ButtonReleased(left)),
-            Event::Mouse(mouse::Event::ButtonPressed(left)),
-            Event::Mouse(mouse::Event::ButtonReleased(left)),
-        ]);
-    });
-    assert!(shows(&app, "200%"));
-    super::interact(&mut app, |ui| {
-        let id = touch::Finger(0);
-        ui.simulate([
-            Event::Touch(touch::Event::FingerPressed {
-                id,
-                position: center,
-            }),
-            Event::Touch(touch::Event::FingerLifted {
-                id,
-                position: center,
-            }),
-            Event::Touch(touch::Event::FingerPressed {
-                id,
-                position: center,
-            }),
-            Event::Touch(touch::Event::FingerLifted {
-                id,
-                position: center,
-            }),
-        ]);
-    });
-    assert!(shows(&app, "100%"));
+    let left = iced::mouse::Button::Left;
+    let click = clicked(&app, center, left);
+    apply(&mut app, click);
+    assert!(app.viewer.zoomed(), "a click zooms in, as Discord's does");
+    assert!(app.client.state().viewer.is_some(), "and doesn't close it");
+    let click = clicked(&app, center, left);
+    apply(&mut app, click);
+    assert!(!app.viewer.zoomed(), "a click fits it back");
+    toggle_zoom(&mut app);
+    assert!(app.viewer.zoomed(), "the bar's button zooms in too");
+    toggle_zoom(&mut app);
+    assert!(!app.viewer.zoomed());
 }
 
 #[test]
@@ -538,30 +529,6 @@ fn a_full_screen_videos_frames_follow_the_window_layout() {
             height: 282,
         }]
     );
-}
-
-#[test]
-fn a_double_click_zooms_video_without_toggling_playback() {
-    use iced::{Event, mouse};
-    let (mut app, _folder) = preview();
-    a_video_full_screen(&mut app);
-    let window = app.shell.frame;
-    let center = iced::Point::new(window.width / 2.0, window.height / 2.0);
-    super::interact(&mut app, |ui| {
-        ui.point_at(center);
-        let left = mouse::Button::Left;
-        ui.simulate([
-            Event::Mouse(mouse::Event::ButtonPressed(left)),
-            Event::Mouse(mouse::Event::ButtonReleased(left)),
-            Event::Mouse(mouse::Event::ButtonPressed(left)),
-            Event::Mouse(mouse::Event::ButtonReleased(left)),
-        ]);
-    });
-    assert!(shows(&app, "200%"));
-    assert!(matches!(
-        video_commands(&mut app).as_slice(),
-        [yapfast_core::chat::VideoCommand::Size { .. }]
-    ));
 }
 
 #[test]

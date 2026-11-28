@@ -1,11 +1,13 @@
 //! A message's picture shown large over the window: the core's full picture
 //! once it comes (its preview until then, at the size it opened at, so the
 //! full one only sharpens it), fitted beside the bars, its name and place
-//! among the message's pictures above, Save and Close, round buttons either
-//! side and the arrow keys stepping through the message's pictures, and a
-//! note while the full one loads or why it can't. A right click offers what
-//! the message's menu does for it. Escape, Close or a click outside closes
-//! it.
+//! among the message's pictures above, Zoom In, Save and Close, round
+//! buttons either side and the arrow keys stepping through the message's
+//! pictures, and a note while the full one loads or why it can't. A click
+//! on the picture zooms it in about that point and another fits it back
+//! (`media_zoom`). A right click offers what the message's menu does for
+//! it. Escape, Close or a click outside closes it. An avatar or a server's
+//! icon opens here too, at 512 px, let go of as it closes.
 //!
 //! Saving a file, from here, a file's card or a menu, asks where with the
 //! system's dialog, suggesting only the file's own name.
@@ -30,7 +32,7 @@ use crate::{
     app::{App, Message},
     ctx::{Ctx, Cx, Focus, Request},
     media::{Fit, Shot},
-    media_zoom::{Change, Zoom},
+    media_zoom::{self, PictureZoom},
     menus::{Menu, MenuAct, MenuRow},
     pictures::Icon,
     style::rounded,
@@ -59,7 +61,10 @@ pub enum Event {
     AvatarWaited(Instant),
     Close,
     Step(isize),
-    Zoom(Change),
+    /// Zoom In or Out, by the bar's button or a click on the picture, or
+    /// a drag or the wheel moving it while zoomed.
+    Zoom(media_zoom::Picture, media_zoom::Room),
+    /// The zoom that began then has finished moving.
     ZoomSettled(Instant),
     /// Save a message's attachment, or copy its picture.
     Save(String, usize),
@@ -82,7 +87,7 @@ pub enum Event {
 #[derive(Default)]
 pub struct Viewed {
     pub size: Option<(String, usize, Size)>,
-    zoom: Zoom,
+    zoom: PictureZoom,
     avatar: Option<Avatar>,
 }
 
@@ -112,6 +117,12 @@ impl Viewed {
         self.avatar.is_some() || state.viewer.is_some()
     }
 
+    /// Whether the picture shown is zoomed in.
+    #[cfg(test)]
+    pub fn zoomed(&self) -> bool {
+        self.zoom.zoomed()
+    }
+
     pub fn avatar_urls(&self) -> impl Iterator<Item = &str> {
         self.avatar
             .iter()
@@ -132,7 +143,7 @@ impl Viewed {
         match event {
             Event::Open(item, index) => {
                 self.close_avatar(cx);
-                self.zoom = Zoom::default();
+                self.zoom = PictureZoom::default();
                 cx.dispatch(Action::ViewImage { item, index });
                 return iced::widget::operation::focus(crate::app::NOBODY);
             }
@@ -141,7 +152,7 @@ impl Viewed {
                 if cx.state().viewer.is_some() {
                     cx.dispatch(Action::CloseImage);
                 }
-                self.zoom = Zoom::default();
+                self.zoom = PictureZoom::default();
                 let url = avatar_url(&preview);
                 let opened = Instant::now();
                 let waited = cx.state().preview;
@@ -181,7 +192,7 @@ impl Viewed {
                     cx.dispatch(Action::CloseImage);
                 }
                 self.size = None;
-                self.zoom = Zoom::default();
+                self.zoom = PictureZoom::default();
                 cx.request(Request::Focus(Focus::Default));
             }
             Event::Step(step) => {
@@ -191,11 +202,11 @@ impl Viewed {
                 let before = cx.state().viewer.as_ref().map(|viewer| viewer.index);
                 cx.dispatch(Action::StepImage(step));
                 if before != cx.state().viewer.as_ref().map(|viewer| viewer.index) {
-                    self.zoom = Zoom::default();
+                    self.zoom = PictureZoom::default();
                 }
             }
-            Event::Zoom(change) => {
-                self.zoom.change(change, !cx.layout.reduce_motion);
+            Event::Zoom(change, room) => {
+                self.zoom.apply(change, room, !cx.layout.reduce_motion);
             }
             Event::ZoomSettled(start) => self.zoom.settle(start),
             Event::Saved(item, index, path) => {
@@ -222,14 +233,14 @@ impl Viewed {
         let Some(viewer) = state.viewer.as_ref() else {
             self.size = None;
             if self.avatar.is_none() {
-                self.zoom = Zoom::default();
+                self.zoom = PictureZoom::default();
             }
             return Task::none();
         };
         if state.message(&viewer.item).is_none() {
             cx.dispatch(Action::CloseImage);
             self.size = None;
-            self.zoom = Zoom::default();
+            self.zoom = PictureZoom::default();
             cx.request(Request::Focus(Focus::Default));
             return Task::none();
         }
@@ -315,7 +326,7 @@ pub fn view<'a>(viewed: &'a Viewed, cx: Ctx<'a>) -> Option<Element<'a, Message>>
 #[derive(Clone, Copy)]
 struct View<'a> {
     s: &'a Option<(String, usize, Size)>,
-    zoom: Zoom,
+    zoom: PictureZoom,
     cx: Ctx<'a>,
 }
 
@@ -333,13 +344,13 @@ impl<'a> View<'a> {
                     Size::new(picture.width as f32, picture.height as f32)
                 })
             };
-            let (picture_view, size) = self.picture(picture, natural);
+            let (picture_view, size, room) = self.picture(picture, natural);
             let note = match (picture.is_some(), full.is_some(), avatar.waited) {
                 (false, _, true) => "Avatar unavailable",
                 (_, false, false) => "Loading avatar...",
                 _ => "",
             };
-            let viewer = self.viewer(picture_view, size, avatar.title.clone(), vec![]);
+            let viewer = self.viewer(picture_view, size, room, avatar.title.clone(), vec![]);
             return Some(self.finish(viewer, note));
         }
         let viewer = state.viewer.as_ref()?;
@@ -364,7 +375,7 @@ impl<'a> View<'a> {
                 natural_size(full.map(|full| (full.width, full.height)), attachment)
             });
         let shown = full.or(attachment.preview.as_ref());
-        let (picture, viewport) = self.picture(shown, natural);
+        let (picture, viewport, room) = self.picture(shown, natural);
         let (item, index) = (viewer.item.clone(), viewer.index);
         let picture = RightPress::new(picture, move |_| {
             Message::Image(Event::Menu(item.clone(), index, false))
@@ -392,7 +403,13 @@ impl<'a> View<'a> {
                     .into(),
             );
         }
-        let mut shown = self.viewer(picture.into(), viewport, attachment.name.clone(), buttons);
+        let mut shown = self.viewer(
+            picture.into(),
+            viewport,
+            room,
+            attachment.name.clone(),
+            buttons,
+        );
         if images.len() > 1
             && let Some(place) = place
         {
@@ -403,7 +420,13 @@ impl<'a> View<'a> {
         Some(self.finish(shown, note))
     }
 
-    fn picture(self, shown: Option<&Arc<Picture>>, natural: Size) -> (Element<'a, Message>, Size) {
+    /// The picture fitted in the room, in the box its zoom shows it in,
+    /// and that box and room.
+    fn picture(
+        self,
+        shown: Option<&Arc<Picture>>,
+        natural: Size,
+    ) -> (Element<'a, Message>, Size, media_zoom::Room) {
         let room = Size::new(
             (self.cx.look.window.width - SIDES).max(1.0),
             (self.cx.look.window.height - ENDS).max(1.0),
@@ -411,41 +434,55 @@ impl<'a> View<'a> {
         let scale = 1f32
             .min(room.width / natural.width.max(1.0))
             .min(room.height / natural.height.max(1.0));
-        let size = Size::new(
+        let fitted = Size::new(
             (natural.width * scale).round().max(1.0),
             (natural.height * scale).round().max(1.0),
         );
-        let growth = self.zoom.picture_scale().max(1.0);
-        let viewport = Size::new(
-            (size.width * growth).min(room.width).max(size.width),
-            (size.height * growth).min(room.height).max(size.height),
+        let room = media_zoom::Room { fitted, room };
+        let viewport = self.zoom.viewport(room);
+        let shot = Shot::new(shown, fitted).fit(Fit::Contain).bare();
+        // Fitted, a copy at its size; zoomed, the core's pixels, which
+        // the zoom scales as it draws.
+        let picture = if self.zoom.active() {
+            self.cx.shot_centered(shot, viewport)
+        } else {
+            self.cx.shot(shot)
+        };
+        let picture = self.zoom.view(
+            picture,
+            room,
+            |change, room| Message::Image(Event::Zoom(change, room)),
+            |start| Message::Image(Event::ZoomSettled(start)),
         );
-        let picture = self.cx.zoomed_shot(
-            Shot::new(shown, size).fit(Fit::Contain).bare(),
-            self.zoom,
-            viewport,
-        );
-        (
-            crate::media_zoom::media_click(
-                picture,
-                Message::Image(Event::Zoom(Change::Toggle)),
-                None,
-            ),
-            viewport,
-        )
+        (picture, viewport, room)
     }
 
     fn viewer(
         self,
         picture: Element<'a, Message>,
         size: Size,
+        room: media_zoom::Room,
         title: String,
         mut buttons: Vec<Element<'a, Message>>,
     ) -> Viewer<'a, Message> {
+        // Discord's one toggle, first in the bar.
+        let (icon, label) = if self.zoom.zoomed() {
+            (Icon::ZoomOut, "Zoom Out")
+        } else {
+            (Icon::ZoomIn, "Zoom In")
+        };
         buttons.insert(
             0,
-            self.zoom
-                .controls(self.cx.look, |change| Message::Image(Event::Zoom(change))),
+            self.cx
+                .look
+                .face_button(
+                    self.cx.look.glyph(icon, 20, Color::WHITE),
+                    32.0,
+                    label,
+                    Message::Image(Event::Zoom(media_zoom::Picture::Toggle, room)),
+                )
+                .below()
+                .into(),
         );
         buttons.push(
             self.cx

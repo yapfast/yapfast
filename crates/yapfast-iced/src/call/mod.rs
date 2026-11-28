@@ -50,7 +50,8 @@ use crate::app::{App, Message};
 #[derive(Default)]
 pub struct Call {
     pub focus: Option<Focus>,
-    pub stream_zoom: crate::media_zoom::Zoom,
+    /// The large stream's zoom, from the wheel and drags over it.
+    pub stream_zoom: crate::media_zoom::StreamZoom,
     /// Whose streams were watched as the window last looked, so one
     /// watched in place of another starts large.
     pub watched: Vec<String>,
@@ -149,7 +150,12 @@ pub enum Event {
     /// A tile shown large, by its place, or none.
     Focus(Option<usize>),
     Full(bool),
-    ZoomStream(crate::media_zoom::Change),
+    /// The wheel over the large stream: its notches, and where the
+    /// pointer is from the tile's middle as a part of its size.
+    ZoomStream(f32, iced::Vector),
+    /// A drag over the large stream while it's closer, as a part of the
+    /// tile's size.
+    PanStream(iced::Vector),
     /// The bottom participant strip hidden or shown while a tile is large.
     ToggleMembers,
     Scrolled(f32),
@@ -253,10 +259,12 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             crate::call::stage::place_videos(app);
             return Task::none();
         }
-        Event::ZoomStream(change) => {
-            app.call
-                .stream_zoom
-                .change(change, !app.layout.reduce_motion);
+        Event::ZoomStream(notches, at) => {
+            app.call.stream_zoom.wheel(notches, at);
+            return Task::none();
+        }
+        Event::PanStream(by) => {
+            app.call.stream_zoom.pan(by);
             return Task::none();
         }
         Event::ToggleMembers => {
@@ -441,11 +449,11 @@ pub fn call_sync(app: &mut App) {
             && !app.call.watched.contains(only)
         {
             app.call.focus = Some(Focus::Stream(only.clone()));
-            app.call.stream_zoom = crate::media_zoom::Zoom::default();
+            app.call.stream_zoom = crate::media_zoom::StreamZoom::default();
         } else if matches!(&app.call.focus, Some(Focus::Stream(user)) if app.call.watched.contains(user) && !watching.contains(user))
         {
             app.call.focus = None;
-            app.call.stream_zoom = crate::media_zoom::Zoom::default();
+            app.call.stream_zoom = crate::media_zoom::StreamZoom::default();
         }
         app.call.watched = watching;
     }

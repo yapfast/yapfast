@@ -14,7 +14,7 @@ use iced::{
 };
 use yapfast_core::chat::{self, Attachment, Picture, Placement};
 
-use crate::{app::Message, fonts::BOLD, media_zoom::Zoom, style::rounded, widgets::Pic};
+use crate::{app::Message, fonts::BOLD, style::rounded, widgets::Pic};
 
 /// A gallery's square tiles and the gap between them, as Discord's client
 /// lays out several pictures.
@@ -200,16 +200,11 @@ impl<'a> crate::ctx::Ctx<'a> {
         self.shot_in(shot, size, false)
     }
 
-    /// In the viewer, keep the fitted picture centered in the zoom viewport.
-    pub fn zoomed_shot(self, shot: Shot<'_>, zoom: Zoom, viewport: Size) -> Element<'a, Message> {
-        let picture = self.shot_in(shot, viewport, zoom.needs_picture_scaling());
-        if zoom.needs_picture_scaling() {
-            zoom.picture(picture, |start| {
-                Message::Image(crate::image_viewer::Event::ZoomSettled(start))
-            })
-        } else {
-            picture
-        }
+    /// A picture at its box's size in the middle of `viewport`, drawn from
+    /// the core's own pixels: the picture viewer's while it zooms, which
+    /// scales it as it draws.
+    pub fn shot_centered(self, shot: Shot<'_>, viewport: Size) -> Element<'a, Message> {
+        self.shot_in(shot, viewport, true)
     }
 
     fn shot_in(self, shot: Shot<'_>, viewport: Size, zoomed: bool) -> Element<'a, Message> {
