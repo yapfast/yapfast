@@ -9,14 +9,22 @@
 
 pub mod catalog;
 pub mod channels;
+pub mod discovery;
+pub mod expressions;
+pub mod gifs;
 pub mod guilds;
 pub mod messages;
+pub mod threads;
 pub mod users;
 
 pub use catalog::{Base, Exposure, Operation, all as operations, find};
 pub use channels::ChannelRoute;
+pub use discovery::DiscoveryRoute;
+pub use expressions::ExpressionRoute;
+pub use gifs::GifRoute;
 pub use guilds::GuildRoute;
 pub use messages::MessageRoute;
+pub use threads::ThreadRoute;
 pub use users::UserRoute;
 
 /// A permission a route needs, as Fluxer names it.

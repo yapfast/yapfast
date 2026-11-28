@@ -56,6 +56,34 @@ pub enum Event {
     Older,
     /// Scrolling to the newest, which is a fresh history.
     Newest,
+    /// Asking a guild for its active threads.
+    Threads(String),
+    /// Starting a thread in a channel.
+    CreateThread {
+        /// The channel.
+        channel: String,
+        /// What to call it.
+        name: String,
+        /// Whether only invited people may see it.
+        private: bool,
+    },
+    /// Joining a thread, or leaving it.
+    JoinThread {
+        /// The thread's channel.
+        channel: String,
+        /// Whether to join it, or leave it.
+        join: bool,
+    },
+    /// Asking a guild for its emoji and stickers.
+    Expressions(String),
+    /// Asking what the open account's instance lists.
+    Browse,
+    /// Joining a listed guild.
+    Join(String),
+    /// What the GIF picker is searching for.
+    Gif(String),
+    /// Sending the chosen GIF.
+    SendGif(String),
 }
 
 /// Everything Fluxer shows in the window.
@@ -68,6 +96,18 @@ pub struct Fluxer {
     /// What is typed into the open room's compose field. It is cleared the
     /// moment the message is sent, so a send cannot be repeated by accident.
     pub draft: String,
+    /// The guilds an instance lists for anybody to join, and which page.
+    pub listed: Vec<(String, String, Option<String>)>,
+    /// Which page of the listing is shown.
+    pub listed_page: u32,
+    /// The GIFs the picker found, and what was searched for.
+    pub gifs: Vec<yapfast_core::fluxer_chat::Gif>,
+    /// What the picker is searching for.
+    pub gif_query: String,
+    /// A guild's emoji and stickers, which a composer offers.
+    pub emoji: Vec<yapfast_core::fluxer_chat::Expression>,
+    /// Its stickers.
+    pub stickers: Vec<yapfast_core::fluxer_chat::Expression>,
     /// What the window has asked the core to do since it last asked anything.
     queued: Vec<Request>,
 }
@@ -122,6 +162,73 @@ impl Fluxer {
             }
             Event::AllowLocal(on) => self.section.allow_local = on,
             Event::Draft(text) => self.draft = text,
+            // The four newer areas each need the open account, which is the
+            // one the section is showing.
+            Event::Threads(guild) => {
+                if let Some(account) = self.section.active() {
+                    self.queued.push(Request::Threads { account, guild });
+                }
+            }
+            Event::CreateThread {
+                channel,
+                name,
+                private,
+            } => {
+                if let Some(account) = self.section.active() {
+                    self.queued.push(Request::CreateThread {
+                        account,
+                        channel,
+                        name,
+                        private,
+                    });
+                }
+            }
+            Event::JoinThread { channel, join } => {
+                if let Some(account) = self.section.active() {
+                    self.queued.push(Request::JoinThread {
+                        account,
+                        channel,
+                        join,
+                    });
+                }
+            }
+            Event::Expressions(guild) => {
+                if let Some(account) = self.section.active() {
+                    self.queued.push(Request::Expressions { account, guild });
+                }
+            }
+            Event::Browse => {
+                if let Some(account) = self.section.active() {
+                    self.listed_page = 0;
+                    self.queued.push(Request::Browse { account, page: 0 });
+                }
+            }
+            Event::Join(guild) => {
+                if let Some(account) = self.section.active() {
+                    self.queued.push(Request::JoinGuild { account, guild });
+                }
+            }
+            Event::Gif(query) => {
+                self.gif_query.clone_from(&query);
+                if let Some(account) = self.section.active() {
+                    self.queued.push(Request::Gifs {
+                        account,
+                        query,
+                        page: 0,
+                    });
+                }
+            }
+            // A chosen GIF is a message whose body is its URL, which is what
+            // Fluxer renders as the picture.
+            Event::SendGif(url) => {
+                if let Ok(room) = self.rooms.open_key().unwrap_or_default().parse() {
+                    self.queued.push(Request::Send {
+                        room,
+                        body: url,
+                        reply: None,
+                    });
+                }
+            }
             // Opening a room asks its account for the room's newest page,
             // which is the only thing that fills a timeline.
             // Every one of these names the open room, so the window asks the
@@ -135,6 +242,33 @@ impl Fluxer {
             | Event::Newest => self.timeline(event),
         }
         Task::none()
+    }
+
+    /// Takes what an instance listed, which the discovery view draws.
+    pub fn listed(
+        &mut self,
+        account: yapfast_core::fluxer::AccountId,
+        guilds: &[(String, String, Option<String>)],
+    ) {
+        let _ = account;
+        self.listed = guilds.to_vec();
+    }
+
+    /// Takes a GIF search's answer, which the picker draws.
+    pub fn show_gifs(&mut self, gifs: &[yapfast_core::fluxer_chat::Gif]) {
+        self.gifs = gifs.to_vec();
+    }
+
+    /// Takes a guild's own emoji and stickers.
+    pub fn expressions(
+        &mut self,
+        account: yapfast_core::fluxer::AccountId,
+        emoji: &[yapfast_core::fluxer_chat::Expression],
+        stickers: &[yapfast_core::fluxer_chat::Expression],
+    ) {
+        let _ = account;
+        self.emoji = emoji.to_vec();
+        self.stickers = stickers.to_vec();
     }
 
     /// The timeline's own controls: sending, reacting, editing, and paging back.
@@ -265,6 +399,47 @@ pub fn action(request: Request) -> yapfast_core::application::Action {
         Request::Unreact { room, item, emoji } => {
             yapfast_core::application::FluxerAction::Unreact { room, item, emoji }
         }
+        Request::Threads { account, guild } => {
+            yapfast_core::application::FluxerAction::Threads { account, guild }
+        }
+        Request::CreateThread {
+            account,
+            channel,
+            name,
+            private,
+        } => yapfast_core::application::FluxerAction::CreateThread {
+            account,
+            channel,
+            name,
+            private,
+        },
+        Request::JoinThread {
+            account,
+            channel,
+            join,
+        } => yapfast_core::application::FluxerAction::JoinThread {
+            account,
+            channel,
+            join,
+        },
+        Request::Expressions { account, guild } => {
+            yapfast_core::application::FluxerAction::Expressions { account, guild }
+        }
+        Request::Browse { account, page } => {
+            yapfast_core::application::FluxerAction::Browse { account, page }
+        }
+        Request::JoinGuild { account, guild } => {
+            yapfast_core::application::FluxerAction::JoinGuild { account, guild }
+        }
+        Request::Gifs {
+            account,
+            query,
+            page,
+        } => yapfast_core::application::FluxerAction::Gifs {
+            account,
+            query,
+            page,
+        },
     }))
 }
 
@@ -362,6 +537,32 @@ pub fn apply(fluxer: &mut Fluxer, event: &yapfast_core::fluxer_chat::FluxerEvent
         FluxerEvent::Rooms { account, guilds } => {
             fluxer.rooms.guilds(*account, guilds);
         }
+        // A guild's active threads, which the thread list shows.
+        FluxerEvent::Threads { account, threads } => {
+            fluxer.section.threads(*account, threads);
+        }
+        // A thread that was just made is listed and opened.
+        FluxerEvent::ThreadCreated { account, thread } => {
+            fluxer.section.thread_created(*account, thread);
+        }
+        // A guild's emoji and stickers, which a composer offers.
+        FluxerEvent::Expressions {
+            account,
+            emoji,
+            stickers,
+        } => {
+            fluxer.expressions(*account, emoji, stickers);
+        }
+        // What an instance lists for anybody to join.
+        FluxerEvent::Listing { account, guilds } => {
+            fluxer.listed(*account, guilds);
+        }
+        // A guild this account just joined joins its room list.
+        FluxerEvent::Joined { account, guild } => {
+            fluxer.section.joined(*account, guild);
+        }
+        // A GIF search's answer, which the picker shows.
+        FluxerEvent::Gifs { gifs, .. } => fluxer.show_gifs(gifs),
         // One room's history, kept while that room is the one shown.
         FluxerEvent::History {
             account,
@@ -470,5 +671,62 @@ pub enum Request {
         item: String,
         /// What the reaction was.
         emoji: String,
+    },
+    /// Ask a guild for its active threads.
+    Threads {
+        /// The account.
+        account: yapfast_core::fluxer::AccountId,
+        /// The guild.
+        guild: String,
+    },
+    /// Start a thread in a channel.
+    CreateThread {
+        /// The account.
+        account: yapfast_core::fluxer::AccountId,
+        /// The channel.
+        channel: String,
+        /// What to call it.
+        name: String,
+        /// Whether only invited people may see it.
+        private: bool,
+    },
+    /// Join a thread, or leave it.
+    JoinThread {
+        /// The account.
+        account: yapfast_core::fluxer::AccountId,
+        /// The thread's channel.
+        channel: String,
+        /// Whether to join it, or leave it.
+        join: bool,
+    },
+    /// Ask a guild for its emoji and stickers.
+    Expressions {
+        /// The account.
+        account: yapfast_core::fluxer::AccountId,
+        /// The guild.
+        guild: String,
+    },
+    /// Ask what an instance lists for anybody to join.
+    Browse {
+        /// The account.
+        account: yapfast_core::fluxer::AccountId,
+        /// Which page.
+        page: u32,
+    },
+    /// Join a listed guild.
+    JoinGuild {
+        /// The account.
+        account: yapfast_core::fluxer::AccountId,
+        /// The guild.
+        guild: String,
+    },
+    /// Search the instance's GIF provider.
+    Gifs {
+        /// The account.
+        account: yapfast_core::fluxer::AccountId,
+        /// The search term.
+        query: String,
+        /// Which page.
+        page: u32,
     },
 }

@@ -49,19 +49,23 @@ in `crates/yapfast-fluxer`, behind the Cargo feature `fluxer`.
   computer and adds one from any instance. The room list fills from each
   account's own guilds, opening a room reads its newest page, and the timeline's
   controls send, edit, delete, react, unreact and page back one page at a time.
+- **Threads, expressions, discovery and GIFs.** A guild's active threads are
+  listed and open as rooms; its emoji and stickers go into the draft; an
+  instance's public guilds are listed, joined and browsed a page at a time; and
+  the instance's own GIF provider is searched and sent.
 - **Answering an instance that is ahead of us.** An event this build does not
   know is kept whole, without its token fields, so a newer instance does not end
   a session. A known event with a payload that is not what was documented is a
   bounded error, not a panic.
 
-## What is planned, and not done
+## What the documented API has no route for
 
-- Threads, forums, polls, scheduled events, expressions, discovery and GIF search
-  have their routes typed in `src/api/catalog.rs` and are listed with a status in
-  `crates/yapfast-fluxer/tests/coverage.rs`. The window draws none of them yet.
-- Nothing yet asks for a page older than the one a room opened with; the model
-  and the worker both support it, so wiring the timeline's scroll is what is
-  left.
+Polls, votes and scheduled events are named in this plan's prose but the
+documented API in the appendix has no operation for any of them: searching the
+inventory for `poll`, `vote`, `scheduled` and `event` finds one unrelated
+auth polling endpoint. They are therefore not implemented, and could not be
+without an operation to call. `crates/yapfast-fluxer/tests/coverage.rs` is what
+proves this, since it compares the catalog with the appendix in both directions.
 
 ## What it does not claim
 

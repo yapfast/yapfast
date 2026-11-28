@@ -92,6 +92,50 @@ pub enum Command {
     /// Ask for the guilds this account is in, which is what its room list is
     /// built from. [`Event::Rooms`] answers.
     Rooms,
+    /// Ask for a guild's active threads. [`Event::Threads`] answers.
+    Threads {
+        /// The guild.
+        guild: Id,
+    },
+    /// Starting a thread in a channel. [`Event::ThreadCreated`] answers.
+    CreateThread {
+        /// The channel.
+        channel: Id,
+        /// What to call it.
+        name: String,
+        /// Whether only invited people may see it.
+        private: bool,
+    },
+    /// Joining or leaving a thread.
+    JoinThread {
+        /// The thread's channel.
+        channel: Id,
+        /// Whether to join it, or leave it.
+        join: bool,
+    },
+    /// Ask for a guild's emoji and stickers. [`Event::Expressions`] answers.
+    Expressions {
+        /// The guild.
+        guild: Id,
+    },
+    /// Ask what an instance lists for anybody to join. [`Event::Discovered`]
+    /// answers.
+    Discover {
+        /// Which page.
+        page: u32,
+    },
+    /// Joining a listed guild. [`Event::Joined`] answers.
+    JoinGuild {
+        /// The guild.
+        guild: Id,
+    },
+    /// Search the instance's GIF provider. [`Event::Gifs`] answers.
+    Gifs {
+        /// The search term.
+        query: String,
+        /// Which page.
+        page: u32,
+    },
     /// Ask for one room's newest messages, or the page before one that is
     /// already shown. [`Event::History`] answers.
     History {
@@ -123,6 +167,23 @@ pub enum Event {
     Failed(String),
     /// The account's guilds, as the instance lists them.
     Rooms(Vec<crate::model::Guild>),
+    /// A guild's active threads.
+    Threads(Vec<crate::model::Channel>),
+    /// A thread that was just made.
+    ThreadCreated(crate::model::Channel),
+    /// A guild's emoji and stickers, which a composer offers.
+    Expressions {
+        /// The emoji.
+        emoji: Vec<crate::model::Expression>,
+        /// The stickers.
+        stickers: Vec<crate::model::Expression>,
+    },
+    /// What an instance lists for anybody to join.
+    Discovered(Vec<crate::model::Guild>),
+    /// A listed guild this account just joined.
+    Joined(crate::model::Guild),
+    /// A GIF search's answer.
+    Gifs(Vec<crate::model::Gif>),
     /// A room's newest messages, oldest first, and which room they belong to.
     History {
         /// The room.
@@ -337,6 +398,61 @@ impl Worker {
                 self.account.close_room_everywhere();
                 Event::Nothing
             }
+            Command::Threads { guild } => self
+                .account
+                .threads(transport, guild)
+                .map(Event::Threads)
+                .unwrap_or_else(failed),
+            Command::CreateThread {
+                channel,
+                name,
+                private,
+            } => self
+                .account
+                .create_thread(transport, channel, name, *private)
+                .map(Event::ThreadCreated)
+                .unwrap_or_else(failed),
+            Command::JoinThread { channel, join } => {
+                let joined = if *join {
+                    self.account.join_thread(transport, channel)
+                } else {
+                    self.account.leave_thread(transport, channel)
+                };
+                joined.map(|()| Event::Nothing).unwrap_or_else(failed)
+            }
+            Command::Expressions { guild } => self
+                .account
+                .expressions(transport, guild)
+                .map(|(emoji, stickers)| Event::Expressions { emoji, stickers })
+                .unwrap_or_else(failed),
+            Command::Discover { page } => self
+                .account
+                .discover(
+                    transport,
+                    &Page {
+                        limit: 50,
+                        cursor: Some(Cursor::Offset(u64::from(*page) * 50)),
+                    },
+                )
+                .map(Event::Discovered)
+                .unwrap_or_else(failed),
+            Command::JoinGuild { guild } => self
+                .account
+                .join_discovered(transport, guild)
+                .map(Event::Joined)
+                .unwrap_or_else(failed),
+            Command::Gifs { query, page } => self
+                .account
+                .gifs(
+                    transport,
+                    query,
+                    &Page {
+                        limit: 50,
+                        cursor: Some(Cursor::Offset(u64::from(*page) * 50)),
+                    },
+                )
+                .map(Event::Gifs)
+                .unwrap_or_else(failed),
             Command::Rooms => self
                 .account
                 .guilds(transport)

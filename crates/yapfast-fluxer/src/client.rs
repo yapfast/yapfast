@@ -122,6 +122,30 @@ impl Client<'_> {
         read(response, operation.method)
     }
 
+    /// A paged list whose own parameters are on the query string.
+    ///
+    /// A search names its term in the query rather than the path, so this is
+    /// [`Self::paged`] with the call's own parameters beside the page's.
+    pub fn search(
+        &mut self,
+        operation: &Operation,
+        segments: &[&str],
+        query: &[(&str, &str)],
+        page: &Page,
+    ) -> Result<Vec<Value>, Error> {
+        let mut params: Vec<(&str, String)> = query
+            .iter()
+            .map(|(name, value)| (*name, (*value).to_owned()))
+            .collect();
+        params.push(("limit", page.limit.to_string()));
+        if let Some(at) = &page.cursor {
+            let (name, value) = at.pair();
+            params.push((name, value));
+        }
+        let body = self.call_with(operation, segments, &params, None)?;
+        as_list(body)
+    }
+
     /// A paged list, followed for at most `pages` pages, with each id once.
     ///
     /// Fluxer's paging repeats the item a cursor names: the item `after` a

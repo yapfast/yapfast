@@ -8,6 +8,7 @@
 
 pub mod account;
 pub mod channel;
+pub mod expression;
 pub mod guild;
 pub mod message;
 pub mod snapshot;
@@ -15,6 +16,7 @@ pub mod tracker;
 
 pub use account::{User, UserPresence};
 pub use channel::{Channel, ChannelKind};
+pub use expression::{Category, Expression, ExpressionKind, Gif};
 pub use guild::{Guild, Member, Role};
 pub use message::{Attachment, Message, Reaction};
 pub use snapshot::Snapshot;

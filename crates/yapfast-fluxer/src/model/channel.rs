@@ -106,6 +106,15 @@ pub struct Channel {
     /// The topic, shown above the messages.
     #[serde(default)]
     pub topic: Option<String>,
+    /// How many messages a thread holds, which the instance counts for it.
+    #[serde(default)]
+    pub message_count: Option<u32>,
+    /// Whether a thread is archived, which a live one is not.
+    #[serde(default)]
+    pub archived: Option<bool>,
+    /// When a thread was last active.
+    #[serde(default)]
+    pub last_message_id: Option<Id>,
 }
 
 impl Channel {

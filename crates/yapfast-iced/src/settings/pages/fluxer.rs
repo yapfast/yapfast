@@ -46,9 +46,183 @@ impl<'a> Page<'a> {
             parts.push(self.fluxer_start(section));
             if !section.accounts.is_empty() {
                 parts.push(self.fluxer_rooms(fluxer));
+                parts.push(self.fluxer_threads(section));
+                parts.push(self.fluxer_expressions(fluxer));
+                parts.push(self.fluxer_discovery(fluxer));
+                parts.push(self.fluxer_gifs(fluxer));
             }
         }
         form::page(parts)
+    }
+
+    /// The guild's active threads, each openable as a room.
+    ///
+    /// A thread is a channel, so opening one is opening a room: the same
+    /// timeline draws it, with the same bound of one room at a time.
+    fn fluxer_threads(self, section: &'a Section) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+
+        let mut panel = column![text("Threads").size(15).color(theme.text)]
+            .spacing(8)
+            .width(Length::Fill);
+
+        if section.threads.is_empty() {
+            panel = panel.push(form::note(
+                theme,
+                "No threads yet: they appear when a guild's own list arrives.",
+            ));
+        }
+
+        for thread in &section.threads {
+            let label = if thread.archived {
+                format!("{} (archived)", thread.name)
+            } else {
+                thread.name.clone()
+            };
+
+            panel = panel.push(action(
+                theme,
+                label,
+                Kind::Plain,
+                Some(said(Event::Open(thread.id.clone()))),
+            ));
+        }
+
+        if let Some(guild) = &section.guild {
+            panel = panel.push(action(
+                theme,
+                "Refresh",
+                Kind::Primary,
+                Some(said(Event::Threads(guild.clone()))),
+            ));
+        }
+
+        panel.into()
+    }
+
+    /// A guild's emoji and stickers, which a composer offers.
+    ///
+    /// A press puts the name in the draft, which is what a picker does: the
+    /// draft is the message, so nothing else has to agree.
+    fn fluxer_expressions(self, fluxer: &'a Fluxer) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+
+        if fluxer.emoji.is_empty() && fluxer.stickers.is_empty() {
+            return form::note(
+                theme,
+                "This guild has no emoji or stickers of its own, or none has arrived yet.",
+            );
+        }
+
+        let mut panel = column![text("Emoji and stickers").size(15).color(theme.text)]
+            .spacing(8)
+            .width(Length::Fill);
+
+        let mut line = row![].spacing(6);
+
+        for expression in fluxer.emoji.iter().chain(&fluxer.stickers) {
+            let label = if expression.sticker {
+                format!("[{}]", expression.name)
+            } else {
+                format!(":{}:", expression.name)
+            };
+
+            let draft = format!("{} {}", fluxer.draft, expression.name);
+
+            line = line.push(action(
+                theme,
+                label,
+                Kind::Plain,
+                Some(said(Event::Draft(draft))),
+            ));
+        }
+
+        panel = panel.push(line);
+
+        panel.into()
+    }
+
+    /// The guilds this account's instance lists for anybody to join.
+    fn fluxer_discovery(self, fluxer: &'a Fluxer) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+
+        let mut panel = column![text("Discover").size(15).color(theme.text)]
+            .spacing(8)
+            .width(Length::Fill);
+
+        if fluxer.listed.is_empty() {
+            panel = panel.push(form::note(
+                theme,
+                "Nothing listed yet: an instance's public guilds appear here.",
+            ));
+        }
+
+        for (guild, name, _icon) in &fluxer.listed {
+            let line = row![
+                text(name.clone()).width(Length::Fill),
+                action(
+                    theme,
+                    "Join",
+                    Kind::Plain,
+                    Some(said(Event::Join(guild.clone()))),
+                ),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center);
+
+            panel = panel.push(line);
+        }
+
+        panel = panel.push(action(
+            theme,
+            "Browse",
+            Kind::Primary,
+            Some(said(Event::Browse)),
+        ));
+
+        panel.into()
+    }
+
+    /// The GIF picker, which finds one and sends it.
+    fn fluxer_gifs(self, fluxer: &'a Fluxer) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+
+        let mut panel = column![text("GIFs").size(15).color(theme.text)]
+            .spacing(8)
+            .width(Length::Fill);
+
+        if fluxer.gifs.is_empty() {
+            panel = panel.push(form::note(
+                theme,
+                "No GIF yet: searching finds one on the instance's own provider.",
+            ));
+        }
+
+        let mut line = row![].spacing(6);
+
+        for item in &fluxer.gifs {
+            let label = format!("GIF {}", item.id);
+
+            line = line.push(action(
+                theme,
+                label,
+                Kind::Plain,
+                Some(said(Event::SendGif(item.url.clone()))),
+            ));
+        }
+
+        if !fluxer.gifs.is_empty() {
+            panel = panel.push(line);
+        }
+
+        panel = panel.push(action(
+            theme,
+            "Search",
+            Kind::Primary,
+            Some(said(Event::Gif(fluxer.gif_query.clone()))),
+        ));
+
+        panel.into()
     }
 
     /// The rooms an account's list gave, and the open one's timeline.

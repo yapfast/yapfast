@@ -105,6 +105,49 @@ pub enum FluxerCommand {
     },
     /// Ask the open account for its rooms.
     Rooms,
+    /// Ask for a guild's active threads.
+    Threads {
+        /// The guild.
+        guild: String,
+    },
+    /// Start a thread in a channel.
+    CreateThread {
+        /// The channel.
+        channel: String,
+        /// What to call it.
+        name: String,
+        /// Whether only invited people may see it.
+        private: bool,
+    },
+    /// Join a thread, or leave it.
+    JoinThread {
+        /// The thread's channel.
+        channel: String,
+        /// Whether to join it, or leave it.
+        join: bool,
+    },
+    /// Ask for a guild's emoji and stickers.
+    Expressions {
+        /// The guild.
+        guild: String,
+    },
+    /// Ask what an instance lists for anybody to join.
+    Discover {
+        /// Which page.
+        page: u32,
+    },
+    /// Join a listed guild.
+    JoinGuild {
+        /// The guild.
+        guild: String,
+    },
+    /// Search the instance's GIF provider.
+    Gifs {
+        /// The search term.
+        query: String,
+        /// Which page.
+        page: u32,
+    },
     /// Ask the open account for one room's history: the newest page, or the
     /// page before a message already shown.
     History {
@@ -131,7 +174,17 @@ impl FluxerCommand {
             | Self::Open(room) => Some(room.account()),
             // A sign-in settles on the account its origin names, and a room
             // list or a history on the account the window asked about.
-            Self::SignIn { .. } | Self::Answer { .. } | Self::Rooms | Self::History { .. } => None,
+            Self::SignIn { .. }
+            | Self::Answer { .. }
+            | Self::Rooms
+            | Self::History { .. }
+            | Self::Threads { .. }
+            | Self::CreateThread { .. }
+            | Self::JoinThread { .. }
+            | Self::Expressions { .. }
+            | Self::Discover { .. }
+            | Self::JoinGuild { .. }
+            | Self::Gifs { .. } => None,
             Self::Close => None,
         }
     }
@@ -205,6 +258,33 @@ impl FluxerCommand {
             Self::Close => WorkerCommand::Close,
             // These are carried out by the actor itself, which owns the
             // discovery fetch, the credential store and the listing.
+            Self::Threads { guild } => WorkerCommand::Threads {
+                guild: Id::new(guild),
+            },
+            Self::CreateThread {
+                channel,
+                name,
+                private,
+            } => WorkerCommand::CreateThread {
+                channel: Id::new(channel),
+                name: name.clone(),
+                private: *private,
+            },
+            Self::JoinThread { channel, join } => WorkerCommand::JoinThread {
+                channel: Id::new(channel),
+                join: *join,
+            },
+            Self::Expressions { guild } => WorkerCommand::Expressions {
+                guild: Id::new(guild),
+            },
+            Self::Discover { page } => WorkerCommand::Discover { page: *page },
+            Self::JoinGuild { guild } => WorkerCommand::JoinGuild {
+                guild: Id::new(guild),
+            },
+            Self::Gifs { query, page } => WorkerCommand::Gifs {
+                query: query.clone(),
+                page: *page,
+            },
             Self::SignIn { .. } | Self::Answer { .. } | Self::Rooms | Self::History { .. } => {
                 return None;
             }
@@ -248,6 +328,50 @@ pub enum FluxerEvent {
         account: AccountId,
         /// The guilds, in the order the instance gave them.
         guilds: Vec<(String, String)>,
+    },
+    /// A guild's active threads.
+    Threads {
+        /// The account.
+        account: AccountId,
+        /// The threads, in the order the instance gave them.
+        threads: Vec<Thread>,
+    },
+    /// A thread that was just made, which the window opens.
+    ThreadCreated {
+        /// The account.
+        account: AccountId,
+        /// The thread.
+        thread: Thread,
+    },
+    /// A guild's emoji and stickers, which a composer offers.
+    Expressions {
+        /// The account.
+        account: AccountId,
+        /// The emoji.
+        emoji: Vec<Expression>,
+        /// The stickers.
+        stickers: Vec<Expression>,
+    },
+    /// What an instance lists for anybody to join.
+    Listing {
+        /// The account.
+        account: AccountId,
+        /// The listed guilds.
+        guilds: Vec<(String, String, Option<String>)>,
+    },
+    /// A listed guild this account just joined.
+    Joined {
+        /// The account.
+        account: AccountId,
+        /// The guild, and its name.
+        guild: (String, String),
+    },
+    /// A GIF search's answer.
+    Gifs {
+        /// The account.
+        account: AccountId,
+        /// The GIFs.
+        gifs: Vec<Gif>,
     },
     /// One room's history, oldest first.
     History {
@@ -310,6 +434,49 @@ pub enum FluxerEvent {
         /// What to show the person.
         reason: String,
     },
+}
+
+/// One thread, as the window lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Thread {
+    /// Its channel id, which a room is opened by.
+    pub id: String,
+    /// What it is called.
+    pub name: String,
+    /// The guild it is in.
+    pub guild: String,
+    /// How many messages it holds, when the instance says.
+    pub messages: Option<u32>,
+    /// Whether it is archived.
+    pub archived: bool,
+}
+
+/// One emoji or sticker, as a composer offers it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Expression {
+    /// Its id.
+    pub id: String,
+    /// Its name, which `:name:` spells.
+    pub name: String,
+    /// Whether it is animated.
+    pub animated: bool,
+    /// A sticker is one, an emoji is not.
+    pub sticker: bool,
+}
+
+/// One GIF, as a picker shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Gif {
+    /// Its id.
+    pub id: String,
+    /// Where the picture is.
+    pub url: String,
+    /// Where the small one is.
+    pub preview: String,
+    /// How big it is, when the provider says.
+    pub width: Option<u32>,
+    /// Its height.
+    pub height: Option<u32>,
 }
 
 /// What a sign-in may be typed into, as the instance's discovery said.
@@ -1182,8 +1349,72 @@ fn translate(account: AccountId, event: WorkerEvent) -> Option<FluxerEvent> {
             channel: room.as_str().to_owned(),
             messages: messages.into_iter().map(Arc::new).collect(),
         },
+        WorkerEvent::Threads(threads) => FluxerEvent::Threads {
+            account,
+            threads: threads.into_iter().map(thread).collect(),
+        },
+        WorkerEvent::ThreadCreated(it) => FluxerEvent::ThreadCreated {
+            account,
+            thread: thread(it),
+        },
+        WorkerEvent::Expressions { emoji, stickers } => FluxerEvent::Expressions {
+            account,
+            emoji: emoji.into_iter().map(expression).collect(),
+            stickers: stickers.into_iter().map(expression).collect(),
+        },
+        WorkerEvent::Discovered(guilds) => FluxerEvent::Listing {
+            account,
+            guilds: guilds
+                .into_iter()
+                .map(|guild| (guild.id.as_str().to_owned(), guild.name, guild.icon.clone()))
+                .collect(),
+        },
+        WorkerEvent::Joined(guild) => FluxerEvent::Joined {
+            account,
+            guild: (guild.id.as_str().to_owned(), guild.name),
+        },
+        WorkerEvent::Gifs(gifs) => FluxerEvent::Gifs {
+            account,
+            gifs: gifs.into_iter().map(gif).collect(),
+        },
         WorkerEvent::Ended(_) | WorkerEvent::Nothing => return None,
     })
+}
+
+/// One thread, as the window lists it.
+fn thread(channel: yapfast_fluxer::model::Channel) -> Thread {
+    Thread {
+        id: channel.id.as_str().to_owned(),
+        name: channel.name.clone().unwrap_or_default(),
+        guild: channel
+            .guild_id
+            .as_ref()
+            .map(|guild| guild.as_str().to_owned())
+            .unwrap_or_default(),
+        messages: channel.message_count,
+        archived: channel.archived.unwrap_or(false),
+    }
+}
+
+/// One expression, as a composer offers it.
+fn expression(expression: yapfast_fluxer::model::Expression) -> Expression {
+    Expression {
+        id: expression.id.as_str().to_owned(),
+        name: expression.name,
+        animated: expression.animated,
+        sticker: expression.kind == yapfast_fluxer::model::ExpressionKind::Sticker,
+    }
+}
+
+/// One GIF, as a picker shows it.
+fn gif(named: yapfast_fluxer::model::Gif) -> Gif {
+    Gif {
+        id: named.id.as_str().to_owned(),
+        preview: named.preview_or_self().to_owned(),
+        url: named.url,
+        width: named.width,
+        height: named.height,
+    }
 }
 
 #[cfg(test)]

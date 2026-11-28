@@ -1864,6 +1864,63 @@ pub enum FluxerAction {
         /// The message.
         item: String,
     },
+    /// Ask for a guild's active threads.
+    Threads {
+        /// The account.
+        account: crate::fluxer::AccountId,
+        /// The guild.
+        guild: String,
+    },
+    /// Start a thread in a channel.
+    CreateThread {
+        /// The account.
+        account: crate::fluxer::AccountId,
+        /// The channel.
+        channel: String,
+        /// What to call it.
+        name: String,
+        /// Whether only invited people may see it.
+        private: bool,
+    },
+    /// Join a thread, or leave it.
+    JoinThread {
+        /// The account.
+        account: crate::fluxer::AccountId,
+        /// The thread's channel.
+        channel: String,
+        /// Whether to join it, or leave it.
+        join: bool,
+    },
+    /// Ask for a guild's emoji and stickers.
+    Expressions {
+        /// The account.
+        account: crate::fluxer::AccountId,
+        /// The guild.
+        guild: String,
+    },
+    /// Ask what an instance lists for anybody to join.
+    Browse {
+        /// The account.
+        account: crate::fluxer::AccountId,
+        /// Which page.
+        page: u32,
+    },
+    /// Join a listed guild.
+    JoinGuild {
+        /// The account.
+        account: crate::fluxer::AccountId,
+        /// The guild.
+        guild: String,
+    },
+    /// Search the instance's GIF provider.
+    Gifs {
+        /// The account.
+        account: crate::fluxer::AccountId,
+        /// The search term.
+        query: String,
+        /// Which page.
+        page: u32,
+    },
 }
 
 pub enum Action {
@@ -4781,10 +4838,65 @@ impl Application {
             // The platform's own authenticator answers a security key, which
             // is the window's to ask for.
             FluxerAction::WebAuthn { .. } => Vec::new(),
-            FluxerAction::Rooms(account) => vec![Effect::Backend(chat::Command::Fluxer(
+            FluxerAction::Rooms(account) => vec![Self::fluxer_effect(
                 account,
-                Box::new(crate::fluxer_chat::FluxerCommand::Rooms),
-            ))],
+                crate::fluxer_chat::FluxerCommand::Rooms,
+            )],
+            // The four newer areas: each names its account, because none of
+            // them is a room, so nothing else can say whose it is.
+            FluxerAction::Threads { account, guild } => {
+                vec![Self::fluxer_effect(
+                    account,
+                    crate::fluxer_chat::FluxerCommand::Threads { guild },
+                )]
+            }
+            FluxerAction::CreateThread {
+                account,
+                channel,
+                name,
+                private,
+            } => vec![Self::fluxer_effect(
+                account,
+                crate::fluxer_chat::FluxerCommand::CreateThread {
+                    channel,
+                    name,
+                    private,
+                },
+            )],
+            FluxerAction::JoinThread {
+                account,
+                channel,
+                join,
+            } => vec![Self::fluxer_effect(
+                account,
+                crate::fluxer_chat::FluxerCommand::JoinThread { channel, join },
+            )],
+            FluxerAction::Expressions { account, guild } => {
+                vec![Self::fluxer_effect(
+                    account,
+                    crate::fluxer_chat::FluxerCommand::Expressions { guild },
+                )]
+            }
+            FluxerAction::Browse { account, page } => {
+                vec![Self::fluxer_effect(
+                    account,
+                    crate::fluxer_chat::FluxerCommand::Discover { page },
+                )]
+            }
+            FluxerAction::JoinGuild { account, guild } => {
+                vec![Self::fluxer_effect(
+                    account,
+                    crate::fluxer_chat::FluxerCommand::JoinGuild { guild },
+                )]
+            }
+            FluxerAction::Gifs {
+                account,
+                query,
+                page,
+            } => vec![Self::fluxer_effect(
+                account,
+                crate::fluxer_chat::FluxerCommand::Gifs { query, page },
+            )],
             FluxerAction::History {
                 account,
                 room,
@@ -4842,6 +4954,15 @@ impl Application {
                 ))]
             }
         }
+    }
+
+    /// One Fluxer command, as the backend effect that carries it out.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_effect(
+        account: crate::fluxer::AccountId,
+        command: crate::fluxer_chat::FluxerCommand,
+    ) -> Effect {
+        Effect::Backend(chat::Command::Fluxer(account, Box::new(command)))
     }
 
     /// The instance described itself: a password can be asked for, and the
@@ -4915,6 +5036,73 @@ impl Application {
         Vec::new()
     }
 
+    /// A guild's active threads.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_threads(
+        &self,
+        account: crate::fluxer::AccountId,
+        threads: Vec<crate::fluxer_chat::Thread>,
+    ) -> Vec<Effect> {
+        let _ = (account, threads);
+        Vec::new()
+    }
+
+    /// A thread that was just made.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_thread_created(
+        &self,
+        account: crate::fluxer::AccountId,
+        thread: crate::fluxer_chat::Thread,
+    ) -> Vec<Effect> {
+        let _ = (account, thread);
+        Vec::new()
+    }
+
+    /// A guild's emoji and stickers.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_expressions(
+        &self,
+        account: crate::fluxer::AccountId,
+        emoji: Vec<crate::fluxer_chat::Expression>,
+        stickers: Vec<crate::fluxer_chat::Expression>,
+    ) -> Vec<Effect> {
+        let _ = (account, emoji, stickers);
+        Vec::new()
+    }
+
+    /// What an instance lists for anybody to join.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_listing(
+        &self,
+        account: crate::fluxer::AccountId,
+        guilds: Vec<(String, String, Option<String>)>,
+    ) -> Vec<Effect> {
+        let _ = (account, guilds);
+        Vec::new()
+    }
+
+    /// A listed guild this account just joined.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_joined(
+        &self,
+        account: crate::fluxer::AccountId,
+        guild: (String, String),
+    ) -> Vec<Effect> {
+        let _ = (account, guild);
+        Vec::new()
+    }
+
+    /// A GIF search's answer.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_gifs(
+        &self,
+        account: crate::fluxer::AccountId,
+        gifs: Vec<crate::fluxer_chat::Gif>,
+    ) -> Vec<Effect> {
+        let _ = (account, gifs);
+        Vec::new()
+    }
+
     /// An account's rooms, which is its side of the room list.
     ///
     /// Nothing is shown for a guild the window has not opened, so this keeps the
@@ -4984,6 +5172,19 @@ impl Application {
             FluxerEvent::Refused { reason, .. } => self.fluxer_refused(reason),
             // The window's own room list, which is what the section shows.
             FluxerEvent::Rooms { account, guilds } => self.fluxer_rooms(account, guilds),
+            // The four newer areas, each shown beside the account it belongs to.
+            FluxerEvent::Threads { account, threads } => self.fluxer_threads(account, threads),
+            FluxerEvent::ThreadCreated { account, thread } => {
+                self.fluxer_thread_created(account, thread)
+            }
+            FluxerEvent::Expressions {
+                account,
+                emoji,
+                stickers,
+            } => self.fluxer_expressions(account, emoji, stickers),
+            FluxerEvent::Listing { account, guilds } => self.fluxer_listing(account, guilds),
+            FluxerEvent::Joined { account, guild } => self.fluxer_joined(account, guild),
+            FluxerEvent::Gifs { account, gifs } => self.fluxer_gifs(account, gifs),
             FluxerEvent::History {
                 account,
                 channel,

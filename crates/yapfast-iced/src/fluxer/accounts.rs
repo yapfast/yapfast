@@ -62,6 +62,10 @@ impl RowStatus {
 /// The Settings section.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Section {
+    /// The guild the section is showing, whose threads are below.
+    pub guild: Option<String>,
+    /// That guild's active threads.
+    pub threads: Vec<yapfast_core::fluxer_chat::Thread>,
     /// The accounts, in the order they were added.
     pub accounts: Vec<AccountRow>,
     /// What the person has typed into the origin field.
@@ -238,6 +242,50 @@ impl Section {
             sign_in.password.clear();
             sign_in.text.clear();
             sign_in.error = None;
+        }
+    }
+
+    /// The account the section is showing, which is the first one listed.
+    ///
+    /// The section shows one account at a time, so this is what a request that
+    /// is not about a room asks about.
+    #[must_use]
+    pub fn active(&self) -> Option<yapfast_core::fluxer::AccountId> {
+        self.accounts.first().map(|row| row.account)
+    }
+
+    /// A guild's active threads, as its instance listed them.
+    pub fn threads(
+        &mut self,
+        account: yapfast_core::fluxer::AccountId,
+        threads: &[yapfast_core::fluxer_chat::Thread],
+    ) {
+        let _ = account;
+        self.threads = threads.to_vec();
+    }
+
+    /// A thread that was just made, which the list shows and the window opens.
+    pub fn thread_created(
+        &mut self,
+        account: yapfast_core::fluxer::AccountId,
+        thread: &yapfast_core::fluxer_chat::Thread,
+    ) {
+        let _ = account;
+        if !self.threads.iter().any(|known| known.id == thread.id) {
+            self.threads.push(thread.clone());
+        }
+    }
+
+    /// A guild this account joined, which its room list gains.
+    pub fn joined(&mut self, account: yapfast_core::fluxer::AccountId, guild: &(String, String)) {
+        let row = AccountRow {
+            account,
+            origin: guild.0.clone(),
+            username: guild.1.clone(),
+            status: RowStatus::Connected,
+        };
+        if !self.accounts.iter().any(|known| known.account == account) {
+            self.accounts.push(row);
         }
     }
 

@@ -19,7 +19,9 @@ use crate::http::rate_limit::Limiter;
 use crate::http::{Bounds, Session, Transport};
 use crate::id::FluxerAccountKey;
 use crate::instance::Discovered;
-use crate::model::{Guild, Id, Message, Snapshot, Tracker, User};
+use crate::model::{
+    Category, Channel, Expression, Gif, Guild, Id, Message, Snapshot, Tracker, User,
+};
 
 /// What an account needs to exist.
 pub struct Parts {
@@ -164,6 +166,137 @@ impl Account {
             self.tracker.snapshot.put_guild(guild.clone());
         }
         Ok(guilds)
+    }
+
+    /// A guild's active threads.
+    pub fn threads(
+        &mut self,
+        transport: &dyn Transport,
+        guild: &Id,
+    ) -> Result<Vec<Channel>, Error> {
+        let operation = named(crate::api::threads::ThreadRoute::Active.key())?;
+        let body = self.client(transport).call(operation, &[guild.as_str()])?;
+        read_list::<Channel>("thread", &body)
+    }
+
+    /// A channel's archived public threads, a page at a time.
+    pub fn archived_threads(
+        &mut self,
+        transport: &dyn Transport,
+        channel: &Id,
+        page: &Page,
+    ) -> Result<Vec<Channel>, Error> {
+        let operation = named(crate::api::threads::ThreadRoute::ArchivedPublic.key())?;
+        // `paged` hands back the items themselves, already deduplicated by id,
+        // so they are read as they are rather than looked up in a wrapper.
+        self.client(transport)
+            .paged(operation, &[channel.as_str()], page, 1)?
+            .into_iter()
+            .map(|item| crate::model::read::<Channel>("thread", &item))
+            .collect()
+    }
+
+    /// Starting a thread in a channel.
+    pub fn create_thread(
+        &mut self,
+        transport: &dyn Transport,
+        channel: &Id,
+        name: &str,
+        private: bool,
+    ) -> Result<Channel, Error> {
+        let operation = named(crate::api::threads::ThreadRoute::Create.key())?;
+        let body = self.client(transport).call_with(
+            operation,
+            &[channel.as_str()],
+            &[],
+            Some(&json!({ "name": name, "type": if private { 12 } else { 11 } })),
+        )?;
+        crate::model::read::<Channel>("channel", &body)
+    }
+
+    /// Joining a thread.
+    pub fn join_thread(&mut self, transport: &dyn Transport, channel: &Id) -> Result<(), Error> {
+        let operation = named(crate::api::threads::ThreadRoute::Join.key())?;
+        self.client(transport)
+            .call(operation, &[channel.as_str()])
+            .map(|_| ())
+    }
+
+    /// Leaving a thread.
+    pub fn leave_thread(&mut self, transport: &dyn Transport, channel: &Id) -> Result<(), Error> {
+        let operation = named(crate::api::threads::ThreadRoute::Leave.key())?;
+        self.client(transport)
+            .call(operation, &[channel.as_str()])
+            .map(|_| ())
+    }
+
+    /// A guild's emoji and stickers, which a composer offers.
+    pub fn expressions(
+        &mut self,
+        transport: &dyn Transport,
+        guild: &Id,
+    ) -> Result<(Vec<Expression>, Vec<Expression>), Error> {
+        let emojis = named(crate::api::expressions::ExpressionRoute::Emojis.key())?;
+        let stickers = named(crate::api::expressions::ExpressionRoute::Stickers.key())?;
+        let mut client = self.client(transport);
+        let emoji = client.call(emojis, &[guild.as_str()])?;
+        let sticker = client.call(stickers, &[guild.as_str()])?;
+        Ok((
+            read_list::<Expression>("emoji", &emoji)?,
+            read_list::<Expression>("sticker", &sticker)?,
+        ))
+    }
+
+    /// The guilds an instance lists for anybody to join.
+    pub fn discover(
+        &mut self,
+        transport: &dyn Transport,
+        page: &Page,
+    ) -> Result<Vec<Guild>, Error> {
+        let operation = named(crate::api::discovery::DiscoveryRoute::Guilds.key())?;
+        self.client(transport)
+            .paged(operation, &[], page, 1)?
+            .into_iter()
+            .map(|item| crate::model::read::<Guild>("guild", &item))
+            .collect()
+    }
+
+    /// The categories an instance sorts its listed guilds by.
+    pub fn discovery_categories(
+        &mut self,
+        transport: &dyn Transport,
+    ) -> Result<Vec<Category>, Error> {
+        let operation = named(crate::api::discovery::DiscoveryRoute::Categories.key())?;
+        let body = self.client(transport).call(operation, &[])?;
+        read_list::<Category>("category", &body)
+    }
+
+    /// Joining a listed guild.
+    pub fn join_discovered(
+        &mut self,
+        transport: &dyn Transport,
+        guild: &Id,
+    ) -> Result<Guild, Error> {
+        let operation = named(crate::api::discovery::DiscoveryRoute::Join.key())?;
+        let body = self.client(transport).call(operation, &[guild.as_str()])?;
+        crate::model::read::<Guild>("guild", &body)
+    }
+
+    /// Searching the instance's GIF provider.
+    pub fn gifs(
+        &mut self,
+        transport: &dyn Transport,
+        query: &str,
+        page: &Page,
+    ) -> Result<Vec<Gif>, Error> {
+        let operation = named(crate::api::gifs::GifRoute::Search.key())?;
+        // The query is this operation's own parameter, not a path segment, so
+        // it goes on the query string beside the limit.
+        self.client(transport)
+            .search(operation, &[], &[("q", query)], page)?
+            .into_iter()
+            .map(|item| crate::model::read::<Gif>("gif", &item))
+            .collect()
     }
 
     /// The account's own user, which `READY` normally brought already.
