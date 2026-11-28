@@ -363,7 +363,7 @@ fn composer_covered(app: &App) -> bool {
         || app.inbox.is_some()
         || state.select_menu.is_some()
         || state.forwarding.is_some()
-        || state.viewer.is_some()
+        || app.viewer.is_open(state)
 }
 
 /// The thread beside the channel's composer was written in last, and
