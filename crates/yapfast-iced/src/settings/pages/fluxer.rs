@@ -44,6 +44,9 @@ impl<'a> Page<'a> {
                 parts.push(self.fluxer_list(section));
             }
             parts.push(self.fluxer_start(section));
+            if let Some(sign_in) = &section.sign_in {
+                parts.push(self.fluxer_sign_in(section, sign_in));
+            }
             if !section.accounts.is_empty() {
                 parts.push(self.fluxer_rooms(fluxer));
                 parts.push(self.fluxer_threads(section));

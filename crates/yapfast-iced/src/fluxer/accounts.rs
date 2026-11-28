@@ -1,8 +1,10 @@
-// Nothing draws this yet: the section's state machine and messages are here,
-// and the view that reads them has not landed. Remove this allow with it.
+// The section's model is wider than the one view that draws it: the sign-in's
+// steps, the statuses and the row helpers are what the tests exercise, and
+// each is what the next view will read. An allow naming the tests keeps that
+// readable, where a blanket one would hide a genuinely unused item beside them.
 #![expect(
     dead_code,
-    reason = "the view that draws the Fluxer section has not landed yet; see docs/fluxer/README.md"
+    reason = "the sign-in's model is exercised by this module's tests and read by the views"
 )]
 
 //! The Fluxer section of Settings, and the sign-in that fills it.
@@ -274,6 +276,15 @@ impl Section {
         if !self.threads.iter().any(|known| known.id == thread.id) {
             self.threads.push(thread.clone());
         }
+    }
+
+    /// Shows `guild`'s threads, which the panel that draws them asks for.
+    ///
+    /// The section shows one guild at a time, which is the bound the room list
+    /// already keeps: a second guild replaces the first rather than adding a
+    /// second panel.
+    pub fn show_guild(&mut self, guild: String) {
+        self.guild = Some(guild);
     }
 
     /// A guild this account joined, which its room list gains.

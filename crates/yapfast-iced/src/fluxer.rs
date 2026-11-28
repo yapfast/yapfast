@@ -536,6 +536,11 @@ pub fn apply(fluxer: &mut Fluxer, event: &yapfast_core::fluxer_chat::FluxerEvent
         // A room list, which is the section's own.
         FluxerEvent::Rooms { account, guilds } => {
             fluxer.rooms.guilds(*account, guilds);
+            // The first guild an account lists is the one it is showing, so
+            // its threads can be asked for without another step.
+            if let Some((guild, _name)) = guilds.first() {
+                fluxer.section.show_guild(guild.clone());
+            }
         }
         // A guild's active threads, which the thread list shows.
         FluxerEvent::Threads { account, threads } => {
