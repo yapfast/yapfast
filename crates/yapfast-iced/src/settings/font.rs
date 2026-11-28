@@ -1,8 +1,8 @@
 //! Appearance's Font: the person's own font files, which the whole window is
 //! drawn in while some are loaded. The files are the kit's
 //! ([`custom_font`]); this holds the page's list and buttons, and keeps the
-//! files' paths in `layout.json` (`ui_font_files`) for the next start. See
-//! docs/themes.md.
+//! files' paths in `layout.json` (`ui_font_files`) for the next start, with
+//! the font smoothing chosen (`font_antialiasing`). See docs/themes.md.
 
 use iced::{
     Alignment, Element, Length, Task,
@@ -12,7 +12,7 @@ use iced::{
 use super::{Event, Page, Settings};
 use crate::{
     app::Message,
-    controls::{Kind, action},
+    controls::{Kind, action, choices},
     ctx::{Cx, Pref as Shown, Request},
     custom_font::{self, Entry},
     form,
@@ -134,7 +134,8 @@ fn keep_paths(cx: &mut Cx<'_>) {
 
 impl<'a> Page<'a> {
     /// The Font group: what it does, a row for each file chosen with what
-    /// it gave, a note when some didn't load, and the buttons.
+    /// it gave, a note when some didn't load, the buttons, and Font
+    /// smoothing's choices.
     pub(super) fn font_section(self) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let entries = custom_font::entries();
@@ -206,39 +207,30 @@ impl<'a> Page<'a> {
             );
         }
         parts.push(form::buttons(buttons));
-        let enabled = self.cx.layout.prefs.font_antialiasing.unwrap_or(true);
+        let smooth = self.cx.layout.prefs.font_antialiasing.unwrap_or(true);
         parts.push(form::heading(theme, "FONT SMOOTHING"));
-        parts.push(form::buttons(
-            [("None", false), ("Grayscale", true)]
-                .into_iter()
-                .map(|(label, choice)| {
-                    action(
-                        theme,
-                        label,
-                        if choice == enabled {
-                            Kind::Primary
-                        } else {
-                            Kind::Plain
-                        },
-                        Some(font_message(FontEvent::Antialiasing(choice))),
-                    )
-                    .into()
-                }),
+        parts.push(choices(
+            theme,
+            &["None", "Grayscale"],
+            usize::from(smooth),
+            |index| font_message(FontEvent::Antialiasing(index == 1)),
         ));
-        if enabled != iced::advanced::graphics::text::cosmic_text::window_antialiasing() {
-            parts.push(form::note(
-                theme,
-                "Restart Yapfast to apply font smoothing. Restarting leaves any call.",
-            ));
-            parts.push(
+        // The glyphs are drawn in the mode read at start
+        // (`set_window_antialiasing`), so a change waits for a restart.
+        if smooth != iced::advanced::graphics::text::cosmic_text::window_antialiasing() {
+            let ink = crate::theme::rgb(theme.text);
+            parts.push(form::beside(
+                text("Font smoothing changes when Yapfast restarts. Restarting leaves any call.")
+                    .size(14)
+                    .color(theme.text),
                 action(
                     theme,
                     "Restart Yapfast",
                     Kind::Plain,
                     Some(crate::app::settings(Event::Restart)),
                 )
-                .into(),
-            );
+                .icon(self.cx.look.icon(Icon::Refresh, 18, ink)),
+            ));
         }
         column(parts).spacing(8).into()
     }
