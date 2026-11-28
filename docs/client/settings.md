@@ -159,7 +159,7 @@ recording. Each change is kept at once in
   `tr!(self.cx.i18n, "Interface language")`. Use `tr_mark!` for a source
   string stored in a constant and translate it through `Ctx::i18n` when
   displaying it. The Russian and German catalogs live in
-  `assets/i18n/ru.po` and `assets/i18n/de-DE.po`. Missing,
+  `assets/i18n/ru-RU.po` and `assets/i18n/de-DE.po`. Missing,
   empty and fuzzy entries display the English source string.
 
   Extract a fresh template with a version of GNU gettext that supports

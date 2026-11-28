@@ -122,7 +122,7 @@ msgid "Encode streams with the GPU"
 msgstr "Кодировать трансляции на видеокарте"
 
 msgid "Screen sharing uses the graphics card's video encoder, which takes almost no processor time and looks better at low bitrates. Off, or without one, Yapfast encodes on the processor."
-msgstr "При демонстрации экрана используется видеокодировщик видеокарты. Он почти не нагружает процессор и даёт лучшее качество при низком битрейте. Если настройка выключена или кодировщик недоступен, Yapfast кодирует видео на процессоре."
+msgstr "Видеокарта кодирует трансляцию экрана. Это почти не нагружает процессор и улучшает качество при низком битрейте. Если настройка выключена или видеокарта не поддерживает кодирование, используется процессор."
 
 msgid "Developer Mode"
 msgstr "Режим разработчика"
@@ -3404,7 +3404,7 @@ msgid "DeepFilterNet also takes out typing and other sudden noise. RNNoise uses 
 msgstr "DeepFilterNet подавляет стук клавиш и другие резкие звуки. RNNoise меньше нагружает устройство. В тихой комнате можно передавать сигнал без обработки. Изменения действуют и в текущем звонке."
 
 msgid "How loud soundboard sounds play in Discord calls, yours and everyone else's. Discord keeps it for all your devices."
-msgstr "Громкость звуков звуковой панели в звонках Discord. Настройка действует для ваших звуков и звуков других участников и применяется на всех ваших устройствах."
+msgstr "Громкость звуковой панели в звонках Discord. Настройка применяется к звукам всех участников и действует на всех ваших устройствах."
 
 msgid "How long your microphone keeps sending after you let go of the key, so the end of a word isn't cut off."
 msgstr "Сколько времени микрофон продолжает передавать звук после отпускания клавиши, чтобы не обрезать конец слова."
@@ -3614,10 +3614,10 @@ msgid "Stickers can be static (JPG, PNG) or animated (APNG, GIF). Stickers must 
 msgstr "Стикеры могут быть статичными (JPG, PNG) или анимированными (APNG, GIF). Размер должен быть ровно 320 × 320 пикселей, объём — до 512 КБ. JPG, PNG и GIF автоматически подгоняются по размеру."
 
 msgid "Having mic issues? Start a test and say something fun, and Yapfast plays your voice back to you, with your noise suppression and volumes. Wear headphones, or it echoes."
-msgstr "Проблемы с микрофоном? Запустите проверку и скажите что-нибудь. Yapfast воспроизведёт ваш голос с текущими настройками громкости и шумоподавления. Используйте наушники, чтобы избежать эха."
+msgstr "Запустите проверку и скажите что-нибудь. Вы услышите свой голос с текущей громкостью и шумоподавлением. Наденьте наушники, чтобы избежать эха."
 
 msgid "Name a game by its executable, a file name or a full path, and what to show after Playing. These come before the games Yapfast knows, but a game's Rich Presence comes first."
-msgstr "Укажите имя или полный путь к исполняемому файлу и название игры для статуса. Пользовательские записи имеют приоритет над встроенным списком игр. Если игра передаёт собственный статус Rich Presence, он имеет высший приоритет."
+msgstr "Укажите имя или путь к файлу игры и название для статуса. Ваша запись заменит название из списка Yapfast. Если игра передаёт свой статус через Rich Presence, используется он."
 
 msgid "Choose how to confirm it's you."
 msgstr "Выберите способ подтверждения личности."
@@ -3632,10 +3632,10 @@ msgid "Members use the color of the highest role they have on the roles list."
 msgstr "Цвет участника определяется его высшей ролью в списке."
 
 msgid "Upload an image under 256 KB or use an emoji. We recommend at least 64x64 pixels. Members will see the icon for their highest role if they have multiple roles."
-msgstr "Загрузите изображение меньше 256 КБ или выберите эмодзи. Рекомендуемый размер — от 64 × 64 пикселей. Если у участника несколько ролей, будет виден значок высшей роли."
+msgstr "Загрузите изображение меньше 256 КБ или выберите эмодзи. Рекомендуем размер от 64 × 64 пикселей. Рядом с участником виден значок его высшей роли."
 
 msgid "Draw all of Yapfast in your own font. Choose its TTF, OTF, TTC or WOFF files, every weight and italic you have; WOFF2 isn't supported. Code and emoji keep their fonts."
-msgstr "Используйте свой шрифт в Yapfast. Выберите файлы TTF, OTF, TTC или WOFF для всех доступных начертаний. Шрифты WOFF2 не поддерживаются. Для кода и эмодзи используются отдельные шрифты."
+msgstr "Выберите файлы шрифта TTF, OTF, TTC или WOFF, включая жирные и курсивные варианты. Формат WOFF2 не поддерживается. Шрифты кода и эмодзи сохранятся."
 
 msgid "Each as #rgb, #rrggbb or #rrggbbaa, or picked from its swatch. The window shows a change as you make it."
 msgstr "Введите цвет в формате #rgb, #rrggbb или #rrggbbaa либо выберите его в палитре. Изменения сразу видны в окне."
@@ -3977,7 +3977,7 @@ msgid "None"
 msgstr "Нет"
 
 msgid "Yapfast sends your voice when it's louder than the handle, and other sounds when they're 18 dB louder still. The bar is your microphone after noise suppression and at its volume, as Yapfast hears it to decide."
-msgstr "Голос передаётся, когда его уровень превышает порог. Для остальных звуков порог на 18 дБ выше. Шкала показывает сигнал с учётом шумоподавления и громкости микрофона."
+msgstr "Yapfast передаёт голос, когда он громче заданного порога. Для других звуков порог на 18 дБ выше. Шкала показывает уровень после шумоподавления и регулировки громкости."
 
 msgid "Click to copy"
 msgstr "Нажмите, чтобы скопировать"
@@ -4022,7 +4022,7 @@ msgid "Watching {name}"
 msgstr "Смотрит {name}"
 
 msgid "Competing in {name}"
-msgstr "Соревнуется в {name}"
+msgstr "Участвует в соревновании: {name}"
 
 msgid "with {name}"
 msgstr "В {name}"
@@ -4337,10 +4337,10 @@ msgid "In order to change this setting, you must have 2FA enabled on your accoun
 msgstr "Чтобы изменить эту настройку, включите двухфакторную аутентификацию в аккаунте."
 
 msgid "Members of the server must meet the following criteria before they can send messages. If a member has an assigned role and server onboarding is not enabled, this does not apply."
-msgstr "Чтобы отправлять сообщения, участники должны соответствовать выбранным требованиям. Если у участника есть роль и знакомство с сервером отключено, требования на него не распространяются."
+msgstr "Чтобы писать сообщения, участники должны пройти выбранную проверку. Если знакомство с сервером отключено, участникам с ролью проверка не нужна."
 
 msgid "Members of the server must meet the following criteria before they can send messages in text channels or initiate a direct message conversation. If a member has an assigned role and server onboarding is not enabled, this does not apply. We recommend setting a verification level for a Community Server."
-msgstr "Чтобы писать в текстовых каналах или начинать личные переписки, участники должны соответствовать выбранным требованиям. Если у участника есть роль и знакомство с сервером отключено, требования на него не распространяются. Для серверов сообщества рекомендуется выбрать уровень проверки."
+msgstr "Чтобы писать в каналах или начинать личные переписки, участники должны пройти выбранную проверку. Если знакомство с сервером отключено, участникам с ролью проверка не нужна. Для серверов сообщества рекомендуем выбрать уровень проверки."
 
 msgid "Search by username or id"
 msgstr "Поиск по имени пользователя или ID"
@@ -4799,4 +4799,4 @@ msgid "Back and Forward, where you are, the Inbox and Help, as Discord's app alw
 msgstr "Показывает кнопки «Назад» и «Вперёд», текущий раздел, входящие и справку. При отключении остаётся системный заголовок окна."
 
 msgid "With a notification, until you come back to Yapfast. The window's title counts mentions and DMs waiting either way."
-msgstr "При уведомлении кнопка на панели задач мигает, пока вы не вернётесь в Yapfast. Заголовок окна в любом случае показывает число упоминаний и непрочитанных личных сообщений."
+msgstr "При уведомлении кнопка на панели задач мигает, пока вы не вернётесь в Yapfast. Число упоминаний и непрочитанных личных сообщений всегда видно в заголовке окна."

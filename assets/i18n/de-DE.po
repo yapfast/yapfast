@@ -3617,7 +3617,7 @@ msgid "Having mic issues? Start a test and say something fun, and Yapfast plays 
 msgstr "Probleme mit dem Mikrofon? Starte den Test und sag etwas. Yapfast spielt deine Stimme mit der aktuellen Lautstärke und Geräuschunterdrückung ab. Verwende Kopfhörer, um ein Echo zu vermeiden."
 
 msgid "Name a game by its executable, a file name or a full path, and what to show after Playing. These come before the games Yapfast knows, but a game's Rich Presence comes first."
-msgstr "Gib den Dateinamen oder vollständigen Pfad der ausführbaren Datei und den Spielnamen für den Status ein. Eigene Einträge haben Vorrang vor der eingebauten Spieleliste. Rich Presence des Spiels hat den höchsten Vorrang."
+msgstr "Gib den Dateinamen oder Pfad des Spiels und seinen Namen für den Status ein. Dein Eintrag ersetzt den Namen aus der Yapfast-Liste. Sendet das Spiel Rich Presence, gilt dieser Status."
 
 msgid "Choose how to confirm it's you."
 msgstr "Wähle, wie du deine Identität bestätigen möchtest."
@@ -3977,7 +3977,7 @@ msgid "None"
 msgstr "Keiner"
 
 msgid "Yapfast sends your voice when it's louder than the handle, and other sounds when they're 18 dB louder still. The bar is your microphone after noise suppression and at its volume, as Yapfast hears it to decide."
-msgstr "Deine Stimme wird übertragen, wenn sie den Schwellenwert überschreitet. Für andere Geräusche liegt er um 18 dB höher. Der Balken zeigt das Mikrofonsignal nach Geräuschunterdrückung und Lautstärkeeinstellung."
+msgstr "Yapfast überträgt deine Stimme ab dem eingestellten Pegel. Bei anderen Geräuschen liegt die Schwelle 18 dB höher. Der Balken zeigt den Pegel nach Geräuschunterdrückung und Lautstärkeregelung."
 
 msgid "Click to copy"
 msgstr "Zum Kopieren klicken"
@@ -4799,4 +4799,4 @@ msgid "Back and Forward, where you are, the Inbox and Help, as Discord's app alw
 msgstr "Zeigt Zurück, Vorwärts, den aktuellen Bereich, Posteingang und Hilfe. Ist dies aus, bleibt nur die Systemtitelleiste."
 
 msgid "With a notification, until you come back to Yapfast. The window's title counts mentions and DMs waiting either way."
-msgstr "Bei einer Benachrichtigung blinkt die Taskleiste bis zur Rückkehr zu Yapfast. Der Fenstertitel zeigt ausstehende Erwähnungen und Direktnachrichten in beiden Fällen an."
+msgstr "Bei einer Benachrichtigung blinkt die Taskleiste, bis du zu Yapfast zurückkehrst. Erwähnungen und ungelesene Direktnachrichten werden immer im Fenstertitel gezählt."

@@ -44,7 +44,7 @@ const ENGLISH: Language = Language {
 };
 pub static LANGUAGES: &[Language] = &[
     ENGLISH,
-    language!("ru", "Русский", "ru.po"),
+    language!("ru", "Русский", "ru-RU.po"),
     language!("de", "Deutsch", "de-DE.po"),
 ];
 
