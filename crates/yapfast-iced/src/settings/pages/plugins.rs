@@ -341,7 +341,7 @@ pub fn searches_installed(settings: &Settings) -> bool {
 
 #[cfg(feature = "plugins")]
 fn plugin_message(event: PluginEvent) -> Message {
-    Message::Settings(Event::Plugin(event))
+    crate::app::settings(Event::Plugin(event))
 }
 
 /// The system pickers Advanced opens. Their answers come back as ordinary
@@ -896,7 +896,7 @@ impl<'a> Page<'a> {
             ));
         }
         match self.s.plugins.tab {
-            Tab::Installed => parts.extend(self.installed_tab(theme, &view)),
+            Tab::Installed => parts.extend(self.plugin_installed_tab(theme, &view)),
             Tab::Marketplace => parts.extend(self.marketplace_tab(theme, &view)),
             Tab::FromUrl => parts.extend(self.url_tab(theme, &view.find)),
             Tab::Advanced => parts.extend(self.advanced(theme, &view.advanced)),
@@ -934,7 +934,7 @@ impl<'a> Page<'a> {
     }
 
     #[cfg(feature = "plugins")]
-    fn installed_tab(self, theme: &Theme, view: &page::View) -> Vec<Element<'a, Message>> {
+    fn plugin_installed_tab(self, theme: &Theme, view: &page::View) -> Vec<Element<'a, Message>> {
         if view.installed.is_empty() {
             return vec![form::note(
                 theme,

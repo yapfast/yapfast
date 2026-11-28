@@ -479,6 +479,27 @@ pub fn play_decoded(samples: Arc<[i16]>, volume: f32, speaker: Option<&str>) {
         PLAYING.fetch_sub(1, Ordering::AcqRel);
         return;
     }
+    let speaker: Option<Arc<str>> = speaker.map(Into::into);
+    let started = std::thread::Builder::new()
+        .name("yapfast-sound".into())
+        .spawn(move || {
+            let scaled = samples
+                .iter()
+                .map(|sample| f32::from(*sample) / f32::from(i16::MAX) * volume);
+            if let Err(error) = play_samples(scaled, speaker.as_deref()) {
+                tracing::warn!(
+                    error = format!("{error:#}"),
+                    "could not play a decoded sound"
+                );
+            }
+            PLAYING.fetch_sub(1, Ordering::AcqRel);
+        });
+    if let Err(error) = started {
+        PLAYING.fetch_sub(1, Ordering::AcqRel);
+        tracing::warn!(%error, "could not start a sound");
+    }
+}
+
 /// Plays a sound file a plugin carries in place of one of these, at `volume`
 /// from [`gain`] on `speaker`, as [`play`] plays its own: decoded and played
 /// on a thread of its own, so the window never waits for either.
@@ -496,7 +517,7 @@ pub fn play_replaced(file: Vec<u8>, volume: f32, speaker: Option<&str>) {
                     .iter()
                     .map(|sample| f32::from(*sample) / f32::from(i16::MAX) * volume)
                     .collect();
-                play_samples(&samples, speaker.as_deref())
+                play_samples(samples.into_iter(), speaker.as_deref())
             });
             if let Err(error) = played {
                 tracing::warn!(

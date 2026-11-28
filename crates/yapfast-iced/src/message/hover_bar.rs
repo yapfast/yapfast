@@ -161,8 +161,8 @@ pub fn hover_bar<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Option<Element<'
             Icon::Ellipsis,
             "More",
             Message::Timeline(crate::timeline::Event::RowMenu(shared.clone(), at)),
-        )
-    });
+        ));
+    }
     let surface = yapfast_core::themes::package::art::ArtSurface::Actions;
     let decorated =
         ctx.themes.decorates(&theme.id, surface) || theme.package_paint("actions").is_some();

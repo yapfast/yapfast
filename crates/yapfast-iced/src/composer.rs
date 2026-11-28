@@ -1193,10 +1193,7 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
             buttons = buttons.push(lift(plugins));
         }
     }
-    let emoji = buttons.push(lift(composer_button(
-
     let emoji = buttons.push(lift(keyed_button(
-
         ctx,
         KeySlot::Emoji,
         Icon::Smile,

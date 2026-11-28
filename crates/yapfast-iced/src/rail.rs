@@ -1807,6 +1807,21 @@ impl<'a> View<'a> {
         let id = format!("plugin-{action}");
         let pointed = self.cx.pointed.rail.as_deref() == Some(id.as_str());
         let face = self.glyph_tile(Icon::Plugins, pointed);
+        let (width, height) = self.tile_size();
+        let marks = Marks {
+            pointed,
+            ..Marks::default()
+        };
+        let cell = self.tile_cell(
+            id.clone(),
+            (label.clone().into(), controls::tip(self.cx.look.theme, label)),
+            face,
+            (width, height, 0.0),
+            marks,
+            message,
+        );
+        container(cell).height(height + self.label_height()).into()
+    }
 
     /// A tile at the rail's foot that does something rather than open a
     /// place.
@@ -1871,17 +1886,6 @@ impl<'a> View<'a> {
             pointed,
             ..Marks::default()
         };
-        container(self.tile_cell(
-            id,
-            controls::tip(self.cx.look.theme, label),
-            face,
-            (TILE, 0.0),
-            marks,
-            message,
-        ))
-        .height(TILE)
-        .into()
-
         let cell = self.tile_cell(
             id.into(),
             (tip.into(), controls::tip(self.cx.look.theme, tip)),
@@ -1930,7 +1934,6 @@ impl<'a> View<'a> {
                 }
             }
         }
-
     }
 
     /// A server's or a DM's face: its picture, else its initials on the

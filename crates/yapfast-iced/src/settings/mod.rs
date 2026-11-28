@@ -66,7 +66,6 @@ pub use pages::{PLUGIN_SEARCH, searches_installed};
 pub(crate) use appearance::{COLOUR_CODE as THEME_COLOUR_CODE, Event as ThemeEvent};
 pub(crate) use font::FontEvent;
 
-
 /// What a theme editor's change sends.
 #[cfg(test)]
 pub fn appearance_event(event: ThemeEvent) -> Message {
@@ -424,8 +423,6 @@ impl Settings {
                 }
                 self.plugin(event, cx);
             }
-            Event::Theme(event) => self.theme_event(event, cx),
-
             Event::DesktopIcon(event) => return self.desktop_icon_event(event, cx),
             Event::ThemeKey(key) => return self.theme_key(key, cx),
             Event::Theme(event) => {

@@ -197,6 +197,7 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
     let theme = ctx.look.theme;
     let spacing = theme.spacing();
     let message_gap = super::rows::row_gap(spacing);
+    let message_gap = super::rows::row_gap(spacing);
     let aside = index >= ASIDE;
     let edge = if aside {
         index == ASIDE && ctx.lanes.aside.is_some_and(|aside| aside.ready)
@@ -225,7 +226,7 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
     // A row a plugin hides (`hide`) draws nothing of its message, only what
     // the list puts around it.
     if look.body.plugin_hidden {
-        return row_end(ctx, index, look, aside, whole).into();
+        return row_end(ctx, index, look, aside, message_gap, whole).into();
     }
     let pointed = ctx.pointed.message.as_deref() == Some(message.item.as_str());
     // The message a reply being written answers is blurple, not gold.
@@ -373,7 +374,10 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
             .on_enter(Message::Timeline(Event::PointRow(look.item.clone(), true)))
             .on_exit(Message::Timeline(Event::PointRow(look.item.clone(), false))),
     );
-    row_end(ctx, index, look, aside, whole).into()
+    if look.last {
+        whole = whole.push(Space::new().height((TAIL - message_gap).max(0.0)));
+    }
+    row_end(ctx, index, look, aside, message_gap, whole).into()
 }
 
 /// What follows a row's message: the tail under the last, and under a
@@ -383,6 +387,7 @@ fn row_end<'a>(
     index: usize,
     look: &RowLook,
     aside: bool,
+    message_gap: f32,
     mut whole: iced::widget::Column<'a, Message>,
 ) -> iced::widget::Column<'a, Message> {
     if look.last {
@@ -1125,6 +1130,7 @@ fn retained_ground(ctx: crate::ctx::Ctx<'_>, message: &yapfast_core::chat::ChatM
         let _ = (ctx, message);
         false
     }
+}
 
 /// Whether the message is drawn as a theme's bubble, which takes no row
 /// band under the pointer, as in Slint.
@@ -1135,5 +1141,4 @@ fn bubbled(ctx: crate::ctx::Ctx<'_>, message: &yapfast_core::chat::ChatMessage) 
             .package_layout(&ctx.look.theme.id)
             .and_then(|layout| layout.messages)
             == Some(yapfast_core::themes::layout::MessageStyle::Bubbles)
-
 }

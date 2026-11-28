@@ -2752,6 +2752,9 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(message.webhook_id, None);
+    }
+
+    #[test]
     fn sound_files_play_by_their_names() {
         let file = |name: &str, sized: bool| {
             let mut file =

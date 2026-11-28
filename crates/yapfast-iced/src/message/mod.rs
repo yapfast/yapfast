@@ -1267,7 +1267,6 @@ pub fn text_size(ctx: crate::ctx::Ctx<'_>) -> f32 {
     {
         return size;
     }
-    ctx.look.theme.type_size("body", crate::settings::message_size(&ctx.layout.prefs))
     ctx.look
         .theme
         .type_size("body", crate::settings::message_size(&ctx.layout.prefs))

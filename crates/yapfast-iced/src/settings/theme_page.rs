@@ -60,7 +60,7 @@ impl<'a> Page<'a> {
         let theme = self.cx.look.theme;
         let tab = settings.marketplace.tab;
         let body = match tab {
-            Tab::Installed => self.installed_tab(),
+            Tab::Installed => self.theme_installed_tab(),
             Tab::Create => self.create_tab(),
             Tab::Marketplace | Tab::AddFromUrl => settings
                 .marketplace
@@ -160,7 +160,7 @@ impl<'a> Page<'a> {
 
     /// Installed: the themes, the person's own, the applied one's settings,
     /// then Performance and Motion.
-    fn installed_tab(self) -> Element<'a, Message> {
+    fn theme_installed_tab(self) -> Element<'a, Message> {
         let themes = self.cx.themes;
         let mut parts: Vec<Element<'a, Message>> = Vec::new();
         if themes.installed.is_empty() && themes.custom.is_empty() && themes.refused.is_empty() {

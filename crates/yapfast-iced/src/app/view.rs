@@ -922,6 +922,7 @@ impl App {
     pub fn put_theme(&mut self, theme: Theme) {
         if theme == self.theme {
             return;
+        }
 
         self.win.icons.replace(self.themes.icons(&theme.id));
         self.themes.apply_sounds(&theme.id);
@@ -947,7 +948,6 @@ impl App {
         if theme.id != self.theme.id {
             crate::theme_art::forget_pictures();
             crate::theme_chrome::forget_letters();
-
         }
         let _old = std::mem::replace(&mut self.theme, theme);
         self.show_roster(false);
@@ -1240,4 +1240,3 @@ mod chrome_tests {
         );
     }
 }
-

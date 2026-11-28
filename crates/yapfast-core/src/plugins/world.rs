@@ -143,7 +143,7 @@ pub fn voice_view(state: &crate::voice::State) -> Option<yapfast_plugin_api::cal
     let server = crate::discord::parse_room(&room)
         .map(|(guild, _)| guild.to_owned())
         .filter(|guild| guild != crate::discord::DM_GUILD);
-    let watching = state.watching.as_ref().map(|watching| {
+    let watching = state.watching.first().map(|watching| {
         state
             .participants
             .iter()

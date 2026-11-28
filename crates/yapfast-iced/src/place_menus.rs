@@ -201,6 +201,7 @@ fn place_menu(
     let mut rows = rows;
     if folder && !header {
         rows.extend(folder_rows(app, id, &folder_known, twelve));
+    }
 
     // The rows plugins add to a place's menu, after its own.
     #[cfg(feature = "plugins")]

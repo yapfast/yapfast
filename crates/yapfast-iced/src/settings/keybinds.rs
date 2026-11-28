@@ -319,19 +319,16 @@ impl<'a> Page<'a> {
                 .map(|index| Action::OFFERED.len() + index),
             (action, _) => Action::OFFERED.iter().position(|offered| offered == action),
         };
-        let actions = column![
-            form::heading(theme, "ACTION"),
-            form::dropdown(
-                names,
-                chosen,
-                settings.open == Some(Drop::Keybind(row)),
-                Message::Settings(SettingsEvent::Drop(Drop::Keybind(row))),
-                move |index| keybind_message(Event::Action(row, index)),
-            )
-            .view(self.cx.look),
-        ]
-        .spacing(8)
-        .width(ACTION_WIDTH);
+        let actions = form::dropdown(
+            names,
+            chosen,
+            settings.open == Some(Drop::Keybind(row)),
+            crate::app::settings(SettingsEvent::Drop(Drop::Keybind(row))),
+            move |index| keybind_message(Event::Action(row, index)),
+        )
+        .height(38.0)
+        .width(Length::FillPortion(1))
+        .view(self.cx.look);
         let target = Target::Row(row);
         let recorded = settings.recorded(target);
         let recording = recorded.is_some();

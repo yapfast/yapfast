@@ -109,6 +109,7 @@ pub fn rows(
             check: Default::default(),
             key: String::new(),
             submenu: Vec::new(),
+            side: Vec::new(),
             click: None,
         });
     }

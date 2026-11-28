@@ -84,7 +84,6 @@ pub fn row_gap() -> f32 {
     ROW_GAP
 }
 
-
 pub fn avatar(theme: &crate::theme::Theme) -> f32 {
     theme.spacing().avatar_size.unwrap_or(AVATAR)
 }
@@ -566,6 +565,10 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 iced::widget::operation::focus(crate::composer::COMPOSER),
             ])
         }
+        Event::JumpInRoom { room, item } => {
+            app.client.dispatch(Action::JumpInRoom { room, item });
+            app.sync()
+        }
     }
 }
 
@@ -603,11 +606,6 @@ pub fn recolour(app: &mut App, old: &crate::theme::Theme) {
     if let Some(aside) = &mut app.aside {
         for (look, message) in aside.looks.iter_mut().zip(aside.messages.iter()) {
             look.body = lay(message);
-
-        Event::JumpInRoom { room, item } => {
-            app.client.dispatch(Action::JumpInRoom { room, item });
-            app.sync()
-
         }
     }
 }

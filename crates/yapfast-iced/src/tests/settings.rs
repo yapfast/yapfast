@@ -164,6 +164,8 @@ fn a_page_request_opens_the_plugin_system() {
         client.app.state.plugins.is_some(),
         "the request opened the plugin system"
     );
+}
+
 #[test]
 fn custom_sounds_show_call_tones_and_keep_files_when_turned_off() {
     use yapfast_core::themes::media::SoundSlot;

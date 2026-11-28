@@ -18,7 +18,7 @@ use crate::{
 use super::{
     AUTHOR_GAP, AUTHOR_LINE, AVATAR, CHAR, CONTENT_PAD, Clock, DIVIDED_GAP, DIVIDER, EDGE, EMBED,
     EMBED_ROOM, END_PAD, FILE_CARD, GUTTER, INTRO_CHANNEL, INTRO_DIRECT, INTRO_SERVER, LINE_HEIGHT,
-    TAIL, THREAD_CARD, group_gap,
+    GROUP_GAP, ROW_GAP, TAIL, THREAD_CARD,
 };
 
 /// Whether `message` continues the group of the one `before` it, as
@@ -150,13 +150,8 @@ pub fn row_looks<'a>(
         .iter()
         .enumerate()
         .map(|(index, message)| {
-<<<<<<< HEAD
             let before = shown.map(|before| &*messages[before]);
-            let (item, laid, date, time) = match old(index) {
-=======
-            let before = index.checked_sub(1).map(|before| &*messages[before]);
             let (item, laid, date, time, forward_time) = match old(index) {
->>>>>>> cfa11e7cad4849dd4b29307ef862ac4216deb6c7
                 Some(look) => (
                     look.item.clone(),
                     look.body.clone(),
@@ -184,6 +179,9 @@ pub fn row_looks<'a>(
                     body: laid,
                     date,
                     time,
+                    forward_time,
+                    group_end: true,
+                    group: Arc::from(""),
                 };
             }
             shown = Some(index);
@@ -200,13 +198,9 @@ pub fn row_looks<'a>(
                 day: new_day.then(|| yapfast_core::clock::day(message.timestamp)),
                 unread_start,
                 highlighted: message.highlighted(index >= first_new),
-<<<<<<< HEAD
                 last,
-=======
-                last: index + 1 == messages.len(),
                 group_end: true,
                 group,
->>>>>>> cfa11e7cad4849dd4b29307ef862ac4216deb6c7
                 body: laid,
                 date,
                 time,
@@ -459,21 +453,6 @@ impl Edge {
 
 /// A row's height before it's measured: the lines its text wraps to,
 /// estimated by character count at the timeline's width, its pictures and
-<<<<<<< HEAD
-/// reactions, and the space and dividers above it.
-pub fn row_height(message: &ChatMessage, look: &RowLook, width: f32, edge: f32) -> f32 {
-    // A row a plugin hides draws only what the list puts around it: the
-    // history's edge over the first, the tail under the last.
-    if look.body.plugin_hidden {
-        let tail = if look.last {
-            TAIL - super::row_gap()
-        } else {
-            0.0
-        };
-        return (edge + tail).round();
-    }
-    let text_width = (width - GUTTER - END_PAD).max(100.0);
-=======
 /// reactions, and the space and dividers above it. In a log (`irc`, where
 /// its text column starts) the nick shares the first line, with no author
 /// line or avatar over it.
@@ -485,12 +464,20 @@ pub fn row_height(
     spacing: crate::theme::Spacing,
     irc: Option<f32>,
 ) -> f32 {
+    // A row a plugin hides draws only what the list puts around it.
+    if look.body.plugin_hidden {
+        let tail = if look.last {
+            (TAIL - row_gap(spacing)).max(0.0)
+        } else {
+            0.0
+        };
+        return (edge + tail).round();
+    }
     let avatar = spacing.avatar_size.unwrap_or(AVATAR);
     let gutter = avatar + 2.0 * spacing.chat_padding.unwrap_or((GUTTER - AVATAR) / 2.0);
     let irc = irc.filter(|_| message.notice.is_none());
     let text_width = (width - irc.unwrap_or(gutter) - END_PAD).max(100.0);
     let headed = look.first && message.notice.is_none() && irc.is_none();
->>>>>>> cfa11e7cad4849dd4b29307ef862ac4216deb6c7
     let per_line = (text_width / CHAR).floor().max(1.0) as usize;
     let text = look.body.plain();
     let lines: usize = if text.is_empty() {
@@ -511,7 +498,16 @@ pub fn row_height(
     if headed {
         content += AUTHOR_LINE + AUTHOR_GAP;
     }
-<<<<<<< HEAD
+    if message.forwarded {
+        content += LINE_HEIGHT;
+    }
+    // Discord's client has no footer under a forward from a DM.
+    if message.forward_origin.as_ref().is_some_and(|origin| {
+        yapfast_core::discord::parse_room(&origin.room)
+            .is_none_or(|(guild, _)| guild != yapfast_core::discord::DM_GUILD)
+    }) {
+        content += 22.0;
+    }
     // Pictures, stickers and files a plugin hides take no room.
     if !look.body.media_hidden {
         let gallery = Gallery::of(&message.attachments, Placement::Message, text_width);
@@ -530,33 +526,6 @@ pub fn row_height(
         if files > 0 && message.voice.is_some() {
             content += crate::playback::VOICE_CARD - FILE_CARD - 4.0;
         }
-=======
-    if message.forwarded {
-        content += LINE_HEIGHT;
-    }
-    // Discord's client has no footer under a forward from a DM.
-    if message.forward_origin.as_ref().is_some_and(|origin| {
-        yapfast_core::discord::parse_room(&origin.room)
-            .is_none_or(|(guild, _)| guild != yapfast_core::discord::DM_GUILD)
-    }) {
-        content += 22.0;
-    }
-    let gallery = Gallery::of(&message.attachments, Placement::Message, text_width);
-    if !gallery.is_empty() {
-        content += gallery.size.height + 4.0;
-    }
-    if message
-        .attachments
-        .iter()
-        .any(|attachment| attachment.placement == Placement::Sticker)
-    {
-        content += crate::message::STICKER + 4.0;
-    }
-    let files = crate::message::files(message, Placement::Message).count();
-    content += files as f32 * (FILE_CARD + 4.0);
-    if files > 0 && message.voice.is_some() {
-        content += crate::playback::VOICE_CARD - FILE_CARD - 4.0;
->>>>>>> cfa11e7cad4849dd4b29307ef862ac4216deb6c7
     }
     // A sound file's card has its controls under it; a voice message's
     // recording, its first, is the voice card.
@@ -606,19 +575,9 @@ pub(super) fn top_space(look: &RowLook, spacing: crate::theme::Spacing) -> f32 {
         // after it run on inside the card.
         if look.first { gap } else { 0.0 }
     } else if look.first {
-<<<<<<< HEAD
-        group_gap()
-    } else {
-        super::row_gap()
-    }
-}
-
-pub(super) fn bottom_space(look: &RowLook) -> f32 {
-    if look.last { TAIL } else { super::row_gap() }
-=======
         spacing.message_group_gap.unwrap_or(GROUP_GAP)
     } else {
-        spacing.message_gap.unwrap_or(ROW_GAP)
+        row_gap(spacing)
     }
 }
 
@@ -631,9 +590,8 @@ pub(crate) fn row_gap(spacing: crate::theme::Spacing) -> f32 {
     if spacing.cards_gap.is_some() {
         0.0
     } else {
-        spacing.message_gap.unwrap_or(ROW_GAP)
+        crate::plugins_ui::message_gap().unwrap_or_else(|| spacing.message_gap.unwrap_or(ROW_GAP))
     }
->>>>>>> cfa11e7cad4849dd4b29307ef862ac4216deb6c7
 }
 
 #[cfg(test)]

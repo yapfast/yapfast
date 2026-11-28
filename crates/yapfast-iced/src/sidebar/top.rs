@@ -145,10 +145,13 @@ impl<'a> super::View<'a> {
             );
         } else if let Some(picture) = self.cx.picture(banner, width as u32, height as u32, true) {
             layers = layers.push(iced::widget::responsive(move |size| {
-                Pic::new(picture.clone(), iced::Size::new(size.width.min(width), height))
-                    .radius_each([12.0, 0.0, 0.0, 0.0])
-                    .pane_corners()
-                    .into()
+                Pic::new(
+                    picture.clone(),
+                    iced::Size::new(size.width.min(width), height),
+                )
+                .radius_each([12.0, 0.0, 0.0, 0.0])
+                .pane_corners()
+                .into()
             }));
         }
         let shade = Background::Gradient(

@@ -546,6 +546,8 @@ fn a_held_upload_stages_what_its_plugin_finished_with() {
     );
     assert_eq!(app.state.staged["dm"].len(), 1, "nothing more goes");
     assert_eq!(app.state.draft(), "look https://f.example/c");
+}
+
 /// An edit keeps mentioning someone the message mentioned even when they're
 /// no longer among the people to suggest (they left the server): their
 /// `@Name` goes back as `<@id>`, not as plain text. A name that only starts

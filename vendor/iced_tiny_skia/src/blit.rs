@@ -560,6 +560,7 @@ mod tests {
         // Straight, not premultiplied: white at alpha 128 over white.
         assert_eq!(over(0x80ff_ffff, 0xffff_ffff), 0xffff_ffff);
         assert_eq!(add_channels(0xff01_ff00, 0x01ff_0100), 0xffff_ff00);
+    }
 
     /// Patch 38: a picture larger than its clip is cut round at the clip's
     /// corners, not its own.

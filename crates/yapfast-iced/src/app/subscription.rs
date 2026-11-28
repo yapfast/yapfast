@@ -216,7 +216,7 @@ impl App {
             })
         {
             subscriptions.push(iced::time::every(Duration::from_secs(1)).map(|_| {
-                Message::Settings(crate::settings::Event::Plugin(
+                crate::app::settings(crate::settings::Event::Plugin(
                     crate::settings::PluginEvent::Tick,
                 ))
             }));

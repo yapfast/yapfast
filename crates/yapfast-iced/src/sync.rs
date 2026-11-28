@@ -518,11 +518,11 @@ impl App {
             let root = self.client.root().to_owned();
             let voice = &mut self.layout.voice;
             if let Some(value) = change.input_volume {
-                voice.microphone_volume = Some(value.min(200));
+                voice.microphone_volume = Some(u16::from(value).min(200));
                 crate::layout::store(&root, "microphone_volume", value.min(200));
             }
             if let Some(value) = change.output_volume {
-                voice.speaker_volume = Some(value.min(200));
+                voice.speaker_volume = Some(u16::from(value).min(200));
                 crate::layout::store(&root, "speaker_volume", value.min(200));
             }
             voice.play_volumes();
