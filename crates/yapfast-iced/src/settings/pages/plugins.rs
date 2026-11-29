@@ -2060,11 +2060,11 @@ impl<'a> Page<'a> {
         }
         let said = scope
             .summary()
-            .unwrap_or_else(|| "Runs everywhere.".to_owned());
+            .unwrap_or_else(|| "Runs everywhere".to_owned());
         body.push(form::note(
             theme,
             format!(
-                "{said} Where it's off it gets no events and holds no sends, and \
+                "{said}. Where it's off it gets no events and holds no sends, and \
                  nothing it draws shows. A server's menu has the same switches under Plugins."
             ),
         ));
