@@ -207,7 +207,9 @@ fn rows_view<'a, M: Clone + 'a>(
     let mut rows = column![].spacing(6).width(Length::Fill);
     for (at, line) in lines.iter().enumerate() {
         let mut drawn = row_cells(paint, line, message);
-        if line.framed {
+        // In a notice no row is a card: Yapfast's notices are one strip,
+        // and a card in them read as a box in a box.
+        if line.framed && !matches!(paint.slot, Slot::Toast | Slot::Banner) {
             // A card on whatever it lies on (a settings page's card, a
             // dialog, a toast): a wash over that ground and a hairline
             // round it, so it shows on every one of them.

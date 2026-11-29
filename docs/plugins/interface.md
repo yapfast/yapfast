@@ -735,7 +735,8 @@ A guest asks with `ui.set_slot` and `ui.clear_slot`; `ui.notice` and
 Yapfast's own notices are: the notice's mark (the warning triangle in the
 accent) unless the drawing starts with an icon or a picture of its own (a
 text cell naming an icon, as a `ui.toast` with `icon` makes, an image, a list
-row with a picture), the drawing with its words at 15 px, and Dismiss, whose
+row with a picture) or is more than a line of words, the drawing (a framed
+row in it drawn without its card, as a notice has none) with its words at 15 px, and Dismiss, whose
 tooltip names the plugin. Yapfast's warning about a plugin and Discord's rate
 limits is the first of them. A toast that names a `room` or an `id`
 (`ui::Click` on its tree, set by the bridge) takes a click anywhere its own

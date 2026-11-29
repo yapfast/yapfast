@@ -541,17 +541,21 @@ fn plugin_strip<'a>(
     }
 }
 
-/// Whether a drawing starts with a mark of its own (a text with one of
-/// Yapfast's icons, a picture, a list row with one), which then leads its
-/// strip in the notice mark's place.
+/// Whether a drawing leads itself rather than taking the notice's mark: it
+/// starts with a mark of its own (a text with one of Yapfast's icons, a
+/// picture, a list row with one), or it is more than one line of words (a
+/// notification with its picture and lines), which the mark would only
+/// stand beside.
 fn leads_itself(tree: &Tree) -> bool {
     let Some(first) = tree.rows.first().and_then(|row| row.cells.first()) else {
         return false;
     };
+    let one_line =
+        tree.rows.len() == 1 && matches!(first.kind, Kind::Text | Kind::Muted | Kind::Heading);
     match first.kind {
         Kind::Icon | Kind::Image => true,
         Kind::Item => !first.src.is_empty() || first.width.is_some(),
-        _ => plugin_tree::kit_icon(&first.icon).is_some(),
+        _ => plugin_tree::kit_icon(&first.icon).is_some() || !one_line,
     }
 }
 
