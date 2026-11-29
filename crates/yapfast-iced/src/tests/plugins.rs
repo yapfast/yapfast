@@ -106,6 +106,19 @@ fn an_enabled_plugin_draws_its_buttons_and_slots() {
         "the toast names its plugin with the credits on"
     );
     app.layout.plugin_credits = false;
+    // A toast goes on its own once it has shown its time, as Dismiss does.
+    let _ = app.sync();
+    let shown = app
+        .plugin_kept
+        .toasts
+        .get_mut("local.window-test")
+        .expect("the toast's clock");
+    *shown = std::time::Instant::now()
+        .checked_sub(crate::plugin_slots::TOAST_SHOWN + std::time::Duration::from_secs(1))
+        .expect("a moment ago");
+    crate::plugin_slots::expire_toasts(&mut app);
+    let _ = app.sync();
+    assert!(!shows(&app, "Toasted"), "the toast went after its time");
 
     // Turned off from Settings, its button goes with the click.
     {

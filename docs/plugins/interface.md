@@ -692,7 +692,7 @@ count of changes moved, and only the message rows whose decorations changed.
 | Slot | Id | Where | Draws | Plugins shown | Tree |
 | --- | --- | --- | --- | --- | --- |
 | Banner | `banner` | A strip across the top of the conversation, under Yapfast's own notices and drawn as they are (`banners::strip`): the notice's mark, the drawing, Dismiss | Any widget | 4 | 256 |
-| Toast | `toast` | A strip as the banner's, under the banners, over the conversation, the friends list or a call, until dismissed or taken back | Any widget | 3 | 64 |
+| Toast | `toast` | A strip as the banner's, under the banners, over the conversation, the friends list or a call, gone after 6 s (`plugin_slots::TOAST_SHOWN`, as Discord's toasts; drawn anew it starts over), or when dismissed or taken back; the plugin hears `dismissed` either way | Any widget | 3 | 64 |
 | Composer | `composer` | Beside the composer's GIF, sticker and emoji buttons, an icon button drawn as theirs (`composer::composer_face`: 32 px, a 22 px glyph in the secondary ink, the text's ink while `selected`), words as a ghost button | 3 buttons | 4 | 64 |
 | Hover bar | `message.actions` | On a message's hover bar, before More, in the open channel, an icon button drawn as Reply is (`hover_bar::bar_button`: 32 px, a 20 px glyph, the theme's `actions-hover` wash; the text's ink while `selected`), words as a ghost button | 2 buttons | 2 | 64 |
 | Message | `message` | Under a message's text, attachments and cards, before its reactions | Any widget | — | 64 |

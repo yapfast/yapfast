@@ -74,6 +74,9 @@ pub struct Kept {
     /// The theme shown, as it paints on a person's own profile colours: on
     /// a dark card and on a light one ([`Kept::keep_cards`]).
     cards: Option<Box<[Theme; 2]>>,
+    /// When each plugin's toast, as it is drawn now, first showed: it goes
+    /// [`TOAST_SHOWN`] after ([`expire_toasts`]).
+    pub toasts: BTreeMap<String, std::time::Instant>,
 }
 
 impl Kept {
@@ -216,6 +219,11 @@ impl Kept {
             if before.is_some_and(|before| Arc::ptr_eq(before, &drawn.tree)) {
                 continue;
             }
+            // A toast drawn anew shows for its whole time again.
+            if drawn.slot == Slot::Toast {
+                self.toasts
+                    .insert(plugin.id.clone(), std::time::Instant::now());
+            }
             let local = self.locals.entry(at.clone()).or_default();
             redrawn(local, before.map(Arc::as_ref), &drawn.tree);
             local.prepare(&drawn.tree);
@@ -232,6 +240,8 @@ impl Kept {
         }
         self.locals.retain(|at, _| live.contains(at));
         self.seen.retain(|at, _| live.contains(at));
+        self.toasts
+            .retain(|plugin, _| live.contains(&key(plugin, Slot::Toast)));
     }
 }
 
@@ -665,6 +675,33 @@ pub fn rate_act(app: &mut App, act: RateAct) -> iced::Task<Message> {
             )));
             iced::Task::batch([open, page])
         }
+    }
+}
+
+/// How long a plugin's toast shows before it goes on its own, as Discord's
+/// toasts do; a notice (`ui.notice`) stays until it's dismissed.
+pub const TOAST_SHOWN: std::time::Duration = std::time::Duration::from_secs(6);
+
+/// Takes away each plugin toast shown for [`TOAST_SHOWN`], telling its plugin
+/// as Dismiss does.
+pub fn expire_toasts(app: &mut App) {
+    let due: Vec<String> = app
+        .plugin_kept
+        .toasts
+        .iter()
+        .filter(|(_, at)| at.elapsed() >= TOAST_SHOWN)
+        .map(|(plugin, _)| plugin.clone())
+        .collect();
+    for plugin in due {
+        app.plugin_kept.toasts.remove(&plugin);
+        app.client
+            .dispatch(yapfast_core::application::Action::PluginInput(
+                yapfast_core::plugins::Input::Dismissed {
+                    plugin,
+                    slot: Slot::Toast,
+                },
+            ));
+        app.dirty = true;
     }
 }
 
