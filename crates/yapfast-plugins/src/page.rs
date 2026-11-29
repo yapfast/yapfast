@@ -600,7 +600,10 @@ pub fn capability(name: &str) -> (String, Tone) {
         "messages.send" => ("Can send messages as you", Tone::Strong),
         "messages.send.background" => (BACKGROUND_SEND, Tone::Danger),
         "messages.retain" => ("Keeps messages after they're deleted", Tone::Strong),
-        "messages.filter" => ("Can hide messages from you", Tone::Normal),
+        "messages.filter" => (
+            "Can hide messages from you, or change what they say on your screen",
+            Tone::Normal,
+        ),
         "people.read" => ("Reads people's profiles", Tone::Normal),
         "servers.read" => ("Reads server details", Tone::Normal),
         "servers.manage" => ("Can change servers you manage", Tone::Strong),

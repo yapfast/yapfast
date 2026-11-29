@@ -374,6 +374,9 @@ pub struct Decoration {
     /// Emoji hidden or shown as something else: checked with
     /// [`EmojiSwap::check_all`].
     pub emoji: Option<serde_json::Value>,
+    /// Words of the text shown as other words, on this screen only: checked
+    /// with [`TextReplace::check_all`]. Needs `messages.filter` too.
+    pub replace: Option<serde_json::Value>,
 }
 
 impl Decoration {
@@ -405,6 +408,7 @@ impl Decoration {
             pictures: present("pictures"),
             tooltips: present("tooltips"),
             emoji: present("emoji"),
+            replace: present("replace"),
         };
         if decoration.tree.is_none()
             && !decoration.hide
@@ -416,6 +420,7 @@ impl Decoration {
             && decoration.pictures.is_none()
             && decoration.tooltips.is_none()
             && decoration.emoji.is_none()
+            && decoration.replace.is_none()
         {
             return None;
         }
@@ -855,6 +860,77 @@ impl LinkTip {
 /// One emoji hidden from a message's text, or shown as something else.
 ///
 /// ```json
+/// Words of a message's text a plugin shows as other words, on this screen
+/// only: the message stays as it was sent, for everyone. Each `from` is found
+/// in the text as Discord holds it, every time it appears, and shown as `to`,
+/// which may be markdown and may be empty.
+///
+/// ```json
+/// { "from": "https://example.com/?utm_source=x", "to": "https://example.com/" }
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TextReplace {
+    pub from: String,
+    #[serde(default)]
+    pub to: String,
+}
+
+impl TextReplace {
+    /// The most replacements one plugin makes in one message.
+    pub const MAX: usize = 32;
+    /// The longest `from`, in characters.
+    pub const FROM_CHARS: usize = 500;
+    /// The longest `to`, in characters: a message's own length.
+    pub const TO_CHARS: usize = 4000;
+
+    /// A plugin's replacements, checked: at most [`Self::MAX`], each with
+    /// words to find, and nothing invisible put in their place.
+    pub fn check_all(value: &serde_json::Value) -> Result<Vec<Self>, String> {
+        let all: Vec<TextReplace> = serde_json::from_value(value.clone())
+            .map_err(|error| format!("its replacements: {error}"))?;
+        if all.len() > Self::MAX {
+            return Err(format!(
+                "it replaced {} pieces of a message, and a message takes {}",
+                all.len(),
+                Self::MAX
+            ));
+        }
+        all.into_iter()
+            .map(|each| {
+                if each.from.is_empty() || each.from.chars().count() > Self::FROM_CHARS {
+                    return Err(format!(
+                        "a replacement's `from` is 1 to {} characters",
+                        Self::FROM_CHARS
+                    ));
+                }
+                if each.to.chars().count() > Self::TO_CHARS {
+                    return Err(format!(
+                        "a replacement's `to` is at most {} characters",
+                        Self::TO_CHARS
+                    ));
+                }
+                Ok(TextReplace {
+                    to: crate::text::strip(&each.to),
+                    from: each.from,
+                })
+            })
+            .collect()
+    }
+
+    /// `text` with every replacement made, in order; the text itself when
+    /// none finds anything.
+    pub fn apply<'a>(text: &'a str, all: &[&TextReplace]) -> std::borrow::Cow<'a, str> {
+        let mut out = std::borrow::Cow::Borrowed(text);
+        for each in all {
+            if out.contains(each.from.as_str()) {
+                out = std::borrow::Cow::Owned(out.replace(each.from.as_str(), &each.to));
+            }
+        }
+        out
+    }
+}
+
 /// { "emoji": "\u2764" }
 /// { "emoji": ":kekw:", "with": "lol" }
 /// { "emoji": "1234", "with_emoji": "5678" }
@@ -1288,6 +1364,9 @@ pub enum FromHelper {
         /// Tooltips over links and mentions, unchecked.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tooltips: Option<serde_json::Value>,
+        /// Words shown as other words, unchecked.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        replace: Option<serde_json::Value>,
         /// Emoji hidden or swapped, unchecked.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         emoji: Option<serde_json::Value>,
@@ -1435,5 +1514,35 @@ mod tests {
         let text = serde_json::to_string(&request).unwrap();
         assert!(text.contains("\"message_pre_send\""));
         assert_eq!(serde_json::from_str::<ToHelper>(&text).unwrap(), request);
+    }
+}
+
+#[cfg(test)]
+mod replace_tests {
+    use super::TextReplace;
+
+    /// Replacements are checked whole and made in order, every time each
+    /// appears; nothing found leaves the text as it was.
+    #[test]
+    fn words_are_shown_as_other_words() {
+        let all = TextReplace::check_all(&serde_json::json!([
+            { "from": "?utm_source=x", "to": "" },
+            { "from": "teh", "to": "the" },
+        ]))
+        .expect("replacements");
+        let all: Vec<&TextReplace> = all.iter().collect();
+        assert_eq!(
+            TextReplace::apply("teh link https://a.b/?utm_source=x and teh end", &all),
+            "the link https://a.b/ and the end"
+        );
+        assert!(matches!(
+            TextReplace::apply("nothing here", &all),
+            std::borrow::Cow::Borrowed(_)
+        ));
+        assert!(TextReplace::check_all(&serde_json::json!([{ "from": "" }])).is_err());
+        let many: Vec<serde_json::Value> = (0..33)
+            .map(|n| serde_json::json!({ "from": n.to_string() }))
+            .collect();
+        assert!(TextReplace::check_all(&serde_json::Value::Array(many)).is_err());
     }
 }

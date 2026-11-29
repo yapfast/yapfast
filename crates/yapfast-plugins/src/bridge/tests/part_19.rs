@@ -342,3 +342,54 @@ fn a_notifications_buttons_are_checked_and_reach_the_application() {
     assert!(click.is_some(), "a button's press must reach the plugin");
     assert_eq!(buttons, vec![("snooze".to_owned(), "Snooze".to_owned())]);
 }
+
+/// Words a decoration shows as other words reach the interface only from a
+/// plugin with `messages.filter` (and `messages.read`, as any words do).
+#[test]
+fn a_decoration_replaces_words_only_with_messages_filter() {
+    for (capabilities, kept) in [
+        (r#"["messages.read"]"#, false),
+        (r#"["messages.read","messages.filter"]"#, true),
+    ] {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let plugin = installed(
+            directory.path(),
+            &format!(
+                r#"{{"api":1,"id":"com.example.clean","name":"Clean","version":"1.0.0",
+                    "wasm":"plugin.wasm","activation":{{"on":["decorate"]}},
+                    "permissions":{{"capabilities":{capabilities}}}}}"#
+            ),
+            b"not a real module",
+        );
+        let (wake, notices) = notice_channel();
+        let shared = shared(directory.path(), wake);
+        let (_session_directory, mut session, _written, _inbound) = session_stub();
+        session.on_decorated(
+            &shared,
+            &plugin,
+            "message-1",
+            None,
+            slots::Hidden::default(),
+            crate::bridge::session_decorate::Said {
+                annotation: None,
+                marks: None,
+                author: None,
+                pictures: None,
+                tooltips: None,
+                emoji: None,
+                replace: Some(serde_json::json!([{ "from": "teh", "to": "the" }])),
+            },
+        );
+        session.paint(&shared, Instant::now());
+        let replaced =
+            std::iter::from_fn(|| notices.try_recv().ok()).find_map(|notice| match notice {
+                Notice::Slot(slots::Output::Decorate { inline, .. }) => Some(inline.replace),
+                _ => None,
+            });
+        assert_eq!(
+            replaced.unwrap_or_default().len(),
+            usize::from(kept),
+            "{capabilities}"
+        );
+    }
+}

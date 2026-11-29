@@ -30,7 +30,7 @@ audio capabilities, which share one line.
 | `messages.send` | Send, within limits | Can send messages as you |
 | `messages.send.background` | Send without a recent user gesture | Sends messages automatically, without you doing anything. Automated sending can get your Discord account banned. |
 | `messages.retain` | Keep deleted messages visible | Keeps messages after they're deleted |
-| `messages.filter` | Hide messages from view | Can hide messages from you |
+| `messages.filter` | Hide messages from view, and show a message's words as other words on this screen (a decoration's `replace`) | Can hide messages from you, or change what they say on your screen |
 | `people.read` | Profiles, members, friends, presence, and how people look | Reads people's profiles |
 | `servers.read` | Servers, channels, roles, permissions | Reads server details |
 | `servers.manage` | Actions the person already has permission for, on their servers | Can change servers you manage |

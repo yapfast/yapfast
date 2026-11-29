@@ -1026,6 +1026,7 @@ pub fn decor(slots: &Slots, item: &str) -> (u64, crate::markdown::Decor) {
             },
             text: tip.text.clone(),
         }));
+        decor.replace.extend(inline.replace.iter().cloned());
         decor.swaps.extend(inline.emoji.iter().map(|swap| Swap {
             emoji: swap.emoji.clone(),
             with: match (&swap.with, swap.replacement()) {

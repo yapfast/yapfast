@@ -162,6 +162,11 @@ pub struct Decor {
     pub pictures: Vec<Picture>,
     pub tips: Vec<Tip>,
     pub swaps: Vec<Swap>,
+    /// Words of the text plugins show as other words (`replace`), made in
+    /// the message's text before it is laid out, so a replacement may be
+    /// markdown of its own.
+    #[cfg(feature = "plugins")]
+    pub replace: Vec<yapfast_plugin_api::message::TextReplace>,
     /// A plugin hides the whole row (`hide`): the timeline keeps its place
     /// and draws nothing of it. Not part of [`Decor::is_empty`], which is
     /// about what's laid over the words.
@@ -176,6 +181,28 @@ impl Decor {
             && self.pictures.is_empty()
             && self.tips.is_empty()
             && self.swaps.is_empty()
+            && self.replaced().is_empty()
+    }
+
+    /// What plugins replace in the text, in their order.
+    #[cfg(feature = "plugins")]
+    pub fn replaced(&self) -> Vec<&yapfast_plugin_api::message::TextReplace> {
+        self.replace.iter().collect()
+    }
+
+    #[cfg(not(feature = "plugins"))]
+    pub fn replaced(&self) -> Vec<&()> {
+        Vec::new()
+    }
+
+    /// The message's text as plugins show it: `text` itself when none
+    /// replaces anything in it.
+    pub fn shown<'a>(&self, text: &'a str) -> std::borrow::Cow<'a, str> {
+        #[cfg(feature = "plugins")]
+        if !self.replace.is_empty() {
+            return yapfast_plugin_api::message::TextReplace::apply(text, &self.replaced());
+        }
+        std::borrow::Cow::Borrowed(text)
     }
 }
 

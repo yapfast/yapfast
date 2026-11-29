@@ -377,7 +377,9 @@ impl Capability {
                  Automated sending can get your Discord account banned."
             }
             Capability::MessagesRetain => "Keeps messages after they're deleted",
-            Capability::MessagesFilter => "Can hide messages from you",
+            Capability::MessagesFilter => {
+                "Can hide messages from you, or change what they say on your screen"
+            }
             Capability::PeopleRead => "Reads people's profiles",
             Capability::ServersRead => "Reads server details",
             Capability::ServersManage => "Can change servers you manage",

@@ -132,6 +132,7 @@ impl Session {
             pictures,
             tooltips,
             emoji,
+            replace,
         } = said;
         let tree = match tree {
             Some(value) => match serde_json::to_string(&value)
@@ -189,7 +190,8 @@ impl Session {
             || marks.is_some()
             || pictures.is_some()
             || tooltips.is_some()
-            || emoji.is_some();
+            || emoji.is_some()
+            || replace.is_some();
         if about_text {
             if reads {
                 fn checked<T>(
@@ -212,6 +214,21 @@ impl Session {
                 inline.pictures = checked(plugin, "pictures", pictures, InlinePicture::check_all);
                 inline.tooltips = checked(plugin, "tooltips", tooltips, LinkTip::check_all);
                 inline.emoji = checked(plugin, "emoji", emoji, EmojiSwap::check_all);
+                // Changing what a message shows is filtering it: a plugin that
+                // may only decorate can't make it say something else.
+                if replace.is_some() && !filters {
+                    tracing::warn!(
+                        %plugin,
+                        "a plugin replaced words of a message without `messages.filter`"
+                    );
+                } else {
+                    inline.replace = checked(
+                        plugin,
+                        "replace",
+                        replace,
+                        yapfast_plugin_api::message::TextReplace::check_all,
+                    );
+                }
                 inline.annotation = annotation.and_then(|value| {
                     yapfast_plugin_api::message::Annotation::check(&value)
                         .inspect_err(|refusal| {
@@ -358,4 +375,5 @@ pub(super) struct Said {
     pub pictures: Option<serde_json::Value>,
     pub tooltips: Option<serde_json::Value>,
     pub emoji: Option<serde_json::Value>,
+    pub replace: Option<serde_json::Value>,
 }

@@ -416,6 +416,8 @@ pub struct Inline {
     pub tooltips: Vec<yapfast_plugin_api::message::LinkTip>,
     /// Emoji hidden or shown as something else.
     pub emoji: Vec<yapfast_plugin_api::message::EmojiSwap>,
+    /// Words of its text shown as other words.
+    pub replace: Vec<yapfast_plugin_api::message::TextReplace>,
 }
 
 impl Inline {
@@ -427,6 +429,7 @@ impl Inline {
             && self.pictures.is_empty()
             && self.tooltips.is_empty()
             && self.emoji.is_empty()
+            && self.replace.is_empty()
     }
 }
 
