@@ -17,7 +17,7 @@ use crate::call::{self, HostReturn, Pending, method};
 use crate::json;
 
 /// Makes a call that is answered later, and gives the [`Pending`] to wait on.
-fn ask(method: &str, payload: impl Serialize) -> Result<Pending> {
+pub(crate) fn ask(method: &str, payload: impl Serialize) -> Result<Pending> {
     match call::send(method, payload)? {
         HostReturn::Pending { tag } => Ok(Pending::from_tag(tag)),
         other => call::value(method, other).and_then(|value| {

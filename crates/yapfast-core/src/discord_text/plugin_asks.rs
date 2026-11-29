@@ -222,6 +222,29 @@ pub(super) fn command(
                     Err(error) => failed(&error),
                 }
             }
+            PluginAsk::Invite { code } => match discord.invite(&code, None).await {
+                Ok(preview) => {
+                    let member = discord
+                        .snapshots()
+                        .borrow()
+                        .servers
+                        .iter()
+                        .any(|held| held.id == preview.guild);
+                    listed(yapfast_plugin_api::call::InviteView {
+                        code: preview.code.clone(),
+                        server: discord::server_id(&preview.guild),
+                        name: preview.name.clone(),
+                        icon: preview.icon.clone(),
+                        room: discord::room_id(&preview.guild, &preview.channel),
+                        channel: preview.channel_name.clone(),
+                        voice: preview.voice(),
+                        members: preview.members,
+                        online: preview.online,
+                        member,
+                    })
+                }
+                Err(error) => failed(&error),
+            },
             PluginAsk::Badges { person, server } => {
                 // A server id as `rooms.list` names it, or a bare one.
                 let guild = server

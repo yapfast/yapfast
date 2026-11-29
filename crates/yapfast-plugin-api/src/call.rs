@@ -137,6 +137,12 @@ pub mod method {
     pub const DISCORD_PAUSE_INVITES: &str = "discord.pause_invites";
     pub const DISCORD_ADD_EMOJI: &str = "discord.add_emoji";
     pub const DISCORD_ADD_STICKER: &str = "discord.add_sticker";
+    /// What an invite to a Discord server shows before joining by it, by its
+    /// code or its link, answered once Discord has: `servers.read`.
+    pub const DISCORD_INVITE: &str = "discord.invite";
+    /// Open an invite as a click on its link does: the server for a member,
+    /// else Yapfast's Join a Server dialog showing it. Behind a click.
+    pub const UI_OPEN_INVITE: &str = "ui.open_invite";
     pub const AUDIO_PLAY: &str = "audio.play";
     pub const AUDIO_SPEAK: &str = "audio.speak";
 
@@ -230,7 +236,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 132] = [
+    pub const ALL: [&str; 134] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -311,6 +317,8 @@ pub mod method {
         DISCORD_PAUSE_INVITES,
         DISCORD_ADD_EMOJI,
         DISCORD_ADD_STICKER,
+        DISCORD_INVITE,
+        UI_OPEN_INVITE,
         AUDIO_PLAY,
         AUDIO_SPEAK,
         VOICE_STATE,
@@ -2100,6 +2108,39 @@ pub struct OpenProfile {
     pub person: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<String>,
+}
+
+/// `discord.invite` and `ui.open_invite`: an invite's code, or a link or
+/// words holding one (`discord.gg/abc`, `https://discord.com/invite/abc`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InviteCode {
+    pub code: String,
+}
+
+/// What `discord.invite` answers: the server an invite is to, the channel
+/// joining lands in, and whether this account is in the server already.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InviteView {
+    pub code: String,
+    /// The server, by its id as `servers.list` names it, its name and the
+    /// address of its icon.
+    pub server: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// The channel joining lands in, by its room id and its name.
+    pub room: String,
+    pub channel: String,
+    pub voice: bool,
+    /// How many members the server has and how many are online, when
+    /// Discord counts them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub members: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub online: Option<u64>,
+    /// This account is in the server.
+    pub member: bool,
 }
 
 /// `voice.join`: the voice channel or DM whose call to join, and whether the

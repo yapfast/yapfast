@@ -125,6 +125,20 @@ pub(super) fn curated_actions()
             },
         ),
         (
+            call::method::DISCORD_INVITE,
+            serde_json::json!({ "code": "abc" }),
+            Some(Capability::ServersRead),
+            AppCall::Invite { code: "abc".into() },
+        ),
+        (
+            call::method::UI_OPEN_INVITE,
+            serde_json::json!({ "code": "discord.gg/abc" }),
+            None,
+            AppCall::OpenInvite {
+                code: "discord.gg/abc".into(),
+            },
+        ),
+        (
             call::method::VOICE_JOIN,
             serde_json::json!({ "room": "room-1", "video": true }),
             Some(Capability::VoiceControl),

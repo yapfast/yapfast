@@ -289,6 +289,14 @@ pub enum AppCall {
     },
     /// `voice.leave`.
     VoiceLeave,
+    /// `discord.invite`, by the invite's code as it was given.
+    Invite {
+        code: String,
+    },
+    /// `ui.open_invite`.
+    OpenInvite {
+        code: String,
+    },
     StartReply {
         room: String,
         message: String,

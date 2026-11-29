@@ -2600,6 +2600,63 @@ mod tests {
         assert!(matches!(answer, HostReturn::Ok(_)));
     }
 
+    /// `discord.invite` asks the session for an invite by its code, read from
+    /// a link too, and refuses words with none; `ui.open_invite` opens it as
+    /// a click on its link does, once Discord is connected.
+    #[test]
+    fn a_plugin_looks_up_an_invite_and_opens_it() {
+        use crate::chat::{DiscordCommand, PluginAsk};
+        use crate::plugins::state::AppCall;
+        let mut app = connected();
+        app.state.discord_user = Some("1".into());
+        let effects = app.plugins_ask(
+            plugin(),
+            8,
+            AppCall::Invite {
+                code: "https://discord.gg/yapfast".into(),
+            },
+        );
+        let [
+            AppEffect::Backend(Command::Discord(DiscordCommand::PluginAsk {
+                call: 8, ask, ..
+            })),
+        ] = effects.as_slice()
+        else {
+            panic!("one ask of the session");
+        };
+        assert!(matches!(&**ask, PluginAsk::Invite { code } if code == "yapfast"));
+        let effects = app.plugins_ask(
+            plugin(),
+            9,
+            AppCall::Invite {
+                code: "no invite here!".into(),
+            },
+        );
+        assert!(effects.is_empty(), "refused at once");
+
+        let (_, answer) = app.plugins_call(
+            &plugin(),
+            AppCall::OpenInvite {
+                code: "yapfast".into(),
+            },
+        );
+        assert!(matches!(answer, HostReturn::Error { .. }), "offline");
+        app.state.discord_online = true;
+        let (effects, answer) = app.plugins_call(
+            &plugin(),
+            AppCall::OpenInvite {
+                code: "discord.gg/yapfast".into(),
+            },
+        );
+        assert!(matches!(answer, HostReturn::Ok(_)), "{answer:?}");
+        assert!(matches!(
+            effects.as_slice(),
+            [AppEffect::Backend(Command::Discord(DiscordCommand::ResolveInvite { code, .. }))]
+                if code == "yapfast"
+        ));
+        assert!(app.state.join.as_ref().is_some_and(|join| join.from_link));
+    }
+
     /// `voice_join` and `voice_leave` are who came into and left each call
     /// the sidebar lists; `voice.join` refuses a room with no call to join,
     /// and `voice.leave` outside a call says it left nothing.

@@ -468,6 +468,7 @@ impl Application {
             | AppCall::Servers
             | AppCall::Profile { .. }
             | AppCall::Relations { .. }
+            | AppCall::Invite { .. }
             | AppCall::Spotify(_) => (
                 Vec::new(),
                 HostReturn::Error {
@@ -499,6 +500,23 @@ impl Application {
                 };
                 (effects, done)
             }
+            // As a click on the invite's link: the server for a member, else
+            // Join a Server showing it.
+            AppCall::OpenInvite { code } => match super::account::invite_code(&code) {
+                Some(code) if self.state.discord_online => (self.open_invite_link(code), done),
+                Some(_) => (
+                    Vec::new(),
+                    HostReturn::Error {
+                        message: "Discord isn't connected".to_owned(),
+                    },
+                ),
+                None => (
+                    Vec::new(),
+                    HostReturn::Error {
+                        message: format!("`{code}` isn't an invite's code or link"),
+                    },
+                ),
+            },
             AppCall::VoiceLeave => {
                 if !self.state.voice.active() {
                     return (Vec::new(), HostReturn::Ok(serde_json::Value::Bool(false)));

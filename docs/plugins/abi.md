@@ -553,6 +553,8 @@ reaches REST.
 | `discord.pause_invites` | `{ server, invites, dms, hours }` | `true` | Pauses or resumes a server's invites and DMs, for one of the lengths Discord offers |
 | `discord.add_emoji` | `{ server, name, image_base64 }` | `true` | Adds an emoji from a PNG, JPEG or GIF |
 | `discord.add_sticker` | `{ server, name, tags?, description?, image_base64 }` | `true` | Adds a sticker from a PNG, JPEG or GIF |
+| `discord.invite` | `{ code }`, an invite's code or a link or words holding one | `{ code, server, name, icon?, room, channel, voice, members?, online?, member }`, answered later | Looks up what an invite shows before joining by it, as an invite card does; `member` when this account is in the server. `servers.read` |
+| `ui.open_invite` | `{ code }` | `true` | Opens the invite as a click on its link does: the server for a member, else Join a Server showing it; the person joins, never the plugin. A recent click |
 
 A room, server or message the person can't see is an `error`, not a silent
 nothing: Yapfast answers about what it holds. A server action the person has no

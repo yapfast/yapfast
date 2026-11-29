@@ -325,6 +325,12 @@ impl Session {
                     })
             }
             call::method::VOICE_LEAVE => Ok(AppCall::VoiceLeave),
+            call::method::DISCORD_INVITE => request
+                .parse::<call::InviteCode>()
+                .map(|asked| AppCall::Invite { code: asked.code }),
+            call::method::UI_OPEN_INVITE => request
+                .parse::<call::InviteCode>()
+                .map(|asked| AppCall::OpenInvite { code: asked.code }),
             call::method::UI_SWAP_BESIDE => Ok(AppCall::SwapBeside),
             call::method::UI_OPEN_ROLE_SETTINGS => {
                 request

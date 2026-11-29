@@ -48,6 +48,7 @@ pub(super) fn answered_later(request: &AppCall) -> bool {
             | AppCall::Servers
             | AppCall::Profile { .. }
             | AppCall::Relations { .. }
+            | AppCall::Invite { .. }
     )
 }
 
@@ -104,6 +105,19 @@ impl Application {
             AppCall::ServerDetails { server } => Some(PluginAsk::ServerDetails { server }),
             AppCall::FavouriteGifs => Some(PluginAsk::FavouriteGifs),
             AppCall::Servers => Some(PluginAsk::Servers),
+            AppCall::Invite { code } => match invite_code(&code) {
+                Some(code) => Some(PluginAsk::Invite { code }),
+                None => {
+                    self.plugins_reply(
+                        &plugin,
+                        call,
+                        HostReturn::Error {
+                            message: format!("`{code}` isn't an invite's code or link"),
+                        },
+                    );
+                    return Vec::new();
+                }
+            },
             AppCall::Profile { person, server } => {
                 let bare = person.strip_prefix("discord:").unwrap_or(&person);
                 let activities = self
@@ -328,5 +342,20 @@ impl Application {
                 message: error.to_string(),
             },
         }
+    }
+}
+
+/// An invite's code from what a plugin gave: the code, or a link or words
+/// holding one, as Join a Server reads them.
+pub(super) fn invite_code(given: &str) -> Option<String> {
+    #[cfg(feature = "discord")]
+    {
+        yapfast_discord::invite::typed_code(given.trim()).map(str::to_owned)
+    }
+    #[cfg(not(feature = "discord"))]
+    {
+        let code = given.trim();
+        (!code.is_empty() && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+            .then(|| code.to_owned())
     }
 }

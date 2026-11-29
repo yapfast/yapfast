@@ -2979,6 +2979,8 @@ pub enum PluginAsk {
     },
     /// The `spotify.*` calls.
     Spotify(yapfast_plugin_api::account::SpotifyAction),
+    /// `discord.invite`, by the invite's code.
+    Invite { code: String },
 }
 
 /// Commands only the linked Discord account carries out.

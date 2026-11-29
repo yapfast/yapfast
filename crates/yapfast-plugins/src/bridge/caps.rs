@@ -33,6 +33,8 @@ pub(super) fn is_app_call(method: &str) -> bool {
             | call::method::DISCORD_PAUSE_INVITES
             | call::method::DISCORD_ADD_EMOJI
             | call::method::DISCORD_ADD_STICKER
+            | call::method::DISCORD_INVITE
+            | call::method::UI_OPEN_INVITE
             | call::method::AUDIO_PLAY
             | call::method::AUDIO_SPEAK
             | call::method::FILES_SAVE
@@ -100,7 +102,7 @@ pub(super) fn app_capability(call: &AppCall) -> Option<Capability> {
         AppCall::Messages { .. } => Some(Capability::MessagesRead),
         AppCall::Badges { .. } => Some(Capability::PeopleRead),
         AppCall::MediaFetch { .. } => Some(Capability::MediaRead),
-        AppCall::ServerDetails { .. } => Some(Capability::ServersRead),
+        AppCall::ServerDetails { .. } | AppCall::Invite { .. } => Some(Capability::ServersRead),
         AppCall::RetainStyle(_) => Some(Capability::MessagesRetain),
         // Its own settings, which the manifest declared.
         AppCall::SetSetting { .. } => None,
@@ -124,6 +126,7 @@ pub(super) fn app_capability(call: &AppCall) -> Option<Capability> {
         | AppCall::OpenProfile { .. }
         | AppCall::OpenRoleSettings { .. }
         | AppCall::OpenBeside { .. }
+        | AppCall::OpenInvite { .. }
         | AppCall::CloseBeside
         | AppCall::SwapBeside
         | AppCall::StartReply { .. }
@@ -149,6 +152,7 @@ pub(super) fn needs_gesture(call: &AppCall) -> bool {
             | AppCall::OpenBeside { .. }
             | AppCall::SwapBeside
             | AppCall::VoiceJoin { .. }
+            | AppCall::OpenInvite { .. }
             | AppCall::JumpTo { .. }
             | AppCall::StartReply { .. }
             | AppCall::StartEdit { .. }
