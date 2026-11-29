@@ -186,6 +186,9 @@ pub enum Capability {
     /// See and change notifications about messages: `notification_pre_show`.
     #[serde(rename = "notifications.intercept")]
     NotificationsIntercept,
+    /// Add and remove friends, answer friend requests, make friend invites.
+    #[serde(rename = "relationships.write")]
+    RelationshipsWrite,
 }
 
 impl Capability {
@@ -195,7 +198,7 @@ impl Capability {
     /// older version wrote still parses, and the declared list is filtered where
     /// it is read, so a stored name reads back as itself. See
     /// [`Capability::is_implemented`].
-    pub const ALL: [Capability; 53] = [
+    pub const ALL: [Capability; 54] = [
         Capability::Storage,
         Capability::MessagesRead,
         Capability::MessagesIntercept,
@@ -249,6 +252,7 @@ impl Capability {
         Capability::OAuthLogin,
         Capability::Overlay,
         Capability::NotificationsIntercept,
+        Capability::RelationshipsWrite,
     ];
 
     /// Whether anything in this build looks at this capability.
@@ -346,6 +350,7 @@ impl Capability {
             Capability::OAuthLogin => "oauth.login",
             Capability::Overlay => "overlay",
             Capability::NotificationsIntercept => "notifications.intercept",
+            Capability::RelationshipsWrite => "relationships.write",
         }
     }
 
@@ -426,6 +431,9 @@ impl Capability {
             Capability::ImagesWeb => "Shows pictures from the sites it lists",
             Capability::ActivityRead => "Sees which game you're playing, even when you hide it",
             Capability::Overlay => "Draws moving pictures over Yapfast's window",
+            Capability::RelationshipsWrite => {
+                "Adds and removes friends, answers friend requests and makes friend invites"
+            }
             Capability::NotificationsIntercept => {
                 "Sees your notifications about messages and can change them, keep them back or show them through Do Not Disturb"
             }

@@ -373,6 +373,26 @@ pub struct HiddenRooms {
     pub server: String,
 }
 
+/// `relationships.add`: a friend request to `person` (by id) or to whoever
+/// has `username`, or accepting theirs; with `relationships.write` and a
+/// click, answered later.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelationshipAdd {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+}
+
+/// `relationships.remove`: ends a friendship, ignores a request to the
+/// account or cancels one it sent; with `relationships.write` and a click.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelationshipRemove {
+    pub person: String,
+}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;

@@ -658,3 +658,55 @@ fn overwrites_and_hidden_channels_need_servers_read() {
         ]
     );
 }
+
+/// Friends change behind a click with `relationships.write`; invites list
+/// without one.
+#[test]
+fn friends_change_behind_a_click() {
+    use super::super::more_calls::MoreCall;
+    const FRIENDLY: &str = r#"{"api":1,"id":"com.example.friends","name":"Friends",
+        "version":"1.0.0","wasm":"plugin.wasm",
+        "permissions":{"capabilities":["relationships.write"]}}"#;
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(directory.path(), FRIENDLY, b"not a real module");
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let add = serde_json::json!({ "username": "ann" });
+    let answer = ask_app(
+        &shared,
+        &plugin,
+        call::method::RELATIONSHIPS_ADD,
+        add.clone(),
+    );
+    assert!(matches!(answer, HostReturn::Denied { .. }), "{answer:?}");
+    let both = serde_json::json!({ "username": "ann", "person": "1" });
+    let answer = ask_app(&shared, &plugin, call::method::RELATIONSHIPS_ADD, both);
+    assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
+    let answer = ask_app(
+        &shared,
+        &plugin,
+        call::method::FRIENDS_INVITES,
+        serde_json::json!({}),
+    );
+    assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
+    shared.gesture(&plugin);
+    let answer = ask_app(&shared, &plugin, call::method::RELATIONSHIPS_ADD, add);
+    assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
+    let handed: Vec<AppCall> = notices
+        .try_iter()
+        .filter_map(|notice| match notice {
+            Notice::Call { request, .. } => Some(request),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        handed,
+        [
+            AppCall::More(MoreCall::FriendInvites),
+            AppCall::More(MoreCall::Befriend {
+                person: None,
+                username: Some("ann".into()),
+            }),
+        ]
+    );
+}

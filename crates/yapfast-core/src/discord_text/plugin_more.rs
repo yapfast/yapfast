@@ -100,6 +100,53 @@ pub(super) async fn run(discord: &Discord, call: MoreCall) -> HostReturn {
             }
             Err(error) => failed(&error),
         },
+        MoreCall::Befriend { person, username } => {
+            let done = match (person, username) {
+                (Some(person), _) => {
+                    discord
+                        .befriend(person.strip_prefix("discord:").unwrap_or(&person))
+                        .await
+                }
+                (None, Some(username)) => discord.add_friend_by_username(username.trim()).await,
+                (None, None) => Ok(()),
+            };
+            match done {
+                Ok(()) => HostReturn::Ok(serde_json::Value::Bool(true)),
+                Err(error) => failed(&error),
+            }
+        }
+        MoreCall::Unfriend { person } => {
+            let person = person
+                .strip_prefix("discord:")
+                .unwrap_or(&person)
+                .to_owned();
+            let snapshot = discord.snapshots().borrow().clone();
+            let request = snapshot
+                .friend_requests
+                .iter()
+                .any(|request| request.user_id == person);
+            let done = if request {
+                discord.remove_friend_request(&person).await
+            } else {
+                discord.unfriend(&person, "ContextMenu").await
+            };
+            match done {
+                Ok(()) => HostReturn::Ok(serde_json::Value::Bool(true)),
+                Err(error) => failed(&error),
+            }
+        }
+        MoreCall::FriendInvites => match discord.friend_invites().await {
+            Ok(invites) => HostReturn::Ok(invites),
+            Err(error) => failed(&error),
+        },
+        MoreCall::FriendInviteCreate => match discord.create_friend_invite().await {
+            Ok(invite) => HostReturn::Ok(invite),
+            Err(error) => failed(&error),
+        },
+        MoreCall::FriendInvitesRevoke => match discord.revoke_friend_invites().await {
+            Ok(_) => HostReturn::Ok(serde_json::Value::Bool(true)),
+            Err(error) => failed(&error),
+        },
         MoreCall::Overwrites { room } => overwrites(discord, &room),
         MoreCall::HiddenRooms { server } => hidden_rooms(discord, &server),
         // The application answers these itself, at once.

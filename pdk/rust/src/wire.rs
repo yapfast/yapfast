@@ -470,6 +470,11 @@ pub mod method {
     pub const UI_TIME_OPTIONS: &str = "ui.time_options";
     pub const ROOMS_OVERWRITES: &str = "rooms.overwrites";
     pub const ROOMS_HIDDEN: &str = "rooms.hidden";
+    pub const RELATIONSHIPS_ADD: &str = "relationships.add";
+    pub const RELATIONSHIPS_REMOVE: &str = "relationships.remove";
+    pub const FRIENDS_INVITES: &str = "friends.invites";
+    pub const FRIENDS_INVITE_CREATE: &str = "friends.invite_create";
+    pub const FRIENDS_INVITES_REVOKE: &str = "friends.invites_revoke";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.
