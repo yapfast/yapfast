@@ -187,6 +187,17 @@ pub fn draw_rows<'a, M: Clone + 'a>(
     rows_view(paint, rows, &message)
 }
 
+/// One row's cells as [`draw`] lays them out, without its frame or its
+/// indent: what a card drawn by its slot (an embed under a message) holds.
+pub fn draw_row<'a, M: Clone + 'a>(
+    paint: Paint<'a>,
+    line: &'a Row,
+    message: impl Fn(Act) -> M + 'a,
+) -> Element<'a, M> {
+    let message: Sender<'a, M> = std::rc::Rc::new(message);
+    row_cells(paint, line, &message)
+}
+
 fn rows_view<'a, M: Clone + 'a>(
     paint: Paint<'a>,
     lines: &'a [Row],
@@ -195,6 +206,49 @@ fn rows_view<'a, M: Clone + 'a>(
     let theme = paint.look.theme;
     let mut rows = column![].spacing(6).width(Length::Fill);
     for (at, line) in lines.iter().enumerate() {
+        let mut drawn = row_cells(paint, line, message);
+        if line.framed {
+            // A card on whatever it lies on (a settings page's card, a
+            // dialog, a toast): a wash over that ground and a hairline
+            // round it, so it shows on every one of them.
+            let (ground, edge) = (theme.wash(0.04), theme.line);
+            drawn = container(drawn)
+                .padding(12)
+                .width(Length::Fill)
+                .style(move |_| container::Style {
+                    background: Some(ground.into()),
+                    border: style::edge(edge, 8.0),
+                    ..container::Style::default()
+                })
+                .into();
+        } else if line.indent > 0 {
+            let indent = f32::from(line.indent.min(3)) * 16.0;
+            drawn = row![Space::new().width(indent), drawn].into();
+        }
+        // Settings' rhythm: a group's caption, a setting's row and a row of
+        // end buttons stand further from what is over them.
+        let above = if at == 0 { 0.0 } else { room_above(line) };
+        if above > 0.0 {
+            drawn = container(drawn)
+                .padding(iced::Padding {
+                    top: above,
+                    ..iced::Padding::ZERO
+                })
+                .width(Length::Fill)
+                .into();
+        }
+        rows = rows.push(drawn);
+    }
+    rows.into()
+}
+
+/// A row's cells, laid out as [`rows_view`] says.
+fn row_cells<'a, M: Clone + 'a>(
+    paint: Paint<'a>,
+    line: &'a Row,
+    message: &Sender<'a, M>,
+) -> Element<'a, M> {
+    {
         // A row's cells sit side by side while they fit, and the ones that
         // don't move to a line of their own: every cell keeps its natural
         // width, so a narrow card stacks a row rather than crushing its text
@@ -262,40 +316,8 @@ fn rows_view<'a, M: Clone + 'a>(
                 start
             }
         };
-        let mut drawn = drawn;
-        if line.framed {
-            // A card on whatever it lies on (a settings page's card, a
-            // dialog, a toast): a wash over that ground and a hairline
-            // round it, so it shows on every one of them.
-            let (ground, edge) = (theme.wash(0.04), theme.line);
-            drawn = container(drawn)
-                .padding(12)
-                .width(Length::Fill)
-                .style(move |_| container::Style {
-                    background: Some(ground.into()),
-                    border: style::edge(edge, 8.0),
-                    ..container::Style::default()
-                })
-                .into();
-        } else if line.indent > 0 {
-            let indent = f32::from(line.indent.min(3)) * 16.0;
-            drawn = row![Space::new().width(indent), drawn].into();
-        }
-        // Settings' rhythm: a group's caption, a setting's row and a row of
-        // end buttons stand further from what is over them.
-        let above = if at == 0 { 0.0 } else { room_above(line) };
-        if above > 0.0 {
-            drawn = container(drawn)
-                .padding(iced::Padding {
-                    top: above,
-                    ..iced::Padding::ZERO
-                })
-                .width(Length::Fill)
-                .into();
-        }
-        rows = rows.push(drawn);
+        drawn
     }
-    rows.into()
 }
 
 /// The room a row takes over the 6 px between rows: 10 more over a group's
@@ -622,6 +644,11 @@ fn cell_body<'a, M: Clone + 'a>(
                 .height(32)
                 .align_y(Alignment::Center)
                 .into(),
+                // Under a message, a bot card's button: the kit's small
+                // button in the theme's `card-button` dress.
+                Slot::Message if cell.variant != Variant::Link => {
+                    card_button(theme, cell, cell.enabled.then(|| set(cell.id.clone())))
+                }
                 _ => action_button(
                     theme,
                     cell,
@@ -1404,6 +1431,26 @@ fn action_button<'a, M: Clone + 'a>(
     } else {
         action.into()
     }
+}
+
+/// A button under a message, as a bot card's buttons are
+/// (`components::card_button`): small, in the theme's `card-button` dress.
+fn card_button<'a, M: Clone + 'a>(
+    theme: &Theme,
+    cell: &'a Cell,
+    press: Option<M>,
+) -> Element<'a, M> {
+    let kind = match cell.variant {
+        Variant::Primary => ActionKind::Primary,
+        Variant::Danger => ActionKind::Danger,
+        Variant::Ghost => ActionKind::Ghost,
+        Variant::Success => ActionKind::Success,
+        Variant::Secondary | Variant::Link => ActionKind::Plain,
+    };
+    controls::action(theme, cell.text.clone(), kind, press)
+        .surface(theme, "card-button")
+        .small()
+        .into()
 }
 
 /// A link's words, or a button drawn as one: the accent's ink, lit under
@@ -2297,6 +2344,7 @@ pub fn tone_colour(theme: &Theme, tone: Tone) -> Color {
         Tone::Success => theme.live,
         Tone::Warning => theme.loud,
         Tone::Danger => theme.danger,
+        Tone::Link => theme.link,
     }
 }
 

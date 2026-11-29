@@ -332,15 +332,23 @@ over a `setting` row, a toggle with a `description` and a row of `end` cells.
 
 A row with `framed` is a card: a light wash over the ground it lies on and a
 hairline round it, so it shows on a settings page, in a dialog and on a toast
-alike; `indent` (0 to 3) steps a row in from the start, and `center` puts its
+alike. Under a message it is Yapfast's own embed card instead
+(`message::card_frame`, what a link's and a bot's embeds are drawn in): the
+bar at its left in the row's `colour` (`#rrggbb`; the card's own grey without
+one), the embed's ground and line, its padding, a theme's embed dress, at most
+432 px wide, and a button of words in it a bot card's button. A drawing under
+a message with no framed row that reads as a card (it has a title, a heading or
+a picture) is one such card as a whole; words and buttons alone are a line
+under the message; `indent` (0 to 3) steps a row in from the start, and `center` puts its
 cells in the middle of its width, as a player's buttons sit.
 
 Any cell takes a `tooltip`, plain text shown when the pointer rests on it, and
 `end`: the row's cells with `end` sit together at its end, in their order, and
 the rest wrap from its start, so a dialog's Cancel and Delete sit at its right
 as Yapfast's own do; in a grid, an `end` cell sits at its column's end. A
-cell's `tone` is `normal`, `muted`, `accent`, `success`, `warning` or `danger`,
-never a colour. A row's cells sit side by side while they fit the slot and wrap
+cell's `tone` is `normal`, `muted`, `accent`, `success`, `warning`, `danger` or
+`link` (a link's ink, as an embed's title that leads somewhere), never a
+colour. A row's cells sit side by side while they fit the slot and wrap
 onto lines of their own when they don't, each at its natural width, so a plugin
 needn't size a row for the narrowest window; a row holding a container, a table,
 a list or a text area stacks its cells and gives each the row's width.

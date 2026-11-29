@@ -1170,13 +1170,9 @@ pub fn under_message<'a>(
         }
         if let Some(tree) = &decoration.tree {
             part = part.push(
-                container(plugin_tree::draw(
-                    ctx.plugin_kept.paint(ctx, plugin, Slot::Message),
-                    tree,
-                    acted(&plugin.id, Slot::Message, item),
-                ))
-                .width(Length::Fill)
-                .clip(true),
+                container(decoration_drawing(ctx, plugin, tree, item))
+                    .width(Length::Fill)
+                    .clip(true),
             );
         }
         shown = shown.push(if ctx.layout.plugin_credits {
@@ -1187,6 +1183,67 @@ pub fn under_message<'a>(
         any = true;
     }
     any.then(|| container(shown).padding(Padding::ZERO.top(4)).into())
+}
+
+/// A plugin's drawing under a message: its framed rows each Yapfast's embed
+/// card (`message::card_frame`, the bar in the row's `colour`), the rest
+/// as they are, in order.
+fn decoration_drawing<'a>(
+    ctx: Ctx<'a>,
+    plugin: &'a PluginName,
+    tree: &'a Tree,
+    item: &'a str,
+) -> Element<'a, Message> {
+    let paint = ctx.plugin_kept.paint(ctx, plugin, Slot::Message);
+    // A drawing with no card of its own that reads as one (a title, or a
+    // picture) is one embed card, as a link's preview is; words and buttons
+    // alone are a line under the message, as its own accessories are.
+    if !tree.rows.iter().any(|row| row.framed) && reads_as_card(tree) {
+        return crate::message::card_frame(
+            ctx,
+            plugin_tree::draw(paint, tree, acted(&plugin.id, Slot::Message, item)),
+            None,
+        );
+    }
+    let mut drawing = column![].spacing(6).width(Length::Fill);
+    let mut plain = 0;
+    for (at, row) in tree.rows.iter().enumerate() {
+        if !row.framed {
+            continue;
+        }
+        if plain < at {
+            drawing = drawing.push(plugin_tree::draw_rows(
+                paint,
+                &tree.rows[plain..at],
+                acted(&plugin.id, Slot::Message, item),
+            ));
+        }
+        let colour = yapfast_plugin_api::text::colour(&row.colour);
+        drawing = drawing.push(crate::message::card_frame(
+            ctx,
+            plugin_tree::draw_row(paint, row, acted(&plugin.id, Slot::Message, item)),
+            colour,
+        ));
+        plain = at + 1;
+    }
+    if plain < tree.rows.len() {
+        drawing = drawing.push(plugin_tree::draw_rows(
+            paint,
+            &tree.rows[plain..],
+            acted(&plugin.id, Slot::Message, item),
+        ));
+    }
+    drawing.into()
+}
+
+/// Whether a drawing under a message is a card's content: it has a title
+/// or a heading, or a picture (an image, a tile, a list row's).
+fn reads_as_card(tree: &Tree) -> bool {
+    tree.cells().into_iter().any(|cell| match cell.kind {
+        Kind::Title | Kind::Heading | Kind::Image | Kind::Tile => true,
+        Kind::Item => !cell.src.is_empty(),
+        _ => false,
+    })
 }
 
 /// What the plugin that replaces a built-in part (`ui.parts.replace`) draws in

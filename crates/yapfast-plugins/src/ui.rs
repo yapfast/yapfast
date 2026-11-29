@@ -1323,6 +1323,8 @@ pub enum Tone {
     Success,
     Warning,
     Danger,
+    /// A link's ink, as an embed's title that leads somewhere.
+    Link,
 }
 
 /// A button's face, as Yapfast's own buttons have them: one main action in
@@ -1425,6 +1427,10 @@ pub struct Row {
     /// Its cells centred across its width, as a player's buttons are.
     #[serde(default)]
     pub center: bool,
+    /// A framed row's colour, `#rrggbb`: under a message, the bar at the
+    /// left of its card, as a link's or a bot's embed has one.
+    #[serde(default)]
+    pub colour: String,
     #[serde(default)]
     pub cells: Vec<Cell>,
 }
@@ -1797,6 +1803,9 @@ fn check_rows(rows: &mut [Row], depth: usize, most: usize) -> Result<(), String>
     }
     for row in rows {
         row.indent = row.indent.min(3);
+        if yapfast_plugin_api::text::colour(&row.colour).is_none() {
+            row.colour.clear();
+        }
         for cell in &mut row.cells {
             check_cell(cell, depth, most)?;
         }
@@ -2566,6 +2575,23 @@ mod tests {
         assert!(
             Tree::parse(r#"{ "rows": [{ "cells": [{ "kind": "item", "id": "a b" }] }] }"#).is_err(),
             "a pressable row's id is plain"
+        );
+    }
+
+    #[test]
+    fn a_framed_row_keeps_a_colour_for_its_bar_and_a_cell_may_be_a_link() {
+        let tree = Tree::parse(
+            r##"{ "rows": [
+                { "framed": true, "colour": "#5865f2", "cells": [{ "kind": "heading", "text": "Title", "tone": "link" }] },
+                { "framed": true, "colour": "blurple", "cells": [{ "text": "x" }] }
+            ] }"##,
+        )
+        .unwrap();
+        assert_eq!(tree.rows[0].colour, "#5865f2");
+        assert_eq!(tree.rows[0].cells[0].tone, Tone::Link);
+        assert_eq!(
+            tree.rows[1].colour, "",
+            "a colour that isn't one is left out"
         );
     }
 
