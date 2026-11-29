@@ -1968,6 +1968,13 @@ fn prose<'a, M: Clone + 'a>(
             if run.link.is_some() {
                 span = span.underline(true);
             }
+            // Inline code on its ground, as a message's is.
+            if run.code {
+                span = span
+                    .background(theme.token_colour("code", theme.panel))
+                    .border(style::round(3))
+                    .padding(iced::Padding::from([0, 2]));
+            }
             spans.push(span);
         }
     }
