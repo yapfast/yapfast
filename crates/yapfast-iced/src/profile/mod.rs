@@ -214,7 +214,10 @@ pub struct Profiles {
 }
 
 impl Profiles {
-    /// Opens `user`'s card at `at`.
+    /// Opens `user`'s card at `at`, its message box taking the keys, as
+    /// Discord's popout focuses its `Message @name` box as it opens, so
+    /// typing goes there. Their own card and a bot's have no box, and the
+    /// keys go nowhere, as under any card.
     pub fn open_card(&mut self, user: String, at: Point, cx: &mut Cx<'_>) {
         cx.dispatch(Action::ShowProfile {
             user: user.clone(),
@@ -223,6 +226,7 @@ impl Profiles {
         self.card = Some(Card { user, at });
         self.field.clear();
         self.unpoint_card();
+        cx.request(Request::Focus(Focus::Id(MESSAGE_FIELD)));
     }
 
     /// The full profile's tab, once per tab and person: Board, Activity and
