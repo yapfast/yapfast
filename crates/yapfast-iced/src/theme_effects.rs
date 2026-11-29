@@ -141,6 +141,8 @@ struct Effects {
     /// bar stands over the row's top edge, as Slint's, and isn't cut off
     /// there. The effects themselves stay inside the bounds.
     room: f32,
+    /// Where the highlighter's stroke lies inside the bounds: a message
+    /// row's tinted band, clear of the gap above it and the theme's inset.
     mark_inset: iced::Padding,
 }
 
@@ -287,6 +289,8 @@ impl Hooks<Message> for Effects {
                         (bounds.height - (self.mark_inset.top + self.mark_inset.bottom)).max(0.0),
                     ),
                 );
+                // A message row's stroke fills its band, however tall the
+                // message; a list row's keeps Slint's middle 64%.
                 let inset_y = if self.room > 0.0 {
                     0.0
                 } else {
