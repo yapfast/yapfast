@@ -862,7 +862,7 @@ impl renderer::Headless for Renderer {
 mod tests {
     use super::{Backdrop, Layer, Rectangle, Renderer, within_corners};
     use crate::core::renderer::{Quad, Renderer as _};
-    use crate::core::{Color, Font, Pixels, Size};
+    use crate::core::{Border, Color, Font, Pixels, Size};
     use crate::graphics::{Viewport, damage};
 
     fn rect(x: f32, y: f32, width: f32, height: f32) -> Rectangle {
@@ -1152,6 +1152,46 @@ mod tests {
             assert_eq!(differing, 0, "frame {index}: {differing} pixels differ");
         }
         assert!(kept > 0, "the backdrop was used");
+    }
+
+    #[test]
+    fn a_ring_on_half_pixel_edges_leaves_nothing_when_it_goes() {
+        // At 125%, a call tile's layer at 10 logical pixels starts on a
+        // half pixel (12.5), which the clip mask and the damage clear round
+        // to 13. The speaking ring on the tile's edge was stroked unmasked,
+        // so its outer column and row, 12, stayed green once it went.
+        let scale = 1.25;
+        let tile = rect(10.0, 10.0, 100.0, 80.0);
+        let frame = |ring: bool| {
+            move |renderer: &mut Renderer| {
+                renderer.reset(rect(0.0, 0.0, WIDTH as f32 / scale, HEIGHT as f32 / scale));
+                renderer.fill_quad(
+                    Quad { bounds: rect(0.0, 0.0, WIDTH as f32 / scale, HEIGHT as f32 / scale), ..Quad::default() },
+                    Color::from_rgb(0.2, 0.2, 0.2),
+                );
+                renderer.start_layer(tile);
+                renderer.fill_quad(Quad { bounds: rect(20.0, 20.0, 80.0, 60.0), ..Quad::default() }, Color::from_rgb(0.1, 0.1, 0.1));
+                if ring {
+                    renderer.fill_quad(
+                        Quad {
+                            bounds: tile,
+                            border: Border { color: Color::from_rgb(0.0, 1.0, 0.0), width: 3.0, radius: 8.0.into() },
+                            ..Quad::default()
+                        },
+                        Color::TRANSPARENT,
+                    );
+                }
+                renderer.end_layer();
+            }
+        };
+        let mut window = Window::new();
+        window.draw_scaled_with(scale, frame(false));
+        window.draw_scaled_with(scale, frame(true));
+        window.draw_scaled_with(scale, frame(false));
+        let mut expected = Window::new();
+        expected.draw_scaled_with(scale, frame(false));
+        let differing = window.pixels.iter().zip(&expected.pixels).filter(|(a, b)| a != b).count();
+        assert_eq!(differing, 0, "{differing} pixels left of the ring");
     }
 
     #[test]

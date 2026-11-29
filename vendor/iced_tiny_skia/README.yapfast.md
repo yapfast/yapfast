@@ -308,6 +308,7 @@ change spans several places):
     mask, check the clip rounded to the same pixel edges as the mask and
     damage clear. At fractional scale a call's speaking ring could paint
     pixels outside those edges and leave a thin line when removed.
+    Test in `lib.rs`.
 
 Unmarked lines are iced's. Updating iced means taking the new
 iced_tiny_skia and carrying each marked change over.
