@@ -402,11 +402,8 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     // plain panel reads as the same step down, with the faint seam
     // Discord draws between the toggle and its caret.
     let dimmed = |on: bool, pair: iced::widget::Row<'a, Message>| -> Element<'a, Message> {
-        if !on {
-            return pair.into();
-        }
-        let dark = iced::Color::from_rgba8(0x1e, 0, 0, 0.2);
-        let seam = iced::Color::from_rgba8(0, 0, 0, 0.15);
+        let dark = iced::Color::from_rgba8(0x1e, 0, 0, if on { 0.2 } else { 0.0 });
+        let seam = iced::Color::from_rgba8(0, 0, 0, if on { 0.15 } else { 0.0 });
         stack![
             container(pair)
                 .height(32)
@@ -449,7 +446,10 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         } else {
             None
         };
-        gel.unwrap_or_else(|| tinted_button(ctx, icon, label, alert(on), glyph, message))
+        gel.unwrap_or_else(|| {
+            let face = ctx.look.device_glyph(icon, glyph, alert(on), false);
+            ctx.look.face_button(face, 32.0, label, message).into()
+        })
     };
     let controls = row![
         dimmed(

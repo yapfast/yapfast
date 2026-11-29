@@ -52,6 +52,26 @@ pub fn unread_label(unread: &[Arc<ChatMessage>], more: bool) -> String {
 }
 
 pub(crate) fn timeline<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
+    let ready = !ctx.lanes.timeline.messages.is_empty() || ctx.lanes.timeline.edge.ready;
+    let list = timeline_content(ctx);
+    reveal_messages(ctx, list, ready)
+}
+
+pub(crate) fn reveal_messages<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    list: Element<'a, Message>,
+    ready: bool,
+) -> Element<'a, Message> {
+    crate::widgets::motion::loaded(
+        list,
+        ready,
+        ctx.look.theme.chat,
+        !ctx.layout.reduced_motion(),
+        message_placeholder(ctx.look.theme.raised),
+    )
+}
+
+fn timeline_content<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     if ctx.lanes.timeline.messages.is_empty() {
         return conversation_start(ctx);
     }
@@ -820,36 +840,60 @@ fn direct_welcome<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
 /// Messages on their way: rows the shape of messages, held to the bottom
 /// as the messages will be, each a round face, a name and a line or more.
 pub fn messages_skeleton<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
-    const ROWS: [(f32, &[f32]); 5] = [
-        (92.0, &[380.0, 220.0]),
-        (120.0, &[300.0]),
-        (76.0, &[420.0, 340.0, 160.0]),
-        (104.0, &[260.0]),
-        (88.0, &[360.0, 200.0]),
-    ];
-    let ground = ctx.look.theme.raised;
-    let bone = move |width: f32, height: f32, radius: f32| {
-        container(Space::new())
-            .width(width)
-            .height(height)
-            .style(move |_| rounded(ground, radius))
-    };
-    let mut rows = column![].spacing(22).padding(16).width(Length::Fill);
-    for (name, lines) in ROWS {
-        let mut words = column![bone(name, 12.0, 6.0)]
-            .spacing(8)
-            .padding(Padding::ZERO.top(4));
-        for &line in lines {
-            words = words.push(bone(line, 12.0, 6.0));
-        }
-        rows = rows.push(row![bone(40.0, 40.0, 20.0), words].spacing(16));
+    crate::widgets::motion::skeleton(message_placeholder(ctx.look.theme.raised))
+}
+
+fn message_placeholder(ink: Color) -> impl Fn(&mut iced::Renderer, iced::Rectangle, f32) {
+    use iced::advanced::Renderer as _;
+    move |renderer, bounds, opacity| {
+        const ROWS: [&[f32]; 5] = [
+            &[92.0, 380.0, 220.0],
+            &[120.0, 300.0],
+            &[76.0, 420.0, 340.0, 160.0],
+            &[104.0, 260.0],
+            &[88.0, 360.0, 200.0],
+        ];
+        let height = |lines: &[f32]| 40.0_f32.max(lines.len() as f32 * 20.0 - 4.0);
+        let mut y = bounds.y + bounds.height
+            - 16.0
+            - ROWS.into_iter().map(height).sum::<f32>()
+            - 22.0 * 4.0;
+        renderer.with_layer(bounds, |renderer| {
+            for lines in ROWS {
+                let x = bounds.x + 16.0;
+                crate::widgets::motion::rounded_quad(
+                    renderer,
+                    iced::Rectangle {
+                        x,
+                        y,
+                        width: 40.0,
+                        height: 40.0,
+                    },
+                    20.0,
+                    ink,
+                    opacity,
+                );
+                for (index, &width) in lines.iter().enumerate() {
+                    let width = width.min((bounds.width - 88.0).max(0.0));
+                    if width > 0.0 {
+                        crate::widgets::motion::rounded_quad(
+                            renderer,
+                            iced::Rectangle {
+                                x: x + 56.0,
+                                y: y + 4.0 + 20.0 * index as f32,
+                                width,
+                                height: 12.0,
+                            },
+                            6.0,
+                            ink,
+                            opacity,
+                        );
+                    }
+                }
+                y += height(lines) + 22.0;
+            }
+        });
     }
-    container(rows)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .align_y(Alignment::End)
-        .clip(true)
-        .into()
 }
 
 /// An empty conversation's opening; while it loads, a skeleton of rows.

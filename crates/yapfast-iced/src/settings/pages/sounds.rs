@@ -227,6 +227,7 @@ impl<'a> Page<'a> {
             slider("Event volume", volume, 200, |value| {
                 pref(Pref::SoundVolume(value, false))
             })
+            .spring()
             .on_release(pref(Pref::SoundVolume(volume, true)))
             .view(theme),
             self.flip(
@@ -268,6 +269,7 @@ impl<'a> Page<'a> {
                 slider(name, value, 100, move |value| {
                     pref(Pref::EachSound(index, value, false))
                 })
+                .spring()
                 .on_release(pref(Pref::EachSound(index, value, true)))
                 .view(theme)
             } else {

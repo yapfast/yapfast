@@ -10,7 +10,8 @@ being read (its newest message in view, the window in front) shows neither on
 the rail nor in the DM home's count while its read is on its way to Discord,
 as Discord's client marks it read as it comes; scrolled up, or with the window
 behind another, it shows. Each tile has its pill at the
-rail's edge (open, pointed at, unread), its mentions in a red badge, a
+rail's edge (open, pointed at, unread), its mentions in a red badge that
+briefly grows when its count increases, a
 speaker at its top right, and its name in a tooltip;
 a server out of reach in a Discord outage shows faded, its tooltip "Name
 (unavailable in a Discord outage)". While a server's invites are paused,

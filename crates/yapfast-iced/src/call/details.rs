@@ -304,6 +304,7 @@ pub(super) fn link_card<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
                     bar: theme.accent,
                     height: 26.0,
                     rest_font: BOLD,
+                    reduced_motion: theme.reduced_motion,
                 },
                 Message::Call(Event::Link(LinkEvent::Tab(tab))),
             )

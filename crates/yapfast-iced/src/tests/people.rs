@@ -729,6 +729,25 @@ fn a_room_opened_during_the_member_lists_pause_shows_its_own_members() {
         state.members = Some(Ok(Arc::new(vec![zed])));
     });
     assert_eq!(member_names(&app), ["Zed"], "the new room's, at once");
+    assert!(
+        app.roster.motion.is_none(),
+        "no departures from the previous room"
+    );
+}
+
+#[test]
+fn roster_motion_keeps_visible_departures_until_the_fade_finishes() {
+    let (mut app, _folder) = preview();
+    app.show_roster(false);
+    change(&mut app, |state| {
+        let members = state.members.iter_mut().flatten().next().expect("members");
+        Arc::make_mut(members).retain(|member| member.name != "Riley");
+    });
+    let _ = app.update(Message::Members(crate::members::Event::Due));
+    assert!(!member_names(&app).iter().any(|name| name == "Riley"));
+    let started = app.roster.motion.as_ref().expect("departing row").started;
+    let _ = app.update(Message::Members(crate::members::Event::MotionDone(started)));
+    assert!(app.roster.motion.is_none(), "the departing row is released");
 }
 
 #[test]

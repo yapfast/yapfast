@@ -14,8 +14,11 @@ member list, the DMs, and the lists still to come build on it.
   shows the first three cards of Discord's activity feed (what each person
   plays, listens to or watches, and since when); its eye hides the cards,
   kept in `layout.json`, and its arrow opens the whole feed. Under it a
-  note says the list is loading, why it failed, or that no one else has
-  joined. Hidden (its toggle off, a thread or search in its place), the
+  note and placeholder rows show while the list loads. The rows fade into
+  the roster when it arrives. The note also reports a failure or an empty
+  roster. In the list layout, visible arrivals and departures fade as the
+  roster changes. Online and Do Not Disturb dots transition in colour and
+  shape. Hidden (its toggle off, a thread or search in its place), the
   list keeps no lines, cards or pictures and builds none as the roster
   changes; shown again, it's built as the roster is then.
 - A DM's row (`sidebar/dms.rs`) shows the person's face (or for a group DM

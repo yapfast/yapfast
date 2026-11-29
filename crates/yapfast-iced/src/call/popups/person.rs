@@ -230,6 +230,7 @@ pub fn volumes_view<'a>(ctx: crate::ctx::Ctx<'a>, volumes: &'a Volumes) -> Eleme
         controls::slider(label, value, u32::from(MAX_PERCENT), move |value| {
             Message::Call(Event::Volume(stream, value, false))
         })
+        .spring()
         .on_release(Message::Call(Event::Volume(stream, value, true)))
         .view(theme)
     };

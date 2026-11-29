@@ -529,12 +529,33 @@ impl App {
             .as_deref()
             .filter(|_| self.roster.made.as_ref() == Some(&made))
             .map(|members| (members.as_slice(), self.roster.lines.as_slice()));
-        self.roster.lines = match &members {
+        let lines = match &members {
             Some(members) => {
                 looks::member_lines(state, members, owner.as_deref(), self.theme.dark, before)
             }
             None => Vec::new(),
         };
+        if self.layout.reduced_motion() || members.is_none() || self.roster.room != state.selected {
+            self.roster.motion = None;
+        } else if self
+            .roster
+            .members
+            .as_ref()
+            .zip(members.as_ref())
+            .is_some_and(|(old, new)| !Arc::ptr_eq(old, new))
+        {
+            self.roster.motion = crate::members::RosterMotion::between(
+                &self.roster.lines,
+                &lines,
+                &self.theme,
+                self.themes.member_rows(&self.theme.id),
+                &self.roster.scroll,
+            );
+        }
+        self.roster.lines = lines;
+        if self.roster.room != state.selected {
+            self.roster.room.clone_from(&state.selected);
+        }
         self.roster.made = members.is_some().then_some(made);
         self.roster.members = members;
         self.roster.shown = Some(Instant::now());

@@ -605,25 +605,20 @@ fn voice_volume_slider<'a>(
 ) -> Element<'a, Message> {
     let theme = ctx.look.theme;
     let shown = if tuning.muted { 0.0 } else { tuning.volume };
-    let (fill, rest, knob) = (theme.accent, theme.line, theme.text);
     let slider = iced::widget::vertical_slider(0.0..=1.0, shown, |volume| {
         Message::Voice(Event::Volume(volume))
     })
     .step(0.01)
-    .width(VOICE_SLOT)
-    .style(move |_, _| iced::widget::slider::Style {
-        rail: iced::widget::slider::Rail {
-            backgrounds: (fill.into(), rest.into()),
-            width: TRACK,
-            border: crate::style::round(TRACK / 2.0),
-        },
-        handle: iced::widget::slider::Handle {
-            shape: iced::widget::slider::HandleShape::Circle { radius: 6.0 },
-            background: knob.into(),
-            border_width: 0.0,
-            border_color: Color::TRANSPARENT,
-        },
-    });
+    .width(VOICE_SLOT);
+    let slider = crate::controls::SliderTrack {
+        filled: theme.accent,
+        empty: theme.line,
+        knob: theme.text,
+        thickness: TRACK,
+        radius: 6.0,
+        vertical: true,
+    }
+    .spring(slider, shown, ctx.layout.reduced_motion());
     let (ground, edge) = (theme.raised, theme.edge);
     let boxed = container(slider)
         .padding([6, 0])
@@ -928,7 +923,8 @@ fn media_bar<'a>(
         // Over the button in iced's overlay layer, so the slider takes its
         // presses before what it covers: a sound file's Save, a video's
         // picture, the message above.
-        let slider = (ctx.playback.clip_volume > 0).then(|| volume_slider(video));
+        let slider = (ctx.playback.clip_volume > 0)
+            .then(|| volume_slider(video, ctx.layout.reduced_motion()));
         let mute = crate::popover::Popover::new(mute, slider, crate::popover::Side::Above).gap(0.0);
         bar = bar.push(
             mouse_area(container(mute).width(CLIP_BUTTON))
@@ -970,26 +966,22 @@ fn media_bar<'a>(
 
 /// How loud the video plays, a slider over its mute: a 4 px track
 /// filled in white to a 12 px knob, on dark glass.
-fn volume_slider<'a>(video: &'a yapfast_core::chat::Video) -> Element<'a, Message> {
+fn volume_slider(video: &yapfast_core::chat::Video, reduced_motion: bool) -> Element<'_, Message> {
     let shown = if video.muted { 0.0 } else { video.volume };
     let slider = iced::widget::vertical_slider(0.0..=1.0, shown, |volume| {
         Message::Clip(Clip::Volume(volume))
     })
     .step(0.01)
-    .width(CLIP_BUTTON)
-    .style(|_, _| iced::widget::slider::Style {
-        rail: iced::widget::slider::Rail {
-            backgrounds: (Color::WHITE.into(), TRACK_REST.into()),
-            width: TRACK,
-            border: crate::style::round(TRACK / 2.0),
-        },
-        handle: iced::widget::slider::Handle {
-            shape: iced::widget::slider::HandleShape::Circle { radius: 6.0 },
-            background: Color::WHITE.into(),
-            border_width: 0.0,
-            border_color: Color::TRANSPARENT,
-        },
-    });
+    .width(CLIP_BUTTON);
+    let slider = crate::controls::SliderTrack {
+        filled: Color::WHITE,
+        empty: TRACK_REST,
+        knob: Color::WHITE,
+        thickness: TRACK,
+        radius: 6.0,
+        vertical: true,
+    }
+    .spring(slider, shown, reduced_motion);
     let boxed = container(slider)
         .padding([14, 0])
         .width(CLIP_BUTTON)

@@ -1026,14 +1026,15 @@ impl<'a> super::View<'a> {
         } else {
             ink
         };
-        Some(
+        Some(crate::widgets::motion::pop(
             iced::widget::text(words)
                 .size(14)
                 .font(crate::fonts::BOLD)
                 .color(ink)
-                .wrapping(iced::widget::text::Wrapping::None)
-                .into(),
-        )
+                .wrapping(iced::widget::text::Wrapping::None),
+            badge,
+            !self.cx.layout.reduced_motion(),
+        ))
     }
 
     #[allow(

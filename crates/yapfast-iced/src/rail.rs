@@ -2718,7 +2718,11 @@ impl<'a> View<'a> {
             };
             layers = layers.push(
                 container(crate::theme_effects::slot(
-                    badge,
+                    crate::widgets::motion::pop(
+                        badge,
+                        marks.badge,
+                        !self.cx.layout.reduced_motion(),
+                    ),
                     self.cx,
                     yapfast_core::themes::package::Slot::Mention,
                     Some(theme.rail),

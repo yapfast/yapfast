@@ -162,6 +162,7 @@ impl App {
         if self.follow_protected() {
             tasks.push(self.settle_pass());
         }
+        self.theme.reduced_motion = self.layout.reduced_motion();
         let videos = self
             .win
             .settings

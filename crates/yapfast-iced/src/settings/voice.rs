@@ -395,6 +395,7 @@ impl<'a> Page<'a> {
                         u32::from(MAX_PERCENT),
                         |value| voice_message(Event::Volume(true, value, false)),
                     )
+                    .spring()
                     .on_release(voice_message(Event::Volume(true, mic_volume, true)))
                     .view(theme),
                 ]),
@@ -407,6 +408,7 @@ impl<'a> Page<'a> {
                         u32::from(MAX_PERCENT),
                         |value| voice_message(Event::Volume(false, value, false)),
                     )
+                    .spring()
                     .on_release(voice_message(Event::Volume(false, speaker_volume, true)))
                     .view(theme),
                 ]),
@@ -606,6 +608,7 @@ impl<'a> Page<'a> {
                 voice_message(Event::SoundboardVolume(value, false))
             })
             .mark(false)
+            .spring()
             .on_release(voice_message(Event::SoundboardVolume(board, true)))
             .view(theme),
             form::note(
