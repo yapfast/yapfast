@@ -336,3 +336,111 @@ fn embeds_are_suppressed_behind_a_click_and_links_unfurled() {
         ]
     );
 }
+
+/// A chain's answer about one held hook, as the session announces it: the
+/// helper of `part_15`, for the round's hooks.
+fn answer_more_hook(
+    manifest: &str,
+    hook: HookKind,
+    subject: HookSubject,
+    answer: HookOutcome,
+) -> Option<Notice> {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(directory.path(), manifest, b"not a real module");
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let held = HeldSend {
+        id: 21,
+        draft: Draft {
+            room: String::new(),
+            body: String::new(),
+            reply_to: None,
+            attachments: Vec::new(),
+        },
+        hook,
+        chain: vec![plugin.clone()],
+        deadline: Instant::now() + Duration::from_millis(500),
+        switcher: None,
+    };
+    runtime().block_on(session.on_command(
+        &shared,
+        Request::Hook {
+            held,
+            request: HookRequest { hook, subject },
+        },
+    ));
+    let _activate = next_frame(&written);
+    let frame = next_frame(&written);
+    assert!(
+        session
+            .on_frame(&shared, hook_done(frame.id, answer, Some(plugin)))
+            .is_none()
+    );
+    notices.recv_timeout(Duration::from_millis(300)).ok()
+}
+
+/// A notification's chain shows it as rewritten, through Do Not Disturb,
+/// or keeps it back.
+#[test]
+fn a_notification_is_rewritten_shown_or_kept_back() {
+    use super::super::more_calls::{MoreNotice, Shown};
+    use yapfast_plugin_api::hook::NotificationPending;
+    const GATE: &str = r#"{"api":1,"id":"com.example.gate","name":"Gate",
+        "version":"1.0.0","wasm":"plugin.wasm",
+        "activation":{"on":["event:app_focus"]},
+        "permissions":{"capabilities":["notifications.intercept"]}}"#;
+    let pending = NotificationPending {
+        room: "d:1/2".into(),
+        title: "Ann".into(),
+        body: "hi".into(),
+        dnd: true,
+        ..NotificationPending::default()
+    };
+    let rewritten = NotificationPending {
+        title: "Ann (Friends)".into(),
+        show: true,
+        ..pending.clone()
+    };
+    let shown = answer_more_hook(
+        GATE,
+        HookKind::NotificationPreShow,
+        HookSubject::Notification(pending.clone()),
+        HookOutcome::Changed(HookSubject::Notification(rewritten.clone())),
+    );
+    assert_eq!(
+        shown,
+        Some(Notice::More(MoreNotice::Notification {
+            id: 21,
+            shown: Shown::Changed(rewritten),
+        }))
+    );
+    let kept = answer_more_hook(
+        GATE,
+        HookKind::NotificationPreShow,
+        HookSubject::Notification(pending.clone()),
+        HookOutcome::Block {
+            reason: "silenced".into(),
+        },
+    );
+    assert!(matches!(
+        kept,
+        Some(Notice::More(MoreNotice::Notification {
+            shown: Shown::Dropped,
+            ..
+        }))
+    ));
+    let as_is = answer_more_hook(
+        GATE,
+        HookKind::NotificationPreShow,
+        HookSubject::Notification(pending),
+        HookOutcome::Unchanged,
+    );
+    assert!(matches!(
+        as_is,
+        Some(Notice::More(MoreNotice::Notification {
+            shown: Shown::AsIs,
+            ..
+        }))
+    ));
+}

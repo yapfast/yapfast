@@ -183,6 +183,9 @@ pub enum Capability {
     /// Draw a free-floating layer of its own pictures over the window.
     #[serde(rename = "overlay")]
     Overlay,
+    /// See and change notifications about messages: `notification_pre_show`.
+    #[serde(rename = "notifications.intercept")]
+    NotificationsIntercept,
 }
 
 impl Capability {
@@ -192,7 +195,7 @@ impl Capability {
     /// older version wrote still parses, and the declared list is filtered where
     /// it is read, so a stored name reads back as itself. See
     /// [`Capability::is_implemented`].
-    pub const ALL: [Capability; 52] = [
+    pub const ALL: [Capability; 53] = [
         Capability::Storage,
         Capability::MessagesRead,
         Capability::MessagesIntercept,
@@ -245,6 +248,7 @@ impl Capability {
         Capability::ActivityRead,
         Capability::OAuthLogin,
         Capability::Overlay,
+        Capability::NotificationsIntercept,
     ];
 
     /// Whether anything in this build looks at this capability.
@@ -341,6 +345,7 @@ impl Capability {
             Capability::ActivityRead => "activity.read",
             Capability::OAuthLogin => "oauth.login",
             Capability::Overlay => "overlay",
+            Capability::NotificationsIntercept => "notifications.intercept",
         }
     }
 
@@ -421,6 +426,9 @@ impl Capability {
             Capability::ImagesWeb => "Shows pictures from the sites it lists",
             Capability::ActivityRead => "Sees which game you're playing, even when you hide it",
             Capability::Overlay => "Draws moving pictures over Yapfast's window",
+            Capability::NotificationsIntercept => {
+                "Sees your notifications about messages and can change them, keep them back or show them through Do Not Disturb"
+            }
             Capability::OAuthLogin => {
                 "Asks you to sign in to another site in your browser, and uses that account"
             }

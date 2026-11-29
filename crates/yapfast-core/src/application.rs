@@ -4928,6 +4928,7 @@ impl Application {
             body,
             avatar,
             mention,
+            ..
         } = notification;
         let place = self.state.rooms.iter().find(|known| known.id == room);
         let server = self
@@ -5054,6 +5055,12 @@ impl Application {
                     playback.filter(|playback| self.state.shows_room(&playback.room));
             }
             // Do Not Disturb holds back message notifications, as in Discord.
+            // A plugin that gates notifications hears of it first, even in
+            // Do Not Disturb, which it may show through.
+            #[cfg(feature = "plugins")]
+            Event::Notify(notification) if self.plugins_gate_notifications() => {
+                return self.plugins_hold_alert(notification);
+            }
             Event::Notify(_) if self.state.do_not_disturb() => {}
             Event::Notify(notification) => return vec![Effect::Notify(self.alert(notification))],
             Event::Typing { room, names } => {

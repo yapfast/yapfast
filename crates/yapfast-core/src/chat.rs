@@ -5654,11 +5654,15 @@ impl DiscordAccount {
 
 /// A new message that should notify the person, by their notification settings on its
 /// network.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Notification {
     /// The conversation it came in.
     pub room: String,
     pub author: String,
+    /// Its author's id and the message's, as the timeline names it, for the
+    /// plugins that gate notifications; empty where the network gives none.
+    pub author_id: String,
+    pub message: String,
     /// The message as plain text.
     pub body: String,
     /// The address of the author's picture; see [`DiscordCommand::Pictures`].

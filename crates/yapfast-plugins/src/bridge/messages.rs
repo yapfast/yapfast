@@ -181,6 +181,8 @@ pub enum Notice {
     /// Take away everything every plugin drew, because the store changed under
     /// them: an install, an uninstall or a roll back.
     SlotsReset,
+    /// Round 14b's notices (`more_calls.rs`).
+    More(super::more_calls::MoreNotice),
 }
 
 /// A guest call the application itself has to carry out.

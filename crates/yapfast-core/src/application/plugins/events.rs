@@ -418,6 +418,7 @@ impl Application {
             }
             // The store changed under the instances that drew what's on
             // screen, so all of it goes.
+            News::Notice(Notice::More(notice)) => self.plugins_more_notice(notice),
             News::Notice(Notice::SlotsReset) => {
                 self.state.plugin_title = None;
                 self.state.plugin_overlays.clear();

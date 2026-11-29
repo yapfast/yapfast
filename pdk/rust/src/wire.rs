@@ -634,6 +634,9 @@ pub enum HookKind {
     LinkOpen,
     /// What the quick switcher found for a search (`switcher.rank`).
     SwitcherRank,
+    /// A notification about a message, before it shows
+    /// (`notifications.intercept`).
+    NotificationPreShow,
 }
 
 /// The thing a hook is about.
@@ -651,6 +654,36 @@ pub enum HookSubject {
     Link(LinkPending),
     /// The quick switcher's search and what it found, in Yapfast's order.
     Switcher(SwitcherPending),
+    /// A notification about to show: answer `changed` with its `title`,
+    /// `body` and `show` (true shows it through Do Not Disturb), or `block`.
+    Notification(NotificationPending),
+}
+
+/// A notification about a message, before it shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotificationPending {
+    pub room: String,
+    #[serde(default)]
+    pub message: String,
+    /// Its author's id, and the name the notification shows.
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub author_name: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub mention: bool,
+    /// In a DM or a group DM.
+    #[serde(default)]
+    pub direct: bool,
+    /// Do Not Disturb is on.
+    #[serde(default)]
+    pub dnd: bool,
+    #[serde(default)]
+    pub show: bool,
 }
 
 /// A link on its way to the leaving dialog. Answer with the same `url` and an

@@ -130,3 +130,110 @@ impl Application {
         )
     }
 }
+
+impl Application {
+    /// Whether a plugin gates notifications (`notification_pre_show`).
+    pub(in crate::application) fn plugins_gate_notifications(&self) -> bool {
+        self.plugins_on()
+            && self
+                .state
+                .plugins
+                .as_ref()
+                .is_some_and(|plugins| plugins.gates_notifications())
+    }
+
+    /// Holds a notification while the plugins that gate them answer; it
+    /// shows as Yapfast would when none is asked.
+    pub(in crate::application) fn plugins_hold_alert(
+        &mut self,
+        notification: crate::chat::Notification,
+    ) -> Vec<AppEffect> {
+        let dnd = self.state.do_not_disturb();
+        let direct = self
+            .state
+            .rooms
+            .iter()
+            .find(|room| room.id == notification.room)
+            .is_some_and(|room| room.direct);
+        let pending = yapfast_plugin_api::hook::NotificationPending {
+            room: notification.room.clone(),
+            message: notification.message.clone(),
+            author: notification.author_id.clone(),
+            author_name: notification.author.clone(),
+            title: String::new(),
+            body: notification.body.clone(),
+            mention: notification.mention,
+            direct,
+            dnd,
+            show: !dnd,
+        };
+        let alert = self.alert(notification);
+        let pending = yapfast_plugin_api::hook::NotificationPending {
+            title: alert.title.clone(),
+            ..pending
+        };
+        let held = self
+            .state
+            .plugins
+            .as_mut()
+            .and_then(|plugins| plugins.notification(pending));
+        match held {
+            Some(id) => {
+                if let Some(plugins) = self.state.plugins.as_mut() {
+                    // A notification nobody answers goes when the chain's
+                    // deadline does; these are only a few at a time.
+                    if plugins.held_alerts.len() >= 64 {
+                        plugins.held_alerts.remove(0);
+                    }
+                    plugins.held_alerts.push((id, alert, dnd));
+                }
+                Vec::new()
+            }
+            None if dnd => Vec::new(),
+            None => vec![AppEffect::Notify(alert)],
+        }
+    }
+
+    /// One of round 14b's notices from the bridge.
+    pub(in crate::application) fn plugins_more_notice(
+        &mut self,
+        notice: crate::plugins::bridge::more_calls::MoreNotice,
+    ) -> Vec<AppEffect> {
+        use crate::plugins::bridge::more_calls::{MoreNotice, Shown};
+        use yapfast_plugin_api::hook::NotificationPending;
+        match notice {
+            MoreNotice::Notification { id, shown } => {
+                let Some(plugins) = self.state.plugins.as_mut() else {
+                    return Vec::new();
+                };
+                let Some(place) = plugins
+                    .held_alerts
+                    .iter()
+                    .position(|(held, ..)| *held == id)
+                else {
+                    return Vec::new();
+                };
+                let (_, mut alert, dnd) = plugins.held_alerts.remove(place);
+                match shown {
+                    Shown::AsIs if dnd => Vec::new(),
+                    Shown::AsIs => vec![AppEffect::Notify(alert)],
+                    Shown::Dropped => Vec::new(),
+                    Shown::Changed(changed) if !changed.show => Vec::new(),
+                    Shown::Changed(changed) => {
+                        let words = |text: &str, most: usize| -> Option<String> {
+                            let text = text.trim();
+                            (!text.is_empty()).then(|| text.chars().take(most).collect())
+                        };
+                        if let Some(title) = words(&changed.title, NotificationPending::MAX_TITLE) {
+                            alert.title = title;
+                        }
+                        if let Some(body) = words(&changed.body, NotificationPending::MAX_BODY) {
+                            alert.body = body;
+                        }
+                        vec![AppEffect::Notify(alert)]
+                    }
+                }
+            }
+        }
+    }
+}

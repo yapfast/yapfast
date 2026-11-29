@@ -65,6 +65,9 @@ pub struct PluginState {
     roster: crate::plugins::presence::Roster,
     /// Pictures from the web plugins' drawings show, by plugin and address.
     pub web_pictures: WebPictures,
+    /// Notifications held while the plugins that gate them answer: the
+    /// chain's id, the notification, and whether Do Not Disturb held it.
+    pub held_alerts: Vec<(u64, crate::chat::Alert, bool)>,
 }
 
 /// What a picture from the web is while a drawing shows it.
@@ -192,6 +195,7 @@ impl PluginState {
             presences: crate::plugins::presence::Presences::default(),
             roster: crate::plugins::presence::Roster::default(),
             web_pictures: WebPictures::default(),
+            held_alerts: Vec::new(),
         })
     }
 
@@ -634,6 +638,19 @@ impl PluginState {
     /// is applied here rather than in the helper.
     pub fn observe(&mut self, event: EventEnvelope) {
         self.bridge.observe(event);
+    }
+
+    /// Whether a plugin gates notifications.
+    pub fn gates_notifications(&self) -> bool {
+        self.bridge.gates_notifications()
+    }
+
+    /// Holds a notification for the plugins that gate them.
+    pub fn notification(
+        &mut self,
+        pending: yapfast_plugin_api::hook::NotificationPending,
+    ) -> Option<u64> {
+        self.bridge.notification(pending)
     }
 
     /// The same, for an event the person caused: each plugin told has the
