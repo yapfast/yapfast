@@ -1,5 +1,6 @@
 //! Network settings for places where Discord is blocked or slowed: a proxy
-//! for every HTTPS request and WebSocket Discord's connection makes, and
+//! for every HTTPS request and WebSocket Discord's connection makes and for
+//! the hCaptcha its captchas load ([`crate::captcha`]), and
 //! packets sent before a call's address discovery. Both are off unless the
 //! person turns them on (Settings → Advanced → Network).
 //!

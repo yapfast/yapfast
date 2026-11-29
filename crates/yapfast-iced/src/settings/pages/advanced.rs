@@ -197,7 +197,7 @@ impl<'a> Page<'a> {
             Ok(wanted) => {
                 parts.push(form::note(
                     theme,
-                    "Discord's messages, pictures and the connections calls start with go through it; a call's sound and video don't. Use only a proxy you trust. socks5h:// lets the proxy look up Discord's addresses, where your network's lookups are blocked.",
+                    "Discord's messages, pictures, its captchas and the connections calls start with go through it; a call's sound and video don't. Use only a proxy you trust. socks5h:// lets the proxy look up Discord's addresses, where your network's lookups are blocked.",
                 ));
                 if wanted != yapfast_core::yapfast_discord::net::proxy() {
                     let ink = crate::theme::rgb(theme.text);
