@@ -1146,17 +1146,26 @@ fn progress<'a, M: Clone + 'a>(
         let span = (cell.max - cell.min).max(f32::EPSILON);
         let done = ((at - cell.min) / span).clamp(0.0, 1.0);
         let filled = (done * 1000.0).round() as u16;
-        container(row![
-            container(Space::new())
-                .width(Length::FillPortion(filled))
-                .height(Length::Fixed(thick))
-                .style(move |_| style::rounded(fill, thick / 2.0)),
-            Space::new().width(Length::FillPortion(1000 - filled)),
-        ])
-        .width(width)
-        .height(Length::Fixed(thick))
-        .style(move |_| style::rounded(ground, thick / 2.0))
-        .into()
+        // A share of 0 is no share in iced: a child with FillPortion(0) is
+        // laid out first and takes the whole row, so a full bar drew empty
+        // and an empty one full. Each part is there only with a share.
+        let mut parts = row![];
+        if filled > 0 {
+            parts = parts.push(
+                container(Space::new())
+                    .width(Length::FillPortion(filled))
+                    .height(Length::Fixed(thick))
+                    .style(move |_| style::rounded(fill, thick / 2.0)),
+            );
+        }
+        if filled < 1000 {
+            parts = parts.push(Space::new().width(Length::FillPortion(1000 - filled)));
+        }
+        container(parts)
+            .width(width)
+            .height(Length::Fixed(thick))
+            .style(move |_| style::rounded(ground, thick / 2.0))
+            .into()
     } else {
         let (moved, released) = (message.clone(), message.clone());
         let id = cell.id.clone();
