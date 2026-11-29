@@ -1544,6 +1544,28 @@ impl Form {
         vec![key]
     }
 
+    /// Sets a setting's whole value as the plugin wrote it with
+    /// `settings.set`, by the setting's own rules: a list's rows as its fields
+    /// take them, refused whole when one can't be used. The keys that
+    /// changed; none when it was already that.
+    pub fn replace(&mut self, key: &str, json: &Json) -> Result<Vec<String>, String> {
+        let schema = Arc::clone(&self.schema);
+        let setting = schema
+            .setting(key)
+            .ok_or_else(|| format!("there is no setting named `{key}`"))?;
+        if matches!(setting.kind, Kind::Widget | Kind::Heading) {
+            return Err(format!("`{key}` holds no value"));
+        }
+        let value = setting.kind.read(json)?;
+        if self.values.get(key) == Some(&value) {
+            return Ok(Vec::new());
+        }
+        self.values.0.insert(key.to_owned(), value);
+        self.refused.remove(key);
+        self.forget_rows(key);
+        Ok(vec![key.to_owned()])
+    }
+
     /// Drops what was refused in a list's rows, once they move.
     fn forget_rows(&mut self, key: &str) {
         let prefix = format!("{key}/");
@@ -1739,7 +1761,17 @@ fn write_all(folder: &Path, waiting: &mut BTreeMap<String, Values>) {
 /// Writes one plugin's values, unless the file holds them already.
 pub fn write(folder: &Path, plugin: &str, values: &Values) -> std::io::Result<()> {
     let path = path(folder, plugin);
-    let mut bytes = serde_json::to_vec_pretty(&values.to_json()).map_err(std::io::Error::other)?;
+    // A key the manifest no longer declares stays in the file, so a plugin
+    // that renamed a setting still reads the old value with `settings.saved`.
+    let mut json = values.to_json();
+    if let (Json::Object(written), Ok(text)) = (&mut json, std::fs::read_to_string(&path))
+        && let Ok(Json::Object(saved)) = serde_json::from_str::<Json>(&text)
+    {
+        for (key, value) in saved {
+            written.entry(key).or_insert(value);
+        }
+    }
+    let mut bytes = serde_json::to_vec_pretty(&json).map_err(std::io::Error::other)?;
     bytes.push(b'\n');
     if std::fs::read(&path).is_ok_and(|stored| stored == bytes) {
         return Ok(());
@@ -1864,6 +1896,44 @@ mod tests {
         assert!(
             refused(json!([{ "key": "c", "type": "color", "label": "C", "multiple": true }]))
                 .contains("multiple")
+        );
+    }
+
+    #[test]
+    fn a_plugin_writes_a_list_whole_and_an_old_key_stays_saved() {
+        let mut form = Form::new(Arc::new(word_filter()), word_filter().defaults());
+        let changed = form
+            .replace(
+                "words",
+                &json!([{ "word": "darn", "with": "d*rn", "whole": false }]),
+            )
+            .expect("rows its fields take");
+        assert_eq!(changed, vec!["words".to_owned()]);
+        assert_eq!(form.values.to_json()["words"][0]["word"], json!("darn"));
+        assert!(
+            form.replace("words", &json!([{ "word": "" , "nope": 1 }]))
+                .is_err(),
+            "a row with a field it doesn't have is refused whole"
+        );
+        assert!(
+            form.replace("preview", &json!(1)).is_err(),
+            "a widget holds nothing"
+        );
+        let folder = tempfile::tempdir().expect("a folder");
+        let file = path(folder.path(), "com.example.word-filter");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, r#"{ "old_words": ["heck"], "mode": "hide" }"#).unwrap();
+        write(folder.path(), "com.example.word-filter", &form.values).expect("written");
+        let saved: Json = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(
+            saved["old_words"],
+            json!(["heck"]),
+            "kept though undeclared"
+        );
+        assert_eq!(
+            saved["mode"],
+            json!("replace"),
+            "a declared key is written over"
         );
     }
 

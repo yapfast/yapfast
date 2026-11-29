@@ -1048,6 +1048,18 @@ impl Application {
         else {
             return;
         };
+        // A worse warning still showing isn't replaced by a milder one.
+        let now = crate::clock::now_ms();
+        if self
+            .state
+            .plugin_rate_warning
+            .as_ref()
+            .is_some_and(|shown| {
+                shown.level > warning.level && now.saturating_sub(shown.at) < 12_000
+            })
+        {
+            return;
+        }
         let name = self.plugin_name(&id);
         let route = self.route_words(&warning.route);
         tracing::warn!(plugin, route = %warning.route, level = ?warning.level, recent = warning.recent, "a plugin's Discord requests are near the rate limit");
@@ -1056,7 +1068,7 @@ impl Application {
             name: name.clone(),
             words: warning.words(&name, &route),
             level: warning.level,
-            at: crate::clock::now_ms(),
+            at: now,
         });
     }
 

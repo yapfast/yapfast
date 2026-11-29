@@ -71,9 +71,30 @@ pub struct Kept {
     stamp: u64,
     /// The folders `YAPFAST_PLUGINS_DIR`'s plugins are read from, by id.
     pub folders: BTreeMap<String, PathBuf>,
+    /// The theme shown, as it paints on a person's own profile colours: on
+    /// a dark card and on a light one ([`Kept::keep_cards`]).
+    cards: Option<Box<[Theme; 2]>>,
 }
 
 impl Kept {
+    /// Works out how `theme` paints on a person's own profile colours, for
+    /// the sections plugins draw there, whenever the theme shown changes.
+    pub fn keep_cards(&mut self, theme: &Theme) {
+        self.cards = Some(Box::new([
+            crate::profile::look::on_card(theme, false),
+            crate::profile::look::on_card(theme, true),
+        ]));
+    }
+
+    /// The theme a drawing on a card painted in `inks` takes: the shown one
+    /// on a plain card, the card's own inks on a person's colours.
+    pub fn card<'a>(&'a self, theme: &'a Theme, inks: &crate::profile::look::Inks) -> &'a Theme {
+        match &self.cards {
+            Some(cards) if inks.themed => &cards[usize::from(inks.light)],
+            _ => theme,
+        }
+    }
+
     /// Brings the pictures from the web the drawings show up to what the core
     /// holds of them, and answers the ones nobody has asked for yet.
     fn web_pictures(
@@ -777,7 +798,7 @@ pub fn menu_rows(
                     .take(ui::LABEL_CHARS)
                     .collect::<String>()
                     .into(),
-                icon: None,
+                icon: crate::plugin_tree::kit_icon(&cell.icon),
                 danger: false,
                 // The first of them under a line, after Yapfast's own.
                 separated: rows.is_empty(),
@@ -1153,7 +1174,12 @@ fn annotation_tone(tone: &str) -> yapfast_core::plugins::ui::Tone {
 }
 
 /// What plugins add to a person's card, drawn under it.
-pub fn badges<'a>(ctx: Ctx<'a>, person: &'a str) -> Option<Element<'a, Message>> {
+pub fn badges<'a>(
+    ctx: Ctx<'a>,
+    person: &'a str,
+    inks: &crate::profile::look::Inks,
+) -> Option<Element<'a, Message>> {
+    let ctx = on_card(ctx, inks);
     let theme = ctx.look.theme;
     let mut cards = column![].spacing(4).width(Length::Fill);
     let mut any = false;
@@ -1175,9 +1201,26 @@ pub fn badges<'a>(ctx: Ctx<'a>, person: &'a str) -> Option<Element<'a, Message>>
     any.then(|| cards.into())
 }
 
+/// `ctx` painting on a profile card in `inks`: on a person's own colours
+/// the card has its own inks, light or dark whatever the theme, and a
+/// plugin's drawing takes them as the card's own words do, so it never
+/// draws the theme's dark ink on a dark card.
+fn on_card<'a>(ctx: Ctx<'a>, inks: &crate::profile::look::Inks) -> Ctx<'a> {
+    let theme = ctx.plugin_kept.card(ctx.look.theme, inks);
+    Ctx {
+        look: crate::look::Look { theme, ..ctx.look },
+        ..ctx
+    }
+}
+
 /// The sections plugins add to a person's card and full profile, each
 /// headed by its plugin's name.
-pub fn profile_sections<'a>(ctx: Ctx<'a>, person: &'a str) -> Option<Element<'a, Message>> {
+pub fn profile_sections<'a>(
+    ctx: Ctx<'a>,
+    person: &'a str,
+    inks: &crate::profile::look::Inks,
+) -> Option<Element<'a, Message>> {
+    let ctx = on_card(ctx, inks);
     let theme = ctx.look.theme;
     let mut sections = column![].spacing(12).width(Length::Fill);
     let mut any = false;

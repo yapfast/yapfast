@@ -86,21 +86,19 @@ pub fn rows(
     target_id: &str,
 ) -> Vec<MenuRow> {
     let mut rows = Vec::new();
-    for (added, _) in &overrides.added {
+    for (added, index) in &overrides.added {
         if added.target != target || !added.when.matches(subject) {
             continue;
         }
-        let Some((plugin, action)) = overrides.chosen(&added.action) else {
+        // An added row keeps its plain action and its plugin's place, as a
+        // rail item does; the two together are its id.
+        let Some((plugin, input)) = chosen(overrides, *index, &added.action, target_id) else {
             continue;
         };
         rows.push(MenuRow {
-            act: MenuAct::Plugin(Input::Menu {
-                plugin: plugin.id.clone(),
-                action: action.to_owned(),
-                target: target_id.to_owned(),
-            }),
+            act: MenuAct::Plugin(input),
             label: added.label.clone().into(),
-            icon: None,
+            icon: added.icon.and_then(crate::plugin_tree::kit_icon),
             danger: false,
             separated: true,
             disabled: false,

@@ -866,6 +866,15 @@ that call, in the guest's next event batch, so the plugin sees it without being
 restarted. A plugin that isn't running isn't woken for one: it reads its values
 with `settings.get` when it next starts.
 
+`settings.set` writes one of the plugin's own settings, checked by the same
+rules as the person's typing: a list as its rows (`[{"from": "a", "to": "b"}]`,
+each field as its type takes it, refused whole when one can't be used), a
+picker of several as its ids. `settings.saved` reads a key of the plugin's
+settings file as it was saved, whether or not the manifest still declares it,
+`null` when it never was: the settings file keeps a key the manifest dropped,
+so a plugin that renamed a setting reads the old value once and writes the new
+one.
+
 A read answers from what the application already knows, never by asking a
 network: `app.version`, `app.locale` and `app.theme_mode` give one object
 (`version`, `locale`, `theme_mode`, the system's `time_zone` by its IANA name

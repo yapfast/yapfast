@@ -809,6 +809,75 @@ fn message_actions_and_menu_rows_name_the_message_by_its_timeline_id() {
     assert_eq!(subjects, vec![ITEM], "the menu's row names it by d:<id>");
 }
 
+/// A row a plugin's manifest adds to the message menu shows there, under
+/// the menu's own, and choosing it names the plugin and its plain action.
+#[test]
+fn a_manifest_menu_row_shows_in_the_message_menu() {
+    use crate::menus::MenuAct;
+    use yapfast_core::plugins::Input;
+
+    let (mut app, _data) = preview();
+    let source = folder_plugin_with(
+        r#""menus": [{ "target": "message", "label": "Answer with AI", "action": "answer", "icon": "search" },
+                     { "target": "message", "label": "Copy Text", "action": "copy" }],"#,
+    );
+    load(&mut app, source.path());
+    let index = app.timeline.messages.len() - 1;
+    let _ = crate::menus::open_menu(&mut app, index, iced::Point::new(100.0, 100.0));
+    let menu = app.win.menu.as_ref().expect("the message's menu");
+    let row = menu
+        .rows
+        .iter()
+        .find(|row| row.label == "Answer with AI")
+        .expect("the plugin's row");
+    let MenuAct::Plugin(Input::Menu { plugin, action, .. }) = &row.act else {
+        panic!("the plugin's act, not {:?}", row.act);
+    };
+    assert_eq!((plugin.as_str(), action.as_str()), (PLUGIN, "answer"));
+    // One line over the plugin's rows, its icon drawn, and one line high
+    // unless its words are another row's too.
+    assert!(row.separated);
+    assert_eq!(row.icon, Some(crate::icons::Icon::Search));
+    assert_eq!(row.subtitle, None);
+    let copies: Vec<_> = menu
+        .rows
+        .iter()
+        .filter(|row| row.label.eq_ignore_ascii_case("copy text"))
+        .collect();
+    assert_eq!(copies.len(), 2, "Yapfast's and the plugin's");
+    let theirs = copies.last().expect("the plugin's copy row");
+    assert!(
+        !theirs.separated,
+        "under the same line as the plugin's first"
+    );
+    assert_eq!(
+        theirs.subtitle.as_deref(),
+        Some("Window Test"),
+        "named, as its words are Yapfast's too"
+    );
+}
+
+/// On a person's own dark profile colours, a light theme's plugin section
+/// paints with the card's light inks, as the card's own words do, not the
+/// theme's dark ones; on a plain card it keeps the theme's.
+#[test]
+fn a_profile_section_takes_the_cards_inks() {
+    use crate::profile::look::Inks;
+
+    let (app, _data) = preview();
+    let latte = app.themes.find("catppuccin-latte").expect("a light theme");
+    let mut kept = crate::plugin_slots::Kept::default();
+    kept.keep_cards(&latte);
+    let navy = Inks::new(&latte, Some([0x1a2340, 0x0b1020]), iced::Color::BLACK);
+    let pink = Inks::new(&latte, Some([0xfde2e4, 0xffc8dd]), iced::Color::BLACK);
+    let plain = Inks::new(&latte, None, latte.raised);
+    let on = |inks: &Inks| kept.card(&latte, inks).text;
+    assert_eq!(on(&navy), navy.ink, "white words on a navy card");
+    assert_eq!(on(&pink), pink.ink, "dark words on a pale one");
+    assert_eq!(on(&plain), latte.text, "the theme's own on a plain card");
+    assert_eq!(kept.card(&latte, &navy).muted, navy.ink3);
+}
+
 /// An image cell on Discord's CDN (an avatar `people.get` gave) is asked of
 /// the core's picture store with the avatars on screen, needing no
 /// `images.web`, and shows once the store holds it.

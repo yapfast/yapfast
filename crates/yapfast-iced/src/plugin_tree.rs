@@ -599,7 +599,7 @@ fn cell_body<'a, M: Clone + 'a>(
             let message = message.clone();
             let pressed = id.clone();
             let submitted = set(value.to_owned());
-            form::field(theme, format!("plugin-cell-{id}"), &cell.text, value)
+            boxed_field(theme, format!("plugin-cell-{id}"), &cell.text, value)
                 .on_input(move |text| {
                     message(Act::Edit {
                         id: pressed.clone(),
@@ -1507,7 +1507,7 @@ fn number<'a, M: Clone + 'a>(
         })
     });
     let mut field =
-        form::field(theme, format!("plugin-number-{id}"), "0", value).width(Length::Fixed(96.0));
+        boxed_field(theme, format!("plugin-number-{id}"), "0", value).width(Length::Fixed(96.0));
     if cell.enabled {
         field = field.on_input(edit);
         if let Some(submitted) = submitted {
@@ -1560,7 +1560,7 @@ fn colour<'a, M: Clone + 'a>(
             ..Default::default()
         });
     let wrong = !typed.is_empty() && parsed.is_none();
-    let mut field = form::field(theme, format!("plugin-colour-{id}"), "#rrggbb", typed)
+    let mut field = boxed_field(theme, format!("plugin-colour-{id}"), "#rrggbb", typed)
         .width(Length::Fixed(100.0));
     if cell.enabled {
         field = field.on_input(edit);
@@ -2111,4 +2111,25 @@ mod swap_tests {
             iced::Size::new(Length::Fixed(40.0), Length::Fixed(30.0))
         );
     }
+}
+
+/// A field of a plugin's, as Settings' own with a 1 px edge: a plugin's
+/// fields sit on cards whose fill can be the field's own (bonfire's sunken
+/// is its card's colour), where an edgeless field reads as loose text.
+pub fn boxed_field<'a, M: Clone + 'a>(
+    theme: &Theme,
+    id: impl Into<iced::widget::Id>,
+    placeholder: &'a str,
+    value: &str,
+) -> iced::widget::text_input::TextInput<'a, M> {
+    let edge = theme.line;
+    let ringed = crate::controls::field_style(theme, theme.sunken, true);
+    form::field(theme, id, placeholder, value).style(move |iced_theme, status| {
+        let mut style = ringed(iced_theme, status);
+        if style.border.width == 0.0 {
+            style.border.width = 1.0;
+            style.border.color = edge;
+        }
+        style
+    })
 }

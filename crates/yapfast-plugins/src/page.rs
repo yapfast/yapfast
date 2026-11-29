@@ -93,6 +93,9 @@ pub struct Installed {
     /// Its own settings, from its manifest's `settings`: the form its page
     /// draws, with the values chosen.
     pub settings: Form,
+    /// Why its manifest's settings couldn't be used, in the checker's words,
+    /// when they couldn't: the page says so where they'd be.
+    pub settings_refused: Option<String>,
     /// Its recent log lines, oldest first.
     pub log: Vec<LogLine>,
     /// What its code costs: processor time and calls in the last ten

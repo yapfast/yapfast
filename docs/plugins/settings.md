@@ -89,7 +89,9 @@ draws as a form.
 [`plugins/settings.rs`](../../crates/yapfast-plugins/src/settings.rs)
 checks it as the manifest is read, into a `Schema`: a setting that can't be
 used refuses the whole manifest, with the reason, as
-`setting "mode": option "x" is there twice`.
+`setting "mode": option "x" is there twice`. The plugin's page and its own
+settings page then say so where the settings would be (*Its settings couldn't
+be used*, with the reason), and the log has it, rather than showing none.
 
 ```json
 "settings": [

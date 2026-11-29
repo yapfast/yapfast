@@ -1786,6 +1786,9 @@ impl<'a> Page<'a> {
                 )],
             ));
         }
+        if let Some(refusal) = refused_settings(theme, plugin) {
+            parts.push(refusal);
+        }
         parts.extend(self.sounds(theme, plugin));
         parts.extend(self.looks(theme, plugin));
         if self.cx.layout.plugin_devtools {
@@ -1814,17 +1817,26 @@ impl<'a> Page<'a> {
     fn usage_section(self, theme: &Theme, plugin: &Installed) -> Element<'a, Message> {
         let usage = &plugin.usage;
         let (cpu_mark, memory_mark) = self.heavy_marks();
+        // The value takes the room the label leaves, on one line: the action
+        // column a list row gives its button is too narrow for it.
         let line = |label: &'static str, value: String| -> Element<'a, Message> {
-            list_row(
-                text(label).size(14).color(theme.text),
-                Some(
+            row![
+                text(label)
+                    .size(14)
+                    .color(theme.text)
+                    .wrapping(text::Wrapping::None),
+                container(
                     text(value)
                         .size(14)
                         .color(theme.secondary)
-                        .align_x(iced::alignment::Horizontal::Right)
-                        .into(),
-                ),
-            )
+                        .wrapping(text::Wrapping::None),
+                )
+                .width(Length::Fill)
+                .align_x(Alignment::End),
+            ]
+            .spacing(16)
+            .align_y(Alignment::Center)
+            .into()
         };
         let cap = u64::from(plugin.memory_pages) * 65536;
         let memory = match usage.memory {
@@ -2048,11 +2060,11 @@ impl<'a> Page<'a> {
         }
         let said = scope
             .summary()
-            .unwrap_or_else(|| "Runs everywhere.".to_owned());
+            .unwrap_or_else(|| "Runs everywhere".to_owned());
         body.push(form::note(
             theme,
             format!(
-                "{said} Where it's off it gets no events and holds no sends, and \
+                "{said}. Where it's off it gets no events and holds no sends, and \
                  nothing it draws shows. A server's menu has the same switches under Plugins."
             ),
         ));
@@ -2506,6 +2518,9 @@ impl<'a> Page<'a> {
             format!("{} settings", plugin.name),
             format!("Drawn by the plugin {}", plugin.id),
         )];
+        if let Some(refusal) = refused_settings(theme, plugin) {
+            parts.push(refusal);
+        }
         let drawn =
             self.cx.state.plugin_slots.as_deref().and_then(|slots| {
                 slots.drawn_by(id, yapfast_core::plugins::slots::Slot::SettingsPage)
@@ -2545,7 +2560,8 @@ impl<'a> Page<'a> {
                         ));
                     }
                     let mut shown = self.setting_rows(theme, &embedded.options);
-                    if captioned {
+                    // A caption over a form that draws nothing heads nothing.
+                    if captioned && !shown.is_empty() {
                         shown.insert(
                             0,
                             plugin_tree::draw_rows(paint, &rows[end..at], |act| {
@@ -2899,7 +2915,7 @@ impl<'a> Page<'a> {
             }
             SettingKind::String(spec) => {
                 let text_value = self.draft_or(&key, value);
-                form::field(
+                plugin_tree::boxed_field(
                     theme,
                     format!("plugin-setting-{key}"),
                     &spec.placeholder,
@@ -2948,7 +2964,7 @@ impl<'a> Page<'a> {
                 } else {
                     let at = key.clone();
                     let shown = self.draft_or(&key, value);
-                    form::field(theme, format!("plugin-setting-{key}"), "", &shown)
+                    plugin_tree::boxed_field(theme, format!("plugin-setting-{key}"), "", &shown)
                         .on_input({
                             let at = at.clone();
                             move |text| {
@@ -2965,7 +2981,7 @@ impl<'a> Page<'a> {
             SettingKind::Integer { .. } => {
                 let at = key.clone();
                 let shown = self.draft_or(&key, value);
-                form::field(theme, format!("plugin-setting-{key}"), "", &shown)
+                plugin_tree::boxed_field(theme, format!("plugin-setting-{key}"), "", &shown)
                     .on_input({
                         let at = at.clone();
                         move |text| {
@@ -3359,7 +3375,7 @@ impl<'a> Page<'a> {
             _ => {
                 let shown = self.draft_or(&at, value);
                 let submitted = at.clone();
-                form::field(theme, format!("plugin-list-{at}"), &field.label, &shown)
+                plugin_tree::boxed_field(theme, format!("plugin-list-{at}"), &field.label, &shown)
                     .on_input(move |text| {
                         plugin_message(PluginEvent::Draft {
                             at: at.clone(),
@@ -3542,6 +3558,34 @@ fn installed_row<'a>(
     ]
     .spacing(8)
     .into()
+}
+
+/// The line a plugin page shows where its settings would be when the host
+/// refused them: why, in the checker's words, which the log has too.
+#[cfg(feature = "plugins")]
+fn refused_settings<'a>(theme: &Theme, plugin: &Installed) -> Option<Element<'a, Message>> {
+    let why = plugin.settings_refused.as_ref()?;
+    Some(section(
+        theme,
+        "SETTINGS",
+        [list_card(
+            theme,
+            vec![
+                column![
+                    text("Its settings couldn't be used")
+                        .size(14)
+                        .font(BOLD)
+                        .color(theme.danger),
+                    form::note(
+                        theme,
+                        format!("Yapfast refused the plugin's manifest: {why}. The plugin's author can fix it."),
+                    ),
+                ]
+                .spacing(4)
+                .into(),
+            ],
+        )],
+    ))
 }
 
 /// Whether a plugin is stopped for this session after its failures, which

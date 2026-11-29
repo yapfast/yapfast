@@ -239,13 +239,13 @@ pub(super) fn profile_body<'a>(
     // What a plugin adds to the open person's card: under their own
     // details, above its notes, as the `profile.badges` slot says.
     #[cfg(feature = "plugins")]
-    if let Some(badges) = crate::plugin_slots::badges(ctx, &profile.id) {
+    if let Some(badges) = crate::plugin_slots::badges(ctx, &profile.id, &inks) {
         body = body.push(badges);
     }
     // The sections plugins add to a person's card and full profile, each
     // under its plugin's name (`profile.section`).
     #[cfg(feature = "plugins")]
-    if let Some(sections) = crate::plugin_slots::profile_sections(ctx, &profile.id) {
+    if let Some(sections) = crate::plugin_slots::profile_sections(ctx, &profile.id, &inks) {
         body = body.push(sections);
     }
     // Discord's card shows the first activity on its own tile, with the

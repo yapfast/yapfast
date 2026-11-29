@@ -248,8 +248,14 @@ menu's subject as its `target`:
 | `composer` | The composer's menu | The room |
 | `attach` | The composer's + menu | The room |
 
-`stream`, `game` and `forum_tag` are checked, and no menu draws them yet. `icon` is a
-path in the plugin's directory, which no row draws yet.
+`stream`, `game` and `forum_tag` are checked, and no menu draws them yet. `icon` names
+one of the kit's icons, the same names a button's `icon` takes, and the row draws it
+beside its label; a picture in the plugin's directory isn't drawn yet.
+
+A plugin's rows sit after the menu's own, one line over each plugin's rows, one line
+high. A row shows its plugin's name under it only where another row of the menu has the
+same words, so it never passes for Yapfast's own. A row added to both `user` and
+`user_profile` shows once in a profile's menu.
 
 `when` is a closed set of conditions, not an expression language:
 
