@@ -1745,6 +1745,27 @@ fn pressable<'a, M: Clone + 'a>(
     }
 }
 
+/// A badge's picture, `side` across: the cell's own picture once it is
+/// read, else its icon (one of Yapfast's, in its tone), else its room.
+pub fn badge_picture<'a, M: Clone + 'a>(
+    paint: Paint<'a>,
+    cell: &'a Cell,
+    side: f32,
+) -> Element<'a, M> {
+    if let Some(shown) = drawn(paint, cell, &cell.src, cell.crop, (side, side)) {
+        return shown;
+    }
+    let theme = paint.look.theme;
+    match kit_icon(&cell.icon) {
+        Some(icon) => {
+            let ink = yapfast_plugin_api::text::colour(&cell.colour)
+                .map_or_else(|| tone_colour(theme, cell.tone), crate::style::hex);
+            paint.look.glyph(icon, side as u32, ink).into()
+        }
+        None => Space::new().width(side).height(side).into(),
+    }
+}
+
 /// The width a tile is when its cell gives none.
 const TILE_WIDTH: f32 = 96.0;
 

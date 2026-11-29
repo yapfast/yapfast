@@ -83,7 +83,7 @@ fn title<'a>(words: &'a str, ink: Color) -> Element<'a, Message> {
 /// A stock profile section is only its title and content. An installed
 /// theme that names `card_section` gives it a frame and a 22 px title bar,
 /// as the Slint theme's `SectionBox` did.
-fn section_box<'a>(
+pub(crate) fn section_box<'a>(
     theme: &crate::theme::Theme,
     words: &'a str,
     content: Element<'a, Message>,
@@ -242,12 +242,6 @@ pub(super) fn profile_body<'a>(
     if let Some(badges) = crate::plugin_slots::badges(ctx, &profile.id, &inks) {
         body = body.push(badges);
     }
-    // The sections plugins add to a person's card and full profile, each
-    // under its plugin's name (`profile.section`).
-    #[cfg(feature = "plugins")]
-    if let Some(sections) = crate::plugin_slots::profile_sections(ctx, &profile.id, &inks) {
-        body = body.push(sections);
-    }
     // Discord's card shows the first activity on its own tile, with the
     // edge of the next behind it when there are more; that edge opens the
     // full profile's Activity tab.
@@ -309,6 +303,17 @@ pub(super) fn profile_body<'a>(
     }
     if !look.note.is_empty() {
         body = body.push(text(look.note.as_str()).size(13).color(inks.ink3));
+    }
+    // The sections plugins add to a person's card and full profile
+    // (`profile.section`), each a section as Member Since and Roles are,
+    // after Yapfast's own.
+    #[cfg(feature = "plugins")]
+    {
+        body = body.extend(crate::plugin_slots::profile_sections(
+            ctx,
+            &profile.id,
+            &inks,
+        ));
     }
     if mode == Mode::Card && look.own {
         let pencil = ctx.look.icon(Icon::Pencil, 18, rgb(theme.on_accent));
@@ -1049,19 +1054,24 @@ pub(crate) fn badge_rows<'a>(ctx: crate::ctx::Ctx<'a>, shown: &'a Shown) -> Elem
                     .delay(BADGE_TIP_DELAY),
             );
         }
-        let (ground, edge) = (
-            crate::style::MEMBER_HOVER,
-            crate::style::faded(crate::style::MEMBER_HOVER, 0.33),
-        );
-        rows = rows.push(
-            container(pill)
-                .padding([1, 3])
-                .height(24)
-                .align_y(Alignment::Center)
-                .style(move |_| crate::style::outlined(ground, edge, 8.0)),
-        );
+        rows = rows.push(badge_pill(pill));
     }
     rows.into()
+}
+
+/// A row of badges in Discord's pill: 24 px tall, the member hover's ground
+/// in a faint edge, 8 px corners. A plugin's picture badges are drawn in one.
+pub(crate) fn badge_pill<'a>(pill: iced::widget::Row<'a, Message>) -> Element<'a, Message> {
+    let (ground, edge) = (
+        crate::style::MEMBER_HOVER,
+        crate::style::faded(crate::style::MEMBER_HOVER, 0.33),
+    );
+    container(pill)
+        .padding([1, 3])
+        .height(24)
+        .align_y(Alignment::Center)
+        .style(move |_| crate::style::outlined(ground, edge, 8.0))
+        .into()
 }
 
 /// The tooltip of a badge that levels up, set by Discord's own values:

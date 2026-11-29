@@ -400,7 +400,10 @@ fn every_slot_draws_under_its_plugins_name() {
         .dispatch(yapfast_core::application::Action::ShowProfile { user, large: true });
     let _ = app.sync();
     assert!(shows(&app, "Pronouns checked"), "the profile's section");
-    assert!(shows(&app, "WINDOW TEST"), "headed by its plugin");
+    assert!(
+        shows(&app, "Window Test"),
+        "titled by its plugin, as written, as Member Since is"
+    );
     // A tab in the picker, named by its plugin, showing its drawing.
     let _ = app.key(
         iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),

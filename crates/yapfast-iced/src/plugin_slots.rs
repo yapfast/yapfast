@@ -568,15 +568,7 @@ pub fn dialog<'a>(ctx: Ctx<'a>, subject: &'a str) -> Option<Element<'a, Message>
     // What the plugin said its dialog is about, else the conversation.
     let subject = drawn.tree.subject.as_deref().unwrap_or(subject);
     let close = dismissed(&plugin.id, Slot::Dialog);
-    let (title, rest) = match drawn.tree.rows.split_first() {
-        Some((first, rest))
-            if first.cells.len() == 1
-                && matches!(first.cells[0].kind, Kind::Title | Kind::Heading) =>
-        {
-            (first.cells[0].text.as_str(), rest)
-        }
-        _ => (plugin.name.as_str(), drawn.tree.rows.as_slice()),
-    };
+    let (title, rest) = titled(&drawn.tree, &plugin.name, false);
     let head = ctx.look.dialog_head_saying(
         title,
         close.clone(),
@@ -1305,7 +1297,10 @@ fn annotation_tone(tone: &str) -> yapfast_core::plugins::ui::Tone {
     }
 }
 
-/// What plugins add to a person's card, drawn under it.
+/// What plugins add to a person's card, under their own details. A drawing
+/// of pictures alone (images, icons) is a row of badges, each 20 px in
+/// Discord's badge pill as the person's own badges are, its tooltip its words
+/// and its plugin; anything else is drawn as it is, its plugin named on hover.
 pub fn badges<'a>(
     ctx: Ctx<'a>,
     person: &'a str,
@@ -1316,21 +1311,53 @@ pub fn badges<'a>(
     let mut cards = column![].spacing(4).width(Length::Fill);
     let mut any = false;
     for (drawn, plugin) in shown_for(ctx, Slot::ProfileBadges, person) {
-        // Each plugin's badges sit under its name, so a badge that says
-        // "Staff" reads as that plugin's word and not Yapfast's or Discord's.
-        cards = cards.push(
-            column![
-                text(format!("From {}", plugin.name))
-                    .size(11)
-                    .font(BOLD)
-                    .color(theme.muted),
-                draw(ctx, drawn, plugin, person),
-            ]
-            .spacing(2),
-        );
         any = true;
+        if let Some(pill) = badge_pictures(ctx, drawn, plugin) {
+            cards = cards.push(pill);
+            continue;
+        }
+        let drawing = credited_over(ctx, plugin, draw(ctx, drawn, plugin, person));
+        cards = cards.push(if ctx.layout.plugin_credits {
+            drawing
+        } else {
+            named_on_rest(theme, plugin, drawing)
+        });
     }
     any.then(|| cards.into())
+}
+
+/// A drawing of pictures alone as a badge pill, or `None` for any other.
+fn badge_pictures<'a>(
+    ctx: Ctx<'a>,
+    drawn: &'a Drawn,
+    plugin: &'a PluginName,
+) -> Option<Element<'a, Message>> {
+    let cells: Vec<&Cell> = drawn.tree.rows.iter().flat_map(|row| &row.cells).collect();
+    let picture = |cell: &&Cell| {
+        matches!(cell.kind, Kind::Image | Kind::Icon)
+            && (!cell.src.is_empty() || plugin_tree::kit_icon(&cell.icon).is_some())
+    };
+    if cells.is_empty() || !cells.iter().all(picture) {
+        return None;
+    }
+    let theme = ctx.look.theme;
+    let paint = ctx.plugin_kept.paint(ctx, plugin, Slot::ProfileBadges);
+    let mut pill = row![].spacing(2).align_y(Alignment::Center);
+    for cell in cells.into_iter().take(12) {
+        let face = plugin_tree::badge_picture(paint, cell, 20.0);
+        let said = if cell.tooltip.is_empty() {
+            cell.text.as_str()
+        } else {
+            cell.tooltip.as_str()
+        };
+        let tip = if said.is_empty() {
+            credit_line(&plugin.name)
+        } else {
+            format!("{said} \u{b7} {}", credit_line(&plugin.name))
+        };
+        pill = pill.push(tooltip(face, controls::tip(theme, tip), tooltip::Position::Top).gap(6));
+    }
+    Some(crate::profile::body::badge_pill(pill))
 }
 
 /// `ctx` painting on a profile card in `inks`: on a person's own colours
@@ -1345,33 +1372,49 @@ fn on_card<'a>(ctx: Ctx<'a>, inks: &crate::profile::look::Inks) -> Ctx<'a> {
     }
 }
 
-/// The sections plugins add to a person's card and full profile, each
-/// headed by its plugin's name.
+/// The sections plugins add to a person's card and full profile, each one
+/// of the card's own sections (`profile::body::section_box`, as Member Since
+/// and Roles): its title, as written, in the card's ink (a theme's section
+/// frame round it), over its drawing. The title is the drawing's first row
+/// when that is a title, a heading or a caption alone, else the plugin's
+/// name.
 pub fn profile_sections<'a>(
     ctx: Ctx<'a>,
     person: &'a str,
     inks: &crate::profile::look::Inks,
-) -> Option<Element<'a, Message>> {
+) -> Vec<Element<'a, Message>> {
     let ctx = on_card(ctx, inks);
     let theme = ctx.look.theme;
-    let mut sections = column![].spacing(12).width(Length::Fill);
-    let mut any = false;
-    for (drawn, plugin) in shown_for(ctx, Slot::ProfileSection, person) {
-        sections = sections.push(
-            column![
-                text(plugin.name.to_uppercase())
-                    .size(12)
-                    .font(BOLD)
-                    .color(theme.muted),
-                container(draw(ctx, drawn, plugin, person))
-                    .width(Length::Fill)
-                    .clip(true),
-            ]
-            .spacing(6),
-        );
-        any = true;
+    shown_for(ctx, Slot::ProfileSection, person)
+        .into_iter()
+        .map(|(drawn, plugin)| {
+            let (title, rest) = titled(&drawn.tree, &plugin.name, true);
+            let body = container(plugin_tree::draw_rows(
+                ctx.plugin_kept.paint(ctx, plugin, Slot::ProfileSection),
+                rest,
+                acted(&plugin.id, Slot::ProfileSection, person),
+            ))
+            .width(Length::Fill)
+            .clip(true);
+            crate::profile::body::section_box(theme, title, body.into(), inks.ink, true)
+        })
+        .collect()
+}
+
+/// A drawing's title and the rows under it: its first row when that is a
+/// title or a heading alone (a caption too, with `captions`), else `name`
+/// over all of its rows.
+fn titled<'a>(tree: &'a Tree, name: &'a str, captions: bool) -> (&'a str, &'a [ui::Row]) {
+    match tree.rows.split_first() {
+        Some((first, rest))
+            if first.cells.len() == 1
+                && (matches!(first.cells[0].kind, Kind::Title | Kind::Heading)
+                    || (captions && first.cells[0].kind == Kind::Caption)) =>
+        {
+            (first.cells[0].text.as_str(), rest)
+        }
+        _ => (name, tree.rows.as_slice()),
     }
-    any.then(|| sections.into())
 }
 
 /// What plugins show over the account, always, in or out of a call
