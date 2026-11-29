@@ -1476,8 +1476,9 @@ fn preview<'a>(palette: &palette::Theme, width: f32) -> Element<'a, Message> {
 
 impl<'a> Page<'a> {
     /// Appearance's "Use the system title bar", where Yapfast can draw its
-    /// own: the desktop's way until it's chosen. Under the desktop's,
-    /// "Show Discord's bar under it".
+    /// own: the desktop's way until it's chosen; then "Show Discord's bar
+    /// under it" under the desktop's, or "Show Discord's bar in it" in
+    /// Yapfast's own.
     pub(super) fn title_bar_switch(self) -> Element<'a, Message> {
         if !crate::window_bar::offered() {
             return Space::new().into();
@@ -1492,20 +1493,31 @@ impl<'a> Page<'a> {
         )
         .description("Your desktop draws the window's title bar and buttons, as on its other windows. Off, Yapfast draws its own.")
         .view(self.cx.look);
-        if !system {
-            return title_bar;
-        }
-        // Under the desktop's bar, Discord's own may go, for the room it
-        // takes or the two bars it makes.
+        // Discord's own bar may go in either, for the room it takes or the
+        // two bars it makes; its Inbox and Help move to the channel's
+        // header.
         let discord_bar = self.cx.layout.discord_bar.unwrap_or(true);
+        let (label, off) = if system {
+            (
+                "Show Discord's bar under it",
+                "Off, the desktop's title bar alone, and the Inbox and Help in the channel's header.",
+            )
+        } else {
+            (
+                "Show Discord's bar in it",
+                "Off, a slim bar keeps only the window's buttons, and the Inbox and Help go to the channel's header.",
+            )
+        };
         let under = switch(
-            "Show Discord's bar under it",
+            label,
             discord_bar,
             Some(crate::app::settings(SettingsEvent::Pref(
                 super::pages::Pref::DiscordBar(!discord_bar),
             ))),
         )
-        .description("Back and Forward, where you are, the Inbox and Help, as Discord's app always shows them. Off, the desktop's title bar alone.")
+        .description(format!(
+            "Back and Forward, where you are, the Inbox and Help, as Discord's app always shows them. {off}"
+        ))
         .view(self.cx.look);
         iced::widget::column![title_bar, under]
             .spacing(form::GAP)

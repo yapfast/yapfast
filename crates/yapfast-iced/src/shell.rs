@@ -95,8 +95,8 @@ pub struct Shell {
     /// out.
     pub own_title_bar: bool,
     /// Under the desktop's own title bar, or none, Discord's bar still
-    /// shows, without the window's buttons; the tests lay the window out
-    /// without it unless one asks.
+    /// shows, without the window's buttons, unless Appearance turned it
+    /// off; the tests lay the window out without it unless one asks.
     pub bar_under_frame: bool,
     /// That the GPU failed to start, until the banner is dismissed.
     pub gpu_notice: bool,

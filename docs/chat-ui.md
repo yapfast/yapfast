@@ -557,7 +557,10 @@ buttons, as Discord's client always shows it: where you are, back and
 forward, Inbox and Help; it neither moves nor resizes the window. Appearance's
 "Show Discord's bar under it", shown while the system title bar is used and
 on by default, takes it away for the desktop's bar alone (`discord_bar` in
-`layout.json`), as GNOME's own bar over it makes two. "Use the
+`layout.json`), as GNOME's own bar over it makes two; with Yapfast's own bar
+the same setting reads "Show Discord's bar in it" and leaves a 22px bar with
+the window's buttons alone. Either way the Inbox and Help move to the
+channel's header, the inbox opening under it. "Use the
 system title bar" in Appearance overrides it either way
 (`system_title_bar` in `layout.json`) and applies at once. Each window is
 made with the desktop's frame or without it, so the window is made again
