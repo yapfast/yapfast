@@ -523,21 +523,26 @@ fn this_account_in_a_call_on_another_client_says_so_under_its_channel() {
     assert!(tip_above(&mut app), "Connected on another client");
 }
 
-/// The account card drawn alone, 300 px wide.
+/// The account card drawn alone, 376 px wide: under the stock rail and
+/// sidebar.
 fn account_card(app: &App) -> iced_test::Simulator<'_, Message> {
+    account_card_at(app, 376.0)
+}
+
+fn account_card_at(app: &App, width: f32) -> iced_test::Simulator<'_, Message> {
     iced_test::Simulator::with_size(
         iced::Settings::default(),
-        iced::Size::new(300.0, crate::account::HEIGHT + crate::account::INSET),
+        iced::Size::new(width, crate::account::HEIGHT + crate::account::INSET),
         crate::account::view(app.ctx()),
     )
 }
 
-/// What a click on the account card's microphone sends: the card is 284
+/// What a click on the account card's microphone sends: the card is 360
 /// px from 8 px in, its controls 14 px from its end, the cog, both
 /// devices' toggles with their carets 5 px apart.
 fn account_mic_click(app: &App) -> Vec<Message> {
     let mut ui = account_card(app);
-    ui.point_at(iced::Point::new(148.0, crate::account::HEIGHT / 2.0));
+    ui.point_at(iced::Point::new(224.0, crate::account::HEIGHT / 2.0));
     ui.simulate(iced_test::simulator::click());
     ui.into_messages().collect()
 }
@@ -736,7 +741,7 @@ fn the_account_cards_cog_opens_settings_where_they_were_last() {
     let click_cog = |app: &mut App| {
         let messages: Vec<Message> = {
             let mut ui = account_card(app);
-            ui.point_at(iced::Point::new(262.0, crate::account::HEIGHT / 2.0));
+            ui.point_at(iced::Point::new(338.0, crate::account::HEIGHT / 2.0));
             ui.simulate(iced_test::simulator::click());
             ui.into_messages().collect()
         };
@@ -910,7 +915,7 @@ fn the_account_cards_carets_sit_at_the_middle_of_their_toggles() {
     // press 8 px above or below the card's middle is on it.
     for off in [-8.0, 8.0] {
         let mut ui = account_card(&app);
-        ui.point_at(iced::Point::new(174.0, crate::account::HEIGHT / 2.0 + off));
+        ui.point_at(iced::Point::new(250.0, crate::account::HEIGHT / 2.0 + off));
         ui.simulate(iced_test::simulator::click());
         assert!(
             ui.into_messages()
@@ -918,6 +923,45 @@ fn the_account_cards_carets_sit_at_the_middle_of_their_toggles() {
             "{off} px from the middle"
         );
     }
+}
+
+/// Under the narrowest sidebar the name keeps its room: the carets go, the
+/// name is cut rather than drawn over the buttons, and the mic's menu
+/// stays on a right click.
+#[test]
+fn a_narrow_account_card_gives_the_name_the_room() {
+    use crate::call::{Event, Popup};
+    let (mut app, _folder) = preview();
+    app.account.name = "a name far too long for the card".into();
+    // The stock rail (72 px) and the narrowest sidebar (180 px).
+    let mut ui = account_card_at(&app, 252.0);
+    let name = ui.find("a name far too long for the card");
+    assert!(name.is_err(), "the name is cut");
+    // The card is 236 px from 8 px in; its three buttons, without their
+    // carets, end 14 px from its end, 5 px apart: the mic is the first,
+    // from 124 px, and the headphones follow it at once.
+    ui.point_at(iced::Point::new(140.0, crate::account::HEIGHT / 2.0));
+    ui.simulate([
+        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+            iced::mouse::Button::Right,
+        )),
+        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+            iced::mouse::Button::Right,
+        )),
+    ]);
+    assert!(
+        ui.into_messages()
+            .any(|message| matches!(message, Message::Call(Event::Open(Popup::Input)))),
+        "the mic's right click opens its menu"
+    );
+    let mut ui = account_card_at(&app, 252.0);
+    ui.point_at(iced::Point::new(166.0, crate::account::HEIGHT / 2.0));
+    ui.simulate(iced_test::simulator::click());
+    assert!(
+        ui.into_messages()
+            .any(|message| matches!(message, Message::Account(crate::account::Event::Deafen))),
+        "no caret between them"
+    );
 }
 
 /// The preview's Friends server as a Discord one, with a voice channel

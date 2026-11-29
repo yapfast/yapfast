@@ -211,14 +211,19 @@ build, a dot instead: the accent in the preview, green online, grey
 offline), the name and status (the username under the
 pointer), with the account's nameplate filling the card (`PlateRow::account`:
 .4 strong, .6 and playing under the pointer, its palette from .1 to .4), and
-the mic, headphones and Settings. The avatar and the name open the
+the mic, headphones and Settings. The name and status get the room first,
+as Discord's: they're cut with "…", the whole name in a tooltip under the
+pointer, and where the buttons would leave them less than 80 px the
+carets go, the menus staying on a right click of the mic and the
+headphones. The avatar and the name open the
 status's popover once Discord is linked. Right-click the account avatar
 in the dock or click the larger avatar in the popover to open it in the
 image viewer. Without a linked Discord account, clicking the dock avatar
 opens it directly when an image is available. The mic and headphones mute and
 deafen in a call, greyed while it joins or leaves; out of
 one they set whether the next call starts unmuted or deafened. The carets
-beside the mic and headphones open the input and output menus, and a muted
+beside the mic and headphones, or a right click on either, open the input
+and output menus, and a muted
 or deafened one sits on a dark ground with a faint seam before its caret. Settings
 open on the section they last showed (`Window::settings_section`), My
 Account at first. While
