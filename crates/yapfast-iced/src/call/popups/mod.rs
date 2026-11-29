@@ -50,6 +50,7 @@ pub(super) fn open_popup(app: &mut App, popup: Popup) -> Task<Message> {
             }
             app.call.popup = Some(popup);
         }
+        Popup::SoundboardVolume => app.call.popup = Some(popup),
         Popup::Soundboard => {
             let pictures: Vec<String> = app
                 .client
@@ -94,6 +95,7 @@ pub fn close_popup(app: &mut App) {
     app.call.share = None;
     app.call.share_listing = None;
     app.call.listing = false;
+    app.call.soundboard_volume = None;
     app.call.meter = None;
 }
 
@@ -128,6 +130,12 @@ pub fn call_popup_view<'a>(
                 width,
             )
         }
+        Popup::SoundboardVolume => (
+            container(device::call_soundboard_slider(ctx))
+                .padding([10, 14])
+                .into(),
+            DEVICE_WIDTH,
+        ),
         Popup::Soundboard => (
             crate::call::popups::soundboard::soundboard(ctx),
             SOUNDBOARD_WIDTH,

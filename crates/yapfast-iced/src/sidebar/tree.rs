@@ -812,7 +812,7 @@ impl<'a> super::View<'a> {
             .map(|row| height(&self.s.rows, row, theme, gap))
             .sum::<f32>()
             + super::END;
-        let viewport = self.s.scroll;
+        let viewport = self.s.scroll.within(total);
         let mut list = Rows::new(total);
         let mut top = 0.0;
         for row in &self.s.tree {
