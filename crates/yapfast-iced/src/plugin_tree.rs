@@ -569,11 +569,11 @@ fn cell_body<'a, M: Clone + 'a>(
     };
     // A notice's words are 15 px, as Yapfast's own notices' are.
     let strip = matches!(paint.slot, Slot::Toast | Slot::Banner);
-    // A dialog's plain words are in the secondary ink under its title, as
-    // the body of Yapfast's own dialogs is.
+    // A dialog's plain words are in the muted ink under its title, as
+    // the body of Yapfast's own dialogs is (`form::note`).
     let words_ink =
         if paint.slot == Slot::Dialog && cell.tone == Tone::Normal && cell.colour.is_empty() {
-            theme.secondary
+            theme.muted
         } else {
             ink
         };
