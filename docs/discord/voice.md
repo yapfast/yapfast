@@ -505,9 +505,11 @@ so does Yapfast, in its layout.
 
 ### Soundboard volume and entrance sounds
 
-Settings, Voice & video, has Discord's soundboard volume, a slider from 0%
-to 100%, and the account's entrance sounds, both kept by Discord for every
-client in the first settings, `PreloadedUserSettings`. The volume is
+Discord's soundboard volume is a slider from 0% to 100%. It is in Settings
+under Voice & video and in the menu that opens when you right-click Open
+Soundboard, as in Discord's client (its output device menu has no such
+slider). Voice & video also has the account's entrance sounds. Discord
+keeps both settings for every client in `PreloadedUserSettings`. The volume is
 `voice_and_video.soundboard_settings.volume` (fields 5, 9, 1), a float
 Discord stores on its slider's curve, (slider / 100)^2.8 × 100, the same
 curve as the volume sliders; sounds play at that over 100. Letting go of
