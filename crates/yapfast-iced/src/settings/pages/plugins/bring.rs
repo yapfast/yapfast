@@ -1027,10 +1027,15 @@ impl<'a> Page<'a> {
                         } else {
                             "On already"
                         };
-                        return list_row(
+                        // Lined up with the rows that have a box.
+                        return row![
+                            Space::new().width(18),
                             words,
-                            Some(text(said).size(12).color(theme.muted).into()),
-                        );
+                            text(said).size(12).color(theme.muted),
+                        ]
+                        .spacing(12)
+                        .align_y(Alignment::Center)
+                        .into();
                     }
                     let key = key_built_in(at);
                     let ticked = state.ticked(&key, starts_ticked(row, layout));
