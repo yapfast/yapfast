@@ -63,7 +63,8 @@ The call's views and what they do are in `call/`.
   dragged and is kept in `layout.json` when let go, and on the input side
   the microphone's level, measured only while the menu shows and read
   as it's drawn, and the noise suppression kind. Right-clicking deafen
-  opens the output menu, which also has Discord's Soundboard volume slider.
+  opens the output menu, as Discord's does, and right-clicking the
+  soundboard button opens Discord's Soundboard volume slider on its own.
 - Go Live's menu (`call/popups/share.rs`) lists what to share: screen and
   window previews two to a row, the system dialog where supported and the
   available cameras, which scroll past two rows of previews. The preview

@@ -654,16 +654,21 @@ fn the_input_menu_measures_the_microphone_only_while_it_shows() {
 }
 
 #[test]
-fn the_output_menu_has_the_discord_soundboard_volume() {
+fn right_clicking_the_soundboard_opens_its_volume_alone() {
     let (mut app, _folder, _) = in_call();
     super::change(&mut app, |state| {
         state.discord_linked = true;
         state.soundboard_volume = 100.0;
     });
-    let _ = app.update(crate::app::Message::Call(Event::Open(Popup::Input)));
-    assert!(!shows(&app, "Soundboard volume"));
+    // Discord's output menu has no soundboard slider.
     let _ = app.update(crate::app::Message::Call(Event::Open(Popup::Output)));
+    assert!(!shows(&app, "Soundboard volume"));
+
+    let _ = app.update(crate::app::Message::Call(Event::Open(
+        Popup::SoundboardVolume,
+    )));
     assert!(shows(&app, "Soundboard volume"));
+    assert!(!shows(&app, "Output Volume"));
     let _ = app.update(crate::app::Message::Call(Event::SoundboardVolume(
         37, false,
     )));
@@ -673,12 +678,6 @@ fn the_output_menu_has_the_discord_soundboard_volume() {
     )));
     assert_eq!(app.call.soundboard_volume, None);
     assert!(!shows(&app, "37%"));
-
-    let _ = app.update(crate::app::Message::Call(Event::Open(
-        Popup::SoundboardVolume,
-    )));
-    assert!(shows(&app, "Soundboard volume"));
-    assert!(!shows(&app, "Output Volume"));
     let _ = app.update(crate::app::Message::Call(Event::SoundboardVolume(
         45, false,
     )));

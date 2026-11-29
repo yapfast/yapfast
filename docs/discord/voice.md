@@ -506,9 +506,9 @@ so does Yapfast, in its layout.
 ### Soundboard volume and entrance sounds
 
 Discord's soundboard volume is a slider from 0% to 100%. It is in Settings
-under Voice & video and in the output menu that opens when you right-click
-deafen. Right-clicking Open Soundboard opens the slider directly.
-Voice & video also has the account's entrance sounds. Discord
+under Voice & video and in the menu that opens when you right-click Open
+Soundboard, as in Discord's client (its output device menu has no such
+slider). Voice & video also has the account's entrance sounds. Discord
 keeps both settings for every client in `PreloadedUserSettings`. The volume is
 `voice_and_video.soundboard_settings.volume` (fields 5, 9, 1), a float
 Discord stores on its slider's curve, (slider / 100)^2.8 × 100, the same

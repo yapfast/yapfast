@@ -242,10 +242,6 @@ pub(super) fn device_menu<'a>(ctx: crate::ctx::Ctx<'a>, input: bool) -> Element<
                 }),
             );
         }
-    } else if crate::settings::discord_linked(ctx.state) {
-        menu = menu
-            .push(separator(theme))
-            .push(container(call_soundboard_slider(ctx)).padding([4, 8]));
     }
     menu.push(separator(theme))
         .push(crate::call::popups::popup_row(

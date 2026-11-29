@@ -528,7 +528,7 @@ fn leave_new(cx: &mut Cx<'_>, section: Section) {
 }
 
 /// Whether this account is linked to Discord, so its pages show.
-pub(crate) fn discord_linked(state: &AppState) -> bool {
+fn discord_linked(state: &AppState) -> bool {
     state.discord_linked || state.servers.iter().any(|server| server.discord)
 }
 
