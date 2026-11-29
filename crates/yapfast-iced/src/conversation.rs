@@ -346,6 +346,21 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
             1.0,
             app.theme.outline,
         ));
+    } else if let Some(panel) = plugin_aside(app) {
+        let panel = crate::theme_art::surface(
+            panel,
+            app.ctx(),
+            yapfast_core::themes::package::art::ArtSurface::Aside,
+        );
+        body = body.push(crate::theme_art::outlined(
+            panel,
+            app.ctx(),
+            yapfast_core::themes::layout::BorderPlace::Panes,
+            "panel",
+            0.0,
+            1.0,
+            app.theme.outline,
+        ));
     } else if !members_left && let Some(members) = members.take() {
         body = body.push(members);
     } else if crate::profile::panel_shown(app)
@@ -409,7 +424,8 @@ pub fn chat_right(app: &App) -> f32 {
         - navigation
         - if crate::search::search_shown(app) {
             crate::search::WIDTH
-        } else if crate::thread::aside_shown(app) {
+        } else if crate::thread::aside_shown(app) || plugin_aside_shown(app) {
+            // A plugin's side panel is as wide as the thread's.
             crate::thread::aside_width(app)
         } else if crate::header::members_shown(app)
             && app
@@ -431,6 +447,30 @@ pub fn chat_right(app: &App) -> f32 {
         } else {
             0.0
         }
+}
+
+/// A plugin's side panel (`aside`), while one draws and nothing of
+/// Yapfast's shows beside the conversation.
+#[cfg(feature = "plugins")]
+fn plugin_aside(app: &App) -> Option<Element<'_, Message>> {
+    plugin_aside_shown(app)
+        .then(|| crate::plugin_slots::aside_panel(app.ctx()))
+        .flatten()
+}
+
+#[cfg(not(feature = "plugins"))]
+fn plugin_aside(_: &App) -> Option<Element<'_, Message>> {
+    None
+}
+
+#[cfg(feature = "plugins")]
+fn plugin_aside_shown(app: &App) -> bool {
+    crate::plugin_slots::aside_shown(app)
+}
+
+#[cfg(not(feature = "plugins"))]
+fn plugin_aside_shown(_: &App) -> bool {
+    false
 }
 
 #[cfg(feature = "plugins")]

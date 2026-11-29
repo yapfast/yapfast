@@ -218,6 +218,12 @@ impl PluginState {
         self.bridge.keybind_actions()
     }
 
+    /// The enabled plugin that takes a click on a sidebar row (`row_clicks`)
+    /// in place of the room opening.
+    pub fn row_click_taker(&self, click: &str) -> Option<PluginId> {
+        self.bridge.row_click_taker(click)
+    }
+
     /// The sound a plugin plays for one of Yapfast's sound events, and which
     /// plugin, when one replaces it.
     pub fn sound_for(&self, event: &str) -> Option<(PluginId, Vec<u8>)> {

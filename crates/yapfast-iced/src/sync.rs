@@ -146,6 +146,13 @@ pub fn lists_key(state: &yapfast_core::application::AppState, theme: &str) -> u6
         .as_deref()
         .map(yapfast_core::plugins::slots::Slots::place_changes)
         .hash(&mut hasher);
+    // What plugins mark the rows with, which may keep a row out of the list.
+    #[cfg(feature = "plugins")]
+    state
+        .plugin_slots
+        .as_deref()
+        .map(|slots| slots.changes(yapfast_core::plugins::slots::Slot::ChannelRows))
+        .hash(&mut hasher);
     hasher.finish()
 }
 

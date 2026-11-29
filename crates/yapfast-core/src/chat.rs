@@ -2981,6 +2981,25 @@ pub enum PluginAsk {
     },
     /// The `spotify.*` calls.
     Spotify(yapfast_plugin_api::account::SpotifyAction),
+    /// `discord.invite`, by the invite's code.
+    Invite { code: String },
+    /// `discord.moderate`, checked: the server's and the member's Discord ids.
+    Moderate(yapfast_plugin_api::call::Moderate),
+    /// `servers.arrange`, checked: each entry a folder (its Discord id, name
+    /// and colour) or one server, by its Discord id.
+    Arrange(Vec<ArrangedEntry>),
+}
+
+/// One place of the server list `servers.arrange` writes: a folder by its
+/// Discord id (empty for a server on its own), its name and colour, and its
+/// servers' Discord ids.
+#[cfg(feature = "plugins")]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ArrangedEntry {
+    pub folder: String,
+    pub name: Option<String>,
+    pub color: Option<u32>,
+    pub servers: Vec<String>,
 }
 
 /// Commands only the linked Discord account carries out.
@@ -5713,6 +5732,9 @@ pub struct PluginAlert {
     pub click: bool,
     pub id: String,
     pub room: Option<String>,
+    /// Its buttons, by id and words, as the system draws them; a press hands
+    /// the plugin `clicked` with the button's id.
+    pub buttons: Vec<(String, String)>,
 }
 
 /// What woke the actor. Each network's own events are handled by its module.

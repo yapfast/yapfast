@@ -1342,6 +1342,7 @@ fn the_replaced_parts_rows_and_the_last_two_sizes_apply() {
         has_attachment: false,
         is_bot: false,
         roles: &[],
+        granted: &[],
     };
     let overrides = app.plugin_ui.clone().expect("the plugin's changes");
     crate::plugins_ui::edit_rows(&overrides, Target::Channel, &subject, &mut rows);
@@ -1473,3 +1474,113 @@ fn the_switcher_shows_a_plugins_order_and_says_so() {
 // Round 14b's window tests, in a file of their own.
 #[path = "plugins_more.rs"]
 mod more;
+/// What a plugin marks a channel row with draws on it (`ui.mark_row`): a
+/// badge after the name, and a row it hides leaves the list unless it's open.
+/// A voice channel's person takes a badge of their own.
+#[test]
+fn a_plugin_marks_and_hides_channel_rows() {
+    use yapfast_core::plugins::slots::{Badge, RowMark};
+    let (mut app, _data) = preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    let rooms: Vec<(String, String, Vec<String>)> = app
+        .sidebar
+        .rows
+        .iter()
+        .filter_map(|row| match row {
+            crate::sidebar::SideRow::Room(room) if !room.selected && !room.direct => Some((
+                room.id.clone(),
+                room.name.clone(),
+                room.people.iter().map(|person| person.id.clone()).collect(),
+            )),
+            _ => None,
+        })
+        .collect();
+    let (marked, _, _) = rooms.first().expect("a channel row").clone();
+    let badge = |text: &str| Badge::parse(&serde_json::json!({ "text": text })).expect("a badge");
+    let slots = app.client.app.state.plugin_slots.as_mut().expect("slots");
+    assert!(slots.mark_row(
+        PLUGIN,
+        &marked,
+        None,
+        Some(RowMark {
+            badges: vec![badge("HOT")],
+            ..RowMark::default()
+        }),
+    ));
+    let _ = app.sync();
+    assert!(shows(&app, "HOT"), "the badge after the channel's name");
+
+    let (hidden, name, _) = rooms
+        .iter()
+        .find(|(id, name, _)| {
+            *id != marked && rooms.iter().filter(|(_, n, _)| n == name).count() == 1
+        })
+        .expect("a second channel")
+        .clone();
+    assert!(shows(&app, &name));
+    let slots = app.client.app.state.plugin_slots.as_mut().expect("slots");
+    assert!(slots.mark_row(
+        PLUGIN,
+        &hidden,
+        None,
+        Some(RowMark {
+            hidden: true,
+            ..RowMark::default()
+        }),
+    ));
+    let _ = app.sync();
+    assert!(
+        !app.sidebar
+            .rows
+            .iter()
+            .any(|row| matches!(row, crate::sidebar::SideRow::Room(room) if room.id == hidden)),
+        "the hidden row left the list"
+    );
+
+    if let Some((room, _, people)) = rooms.iter().find(|(_, _, people)| !people.is_empty()) {
+        let slots = app.client.app.state.plugin_slots.as_mut().expect("slots");
+        assert!(slots.mark_row(
+            PLUGIN,
+            room,
+            Some(&people[0]),
+            Some(RowMark {
+                badges: vec![badge("VIP")],
+                ..RowMark::default()
+            }),
+        ));
+        let _ = app.sync();
+        assert!(shows(&app, "VIP"), "the badge after the person's name");
+    }
+}
+
+/// A plugin's side panel (`aside`) shows beside the conversation with its
+/// title and Close, and closing it hands the plugin `dismissed`.
+#[test]
+fn a_plugins_side_panel_shows_beside_the_conversation() {
+    let (mut app, _data) = preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    super::change(&mut app, |state| {
+        state.selected = Some("discord:10:11".into());
+        state.room_ready = true;
+    });
+    assert!(!crate::plugin_slots::aside_shown(&app));
+    draw(
+        &mut app,
+        Slot::Aside,
+        r#"{ "rows": [{ "cells": [{ "kind": "title", "text": "Mod notes" }] },
+                      { "cells": [{ "text": "Nothing flagged today" }] }] }"#,
+    );
+    assert!(crate::plugin_slots::aside_shown(&app));
+    assert!(shows(&app, "Mod notes"), "its title in the head");
+    assert!(shows(&app, "Nothing flagged today"), "its drawing");
+    // Close takes it away at once, and the plugin hears `dismissed`.
+    {
+        let handle = app.client.runtime().handle();
+        let _entered = handle.enter();
+        let _ = app.update(crate::plugin_slots::dismissed(PLUGIN, Slot::Aside));
+    }
+    let _ = app.sync();
+    assert!(!crate::plugin_slots::aside_shown(&app), "closed");
+}

@@ -2901,6 +2901,23 @@ pub struct Application {
     /// beside a DM) plugins were last told of with `profile_open`.
     #[cfg(feature = "plugins")]
     plugin_profiles_told: Vec<String>,
+    /// The room beside the conversation, and whether it's in split view,
+    /// when plugins were last told of it with `beside_change`.
+    #[cfg(feature = "plugins")]
+    plugin_beside_told: Option<(String, bool)>,
+    /// Who was in each voice channel and DM call the sidebar lists when
+    /// plugins were last told of `voice_join` and `voice_leave`, and the
+    /// lists' count of changes then; `None` until a plugin wants them.
+    #[cfg(feature = "plugins")]
+    plugin_voice_told: std::collections::HashMap<String, Vec<(String, String)>>,
+    #[cfg(feature = "plugins")]
+    plugin_voice_seen: Option<u64>,
+    /// The rail's server list when plugins were last told of it with
+    /// `folders_change`, and the lists' count of changes then.
+    #[cfg(feature = "plugins")]
+    plugin_folders_told: Option<Vec<yapfast_plugin_api::call::RailEntry>>,
+    #[cfg(feature = "plugins")]
+    plugin_folders_seen: Option<u64>,
     /// The open room and the scopes' count of changes when what shows of the
     /// plugins there was last worked out (`plugins_place_moved`).
     #[cfg(feature = "plugins")]

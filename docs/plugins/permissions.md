@@ -30,7 +30,7 @@ audio capabilities, which share one line.
 | `messages.send` | Send, within limits | Can send messages as you |
 | `messages.send.background` | Send without a recent user gesture | Sends messages automatically, without you doing anything. Automated sending can get your Discord account banned. |
 | `messages.retain` | Keep deleted messages visible | Keeps messages after they're deleted |
-| `messages.filter` | Hide messages from view | Can hide messages from you |
+| `messages.filter` | Hide messages from view, and show a message's words as other words on this screen (a decoration's `replace`) | Can hide messages from you, or change what they say on your screen |
 | `people.read` | Profiles, members, friends, presence, and how people look | Reads people's profiles |
 | `servers.read` | Servers, channels, roles, permissions | Reads server details |
 | `servers.manage` | Actions the person already has permission for, on their servers | Can change servers you manage |
@@ -42,7 +42,7 @@ audio capabilities, which share one line.
 | `files.save` | Hand the person a file to save, through the system's save dialog | Saves files where you choose |
 | `files.open` | Read a file the person picks in the system's open dialog, up to 64 MB, copied for it | Reads files you pick for it |
 | `voice.read` | The call: who is in it, who speaks, mute, deafen, screens and cameras; the person's microphone, speakers, volumes and noise suppression | Sees your calls |
-| `voice.control` | Change the microphone and speakers, their volumes and noise suppression, as the Voice & video page does, how loud each person and their stream sound (`voice.set_person_volume`), and this account's camera and screen share in a call (`voice.set_camera`, `voice.go_live`, `voice.stop_live`), which can start with nobody at the keyboard | Changes your microphone, speakers and their volumes |
+| `voice.control` | Change the microphone and speakers, their volumes and noise suppression, as the Voice & video page does, how loud each person and their stream sound (`voice.set_person_volume`), and this account's camera and screen share in a call (`voice.set_camera`, `voice.go_live`, `voice.stop_live`), which can start with nobody at the keyboard; join a call (`voice.join`, on a click) and leave it | Changes your microphone, speakers, their volumes and noise suppression, and can join or leave calls for you |
 | `audio.play`, `audio.speak` | Play a sound, speak text through the OS | Plays sounds and speech |
 | `microphone` | Record the microphone as Ogg Opus or PCM, asked about the first time, with a red bar while it does | Records your microphone when it asks: you're asked the first time, and a red bar shows while it does, with Stop |
 | `notifications` | OS notifications | Shows notifications |
@@ -71,6 +71,9 @@ audio capabilities, which share one line.
 | `activity.read` | `game_start` and `game_stop`, the game Yapfast sees this account playing | Sees which game you're playing, even when you hide it |
 | `notifications.intercept` | The `notification_pre_show` hook: each notification about a message, its author and text, before it shows, to retitle, rewrite, keep back or show through Do Not Disturb | Sees your notifications about messages and can change them, keep them back or show them through Do Not Disturb |
 | `relationships.write` | Send, accept, ignore and cancel friend requests, end friendships, and make, list and revoke friend invites, each behind a click | Adds and removes friends, answers friend requests and makes friend invites |
+| `startup.open` | `discord.open_room` or `ui.open_beside` once without a click, in the first minute after Yapfast starts | Opens a conversation of its choice when Yapfast starts |
+| `servers.arrange` | `servers.arrange`: move servers, and make, rename, recolour and take apart folders, in the server list every client of the account shows | Can rearrange your server list and its folders, on every device you use |
+| `channels.decorate` | `ui.mark_row` and `ui.clear_rows`: badges, a tooltip and buttons on the channel list's rows and on the people under a voice channel, and rows kept out of the list; and the manifest's `row_clicks`, the Ctrl, Shift, Alt and middle clicks on a channel or DM row it takes in place of the room opening | Marks, explains or hides rows in your channel list and the people in voice channels |
 
 Two of those sentences are shown in the dialog's danger tone:
 `messages.send.background`, the one that lets a plugin act as the person without
@@ -252,10 +255,10 @@ the hosts their `link-hosts` list; `switcher_rank` asks the first plugin with
 | Event | Needs |
 | --- | --- |
 | `message_create`, `message_update`, `message_delete`, `reaction_add`, `reaction_remove`, `typing`, `message_click` | `messages.read` |
-| `room_selected`, `server_join`, `server_remove`, `group_dm_remove` | `servers.read` |
+| `room_selected`, `server_join`, `server_remove`, `group_dm_remove`, `beside_change`, `folders_change` | `servers.read` |
 | `game_start`, `game_stop` | `activity.read` |
 | `composer_change`, `expression_pick` | `drafts.read` |
-| `voice_state`, `speaking` | `voice.read` |
+| `voice_state`, `speaking`, `voice_join`, `voice_leave` | `voice.read` |
 | `presence`, `member_join`, `member_leave` | `people.read` |
 | `relationship_add`, `relationship_remove`, `relationship_request` | `relationships.read` |
 | `startup_timing` | `app.timing` |
@@ -342,6 +345,16 @@ using another plugin's button, is no gesture for this one.
 | `window.set_title` | `window.title` |
 | `net.connect`, `net.send`, `net.close` | `net.socket`, the switch and the person's first yes |
 | `discord.open_room`, `start_reply`, `start_edit` | none, and a recent user gesture: without one they answer `denied` |
+| `ui.open_beside`, `ui.swap_beside` | none, and a recent user gesture |
+| `ui.close_beside` | none |
+| `voice.join` | `voice.control`, and a recent user gesture |
+| `discord.invite` | `servers.read` |
+| `discord.moderate` | `servers.manage`, and the account's own Discord permissions in that server |
+| `servers.folders` | `servers.read` |
+| `servers.arrange` | `servers.arrange` |
+| `ui.open_invite` | none, and a recent user gesture |
+| `voice.leave` | `voice.control` |
+| `ui.mark_row`, `ui.clear_rows` | `channels.decorate` |
 
 A curated action wraps something Yapfast already does, so the capability is the
 first of two gates and the person's own permissions are the second: a plugin may

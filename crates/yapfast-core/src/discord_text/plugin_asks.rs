@@ -226,6 +226,101 @@ pub(super) fn command(
                     Err(error) => failed(&error),
                 }
             }
+            PluginAsk::Moderate(asked) => {
+                let (guild, user, reason) = (&asked.server, &asked.person, &asked.reason);
+                let done = match asked.action.as_str() {
+                    "timeout" => {
+                        let minutes = asked.minutes.unwrap_or(1);
+                        let until = crate::clock::now_ms() + minutes * 60_000;
+                        discord.time_out(guild, user, Some(until), reason).await
+                    }
+                    "end_timeout" => discord.time_out(guild, user, None, reason).await,
+                    "kick" => discord.kick(guild, user, reason).await,
+                    "ban" => {
+                        discord
+                            .ban(guild, user, asked.delete_seconds.unwrap_or(0), reason)
+                            .await
+                    }
+                    "unban" => discord.unban(guild, user).await,
+                    "add_role" => {
+                        discord
+                            .add_role_members(
+                                guild,
+                                asked.role.as_deref().unwrap_or_default(),
+                                std::slice::from_ref(user),
+                            )
+                            .await
+                    }
+                    "remove_role" => {
+                        discord
+                            .remove_role_member(
+                                guild,
+                                asked.role.as_deref().unwrap_or_default(),
+                                user,
+                            )
+                            .await
+                    }
+                    "mute" | "unmute" => {
+                        discord
+                            .server_mute(guild, user, asked.action == "mute")
+                            .await
+                    }
+                    "deafen" | "undeafen" => {
+                        discord
+                            .server_deafen(guild, user, asked.action == "deafen")
+                            .await
+                    }
+                    "move" => {
+                        discord
+                            .move_member(guild, user, asked.channel.as_deref())
+                            .await
+                    }
+                    "disconnect" => discord.move_member(guild, user, None).await,
+                    other => Err(anyhow::anyhow!("discord.moderate doesn't {other}")),
+                };
+                match done {
+                    Ok(()) => HostReturn::Ok(serde_json::Value::Bool(true)),
+                    Err(error) => failed(&error),
+                }
+            }
+            PluginAsk::Arrange(entries) => {
+                let folders: Vec<yapfast_discord::settings::Folder> = entries
+                    .into_iter()
+                    .map(|entry| yapfast_discord::settings::Folder {
+                        id: entry.folder,
+                        name: entry.name,
+                        color: entry.color,
+                        servers: entry.servers,
+                    })
+                    .collect();
+                match discord.arrange_servers(&folders).await {
+                    Ok(()) => HostReturn::Ok(serde_json::Value::Bool(true)),
+                    Err(error) => failed(&error),
+                }
+            }
+            PluginAsk::Invite { code } => match discord.invite(&code, None).await {
+                Ok(preview) => {
+                    let member = discord
+                        .snapshots()
+                        .borrow()
+                        .servers
+                        .iter()
+                        .any(|held| held.id == preview.guild);
+                    listed(yapfast_plugin_api::call::InviteView {
+                        code: preview.code.clone(),
+                        server: discord::server_id(&preview.guild),
+                        name: preview.name.clone(),
+                        icon: preview.icon.clone(),
+                        room: discord::room_id(&preview.guild, &preview.channel),
+                        channel: preview.channel_name.clone(),
+                        voice: preview.voice(),
+                        members: preview.members,
+                        online: preview.online,
+                        member,
+                    })
+                }
+                Err(error) => failed(&error),
+            },
             PluginAsk::Badges { person, server } => {
                 // A server id as `rooms.list` names it, or a bare one.
                 let guild = server

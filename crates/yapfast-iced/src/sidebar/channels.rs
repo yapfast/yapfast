@@ -829,6 +829,11 @@ impl<'a> super::View<'a> {
             Some(message) => area.on_press(message),
             None => area,
         };
+        // A middle click a plugin may take (`row_clicks`).
+        let area = match &menu {
+            Some(room) => area.on_middle_press(Message::Side(Event::Middle(room.clone()))),
+            None => area,
+        };
         match menu {
             Some(room) => {
                 let spot = self.cx.pressed;
@@ -851,6 +856,13 @@ impl<'a> super::View<'a> {
         if room.people.is_empty() {
             return line;
         }
+        // Someone a plugin keeps out of the list isn't under the row.
+        #[cfg(feature = "plugins")]
+        let shown = |person: &&yapfast_core::chat::VoicePerson| {
+            !crate::plugin_slots::row_hidden(self.cx.state, &room.id, Some(&person.id))
+        };
+        #[cfg(not(feature = "plugins"))]
+        let shown = |_: &&yapfast_core::chat::VoicePerson| true;
         let mut people = column![].padding(Padding {
             left: 32.0,
             bottom: 4.0,
@@ -863,6 +875,7 @@ impl<'a> super::View<'a> {
         let mut listed: Vec<_> = room
             .people
             .iter()
+            .filter(shown)
             .map(|person| {
                 let live = call
                     .then(|| {
@@ -1075,6 +1088,14 @@ impl<'a> super::View<'a> {
         // Set after the bar: a filling child would widen the column.
         let name = name.width(if hug { Length::Shrink } else { Length::Fill });
         face = face.push(name);
+        // What plugins mark the row with: badges after the name, as a
+        // member's, then their buttons under the pointer and the tooltip.
+        #[cfg(feature = "plugins")]
+        let marks = crate::plugin_slots::row_marks(self.cx, &room.id, None);
+        #[cfg(feature = "plugins")]
+        for badge in marks.badges {
+            face = face.push(badge);
+        }
         // Discord's limit pill: who is in a capped channel against its
         // limit, both zero-padded. A mention badge takes its place, and it
         // takes the call's clock's.
@@ -1183,6 +1204,12 @@ impl<'a> super::View<'a> {
                     .size(CHAT_BUTTON, 16),
             );
         }
+        #[cfg(feature = "plugins")]
+        if pointed || room.selected {
+            for button in marks.buttons {
+                face = face.push(button);
+            }
+        }
         let message = if room.voice {
             Message::Side(Event::Voice(room.id.clone()))
         } else {
@@ -1201,6 +1228,17 @@ impl<'a> super::View<'a> {
             return iced::widget::tooltip(
                 row,
                 self.voice_channel_card(&room.people),
+                iced::widget::tooltip::Position::Right,
+            )
+            .gap(VOICE_CARD_GAP)
+            .snap_within_viewport(true)
+            .into();
+        }
+        #[cfg(feature = "plugins")]
+        if let Some(tip) = marks.tip {
+            return iced::widget::tooltip(
+                row,
+                crate::controls::tip(theme, tip),
                 iced::widget::tooltip::Position::Right,
             )
             .gap(VOICE_CARD_GAP)
@@ -1437,6 +1475,11 @@ pub(crate) fn listed_row_face<'a>(
         .on_exit(Message::Side(Event::Point(id, false)));
     let area = match message {
         Some(message) => area.on_press(message),
+        None => area,
+    };
+    // A middle click a plugin may take (`row_clicks`).
+    let area = match &menu {
+        Some(room) => area.on_middle_press(Message::Side(Event::Middle(room.clone()))),
         None => area,
     };
     match menu {

@@ -82,11 +82,23 @@ pub enum EventKind {
     /// The person clicked or double-clicked a message, with the keys they
     /// held: a gesture for the plugins told: `messages.read`.
     MessageClick,
+    /// What shows in the panel beside the conversation changed: a room opened
+    /// there (a thread, or a room in split view) or it closed: `servers.read`.
+    BesideChange,
+    /// Someone came into any voice channel or DM call the sidebar shows, not
+    /// only the one this account is in: `voice.read`. Opt-in and coalesced.
+    VoiceJoin,
+    /// Someone left one: `voice.read`. Opt-in and coalesced.
+    VoiceLeave,
+    /// The rail's server list changed: a server moved, a folder was made,
+    /// renamed, recoloured or taken apart, here or on another client:
+    /// `servers.read`.
+    FoldersChange,
 }
 
 impl EventKind {
     /// Every kind a manifest may name after `event:`.
-    pub const ALL: [EventKind; 29] = [
+    pub const ALL: [EventKind; 33] = [
         EventKind::MessageCreate,
         EventKind::MessageUpdate,
         EventKind::MessageDelete,
@@ -116,6 +128,10 @@ impl EventKind {
         EventKind::ExpressionPick,
         EventKind::MediaOpen,
         EventKind::MessageClick,
+        EventKind::BesideChange,
+        EventKind::VoiceJoin,
+        EventKind::VoiceLeave,
+        EventKind::FoldersChange,
     ];
 
     /// The name written after `event:` in a manifest.
@@ -150,6 +166,10 @@ impl EventKind {
             EventKind::ExpressionPick => "expression_pick",
             EventKind::MediaOpen => "media_open",
             EventKind::MessageClick => "message_click",
+            EventKind::BesideChange => "beside_change",
+            EventKind::VoiceJoin => "voice_join",
+            EventKind::VoiceLeave => "voice_leave",
+            EventKind::FoldersChange => "folders_change",
         }
     }
 
@@ -163,6 +183,8 @@ impl EventKind {
                 | EventKind::MemberJoin
                 | EventKind::MemberLeave
                 | EventKind::ComposerChange
+                | EventKind::VoiceJoin
+                | EventKind::VoiceLeave
         )
     }
 }

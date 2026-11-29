@@ -235,6 +235,8 @@ pub enum AppCall {
         text: String,
         /// What a click on it does, when the plugin asked for one.
         click: Option<Box<crate::ui::Click>>,
+        /// Its buttons, by id and words, checked.
+        buttons: Vec<(String, String)>,
     },
     Copy {
         text: String,
@@ -278,6 +280,35 @@ pub enum AppCall {
         server: String,
         role: String,
     },
+    /// `ui.open_beside`.
+    OpenBeside {
+        room: String,
+    },
+    /// `ui.close_beside`.
+    CloseBeside,
+    /// `ui.swap_beside`.
+    SwapBeside,
+    /// `voice.join`.
+    VoiceJoin {
+        room: String,
+        video: bool,
+    },
+    /// `voice.leave`.
+    VoiceLeave,
+    /// `discord.invite`, by the invite's code as it was given.
+    Invite {
+        code: String,
+    },
+    /// `ui.open_invite`.
+    OpenInvite {
+        code: String,
+    },
+    /// `servers.folders`.
+    Folders,
+    /// `discord.moderate`.
+    Moderate(yapfast_plugin_api::call::Moderate),
+    /// `servers.arrange`.
+    Arrange(Vec<yapfast_plugin_api::call::RailEntry>),
     StartReply {
         room: String,
         message: String,

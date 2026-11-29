@@ -1118,6 +1118,7 @@ pub fn decor(slots: &Slots, item: &str) -> (u64, crate::markdown::Decor) {
             },
             text: tip.text.clone(),
         }));
+        decor.replace.extend(inline.replace.iter().cloned());
         decor.swaps.extend(inline.emoji.iter().map(|swap| Swap {
             emoji: swap.emoji.clone(),
             with: match (&swap.with, swap.replacement()) {
@@ -1177,6 +1178,172 @@ pub fn member_badges<'a>(ctx: Ctx<'a>, member: &'a str) -> Vec<Element<'a, Messa
             )
         })
         .collect()
+}
+
+/// Whether a plugin's side panel (`aside`) shows: one drew there, and no
+/// search, thread or room shows beside the conversation, which come first.
+pub fn aside_shown(app: &App) -> bool {
+    !crate::search::search_shown(app)
+        && !crate::thread::aside_shown(app)
+        && app
+            .client
+            .state()
+            .plugin_slots
+            .as_deref()
+            .is_some_and(|slots| slots.drawn(Slot::Aside).next().is_some())
+}
+
+/// The side panel a plugin draws beside the conversation (`aside`), as a
+/// thread's panel is: a head with its title (the drawing's first row when
+/// that is a title or heading, else the plugin's name) and Close, whose
+/// tooltip names the plugin, over the drawing, which scrolls. Its widgets'
+/// subject is the open conversation.
+pub fn aside_panel<'a>(ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
+    let (drawn, plugin) = shown(ctx, Slot::Aside).into_iter().next()?;
+    let theme = ctx.look.theme;
+    let (title, rest) = titled(&drawn.tree, &plugin.name, false);
+    let close = format!("Close \u{b7} {}", credit_line(&plugin.name));
+    let head = row![
+        container(
+            crate::elide::elide(title.to_owned())
+                .size(theme.header_size(15.0))
+                .font(theme.header_font(BOLD))
+                .color(theme.text),
+        )
+        .width(Length::Fill),
+        ctx.look
+            .icon_button(
+                crate::pictures::Icon::X,
+                close,
+                dismissed(&plugin.id, Slot::Aside)
+            )
+            .below(),
+    ];
+    let subject = ctx.state.selected.as_deref().unwrap_or_default();
+    let body = scrollable(
+        container(plugin_tree::draw_rows(
+            ctx.plugin_kept.paint(ctx, plugin, Slot::Aside),
+            rest,
+            acted(&plugin.id, Slot::Aside, subject),
+        ))
+        .padding(16)
+        .width(Length::Fill),
+    )
+    .height(Length::Fill);
+    // The thread panel's own ground and edge, so a theme and the see-through
+    // window colour it as they colour that panel.
+    let ground = theme.chat;
+    let line = theme.edge;
+    Some(
+        row![
+            container(iced::widget::Space::new())
+                .width(1)
+                .height(Length::Fill)
+                .style(move |_| style::fill(line)),
+            container(column![crate::thread::panel_head(ctx, head), body])
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(move |_| style::fill(ground)),
+        ]
+        // The thread panel's width, as the person dragged it or the theme set.
+        .width(ctx.aside_width)
+        .height(Length::Fill)
+        .into(),
+    )
+}
+
+/// What plugins put on a row of the channel list, or on someone's row under a
+/// voice channel (`ui.mark_row`): their badges, drawn as a member's are, each
+/// naming its plugin on hover; the words for the row's tooltip, each line
+/// naming its plugin; and their buttons, the row's own icon buttons, whose
+/// presses reach the plugin from the `channel.rows` slot.
+pub struct RowMarks<'a> {
+    pub badges: Vec<Element<'a, Message>>,
+    pub tip: Option<String>,
+    pub buttons: Vec<Element<'a, Message>>,
+}
+
+/// [`RowMarks`] for `room`'s row, or for `person`'s under it; empty with no
+/// plugin, so a list nobody marks pays one test a row.
+pub fn row_marks<'a>(ctx: Ctx<'a>, room: &'a str, person: Option<&'a str>) -> RowMarks<'a> {
+    let mut marks = RowMarks {
+        badges: Vec::new(),
+        tip: None,
+        buttons: Vec::new(),
+    };
+    let Some(slots) = ctx
+        .state
+        .plugin_slots
+        .as_deref()
+        .filter(|slots| slots.marks_rows())
+    else {
+        return marks;
+    };
+    let theme = ctx.look.theme;
+    let mut tips = Vec::new();
+    for (plugin, mark) in slots.row_marks(room, person) {
+        for badge in &mark.badges {
+            marks.badges.push(badge_chip(
+                ctx.look,
+                plugin_tree::BadgeFace {
+                    words: &badge.text,
+                    ink: badge
+                        .colour
+                        .map_or_else(|| plugin_tree::tone_colour(theme, badge.tone), style::hex),
+                    words_ink: badge.text_colour.map(style::hex),
+                    look: badge.look,
+                    icon: plugin_tree::kit_icon(&badge.icon),
+                },
+                credit_line(&plugin.name),
+            ));
+        }
+        if !mark.tooltip.is_empty() {
+            tips.push(format!("{}\n{}", mark.tooltip, credit_line(&plugin.name)));
+        }
+        for button in &mark.buttons {
+            let icon =
+                plugin_tree::kit_icon(&button.icon).unwrap_or(crate::pictures::Icon::Plugins);
+            let label = if button.label.is_empty() {
+                credit_line(&plugin.name)
+            } else {
+                format!("{} \u{b7} {}", button.label, credit_line(&plugin.name))
+            };
+            let input = yapfast_core::plugins::Input::Widget {
+                plugin: plugin.id.clone(),
+                slot: Slot::ChannelRows,
+                id: button.id.clone(),
+                // A person's row says whose it is; the room is the subject.
+                value: person.unwrap_or_default().to_owned(),
+                subject: room.to_owned(),
+            };
+            marks.buttons.push(
+                ctx.look
+                    .icon_button(icon, label, Message::Plugin(input))
+                    .size(ROW_BUTTON, 16)
+                    .into(),
+            );
+        }
+    }
+    if !tips.is_empty() {
+        marks.tip = Some(tips.join("\n\n"));
+    }
+    marks
+}
+
+/// A row button's side, as the channel row's own Create invite and Open chat.
+const ROW_BUTTON: f32 = 24.0;
+
+/// Whether a plugin keeps a room's row, or someone's under it, out of the
+/// channel list.
+pub fn row_hidden(
+    state: &yapfast_core::application::AppState,
+    room: &str,
+    person: Option<&str>,
+) -> bool {
+    state
+        .plugin_slots
+        .as_deref()
+        .is_some_and(|slots| slots.marks_rows() && slots.row_hidden(room, person))
 }
 
 /// The badges plugins put on a message's author line, after the name: those

@@ -447,6 +447,7 @@ When a row comes on screen, the parent asks the plugin for that row with
 | `pictures` | Small pictures set into the text, before (or with `"after": true` after) words it says or a person's mentions: `[{ "src": "https://cdn.discordapp.com/avatars/1/a.png", "mention": "1", "round": true }]` or `{ "src": "emoji:<id>", "text": "France", "after": true }`; `src` is a Discord CDN address (`cdn.discordapp.com`, `media.discordapp.net`, fetched through Yapfast's own session) or `emoji:<id>`; at most 16, each with an optional `tooltip` | `messages.read` |
 | `tooltips` | A line shown while the pointer is on a link the message has, or a person's mentions: `[{ "link": "https://bit.ly/x", "text": "goes to example.com" }, { "mention": "1", "text": "Ada, the admin" }]`, at most 16 | `messages.read` |
 | `emoji` | Emoji hidden from the text, or shown as something else: `[{ "emoji": "<custom id>" }, { "emoji": ":kekw:", "with": "lol" }, { "emoji": "\u2764", "with_emoji": "<custom id>" }]`; `emoji` is a custom emoji's id or `:name:` or a typed emoji; `with` is up to 32 characters, `with_emoji` another custom emoji's picture; at most 64 | `messages.read` |
+| `replace` | Words of the text shown as other words, on this screen only, as Vencord's TextReplace does for what you read: `[{ "from": "teh", "to": "the" }, { "from": "?utm_source=x", "to": "" }]`; each `from` (up to 500 characters) is found in the text as Discord holds it, every time it appears, in order, and shown as `to` (up to 4,000, markdown of its own, may be empty) before the text is laid out; at most 32. The message stays as it was sent, for everyone, and a copy, a reply or an edit takes the real text | `messages.read` and `messages.filter` |
 | `hide`, `hide_media` | Keep the row, or its pictures and files, out of view | `messages.filter` ([below](#keeping-a-deleted-row-and-hiding-one)) |
 | `blur_media` | Cover the row's pictures, blurred under the spoiler's cover, until the person clicks one, as BlurNSFW does; a room's `nsfw` (in `rooms.get`, `rooms.list` and `room_selected`) says the channel is age-restricted | `messages.filter` |
 
@@ -686,6 +687,41 @@ speed, a player of the plugin's own and a picture-in-picture window aren't
 there yet. `media_open`, with `media.read`, says when a picture opened or a
 video, a sound file or a voice message started.
 
+## Marking the channel list
+
+A plugin that declares `channels.decorate` marks rows of the channel list, and
+the people under a voice channel, with `ui.mark_row`: a mark is pushed when the
+plugin has something to say (a typing event, someone joining a call, a timer)
+rather than asked for row by row, so a plugin that marks nothing costs the list
+one test.
+
+```json
+{ "room": "discord:1:2", "badges": [{ "text": "NEW", "tone": "accent" }],
+  "tooltip": "Busy since noon", "buttons": [{ "id": "peek", "icon": "eye", "label": "Peek" }] }
+```
+
+- **Badges** are a member badge's shape (`text`, `tone`, `look`, `icon`,
+  `colour`, `text_colour`), at most 3 a row from one plugin, drawn after the
+  name as the member list draws its badges, each naming its plugin on hover.
+- **A tooltip** shows while the pointer rests on the row, on the right as the
+  voice channel's card does, its plugin named under each plugin's words.
+- **Buttons** are the row's own icon buttons, as Create invite and Open chat
+  are, shown while the pointer is on the row (or it's open); an icon from the
+  kit's set, its `label` the tooltip. A press reaches the plugin as a `widget`
+  input from the `channel.rows` slot, with the button's `id`, the room as its
+  `subject` and, on a person's row, the person as its `value`; it is a gesture,
+  so the plugin may open or join something then.
+- **`hidden`** keeps the row out of the list, or a person out of a voice
+  channel's people. An open room and the call this account is in always show,
+  so the person never loses where they are.
+
+A plugin's marks are its own, as its slots are: they stay while it is evicted
+for being idle, go when it is turned off, and don't show where it is turned
+off ([where it runs](settings.md)). The window keeps at most 4,096 marks from
+all plugins together; past that a new one waits until one goes.
+[`slots.rs`](../../crates/yapfast-plugins/src/slots.rs) keeps them by room,
+and the sidebar (`plugin_slots::row_marks`) reads them as it draws a row.
+
 ## Keeping a deleted row, and hiding one
 
 A plugin that declares `messages.retain` keeps a deleted row on screen. When a
@@ -789,6 +825,8 @@ count of changes moved, and only the message rows whose decorations changed.
 | Profile section | `profile.section` | On a person's card and full profile, after Yapfast's own sections (Member Since, Roles, the note), each one of the card's own sections (`profile::body::section_box`): its title, as written, in the card's ink (a theme's section frame round it), the drawing's first row when that is a title, heading or caption alone, else the plugin's name; in the card's own inks on a person's profile colours | Any widget | 4 | 256 |
 | Voice panel | `voice.panel` | In the voice panel over the account while in a call, on a line under Yapfast's buttons | 3 buttons | 4 | 64 |
 | Account panel | `account.panel` | Over the account at the sidebar's foot, always shown, in or out of a call: on the voice panel's ground, 12 px in with a line under it, as Vencord's players there, the plugin named in a tooltip beside it: a small player, a status, buttons | Any widget | 2 | 64 |
+| Side panel | `aside` | Beside the conversation, where a thread or the member list shows, as wide as the thread's panel and on its ground and edge (so a theme and the see-through window colour it the same): a head with the drawing's first row when that is a title or heading (else the plugin's name) and Close, whose tooltip names the plugin, over the drawing, which scrolls. Yapfast's search, a thread and a room beside come first; closing it sends `dismissed`. Its widgets' subject is the open conversation | Any widget | 1 | 256 |
+| Channel rows | `channel.rows` | Marks on the channel list's rows and the people under a voice channel, from `ui.mark_row` and not a tree ([Marking the channel list](#marking-the-channel-list)); `ui.set_slot` refuses it, and its buttons' presses come from it | Badges, a tooltip, 3 buttons | — | — |
 | Call controls | `call.actions` | In a call's controls, after a line, before Leave, an icon button drawn as Mute is (`controls::round_button`: 52 px round, a 22 px glyph in the text's ink, the live wash while `selected`) | 2 buttons | 2 | 64 |
 | Picker tab | `picker.tab` | A tab of the composer's emoji and sticker picker, named by the plugin, after Yapfast's three, its drawing from the panel's edge | Any widget | 4 | 256 |
 | Settings page | `settings.page` | The plugin's own page under Settings → Plugins ([settings](settings.md#a-plugins-own-page)) | Any widget | its own | 256 |
@@ -845,7 +883,7 @@ answers the call, not the interface, so a guest never waits on a frame:
   author can act on: *"the tree can't be drawn: it has 80 rows and cells, over
   64"*.
 - **A slot this build has no place for is refused, not dropped.** `panel`,
-  a side panel that isn't built, answers *"Yapfast has no slot called `panel`;
+  a name this build doesn't have (the side panel is `aside`), answers *"Yapfast has no slot called `panel`;
   the slots are banner, toast, composer, …"*, naming them all, and the
   `message` slot answers that what a plugin draws under a message is a
   `message.decorate` answer, not a slot. A tree is checked against its slot's

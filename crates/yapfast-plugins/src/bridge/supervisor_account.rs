@@ -21,6 +21,13 @@ impl Bridge {
         self.shared.keybind_actions()
     }
 
+    /// The enabled plugin that takes this click on a sidebar row instead of
+    /// the room opening, if any: `ctrl`, `shift`, `alt`, `ctrl+shift` or
+    /// `middle`.
+    pub fn row_click_taker(&self, click: &str) -> Option<PluginId> {
+        self.shared.row_click_taker(click)
+    }
+
     /// The sound an enabled plugin with `sounds.replace` plays for `event`
     /// (one of [`yapfast_plugin_api::account::SOUND_EVENTS`]), read from its
     /// package, and which plugin it is. The first in the registry's order
@@ -101,6 +108,24 @@ impl Shared {
                     .iter()
                     .any(|keybind| keybind.action == action)
         })
+    }
+
+    /// The enabled plugin that takes a click on a sidebar row (`row_clicks`),
+    /// the first in the registry's order, so which one doesn't depend on
+    /// which loaded first.
+    pub(super) fn row_click_taker(&self, click: &str) -> Option<PluginId> {
+        let registry = self.registry();
+        registry
+            .enabled_ids()
+            .filter_map(|id| registry.entry(id))
+            .find(|entry| {
+                entry
+                    .manifest
+                    .permissions
+                    .allows(Capability::ChannelsDecorate)
+                    && entry.manifest.row_clicks.iter().any(|taken| taken == click)
+            })
+            .map(|entry| entry.manifest.id.clone())
     }
 
     pub(super) fn keybind_actions(&self) -> Vec<KeybindAction> {

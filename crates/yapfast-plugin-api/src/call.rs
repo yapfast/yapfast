@@ -60,6 +60,12 @@ pub mod method {
     pub const PEOPLE_PROFILE: &str = "people.profile";
     /// The account's servers, with their names, icons and mutes.
     pub const SERVERS_LIST: &str = "servers.list";
+    /// The rail's server list as Discord's settings keep it: each folder with
+    /// its name, colour and servers, and the servers outside one, in order.
+    pub const SERVERS_FOLDERS: &str = "servers.folders";
+    /// Write that list back whole, moved, renamed or recoloured:
+    /// `servers.arrange`.
+    pub const SERVERS_ARRANGE: &str = "servers.arrange";
     /// The open conversation's member list.
     pub const PEOPLE_MEMBERS: &str = "people.members";
     /// The account's friends.
@@ -87,6 +93,12 @@ pub mod method {
     /// Ask again what badge it gives the people the member list shows
     /// (`member.decorate`): its badges are kept and asked for once too.
     pub const UI_REDECORATE_MEMBERS: &str = "ui.redecorate_members";
+    /// Mark a row of the channel list, or someone's row under a voice
+    /// channel: badges after its name, a tooltip, buttons, or hidden.
+    /// `channels.decorate`.
+    pub const UI_MARK_ROW: &str = "ui.mark_row";
+    /// Take back what it marked, on one room's rows or on all of them.
+    pub const UI_CLEAR_ROWS: &str = "ui.clear_rows";
     /// Ask again how a person looks, or everyone: identities are kept too.
     pub const IDENTITY_REFRESH: &str = "identity.refresh";
     pub const MEDIA_GET: &str = "media.get";
@@ -121,12 +133,30 @@ pub mod method {
     pub const UI_OPEN_PROFILE: &str = "ui.open_profile";
     /// Open a role in its server's settings, behind a click.
     pub const UI_OPEN_ROLE_SETTINGS: &str = "ui.open_role_settings";
+    /// Show a Discord channel, thread or DM in the panel beside the open
+    /// conversation, where a thread opens, and keep it there while other
+    /// rooms show: split view. Behind a click.
+    pub const UI_OPEN_BESIDE: &str = "ui.open_beside";
+    /// Close what shows beside the conversation.
+    pub const UI_CLOSE_BESIDE: &str = "ui.close_beside";
+    /// Swap the room beside and the open one. Behind a click.
+    pub const UI_SWAP_BESIDE: &str = "ui.swap_beside";
     pub const DISCORD_START_REPLY: &str = "discord.start_reply";
     pub const DISCORD_START_EDIT: &str = "discord.start_edit";
     pub const DISCORD_REACTORS: &str = "discord.reactors";
     pub const DISCORD_PAUSE_INVITES: &str = "discord.pause_invites";
     pub const DISCORD_ADD_EMOJI: &str = "discord.add_emoji";
     pub const DISCORD_ADD_STICKER: &str = "discord.add_sticker";
+    /// What an invite to a Discord server shows before joining by it, by its
+    /// code or its link, answered once Discord has: `servers.read`.
+    pub const DISCORD_INVITE: &str = "discord.invite";
+    /// Moderate a server's member as the account: time out, kick, ban,
+    /// unban, give or take a role, mute, deafen, move or disconnect them in
+    /// voice. Discord's own permissions decide: `servers.manage`.
+    pub const DISCORD_MODERATE: &str = "discord.moderate";
+    /// Open an invite as a click on its link does: the server for a member,
+    /// else Yapfast's Join a Server dialog showing it. Behind a click.
+    pub const UI_OPEN_INVITE: &str = "ui.open_invite";
     pub const AUDIO_PLAY: &str = "audio.play";
     pub const AUDIO_SPEAK: &str = "audio.speak";
 
@@ -136,6 +166,10 @@ pub mod method {
     // under `voice.control`, as the Voice & video page changes them.
     pub const VOICE_SETTINGS: &str = "voice.settings";
     pub const VOICE_SET: &str = "voice.set";
+    // Joining a voice channel's call, or a DM's, as a click on it does, and
+    // leaving the call: `voice.control`, behind a click.
+    pub const VOICE_JOIN: &str = "voice.join";
+    pub const VOICE_LEAVE: &str = "voice.leave";
     pub const FILES_SAVE: &str = "files.save";
     pub const FILES_OPEN: &str = "files.open";
     pub const ASSETS_LIST: &str = "assets.list";
@@ -246,7 +280,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 153] = [
+    pub const ALL: [&str; 165] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -265,6 +299,8 @@ pub mod method {
         MESSAGES_RETAIN_STYLE,
         SETTINGS_SET,
         SERVERS_LIST,
+        SERVERS_FOLDERS,
+        SERVERS_ARRANGE,
         PEOPLE_MEMBERS,
         PEOPLE_FRIENDS,
         PEOPLE_BLOCKED,
@@ -291,6 +327,8 @@ pub mod method {
         UI_OPEN_DIALOG,
         UI_REDECORATE,
         UI_REDECORATE_MEMBERS,
+        UI_MARK_ROW,
+        UI_CLEAR_ROWS,
         IDENTITY_REFRESH,
         MEDIA_GET,
         MESSAGES_SEND,
@@ -316,17 +354,25 @@ pub mod method {
         DISCORD_OPEN_ROOM,
         UI_OPEN_PROFILE,
         UI_OPEN_ROLE_SETTINGS,
+        UI_OPEN_BESIDE,
+        UI_CLOSE_BESIDE,
+        UI_SWAP_BESIDE,
         DISCORD_START_REPLY,
         DISCORD_START_EDIT,
         DISCORD_REACTORS,
         DISCORD_PAUSE_INVITES,
         DISCORD_ADD_EMOJI,
         DISCORD_ADD_STICKER,
+        DISCORD_INVITE,
+        DISCORD_MODERATE,
+        UI_OPEN_INVITE,
         AUDIO_PLAY,
         AUDIO_SPEAK,
         VOICE_STATE,
         VOICE_SETTINGS,
         VOICE_SET,
+        VOICE_JOIN,
+        VOICE_LEAVE,
         FILES_SAVE,
         FILES_OPEN,
         ASSETS_LIST,
@@ -1181,6 +1227,26 @@ pub struct NotifySend {
     pub room: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// Buttons on the notification, as the system draws them: a press hands
+    /// the plugin `clicked` with the button's `id`, a gesture, and opens no
+    /// room.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buttons: Vec<NotifyButton>,
+}
+
+/// A button on a plugin's notification: its id and its words.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotifyButton {
+    pub id: String,
+    pub label: String,
+}
+
+impl NotifySend {
+    /// How many buttons a notification takes: what notification servers show.
+    pub const BUTTONS: usize = 3;
+    /// The longest button label, in characters.
+    pub const LABEL_CHARS: usize = 32;
 }
 
 /// `clipboard.write`: text for the clipboard.
@@ -1688,6 +1754,68 @@ impl SetSlot {
     pub const PEOPLE: usize = 32;
 }
 
+/// `ui.mark_row`: what a plugin puts on one row of the channel list, or on
+/// someone's row under a voice channel when `person` is given. Each badge is
+/// a member badge's shape (`text`, `tone`, `look`, `icon`, `colour`,
+/// `text_colour`); `tooltip` shows while the pointer rests on the row;
+/// `hidden` keeps the row out of the list; `buttons` are icon buttons shown on
+/// the row while the pointer is on it. A row marked with nothing at all takes
+/// the plugin's mark away.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MarkRow {
+    pub room: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub badges: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tooltip: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buttons: Vec<RowButton>,
+}
+
+impl MarkRow {
+    /// How many badges one plugin puts on one row.
+    pub const BADGES: usize = 3;
+    /// How many buttons one plugin puts on one row: a row is a line, and its
+    /// name keeps the room.
+    pub const BUTTONS: usize = 3;
+    /// The longest tooltip, in characters.
+    pub const TOOLTIP_CHARS: usize = 200;
+    /// The most lines a tooltip runs to.
+    pub const TOOLTIP_LINES: usize = 4;
+    /// The longest button label, in characters (its tooltip).
+    pub const LABEL_CHARS: usize = 40;
+    /// The longest id a button may have.
+    pub const ID_BYTES: usize = 128;
+}
+
+/// A button on a marked row: an icon from the kit's set, and the words its
+/// tooltip says. Pressing it reaches the plugin as a `widget` input from the
+/// `channel.rows` slot with this `id`, the row's room as its `subject` and,
+/// on a voice person's row, the person as its `value`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RowButton {
+    pub id: String,
+    #[serde(default)]
+    pub icon: String,
+    #[serde(default)]
+    pub label: String,
+}
+
+/// `ui.clear_rows`: everything the plugin marked, or what it marked on one
+/// room's row and the people under it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClearRows {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<String>,
+}
+
 /// `ui.set_slot` and `ui.clear_slot`'s answer: whether the interface drew
 /// the tree, and, for what it can't draw, the sentence saying why.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -2079,6 +2207,141 @@ pub struct OpenProfile {
     pub person: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<String>,
+}
+
+/// One place in the rail's server list: a folder and its servers, or one
+/// server outside any (`folder` none), as `servers.folders` answers it and
+/// `servers.arrange` takes it. Servers are named as `servers.list` names them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RailEntry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<FolderView>,
+    pub servers: Vec<String>,
+}
+
+/// A folder of servers: its id (`discord-folder:<n>`; none for one
+/// `servers.arrange` makes), its name, none for the servers' names, and its
+/// colour, `#rrggbb`, none for Discord's default.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FolderView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+}
+
+/// `servers.arrange`: the whole list, in order.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArrangeServers {
+    pub entries: Vec<RailEntry>,
+}
+
+impl ArrangeServers {
+    /// The longest folder name Discord keeps.
+    pub const NAME_CHARS: usize = 100;
+}
+
+/// `discord.moderate`: what to do to whom, in which server. `action` is one
+/// of [`Moderate::ACTIONS`]; `minutes` is a timeout's length (up to 28 days),
+/// `delete_seconds` how much of a banned member's last messages go (up to
+/// 7 days), `role` the role given or taken, `channel` the voice channel a
+/// member is moved to, and `reason` what the audit log says.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Moderate {
+    pub server: String,
+    pub person: String,
+    pub action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minutes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete_seconds: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+}
+
+impl Moderate {
+    /// What `discord.moderate` can do.
+    pub const ACTIONS: [&str; 13] = [
+        "timeout",
+        "end_timeout",
+        "kick",
+        "ban",
+        "unban",
+        "add_role",
+        "remove_role",
+        "mute",
+        "unmute",
+        "deafen",
+        "undeafen",
+        "move",
+        "disconnect",
+    ];
+    /// The longest timeout Discord gives, in minutes: 28 days.
+    pub const MAX_MINUTES: u64 = 28 * 24 * 60;
+    /// The most of a banned member's messages Discord deletes: 7 days.
+    pub const MAX_DELETE_SECONDS: u32 = 7 * 24 * 60 * 60;
+    /// The longest reason the audit log keeps.
+    pub const REASON_CHARS: usize = 512;
+}
+
+/// `discord.invite` and `ui.open_invite`: an invite's code, or a link or
+/// words holding one (`discord.gg/abc`, `https://discord.com/invite/abc`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InviteCode {
+    pub code: String,
+}
+
+/// What `discord.invite` answers: the server an invite is to, the channel
+/// joining lands in, and whether this account is in the server already.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InviteView {
+    pub code: String,
+    /// The server, by its id as `servers.list` names it, its name and the
+    /// address of its icon.
+    pub server: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// The channel joining lands in, by its room id and its name.
+    pub room: String,
+    pub channel: String,
+    pub voice: bool,
+    /// How many members the server has and how many are online, when
+    /// Discord counts them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub members: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub online: Option<u64>,
+    /// This account is in the server.
+    pub member: bool,
+}
+
+/// `voice.join`: the voice channel or DM whose call to join, and whether the
+/// camera goes on once it connects.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VoiceJoin {
+    pub room: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub video: bool,
+}
+
+/// `ui.open_beside`: the room to show beside the open conversation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpenBeside {
+    pub room: String,
 }
 
 /// `ui.open_role_settings`: one role in its server's settings.

@@ -210,7 +210,10 @@ fn place_menu(
     {
         use yapfast_core::plugins::ui::{NetworkName, Subject, Target};
         let room = state.rooms.iter().find(|room| room.id == id);
-        let target = if server {
+        let granted = crate::plugins_ui::granted(app, id);
+        let target = if folder {
+            Target::Folder
+        } else if server {
             if header {
                 Target::ServerHeader
             } else {
@@ -233,6 +236,7 @@ fn place_menu(
             has_attachment: false,
             is_bot: false,
             roles: &[],
+            granted: &granted,
         };
         crate::plugins_ui::edit_rows(&overrides, target, &subject, &mut rows);
         rows.extend(crate::plugins_ui::rows(&overrides, target, &subject, id));

@@ -189,6 +189,18 @@ pub enum Capability {
     /// Add and remove friends, answer friend requests, make friend invites.
     #[serde(rename = "relationships.write")]
     RelationshipsWrite,
+    /// Mark rows of the channel list and the people under a voice channel:
+    /// badges, a tooltip and buttons, or a row kept out of the list.
+    #[serde(rename = "channels.decorate")]
+    ChannelsDecorate,
+    /// Rearrange the account's server list and its folders: move, rename,
+    /// recolour, make and take apart folders, everywhere it's signed in.
+    #[serde(rename = "servers.arrange")]
+    ServersArrange,
+    /// Open a conversation, or show one beside it, once as Yapfast starts,
+    /// without the person's click: `discord.open_room` and `ui.open_beside`.
+    #[serde(rename = "startup.open")]
+    StartupOpen,
 }
 
 impl Capability {
@@ -198,7 +210,7 @@ impl Capability {
     /// older version wrote still parses, and the declared list is filtered where
     /// it is read, so a stored name reads back as itself. See
     /// [`Capability::is_implemented`].
-    pub const ALL: [Capability; 54] = [
+    pub const ALL: [Capability; 57] = [
         Capability::Storage,
         Capability::MessagesRead,
         Capability::MessagesIntercept,
@@ -253,6 +265,9 @@ impl Capability {
         Capability::Overlay,
         Capability::NotificationsIntercept,
         Capability::RelationshipsWrite,
+        Capability::ChannelsDecorate,
+        Capability::ServersArrange,
+        Capability::StartupOpen,
     ];
 
     /// Whether anything in this build looks at this capability.
@@ -351,6 +366,9 @@ impl Capability {
             Capability::Overlay => "overlay",
             Capability::NotificationsIntercept => "notifications.intercept",
             Capability::RelationshipsWrite => "relationships.write",
+            Capability::ChannelsDecorate => "channels.decorate",
+            Capability::ServersArrange => "servers.arrange",
+            Capability::StartupOpen => "startup.open",
         }
     }
 
@@ -369,7 +387,9 @@ impl Capability {
                  Automated sending can get your Discord account banned."
             }
             Capability::MessagesRetain => "Keeps messages after they're deleted",
-            Capability::MessagesFilter => "Can hide messages from you",
+            Capability::MessagesFilter => {
+                "Can hide messages from you, or change what they say on your screen"
+            }
             Capability::PeopleRead => "Reads people's profiles",
             Capability::ServersRead => "Reads server details",
             Capability::ServersManage => "Can change servers you manage",
@@ -383,7 +403,9 @@ impl Capability {
             Capability::FilesSave => "Saves files where you choose",
             Capability::FilesOpen => "Reads files you pick for it",
             Capability::VoiceRead => "Sees your calls",
-            Capability::VoiceControl => "Changes your microphone, speakers and their volumes",
+            Capability::VoiceControl => {
+                "Changes your microphone, speakers and their volumes, and can join or leave calls for you"
+            }
             Capability::AudioPlay => "Plays sounds",
             Capability::AudioSpeak => "Speaks out loud",
             Capability::Microphone => {
@@ -436,6 +458,13 @@ impl Capability {
             }
             Capability::NotificationsIntercept => {
                 "Sees your notifications about messages and can change them, keep them back or show them through Do Not Disturb"
+            }
+            Capability::StartupOpen => "Opens a conversation of its choice when Yapfast starts",
+            Capability::ServersArrange => {
+                "Can rearrange your server list and its folders, on every device you use"
+            }
+            Capability::ChannelsDecorate => {
+                "Marks, explains or hides rows in your channel list and the people in voice channels"
             }
             Capability::OAuthLogin => {
                 "Asks you to sign in to another site in your browser, and uses that account"

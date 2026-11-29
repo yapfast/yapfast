@@ -241,6 +241,10 @@ pub enum InputEvent {
     /// was clicked: `from` is `toast` or `notification`, `id` the one given
     /// (empty for a room alone). It is the person's gesture.
     Clicked { from: String, id: String },
+    /// A channel or DM row of the sidebar was clicked in one of the ways the
+    /// manifest's `row_clicks` takes (`ctrl`, `shift`, `alt`, `ctrl+shift`,
+    /// `middle`), in place of the room opening. It is the person's gesture.
+    RowClick { room: String, click: String },
 }
 
 /// What `yf_event` is given, in one call.
@@ -332,6 +336,8 @@ pub mod method {
     pub const VOICE_STATE: &str = "voice.state";
     pub const VOICE_SETTINGS: &str = "voice.settings";
     pub const VOICE_SET: &str = "voice.set";
+    pub const VOICE_JOIN: &str = "voice.join";
+    pub const VOICE_LEAVE: &str = "voice.leave";
     pub const FILES_SAVE: &str = "files.save";
     pub const FILES_OPEN: &str = "files.open";
     pub const ASSETS_LIST: &str = "assets.list";
@@ -406,6 +412,8 @@ pub mod method {
     pub const UI_NOTICE: &str = "ui.notice";
     pub const UI_TOAST: &str = "ui.toast";
     pub const UI_OPEN_DIALOG: &str = "ui.open_dialog";
+    pub const UI_MARK_ROW: &str = "ui.mark_row";
+    pub const UI_CLEAR_ROWS: &str = "ui.clear_rows";
     pub const MEDIA_GET: &str = "media.get";
 
     // The curated actions, which Yapfast does as itself: its own token, its own
@@ -420,12 +428,20 @@ pub mod method {
     pub const DISCORD_OPEN_ROOM: &str = "discord.open_room";
     pub const UI_OPEN_PROFILE: &str = "ui.open_profile";
     pub const UI_OPEN_ROLE_SETTINGS: &str = "ui.open_role_settings";
+    pub const UI_OPEN_BESIDE: &str = "ui.open_beside";
+    pub const UI_CLOSE_BESIDE: &str = "ui.close_beside";
+    pub const UI_SWAP_BESIDE: &str = "ui.swap_beside";
     pub const DISCORD_START_REPLY: &str = "discord.start_reply";
     pub const DISCORD_START_EDIT: &str = "discord.start_edit";
     pub const DISCORD_REACTORS: &str = "discord.reactors";
     pub const DISCORD_PAUSE_INVITES: &str = "discord.pause_invites";
     pub const DISCORD_ADD_EMOJI: &str = "discord.add_emoji";
     pub const DISCORD_ADD_STICKER: &str = "discord.add_sticker";
+    pub const DISCORD_INVITE: &str = "discord.invite";
+    pub const DISCORD_MODERATE: &str = "discord.moderate";
+    pub const SERVERS_FOLDERS: &str = "servers.folders";
+    pub const SERVERS_ARRANGE: &str = "servers.arrange";
+    pub const UI_OPEN_INVITE: &str = "ui.open_invite";
     pub const AUDIO_PLAY: &str = "audio.play";
     pub const AUDIO_SPEAK: &str = "audio.speak";
     // A plugin's own files, the account's activity and profile, the reads of

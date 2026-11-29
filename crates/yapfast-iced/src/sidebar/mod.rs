@@ -280,6 +280,9 @@ pub enum Event {
     Resized,
     ResetWidth,
     Select(String),
+    /// A room's row was middle-clicked, which a plugin may take
+    /// (`row_clicks`); without one it does nothing, as before.
+    Middle(String),
     /// A room in any place, such as a friend's voice channel from the DM
     /// home: goes to its place and shows it.
     Open(String),
@@ -364,6 +367,12 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             // A DM's nameplate and moving decoration come as it's
             // pointed at; a peek follows the row.
             return Task::batch([app.ask(), crate::peek::follow(app)]);
+        }
+        // A click a plugin's manifest takes (Ctrl, Shift, Alt, the middle
+        // button) goes to it in place of opening the room.
+        Event::Select(id) | Event::Voice(id) if plugin_click(app, &id, None) => {}
+        Event::Middle(id) => {
+            plugin_click(app, &id, Some("middle"));
         }
         // A server tree lists other places' channels too, which go to
         // their place first.
@@ -485,6 +494,51 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
 }
 
 /// Whether room `id` is listed where the window is.
+/// Hands a click on a room's row to the plugin that takes it (`row_clicks`):
+/// `click`, or the one the held keys make; true when one took it. A plain
+/// click is never a plugin's.
+fn plugin_click(app: &mut App, room: &str, click: Option<&'static str>) -> bool {
+    #[cfg(feature = "plugins")]
+    {
+        let held = app.modifiers;
+        let click = click.or(match (held.command(), held.shift(), held.alt()) {
+            (true, true, false) => Some("ctrl+shift"),
+            (true, false, false) => Some("ctrl"),
+            (false, true, false) => Some("shift"),
+            (false, false, true) => Some("alt"),
+            _ => None,
+        });
+        let state = app.client.state();
+        let Some(taker) = click
+            .zip(state.plugins.as_ref())
+            .and_then(|(click, plugins)| plugins.row_click_taker(click))
+        else {
+            return false;
+        };
+        // A plugin turned off here doesn't take the room's clicks.
+        if state
+            .plugin_slots
+            .as_deref()
+            .is_some_and(|slots| slots.is_off_here(taker.as_str()))
+        {
+            return false;
+        }
+        app.client.dispatch(Action::PluginInput(
+            yapfast_core::plugins::Input::RowClick {
+                plugin: taker.to_string(),
+                room: room.to_owned(),
+                click: click.unwrap_or_default().to_owned(),
+            },
+        ));
+        true
+    }
+    #[cfg(not(feature = "plugins"))]
+    {
+        let _ = (app, room, click);
+        false
+    }
+}
+
 fn in_scope(app: &App, id: &str) -> bool {
     let state = app.client.state();
     state

@@ -294,7 +294,10 @@ Beyond those, every method the ABI names is answered: `storage`, `settings`,
 `publish` and `subscribe`, the `discord` calls (`set_status`,
 `set_custom_status`, `set_activity`, `clear_activity`, `mark_read`, `set_mute`,
 `open_room`, `start_reply`, `start_edit`, `reactors`, `pause_invites`,
-`add_emoji`, `add_sticker`), `audio.play` and `audio.speak`, `voice.state`,
+`add_emoji`, `add_sticker`, `invite`, `moderate`), `audio.play` and `audio.speak`,
+`voice.state`, `voice.join` and `voice.leave`, `servers.folders` and
+`servers.arrange`, the channel list's `ui.mark_row` and the panel beside the
+conversation's `ui.open_beside`,
 `files.save`, `assets.list` and `assets.get`, `window.set_title`, the powerful
 tier's `fs`, `net.listen`, `net.respond`, `net.connect`, `net.send` and
 `net.close`, and the hooks' answers,
