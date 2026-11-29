@@ -2009,12 +2009,30 @@ fn tile<'a, M: Clone + 'a>(paint: Paint<'a>, cell: &'a Cell, press: Option<M>) -
         .into(),
         _ => picture_at(paint, cell, (width - 16.0, side), false),
     };
+    // A round picture chosen is ringed in the accent, as Yapfast's own
+    // avatar choices are, with no ground behind it; any other tile's
+    // choice is its lighter ground, as a picker tab's.
+    let ringed = cell.round && cell.selected;
+    let face: Element<'a, M> = if ringed {
+        let accent = theme.accent;
+        let ring = container(face).padding(2).style(move |_| container::Style {
+            border: iced::Border {
+                color: accent,
+                width: 2.0,
+                radius: ((width - 16.0).min(side) / 2.0 + 2.0).into(),
+            },
+            ..container::Style::default()
+        });
+        container(ring).center_x(width - 16.0).into()
+    } else {
+        face
+    };
     let card = column![face, label]
         .spacing(6)
         .width(width - 8.0)
         .align_x(Alignment::Center);
     let (active, hover) = (theme.active, theme.row_hover);
-    let selected = cell.selected;
+    let selected = cell.selected && !ringed;
     let card = button(card)
         .padding(4)
         .width(width)
