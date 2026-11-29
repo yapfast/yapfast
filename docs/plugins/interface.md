@@ -303,7 +303,7 @@ widgets, so a theme styles a plugin's drawing as it styles Yapfast's.
 | `table` | Its column names over its rows, each cell markdown | `header`, `table` |
 | `grid` | Its cells in `columns` (1 to 8) of equal width | `cells`, `columns` |
 | `tabs` | Its tabs' labels as Yapfast's own tabs (`controls::tab`, as a full profile's: bold in the text's ink with a 2 px bar under it while chosen, the muted ink otherwise, 20 px apart) over a line, and the chosen tab's rows | `id`, `tabs`: `{ "label", "rows" }` |
-| `section` | A heading that folds its rows open and shut | `id`, `text`, `rows`, `collapsed` |
+| `section` | A heading that folds its rows open and shut; in the sidebar's slots (the voice and account panels, the sidebar banner) a channel list's category heading: 14 px semibold in the read channel's ink, the chevron after it | `id`, `text`, `rows`, `collapsed` |
 | `divider`, `spacer` | A line, or a gap | |
 
 A button's `variant` is its face, as Yapfast's own buttons have them:
@@ -695,7 +695,7 @@ count of changes moved, and only the message rows whose decorations changed.
 | Person menu | `menu.user` | A person's menu, the same way | 4 buttons or toggles | 4 | 64 |
 | Profile section | `profile.section` | On a person's card and full profile, after Yapfast's own sections (Member Since, Roles, the note), each one of the card's own sections (`profile::body::section_box`): its title, as written, in the card's ink (a theme's section frame round it), the drawing's first row when that is a title, heading or caption alone, else the plugin's name; in the card's own inks on a person's profile colours | Any widget | 4 | 256 |
 | Voice panel | `voice.panel` | In the voice panel over the account while in a call, on a line under Yapfast's buttons | 3 buttons | 4 | 64 |
-| Account panel | `account.panel` | Over the account at the sidebar's foot, always shown, in or out of a call: 12 px in with a line under it, as Vencord's players there, the plugin named in a tooltip beside it: a small player, a status, buttons | Any widget | 2 | 64 |
+| Account panel | `account.panel` | Over the account at the sidebar's foot, always shown, in or out of a call: on the voice panel's ground, 12 px in with a line under it, as Vencord's players there, the plugin named in a tooltip beside it: a small player, a status, buttons | Any widget | 2 | 64 |
 | Call controls | `call.actions` | In a call's controls, after a line, before Leave, an icon button drawn as Mute is (`controls::round_button`: 52 px round, a 22 px glyph in the text's ink, the live wash while `selected`) | 2 buttons | 2 | 64 |
 | Picker tab | `picker.tab` | A tab of the composer's emoji and sticker picker, named by the plugin, after Yapfast's three, its drawing from the panel's edge | Any widget | 4 | 256 |
 | Settings page | `settings.page` | The plugin's own page under Settings → Plugins ([settings](settings.md#a-plugins-own-page)) | Any widget | its own | 256 |

@@ -1483,11 +1483,14 @@ pub fn account_panel<'a>(ctx: Ctx<'a>, subject: &'a str) -> Option<Element<'a, M
     let theme = ctx.look.theme;
     let mut panels = column![].width(Length::Fill);
     let mut any = false;
+    // On the voice panel's ground, as the panel over the account is.
+    let ground = theme.panel;
     for (drawn, plugin) in shown(ctx, Slot::AccountPanel) {
         let body = container(draw(ctx, drawn, plugin, subject))
             .padding(12)
             .width(Length::Fill)
-            .clip(true);
+            .clip(true)
+            .style(move |_| style::fill(ground));
         panels = panels.push(
             tooltip(
                 body,

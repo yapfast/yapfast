@@ -2271,6 +2271,45 @@ fn section<'a, M: Clone + 'a>(
         .local
         .shown(&key)
         .map_or(!cell.collapsed, |open| open == 1);
+    // In the sidebar, a channel list's category: its words 14 px semibold
+    // in the read channel's ink, the chevron after them, 12 px.
+    if matches!(
+        paint.slot,
+        Slot::VoicePanel | Slot::AccountPanel | Slot::SidebarBanner | Slot::AccountIdentity
+    ) {
+        let ink = theme.channel_read;
+        let heading = button(
+            row![
+                text(cell.text.clone())
+                    .size(14)
+                    .font(crate::fonts::SEMIBOLD)
+                    .color(ink)
+                    .wrapping(text::Wrapping::None),
+                paint.look.glyph(
+                    if open {
+                        crate::icons::Icon::ChevronDown
+                    } else {
+                        crate::icons::Icon::ChevronRight
+                    },
+                    12,
+                    ink,
+                ),
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center),
+        )
+        .padding([4, 0])
+        .on_press(message(Act::Local {
+            key,
+            value: usize::from(!open),
+        }))
+        .style(controls::ink_style(ink, theme.secondary));
+        let mut drawn = column![heading].spacing(4).width(Length::Fill);
+        if open {
+            drawn = drawn.push(rows_view(paint, &cell.rows, message));
+        }
+        return drawn.into();
+    }
     let mark = paint.look.glyph(
         if open {
             crate::icons::Icon::ChevronDown
