@@ -254,8 +254,14 @@ beside its label; a row without one draws the Plugins glyph, so every row of the
 has an icon and stands as tall as Yapfast's own. A picture in the plugin's directory
 isn't drawn yet.
 
-A plugin's rows sit after the menu's own, one line over each plugin's rows, one line
-high; a picture's and a sticker's rows sit there too, after the message's own. A row shows its plugin's name under it only where another row of the menu has the
+All plugins' rows sit after the menu's own as one section, under one line, with no
+line between one plugin's rows and the next's, each one line high; a picture's and a
+sticker's rows sit there too, after the message's own. Past six of them (Settings →
+Plugins → Advanced → Look, **Plugin rows in a menu**: 3 to 12, or all) the rest fold
+under one *N more from plugins* row at the section's end, which opens them under
+itself in the same menu and shuts them again. A row pinned there, or with a right
+click on it in a menu, shows whatever the count (`plugin_menu_pins`). A menu taller
+than the window scrolls inside itself. A row shows its plugin's name under it only where another row of the menu has the
 same words, so it never passes for Yapfast's own. A row added to both `user` and
 `user_profile` shows once in a profile's menu.
 

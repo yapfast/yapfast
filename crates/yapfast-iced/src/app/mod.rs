@@ -590,6 +590,9 @@ impl App {
         self.focus_asked = false;
         crate::timeline::keys::follow_press(self);
         crate::sidebar::tree::follow_press(self);
+        // A menu built while handling this reads the plugins' rows' prefs.
+        #[cfg(feature = "plugins")]
+        crate::menus::keep_plugin_rows(&self.layout);
         let task = self.handle_message(message);
         let task = Task::batch([task, self.settle(), crate::call::fit_screen(self)]);
         // A protected screen opened or closed: the theme shown follows.
@@ -708,6 +711,11 @@ impl App {
             }
             #[cfg(feature = "plugins")]
             Message::PluginRate(act) => crate::plugin_slots::rate_act(self, act),
+            #[cfg(feature = "plugins")]
+            Message::PluginToastsTick => {
+                crate::plugin_slots::expire_toasts(self);
+                Task::none()
+            }
             #[cfg(feature = "plugins")]
             Message::PluginStopRecording => {
                 self.client

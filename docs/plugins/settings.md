@@ -59,7 +59,7 @@ Installing a plugin opens the system's file picker filtered to `.wasm`; loading
 a development folder opens its folder picker, so a local git repository can be
 used directly. A development folder is enabled and reloads when its manifest or
 plugin changes. The two runtime pickers offer the steps the plugin API names —
-128 MiB to 1 GiB, one minute to an hour — and start at 256 MiB and five minutes.
+128 MiB to 4 GiB, one minute to an hour — and start at 2 GiB and five minutes.
 A choice applies at once: it is
 kept in `plugins/budget.json`, so it is still there next time and shown again
 when the tab opens, and a helper that is running is told the new pair right
@@ -360,7 +360,10 @@ Settings → Plugins → Advanced → Look has **Name the plugin over what it dr
 off until turned on and kept in `layout.json` (`plugin_credits`): on, a small
 *Name plugin* line sits over a plugin's drawings under messages, its notices,
 dialogs, picker tabs and the parts it replaces, and *Styled by Name* under words
-it styled.
+it styled. **Plugin rows in a menu** (`plugin_menu_rows`, 6 unless chosen; 3, 4,
+6, 8, 12 or all) is how many plugins' rows a menu shows before the rest fold under
+*N more from plugins*, and under it each pinned row (a right click on a plugin's row
+in a menu pins it, `plugin_menu_pins`) with Unpin.
 
 ## Devtools
 

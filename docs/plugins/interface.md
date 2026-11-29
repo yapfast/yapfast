@@ -322,9 +322,11 @@ it looks like the buttons beside it (28 px, or `width` across with a glyph
 three quarters of that; `selected` draws its glyph in its tone, the accent's
 when `normal`, as Yapfast's toggles show they're on, on no ground). Beside the
 composer, on the hover bar and in a call it is drawn by that row's own builder,
-and its tooltip names its plugin too (*Translate · Translator plugin*). A name
-this build doesn't have draws the text. In the voice panel each button is a tile of the panel's own row, its
-tooltip naming the plugin (*Next song · Controls plugin*).
+with one tooltip, as Yapfast's own: the cell's `tooltip`, else its words (with
+**Name the plugin over what it draws** on, its plugin too: *Translate ·
+Translator plugin*). A name this build doesn't have draws the text. In the
+voice panel each button is a tile of the panel's own row, its tooltip saying
+what it does the same way.
 
 Rows are 6 px apart, and a few stand further from what is over them, as
 Settings' own groups do: 16 px over a row that starts with a `caption`, and 12
@@ -690,13 +692,13 @@ count of changes moved, and only the message rows whose decorations changed.
 | Slot | Id | Where | Draws | Plugins shown | Tree |
 | --- | --- | --- | --- | --- | --- |
 | Banner | `banner` | A strip across the top of the conversation, under Yapfast's own notices and drawn as they are (`banners::strip`): the notice's mark, the drawing, Dismiss | Any widget | 4 | 256 |
-| Toast | `toast` | A strip as the banner's, under the banners, over the conversation, the friends list or a call, until dismissed or taken back | Any widget | 3 | 64 |
+| Toast | `toast` | A strip as the banner's, under the banners, over the conversation, the friends list or a call, gone after 6 s (`plugin_slots::TOAST_SHOWN`, as Discord's toasts; drawn anew it starts over), or when dismissed or taken back; the plugin hears `dismissed` either way | Any widget | 3 | 64 |
 | Composer | `composer` | Beside the composer's GIF, sticker and emoji buttons, an icon button drawn as theirs (`composer::composer_face`: 32 px, a 22 px glyph in the secondary ink, the text's ink while `selected`), words as a ghost button | 3 buttons | 4 | 64 |
 | Hover bar | `message.actions` | On a message's hover bar, before More, in the open channel, an icon button drawn as Reply is (`hover_bar::bar_button`: 32 px, a 20 px glyph, the theme's `actions-hover` wash; the text's ink while `selected`), words as a ghost button | 2 buttons | 2 | 64 |
 | Message | `message` | Under a message's text, attachments and cards, before its reactions | Any widget | — | 64 |
 | Dialog | `dialog` | Over the window, modal, drawn as Yapfast's own dialogs: the first row's title (or heading) on the first line with the close button, else the plugin's name; the body's plain words in the secondary ink; the kit's scroller. One per plugin, so another replaces it, and one shown at a time | Any widget | 3 | 256 |
 | Profile badges | `profile.badges` | On the open person's card, under their own details and above its notes: a drawing of pictures alone (images, icons) is a row of 20 px badges in Discord's badge pill as the person's own are, each saying its words and plugin on hover; anything else is drawn as it is, its plugin named on hover | Any widget | 4 | 64 |
-| Message menu | `menu.message` | A message's right-click menu: each button a row, after Yapfast's, one line over the plugin's rows, its icon beside it (the Plugins glyph when it names none, so it stands as Yapfast's icon rows do), each toggle a row with a checkbox at its end, a danger button a danger row, its plugin's name under it only where another row has its words. A picture's and a sticker's plugin rows go with these, at the menu's end | 4 buttons or toggles | 4 | 64 |
+| Message menu | `menu.message` | A message's right-click menu: each button a row, after Yapfast's, one line over the plugin's rows, its icon beside it (the Plugins glyph when it names none, so it stands as Yapfast's icon rows do), each toggle a row with a checkbox at its end, a danger button a danger row, its plugin's name under it only where another row has its words. A picture's and a sticker's plugin rows go with these, at the menu's end. All plugins' rows are one section under one line; past the few a menu shows (Settings, 6 by default) the rest fold under *N more from plugins*, which opens them inline; pinned rows always show | 4 buttons or toggles | 4 | 64 |
 | Person menu | `menu.user` | A person's menu, the same way | 4 buttons or toggles | 4 | 64 |
 | Profile section | `profile.section` | On a person's card and full profile, after Yapfast's own sections (Member Since, Roles, the note), each one of the card's own sections (`profile::body::section_box`): its title, as written, in the card's ink (a theme's section frame round it), the drawing's first row when that is a title, heading or caption alone, else the plugin's name; in the card's own inks on a person's profile colours | Any widget | 4 | 256 |
 | Voice panel | `voice.panel` | In the voice panel over the account while in a call, on a line under Yapfast's buttons | 3 buttons | 4 | 64 |

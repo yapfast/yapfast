@@ -27,6 +27,10 @@ use yapfast_plugin_host::scheduler::{BACKGROUND_CAP, Config, Message, Scheduler}
 /// How long a test waits for the scheduler before calling it stuck.
 const PATIENCE: Duration = Duration::from_secs(5);
 
+/// The budget these tests count against: 256 MiB, four instances at the
+/// largest cap, whatever the helper's default is.
+const BUDGET: u64 = 256 << 20;
+
 #[test]
 fn interactive_work_goes_before_background_work() {
     let harness = Harness::new(config(1));
@@ -514,7 +518,7 @@ fn idle_eviction_leaves_an_instance_holding_a_timer() {
     let harness = Harness::new(Config {
         workers: 1,
         idle_after: Duration::from_millis(40),
-        budget_bytes: yapfast_plugin_api::limits::MAX_HELPER_BYTES,
+        budget_bytes: BUDGET,
     });
     let a = plugin("a");
     let b = plugin("b");
@@ -559,7 +563,7 @@ fn idle_eviction_leaves_a_plugin_in_a_hook_chain() {
     let harness = Harness::new(Config {
         workers: 1,
         idle_after: Duration::from_millis(40),
-        budget_bytes: yapfast_plugin_api::limits::MAX_HELPER_BYTES,
+        budget_bytes: BUDGET,
     });
     let a = plugin("a");
     let b = plugin("b");
@@ -582,7 +586,7 @@ fn a_plugin_waiting_for_an_answer_is_not_idle() {
     let harness = Harness::new(Config {
         workers: 1,
         idle_after: Duration::from_millis(40),
-        budget_bytes: yapfast_plugin_api::limits::MAX_HELPER_BYTES,
+        budget_bytes: BUDGET,
     });
     let a = plugin("a");
     harness.load(&a, 256);
@@ -1190,7 +1194,7 @@ fn concurrent_activations_reserve_their_memory_before_entering_the_backend() {
         harness.load(plugin, 2048);
     }
     // The resident's 128 MiB may not be evicted, leaving room for exactly one
-    // of the two 128 MiB activations under the default 256 MiB budget.
+    // of the two 128 MiB activations under the 256 MiB budget these tests use.
     harness.live(&resident, 1);
     harness.report(&resident, Wait::Call(7));
     harness.hold(true);
@@ -1336,7 +1340,7 @@ fn idle_eviction_holds_its_victim_until_the_drop_finishes() {
     let harness = Harness::new(Config {
         workers: 1,
         idle_after: Duration::from_millis(40),
-        budget_bytes: yapfast_plugin_api::limits::MAX_HELPER_BYTES,
+        budget_bytes: BUDGET,
     });
     let victim = plugin("victim");
     let marker = plugin("marker");
@@ -1467,10 +1471,9 @@ fn shortening_the_idle_timeout_evicts_an_already_expired_instance() {
     // Past the millisecond about to be set, and nowhere near the five minutes
     // the watchdog is sleeping on.
     thread::sleep(Duration::from_millis(50));
-    harness.scheduler.set_limits(
-        Duration::from_millis(1),
-        yapfast_plugin_api::limits::MAX_HELPER_BYTES,
-    );
+    harness
+        .scheduler
+        .set_limits(Duration::from_millis(1), BUDGET);
 
     // PATIENCE is five seconds, far inside the five-minute deadline the
     // watchdog would otherwise wait out: this waits on the wake.
@@ -1557,7 +1560,7 @@ fn config(workers: usize) -> Config {
     Config {
         workers,
         idle_after: Duration::from_millis(yapfast_plugin_api::limits::IDLE_EVICTION_MS),
-        budget_bytes: yapfast_plugin_api::limits::MAX_HELPER_BYTES,
+        budget_bytes: BUDGET,
     }
 }
 

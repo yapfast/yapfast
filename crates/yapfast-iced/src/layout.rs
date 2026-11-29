@@ -116,6 +116,12 @@ pub struct Layout {
     /// under styled words), as well as on hover. Off by default: plugins'
     /// drawings look as Yapfast's own, and say whose they are on hover.
     pub plugin_credits: bool,
+    /// How many plugins' rows a menu shows before the rest fold under More
+    /// from plugins (`menus::PLUGIN_ROWS` when nothing's chosen, 0 for all),
+    /// and the rows pinned to show whatever the count, by plugin and words
+    /// (`menus::pin_key`).
+    pub plugin_menu_rows: Option<u32>,
+    pub plugin_menu_pins: Vec<String>,
     /// How calls are joined: unmuted unless turned off, and deafened.
     pub unmute_on_join: Option<bool>,
     pub deafen_on_join: bool,

@@ -111,6 +111,13 @@ has missed its deadline is better reported than left to run. Instantiation and
 activation get two seconds because they are slow on a cold cache and a slow
 start isn't a plugin misbehaving.
 
+The parent's questions that only dress what is on screen (a message's
+decoration, a member badge, how someone looks, a code block's colours) have a
+quarter of a second too, but missing it is lateness, not a fault: the row shows
+plain until the answer comes, a late answer is still drawn, and the plugin is
+never faulted for it, so a cold start with many plugins waking together leaves
+none of them broken for the session (`session_drain::dresses`).
+
 The parent holds a hook's whole-chain deadline too, and starts it when the
 person pressed send rather than when the helper had the frame: the helper's
 start, the hello and a module's first compile all come out of the same 100 ms,
@@ -187,8 +194,9 @@ trigger, and comes back unless it faults again inside the window.
 
 Both numbers come from the person: Settings → Plugins sends them in a `limits`
 frame right after the helper's `Ready`, and again whenever one of them changes,
-and the helper snaps each to the steps that page offers. They default to 256 MiB
-and five minutes, and are kept in `plugins/budget.json`, so what one run chose
+and the helper snaps each to the steps that page offers. They default to 2 GiB
+(admission counts each instance at its cap, 16 MiB by default, so that admits a
+catalog's worth turned on together) and five minutes, and are kept in `plugins/budget.json`, so what one run chose
 is what the next run starts with.
 
 An instance is evicted in three cases:

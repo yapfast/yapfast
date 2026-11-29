@@ -106,6 +106,19 @@ fn an_enabled_plugin_draws_its_buttons_and_slots() {
         "the toast names its plugin with the credits on"
     );
     app.layout.plugin_credits = false;
+    // A toast goes on its own once it has shown its time, as Dismiss does.
+    let _ = app.sync();
+    let shown = app
+        .plugin_kept
+        .toasts
+        .get_mut("local.window-test")
+        .expect("the toast's clock");
+    *shown = std::time::Instant::now()
+        .checked_sub(crate::plugin_slots::TOAST_SHOWN + std::time::Duration::from_secs(1))
+        .expect("a moment ago");
+    crate::plugin_slots::expire_toasts(&mut app);
+    let _ = app.sync();
+    assert!(!shows(&app, "Toasted"), "the toast went after its time");
 
     // Turned off from Settings, its button goes with the click.
     {
@@ -315,6 +328,91 @@ fn a_plugins_menu_rows_have_icons_and_a_toggle_is_a_checkbox() {
         }
         other => panic!("a plugin's act, not {other:?}"),
     }
+}
+
+/// Plugins' rows are one section after a menu's own, under one line, and
+/// past the few a menu shows (six unless Settings says) they fold under More
+/// from plugins, which opens them under itself; a pinned row always shows.
+#[test]
+fn plugin_rows_are_one_section_and_fold_past_the_few() {
+    use crate::menus::{Menu, MenuAct, MenuRow};
+    use crate::plugin_tree::Act;
+
+    let (mut app, _data) = preview();
+    let plugin_row = |plugin: &str, label: &str| MenuRow {
+        icon: Some(crate::pictures::Icon::Plugins),
+        separated: true,
+        ..MenuRow::plain(
+            MenuAct::PluginAct(
+                crate::plugin_slots::Scope {
+                    plugin: plugin.to_owned(),
+                    slot: Slot::MenuMessage,
+                    subject: "m1".to_owned(),
+                },
+                Act::Set {
+                    id: label.to_owned(),
+                    value: String::new(),
+                },
+            ),
+            label.to_owned(),
+        )
+    };
+    let rows = || {
+        let mut rows = vec![MenuRow::new(
+            MenuAct::CopyId,
+            "Copy Message ID",
+            crate::pictures::Icon::Id,
+        )];
+        for at in 0..10 {
+            rows.push(plugin_row(&format!("p.{at}"), &format!("Row {at}")));
+        }
+        rows
+    };
+    crate::menus::keep_plugin_rows(&app.layout);
+    let menu = Menu::new(iced::Point::ORIGIN, rows());
+    let plugins: Vec<&MenuRow> = menu.rows.iter().skip(1).collect();
+    assert_eq!(plugins.len(), 7, "six rows and More from plugins");
+    assert!(plugins[0].separated, "one line over the section");
+    assert!(
+        plugins[1..].iter().all(|row| !row.separated),
+        "none between plugins"
+    );
+    assert_eq!(plugins[6].label.as_ref(), "4 more from plugins");
+    assert_eq!(menu.more_plugins.len(), 4);
+
+    // More from plugins opens its rows under itself, in the same menu.
+    app.win.menu = Some(menu);
+    let _ = crate::menus::choose(&mut app, 7);
+    let menu = app.win.menu.as_ref().expect("the menu stays");
+    assert_eq!(menu.rows.len(), 12);
+    assert_eq!(menu.rows[8].label.as_ref(), "Row 6");
+    let _ = crate::menus::choose(&mut app, 7);
+    assert_eq!(
+        app.win.menu.as_ref().expect("the menu").rows.len(),
+        8,
+        "and shuts them"
+    );
+
+    // A pinned row shows whatever the count.
+    let _ = app.update(crate::app::Message::Menu(crate::menus::Event::Close));
+    app.layout.plugin_menu_pins = vec!["p.9\u{1f}Row 9".to_owned()];
+    crate::menus::keep_plugin_rows(&app.layout);
+    let menu = Menu::new(iced::Point::ORIGIN, rows());
+    assert!(
+        menu.rows.iter().any(|row| row.label.as_ref() == "Row 9"),
+        "pinned"
+    );
+    assert!(
+        !menu.rows.iter().any(|row| row.label.as_ref() == "Row 5"),
+        "folded for it"
+    );
+    // All of them, when Settings says so.
+    app.layout.plugin_menu_rows = Some(0);
+    crate::menus::keep_plugin_rows(&app.layout);
+    assert_eq!(Menu::new(iced::Point::ORIGIN, rows()).rows.len(), 11);
+    app.layout.plugin_menu_rows = None;
+    app.layout.plugin_menu_pins.clear();
+    crate::menus::keep_plugin_rows(&app.layout);
 }
 
 /// A plugin's dialog is drawn as Yapfast's own: its title on the first

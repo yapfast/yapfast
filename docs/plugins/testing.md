@@ -197,8 +197,8 @@ memory of its process, so a number from it can be compared with Yapfast's own.
 
 Build with `--profile measure` for that, not `fast`: `fast` leaves the interface
 unoptimized, and the point of the comparison is the shipped shape of the app. The
-budgets the system holds itself to are a 256 MiB helper, 16 MiB per instance by
-default, and nothing at all while no plugin is enabled.
+budgets the system holds itself to are a 2 GiB helper budget counted at each
+instance's cap, 16 MiB per instance by default, and nothing at all while no plugin is enabled.
 
 ## Speed
 
