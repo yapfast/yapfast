@@ -84,8 +84,9 @@ reads `sidebar::width`, `members::width` or `conversation::navigation`,
 never the panels' own widths.
 
 The sidebar builds rows near the visible area using the scroll position
-reported on redraw. A list that fits reports its position too, so its
-rows stay visible after switching from a longer list.
+reported on redraw. When the list shrinks, it limits that position to the
+new scroll range before choosing which rows to build. A list that fits
+starts directly below its header and reports a scroll position of zero.
 
 The sidebar (`sidebar/`: its rows' model in `rows.rs`, the top, channels,
 voice and DM rows each a file) shows, on the DM

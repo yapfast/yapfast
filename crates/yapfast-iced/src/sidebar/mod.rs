@@ -555,14 +555,14 @@ impl<'a> View<'a> {
             + reserve;
         let tree =
             crate::theme_chrome::tree(self.cx, yapfast_core::themes::chrome::TreeList::Channels);
-        let viewport = self.s.scroll;
         // As in Slint, a theme's art at the list's foot sits at the bottom
         // of the sidebar while the list is shorter than it.
         let total = if reserve > 0.0 {
-            total.max(viewport.height)
+            total.max(self.s.scroll.height)
         } else {
             total
         };
+        let viewport = self.s.scroll.within(total);
         let mut rows = Rows::new(total);
         let mut top = 0.0;
         for (index, row) in self.s.rows.iter().enumerate() {
