@@ -405,14 +405,14 @@ and recipes whose imported font or picture bytes are gone, are never rewritten.
 | Tokyo Night | `tokyo-night` | yes | blue | [Tokyo Night](https://github.com/tokyo-night/tokyo-night-vscode-theme), Night style |
 | Solarized Dark | `solarized-dark` | yes | cyan | [Solarized](https://ethanschoonover.com/solarized/) |
 | One Dark | `one-dark` | yes | blue | [Atom One Dark](https://github.com/atom/one-dark-syntax) |
-| Graphite | `discord-dark` | yes | blurple | Inspired by Discord's classic charcoal appearance |
+| Graphite | `graphite` | yes | blurple | Inspired by Discord's classic charcoal appearance |
 | Void | `void` | yes | blurple | Inspired by Discord's near-black Onyx theme |
 | Catppuccin Latte | `catppuccin-latte` | no | mauve | [Catppuccin](https://github.com/catppuccin/catppuccin) |
 | Rosé Pine Dawn | `rose-pine-dawn` | no | rose | [Rosé Pine](https://rosepinetheme.com/palette/) |
 | Sakura | `sakura` | no | blossom pink | Yapfast's own |
 | Solarized Light | `solarized-light` | no | cyan | [Solarized](https://ethanschoonover.com/solarized/) |
 | One Light | `one-light` | no | blue | [Atom One Light](https://github.com/atom/one-light-syntax) |
-| Lavender | `discord-light` | no | blurple | Inspired by Discord's white and light-grey appearance |
+| Lavender | `lavender` | no | blurple | Inspired by Discord's white and light-grey appearance |
 
 The palettes of Catppuccin, Dracula, Gruvbox, Nord, One Dark, One Light,
 Rosé Pine, Solarized and Tokyo Night are published under the MIT licence.

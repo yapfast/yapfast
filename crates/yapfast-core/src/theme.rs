@@ -1063,13 +1063,13 @@ pub const BUILT_IN: [BuiltIn; 21] = [
         theme: BONFIRE,
     },
     BuiltIn {
-        id: "discord-dark",
+        id: "graphite",
         name: "Graphite",
         family: "Yapfast",
         theme: GRAPHITE,
     },
     BuiltIn {
-        id: "discord-light",
+        id: "lavender",
         name: "Lavender",
         family: "Yapfast",
         theme: LAVENDER,
