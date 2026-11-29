@@ -267,6 +267,15 @@ fn row_cells<'a, M: Clone + 'a>(
         // width, so a narrow card stacks a row rather than crushing its text
         // into a column a letter wide. A container takes the row's width.
         let wide = line.cells.iter().any(|cell| wide(cell.kind) || cell.fill);
+        // A field in a row with a drop-down wears the drop-down's face.
+        let with_drop = line.cells.iter().any(|cell| cell.kind == Kind::Dropdown);
+        let cell_of = |cell: &'a Cell| {
+            if with_drop && cell.kind == Kind::Input {
+                input(paint, cell, message, true)
+            } else {
+                cell_view(paint, cell, message)
+            }
+        };
         let drawn: Element<'a, M> = if let Some(stretched) = beside_small(line) {
             // One cell that takes the room (a search field, a grid of lines,
             // a list) among small ones (a picture, a button, a select): side
@@ -278,7 +287,7 @@ fn row_cells<'a, M: Clone + 'a>(
                 .align_y(Alignment::Center)
                 .width(Length::Fill);
             for (index, cell) in line.cells.iter().enumerate() {
-                let drawn = cell_view(paint, cell, message);
+                let drawn = cell_of(cell);
                 cells = cells.push(if index == stretched {
                     container(drawn).width(Length::Fill).into()
                 } else {
@@ -303,17 +312,17 @@ fn row_cells<'a, M: Clone + 'a>(
             let mut any_end = false;
             for cell in &line.cells {
                 if cell.end {
-                    ends = ends.push(cell_view(paint, cell, message));
+                    ends = ends.push(cell_of(cell));
                     any_end = true;
                 } else {
-                    cells = cells.push(cell_view(paint, cell, message));
+                    cells = cells.push(cell_of(cell));
                 }
             }
             let start: Element<'a, M> = if line.center {
                 // Centred: the cells' own widths, in the middle of the row.
                 let mut centred = row![].spacing(8).align_y(Alignment::Center);
                 for cell in line.cells.iter().filter(|cell| !cell.end) {
-                    centred = centred.push(cell_view(paint, cell, message));
+                    centred = centred.push(cell_of(cell));
                 }
                 container(centred).center_x(Length::Fill).into()
             } else {
@@ -796,32 +805,7 @@ fn cell_body<'a, M: Clone + 'a>(
                 .view(paint.look);
             labelled_above(theme, &cell.text, list)
         }
-        Kind::Input => {
-            let id = cell.id.clone();
-            let value = paint.local.value(cell);
-            let message = message.clone();
-            let pressed = id.clone();
-            let submitted = set(value.to_owned());
-            // Yapfast's own field (`form::field`): on its sunken ground with
-            // no edge at rest, as a dialog's and a page's are; only on the
-            // plugin's settings page, whose cards can be the field's own
-            // colour, a 1 px edge shows where it is.
-            let field = if paint.slot == Slot::SettingsPage {
-                boxed_field(theme, format!("plugin-cell-{id}"), &cell.text, value)
-            } else {
-                form::field(theme, format!("plugin-cell-{id}"), &cell.text, value)
-            };
-            field
-                .on_input(move |text| {
-                    message(Act::Edit {
-                        id: pressed.clone(),
-                        value: text,
-                    })
-                })
-                .on_submit(submitted)
-                .width(Length::Fill)
-                .into()
-        }
+        Kind::Input => input(paint, cell, message, false),
         Kind::Number => number(paint, cell, message),
         Kind::Textarea => {
             let Some(draft) = paint.local.areas.get(&cell.id) else {
@@ -1676,6 +1660,83 @@ pub fn on(ground: Color) -> Color {
 
 /// A control with its label before it, the label taking what the control
 /// leaves and wrapping, so the control keeps its size however long it is.
+/// A text field, on its sunken ground with no edge at rest as a dialog's and
+/// a page's are, or, `beside_drop` a drop-down in its row, with the
+/// drop-down's own face and 32 px, so the two read as one pair.
+fn input<'a, M: Clone + 'a>(
+    paint: Paint<'a>,
+    cell: &'a Cell,
+    message: &Sender<'a, M>,
+    beside_drop: bool,
+) -> Element<'a, M> {
+    let theme = paint.look.theme;
+    let set = {
+        let message = message.clone();
+        let id = cell.id.clone();
+        move |value: String| {
+            message(Act::Set {
+                id: id.clone(),
+                value,
+            })
+        }
+    };
+    let id = cell.id.clone();
+    let value = paint.local.value(cell);
+    let message = message.clone();
+    let pressed = id.clone();
+    let submitted = set(value.to_owned());
+    // Yapfast's own field (`form::field`): on its sunken ground with
+    // no edge at rest, as a dialog's and a page's are; only on the
+    // plugin's settings page, whose cards can be the field's own
+    // colour, a 1 px edge shows where it is.
+    let field = if beside_drop {
+        // The drop-down's face, from the theme's own tokens: its ground and
+        // edge, the field's radius and focus ring, selection and hint.
+        let (ground, edge) = (theme.active, theme.wash(0.06));
+        let ring = theme.token_colour("focus-ring", theme.accent);
+        let (ink, hint, selection) = (
+            theme.text,
+            theme.token_colour("placeholder", theme.muted),
+            theme.token_colour("selection", theme.selection),
+        );
+        let radius = theme.surface_radius("field", 4.0);
+        form::field(theme, format!("plugin-cell-{id}"), &cell.text, value)
+            .size(14)
+            .line_height(text::LineHeight::Absolute(20.0.into()))
+            .padding([6.0, 12.0])
+            .style(move |_, status| iced::widget::text_input::Style {
+                background: ground.into(),
+                border: iced::Border {
+                    color: if matches!(status, iced::widget::text_input::Status::Focused { .. }) {
+                        style::faded(ring, 0.8)
+                    } else {
+                        edge
+                    },
+                    width: 1.0,
+                    radius: radius.into(),
+                },
+                icon: ink,
+                placeholder: hint,
+                value: ink,
+                selection,
+            })
+    } else if paint.slot == Slot::SettingsPage {
+        boxed_field(theme, format!("plugin-cell-{id}"), &cell.text, value)
+    } else {
+        form::field(theme, format!("plugin-cell-{id}"), &cell.text, value)
+    };
+    field
+        .on_input(move |text| {
+            message(Act::Edit {
+                id: pressed.clone(),
+                value: text,
+            })
+        })
+        .on_submit(submitted)
+        .width(Length::Fill)
+        .into()
+}
+
 fn labelled<'a, M: Clone + 'a>(
     theme: &Theme,
     label: &str,
@@ -1686,7 +1747,7 @@ fn labelled<'a, M: Clone + 'a>(
     }
     row![
         text(label.to_owned())
-            .size(14)
+            .size(theme.type_size("body", 14.0))
             .color(theme.text)
             .width(Length::Fill)
             .wrapping(text::Wrapping::WordOrGlyph),
