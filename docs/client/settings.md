@@ -136,7 +136,7 @@ recording. Each change is kept at once in
 - Appearance (`appearance.rs`): each theme as a small window in its own
   colours, as many 150 px or wider across as fit, grouped by family with
   a separate group for custom themes. Each group is sorted by name, with
-  Default(Yap) pinned first.
+  Yap pinned first.
   Long names end in an ellipsis.
   All, Dark and Light filter the tiles
   and hide empty groups. A click shows and keeps the theme, and its preview

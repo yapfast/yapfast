@@ -3,7 +3,7 @@
 Settings → Appearance offers the themes Yapfast comes with and the person's
 own as quick choices. The built-in tiles are grouped under Yapfast, Catppuccin
 and Classic palettes. Custom themes have their own group. Each group is
-sorted by name, with Default(Yap) pinned first.
+sorted by name, with Yap pinned first.
 All, Dark and Light filter the groups and hide any that are empty. The current
 theme is named beside the filter and has an outline and a check in its
 preview. The Import menu opens a
@@ -392,7 +392,7 @@ and recipes whose imported font or picture bytes are gone, are never rewritten.
 
 | Theme | Id | Dark | Accent | From |
 | --- | --- | --- | --- | --- |
-| Default(Yap) | `yap` | yes | marigold | Yapfast's own |
+| Yap | `yap` | yes | marigold | Yapfast's own |
 | Bonfire | `bonfire` | yes | blurple | Discord's Dark theme, the default |
 | Catppuccin Frappé | `catppuccin-frappe` | yes | mauve | [Catppuccin](https://catppuccin.com/palette/) |
 | Catppuccin Macchiato | `catppuccin-macchiato` | yes | mauve | [Catppuccin](https://catppuccin.com/palette/) |

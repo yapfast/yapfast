@@ -1047,7 +1047,7 @@ pub struct BuiltIn {
 
 pub const YAP_BUILT_IN: BuiltIn = BuiltIn {
     id: "yap",
-    name: "Default(Yap)",
+    name: "Yap",
     family: "Yapfast",
     theme: YAP,
 };
