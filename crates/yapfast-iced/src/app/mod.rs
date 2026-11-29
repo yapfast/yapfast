@@ -22,6 +22,7 @@ mod message;
 mod screens;
 mod settle;
 mod subscription;
+mod theme_fade;
 mod view;
 mod window;
 
@@ -217,6 +218,7 @@ pub struct App {
     pub theme: Theme,
     pub themes: Themes,
     pub accent_started: std::time::Instant,
+    theme_fade: theme_fade::Transition,
     /// Whether the window was last shown in the stock look because a
     /// protected screen was up ([`App::protected`]).
     pub shown_protected: bool,
@@ -387,6 +389,7 @@ impl App {
             theme,
             themes,
             accent_started: std::time::Instant::now(),
+            theme_fade: Default::default(),
             shown_protected: false,
             sign_in: SignIn::default(),
             backend_events: None,
@@ -665,6 +668,13 @@ impl App {
                 if changed {
                     self.show_wanted_theme();
                 }
+                Task::none()
+            }
+            Message::ThemeCaptured(token, screenshot) => {
+                self.finish_theme_transition(token, screenshot)
+            }
+            Message::ThemeFadeFinished(started) => {
+                self.theme_fade.finish_fade(started);
                 Task::none()
             }
             Message::ThemeAccentTick(now) => {
