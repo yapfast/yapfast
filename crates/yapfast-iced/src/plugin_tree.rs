@@ -470,7 +470,7 @@ pub fn kit_icon(name: &str) -> Option<crate::icons::Icon> {
         "ban" => Icon::Ban,
         "at" => Icon::AtSign,
         "calendar" => Icon::Calendar,
-        "globe" => Icon::Community,
+        "globe" => Icon::Globe,
         "smile" => Icon::Smile,
         "forward" => Icon::Forward,
         "bell-off" => Icon::BellOff,
@@ -482,6 +482,20 @@ pub fn kit_icon(name: &str) -> Option<crate::icons::Icon> {
         "gamepad" => Icon::Gamepad,
         "lock" => Icon::Lock,
         "reply" => Icon::Reply,
+        "translate" => Icon::Translate,
+        "bold" => Icon::Bold,
+        "italic" => Icon::Italic,
+        "strikethrough" => Icon::Strikethrough,
+        "code" => Icon::Code,
+        "pencil-off" => Icon::PencilOff,
+        "text-case" => Icon::TextCase,
+        "bot" => Icon::Bot,
+        "sparkles" => Icon::Sparkles,
+        "chevron-left" => Icon::ChevronLeft,
+        "chevron-right" => Icon::ChevronRight,
+        "id" => Icon::Id,
+        "external" => Icon::Link,
+        "chain" => Icon::Chain,
         _ => return None,
     })
 }
@@ -1635,9 +1649,25 @@ fn labelled_above<'a, M: Clone + 'a>(
 
 /// An icon or an image: the plugin's own picture once it is read, and until
 /// then (or for a picture from the web, which the runtime fetches) its room
-/// with its label.
+/// with its label. An icon cell that names one of Yapfast's icons and no
+/// picture is that glyph, 16 px (or `width`), in its tone, the secondary
+/// ink when plain, as a row's icon is.
 fn picture<'a, M: Clone + 'a>(paint: Paint<'a>, cell: &'a Cell) -> Element<'a, M> {
     let square = cell.kind == Kind::Icon;
+    if square
+        && cell.src.is_empty()
+        && let Some(icon) = kit_icon(&cell.icon)
+    {
+        let theme = paint.look.theme;
+        let ink = if cell.tone == Tone::Normal && cell.colour.is_empty() {
+            theme.secondary
+        } else {
+            yapfast_plugin_api::text::colour(&cell.colour)
+                .map_or_else(|| tone_colour(theme, cell.tone), crate::style::hex)
+        };
+        let side = cell.width.unwrap_or(16.0).clamp(8.0, 64.0);
+        return paint.look.glyph(icon, side as u32, ink).into();
+    }
     let size = if square {
         (16.0, 16.0)
     } else {
@@ -1833,7 +1863,22 @@ fn tile<'a, M: Clone + 'a>(paint: Paint<'a>, cell: &'a Cell, press: Option<M>) -
         .width(Length::Fill)
         .align_x(Alignment::Center)
         .wrapping(text::Wrapping::WordOrGlyph);
-    let card = column![picture_at(paint, cell, (width - 16.0, side), false), label]
+    let face: Element<'a, M> = match kit_icon(&cell.icon) {
+        Some(icon) if cell.src.is_empty() => container(paint.look.glyph(
+            icon,
+            (side * 0.5).round().clamp(12.0, 64.0) as u32,
+            if cell.selected {
+                theme.text
+            } else {
+                theme.secondary
+            },
+        ))
+        .center_x(width - 16.0)
+        .center_y(side)
+        .into(),
+        _ => picture_at(paint, cell, (width - 16.0, side), false),
+    };
+    let card = column![face, label]
         .spacing(6)
         .width(width - 8.0)
         .align_x(Alignment::Center);

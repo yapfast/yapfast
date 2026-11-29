@@ -6,6 +6,8 @@ Bold style unless noted, and run through svgo, which rounds coordinates to two
 decimals. Filled icons are the rule, as in Discord; line icons are kept for
 glyphs such as check, x and chevrons.
 
+- From Solar, unchanged, taken on 2026-11-29: bot, code, globe (global) and
+  sparkles (stars).
 - From Solar, unchanged: accessibility, at-sign (mention-circle), ban (forbidden-circle),
   bell, bell-off, chart-bar (chart), circle-plus (add-circle), circle-stop
   (stop-circle), clipboard-paste (clipboard), clock (clock-circle), copy,
@@ -60,6 +62,11 @@ and reply are Lucide's corner-up-right and corner-up-left.
 shuffle, repeat and repeat-one are Google's Material Icons (Rounded), under
 the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0), as
 Vencord's SpotifyControls draws them; repeat-one is repeat with a 1 in it.
+bold, italic, strikethrough (strikethrough-s), text-case (match-case),
+translate and pencil-off (edit-off) are Google's Material Symbols (Rounded),
+under the same licence, taken from Iconify's copy on 2026-11-29, their
+coordinates rounded to two decimals: the glyphs a plugin's formatting and
+translating buttons name.
 
 discord.svg is Discord's logo from Simple Icons 16.34.0
 (https://simpleicons.org/, CC0 1.0), filled white. It marks Discord servers

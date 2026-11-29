@@ -276,14 +276,14 @@ widgets, so a theme styles a plugin's drawing as it styles Yapfast's.
 
 | Kind | What it draws | Its fields |
 | --- | --- | --- |
-| `text`, `muted`, `heading` | Markdown: bold, italic, strikethrough, inline code and links | `text` |
+| `text`, `muted`, `heading` | Markdown: bold, italic, strikethrough, inline code and links; with `icon`, one of Yapfast's icons before the words, 16 px in their tone (the secondary ink when plain), as a row's icon (in a notice, the notice's mark) | `text`, `icon` |
 | `title` | A dialog's or page's title, 20 px bold | `text` |
 | `caption` | A group's heading as Settings draws one (THEME, PROFILES): 12 px bold capitals in the muted ink, whatever case it was written in | `text` |
 | `code` | Monospaced text on the sunken ground | `text` |
 | `badge` | A small mark in its tone, as Yapfast's marks after a name are: a coloured tone or `colour` solid as the APP tag, `normal` and `muted` plain words; `variant` `ghost` or `link` plain, `primary`, `danger` or `success` solid; `icon` before its words, or alone without them | `text`, `tone`, `colour`, `variant`, `icon` |
-| `icon`, `image` | A picture, 16 px square or up to 240 × 135, round when `round` | `src`, `text` while it isn't there, `round` |
+| `icon`, `image` | A picture, 16 px square or up to 240 × 135, round when `round`; an `icon` cell with no `src` that names one of Yapfast's icons is that glyph, 16 px (or `width`), in its tone | `src`, `icon`, `text` while it isn't there, `round` |
 | `settings_form` | The manifest's settings form, drawn and saved as the plugin's page draws it, where this row is: only on the plugin's own settings page (`settings.page`), nothing anywhere else | `options`: the settings' keys it shows, every shown one when empty |
-| `tile` | A picture over its label in one card of a fixed width (96 px unless `width`), so a grid of them lines up, lit under the pointer and on the chosen ground while `selected`, as a picker's choices; a button when it has an `id` | `src`, `text`, `id`, and the picture fields below |
+| `tile` | A picture (or, with no `src`, one of Yapfast's icons by `icon`) over its label in one card of a fixed width (96 px unless `width`), so a grid of them lines up, lit under the pointer and on the chosen ground while `selected`, as a picker's choices; a button when it has an `id` | `src`, `text`, `id`, and the picture fields below |
 | `button`, `link` | A button, or a link's words | `id`, `text`, `enabled`, and a button's `icon`, `variant` and `small` |
 | `toggle` | The kit's switch, its label before it; with a `description`, Settings' own switch row: the label, the description under it, the switch at the row's end, and a click anywhere on the row flips it | `id`, `text`, `checked`, `description` |
 | `empty` | What a list or page shows with nothing in it, centred: one of Yapfast's icons (`icon`, 40 px and faint), what isn't there (`text`) and what to do about it (`description`) | `icon`, `text`, `description` |
@@ -316,7 +316,7 @@ is on it, as a list row's Remove), `link` (the accent's words) or `success`. A
 A button may name one of Yapfast's own icons in `icon` — `previous`, `play`,
 `shuffle`, `repeat`, `repeat-one`,
 `pause`, `next`, `stop`, `volume`, `volume-off`, `music`, `star`, `bell`,
-`pin`, `link`, `download`, `refresh`, `search`, `settings`, `inbox`, `users`, `user`, `message`, `image`, `clock`, `eye`, `eye-off`, `shield`, `file`, `sticker`, `gif`, `trash`, `copy`, `pencil`, `plus`, `check`, `close`, `mic`, `hash`, `palette`, `history`, `ban`, `at`, `calendar`, `globe`, `smile`, `forward`, `bell-off`, `pin-off`, `folder`, `headphones`, `mic-off`, `crown`, `gamepad`, `lock` or `reply` — and is drawn as
+`pin`, `link`, `download`, `refresh`, `search`, `settings`, `inbox`, `users`, `user`, `message`, `image`, `clock`, `eye`, `eye-off`, `shield`, `file`, `sticker`, `gif`, `trash`, `copy`, `pencil`, `plus`, `check`, `close`, `mic`, `hash`, `palette`, `history`, `ban`, `at`, `calendar`, `globe`, `smile`, `forward`, `bell-off`, `pin-off`, `folder`, `headphones`, `mic-off`, `crown`, `gamepad`, `lock`, `reply`, `translate`, `bold`, `italic`, `strikethrough`, `code`, `pencil-off`, `text-case`, `bot`, `sparkles`, `chevron-left`, `chevron-right`, `id`, `external` or `chain` — and is drawn as
 an icon button with its `text` as what the tooltip and a screen reader say, so
 it looks like the buttons beside it (28 px, or `width` across with a glyph
 three quarters of that; `selected` draws its glyph in its tone, the accent's
