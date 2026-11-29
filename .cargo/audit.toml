@@ -1,6 +1,12 @@
 # TODO: after updating all dependencies remove this
 [advisories]
 ignore = [
+    # Discord DAVE still resolves curve25519-dalek 4.1.3 through OpenMLS.
+    # That release only enables the affected AVX-512 backend on nightly Rust.
+    # rust-toolchain.toml pins stable, and the Matrix graph uses patched 5.1.0.
+    # Remove once DAVE no longer requires the 4.x release.
+    "RUSTSEC-2026-0620",
+
     # crypto-bigint: timing variability
     "RUSTSEC-2026-0387",
 
