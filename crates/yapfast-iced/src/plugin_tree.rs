@@ -686,14 +686,18 @@ fn cell_body<'a, M: Clone + 'a>(
                 .into(),
                 // Under a message, a bot card's button: the kit's small
                 // button in the theme's `card-button` dress.
-                Slot::Message if cell.variant != Variant::Link => {
-                    card_button(theme, cell, cell.enabled.then(|| set(cell.id.clone())))
-                }
+                Slot::Message if cell.variant != Variant::Link => card_button(
+                    theme,
+                    cell,
+                    cell.enabled.then(|| set(cell.id.clone())),
+                    logo(paint, cell),
+                ),
                 _ => action_button(
                     theme,
                     cell,
                     cell.small,
                     cell.enabled.then(|| set(cell.id.clone())),
+                    logo(paint, cell),
                 ),
             },
         },
@@ -1356,7 +1360,7 @@ fn trailing<'a, M: Clone + 'a>(
                 value: id,
             })
         });
-        let drawn = action_button(paint.look.theme, cell, true, press);
+        let drawn = action_button(paint.look.theme, cell, true, press, logo(paint, cell));
         if cell.tooltip.is_empty() {
             return drawn;
         }
@@ -1484,6 +1488,7 @@ fn action_button<'a, M: Clone + 'a>(
     cell: &'a Cell,
     small: bool,
     press: Option<M>,
+    logo: Option<image::Handle>,
 ) -> Element<'a, M> {
     let kind = match cell.variant {
         Variant::Link => return link_words(theme, cell, press),
@@ -1493,7 +1498,10 @@ fn action_button<'a, M: Clone + 'a>(
         Variant::Ghost => ActionKind::Ghost,
         Variant::Success => ActionKind::Success,
     };
-    let action = controls::action(theme, cell.text.clone(), kind, press);
+    let mut action = controls::action(theme, cell.text.clone(), kind, press);
+    if let Some(logo) = logo {
+        action = action.icon(logo);
+    }
     if small {
         action.small().into()
     } else {
@@ -1507,6 +1515,7 @@ fn card_button<'a, M: Clone + 'a>(
     theme: &Theme,
     cell: &'a Cell,
     press: Option<M>,
+    logo: Option<image::Handle>,
 ) -> Element<'a, M> {
     let kind = match cell.variant {
         Variant::Primary => ActionKind::Primary,
@@ -1515,10 +1524,24 @@ fn card_button<'a, M: Clone + 'a>(
         Variant::Success => ActionKind::Success,
         Variant::Secondary | Variant::Link => ActionKind::Plain,
     };
-    controls::action(theme, cell.text.clone(), kind, press)
-        .surface(theme, "card-button")
-        .small()
-        .into()
+    let mut action = controls::action(theme, cell.text.clone(), kind, press);
+    if let Some(logo) = logo {
+        action = action.icon(logo);
+    }
+    action.surface(theme, "card-button").small().into()
+}
+
+/// The picture a button wears before its words, once it has come: a
+/// service's logo on a link.
+fn logo(paint: Paint<'_>, cell: &Cell) -> Option<image::Handle> {
+    if cell.src.is_empty() {
+        return None;
+    }
+    paint
+        .images
+        .get(&image_key(paint.plugin, &cell.src))
+        .cloned()
+        .flatten()
 }
 
 /// A link's words, or a button drawn as one: the accent's ink, lit under
@@ -1701,7 +1724,7 @@ fn input<'a, M: Clone + 'a>(
         );
         let radius = theme.surface_radius("field", 4.0);
         form::field(theme, format!("plugin-cell-{id}"), &cell.text, value)
-            .size(14)
+            .size(theme.type_size("body", 14.0))
             .line_height(text::LineHeight::Absolute(20.0.into()))
             .padding([6.0, 12.0])
             .style(move |_, status| iced::widget::text_input::Style {
@@ -1747,7 +1770,7 @@ fn labelled<'a, M: Clone + 'a>(
     }
     row![
         text(label.to_owned())
-            .size(theme.type_size("body", 14.0))
+            .size(14)
             .color(theme.text)
             .width(Length::Fill)
             .wrapping(text::Wrapping::WordOrGlyph),
@@ -1846,6 +1869,12 @@ fn picture_at<'a, M: Clone + 'a>(
     if cell.round && !cell.text.trim().is_empty() {
         return initial(theme, cell, width.min(height));
     }
+    // A small picture that hasn't come (a role's icon beside its name, an
+    // emoji in a line) leaves its room and draws nothing, as Yapfast's own
+    // do, not a grey square with no meaning.
+    if cell.kind != Kind::Tile && width.max(height) <= 48.0 {
+        return Space::new().width(width).height(height).into();
+    }
     // A wash that shows on whatever is under it: a card's ground, the
     // chat's, a dialog's.
     let ground = theme.wash(0.08);
@@ -1869,12 +1898,6 @@ fn picture_at<'a, M: Clone + 'a>(
     // A round picture waits in a circle, as it will show.
     let radius = if cell.round {
         width.min(height) / 2.0
-    // A small picture that hasn't come (a role's icon beside its name, an
-    // emoji in a line) leaves its room and draws nothing, as Yapfast's own
-    // do, not a grey square with no meaning.
-    if cell.kind != Kind::Tile && width.max(height) <= 48.0 {
-        return Space::new().width(width).height(height).into();
-    }
     } else {
         6.0
     };
@@ -1898,6 +1921,25 @@ fn drawn<'a, M: 'a>(
     (width, height): (f32, f32),
 ) -> Option<Element<'a, M>> {
     let handle = paint.images.get(&image_key(paint.plugin, src))?.as_ref()?;
+    // A picture of another shape than its box sits at the box's left, at the
+    // size it fits to, as a picture in an embed does (not centred in a box
+    // wider than it): the box only limits it.
+    if cell.kind == Kind::Image
+        && !cell.round
+        && crop.is_none()
+        && cell.hover_src.is_empty()
+        && cell.hover_crop.is_none()
+    {
+        let mut shown = image(handle.clone())
+            .width(Length::Shrink)
+            .height(Length::Shrink)
+            .expand(true)
+            .content_fit(iced::ContentFit::Contain);
+        if cell.pixelated {
+            shown = shown.filter_method(image::FilterMethod::Nearest);
+        }
+        return Some(container(shown).max_width(width).max_height(height).into());
+    }
     let mut shown = image(handle.clone())
         .width(width)
         .height(height)
@@ -1927,25 +1969,6 @@ fn pressable<'a, M: Clone + 'a>(
     paint: Paint<'a>,
     cell: &'a Cell,
     shown: Element<'a, M>,
-    // A picture of another shape than its box sits at the box's left, at the
-    // size it fits to, as a picture in an embed does (not centred in a box
-    // wider than it): the box only limits it.
-    if cell.kind == Kind::Image
-        && !cell.round
-        && crop.is_none()
-        && cell.hover_src.is_empty()
-        && cell.hover_crop.is_none()
-    {
-        let mut shown = image(handle.clone())
-            .width(Length::Shrink)
-            .height(Length::Shrink)
-            .expand(true)
-            .content_fit(iced::ContentFit::Contain);
-        if cell.pixelated {
-            shown = shown.filter_method(image::FilterMethod::Nearest);
-        }
-        return Some(container(shown).max_width(width).max_height(height).into());
-    }
     press: M,
 ) -> Element<'a, M> {
     let theme = paint.look.theme;
