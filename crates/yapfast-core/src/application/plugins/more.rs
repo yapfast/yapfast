@@ -112,11 +112,17 @@ impl Application {
     }
 }
 
+fn not_in_a_call() -> HostReturn {
+    HostReturn::Error {
+        message: "this account isn't in a call".to_owned(),
+    }
+}
+
 impl Application {
     /// One of round 14b's calls the application answers now; those Discord
     /// answers go by `plugins_ask`.
     pub(super) fn plugins_more_call(
-        &self,
+        &mut self,
         _plugin: &PluginId,
         call: crate::plugins::bridge::more_calls::MoreCall,
     ) -> (Vec<AppEffect>, HostReturn) {
@@ -157,6 +163,46 @@ impl Application {
                         "muted": !stream && crate::volume::muted(&person),
                     })),
                 )
+            }
+            MoreCall::Camera { on } => {
+                if !self.state.voice.active() {
+                    return (Vec::new(), not_in_a_call());
+                }
+                let effects = self.dispatch(super::super::Action::Voice(
+                    crate::voice::Command::Video(on),
+                ));
+                (effects, HostReturn::Ok(Value::Bool(true)))
+            }
+            MoreCall::GoLive { resolution, fps } => {
+                if !self.state.voice.active() {
+                    return (Vec::new(), not_in_a_call());
+                }
+                use crate::voice::{Resolution, StreamQuality};
+                let last = self.state.voice.quality;
+                let resolution = match resolution.as_deref() {
+                    Some("480") => Resolution::P480,
+                    Some("720") => Resolution::P720,
+                    Some("1080") => Resolution::P1080,
+                    Some("1440") => Resolution::P1440,
+                    Some("source") => Resolution::Source,
+                    _ => last.resolution,
+                };
+                let quality = StreamQuality {
+                    resolution,
+                    fps: fps.unwrap_or(last.fps),
+                    ..last
+                };
+                let effects =
+                    self.dispatch(super::super::Action::Voice(crate::voice::Command::GoLive {
+                        quality,
+                        effective_resolution: resolution,
+                    }));
+                (effects, HostReturn::Ok(Value::Bool(true)))
+            }
+            MoreCall::StopLive => {
+                let effects =
+                    self.dispatch(super::super::Action::Voice(crate::voice::Command::StopLive));
+                (effects, HostReturn::Ok(Value::Bool(true)))
             }
             _ => (
                 Vec::new(),
@@ -463,5 +509,24 @@ mod tests {
             app.state.compose.get("room"),
             Some(Compose::Reply { ping: false, .. })
         ));
+    }
+
+    /// The camera and the screen share are the call's: out of one, a plugin
+    /// is told so and nothing turns on.
+    #[test]
+    fn the_camera_and_a_share_need_a_call() {
+        let mut app = Application::default();
+        let plugin = PluginId::parse("dev.local.camera").expect("an id");
+        for call in [
+            MoreCall::Camera { on: true },
+            MoreCall::GoLive {
+                resolution: Some("720".into()),
+                fps: Some(120),
+            },
+        ] {
+            let (effects, answer) = app.plugins_call(&plugin, AppCall::More(call));
+            assert!(effects.is_empty());
+            assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
+        }
     }
 }

@@ -86,6 +86,18 @@ pub enum MoreCall {
         server: String,
         disabled: bool,
     },
+    /// `voice.set_camera`.
+    Camera {
+        on: bool,
+    },
+    /// `voice.go_live`: a resolution's name and frames a second, or the
+    /// person's last.
+    GoLive {
+        resolution: Option<String>,
+        fps: Option<u32>,
+    },
+    /// `voice.stop_live`.
+    StopLive,
     /// `messages.pin`: pin a message to its channel, or unpin it.
     Pin {
         room: String,
@@ -114,6 +126,9 @@ const METHODS: &[&str] = &[
     call::method::INVITES_CREATE,
     call::method::INVITES_GET,
     call::method::SERVERS_SET_INVITES_DISABLED,
+    call::method::VOICE_SET_CAMERA,
+    call::method::VOICE_GO_LIVE,
+    call::method::VOICE_STOP_LIVE,
 ];
 
 /// Whether `method` is one of them.
@@ -276,6 +291,34 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
                 disabled: asked.disabled,
             })
             .map_err(|error| wrong(method, error)),
+        call::method::VOICE_SET_CAMERA => request
+            .parse::<call::SetCamera>()
+            .map(|asked| MoreCall::Camera { on: asked.on })
+            .map_err(|error| wrong(method, error)),
+        call::method::VOICE_GO_LIVE => {
+            let asked = request
+                .parse::<call::GoLive>()
+                .map_err(|error| wrong(method, error))?;
+            if let Some(resolution) = &asked.resolution
+                && !["480", "720", "1080", "1440", "source"].contains(&resolution.as_str())
+            {
+                return Err(HostReturn::Error {
+                    message: format!(
+                        "`{resolution}` isn't a resolution: 480, 720, 1080, 1440 or source"
+                    ),
+                });
+            }
+            if asked.fps.is_some_and(|fps| !(1..=120).contains(&fps)) {
+                return Err(HostReturn::Error {
+                    message: "a stream's fps is 1 to 120, as the encoder takes it".to_owned(),
+                });
+            }
+            Ok(MoreCall::GoLive {
+                resolution: asked.resolution,
+                fps: asked.fps,
+            })
+        }
+        call::method::VOICE_STOP_LIVE => Ok(MoreCall::StopLive),
         call::method::MESSAGES_PIN => request
             .parse::<call::PinMessage>()
             .map(|asked| MoreCall::Pin {
@@ -357,7 +400,10 @@ impl MoreCall {
             MoreCall::Unfurl { .. } | MoreCall::ReactionUsers { .. } => {
                 Some(Capability::MessagesRead)
             }
-            MoreCall::SetPersonVolume { .. } => Some(Capability::VoiceControl),
+            MoreCall::SetPersonVolume { .. }
+            | MoreCall::Camera { .. }
+            | MoreCall::GoLive { .. }
+            | MoreCall::StopLive => Some(Capability::VoiceControl),
             MoreCall::Overwrites { .. } | MoreCall::HiddenRooms { .. } => {
                 Some(Capability::ServersRead)
             }
@@ -436,7 +482,10 @@ impl MoreCall {
             | MoreCall::ChannelDelete { .. }
             | MoreCall::InviteCreate { .. }
             | MoreCall::InviteGet { .. }
-            | MoreCall::InvitesDisabled { .. } => None,
+            | MoreCall::InvitesDisabled { .. }
+            | MoreCall::Camera { .. }
+            | MoreCall::GoLive { .. }
+            | MoreCall::StopLive => None,
         }
     }
 }

@@ -637,6 +637,9 @@ answer says the voice was asked to speak, not that it finished.
 | `voice.set` | any of `{ input_volume?, output_volume?, microphone?, speaker?, noise_suppression? }`, a device by an id from `voice.settings` | `true`: changed as the person changing it on the page would, kept for next time, shown on the page | `voice.control` |
 | `voice.set_person_volume` | `{ person, stream?, percent }`, with `voice.control` | `true`: how loud a person sounds in calls, or their stream's sound with `stream`, on Yapfast's own slider's scale, 0 to 400 percent and 100 as they come; their slider in the call shows it, and it lasts until Yapfast closes, a plugin keeping its own choices to set again |
 | `voice.person_volume` | `{ person, stream? }`, with `voice.read` | `{ percent, muted }`: how loud they sound now, and whether this account muted them |
+| `voice.set_camera` | `{ on }`, with `voice.control` | `true`: this account's camera on or off in the call it is in; an error out of one |
+| `voice.go_live` | `{ resolution?, fps? }`, with `voice.control` | `true`: shares the screen or window picked last (in a Wayland session, what the system's dialog picks) in the call, `resolution` `480`, `720`, `1080`, `1440` or `source` and `fps` 1 to 120, as the encoder takes them, each left out the person's last; the share's own sound is the one chosen last |
+| `voice.stop_live` | `{}`, with `voice.control` | `true`: stops sharing |
 | `files.save` | `{ name, text }` or `{ name, bytes_base64 }` | `pending`, then `{ saved, name? }` | `files.save`, and a recent user gesture |
 | `files.open` | `{ title?, extensions? }` | `pending`, then `{ opened, body?, name?, bytes?, type? }` | `files.open`, and a recent user gesture |
 | `window.set_title` | `{ suffix }`, or `{}` to take it away | `true` | `window.title` |

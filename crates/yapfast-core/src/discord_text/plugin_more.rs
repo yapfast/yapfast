@@ -199,7 +199,11 @@ pub(super) async fn run(discord: &Discord, call: MoreCall) -> HostReturn {
         MoreCall::Overwrites { room } => overwrites(discord, &room),
         MoreCall::HiddenRooms { server } => hidden_rooms(discord, &server),
         // The application answers these itself, at once.
-        MoreCall::SetPersonVolume { .. } | MoreCall::PersonVolume { .. } => HostReturn::Error {
+        MoreCall::SetPersonVolume { .. }
+        | MoreCall::PersonVolume { .. }
+        | MoreCall::Camera { .. }
+        | MoreCall::GoLive { .. }
+        | MoreCall::StopLive => HostReturn::Error {
             message: "this call is the application's, answered at once".to_owned(),
         },
     }

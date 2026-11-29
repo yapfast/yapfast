@@ -462,6 +462,28 @@ pub struct InvitesDisabled {
     pub disabled: bool,
 }
 
+/// `voice.set_camera`: this account's camera on or off in the call it is in,
+/// with `voice.control`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetCamera {
+    pub on: bool,
+}
+
+/// `voice.go_live`: shares the screen or window picked last (in a Wayland
+/// session, what the system's dialog picks) in the call, with
+/// `voice.control`: `resolution` `480`, `720`, `1080`, `1440` or `source`,
+/// `fps` from 1 to 120, as the encoder takes them. Left out, what the
+/// person chose last.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GoLive {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fps: Option<u32>,
+}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;
