@@ -2985,6 +2985,8 @@ fn discord_file(url: &str) -> bool {
     proxy || host == "cdn.discordapp.com" || host == "media.discordapp.net"
 }
 
+mod plugin_rest;
+
 #[cfg(test)]
 mod tests {
     #[test]

@@ -254,6 +254,7 @@ pub(super) fn command(
                 duration_ms,
                 waveform,
             } => voice(&discord, &room, &path, duration_ms, &waveform).await,
+            PluginAsk::More(call) => super::plugin_more::run(&discord, call).await,
             PluginAsk::Spotify(action) => match discord.spotify(spotify_command(action)).await {
                 Ok(value) => HostReturn::Ok(value),
                 Err(refusal) => HostReturn::Error {
@@ -266,7 +267,7 @@ pub(super) fn command(
     None
 }
 
-fn failed(error: &anyhow::Error) -> HostReturn {
+pub(super) fn failed(error: &anyhow::Error) -> HostReturn {
     tracing::debug!(
         error = format!("{error:#}"),
         "a plugin's ask of Discord failed"
@@ -276,7 +277,7 @@ fn failed(error: &anyhow::Error) -> HostReturn {
     }
 }
 
-fn listed<T: serde::Serialize>(value: T) -> HostReturn {
+pub(super) fn listed<T: serde::Serialize>(value: T) -> HostReturn {
     match serde_json::to_value(value) {
         Ok(value) => HostReturn::Ok(value),
         Err(error) => HostReturn::Error {

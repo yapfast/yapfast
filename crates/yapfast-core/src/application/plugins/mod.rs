@@ -1440,6 +1440,22 @@ pub(crate) fn message_view(
         pinned: message.pinned,
         webhook: message.webhook_id.is_some(),
         stickers: discord_stickers(message),
+        flags: message.flags,
+        embeds: message
+            .embeds
+            .iter()
+            .map(|embed| yapfast_plugin_api::event::EmbedView {
+                url: embed.url.clone().unwrap_or_default(),
+                title: embed.title.clone().unwrap_or_default(),
+                description: embed.description.clone().unwrap_or_default(),
+                provider: embed.provider.clone().unwrap_or_default(),
+                author: embed.author.clone().unwrap_or_default(),
+                footer: embed.footer.clone().unwrap_or_default(),
+                colour: embed.color,
+                video: embed.video,
+                ..Default::default()
+            })
+            .collect(),
     };
     (view, own)
 }

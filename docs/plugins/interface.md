@@ -500,6 +500,14 @@ A tree the widget set refuses is dropped where it arrives, and the row stays as
 it was. Turning the plugin off takes its decorations with it, and so does
 suspending it.
 
+
+A decoration's `hide_embeds: true` hides the row's link previews and bots'
+embeds for the person alone, with `messages.filter` as `hide` and
+`hide_media` are; `messages.suppress_embeds` hides them for everyone, the
+way Discord's X on an embed does. A plugin draws an embed of its own under
+the row with a card-like tree ([`discord.unfurl`](abi.md#host-calls) makes
+one from a link the way Discord would).
+
 ## How people look
 
 A plugin that changes how people appear declares `identity` in its activation,

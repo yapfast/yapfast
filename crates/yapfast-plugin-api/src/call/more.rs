@@ -162,3 +162,59 @@ pub struct MediaOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice_speed: Option<f32>,
 }
+
+/// `messages.suppress_embeds`: hide a message's embeds for everyone, as the
+/// X on Discord's own embed does, or show them again; the person's own
+/// message, or one they may manage messages in.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SuppressEmbeds {
+    pub room: String,
+    pub message: String,
+    #[serde(default = "yes")]
+    pub suppress: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// `discord.unfurl`: the embeds Discord would make for these links, as its
+/// client asks before sending them, answered later as `[{ url, embeds }]`
+/// with each embed an [`EmbedView`](crate::event::EmbedView).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Unfurl {
+    pub urls: Vec<String>,
+}
+
+impl Unfurl {
+    /// The most links one call asks about.
+    pub const URLS: usize = 10;
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::message::Decoration;
+
+    #[test]
+    fn a_decoration_may_hide_just_the_embeds() {
+        let parsed = Decoration::parse(serde_json::json!({ "hide_embeds": true })).unwrap();
+        assert!(parsed.hide_embeds && !parsed.hide && !parsed.hide_media);
+        assert!(Decoration::parse(serde_json::json!({ "hide_embeds": false })).is_none());
+    }
+
+    #[test]
+    fn a_message_without_flags_or_embeds_writes_neither() {
+        let view = crate::event::EmbedView {
+            url: "https://example.com".into(),
+            colour: Some(0x5865f2),
+            ..Default::default()
+        };
+        let written = serde_json::to_value(&view).unwrap();
+        assert_eq!(
+            written,
+            serde_json::json!({ "url": "https://example.com", "colour": 5793266 })
+        );
+    }
+}

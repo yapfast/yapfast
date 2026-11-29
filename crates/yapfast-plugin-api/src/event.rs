@@ -323,6 +323,47 @@ pub struct MessageView {
     /// The stickers it carries.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stickers: Vec<StickerView>,
+    /// Discord's message flags, as Discord writes them: `4` its embeds are
+    /// suppressed, `4096` it was sent silently.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub flags: u64,
+    /// Its link previews and bots' embeds, as the timeline shows them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub embeds: Vec<EmbedView>,
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
+}
+
+/// One embed of a message, or one `discord.unfurl` answered: its text and
+/// where it leads. `kind` and the pictures come with an unfurl.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmbedView {
+    #[serde(default, rename = "type", skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub url: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub provider: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub author: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub footer: String,
+    /// The bar's colour, `0xRRGGBB`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<u32>,
+    /// A video's poster leads to it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub video: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail: Option<String>,
 }
 
 /// A sticker a message carries: its Discord id, which a sticker read or a

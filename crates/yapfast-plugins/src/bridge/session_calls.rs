@@ -468,6 +468,12 @@ impl Session {
                         AppCall::OpenFile(open)
                     })
             }
+            method if super::more_calls::is_method(method) => {
+                match super::more_calls::parse(method, request) {
+                    Ok(call) => Ok(AppCall::More(call)),
+                    Err(answer) => return Some(answer),
+                }
+            }
             _ => return None,
         };
         let mut app = match parsed {

@@ -168,6 +168,8 @@ pub struct Decor {
     pub hide: bool,
     /// A plugin hides the row's pictures and files (`hide_media`).
     pub hide_media: bool,
+    /// A plugin hides the row's embeds (`hide_embeds`).
+    pub hide_embeds: bool,
 }
 
 impl Decor {

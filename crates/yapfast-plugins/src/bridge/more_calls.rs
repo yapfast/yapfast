@@ -1,0 +1,105 @@
+//! Round 14b's calls the application carries out, as one variant of
+//! [`AppCall`](super::messages::AppCall): [`MoreCall`]. Each knows its method,
+//! its capability, whether it needs a gesture and whether Discord answers it.
+
+use yapfast_plugin_api::call::{self, HostCall, HostReturn};
+use yapfast_plugin_api::capability::Capability;
+
+/// A round 14b call, its payload checked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MoreCall {
+    /// `messages.suppress_embeds`: hide a message's embeds for everyone, or
+    /// show them again, as Discord's own X on an embed does.
+    SuppressEmbeds {
+        room: String,
+        message: String,
+        suppress: bool,
+    },
+    /// `discord.unfurl`: the embeds Discord would make for links, answered
+    /// later.
+    Unfurl { urls: Vec<String> },
+}
+
+/// The methods [`MoreCall`] carries.
+const METHODS: &[&str] = &[
+    call::method::MESSAGES_SUPPRESS_EMBEDS,
+    call::method::DISCORD_UNFURL,
+];
+
+/// Whether `method` is one of them.
+pub fn is_method(method: &str) -> bool {
+    METHODS.contains(&method)
+}
+
+fn wrong(method: &str, error: serde_json::Error) -> HostReturn {
+    HostReturn::Error {
+        message: format!("`{method}` was given a payload it can't read: {error}"),
+    }
+}
+
+/// The call, or the answer that says why it isn't one.
+pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
+    match method {
+        call::method::MESSAGES_SUPPRESS_EMBEDS => request
+            .parse::<call::SuppressEmbeds>()
+            .map(|asked| MoreCall::SuppressEmbeds {
+                room: asked.room,
+                message: asked.message,
+                suppress: asked.suppress,
+            })
+            .map_err(|error| wrong(method, error)),
+        call::method::DISCORD_UNFURL => {
+            let asked = request
+                .parse::<call::Unfurl>()
+                .map_err(|error| wrong(method, error))?;
+            if asked.urls.is_empty() || asked.urls.len() > call::Unfurl::URLS {
+                return Err(HostReturn::Error {
+                    message: format!("`discord.unfurl` takes 1 to {} links", call::Unfurl::URLS),
+                });
+            }
+            if let Some(url) = asked.urls.iter().find(|url| {
+                !(url.starts_with("https://") || url.starts_with("http://")) || url.len() > 2048
+            }) {
+                return Err(HostReturn::Error {
+                    message: format!("`{url}` isn't a web link"),
+                });
+            }
+            Ok(MoreCall::Unfurl { urls: asked.urls })
+        }
+        _ => Err(HostReturn::Unsupported),
+    }
+}
+
+impl MoreCall {
+    /// The capability it needs.
+    pub fn capability(&self) -> Option<Capability> {
+        match self {
+            // As an edit is: the person's own message, or one they may
+            // manage, which Discord's permissions decide.
+            MoreCall::SuppressEmbeds { .. } => Some(Capability::MessagesSend),
+            MoreCall::Unfurl { .. } => Some(Capability::MessagesRead),
+        }
+    }
+
+    /// Whether it needs a person's recent click, as an edit from a menu row
+    /// does.
+    pub fn needs_gesture(&self) -> bool {
+        matches!(self, MoreCall::SuppressEmbeds { .. })
+    }
+
+    /// Whether Discord answers it, later.
+    pub fn answered_later(&self) -> bool {
+        matches!(
+            self,
+            MoreCall::SuppressEmbeds { .. } | MoreCall::Unfurl { .. }
+        )
+    }
+
+    /// The message it is about, for the timeline's form of its id.
+    pub fn message_mut(&mut self) -> Option<(&str, &mut String)> {
+        match self {
+            MoreCall::SuppressEmbeds { room, message, .. } => Some((room.as_str(), message)),
+            MoreCall::Unfurl { .. } => None,
+        }
+    }
+}

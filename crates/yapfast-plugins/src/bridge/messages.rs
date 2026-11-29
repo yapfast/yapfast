@@ -186,6 +186,8 @@ pub enum Notice {
 /// A guest call the application itself has to carry out.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AppCall {
+    /// Round 14b's calls, in a file of their own (`more_calls.rs`).
+    More(super::more_calls::MoreCall),
     Send {
         room: String,
         body: String,

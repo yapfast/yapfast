@@ -31,24 +31,25 @@ pub struct RecordingShown {
 
 /// Whether a call is answered once Discord or Spotify has, rather than now.
 pub(super) fn answered_later(request: &AppCall) -> bool {
-    matches!(
-        request,
-        AppCall::SetPluginActivity { .. }
-            | AppCall::SetProfile(_)
-            | AppCall::Search(_)
-            | AppCall::Sessions
-            | AppCall::Affinities(_)
-            | AppCall::Spotify(_)
-            | AppCall::SendVoice { .. }
-            | AppCall::Messages { .. }
-            | AppCall::Badges { .. }
-            | AppCall::MediaFetch { .. }
-            | AppCall::ServerDetails { .. }
-            | AppCall::FavouriteGifs
-            | AppCall::Servers
-            | AppCall::Profile { .. }
-            | AppCall::Relations { .. }
-    )
+    matches!(request, AppCall::More(call) if call.answered_later())
+        || matches!(
+            request,
+            AppCall::SetPluginActivity { .. }
+                | AppCall::SetProfile(_)
+                | AppCall::Search(_)
+                | AppCall::Sessions
+                | AppCall::Affinities(_)
+                | AppCall::Spotify(_)
+                | AppCall::SendVoice { .. }
+                | AppCall::Messages { .. }
+                | AppCall::Badges { .. }
+                | AppCall::MediaFetch { .. }
+                | AppCall::ServerDetails { .. }
+                | AppCall::FavouriteGifs
+                | AppCall::Servers
+                | AppCall::Profile { .. }
+                | AppCall::Relations { .. }
+        )
 }
 
 impl Application {
@@ -141,6 +142,7 @@ impl Application {
                 waveform,
             }),
             AppCall::Spotify(action) => Some(PluginAsk::Spotify(action)),
+            AppCall::More(call) if call.answered_later() => Some(PluginAsk::More(call)),
             other => {
                 let (more, answer) = self.plugins_call(&plugin, other);
                 self.plugins_reply(&plugin, call, answer);

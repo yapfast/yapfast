@@ -457,6 +457,7 @@ impl Application {
                     message: "this call is answered by Discord, later".to_owned(),
                 },
             ),
+            AppCall::More(call) => self.plugins_more_call(plugin, call),
             AppCall::VoiceSettings => (Vec::new(), HostReturn::Ok(self.plugin_voice_settings())),
             AppCall::VoiceSet(set) => self.plugin_voice_set(set),
             AppCall::PlayRecording { path, volume } => {
@@ -959,6 +960,12 @@ fn with_items(request: crate::plugins::state::AppCall) -> crate::plugins::state:
             message: message_item(&room, &message),
             room,
         },
+        AppCall::More(mut call) => {
+            if let Some((room, message)) = call.message_mut() {
+                *message = message_item(room, message);
+            }
+            AppCall::More(call)
+        }
         other => other,
     }
 }

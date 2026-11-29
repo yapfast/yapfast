@@ -2927,6 +2927,8 @@ pub struct CommandRun {
 #[cfg(feature = "plugins")]
 #[derive(Clone, Debug)]
 pub enum PluginAsk {
+    /// Round 14b's calls Discord answers (`discord_text/plugin_more.rs`).
+    More(crate::plugins::bridge::more_calls::MoreCall),
     /// `activity.set` and `activity.clear`.
     Activity(Option<Box<yapfast_plugin_api::account::ActivitySet>>),
     /// `profile.set`'s bio and pronouns; the custom status goes the way a

@@ -62,6 +62,7 @@ use yapfast_plugin_api::message::{
 use yapfast_plugin_api::{API_VERSION, PluginId};
 
 pub mod messages;
+pub mod more_calls;
 pub mod tasks;
 pub mod world;
 

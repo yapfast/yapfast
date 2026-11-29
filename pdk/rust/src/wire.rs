@@ -460,6 +460,8 @@ pub mod method {
     pub const UI_PICKER_OPTIONS: &str = "ui.picker_options";
     pub const UI_SET_SUGGESTIONS: &str = "ui.set_suggestions";
     pub const UI_MEDIA_OPTIONS: &str = "ui.media_options";
+    pub const MESSAGES_SUPPRESS_EMBEDS: &str = "messages.suppress_embeds";
+    pub const DISCORD_UNFURL: &str = "discord.unfurl";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.
@@ -773,6 +775,13 @@ pub struct MessageView {
     /// A Discord webhook sent it: the author is the name the webhook gave.
     #[serde(default)]
     pub webhook: bool,
+    /// Discord's message flags: `4` embeds suppressed, `4096` silent.
+    #[serde(default)]
+    pub flags: u64,
+    /// Its embeds: `{ url, title, description, provider, author, footer,
+    /// colour, video }`.
+    #[serde(default)]
+    pub embeds: Vec<serde_json::Value>,
 }
 
 /// A person, as events and calls name them.
