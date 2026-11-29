@@ -2204,7 +2204,7 @@ fn table<'a, M: Clone + 'a>(theme: &Theme, cell: &'a Cell, ink: Color) -> Elemen
         .into()
 }
 
-/// Tabs: a row of their labels, the chosen one raised, over the chosen
+/// Tabs: a row of their labels, the chosen one underlined, over the chosen
 /// tab's rows. Which one is chosen is the window's to keep.
 fn tabs<'a, M: Clone + 'a>(
     paint: Paint<'a>,
@@ -2218,30 +2218,26 @@ fn tabs<'a, M: Clone + 'a>(
         .shown(&key)
         .unwrap_or(0)
         .min(cell.tabs.len().saturating_sub(1));
-    let mut labels = row![].spacing(4).align_y(Alignment::Center);
+    // Yapfast's own tabs (`controls::tab`, as a full profile's): their words,
+    // bold and in the text's ink with a 2 px bar under them while chosen,
+    // the muted ink otherwise, 20 px apart.
+    let mut labels = row![].spacing(20).align_y(Alignment::End);
     for (index, pane) in cell.tabs.iter().enumerate() {
-        let on = index == chosen;
-        let ink = if on { theme.text } else { theme.muted };
-        let ground = theme.raised;
-        labels = labels.push(
-            button(
-                container(text(pane.label.clone()).size(13).font(BOLD).color(ink))
-                    .padding([5, 10])
-                    .style(move |_| {
-                        if on {
-                            style::rounded(ground, 6)
-                        } else {
-                            iced::widget::container::Style::default()
-                        }
-                    }),
-            )
-            .padding(0)
-            .on_press(message(Act::Local {
+        labels = labels.push(controls::tab(
+            controls::Tab {
+                label: pane.label.as_str(),
+                chosen: index == chosen,
+                ink: theme.text,
+                rest: theme.muted,
+                bar: theme.text,
+                height: 30.0,
+                rest_font: crate::fonts::MEDIUM,
+            },
+            message(Act::Local {
                 key: key.clone(),
                 value: index,
-            }))
-            .style(controls::ink_style(Color::TRANSPARENT, Color::TRANSPARENT)),
-        );
+            }),
+        ));
     }
     let line = theme.line;
     let body = cell.tabs.get(chosen).map_or_else(
@@ -2249,11 +2245,13 @@ fn tabs<'a, M: Clone + 'a>(
         |pane| rows_view(paint, &pane.rows, message),
     );
     column![
-        labels.wrap(),
-        container(Space::new())
-            .width(Length::Fill)
-            .height(1)
-            .style(move |_| style::fill(line)),
+        column![
+            labels.wrap(),
+            container(Space::new())
+                .width(Length::Fill)
+                .height(1)
+                .style(move |_| style::fill(line)),
+        ],
         body
     ]
     .spacing(8)

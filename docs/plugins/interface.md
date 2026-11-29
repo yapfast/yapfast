@@ -302,7 +302,7 @@ widgets, so a theme styles a plugin's drawing as it styles Yapfast's.
 | `list` | Its items, numbered when `ordered`, each markdown | `items`, `ordered` |
 | `table` | Its column names over its rows, each cell markdown | `header`, `table` |
 | `grid` | Its cells in `columns` (1 to 8) of equal width | `cells`, `columns` |
-| `tabs` | Its tabs' labels, and the chosen tab's rows | `id`, `tabs`: `{ "label", "rows" }` |
+| `tabs` | Its tabs' labels as Yapfast's own tabs (`controls::tab`, as a full profile's: bold in the text's ink with a 2 px bar under it while chosen, the muted ink otherwise, 20 px apart) over a line, and the chosen tab's rows | `id`, `tabs`: `{ "label", "rows" }` |
 | `section` | A heading that folds its rows open and shut | `id`, `text`, `rows`, `collapsed` |
 | `divider`, `spacer` | A line, or a gap | |
 
