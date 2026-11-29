@@ -44,7 +44,7 @@ pub const COLUMNS: usize = 8;
 
 /// The icons a button may name, which Yapfast draws from its own set so a
 /// plugin's button looks like the ones beside it.
-pub const ICONS: [&str; 47] = [
+pub const ICONS: [&str; 56] = [
     "previous",
     "play",
     "shuffle",
@@ -92,6 +92,15 @@ pub const ICONS: [&str; 47] = [
     "globe",
     "smile",
     "forward",
+    "bell-off",
+    "pin-off",
+    "folder",
+    "headphones",
+    "mic-off",
+    "crown",
+    "gamepad",
+    "lock",
+    "reply",
 ];
 
 /// The most characters a tooltip says.
@@ -1482,7 +1491,8 @@ pub struct Cell {
     /// progress bar drawn thin (3 px), as a player's seek bar.
     #[serde(default)]
     pub small: bool,
-    /// A progress bar or a slider as wide as its row, on a line of its own.
+    /// A progress bar, a slider or a drop-down as wide as its row, on a line
+    /// of its own.
     #[serde(default)]
     pub fill: bool,
     /// Drawn at its row's end (with the row's other end cells after it), or

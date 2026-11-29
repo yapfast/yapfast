@@ -485,7 +485,7 @@ impl<M> Piece<'_, M> {
                 let phase = letter as f32;
                 let (lift, color) = match motion {
                     Motion::Wiggle => ((time * 7.0 + phase * 0.7).sin() * size * 0.1, *ink),
-                    Motion::Rainbow => (0.0, hue((time * 0.35 + phase * 0.06).fract(), ink.a)),
+                    Motion::Rainbow => (0.0, hue((time * 0.35 + phase * 0.06).fract(), *ink)),
                 };
                 let Some(words) = run.text.get(glyph.start..glyph.end) else {
                     continue;
@@ -512,16 +512,21 @@ impl<M> Piece<'_, M> {
 }
 
 /// A bright colour round the colour wheel at `turn` (0 to 1).
-fn hue(turn: f32, alpha: f32) -> Color {
+/// The rainbow's colour a `turn` of the way round, as light as the text's
+/// `ink` asks: bright over a dark theme, and deeper where the text is dark
+/// (a light theme), so its yellow still reads on a pale ground.
+fn hue(turn: f32, ink: Color) -> Color {
+    let dark_ink = 0.299 * ink.r + 0.587 * ink.g + 0.114 * ink.b < 0.5;
+    let scale = if dark_ink { 0.45 } else { 1.0 };
     let channel = |offset: f32| {
         let k = (offset + turn * 6.0) % 6.0;
-        0.92 - 0.6 * (k.min(4.0 - k).clamp(0.0, 1.0))
+        (0.92 - 0.6 * (k.min(4.0 - k).clamp(0.0, 1.0))) * scale
     };
     Color {
         r: channel(5.0),
         g: channel(3.0),
         b: channel(1.0),
-        a: alpha,
+        a: ink.a,
     }
 }
 

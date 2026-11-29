@@ -193,7 +193,26 @@ fn rows_view<'a, M: Clone + 'a>(
         // width, so a narrow card stacks a row rather than crushing its text
         // into a column a letter wide. A container takes the row's width.
         let wide = line.cells.iter().any(|cell| wide(cell.kind) || cell.fill);
-        let drawn: Element<'a, M> = if wide {
+        let drawn: Element<'a, M> = if let Some(stretched) = beside_small(line) {
+            // One cell that takes the room (a search field, a grid of lines,
+            // a list) among small ones (a picture, a button, a select): side
+            // by side, the small ones at their own width and the one taking
+            // the rest, as an activity's art beside its lines or a search
+            // field with its button.
+            let mut cells = row![]
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .width(Length::Fill);
+            for (index, cell) in line.cells.iter().enumerate() {
+                let drawn = cell_view(paint, cell, message);
+                cells = cells.push(if index == stretched {
+                    container(drawn).width(Length::Fill).into()
+                } else {
+                    drawn
+                });
+            }
+            cells.into()
+        } else if wide {
             let mut cells = column![].spacing(6).width(Length::Fill);
             for cell in &line.cells {
                 cells = cells.push(cell_view(paint, cell, message));
@@ -288,6 +307,51 @@ fn room_above(line: &Row) -> f32 {
     }
 }
 
+/// Where the one cell that takes the room is in a row of it and small
+/// cells only, which then sit beside it rather than under it.
+fn beside_small(line: &Row) -> Option<usize> {
+    let stretches = |cell: &Cell| {
+        cell.kind == Kind::Input || cell.fill || (wide(cell.kind) && besides(cell.kind))
+    };
+    let small = |cell: &Cell| {
+        matches!(
+            cell.kind,
+            Kind::Icon
+                | Kind::Image
+                | Kind::Button
+                | Kind::Badge
+                | Kind::Swatch
+                | Kind::Spinner
+                | Kind::Dropdown
+                | Kind::Select
+                | Kind::Segmented
+                | Kind::Number
+                | Kind::Link
+        ) || (cell.kind == Kind::Toggle && cell.description.is_empty())
+    };
+    if line.cells.len() < 2 {
+        return None;
+    }
+    let mut stretched = None;
+    for (index, cell) in line.cells.iter().enumerate() {
+        if stretches(cell) && stretched.is_none() {
+            stretched = Some(index);
+        } else if !small(cell) || cell.fill {
+            return None;
+        }
+    }
+    stretched
+}
+
+/// A wide cell that can stand beside small ones: not one that heads or
+/// frames what's under it (tabs, a section, a setting's row).
+fn besides(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::Grid | Kind::List | Kind::Item | Kind::Table | Kind::Textarea
+    )
+}
+
 /// A cell that takes its row's whole width rather than its own.
 fn wide(kind: Kind) -> bool {
     matches!(
@@ -372,6 +436,15 @@ pub fn kit_icon(name: &str) -> Option<crate::icons::Icon> {
         "globe" => Icon::Community,
         "smile" => Icon::Smile,
         "forward" => Icon::Forward,
+        "bell-off" => Icon::BellOff,
+        "pin-off" => Icon::PinOff,
+        "folder" => Icon::Folder,
+        "headphones" => Icon::Headphones,
+        "mic-off" => Icon::MicOff,
+        "crown" => Icon::Crown,
+        "gamepad" => Icon::Gamepad,
+        "lock" => Icon::Lock,
+        "reply" => Icon::Reply,
         _ => return None,
     })
 }
@@ -583,11 +656,13 @@ fn cell_body<'a, M: Clone + 'a>(
                 })
                 .collect();
             let list = form::dropdown(options, current, open, toggle, pick)
-                .width(Length::Fixed(if cell.icons.is_empty() {
-                    FIELD_WIDTH
+                .width(if cell.fill {
+                    Length::Fill
+                } else if cell.icons.is_empty() {
+                    Length::Fixed(FIELD_WIDTH)
                 } else {
-                    PICTURED_FIELD_WIDTH
-                }))
+                    Length::Fixed(PICTURED_FIELD_WIDTH)
+                })
                 .enabled(cell.enabled)
                 .pictures(pictures)
                 .view(paint.look);
@@ -710,7 +785,11 @@ fn cell_body<'a, M: Clone + 'a>(
                 .mark(false)
                 .view(theme),
             )
-            .width(Length::Fixed(SLIDER_WIDTH))
+            .width(if cell.fill {
+                Length::Fill
+            } else {
+                Length::Fixed(SLIDER_WIDTH)
+            })
             .into()
         }
         Kind::Progress => progress(paint, cell, message),
@@ -1076,17 +1155,26 @@ fn progress<'a, M: Clone + 'a>(
         let span = (cell.max - cell.min).max(f32::EPSILON);
         let done = ((at - cell.min) / span).clamp(0.0, 1.0);
         let filled = (done * 1000.0).round() as u16;
-        container(row![
-            container(Space::new())
-                .width(Length::FillPortion(filled))
-                .height(Length::Fixed(thick))
-                .style(move |_| style::rounded(fill, thick / 2.0)),
-            Space::new().width(Length::FillPortion(1000 - filled)),
-        ])
-        .width(width)
-        .height(Length::Fixed(thick))
-        .style(move |_| style::rounded(ground, thick / 2.0))
-        .into()
+        // A share of 0 is no share in iced: a child with FillPortion(0) is
+        // laid out first and takes the whole row, so a full bar drew empty
+        // and an empty one full. Each part is there only with a share.
+        let mut parts = row![];
+        if filled > 0 {
+            parts = parts.push(
+                container(Space::new())
+                    .width(Length::FillPortion(filled))
+                    .height(Length::Fixed(thick))
+                    .style(move |_| style::rounded(fill, thick / 2.0)),
+            );
+        }
+        if filled < 1000 {
+            parts = parts.push(Space::new().width(Length::FillPortion(1000 - filled)));
+        }
+        container(parts)
+            .width(width)
+            .height(Length::Fixed(thick))
+            .style(move |_| style::rounded(ground, thick / 2.0))
+            .into()
     } else {
         let (moved, released) = (message.clone(), message.clone());
         let id = cell.id.clone();
@@ -1311,13 +1399,19 @@ fn picture_at<'a, M: Clone + 'a>(
     } else {
         cell.text.clone()
     };
+    // A round picture waits in a circle, as it will show.
+    let radius = if cell.round {
+        width.min(height) / 2.0
+    } else {
+        6.0
+    };
     container(text(label).size(11).color(theme.muted))
         .width(width)
         .height(height)
         .align_x(Alignment::Center)
         .align_y(Alignment::Center)
         .clip(true)
-        .style(move |_| style::rounded(ground, 6))
+        .style(move |_| style::rounded(ground, radius))
         .into()
 }
 
@@ -1891,6 +1985,13 @@ fn prose<'a, M: Clone + 'a>(
                 .strikethrough(run.strike);
             if run.link.is_some() {
                 span = span.underline(true);
+            }
+            // Inline code on its ground, as a message's is.
+            if run.code {
+                span = span
+                    .background(theme.token_colour("code", theme.panel))
+                    .border(style::round(3))
+                    .padding(iced::Padding::from([0, 2]));
             }
             spans.push(span);
         }

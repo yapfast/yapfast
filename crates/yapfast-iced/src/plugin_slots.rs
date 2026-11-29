@@ -487,8 +487,11 @@ pub fn dialog<'a>(ctx: Ctx<'a>, subject: &'a str) -> Option<Element<'a, Message>
         cards = cards.push(notice_card(theme, plugin, Slot::Dialog, body));
     }
     let first = first?;
+    // The scrollbar lies over the dialog's right edge: the cards keep 12 px
+    // of the 16 there clear of it, so nothing at their end touches it.
+    let cards = container(cards).padding(Padding::ZERO.right(12));
     let body = container(scrollable(cards).height(Length::Shrink))
-        .padding(16)
+        .padding(Padding::from(16).right(4))
         .max_height(DIALOG_HEIGHT);
     Some(crate::dialog::dialog(
         theme,
@@ -1331,6 +1334,7 @@ fn notice_card<'a>(
     body: Element<'a, Message>,
 ) -> Element<'a, Message> {
     let ground = theme.raised;
+    let (floats, edge) = (slot == Slot::Toast, theme.edge);
     let close: Element<'a, Message> = controls::action(
         theme,
         "Dismiss",
@@ -1354,7 +1358,20 @@ fn notice_card<'a>(
     )
     .padding(10)
     .width(Length::Fill)
-    .style(move |_| style::rounded(ground, 8))
+    .style(move |_| {
+        let card = style::rounded(ground, 8);
+        if !floats {
+            return card;
+        }
+        // A toast floats over whatever is under it (the member list, the
+        // chat): a hairline and the raised shadow lift it off a ground of
+        // nearly its own colour, as a light theme's is.
+        container::Style {
+            border: style::edge(edge, 8.0),
+            shadow: style::raised_shadow(),
+            ..card
+        }
+    })
     .into()
 }
 
