@@ -297,14 +297,32 @@ fn a_short_dm_list_recovers_after_a_scrolled_sidebar() {
     // into the first frame of a shorter DM list.
     app.sidebar.scroll.offset = 2000.0;
     let _ = app.update(Message::Rail(crate::rail::Event::Home));
-    assert!(!shows(&app, "Friday crew"));
+    assert!(
+        shows(&app, "Friday crew"),
+        "visible before the scroll report"
+    );
     interact(&mut app, |ui| {
         ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
             std::time::Instant::now(),
         ))]);
     });
     assert_eq!(app.sidebar.scroll.offset, 0.0);
-    assert!(shows(&app, "Friday crew"));
+}
+
+#[test]
+fn a_short_channel_list_starts_at_the_top_after_a_scrolled_sidebar() {
+    let (mut app, _folder) = preview();
+    let _ = app.update(Message::Rail(crate::rail::Event::Home));
+    app.sidebar.scroll.offset = 2000.0;
+    let _ = app.update(Message::Rail(crate::rail::Event::Server("coop".into())));
+    interact(&mut app, |ui| {
+        ui.click("looking-for-group")
+            .expect("a channel in the new list before its first scroll report");
+    });
+    assert_eq!(
+        app.client.state().selected.as_deref(),
+        Some("looking-for-group")
+    );
 }
 
 #[test]
