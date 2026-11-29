@@ -467,6 +467,7 @@ pub mod method {
     pub const VOICE_SET_PERSON_VOLUME: &str = "voice.set_person_volume";
     pub const VOICE_PERSON_VOLUME: &str = "voice.person_volume";
     pub const DISCORD_REACTION_USERS: &str = "discord.reaction_users";
+    pub const UI_TIME_OPTIONS: &str = "ui.time_options";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.

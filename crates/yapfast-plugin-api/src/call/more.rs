@@ -310,6 +310,29 @@ pub struct ReactionUsers {
     pub limit: Option<u32>,
 }
 
+/// `ui.time_options`: the patterns a message's time is shown in on its
+/// author line, by its day, in moment.js's tokens (`YYYY`, `MMMM`, `MMM`,
+/// `MM`, `M`, `DD`, `D`, `Do`, `dddd`, `ddd`, `HH`, `H`, `hh`, `h`, `mm`,
+/// `m`, `ss`, `s`, `A`, `a`, words in `[brackets]`), with `ui.modify`. A day
+/// left out keeps Yapfast's own words; `{}` takes them all back.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimeOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_day: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_day: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_week: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other: Option<String>,
+}
+
+impl TimeOptions {
+    /// The longest pattern, in characters.
+    pub const PATTERN_CHARS: usize = 64;
+}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;

@@ -399,6 +399,20 @@ impl Session {
                     Err(error) => wrong_payload(method, error),
                 }
             }
+            call::method::UI_TIME_OPTIONS => {
+                if let Err(denial) = crate::permissions::check(permissions, Capability::UiModify) {
+                    return HostReturn::Denied {
+                        reason: denial.reason().to_owned(),
+                    };
+                }
+                match call.parse::<call::TimeOptions>() {
+                    Ok(request) => match super::session_more::time_options(request) {
+                        Ok(options) => self.ask_pref(plugin, crate::prefs::Pref::Time(options)),
+                        Err(message) => HostReturn::Error { message },
+                    },
+                    Err(error) => wrong_payload(method, error),
+                }
+            }
             call::method::MESSAGES_REVEAL_SPOILERS => match call.parse::<call::RevealSpoilers>() {
                 Ok(request) => self.ask_pref(
                     plugin,
