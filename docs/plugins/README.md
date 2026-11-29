@@ -319,10 +319,10 @@ The hooks are `message.pre_send`, `message.pre_edit`, `typing.pre_send`,
 `identity.decorate` answers through `yf_identity` once per (person, server), and
 `code_block.render` through `yf_code_block` once per block — and a plugin's
 colours for a block are kept, though nothing draws them yet.
-`activity.pre_publish` exists in the ABI and no chain runs it: Yapfast does
-publish an activity — the game it detects, merged into its presence — but that
-happens in the Discord client's session, which has no bridge to ask, and
-`HookKind::DISPATCHED` names it as the one hook nothing dispatches. `media.get`
+`activity.pre_publish` runs before the Discord session publishes the account's
+activities: the session asks a filter the application installs
+(`yapfast-discord/src/presence_filter.rs`), which runs the chain and answers
+within 150 ms. `media.get`
 reads the picture store — what a conversation has already shown — and never
 fetches anything. `messages.retain` keeps a row the backend dropped, flagged
 deleted, and the `decorate` reply's `hide` and `hide_media` keep a row or its

@@ -17,6 +17,19 @@ impl Bridge {
 }
 
 impl Bridge {
+    /// Holds the activities the account is about to publish while the
+    /// `activity_pre_publish` chain answers; `None` when no plugin is in it.
+    pub fn activities(&mut self, activities: serde_json::Value) -> Option<u64> {
+        if !self.shared.enabled.load(Ordering::Relaxed) {
+            return None;
+        }
+        self.hold_hook(
+            HookKind::ActivityPrePublish,
+            HookSubject::Activity(activities),
+            "",
+        )
+    }
+
     /// Whether an enabled plugin gates notifications, which every
     /// notification asks; one lookup when none does.
     pub fn gates_notifications(&self) -> bool {

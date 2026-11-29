@@ -575,6 +575,10 @@ impl Chat {
                 // connected, so a plugin that reads them can look things up.
                 #[cfg(feature = "plugins")]
                 plugins_ready(&snapshot, online && !self.online, events);
+                // The session asks the plugins about the activities it
+                // publishes, from when it connects.
+                #[cfg(feature = "plugins")]
+                plugin_more::filter_presence(&self.discord, online && !self.online, events);
                 self.online = online;
                 // Refresh collapsed messages and thread links when their snapshot data changes.
                 for channel in self

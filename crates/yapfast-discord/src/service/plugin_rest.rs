@@ -4,6 +4,12 @@
 use super::*;
 
 impl Discord {
+    /// Has the session ask `filter` about the activities it publishes, or
+    /// stop asking: the plugins' `activity_pre_publish` chain.
+    pub fn set_presence_filter(&self, filter: Option<crate::presence_filter::Filter>) {
+        let _ = self.requests.send(Request::PresenceFilter(filter));
+    }
+
     /// See [`Api::suppress_embeds`](crate::api::Api::suppress_embeds).
     pub async fn suppress_embeds(
         &self,

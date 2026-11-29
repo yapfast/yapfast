@@ -860,6 +860,8 @@ enum Request {
     /// The activity a plugin shows beside the game and the song, as the
     /// gateway takes it, or none.
     PluginActivity(Option<Arc<Value>>),
+    /// What the session asks before it publishes activities, or none.
+    PresenceFilter(Option<crate::presence_filter::Filter>),
     /// Nobody has used Yapfast since then, in Unix milliseconds, or someone
     /// is using it again; and whether it may show idle.
     Inactive(Option<u64>, bool),
@@ -1121,6 +1123,7 @@ impl Discord {
                 music,
                 spotify,
                 plugin_activity: None,
+                presence_filter: None,
                 inactive: None,
                 viewing: None,
                 beside: None,

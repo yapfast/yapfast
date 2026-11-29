@@ -93,6 +93,7 @@ now rather than from the last look.
 | `typing_pre_send` | Interactive | 10 ms per plugin, 25 ms for the chain |
 | `attachment_pre_upload` | Interactive | 50 ms per plugin, 150 ms for the chain |
 | `activity_pre_publish` | Background | 25 ms per plugin, 100 ms for the chain |
+| `notification_pre_show` | Interactive | 50 ms per plugin, 150 ms for the chain |
 | A batch of events | Background | 250 ms |
 | A command | Interactive | 2 s |
 | Loading a module | Interactive | 20 s |

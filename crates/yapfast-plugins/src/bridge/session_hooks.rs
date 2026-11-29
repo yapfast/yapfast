@@ -85,7 +85,14 @@ impl Session {
                         shown: super::more_calls::Shown::Dropped,
                     }));
                 }
-                HookKind::ActivityPrePublish | HookKind::LinkOpen | HookKind::SwitcherRank => {}
+                // None of the activities goes, but the custom status.
+                HookKind::ActivityPrePublish => {
+                    shared.announce(Notice::More(super::more_calls::MoreNotice::Activity {
+                        id: held.id,
+                        activities: Some(serde_json::Value::Array(Vec::new())),
+                    }));
+                }
+                HookKind::LinkOpen | HookKind::SwitcherRank => {}
             },
             HookOutcome::Block { .. } => {
                 tracing::warn!(
@@ -157,6 +164,14 @@ impl Session {
                         order,
                     });
                 }
+            }
+            HookOutcome::Changed(HookSubject::Activity(activities))
+                if held.hook == HookKind::ActivityPrePublish =>
+            {
+                shared.announce(Notice::More(super::more_calls::MoreNotice::Activity {
+                    id: held.id,
+                    activities: Some(activities),
+                }));
             }
             HookOutcome::Changed(HookSubject::Notification(shown))
                 if held.hook == HookKind::NotificationPreShow =>

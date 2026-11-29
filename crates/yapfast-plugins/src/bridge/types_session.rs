@@ -64,10 +64,16 @@ impl HeldSend {
                     blocked: None,
                 });
             }
-            // Nothing holds an activity: Yapfast publishes none, so a chain in
-            // front of one can't have anything waiting on it. A link and the
-            // switcher are already on screen; no answer leaves them as they are.
-            HookKind::ActivityPrePublish | HookKind::LinkOpen | HookKind::SwitcherRank => {}
+            // The activities are published as the session built them.
+            HookKind::ActivityPrePublish => {
+                shared.announce(Notice::More(super::more_calls::MoreNotice::Activity {
+                    id: self.id,
+                    activities: None,
+                }));
+            }
+            // A link and the switcher are already on screen; no answer leaves
+            // them as they are.
+            HookKind::LinkOpen | HookKind::SwitcherRank => {}
             // The notification shows as Yapfast would show it.
             HookKind::NotificationPreShow => {
                 shared.announce(Notice::More(super::more_calls::MoreNotice::Notification {

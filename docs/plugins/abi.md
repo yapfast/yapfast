@@ -275,12 +275,17 @@ one per participant of a voice state that changed; neither builds an event while
 no plugin declared the capability its subscription needs.
 
 A hook's subject is a draft about to be sent, a file on its way up, a typing
-indicator about to go, or an activity about to be published — the last of which
-nothing dispatches yet: Yapfast does publish an activity, the game it detects
-merged into its own presence, but that happens in the Discord client's session,
-which has no bridge to ask, so `activity_pre_publish` is named in the ABI and
-`HookKind::DISPATCHED` says it is the one hook no chain runs. Wiring it means
-asking the chain where the session builds its presence. The answer is
+indicator about to go, the activities about to be published on the account,
+or a notification about to show. `activity_pre_publish`, with
+`presence.write`, is asked each time the Discord session publishes the
+account's presence: the subject is `{ "activity": [ … ] }`, the activities as
+the gateway takes them (Discord's `type`, `name`, `application_id`, `details`,
+`state`, `timestamps`, `assets`, `url`, `party`, the custom status as type 4
+among them), and `changed` answers the list to publish instead: a game left
+out, a song's own name in `details`, a stream's `url`. The custom status is
+the person's own and stays whatever the answer, a list of ten at most is
+published, and `block` publishes none but the custom status. A chain that
+runs late (150 ms) publishes them as they were. The answer is
 `unchanged`, `changed` with the new subject, which the next plugin in the chain
 sees, or `block` with a reason. A `block` stops the message only from a plugin
 whose manifest says `"on_failure": "block"`, which needs `messages.intercept`;

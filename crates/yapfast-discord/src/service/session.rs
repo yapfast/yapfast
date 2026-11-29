@@ -52,6 +52,8 @@ pub(super) struct Shared {
     pub(super) spotify: watch::Sender<crate::spotify::Accounts>,
     /// The activity a plugin shows, as the gateway takes it.
     pub(super) plugin_activity: Option<Arc<Value>>,
+    /// What is asked before activities are published.
+    pub(super) presence_filter: Option<crate::presence_filter::Filter>,
     /// Nobody has used Yapfast since then, in Unix milliseconds, and whether
     /// it may show idle; see [`settings::Away`].
     pub(super) inactive: Option<(u64, bool)>,
@@ -98,6 +100,8 @@ pub(super) async fn run(
                 &mut shared.presence,
                 shared.plugin_activity.as_deref().filter(|_| !invisible),
             );
+            crate::presence_filter::apply(shared.presence_filter.as_ref(), &mut shared.presence)
+                .await;
             Gateway::connect(&token, shared.presence.clone(), &mut reconnects).await
         };
         let connected = tokio::select! {
@@ -212,6 +216,7 @@ fn refuse(request: Request, shared: &mut Shared) {
         }
         // The next session shows it once it connects.
         Request::PluginActivity(activity) => shared.plugin_activity = activity,
+        Request::PresenceFilter(filter) => shared.presence_filter = filter,
         Request::Inactive(since, show_idle) => {
             shared.inactive = since.map(|since| (since, show_idle));
         }
@@ -618,6 +623,10 @@ impl Session<'_> {
                 self.shared.plugin_activity = activity;
                 self.show_presence().await
             }
+            Request::PresenceFilter(filter) => {
+                self.shared.presence_filter = filter;
+                self.show_presence().await
+            }
             Request::ShowGame(shown) => {
                 // As with the status, the settings update that follows agrees.
                 self.tracker.show_game = shown;
@@ -879,6 +888,7 @@ impl Session<'_> {
                 .as_deref()
                 .filter(|_| self.tracker.status != "invisible"),
         );
+        crate::presence_filter::apply(self.shared.presence_filter.as_ref(), &mut presence).await;
         if self.tracker.shows_here(&presence["activities"]) {
             self.publisher.changed();
         }
@@ -1070,6 +1080,7 @@ mod tests {
             music: music_seen,
             spotify,
             plugin_activity: None,
+            presence_filter: None,
             inactive: None,
             viewing: None,
             beside: None,

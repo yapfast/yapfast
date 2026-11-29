@@ -486,3 +486,44 @@ fn spoilers_are_shown_and_a_pin_waits_for_a_click() {
         }
     )));
 }
+
+/// The activities about to be published come back as the chain left them,
+/// none at all for a block.
+#[test]
+fn the_activities_are_published_as_the_chain_leaves_them() {
+    use super::super::more_calls::MoreNotice;
+    const FILTER: &str = r#"{"api":1,"id":"com.example.activities","name":"Activities",
+        "version":"1.0.0","wasm":"plugin.wasm",
+        "activation":{"on":["event:app_focus"]},
+        "permissions":{"capabilities":["presence.write"]}}"#;
+    let activities = serde_json::json!([{ "type": 0, "name": "Game" }]);
+    let renamed = serde_json::json!([{ "type": 2, "name": "Spotify", "details": "Song" }]);
+    let changed = answer_more_hook(
+        FILTER,
+        HookKind::ActivityPrePublish,
+        HookSubject::Activity(activities.clone()),
+        HookOutcome::Changed(HookSubject::Activity(renamed.clone())),
+    );
+    assert_eq!(
+        changed,
+        Some(Notice::More(MoreNotice::Activity {
+            id: 21,
+            activities: Some(renamed),
+        }))
+    );
+    let blocked = answer_more_hook(
+        FILTER,
+        HookKind::ActivityPrePublish,
+        HookSubject::Activity(activities),
+        HookOutcome::Block {
+            reason: "ignored".into(),
+        },
+    );
+    assert_eq!(
+        blocked,
+        Some(Notice::More(MoreNotice::Activity {
+            id: 21,
+            activities: Some(serde_json::json!([])),
+        }))
+    );
+}
