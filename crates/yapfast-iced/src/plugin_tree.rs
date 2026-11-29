@@ -1869,6 +1869,12 @@ fn picture_at<'a, M: Clone + 'a>(
     // A round picture waits in a circle, as it will show.
     let radius = if cell.round {
         width.min(height) / 2.0
+    // A small picture that hasn't come (a role's icon beside its name, an
+    // emoji in a line) leaves its room and draws nothing, as Yapfast's own
+    // do, not a grey square with no meaning.
+    if cell.kind != Kind::Tile && width.max(height) <= 48.0 {
+        return Space::new().width(width).height(height).into();
+    }
     } else {
         6.0
     };
