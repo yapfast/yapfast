@@ -235,7 +235,13 @@ impl Picker {
     /// the picker's target.
     fn emoji_lists(&self, app: &Application) -> Lists {
         let query = self.field.text().trim().trim_matches(':').to_lowercase();
-        let sets = app.emoji_sets();
+        #[cfg_attr(
+            not(feature = "plugins"),
+            allow(unused_mut, reason = "only a plugin narrows the sets")
+        )]
+        let mut sets = app.emoji_sets();
+        #[cfg(feature = "plugins")]
+        crate::plugin_slots::filter_emoji(&app.state, &mut sets, false);
         let (favorites, frequent) = if query.is_empty() {
             let by_id: HashMap<&str, &CustomEmoji> = sets
                 .iter()

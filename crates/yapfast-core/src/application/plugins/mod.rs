@@ -463,6 +463,7 @@ mod account;
 pub(crate) mod calls;
 mod compose;
 mod events;
+mod more;
 pub(crate) mod page;
 
 impl Application {

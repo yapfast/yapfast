@@ -1931,3 +1931,110 @@ pub fn rail_tip<'a>(
         std::borrow::Cow::Owned(format!("{name}\n{}", lines.join("\n")))
     }
 }
+
+/// The custom emoji sets the picker and the `:` suggestions offer, as
+/// plugins asked (`ui.picker_options`): the servers they hide left out, and,
+/// for the suggestions, only Unicode's or the open server's.
+pub fn filter_emoji(
+    state: &yapfast_core::application::AppState,
+    sets: &mut Vec<yapfast_core::chat::EmojiSet>,
+    suggesting: bool,
+) {
+    use yapfast_core::plugins::prefs::Suggest;
+    let Some(slots) = state.plugin_slots.as_deref() else {
+        return;
+    };
+    let options = slots.picker_options();
+    if options == yapfast_core::plugins::prefs::PickerOptions::default() {
+        return;
+    }
+    let hidden = |id: &str| {
+        options.hide_servers.iter().any(|server| {
+            server == id
+                || yapfast_core::discord::parse_server(server) == Some(id)
+                || yapfast_core::discord::parse_server(id) == Some(server.as_str())
+        })
+    };
+    sets.retain(|set| !hidden(&set.id));
+    if options.hide_unavailable == Some(true) {
+        for set in sets.iter_mut() {
+            set.emoji.retain(|emoji| emoji.usable);
+        }
+        sets.retain(|set| !set.emoji.is_empty());
+    }
+    if suggesting {
+        match options.suggest {
+            Some(Suggest::Unicode) => sets.clear(),
+            Some(Suggest::Here) => {
+                let here = match &state.navigation {
+                    yapfast_core::application::Navigation::Server(server) => Some(server.as_str()),
+                    _ => None,
+                };
+                sets.retain(|set| Some(set.id.as_str()) == here);
+            }
+            Some(Suggest::All) | None => {}
+        }
+    }
+}
+
+/// The `:` suggestions with what plugins asked: the account's favourites
+/// first, and each plugin's own suggestions for `query` after Yapfast's, as
+/// (name, what choosing it writes, its line).
+pub fn plugin_suggestions(
+    state: &yapfast_core::application::AppState,
+    query: &str,
+    found: &mut Vec<yapfast_core::emoji::Found>,
+    pictures: &mut Vec<Option<String>>,
+) -> Vec<Option<(String, String)>> {
+    let mut inserts: Vec<Option<(String, String)>> = vec![None; found.len()];
+    let Some(slots) = state.plugin_slots.as_deref() else {
+        return inserts;
+    };
+    if slots.picker_options().favourites_first == Some(true) {
+        let custom = std::collections::HashMap::new();
+        let favourites: Vec<String> =
+            yapfast_core::emoji::discord_keys(&state.discord_emojis.favorites, &custom)
+                .into_iter()
+                .map(|(key, _)| key)
+                .collect();
+        // Custom favourites are named by their id; a found custom key ends
+        // in it.
+        let favourite = |key: &str| {
+            favourites.iter().any(|known| known == key)
+                || key.rsplit_once(':').is_some_and(|(_, id)| {
+                    state.discord_emojis.favorites.iter().any(|name| name == id)
+                })
+        };
+        let mut rows: Vec<_> = std::mem::take(found)
+            .into_iter()
+            .zip(std::mem::take(pictures))
+            .collect();
+        rows.sort_by_key(|(found, _)| !favourite(&found.key));
+        for (one, picture) in rows {
+            found.push(one);
+            pictures.push(picture);
+        }
+    }
+    let query = query.to_lowercase();
+    let mut theirs: Vec<(u8, &yapfast_core::plugins::prefs::Suggestion)> = slots
+        .plugin_suggestions()
+        .filter_map(|(_, suggestion)| {
+            let name = suggestion.name.to_lowercase();
+            if name.starts_with(&query) {
+                Some((0, suggestion))
+            } else {
+                name.contains(&query).then_some((1, suggestion))
+            }
+        })
+        .collect();
+    theirs.sort_by_key(|(rank, _)| *rank);
+    for (_, suggestion) in theirs.into_iter().take(10) {
+        found.push(yapfast_core::emoji::Found {
+            key: String::new(),
+            name: format!(":{}:", suggestion.name),
+        });
+        pictures.push(None);
+        inserts.push(Some((suggestion.insert.clone(), suggestion.detail.clone())));
+    }
+    inserts
+}

@@ -597,6 +597,18 @@ pub fn picker_event(app: &mut App, event: Event) -> Task<Message> {
 /// poll's answer.
 pub fn place_emoji(app: &mut App, target: Target, key: String) -> Task<Message> {
     let text = yapfast_core::emoji::composer_text(&key);
+    #[cfg(feature = "plugins")]
+    if matches!(target, Target::Composer | Target::Edit | Target::React(..)) {
+        let inserted = !matches!(target, Target::React(..));
+        let name = key
+            .split_once(':')
+            .map(|(name, _)| name.to_owned())
+            .or_else(|| yapfast_core::emoji::discord_name(&key))
+            .unwrap_or_default();
+        app.client
+            .app
+            .plugins_picked("emoji", &key, &name, None, inserted);
+    }
     match target {
         Target::Composer => crate::composer::insert(app, Writing::Draft, &text),
         Target::Edit => crate::composer::insert(app, Writing::Edit, &text),

@@ -233,6 +233,11 @@ pub enum Output {
         kind: Option<crate::places::PlaceKind>,
         id: Option<String>,
     },
+    /// What a plugin asks of Yapfast's own surfaces (`prefs.rs`).
+    Pref {
+        plugin: String,
+        pref: crate::prefs::Pref,
+    },
 }
 
 /// How many messages' decorations are kept, the least recently decorated
@@ -427,6 +432,8 @@ pub struct Slots {
     off_here: Vec<usize>,
     /// What plugins mark the rail's places and the friends page's rows with.
     places: crate::places::Places,
+    /// What plugins ask of the picker, the suggestions and the like.
+    prefs: crate::prefs::Prefs,
 }
 
 impl Slots {
@@ -680,6 +687,7 @@ impl Slots {
         }
         // Its marks on places are its own, as a slot's tree is.
         changed |= self.places.clear(index, None, None);
+        changed |= self.prefs.forget(index);
         self.forget_decorations(plugin) || changed
     }
 
@@ -738,7 +746,7 @@ impl Slots {
         let drawn = !self.drawn.is_empty();
         let decorated = !self.decorations.is_empty();
         let badged = !self.badges.is_empty();
-        let placed = self.places.clear_all();
+        let placed = self.places.clear_all() | self.prefs.clear_all();
         if !drawn && !decorated && !badged {
             return placed;
         }
@@ -1076,6 +1084,25 @@ impl Slots {
         self.places.changes()
     }
 
+    /// The picker's options plugins asked for, the first to ask winning.
+    pub fn picker_options(&self) -> crate::prefs::PickerOptions {
+        self.prefs.picker(&self.off_here)
+    }
+
+    /// The `:` suggestions plugins offer, each with its plugin's name.
+    pub fn plugin_suggestions(
+        &self,
+    ) -> impl Iterator<Item = (&PluginName, &crate::prefs::Suggestion)> {
+        self.prefs
+            .suggestions(&self.off_here)
+            .filter_map(|(plugin, suggestion)| Some((self.names.get(plugin)?, suggestion)))
+    }
+
+    /// How many times what plugins ask of Yapfast's surfaces changed.
+    pub fn pref_changes(&self) -> u64 {
+        self.prefs.changes()
+    }
+
     fn mark_place(
         &mut self,
         plugin: &str,
@@ -1126,6 +1153,9 @@ impl Slots {
             Output::ClearPlaces { plugin, kind, id } => {
                 self.clear_places(&plugin, kind, id.as_deref())
             }
+            Output::Pref { plugin, pref } => self
+                .index(&plugin)
+                .is_some_and(|plugin| self.prefs.set(plugin, pref)),
         }
     }
 }

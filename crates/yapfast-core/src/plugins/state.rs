@@ -636,6 +636,12 @@ impl PluginState {
         self.bridge.observe(event);
     }
 
+    /// The same, for an event the person caused: each plugin told has the
+    /// gesture.
+    pub fn observe_gesture(&mut self, event: EventEnvelope) {
+        self.bridge.observe_gesture(event);
+    }
+
     /// Answers a call the application carried out, under the number the guest
     /// asked with.
     pub fn answer_call(&mut self, plugin: &PluginId, call: u64, answer: HostReturn) {

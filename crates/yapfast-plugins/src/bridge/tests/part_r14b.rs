@@ -123,3 +123,81 @@ fn with_ui_modify_a_plugin_hides_renames_and_orders() {
         .count();
     assert_eq!(marked, 4);
 }
+
+#[test]
+fn picker_options_need_ui_modify_and_suggestions_need_nothing() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plain = installed(directory.path(), MARKER, b"not a real module");
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let yes = HostReturn::Ok(serde_json::Value::Bool(true));
+    let options = HostCall::new(
+        call::method::UI_PICKER_OPTIONS,
+        serde_json::json!({ "gif_pick": "insert" }),
+    )
+    .expect("a call");
+    let answer = session.answer(&shared, &plain, options);
+    assert!(matches!(answer, HostReturn::Denied { .. }), "{answer:?}");
+    let suggest = |payload: serde_json::Value| {
+        HostCall::new(call::method::UI_SET_SUGGESTIONS, payload).expect("a call")
+    };
+    let shrug = serde_json::json!({ "items": [{ "name": "shrug", "insert": "¯\\_(ツ)_/¯", "detail": "a shrug" }] });
+    assert_eq!(session.answer(&shared, &plain, suggest(shrug)), yes);
+    for wrong in [
+        serde_json::json!({ "items": [{ "name": "a", "insert": "x" }] }),
+        serde_json::json!({ "items": [{ "name": "two words", "insert": "x" }] }),
+        serde_json::json!({ "items": [{ "name": "empty", "insert": "" }] }),
+    ] {
+        assert!(matches!(
+            session.answer(&shared, &plain, suggest(wrong)),
+            HostReturn::Error { .. }
+        ));
+    }
+    session.paint(&shared, Instant::now());
+    let suggested = std::iter::from_fn(|| notices.try_recv().ok()).any(|notice| {
+        matches!(notice, Notice::Slot(slots::Output::Pref {
+            pref: crate::prefs::Pref::Suggestions(items), ..
+        }) if items.len() == 1 && items[0].name == "shrug")
+    });
+    assert!(suggested);
+}
+
+#[test]
+fn picker_options_are_checked_and_queued() {
+    const PICKY: &str = r#"{"api":1,"id":"com.example.picky","name":"Picky",
+        "version":"1.0.0","wasm":"plugin.wasm",
+        "permissions":{"capabilities":["ui.modify"]}}"#;
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let picky = installed(directory.path(), PICKY, b"not a real module");
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let yes = HostReturn::Ok(serde_json::Value::Bool(true));
+    let options = |payload: serde_json::Value| {
+        HostCall::new(call::method::UI_PICKER_OPTIONS, payload).expect("a call")
+    };
+    let gif =
+        serde_json::json!({ "gif_pick": "insert", "suggest": "here", "gif_tab": "favourites" });
+    assert_eq!(session.answer(&shared, &picky, options(gif)), yes);
+    for wrong in [
+        serde_json::json!({ "gif_pick": "throw" }),
+        serde_json::json!({ "suggest": "some" }),
+        serde_json::json!({ "gif_tab": "recent" }),
+        serde_json::json!({ "unknown": true }),
+    ] {
+        assert!(!matches!(
+            session.answer(&shared, &picky, options(wrong)),
+            HostReturn::Ok(_)
+        ));
+    }
+    session.paint(&shared, Instant::now());
+    let asked = std::iter::from_fn(|| notices.try_recv().ok()).any(|notice| {
+        matches!(notice, Notice::Slot(slots::Output::Pref {
+            pref: crate::prefs::Pref::Picker(Some(options)), ..
+        }) if options.gif_insert == Some(true)
+            && options.suggest == Some(crate::prefs::Suggest::Here)
+            && options.gifs_favourites == Some(true))
+    });
+    assert!(asked);
+}

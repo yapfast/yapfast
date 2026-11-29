@@ -233,6 +233,7 @@ one call with several events rather than one call each.
 | `member_leave` | `{ "person": … }` | The same list, once per person who left it |
 | `spotify_state` | `spotify.now`'s answer, or `{ "playing": false }` | The song the session shares for the linked Spotify, once per change |
 | `composer_change` | `{ "room": …, "text": … }` | `drafts.read`. A composer's text after each edit the person makes, as the draft Yapfast keeps for that conversation; a burst of keys is one call |
+| `expression_pick` | `{ "kind": "emoji"\|"sticker"\|"gif", "id": …, "name": …, "url"?: …, "inserted": … }` | `drafts.read`. The person picked an emoji, a sticker or a GIF in the picker or the `:` suggestions, in the room the event names: `id` an emoji's picker key (the emoji, or `name:id`), a sticker's or GIF's id, `url` a sticker's or GIF's address, and `inserted` whether it went into the composer rather than being sent or reacted with. A gesture for the plugins told |
 
 `voice_state` isn't coalesced: it is sent when the call changes as a whole —
 joined, left, a phase, this account's mute or deafen, its screen or camera, the
@@ -910,6 +911,8 @@ The `ui` calls take a widget tree, the rows of cells
 | `identity.refresh` | `{ person? }` | `true`: what plugins said about that person, or everyone, is forgotten, and a card showing them asks again |
 | `ui.mark_place` | `{ place, id?, badges?, tooltip?, hidden?, name?, icon?, unread?, colour?, order? }`, `place` one of `server`, `folder`, `home` (no `id`), `rail_item` (one of its own `rail_items`, by action) or `friend` | `true`: the mark is the plugin's on that place, in place of its last; a mark of nothing takes it away. `hidden`, `name`, `icon`, `unread`, `colour` and `order` need `ui.modify` ([marking the rail and the friends page](interface.md#marking-the-rail-and-the-friends-page)) |
 | `ui.clear_places` | `{ place?, id? }` | `true`: its marks on one place, one list, or everywhere, gone |
+| `ui.picker_options` | `{ gif_pick?, sticker_pick?, hide_unavailable?, hide_servers?, suggest?, favourites_first?, gif_tab? }`, with `ui.modify` | `true`: how the expression picker and the `:` suggestions behave while it runs, in place of its last; `{}` takes them back ([the picker](interface.md#the-expression-picker-and-the-suggestions)) |
+| `ui.set_suggestions` | `{ items: [{ name, insert, detail? }] }` | `true`: its own suggestions after `:`, among the emoji, in place of its last list; at most 512 |
 
 A drawing doesn't wait for the interface: the call is answered as soon as the
 tree is checked, and what reaches the screen is coalesced to a frame and capped

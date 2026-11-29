@@ -551,6 +551,26 @@ impl Application {
             _ => (None, false),
         };
         let mut effects = self.close_stickers();
+        // A plugin may have a pick go into the composer as its link.
+        #[cfg(feature = "plugins")]
+        {
+            let insert = self.plugin_picker().sticker_insert == Some(true);
+            let url = format!(
+                "https://media.discordapp.net/stickers/{}.webp?size=160",
+                sticker.id
+            );
+            self.plugins_picked("sticker", &sticker.id, &sticker.name, Some(&url), insert);
+            if insert {
+                let draft = self.state.draft();
+                let space = if draft.is_empty() || draft.ends_with(' ') {
+                    ""
+                } else {
+                    " "
+                };
+                effects.extend(self.set_draft(format!("{draft}{space}{url} ")));
+                return effects;
+            }
+        }
         effects.push(Effect::Backend(Command::Discord(
             DiscordCommand::SendSticker {
                 room,

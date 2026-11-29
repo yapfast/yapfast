@@ -630,6 +630,34 @@ a slot's drawings are, 4,096 at most from every plugin together, and they go
 with the plugin: `ui.clear_places { place?, id? }` takes back one place's, one
 list's or all of them.
 
+## The expression picker and the suggestions
+
+`ui.picker_options`, with `ui.modify`, changes how the picker and the `:`
+suggestions behave while the plugin runs; each field left out stays as
+Yapfast has it, the first plugin to set one wins, and the servers they hide add
+up:
+
+| Field | Values | What it does |
+| --- | --- | --- |
+| `gif_pick` | `send`, `insert` | A picked GIF's link goes into the composer, as Shift and a pick does, instead of being sent |
+| `sticker_pick` | `send`, `insert` | A picked sticker's link (`media.discordapp.net/stickers/<id>.webp`) goes into the composer instead of the sticker being sent |
+| `hide_unavailable` | `true`, `false` | Emoji this account can't use where it is leave the picker |
+| `hide_servers` | server ids | Those servers' emoji leave the picker and the suggestions |
+| `suggest` | `all`, `unicode`, `here` | Which emoji `:` suggests: every server's, Unicode's alone, or Unicode's and the open server's |
+| `favourites_first` | `true`, `false` | The account's favourite emoji first among the suggestions |
+| `gif_tab` | `trending`, `favourites` | What the GIF tab opens on, with nothing searched |
+
+`ui.set_suggestions { items: [{ name, insert, detail? }] }` offers the
+plugin's own suggestions after `:` and two letters, after Yapfast's emoji
+(ten at most): a name that starts with what was typed first, then one that
+holds it. Choosing one writes its `insert` in place of the `:name`; its row
+shows the first characters of what it writes and the `detail` beside its
+name. It needs no capability, since what it writes is only ever where the
+person chose it.
+
+What the person picks, in the picker or the suggestions, reaches the plugins
+with `drafts.read` that subscribe to `expression_pick`, as a gesture.
+
 ## Keeping a deleted row, and hiding one
 
 A plugin that declares `messages.retain` keeps a deleted row on screen. When a

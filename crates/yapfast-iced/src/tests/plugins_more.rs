@@ -105,3 +105,36 @@ fn a_plugin_marks_renames_and_hides_the_rails_servers() {
     assert!(app.rail.items.iter().any(|item| item.id == hidden_id));
     assert!(app.rail.home.icon.is_empty());
 }
+
+/// A plugin's own suggestions follow `:` and two letters, after the emoji
+/// (`ui.set_suggestions`).
+#[test]
+fn a_plugins_suggestions_follow_the_emoji() {
+    use yapfast_core::plugins::prefs::{Pref, Suggestion};
+    let (mut app, _data) = preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    let slots = app.client.app.state.plugin_slots.as_mut().expect("slots");
+    assert!(slots.apply(Output::Pref {
+        plugin: PLUGIN.into(),
+        pref: Pref::Suggestions(vec![Suggestion {
+            name: "shrugging-ascii".into(),
+            insert: "¯\\_(ツ)_/¯".into(),
+            detail: "a shrug".into(),
+        }]),
+    }));
+    crate::suggest::caret_moved(&mut app, crate::composer::Writing::Draft, ":shrug", 6);
+    let names: Vec<&str> = app
+        .composer
+        .suggest
+        .emoji
+        .iter()
+        .map(|found| found.name.as_str())
+        .collect();
+    assert!(names.contains(&":shrugging-ascii:"), "{names:?}");
+    assert_eq!(
+        names.last(),
+        Some(&":shrugging-ascii:"),
+        "after Yapfast's own emoji"
+    );
+}

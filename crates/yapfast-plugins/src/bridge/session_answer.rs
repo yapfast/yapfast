@@ -361,6 +361,32 @@ impl Session {
                 Ok(request) => self.clear_places(plugin, request),
                 Err(error) => wrong_payload(method, error),
             },
+            call::method::UI_PICKER_OPTIONS => {
+                if let Err(denial) = crate::permissions::check(permissions, Capability::UiModify) {
+                    return HostReturn::Denied {
+                        reason: denial.reason().to_owned(),
+                    };
+                }
+                match call.parse::<call::PickerOptions>() {
+                    Ok(request) if request == call::PickerOptions::default() => {
+                        self.ask_pref(plugin, crate::prefs::Pref::Picker(None))
+                    }
+                    Ok(request) => match super::session_more::picker_options(request) {
+                        Ok(options) => {
+                            self.ask_pref(plugin, crate::prefs::Pref::Picker(Some(options)))
+                        }
+                        Err(message) => HostReturn::Error { message },
+                    },
+                    Err(error) => wrong_payload(method, error),
+                }
+            }
+            call::method::UI_SET_SUGGESTIONS => match call.parse::<call::SetSuggestions>() {
+                Ok(request) => match super::session_more::suggestions(request) {
+                    Ok(items) => self.ask_pref(plugin, crate::prefs::Pref::Suggestions(items)),
+                    Err(message) => HostReturn::Error { message },
+                },
+                Err(error) => wrong_payload(method, error),
+            },
             call::method::IDENTITY_REFRESH => {
                 let person = call
                     .payload
