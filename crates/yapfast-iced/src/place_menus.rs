@@ -240,9 +240,9 @@ fn place_menu(
     // A server's menu, and a DM's, end with Plugins: the plugins that are on
     // fold open under it, each turned on or off there (any DM's turns it for
     // every DM).
+    // It's there in a preview too, whose server menus have nothing else.
     #[cfg(feature = "plugins")]
-    if !rows.is_empty()
-        && !header
+    if !header
         && (server || state.rooms.iter().any(|room| room.id == id && room.direct))
         && let Some(place) = crate::menus::plugins_place(id)
     {
@@ -251,7 +251,7 @@ fn place_menu(
             let on = here.iter().filter(|(_, _, on)| *on).count();
             rows.push(MenuRow {
                 icon: Some(Icon::Plugins),
-                separated: true,
+                separated: !rows.is_empty(),
                 subtitle: Some(
                     if server {
                         format!("{on} of {} on in this server", here.len())
