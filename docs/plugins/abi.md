@@ -908,6 +908,8 @@ The `ui` calls take a widget tree, the rows of cells
 | `ui.redecorate` | `{}` | `true`: what this plugin drew under messages is forgotten and the rows on screen are asked again, for an answer that changed (a review that loaded, a setting of its own) |
 | `ui.redecorate_members` | `{}` | `true`: the member-list badges this plugin gave (`member.decorate`) are asked for again for the people on screen; they stay drawn until it answers |
 | `identity.refresh` | `{ person? }` | `true`: what plugins said about that person, or everyone, is forgotten, and a card showing them asks again |
+| `ui.mark_place` | `{ place, id?, badges?, tooltip?, hidden?, name?, icon?, unread?, colour?, order? }`, `place` one of `server`, `folder`, `home` (no `id`), `rail_item` (one of its own `rail_items`, by action) or `friend` | `true`: the mark is the plugin's on that place, in place of its last; a mark of nothing takes it away. `hidden`, `name`, `icon`, `unread`, `colour` and `order` need `ui.modify` ([marking the rail and the friends page](interface.md#marking-the-rail-and-the-friends-page)) |
+| `ui.clear_places` | `{ place?, id? }` | `true`: its marks on one place, one list, or everywhere, gone |
 
 A drawing doesn't wait for the interface: the call is answered as soon as the
 tree is checked, and what reaches the screen is coalesced to a frame and capped

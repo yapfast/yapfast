@@ -35,6 +35,7 @@ pub mod network;
 pub mod oauth;
 pub mod page;
 pub mod permissions;
+pub mod places;
 pub mod powerful;
 pub mod rates;
 pub mod registry;

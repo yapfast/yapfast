@@ -17,6 +17,10 @@ use serde_json::Value;
 
 use crate::ids::PluginId;
 
+// Round 14b's payloads, kept in a file of their own.
+mod more;
+pub use more::*;
+
 /// The method names a guest may call.
 pub mod method {
     // Those with typed payloads in this module.
@@ -205,6 +209,10 @@ pub mod method {
     pub const OAUTH_TOKEN: &str = "oauth.token";
     pub const OAUTH_LOGOUT: &str = "oauth.logout";
 
+    // Round 14b: more of what ported plugins need.
+    pub const UI_MARK_PLACE: &str = "ui.mark_place";
+    pub const UI_CLEAR_PLACES: &str = "ui.clear_places";
+
     /// Every name above, in the order they are declared.
     ///
     /// A method is reachable only if the code in front of it knows its name, so
@@ -212,7 +220,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 125] = [
+    pub const ALL: [&str; 127] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -338,6 +346,8 @@ pub mod method {
         OAUTH_LOGIN,
         OAUTH_TOKEN,
         OAUTH_LOGOUT,
+        UI_MARK_PLACE,
+        UI_CLEAR_PLACES,
     ];
 
     /// The Spotify calls, which share one capability.

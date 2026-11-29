@@ -185,6 +185,10 @@ pub struct Home {
     pub unread: bool,
     /// DM mentions and incoming friend requests.
     pub badge: String,
+    /// One of the kit's icons a plugin put in place of the logo, or empty.
+    pub icon: String,
+    /// Lines a plugin adds under its tooltip.
+    pub tip: String,
 }
 
 /// What a row of the rail is.
@@ -337,14 +341,23 @@ pub fn home(state: &AppState) -> Home {
         .iter()
         .filter(|request| request.incoming && !request.spam)
         .count() as u64;
-    Home {
+    #[cfg_attr(
+        not(feature = "plugins"),
+        allow(unused_mut, reason = "only a plugin marks the home")
+    )]
+    let mut home = Home {
         selected: state.navigation == Navigation::DirectMessages,
         unread: state
             .rooms
             .iter()
             .any(|room| room.direct && room.unread > 0 && !read_now(state, room)),
         badge: count_badge(mentions + incoming),
-    }
+        icon: String::new(),
+        tip: String::new(),
+    };
+    #[cfg(feature = "plugins")]
+    crate::plugin_slots::mark_home(state, &mut home);
+    home
 }
 
 /// The rail's rows, from the core's state: the unread DMs (in the core's
@@ -593,6 +606,8 @@ pub fn rail(state: &AppState, open_folders: &BTreeSet<String>) -> Vec<RailItem> 
             unavailable: false,
         });
     }
+    #[cfg(feature = "plugins")]
+    crate::plugin_slots::mark_rail(state, &mut items);
     items
 }
 
@@ -1157,10 +1172,26 @@ impl<'a> View<'a> {
                     if let Some((owner, input)) =
                         crate::plugins_ui::chosen(overrides, *plugin, &button.action, target)
                     {
-                        let tip = format!("{}\n{}", button.label, crate::plugin_slots::from(owner));
+                        let marked =
+                            crate::plugin_slots::rail_item_mark(state, &owner.id, &button.action);
+                        let label = marked.name.unwrap_or(&button.label);
+                        let mut tip = format!("{label}\n{}", crate::plugin_slots::from(owner));
+                        if !marked.tip.is_empty() {
+                            tip = format!(
+                                "{label}\n{}\n{}",
+                                marked.tip,
+                                crate::plugin_slots::from(owner)
+                            );
+                        }
+                        let icon = marked
+                            .icon
+                            .or(button.icon.as_deref())
+                            .and_then(crate::plugin_tree::kit_icon)
+                            .unwrap_or(Icon::Plugins);
                         items = items.push(self.plugin_tile(
                             &format!("{}/{}", owner.id, button.action),
                             tip,
+                            (icon, marked.badge, marked.unread),
                             Message::Plugin(input),
                         ));
                     }
@@ -1609,8 +1640,17 @@ impl<'a> View<'a> {
         let home = &self.s.home;
         let (width, height) = self.tile_size();
         let pointed = self.cx.pointed.rail.as_deref() == Some("");
-        let face = self.glyph_tile(Icon::Logo, home.selected || pointed);
+        #[cfg(feature = "plugins")]
+        let icon = crate::plugin_tree::kit_icon(&home.icon).unwrap_or(Icon::Logo);
+        #[cfg(not(feature = "plugins"))]
+        let icon = Icon::Logo;
+        let face = self.glyph_tile(icon, home.selected || pointed);
         let face = crate::theme_effects::rail_icon(face, self.cx, true, 0);
+        let tip = if home.tip.is_empty() {
+            Cow::Borrowed("Direct messages")
+        } else {
+            Cow::Owned(format!("Direct messages\n{}", home.tip))
+        };
         let marks = Marks {
             selected: home.selected,
             unread: home.unread,
@@ -1623,7 +1663,7 @@ impl<'a> View<'a> {
             String::new(),
             (
                 "Direct messages".into(),
-                controls::tip(self.cx.look.theme, "Direct messages"),
+                controls::tip(self.cx.look.theme, tip),
             ),
             face,
             (width, height, 0.0),
@@ -1803,13 +1843,21 @@ impl<'a> View<'a> {
     /// and which plugin it is. Its hover is kept by its action, which is one
     /// per button, so two plugins' tiles of the same label light apart.
     #[cfg(feature = "plugins")]
-    fn plugin_tile(self, action: &str, label: String, message: Message) -> Element<'a, Message> {
+    fn plugin_tile(
+        self,
+        action: &str,
+        label: String,
+        (icon, badge, unread): (Icon, &'a str, bool),
+        message: Message,
+    ) -> Element<'a, Message> {
         let id = format!("plugin-{action}");
         let pointed = self.cx.pointed.rail.as_deref() == Some(id.as_str());
-        let face = self.glyph_tile(Icon::Plugins, pointed);
+        let face = self.glyph_tile(icon, pointed);
         let (width, height) = self.tile_size();
         let marks = Marks {
             pointed,
+            badge,
+            unread,
             ..Marks::default()
         };
         let cell = self.tile_cell(
@@ -2222,6 +2270,11 @@ impl<'a> View<'a> {
         }
         let lit = item.selected || pointed;
         let (face, side, message) = match &item.kind {
+            Kind::Folder { open: false, .. } if item.icon.is_some() => (
+                self.server_face(item, lit),
+                (folder_width, folder_height),
+                Message::Rail(Event::Folder(item.id.clone())),
+            ),
             Kind::Folder {
                 open,
                 tint,
@@ -2287,6 +2340,13 @@ impl<'a> View<'a> {
             Cow::Owned(format!("{} (unavailable in a Discord outage)", item.name))
         } else {
             Cow::Borrowed(item.name.as_str())
+        };
+        // Lines a plugin adds under the name, made only under the pointer.
+        #[cfg(feature = "plugins")]
+        let name = if pointed {
+            crate::plugin_slots::rail_tip(self.cx.state, item, name)
+        } else {
+            name
         };
         // Who is in which voice channel, and whether its invites are
         // paused, made only under the pointer.

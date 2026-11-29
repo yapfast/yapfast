@@ -600,6 +600,36 @@ and a member list whose snapshot changed — a role, a name, someone leaving —
 forgets them all and asks again, because what a plugin said about a person may
 no longer hold.
 
+## Marking the rail and the friends page
+
+A plugin marks a place Yapfast lists with `ui.mark_place`, pushed rather than
+asked for, so a rail nobody marks pays one test while it draws
+([`places.rs`](../../crates/yapfast-plugins/src/places.rs)):
+
+```json
+{ "place": "server", "id": "discord:1", "badges": [{ "text": "3", "tone": "accent" }],
+  "tooltip": "3 friends online", "name": "My server", "hidden": false }
+```
+
+| Place | `id` | What a mark does there |
+| --- | --- | --- |
+| `server` | the server's id | A server's tile on the rail, in a folder or not: the first badge's words are the pill at its corner, where Discord counts mentions; `name` is its tooltip and initials; `icon` a Discord CDN picture for its tile; `unread` forces the dot; `colour` tints it inside an open folder; `hidden` takes it off the rail |
+| `folder` | the folder's id | A folder: the same, `colour` is the folder's own, `icon` a picture shown on the closed folder, and `hidden` takes the folder and its servers away |
+| `home` | none | The DM home at the top: `icon` one of the kit's icons in place of the logo, a badge, the dot and tooltip lines |
+| `rail_item` | one of the plugin's own `rail_items` actions | That button: `name` its label, `icon` a kit icon, the first badge's words its pill, `unread` its dot, the tooltip's lines under its label. A manifest's own `icon` is drawn too |
+| `friend` | the person's id | Their row on the friends page, in every tab: badges after the name, the tooltip on hover, `name` in place of the name it shows, `hidden` off the list, and `order` where it sorts, lowest first; rows no plugin orders keep Yapfast's order after them |
+
+Badges are member badges' shapes, three a plugin on one place, and a tooltip is
+at most 200 characters on 4 lines: both are the plugin's own marks and need no
+capability. Anything that changes the list Yapfast draws (`hidden`, `name`,
+`icon`, `unread`, `colour`, `order`) needs `ui.modify`. Each plugin's mark is
+its own, kept apart from another's: two plugins badge a server side by side, and
+the first that renames it wins. The server on screen and the server of the call
+this account is in stay on the rail whatever hides them. Marks are coalesced as
+a slot's drawings are, 4,096 at most from every plugin together, and they go
+with the plugin: `ui.clear_places { place?, id? }` takes back one place's, one
+list's or all of them.
+
 ## Keeping a deleted row, and hiding one
 
 A plugin that declares `messages.retain` keeps a deleted row on screen. When a
