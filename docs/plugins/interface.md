@@ -315,7 +315,7 @@ is on it, as a list row's Remove), `link` (the accent's words) or `success`. A
 A button may name one of Yapfast's own icons in `icon` — `previous`, `play`,
 `shuffle`, `repeat`, `repeat-one`,
 `pause`, `next`, `stop`, `volume`, `volume-off`, `music`, `star`, `bell`,
-`pin`, `link`, `download`, `refresh`, `search`, `settings`, `inbox`, `users`, `user`, `message`, `image`, `clock`, `eye`, `eye-off`, `shield`, `file`, `sticker`, `gif`, `trash`, `copy`, `pencil`, `plus`, `check`, `close`, `mic`, `hash`, `palette`, `history`, `ban`, `at`, `calendar`, `globe`, `smile` or `forward` — and is drawn as
+`pin`, `link`, `download`, `refresh`, `search`, `settings`, `inbox`, `users`, `user`, `message`, `image`, `clock`, `eye`, `eye-off`, `shield`, `file`, `sticker`, `gif`, `trash`, `copy`, `pencil`, `plus`, `check`, `close`, `mic`, `hash`, `palette`, `history`, `ban`, `at`, `calendar`, `globe`, `smile`, `forward`, `bell-off`, `pin-off`, `folder`, `headphones`, `mic-off`, `crown`, `gamepad`, `lock` or `reply` — and is drawn as
 an icon button with its `text` as what the tooltip and a screen reader say, so
 it looks like the buttons beside it (28 px, or `width` across with a glyph
 three quarters of that; `selected` sits it on a light wash of its tone, the

@@ -44,7 +44,7 @@ pub const COLUMNS: usize = 8;
 
 /// The icons a button may name, which Yapfast draws from its own set so a
 /// plugin's button looks like the ones beside it.
-pub const ICONS: [&str; 47] = [
+pub const ICONS: [&str; 56] = [
     "previous",
     "play",
     "shuffle",
@@ -92,6 +92,15 @@ pub const ICONS: [&str; 47] = [
     "globe",
     "smile",
     "forward",
+    "bell-off",
+    "pin-off",
+    "folder",
+    "headphones",
+    "mic-off",
+    "crown",
+    "gamepad",
+    "lock",
+    "reply",
 ];
 
 /// The most characters a tooltip says.

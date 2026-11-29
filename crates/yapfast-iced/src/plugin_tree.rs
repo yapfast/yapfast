@@ -436,6 +436,15 @@ pub fn kit_icon(name: &str) -> Option<crate::icons::Icon> {
         "globe" => Icon::Community,
         "smile" => Icon::Smile,
         "forward" => Icon::Forward,
+        "bell-off" => Icon::BellOff,
+        "pin-off" => Icon::PinOff,
+        "folder" => Icon::Folder,
+        "headphones" => Icon::Headphones,
+        "mic-off" => Icon::MicOff,
+        "crown" => Icon::Crown,
+        "gamepad" => Icon::Gamepad,
+        "lock" => Icon::Lock,
+        "reply" => Icon::Reply,
         _ => return None,
     })
 }
