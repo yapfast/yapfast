@@ -3,8 +3,7 @@
 //! The two Advanced settings — the helper's whole memory budget and how long
 //! an instance may sit without a call — live in `budget.json` in the plugins
 //! directory, beside the lock file, so a choice made once is still there next
-//! time. The defaults are [`Limits::default`]: 256 MiB and five minutes, the
-//! caps the helper ran with before there was a choice.
+//! time. The defaults are [`Limits::default`]: 2 GiB and five minutes.
 //!
 //! A file that isn't the shape this build writes is not guessed at and not
 //! moved aside: the numbers fall back to their defaults with a line in the

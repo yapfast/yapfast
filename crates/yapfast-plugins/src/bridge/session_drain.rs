@@ -45,6 +45,15 @@ impl Session {
                 let chain = held.chain.clone();
                 held.fail(shared, &chain, "it ran out of time");
             }
+            // A question whose answer only dresses what is on screen (a
+            // decoration, a badge, how someone looks, a code block's colours)
+            // is late, not failed: the row shows plain until the answer comes,
+            // and a late answer is still drawn when it does. A plugin is never
+            // faulted for one, so a cold start with many plugins waking at once
+            // leaves none of them broken for the session.
+            Purpose::Agent { what, plugin, .. } if dresses(what) => {
+                tracing::debug!(%plugin, what, "an answer came after its budget; drawn when it comes");
+            }
             Purpose::Agent {
                 what,
                 plugin,
@@ -147,6 +156,33 @@ fn devtools_handed(message: &ToHelper, bytes: usize) {
     if let Some((what, plugins)) = crate::devtools::handed_to(message) {
         for plugin in plugins {
             crate::devtools::handed(plugin, what, bytes);
+        }
+    }
+}
+
+/// Whether a request of `what` only dresses what is on screen, so missing its
+/// budget is lateness rather than a fault.
+fn dresses(what: &str) -> bool {
+    matches!(
+        what,
+        "a message decoration" | "how someone looks" | "a member badge" | "a code block's colours"
+    )
+}
+
+#[cfg(test)]
+mod dresses_tests {
+    #[test]
+    fn only_questions_that_dress_the_screen_are_late_rather_than_faults() {
+        for what in [
+            "a message decoration",
+            "how someone looks",
+            "a member badge",
+            "a code block's colours",
+        ] {
+            assert!(super::dresses(what), "{what}");
+        }
+        for what in ["activation", "deactivation", "eviction", "command"] {
+            assert!(!super::dresses(what), "{what}");
         }
     }
 }

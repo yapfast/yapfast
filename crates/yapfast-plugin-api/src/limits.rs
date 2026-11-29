@@ -66,8 +66,12 @@ pub const MAX_HANDOFF_BYTES: usize = 256 << 10;
 
 /// The helper's own total cap, before it evicts or refuses an instance: the
 /// default [`Limits`] budget, and the one a helper runs with until the person
-/// changes it.
-pub const MAX_HELPER_BYTES: u64 = 256 << 20;
+/// changes it. Admission counts each instance at its cap (16 MiB by default,
+/// [`DEFAULT_MEMORY_PAGES`]), not at what it uses, so 2 GiB admits 128
+/// instances at once: a catalog's worth turned on together, where 256 MiB
+/// admitted 16 and refused the rest. What they really hold is far less, and
+/// Settings shows it per plugin.
+pub const MAX_HELPER_BYTES: u64 = 2048 << 20;
 
 /// A git fetch's cap on disk, and its time limit.
 pub const MAX_FETCH_BYTES: u64 = 64 << 20;
@@ -124,7 +128,7 @@ pub const MAX_DENIALS_BEFORE_SILENCE: u32 = 3;
 pub const CONSENT_WINDOW_MS: u64 = 120_000;
 
 /// The memory budgets the Advanced settings offer, in MiB, smallest first.
-pub const MEMORY_BUDGETS: [u32; 4] = [128, 256, 512, 1024];
+pub const MEMORY_BUDGETS: [u32; 6] = [128, 256, 512, 1024, 2048, 4096];
 
 /// The idle timeouts the Advanced settings offer, in minutes, shortest first.
 pub const IDLE_MINUTES: [u32; 4] = [1, 5, 15, 60];
@@ -148,8 +152,8 @@ pub struct Limits {
 }
 
 impl Default for Limits {
-    /// What the constants have always held: [`MAX_HELPER_BYTES`] and
-    /// [`IDLE_EVICTION_MS`], 256 MiB and five minutes.
+    /// What the constants hold: [`MAX_HELPER_BYTES`] and
+    /// [`IDLE_EVICTION_MS`], 2 GiB and five minutes.
     fn default() -> Self {
         Limits {
             memory_mib: (MAX_HELPER_BYTES >> 20) as u32,
@@ -202,9 +206,17 @@ mod limits_tests {
     const PAGE_BYTES: u64 = 64 << 10;
 
     #[test]
-    fn the_default_limits_are_the_caps_the_helper_always_had() {
+    fn the_default_limits_are_the_helpers_caps() {
         let limits = Limits::default();
-        assert_eq!(limits.memory_mib, 256);
+        assert_eq!(limits.memory_mib, 2048);
+        assert!(
+            MEMORY_BUDGETS.contains(&limits.memory_mib),
+            "the default is one of the steps offered"
+        );
+        assert!(
+            limits.bytes() >= 128 * u64::from(DEFAULT_MEMORY_PAGES) * PAGE_BYTES,
+            "a catalog's worth of plugins at their default cap fits"
+        );
         assert_eq!(limits.idle_minutes, 5);
         assert_eq!(limits.bytes(), MAX_HELPER_BYTES);
         assert_eq!(
@@ -258,7 +270,7 @@ mod limits_tests {
             }
             .snapped(),
             Limits {
-                memory_mib: 1024,
+                memory_mib: 4096,
                 idle_minutes: 60,
             }
         );

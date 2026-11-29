@@ -59,7 +59,7 @@ Installing a plugin opens the system's file picker filtered to `.wasm`; loading
 a development folder opens its folder picker, so a local git repository can be
 used directly. A development folder is enabled and reloads when its manifest or
 plugin changes. The two runtime pickers offer the steps the plugin API names —
-128 MiB to 1 GiB, one minute to an hour — and start at 256 MiB and five minutes.
+128 MiB to 4 GiB, one minute to an hour — and start at 2 GiB and five minutes.
 A choice applies at once: it is
 kept in `plugins/budget.json`, so it is still there next time and shown again
 when the tab opens, and a helper that is running is told the new pair right

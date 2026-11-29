@@ -242,8 +242,8 @@ fn changing_the_limits_writes_them_down_and_shows_them_again() {
     let grants = Grants::load(directory.path().join("grants.json")).expect("a grants file");
     let view = opened.page(&grants, &|at| at.to_string());
     assert_eq!(
-        view.advanced.memory_budget, 256,
-        "the page shows the pair the helper has always run with"
+        view.advanced.memory_budget, 2048,
+        "the page shows the pair the helper runs with by default"
     );
     assert_eq!(view.advanced.idle_minutes, 5);
 

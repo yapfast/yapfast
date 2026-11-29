@@ -1026,7 +1026,7 @@ mod tests {
             );
         }
         let view = app.plugins_page();
-        assert_eq!(view.advanced.memory_budget, 256);
+        assert_eq!(view.advanced.memory_budget, 2048);
         assert_eq!(view.advanced.idle_minutes, 5);
     }
 
