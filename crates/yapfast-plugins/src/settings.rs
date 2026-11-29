@@ -44,6 +44,10 @@ pub const DEFAULT_ROWS: usize = 64;
 pub const PATTERN_BYTES: usize = 256;
 /// The most positions a slider has.
 pub const SLIDER_STEPS: f64 = 1000.0;
+/// The most people, channels, servers or roles one picker setting holds.
+pub const PICKED: usize = 256;
+/// The most bytes in one picked id.
+pub const PICKED_BYTES: usize = 128;
 /// The most tests in one `show` or `enable`.
 pub const TESTS: usize = 8;
 /// The most `settings.on_change` calls one plugin may have outstanding: a
@@ -74,6 +78,34 @@ pub struct Setting {
     /// Can be changed only while every test holds, and the settings they
     /// name can be.
     pub enable: Vec<Test>,
+    /// Kept, read and written by the plugin (`settings.set`), and never
+    /// drawn in the form: a value a plugin's own page draws, or an old key
+    /// kept while a plugin moves to a new one.
+    pub hidden: bool,
+}
+
+/// What a picker setting picks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Picked {
+    /// Someone, by their Discord user id.
+    Person,
+    /// A channel, by Yapfast's room id (`discord:<server>:<channel>`).
+    Channel,
+    /// A server, by Yapfast's id for it (`discord:<server>`).
+    Server,
+    /// A role, as `<server id>:<role id>` (`discord:<server>:<role>`).
+    Role,
+}
+
+impl Picked {
+    pub fn name(self) -> &'static str {
+        match self {
+            Picked::Person => "person",
+            Picked::Channel => "channel",
+            Picked::Server => "server",
+            Picked::Role => "role",
+        }
+    }
 }
 
 /// A setting's type, with its rules and default.
@@ -107,6 +139,20 @@ pub enum Kind {
     /// Drawn by the plugin as a widget tree, which the runtime supplies; it
     /// has no value here.
     Widget,
+    /// A colour, as `#rrggbb` or `#rrggbbaa`; empty for none.
+    Colour {
+        default: String,
+    },
+    /// A person, a channel, a server or a role, chosen from the ones this
+    /// account knows: one id (empty for none), or with `multiple` any number.
+    Pick {
+        what: Picked,
+        multiple: bool,
+        default: Value,
+    },
+    /// A heading over the settings after it: its label and description,
+    /// and no value.
+    Heading,
 }
 
 #[derive(Clone, Debug)]
@@ -118,6 +164,10 @@ pub struct Text {
     pub pattern: Option<regex::Regex>,
     /// What's said when a value doesn't match.
     pub pattern_message: String,
+    /// Several lines (`type: "text"`), rather than one.
+    pub multiline: bool,
+    /// Drawn hidden, as a password is (`secret: true`): a token or a key.
+    pub secret: bool,
 }
 
 impl PartialEq for Text {
@@ -128,6 +178,8 @@ impl PartialEq for Text {
             && self.pattern.as_ref().map(regex::Regex::as_str)
                 == other.pattern.as_ref().map(regex::Regex::as_str)
             && self.pattern_message == other.pattern_message
+            && self.multiline == other.multiline
+            && self.secret == other.secret
     }
 }
 
@@ -181,6 +233,8 @@ pub enum Value {
     Number(f64),
     Integer(i64),
     List(Vec<Record>),
+    /// A picker's ids, with `multiple`.
+    Many(Vec<String>),
 }
 
 /// A list's row: each field's value, by key.
@@ -228,6 +282,7 @@ impl Value {
                     })
                     .collect(),
             ),
+            Value::Many(ids) => Json::Array(ids.iter().cloned().map(Json::String).collect()),
         }
     }
 }
@@ -272,6 +327,12 @@ struct RawSetting {
     max_rows: Option<usize>,
     #[serde(default)]
     when: Option<RawWhen>,
+    #[serde(default)]
+    multiple: Option<bool>,
+    #[serde(default)]
+    secret: Option<bool>,
+    #[serde(default)]
+    hidden: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -379,7 +440,11 @@ fn check_setting(raw: RawSetting, before: &[Setting]) -> Result<Setting, String>
     };
     let key = raw.key.clone();
     let label = raw.label.clone();
+    let hidden = raw.hidden.unwrap_or(false);
     let kind = check_kind(raw, true)?;
+    if hidden && kind == Kind::Heading {
+        return Err("a heading can't be hidden".into());
+    }
     Ok(Setting {
         key,
         label,
@@ -387,6 +452,7 @@ fn check_setting(raw: RawSetting, before: &[Setting]) -> Result<Setting, String>
         kind,
         show,
         enable,
+        hidden,
     })
 }
 
@@ -394,7 +460,15 @@ fn check_setting(raw: RawSetting, before: &[Setting]) -> Result<Setting, String>
 /// `description`, `when` and `default`.
 fn allowed(kind: &str) -> &'static [&'static str] {
     match kind {
-        "string" => &["max_length", "placeholder", "pattern", "pattern_message"],
+        "string" => &[
+            "max_length",
+            "placeholder",
+            "pattern",
+            "pattern_message",
+            "secret",
+        ],
+        "text" => &["max_length", "placeholder"],
+        "person" | "channel" | "server" | "role" => &["multiple"],
         "select" => &["options"],
         "slider" | "number" | "integer" => &["min", "max", "step"],
         "list" => &["fields", "max_rows"],
@@ -414,6 +488,8 @@ fn check_kind(raw: RawSetting, top: bool) -> Result<Kind, String> {
         ("pattern_message", raw.pattern_message.is_some()),
         ("fields", raw.fields.is_some()),
         ("max_rows", raw.max_rows.is_some()),
+        ("multiple", raw.multiple.is_some()),
+        ("secret", raw.secret.is_some()),
     ];
     for (name, _) in present.iter().filter(|(_, set)| *set) {
         if !allowed(&raw.kind).contains(name) {
@@ -423,9 +499,16 @@ fn check_kind(raw: RawSetting, top: bool) -> Result<Kind, String> {
     if !top && raw.when.is_some() {
         return Err("a list's field can't have when".into());
     }
+    if !top && raw.hidden.is_some() {
+        return Err("a list's field can't be hidden".into());
+    }
     let kind = match raw.kind.as_str() {
         "bool" => Kind::Bool { default: false },
-        "string" => {
+        "string" | "text" => {
+            let multiline = raw.kind == "text";
+            if multiline && !top {
+                return Err("a list's field is one line: use string".into());
+            }
             let max_chars = raw.max_length.unwrap_or(DEFAULT_TEXT_CHARS);
             if max_chars == 0 || max_chars > TEXT_CHARS {
                 return Err(format!("max_length must be 1 to {TEXT_CHARS}"));
@@ -465,7 +548,42 @@ fn check_kind(raw: RawSetting, top: bool) -> Result<Kind, String> {
                 placeholder,
                 pattern,
                 pattern_message,
+                multiline,
+                secret: raw.secret.unwrap_or(false),
             })
+        }
+        "color" | "colour" => Kind::Colour {
+            default: String::new(),
+        },
+        "person" | "channel" | "server" | "role" => {
+            let what = match raw.kind.as_str() {
+                "person" => Picked::Person,
+                "channel" => Picked::Channel,
+                "server" => Picked::Server,
+                _ => Picked::Role,
+            };
+            let multiple = raw.multiple.unwrap_or(false);
+            if multiple && !top {
+                return Err("a list's field picks one: leave out multiple".into());
+            }
+            Kind::Pick {
+                what,
+                multiple,
+                default: if multiple {
+                    Value::Many(Vec::new())
+                } else {
+                    Value::Text(String::new())
+                },
+            }
+        }
+        "heading" => {
+            if !top {
+                return Err("a list's field can't be a heading".into());
+            }
+            if raw.default.is_some() {
+                return Err("a heading has no default".into());
+            }
+            Kind::Heading
         }
         "select" => {
             let raw_options = raw.options.ok_or("a select needs options")?;
@@ -605,7 +723,7 @@ fn check_kind(raw: RawSetting, top: bool) -> Result<Kind, String> {
         }
         other => {
             return Err(format!(
-                "its type, {other:?}, isn't bool, string, select, slider, number, integer, list or widget"
+                "its type, {other:?}, isn't bool, string, text, select, slider, number, integer, color, person, channel, server, role, list, heading or widget"
             ));
         }
     };
@@ -680,7 +798,10 @@ fn check_test(raw: &RawTest, before: &[Setting]) -> Result<Test, String> {
     }
     let compare = |json: &Json| -> Result<Value, String> {
         match target.kind {
-            Kind::List { .. } | Kind::Widget => {
+            Kind::List { .. }
+            | Kind::Widget
+            | Kind::Heading
+            | Kind::Pick { multiple: true, .. } => {
                 Err(format!("{:?} can only be tested with empty", raw.setting))
             }
             _ => target.kind.read(json).map_err(|why| {
@@ -701,9 +822,12 @@ fn check_test(raw: &RawTest, before: &[Setting]) -> Result<Test, String> {
         }
         Check::In(values.iter().map(compare).collect::<Result<_, _>>()?)
     } else {
-        if !matches!(target.kind, Kind::String(_) | Kind::List { .. }) {
+        if !matches!(
+            target.kind,
+            Kind::String(_) | Kind::List { .. } | Kind::Colour { .. } | Kind::Pick { .. }
+        ) {
             return Err(format!(
-                "empty tests a string or a list, and {:?} is neither",
+                "empty tests a string, a colour, a picker or a list, and {:?} is neither",
                 raw.setting
             ));
         }
@@ -745,6 +869,12 @@ impl Kind {
                 max_rows,
                 default,
             },
+            (Kind::Colour { .. }, Value::Text(default)) => Kind::Colour { default },
+            (Kind::Pick { what, multiple, .. }, default) => Kind::Pick {
+                what,
+                multiple,
+                default,
+            },
             (kind, _) => kind,
         }
     }
@@ -758,7 +888,9 @@ impl Kind {
             Kind::Slider(range) | Kind::Number(range) => Value::Number(range.default),
             Kind::Integer { default, .. } => Value::Integer(*default),
             Kind::List { default, .. } => Value::List(default.clone()),
-            Kind::Widget => return None,
+            Kind::Colour { default } => Value::Text(default.clone()),
+            Kind::Pick { default, .. } => default.clone(),
+            Kind::Widget | Kind::Heading => return None,
         })
     }
 
@@ -767,9 +899,25 @@ impl Kind {
     pub fn read(&self, json: &Json) -> Result<Value, String> {
         match (self, json) {
             (Kind::Bool { .. }, Json::Bool(on)) => Ok(Value::Bool(*on)),
-            (Kind::String(_) | Kind::Select { .. }, Json::String(text)) => self
+            (
+                Kind::String(_)
+                | Kind::Select { .. }
+                | Kind::Colour { .. }
+                | Kind::Pick {
+                    multiple: false, ..
+                },
+                Json::String(text),
+            ) => self
                 .check(Value::Text(text.clone()))
                 .map_err(|refused| refused.message),
+            (Kind::Pick { multiple: true, .. }, Json::Array(ids)) => {
+                let ids = ids
+                    .iter()
+                    .map(|id| id.as_str().map(str::to_owned).ok_or("an id isn't a string"))
+                    .collect::<Result<Vec<_>, _>>()?;
+                self.check(Value::Many(ids))
+                    .map_err(|refused| refused.message)
+            }
             (Kind::Slider(_) | Kind::Number(_), Json::Number(number)) => {
                 let number = number.as_f64().ok_or("not a number")?;
                 self.check(Value::Number(number))
@@ -801,6 +949,7 @@ impl Kind {
                     .map(Value::List)
             }
             (Kind::Widget, _) => Err("a widget setting holds no value".into()),
+            (Kind::Heading, _) => Err("a heading holds no value".into()),
             (kind, _) => Err(format!("it isn't {}", kind.type_words())),
         }
     }
@@ -812,7 +961,12 @@ impl Kind {
             Kind::Slider(_) | Kind::Number(_) => "a number",
             Kind::Integer { .. } => "a whole number",
             Kind::List { .. } => "a list of rows",
-            Kind::Widget => "a value",
+            Kind::Colour { .. } => "a colour such as #5865f2",
+            Kind::Pick {
+                multiple: false, ..
+            } => "an id",
+            Kind::Pick { multiple: true, .. } => "a list of ids",
+            Kind::Widget | Kind::Heading => "a value",
         }
     }
 
@@ -825,6 +979,7 @@ impl Kind {
                 Value::Text(text) => text.clone(),
                 Value::Number(number) => number_text(*number),
                 Value::Integer(number) => number.to_string(),
+                Value::Many(ids) => ids.join("\n"),
                 _ => String::new(),
             },
         };
@@ -836,7 +991,13 @@ impl Kind {
                         format!("Keep it to {} characters.", text.max_chars),
                         &value,
                     ))
-                } else if yapfast_plugin_api::text::check(typed).is_err() {
+                } else if text.multiline
+                    && typed
+                        .split('\n')
+                        .any(|line| yapfast_plugin_api::text::check(line).is_err())
+                {
+                    Err(refuse("Use plain text, without tabs.".into(), &value))
+                } else if !text.multiline && yapfast_plugin_api::text::check(typed).is_err() {
                     Err(refuse("Use one line, without tabs.".into(), &value))
                 } else if !typed.is_empty()
                     && text
@@ -893,6 +1054,34 @@ impl Kind {
                     Ok(value)
                 }
             }
+            (Kind::Colour { .. }, Value::Text(code)) => {
+                if code.is_empty() || colour_code(code) {
+                    Ok(value)
+                } else {
+                    Err(refuse("Use a colour code such as #5865f2.".into(), &value))
+                }
+            }
+            (
+                Kind::Pick {
+                    multiple: false, ..
+                },
+                Value::Text(id),
+            ) => {
+                if picked_id(id) || id.is_empty() {
+                    Ok(value)
+                } else {
+                    Err(refuse("That isn't an id this can hold.".into(), &value))
+                }
+            }
+            (Kind::Pick { multiple: true, .. }, Value::Many(ids)) => {
+                if ids.len() > PICKED {
+                    Err(refuse(format!("It holds up to {PICKED}."), &value))
+                } else if ids.iter().all(|id| picked_id(id)) {
+                    Ok(value)
+                } else {
+                    Err(refuse("That isn't an id this can hold.".into(), &value))
+                }
+            }
             (Kind::List { max_rows, .. }, Value::List(rows)) => {
                 if rows.len() > *max_rows {
                     Err(refuse(format!("It holds up to {max_rows} rows."), &value))
@@ -914,6 +1103,24 @@ impl Kind {
         let value = match (self, input) {
             (Kind::Bool { .. }, Input::Bool(on)) => Value::Bool(on),
             (Kind::String(_) | Kind::Select { .. }, Input::Text(text)) => Value::Text(text),
+            // A colour or an id loses the spaces round it.
+            (
+                Kind::Colour { .. }
+                | Kind::Pick {
+                    multiple: false, ..
+                },
+                Input::Text(text),
+            ) => Value::Text(text.trim().to_owned()),
+            // A picker of several takes its ids one a line, each once.
+            (Kind::Pick { multiple: true, .. }, Input::Text(text)) => {
+                let mut ids: Vec<String> = Vec::new();
+                for id in text.lines().map(str::trim).filter(|id| !id.is_empty()) {
+                    if !ids.iter().any(|known| known == id) {
+                        ids.push(id.to_owned());
+                    }
+                }
+                Value::Many(ids)
+            }
             (Kind::Slider(range) | Kind::Number(range), Input::Text(text)) => {
                 match text.trim().parse::<f64>() {
                     Ok(number) if number.is_finite() => Value::Number(number),
@@ -941,6 +1148,23 @@ impl Kind {
         };
         self.check(value)
     }
+}
+
+/// `#rgb`, `#rrggbb` or `#rrggbbaa`.
+pub fn colour_code(code: &str) -> bool {
+    code.strip_prefix('#').is_some_and(|hex| {
+        matches!(hex.len(), 3 | 6 | 8) && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+    })
+}
+
+/// An id a picker holds: Discord's digits, or Yapfast's `discord:` ids, with
+/// nothing that isn't printable.
+fn picked_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= PICKED_BYTES
+        && id.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'@' | b'_' | b'-' | b'.')
+        })
 }
 
 fn range_words<T: Copy>(min: Option<T>, max: Option<T>, text: impl Fn(T) -> String) -> String {
@@ -1151,6 +1375,7 @@ impl Test {
                 let is_empty = match value {
                     Value::Text(text) => text.is_empty(),
                     Value::List(rows) => rows.is_empty(),
+                    Value::Many(ids) => ids.is_empty(),
                     _ => false,
                 };
                 is_empty == *empty
@@ -1567,6 +1792,82 @@ mod tests {
     }
 
     #[test]
+    fn the_new_kinds_read_check_and_write() {
+        let schema = schema(json!([
+            { "key": "look", "type": "heading", "label": "Look", "description": "How it shows." },
+            { "key": "accent", "type": "color", "label": "Accent", "default": "#5865f2" },
+            { "key": "server", "type": "server", "label": "Server" },
+            { "key": "people", "type": "person", "label": "People", "multiple": true,
+              "default": ["1", "2"] },
+            { "key": "note", "type": "text", "label": "Note", "max_length": 100 },
+            { "key": "token", "type": "string", "label": "Token", "secret": true },
+            { "key": "old_mode", "type": "bool", "label": "Old mode", "hidden": true },
+            { "key": "only_people", "type": "bool", "label": "Only them",
+              "when": { "show": { "setting": "people", "empty": false } } }
+        ]))
+        .expect("a schema");
+        let defaults = schema.defaults();
+        assert_eq!(defaults.get("look"), None, "a heading holds nothing");
+        assert_eq!(defaults.get("accent"), Some(&Value::Text("#5865f2".into())));
+        assert_eq!(defaults.get("server"), Some(&Value::Text(String::new())));
+        assert_eq!(
+            defaults.get("people"),
+            Some(&Value::Many(vec!["1".into(), "2".into()]))
+        );
+        assert!(
+            schema
+                .setting("old_mode")
+                .is_some_and(|setting| setting.hidden)
+        );
+        assert!(
+            matches!(&schema.setting("token").unwrap().kind, Kind::String(text) if text.secret)
+        );
+        let mut form = Form::new(Arc::new(schema.clone()), defaults);
+        for (key, typed, wanted) in [
+            ("accent", "#abc", Some(Value::Text("#abc".into()))),
+            ("accent", "blue", None),
+            (
+                "server",
+                "discord:42",
+                Some(Value::Text("discord:42".into())),
+            ),
+            (
+                "people",
+                "3\n3\n4",
+                Some(Value::Many(vec!["3".into(), "4".into()])),
+            ),
+            ("note", "one\ntwo", Some(Value::Text("one\ntwo".into()))),
+        ] {
+            form.edit(Edit::Set {
+                key: key.into(),
+                value: Input::Text(typed.into()),
+            });
+            match wanted {
+                Some(value) => assert_eq!(form.values.get(key), Some(&value), "{key} {typed}"),
+                None => assert!(form.refused.contains_key(key), "{key} {typed} is refused"),
+            }
+        }
+        // A one-line string still refuses two lines.
+        form.edit(Edit::Set {
+            key: "token".into(),
+            value: Input::Text("a\nb".into()),
+        });
+        assert!(form.refused.contains_key("token"));
+        assert_eq!(form.values.to_json()["people"], json!(["3", "4"]));
+        let (read, dropped) = schema.read(&json!({ "people": ["9"], "accent": "nope" }));
+        assert_eq!(read.get("people"), Some(&Value::Many(vec!["9".into()])));
+        assert_eq!(dropped.len(), 1, "the colour that isn't one");
+        assert!(
+            refused(json!([{ "key": "h", "type": "heading", "label": "H", "hidden": true }]))
+                .contains("heading")
+        );
+        assert!(
+            refused(json!([{ "key": "c", "type": "color", "label": "C", "multiple": true }]))
+                .contains("multiple")
+        );
+    }
+
+    #[test]
     fn every_type_reads_with_its_default() {
         let schema = word_filter();
         let defaults = schema.defaults();
@@ -1603,7 +1904,7 @@ mod tests {
     fn a_schema_is_strict_and_says_why() {
         let cases = [
             (
-                json!([{ "key": "a", "type": "colour", "label": "A" }]),
+                json!([{ "key": "a", "type": "date", "label": "A" }]),
                 "isn't bool",
             ),
             (

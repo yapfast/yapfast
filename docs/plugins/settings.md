@@ -111,12 +111,16 @@ a letter, up to 64 bytes, each once), a `type`, a one-line `label` of up to
 | Type | Its fields | Without a default | The form draws |
 | --- | --- | --- | --- |
 | `bool` | | `false` | A switch |
-| `string` | `max_length` (256, at most 4096), `placeholder`, `pattern`, `pattern_message` | Empty | A text field |
+| `string` | `max_length` (256, at most 4096), `placeholder`, `pattern`, `pattern_message`, `secret` (drawn hidden, as a password) | Empty | A text field |
+| `text` | `max_length`, `placeholder` | Empty | A field several lines high, with Save |
 | `select` | `options`: 1 to 32, each a string or `{ "value", "label" }` | The first option | A drop-down |
 | `slider` | `min` and `max`, `step` (a hundredth of the range); at most 1000 steps | `min` | A slider |
 | `number` | `min`, `max`, `step` | 0, or the end of the range nearest it | A text field |
 | `integer` | `min`, `max`, `step`, whole numbers | As `number` | A text field |
 | `list` | `fields`: 1 to 8, each a `bool`, `string`, `select`, `number` or `integer` with its own fields and no `when`; `max_rows` (64, at most 256) | No rows | Rows with Move up, Move down and Remove, and Add |
+| `color` (or `colour`) | | Empty, none | A swatch and its code (`#rgb`, `#rrggbb`, `#rrggbbaa`), saved once the code is whole |
+| `person`, `channel`, `server`, `role` | `multiple` | None picked | A drop-down of the ones this account knows (friends, DMs and the open member list; text channels with their server; servers; each server's roles), None first; with `multiple`, the picked ones each with Remove and a drop-down that adds another |
+| `heading` | | None: it holds no value | A heading over the settings after it, with its description |
 | `widget` | | None: it holds no value | What the plugin draws |
 
 A default, given or not, must suit the setting's own rules. `pattern` is a
@@ -125,10 +129,19 @@ match; an empty value always may be, so a list's new row can start empty.
 It runs in the `regex` crate, in time linear in the text, whatever the
 pattern. A plugin has at most 64 settings.
 
+A picker holds Yapfast's ids: a person's Discord id, a channel's room id
+(`discord:<server>:<channel>`), a server's (`discord:<server>`), a role as
+`discord:<server>:<role>`; one picked is a string (empty for none), and
+`multiple` makes it an array of up to 256. A list's field may be a `color` or
+a single picker, typed as its code or id. Any top-level setting but a heading
+may be `"hidden": true`: kept, read and written by the plugin with
+`settings.set`, and never drawn, for a value its own page draws or an old key
+kept while it moves to a new one.
+
 `when` holds `show`, `enable` or both, each a test or a list of up to 8 that
 must all hold. A test names a setting declared earlier, so there are no
 cycles, and has one of `is`, `not`, `in` (a list of values) or `empty`
-(`true` or `false`, for a string or a list). A setting shows only while its
+(`true` or `false`, for a string, a colour, a picker or a list). A setting shows only while its
 `show` tests hold and the settings they name show; it can change only while
 it shows, its `enable` tests hold and the settings its tests name can
 change. A `widget` setting is drawn by the plugin: until the runtime gives
