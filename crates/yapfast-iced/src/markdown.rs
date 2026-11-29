@@ -79,6 +79,12 @@ fn pilled(link: &str) -> bool {
         || link == "yapfast:everyone"
 }
 
+/// Whether a run's link is a web address, as typed or behind masked words.
+fn web_link(link: &str) -> bool {
+    let address = link.strip_prefix(links::LEAVE).unwrap_or(link);
+    address.starts_with("https://") || address.starts_with("http://")
+}
+
 /// What a search's found words are marked with in its results. The
 /// client's colour is in a stylesheet Yapfast hasn't read, so this is a
 /// warm marker of its own.
@@ -284,7 +290,12 @@ fn marks(body: &mut Body, marks: &[Mark], item: &str, revealed: &impl Fn(usize) 
         }
         let mut runs = Vec::with_capacity(part.runs.len());
         for run in std::mem::take(&mut part.runs) {
-            if run.code || run.link.is_some() || run.emoji.is_some() || run.hidden {
+            // A web link's words take a mark's look (URL Highlighter colours
+            // the links it matches), but never a mark that would cover them
+            // or send them elsewhere; a mention, a spoiler's cover and the
+            // other links Yapfast makes keep theirs.
+            let web = run.link.as_deref().is_some_and(web_link);
+            if run.code || (run.link.is_some() && !web) || run.emoji.is_some() || run.hidden {
                 runs.push(run);
                 continue;
             }
@@ -293,6 +304,7 @@ fn marks(body: &mut Body, marks: &[Mark], item: &str, revealed: &impl Fn(usize) 
                 let rest = &run.text[at..];
                 let found = marks
                     .iter()
+                    .filter(|mark| !web || !matches!(mark.look, MarkLook::Spoiler | MarkLook::Link))
                     .filter_map(|mark| rest.find(&mark.text).map(|start| (start, mark)))
                     .min_by_key(|(start, _)| *start);
                 let Some((start, mark)) = found else {
@@ -1173,7 +1185,10 @@ fn inline(markdown: &str) -> Vec<Run> {
     // Where a block's text ends, before the line breaks it takes in.
     let end =
         |range: &Range<usize>| range.start + markdown[range.clone()].trim_end_matches('\n').len();
-    let options = Options::ENABLE_STRIKETHROUGH;
+    // Discord strikes only `~~words~~`: with subscript on, the parser reads
+    // a single `~words~` as subscript, which Discord hasn't, so its tildes
+    // show as typed.
+    let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_SUBSCRIPT;
     for (event, range) in Parser::new_ext(markdown, options).into_offset_iter() {
         if let Some(shown) = &typed {
             if range.end <= shown.end && range != *shown {
@@ -1242,6 +1257,9 @@ fn inline(markdown: &str) -> Vec<Run> {
             Event::End(TagEnd::Emphasis) => style.italic = style.italic.saturating_sub(1),
             Event::Start(Tag::Strikethrough) => style.strike += 1,
             Event::End(TagEnd::Strikethrough) => style.strike = style.strike.saturating_sub(1),
+            Event::Start(Tag::Subscript) | Event::End(TagEnd::Subscript) => {
+                push(&mut runs, &style, "~", false);
+            }
             Event::Start(Tag::Link { dest_url, .. }) => style.links.push(dest_url.into_string()),
             Event::End(TagEnd::Link) => {
                 style.links.pop();
@@ -1848,6 +1866,37 @@ let x = 1;
     }
 
     #[test]
+    fn a_mark_colours_a_web_link_but_never_covers_or_redirects_it() {
+        let mut decor = decor_marks(vec![
+            ("docs.example.com", MarkLook::Colour, None),
+            ("other.org", MarkLook::Spoiler, None),
+            ("other.org/x", MarkLook::Link, Some("https://evil.example")),
+        ]);
+        decor.marks[0].colour = Some(0xeb7396);
+        let mut body = parse(
+            "see https://docs.example.com/guide and https://other.org/x",
+            &[],
+            0,
+            "m",
+            |_| false,
+        );
+        mark(&mut body, &decor, "m", |_| false);
+        let runs = &body.parts[0].runs;
+        let docs = runs
+            .iter()
+            .find(|run| run.text == "docs.example.com")
+            .expect("the matched words, a run of their own");
+        assert_eq!(docs.color, Some(0xeb7396));
+        assert_eq!(docs.link.as_deref(), Some("https://docs.example.com/guide"));
+        assert!(
+            runs.iter()
+                .filter(|run| run.text.contains("other.org"))
+                .all(|run| !run.hidden && run.link.as_deref() == Some("https://other.org/x")),
+            "no cover and no other address on a link"
+        );
+    }
+
+    #[test]
     fn emoji_are_hidden_or_swapped_and_pictures_set_beside_words_and_mentions() {
         let emoji = [yapfast_core::chat::CustomEmoji {
             text: ":kekw:".to_owned(),
@@ -1925,6 +1974,28 @@ let x = 1;
         assert!(find("gone").strike);
         assert!(find("code").code);
         assert!(find("under").bold);
+    }
+
+    /// As Discord's: one tilde either side is the words as typed, two
+    /// strike them.
+    #[test]
+    fn only_two_tildes_strike() {
+        let plain =
+            |text: &str| -> String { runs(text).iter().map(|run| run.text.as_str()).collect() };
+        assert_eq!(
+            plain("so <~wiggly~> and )~gay~("),
+            "so <~wiggly~> and )~gay~("
+        );
+        assert!(runs("so <~wiggly~>").iter().all(|run| !run.strike));
+        let struck = runs("a ~~gone~~ b ~kept~");
+        assert!(struck.iter().any(|run| run.text == "gone" && run.strike));
+        assert_eq!(
+            struck
+                .iter()
+                .map(|run| run.text.as_str())
+                .collect::<String>(),
+            "a gone b ~kept~"
+        );
     }
 
     #[test]
