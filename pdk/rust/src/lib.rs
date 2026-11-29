@@ -45,6 +45,7 @@
 // its safety argument.
 #![deny(unsafe_code)]
 
+pub mod access;
 pub mod account;
 pub mod actions;
 pub mod app;
@@ -84,8 +85,8 @@ pub mod prelude {
     pub use crate::wire::method;
     pub use crate::yapfast_plugin;
     pub use crate::{
-        account, actions, app, call, clipboard, embeds, http, image, log, media, microphone, oauth,
-        overlay, picker, places, settings, storage, timers, uploads, volume,
+        access, account, actions, app, call, clipboard, embeds, http, image, log, media,
+        microphone, oauth, overlay, picker, places, settings, storage, timers, uploads, volume,
     };
 
     pub use crate::call::{CallResult, HostReturn, Pending};

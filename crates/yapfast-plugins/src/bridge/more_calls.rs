@@ -35,6 +35,10 @@ pub enum MoreCall {
         after: Option<String>,
         limit: u32,
     },
+    /// `rooms.overwrites`: a channel's overwrites and the account's access.
+    Overwrites { room: String },
+    /// `rooms.hidden`: the channels of a server the account can't see.
+    HiddenRooms { server: String },
     /// `messages.pin`: pin a message to its channel, or unpin it.
     Pin {
         room: String,
@@ -51,6 +55,8 @@ const METHODS: &[&str] = &[
     call::method::VOICE_SET_PERSON_VOLUME,
     call::method::VOICE_PERSON_VOLUME,
     call::method::DISCORD_REACTION_USERS,
+    call::method::ROOMS_OVERWRITES,
+    call::method::ROOMS_HIDDEN,
 ];
 
 /// Whether `method` is one of them.
@@ -135,6 +141,16 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
                 limit: asked.limit.unwrap_or(100).clamp(1, 100),
             })
         }
+        call::method::ROOMS_OVERWRITES => request
+            .parse::<call::RoomOverwrites>()
+            .map(|asked| MoreCall::Overwrites { room: asked.room })
+            .map_err(|error| wrong(method, error)),
+        call::method::ROOMS_HIDDEN => request
+            .parse::<call::HiddenRooms>()
+            .map(|asked| MoreCall::HiddenRooms {
+                server: asked.server,
+            })
+            .map_err(|error| wrong(method, error)),
         call::method::MESSAGES_PIN => request
             .parse::<call::PinMessage>()
             .map(|asked| MoreCall::Pin {
@@ -160,6 +176,9 @@ impl MoreCall {
                 Some(Capability::MessagesRead)
             }
             MoreCall::SetPersonVolume { .. } => Some(Capability::VoiceControl),
+            MoreCall::Overwrites { .. } | MoreCall::HiddenRooms { .. } => {
+                Some(Capability::ServersRead)
+            }
             MoreCall::PersonVolume { .. } => Some(Capability::VoiceRead),
         }
     }
@@ -178,6 +197,8 @@ impl MoreCall {
                 | MoreCall::Unfurl { .. }
                 | MoreCall::Pin { .. }
                 | MoreCall::ReactionUsers { .. }
+                | MoreCall::Overwrites { .. }
+                | MoreCall::HiddenRooms { .. }
         )
     }
 
@@ -189,7 +210,9 @@ impl MoreCall {
             | MoreCall::ReactionUsers { room, message, .. } => Some((room.as_str(), message)),
             MoreCall::Unfurl { .. }
             | MoreCall::SetPersonVolume { .. }
-            | MoreCall::PersonVolume { .. } => None,
+            | MoreCall::PersonVolume { .. }
+            | MoreCall::Overwrites { .. }
+            | MoreCall::HiddenRooms { .. } => None,
         }
     }
 }

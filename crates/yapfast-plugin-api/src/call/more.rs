@@ -333,6 +333,46 @@ impl TimeOptions {
     pub const PATTERN_CHARS: usize = 64;
 }
 
+/// `rooms.overwrites`: a server channel's (or category's) permission
+/// overwrites, and what the account may do there. With `servers.read`,
+/// answered later as [`RoomAccess`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoomOverwrites {
+    pub room: String,
+}
+
+/// A channel's overwrites and what the account may do in it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomAccess {
+    pub overwrites: Vec<OverwriteView>,
+    /// The account's permissions there, Discord's bit field as a decimal
+    /// string, the server's roles and these overwrites together.
+    pub permissions: String,
+    /// The account can't see it: Discord sends it with no name or topic.
+    pub hidden: bool,
+}
+
+/// One overwrite: a role's (`kind` `role`, the server's id for @everyone)
+/// or a member's, with the bits it allows and denies as decimal strings.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OverwriteView {
+    pub id: String,
+    pub kind: String,
+    pub allow: String,
+    pub deny: String,
+}
+
+/// `rooms.hidden`: the channels of a server the account can't see, which
+/// its channel list leaves out. With `servers.read`, answered later as
+/// `[{ room, name, kind, parent?, position, voice }]`, `name` empty where
+/// Discord sends none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HiddenRooms {
+    pub server: String,
+}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;

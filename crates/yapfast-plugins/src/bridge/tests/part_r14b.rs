@@ -613,3 +613,48 @@ fn time_patterns_are_checked() {
     });
     assert!(given);
 }
+
+/// A channel's overwrites and a server's hidden channels are asked of the
+/// account's session with `servers.read`.
+#[test]
+fn overwrites_and_hidden_channels_need_servers_read() {
+    use super::super::more_calls::MoreCall;
+    const VIEWER: &str = r#"{"api":1,"id":"com.example.permissions","name":"Permissions",
+        "version":"1.0.0","wasm":"plugin.wasm",
+        "permissions":{"capabilities":["servers.read"]}}"#;
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(directory.path(), VIEWER, b"not a real module");
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    for (method, payload) in [
+        (
+            call::method::ROOMS_OVERWRITES,
+            serde_json::json!({ "room": "discord:1:2" }),
+        ),
+        (
+            call::method::ROOMS_HIDDEN,
+            serde_json::json!({ "server": "discord:1" }),
+        ),
+    ] {
+        let answer = ask_app(&shared, &plugin, method, payload);
+        assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
+    }
+    let handed: Vec<AppCall> = notices
+        .try_iter()
+        .filter_map(|notice| match notice {
+            Notice::Call { request, .. } => Some(request),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        handed,
+        [
+            AppCall::More(MoreCall::Overwrites {
+                room: "discord:1:2".into()
+            }),
+            AppCall::More(MoreCall::HiddenRooms {
+                server: "discord:1".into()
+            }),
+        ]
+    );
+}
