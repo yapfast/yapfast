@@ -336,8 +336,15 @@ impl Application {
         })]
     }
 
+    #[cfg_attr(
+        not(feature = "plugins"),
+        allow(
+            clippy::needless_pass_by_ref_mut,
+            reason = "a plugin is told the video started"
+        )
+    )]
     pub(super) fn play_video(
-        &self,
+        &mut self,
         item: String,
         index: usize,
         (width, height): (u32, u32),
@@ -350,6 +357,15 @@ impl Application {
         let Some(room) = self.state.room_of(&item).cloned().filter(|_| video) else {
             return vec![];
         };
+        #[cfg(feature = "plugins")]
+        {
+            let audio = self
+                .state
+                .message(&item)
+                .and_then(|message| message.attachments.get(index))
+                .is_some_and(|attachment| attachment.audio && !attachment.video);
+            self.plugins_media_open(if audio { "audio" } else { "video" }, &item, index);
+        }
         vec![Effect::Backend(Command::PlayVideo {
             room,
             item,
@@ -392,11 +408,26 @@ impl Application {
             position_ms: paused.unwrap_or(0),
             error: None,
         });
+        #[cfg_attr(
+            not(feature = "plugins"),
+            allow(unused_mut, reason = "only a plugin sets the speed")
+        )]
+        let mut tuning = self.state.voice_tuning;
+        // A plugin may play voice messages at a speed of its own.
+        #[cfg(feature = "plugins")]
+        {
+            if paused.is_none() {
+                self.plugins_media_open("voice", &item, 0);
+            }
+            if let Some(speed) = self.plugin_media().voice_speed {
+                tuning.speed = speed;
+            }
+        }
         vec![Effect::Backend(Command::PlayVoiceMessage {
             room,
             item,
             speakers: self.state.voice.speaker.clone(),
-            tuning: self.state.voice_tuning,
+            tuning,
         })]
     }
 
@@ -464,6 +495,8 @@ impl Application {
         {
             return vec![];
         }
+        #[cfg(feature = "plugins")]
+        self.plugins_media_open("image", &item, index);
         self.state.viewer = Some(Viewer {
             item,
             index,

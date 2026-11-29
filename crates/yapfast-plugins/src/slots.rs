@@ -1089,6 +1089,11 @@ impl Slots {
         self.prefs.picker(&self.off_here)
     }
 
+    /// The picture viewer's and the players' options plugins asked for.
+    pub fn media_options(&self) -> crate::prefs::MediaOptions {
+        self.prefs.media(&self.off_here)
+    }
+
     /// The `:` suggestions plugins offer, each with its plugin's name.
     pub fn plugin_suggestions(
         &self,

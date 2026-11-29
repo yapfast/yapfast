@@ -214,6 +214,7 @@ pub mod method {
     pub const UI_CLEAR_PLACES: &str = "ui.clear_places";
     pub const UI_PICKER_OPTIONS: &str = "ui.picker_options";
     pub const UI_SET_SUGGESTIONS: &str = "ui.set_suggestions";
+    pub const UI_MEDIA_OPTIONS: &str = "ui.media_options";
 
     /// Every name above, in the order they are declared.
     ///
@@ -222,7 +223,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 129] = [
+    pub const ALL: [&str; 130] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -352,6 +353,7 @@ pub mod method {
         UI_CLEAR_PLACES,
         UI_PICKER_OPTIONS,
         UI_SET_SUGGESTIONS,
+        UI_MEDIA_OPTIONS,
     ];
 
     /// The Spotify calls, which share one capability.

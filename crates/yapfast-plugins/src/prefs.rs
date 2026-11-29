@@ -46,6 +46,25 @@ impl Suggest {
     }
 }
 
+/// What a plugin asks of the picture viewer and the players
+/// (`ui.media_options`); `None` leaves a thing as Yapfast has it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MediaOptions {
+    /// The viewer zooms with the wheel and pans with a drag.
+    pub viewer_zoom: Option<bool>,
+    /// How much one notch of the wheel zooms, as a share: 0.1 to 5.
+    pub zoom_speed: Option<f32>,
+    /// The most the viewer zooms in, 1 to 50 times.
+    pub max_zoom: Option<f32>,
+    /// The wheel zooms the other way.
+    pub invert_scroll: Option<bool>,
+    /// A video or a sound file starts again when it ends.
+    pub video_loop: Option<bool>,
+    /// How fast a voice message plays, as Yapfast's own speed button
+    /// offers: 0.5 to 2 times.
+    pub voice_speed: Option<f32>,
+}
+
 /// A suggestion a plugin offers after `:` and a few letters, among Yapfast's
 /// own: its name (what the typing matches), what choosing it writes, and a
 /// line beside it.
@@ -65,6 +84,7 @@ struct Asked {
     plugin: usize,
     picker: Option<PickerOptions>,
     suggestions: Vec<Suggestion>,
+    media: Option<MediaOptions>,
 }
 
 /// Every plugin's asks.
@@ -75,10 +95,11 @@ pub struct Prefs {
 }
 
 /// One of the things a plugin asks, as it arrives.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Pref {
     Picker(Option<PickerOptions>),
     Suggestions(Vec<Suggestion>),
+    Media(Option<MediaOptions>),
 }
 
 impl Prefs {
@@ -105,10 +126,15 @@ impl Prefs {
                 asked.suggestions = suggestions;
                 true
             }
+            Pref::Media(media) if asked.media != media => {
+                asked.media = media;
+                true
+            }
             _ => false,
         };
-        self.asked
-            .retain(|asked| asked.picker.is_some() || !asked.suggestions.is_empty());
+        self.asked.retain(|asked| {
+            asked.picker.is_some() || !asked.suggestions.is_empty() || asked.media.is_some()
+        });
         if changed {
             self.changes += 1;
         }
@@ -156,6 +182,26 @@ impl Prefs {
                     options.hide_servers.push(server.clone());
                 }
             }
+        }
+        options
+    }
+
+    /// The viewer's and the players' options from every plugin not in `off`,
+    /// the first to set each one winning.
+    pub fn media(&self, off: &[usize]) -> MediaOptions {
+        let mut options = MediaOptions::default();
+        for media in self
+            .asked
+            .iter()
+            .filter(|asked| !off.contains(&asked.plugin))
+            .filter_map(|asked| asked.media.as_ref())
+        {
+            options.viewer_zoom = options.viewer_zoom.or(media.viewer_zoom);
+            options.zoom_speed = options.zoom_speed.or(media.zoom_speed);
+            options.max_zoom = options.max_zoom.or(media.max_zoom);
+            options.invert_scroll = options.invert_scroll.or(media.invert_scroll);
+            options.video_loop = options.video_loop.or(media.video_loop);
+            options.voice_speed = options.voice_speed.or(media.voice_speed);
         }
         options
     }

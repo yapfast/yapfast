@@ -201,3 +201,54 @@ fn picker_options_are_checked_and_queued() {
     });
     assert!(asked);
 }
+
+#[test]
+fn media_options_are_checked_and_need_ui_modify() {
+    const VIEWER: &str = r#"{"api":1,"id":"com.example.viewer","name":"Viewer",
+        "version":"1.0.0","wasm":"plugin.wasm",
+        "permissions":{"capabilities":["ui.modify"]}}"#;
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let viewer = installed(directory.path(), VIEWER, b"not a real module");
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let media = |payload: serde_json::Value| {
+        HostCall::new(call::method::UI_MEDIA_OPTIONS, payload).expect("a call")
+    };
+    let zoom = serde_json::json!({ "viewer_zoom": true, "max_zoom": 50, "voice_speed": 1.5, "video_loop": true });
+    assert_eq!(
+        session.answer(&shared, &viewer, media(zoom)),
+        HostReturn::Ok(serde_json::Value::Bool(true))
+    );
+    for wrong in [
+        serde_json::json!({ "max_zoom": 51 }),
+        serde_json::json!({ "voice_speed": 3.5 }),
+        serde_json::json!({ "zoom_speed": 0 }),
+    ] {
+        assert!(matches!(
+            session.answer(&shared, &viewer, media(wrong)),
+            HostReturn::Error { .. }
+        ));
+    }
+    session.paint(&shared, Instant::now());
+    let asked = std::iter::from_fn(|| notices.try_recv().ok()).any(|notice| {
+        matches!(notice, Notice::Slot(slots::Output::Pref {
+            pref: crate::prefs::Pref::Media(Some(options)), ..
+        }) if options.viewer_zoom == Some(true) && options.voice_speed == Some(1.5)
+            && options.video_loop == Some(true))
+    });
+    assert!(asked);
+
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plain = installed(directory.path(), MARKER, b"not a real module");
+    let (wake, _notices) = notice_channel();
+    let elsewhere = super::shared(directory.path(), wake);
+    assert!(matches!(
+        session.answer(
+            &elsewhere,
+            &plain,
+            media(serde_json::json!({ "video_loop": true }))
+        ),
+        HostReturn::Denied { .. }
+    ));
+}

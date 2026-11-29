@@ -294,3 +294,23 @@ impl Session {
         HostReturn::Ok(serde_json::Value::Bool(true))
     }
 }
+
+/// `ui.media_options`, checked.
+pub(super) fn media_options(
+    request: call::MediaOptions,
+) -> Result<crate::prefs::MediaOptions, String> {
+    let within = |field: &str, value: Option<f32>, low: f32, high: f32| match value {
+        Some(value) if !(low..=high).contains(&value) => {
+            Err(format!("`{field}` is from {low} to {high}"))
+        }
+        _ => Ok(value),
+    };
+    Ok(crate::prefs::MediaOptions {
+        viewer_zoom: request.viewer_zoom,
+        zoom_speed: within("zoom_speed", request.zoom_speed, 0.1, 5.0)?,
+        max_zoom: within("max_zoom", request.max_zoom, 1.0, 50.0)?,
+        invert_scroll: request.invert_scroll,
+        video_loop: request.video_loop,
+        voice_speed: within("voice_speed", request.voice_speed, 0.5, 2.0)?,
+    })
+}

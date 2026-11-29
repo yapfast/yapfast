@@ -380,6 +380,25 @@ impl Session {
                     Err(error) => wrong_payload(method, error),
                 }
             }
+            call::method::UI_MEDIA_OPTIONS => {
+                if let Err(denial) = crate::permissions::check(permissions, Capability::UiModify) {
+                    return HostReturn::Denied {
+                        reason: denial.reason().to_owned(),
+                    };
+                }
+                match call.parse::<call::MediaOptions>() {
+                    Ok(request) if request == call::MediaOptions::default() => {
+                        self.ask_pref(plugin, crate::prefs::Pref::Media(None))
+                    }
+                    Ok(request) => match super::session_more::media_options(request) {
+                        Ok(options) => {
+                            self.ask_pref(plugin, crate::prefs::Pref::Media(Some(options)))
+                        }
+                        Err(message) => HostReturn::Error { message },
+                    },
+                    Err(error) => wrong_payload(method, error),
+                }
+            }
             call::method::UI_SET_SUGGESTIONS => match call.parse::<call::SetSuggestions>() {
                 Ok(request) => match super::session_more::suggestions(request) {
                     Ok(items) => self.ask_pref(plugin, crate::prefs::Pref::Suggestions(items)),

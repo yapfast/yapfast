@@ -56,6 +56,7 @@ pub mod http;
 pub mod image;
 pub mod input;
 pub mod log;
+pub mod media;
 pub mod microphone;
 pub mod oauth;
 pub mod overlay;
@@ -80,7 +81,7 @@ pub mod prelude {
     pub use crate::wire::method;
     pub use crate::yapfast_plugin;
     pub use crate::{
-        account, app, call, clipboard, http, image, log, microphone, oauth, overlay, picker,
+        account, app, call, clipboard, http, image, log, media, microphone, oauth, overlay, picker,
         places, settings, storage, timers, uploads,
     };
 

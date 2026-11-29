@@ -143,6 +143,7 @@ pub fn event_capability(kind: EventKind) -> Option<Capability> {
         | EventKind::MemberLeave
         | EventKind::ProfileOpen => Some(Capability::PeopleRead),
         EventKind::SpotifyState => Some(Capability::SpotifyControl),
+        EventKind::MediaOpen => Some(Capability::MediaRead),
         EventKind::StartupTiming => Some(Capability::AppTiming),
         EventKind::RelationshipAdd
         | EventKind::RelationshipRemove
@@ -453,6 +454,7 @@ mod tests {
             (EventKind::MemberJoin, Capability::PeopleRead),
             (EventKind::ProfileOpen, Capability::PeopleRead),
             (EventKind::ExpressionPick, Capability::DraftsRead),
+            (EventKind::MediaOpen, Capability::MediaRead),
             (EventKind::MemberLeave, Capability::PeopleRead),
             (EventKind::Typing, Capability::MessagesRead),
             (EventKind::ReactionAdd, Capability::MessagesRead),
