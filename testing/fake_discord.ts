@@ -80,7 +80,9 @@
 // /_control/voice-move moves Alice's call in the server to another voice
 // server, or with ?channel=ID moves her to that channel on another voice
 // server, as a member who drags her there does; POST /_control/voice-kick
-// disconnects her from voice. GET /_control/voice-identifies lists the tokens voice
+// disconnects her from voice. GET /_control/voice-primes lists the short
+// packets that came before each address discovery, as Drover-style priming
+// sends them. GET /_control/voice-identifies lists the tokens voice
 // connections identified with. POST /_control/elsewhere has Alice join the
 // Lounge on another client, whose session her voice state then names, and
 // ends her calls here; ?leave leaves it there. Op 4 with no channel takes
@@ -3869,6 +3871,11 @@ const MOVED_VOICE_TOKEN = "fake-voice-token-moved";
 /** The token each voice connection identified with, in order, for GET
  *  /_control/voice-identifies. */
 const voiceIdentifies: string[] = [];
+/** The packets under 8 bytes, shorter than any RTP or RTCP, that reached the voice server
+ *  before each address discovery from that port, as Discord Drover's
+ *  priming sends them, for GET /_control/voice-primes: their bytes, in hex,
+ *  then "discovery" as the 74-byte ask arrives. */
+const voicePrimes: string[] = [];
 /** Voice connections, open until they close. */
 const voiceSockets = new Set<Socket>();
 /** The token Alice's voice session holds now: a connection identifying
@@ -4954,6 +4961,8 @@ const udp = await Bun.udpSocket({
       if (failure.code !== "ECONNREFUSED" || failure.syscall !== "recv") throw failure;
     },
     data(socket, data, port, address) {
+      if (data.length < 8) voicePrimes.push(data.toString("hex"));
+      if (data.length === 74 && data.readUInt16BE(0) === 1) voicePrimes.push("discovery");
       // IP discovery: type 1, length 70, SSRC, then the answer fills in the address.
       if (discoveryOff && data.length === 74 && data.readUInt16BE(0) === 1) return;
       if (data.length !== 74 || data.readUInt16BE(0) !== 1) {
@@ -8606,7 +8615,7 @@ const ENV_IDS = 1_450_000_000_000_000_000n;
  *  and channels. */
 const GENERIC_CONTROLS = new Set([
   "media-requests", "history", "forwards", "gif-selects", "nitro", "profile", "profile-reset", "server-profile", "health", "presence", "logouts",
-  "voice-identifies", "voice-changes", "call-audio", "call-video", "voice-link", "voice-drop", "voice-move", "voice-kick",
+  "voice-identifies", "voice-primes", "voice-changes", "call-audio", "call-video", "voice-link", "voice-drop", "voice-move", "voice-kick",
   "stream-move", "sessions", "other-session", "cookies", "list-requests", "audit-log", "slow", "gateway-reconnect", "qr-scan",
   "qr-confirm", "qr-captcha", "qr-cancel", "qr-expire", "voice-audio", "video", "stream-codec", "reactor-pages",
   "reactor-removals", "thread-searches", "thread-creates", "thread-members", "typed", "acks", "invites",
@@ -9279,6 +9288,7 @@ const server = Bun.serve<SocketData>({
     }
     if (path === "/_control/logouts") return Response.json(logouts);
     if (path === "/_control/voice-identifies") return Response.json(voiceIdentifies);
+    if (path === "/_control/voice-primes") return Response.json(voicePrimes);
     if (path === "/_control/voice-changes") return Response.json(voiceChanges);
     if (path === "/_control/channel-info") return Response.json(channelInfoRequests);
     if (req.method === "POST" && path === "/_control/hidden-voice") {
