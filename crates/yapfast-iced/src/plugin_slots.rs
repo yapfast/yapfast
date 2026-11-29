@@ -1334,6 +1334,7 @@ fn notice_card<'a>(
     body: Element<'a, Message>,
 ) -> Element<'a, Message> {
     let ground = theme.raised;
+    let (floats, edge) = (slot == Slot::Toast, theme.edge);
     let close: Element<'a, Message> = controls::action(
         theme,
         "Dismiss",
@@ -1357,7 +1358,20 @@ fn notice_card<'a>(
     )
     .padding(10)
     .width(Length::Fill)
-    .style(move |_| style::rounded(ground, 8))
+    .style(move |_| {
+        let card = style::rounded(ground, 8);
+        if !floats {
+            return card;
+        }
+        // A toast floats over whatever is under it (the member list, the
+        // chat): a hairline and the raised shadow lift it off a ground of
+        // nearly its own colour, as a light theme's is.
+        container::Style {
+            border: style::edge(edge, 8.0),
+            shadow: style::raised_shadow(),
+            ..card
+        }
+    })
     .into()
 }
 
