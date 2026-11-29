@@ -2906,7 +2906,7 @@ impl<'a> Page<'a> {
             }
             SettingKind::String(spec) => {
                 let text_value = self.draft_or(&key, value);
-                form::field(
+                plugin_tree::boxed_field(
                     theme,
                     format!("plugin-setting-{key}"),
                     &spec.placeholder,
@@ -2955,7 +2955,7 @@ impl<'a> Page<'a> {
                 } else {
                     let at = key.clone();
                     let shown = self.draft_or(&key, value);
-                    form::field(theme, format!("plugin-setting-{key}"), "", &shown)
+                    plugin_tree::boxed_field(theme, format!("plugin-setting-{key}"), "", &shown)
                         .on_input({
                             let at = at.clone();
                             move |text| {
@@ -2972,7 +2972,7 @@ impl<'a> Page<'a> {
             SettingKind::Integer { .. } => {
                 let at = key.clone();
                 let shown = self.draft_or(&key, value);
-                form::field(theme, format!("plugin-setting-{key}"), "", &shown)
+                plugin_tree::boxed_field(theme, format!("plugin-setting-{key}"), "", &shown)
                     .on_input({
                         let at = at.clone();
                         move |text| {
@@ -3366,7 +3366,7 @@ impl<'a> Page<'a> {
             _ => {
                 let shown = self.draft_or(&at, value);
                 let submitted = at.clone();
-                form::field(theme, format!("plugin-list-{at}"), &field.label, &shown)
+                plugin_tree::boxed_field(theme, format!("plugin-list-{at}"), &field.label, &shown)
                     .on_input(move |text| {
                         plugin_message(PluginEvent::Draft {
                             at: at.clone(),
