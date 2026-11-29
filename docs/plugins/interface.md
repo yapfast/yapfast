@@ -390,6 +390,20 @@ once, and the plugin is told each keystroke; when the plugin draws again with
 its own text for that field, its text shows from then on. Choosing a tab,
 folding a section or opening a drop-down tells the plugin nothing.
 
+## Colours of a plugin's own
+
+Where a plugin names a tone (`normal`, `muted`, `accent`, `success`,
+`warning`), it may name a colour of its own as well, `#rgb`, `#rrggbb` or
+`#rrggbbaa` (its alpha left out), which draws in place of the tone's: an
+annotation's `colour`, an author badge's and a member badge's `colour` (the
+chip's ground and its words) and `text_colour` (its words alone), a mark's
+`colour` (the words) and `background` (a ground behind them) with any style,
+or style `colour` for only those, and a widget cell's `colour` (its words, or
+a badge's ink). A `swatch` cell shows a colour without choosing one: a small
+square of `colour`, with `text` beside it, as a role's dot. A colour that
+isn't one refuses a decoration, as a tone that isn't one does; a cell's is
+left out. Nothing clamps the contrast: the plugin's colour is what's drawn.
+
 ## Decorating messages
 
 A plugin that adds to how a message renders declares `decorate` in its

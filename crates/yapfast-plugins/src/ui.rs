@@ -1179,6 +1179,9 @@ pub enum Kind {
     Textarea,
     /// A colour, `#rrggbb`, chosen from swatches or typed.
     Color,
+    /// A colour shown, not chosen: a small square of `colour` with `text`
+    /// beside it, as a role's dot.
+    Swatch,
     /// Something is happening: a turning mark beside `text`.
     Spinner,
     /// `items`, each markdown, numbered when `ordered`.
@@ -1394,6 +1397,10 @@ pub struct Cell {
     pub description: String,
     #[serde(default)]
     pub tone: Tone,
+    /// Its own colour, `#rrggbb`, in place of the tone's ink, on the cells
+    /// that draw words or a badge; a swatch's colour.
+    #[serde(default)]
+    pub colour: String,
     /// An input's text, a select's chosen option, a slider's or a progress
     /// bar's number.
     #[serde(default)]
@@ -1607,6 +1614,7 @@ impl Default for Cell {
             text: String::new(),
             description: String::new(),
             tone: Tone::Normal,
+            colour: String::new(),
             value: String::new(),
             checked: false,
             enabled: true,
@@ -1777,6 +1785,10 @@ fn check_cell(cell: &mut Cell, depth: usize, most: usize) -> Result<(), String> 
     cell.description = words(&cell.description);
     cell.value = words(&cell.value);
     cell.tooltip = line(&cell.tooltip, TOOLTIP_CHARS);
+    // A colour that isn't one is left out, as an icon that isn't is.
+    if yapfast_plugin_api::text::colour(&cell.colour).is_none() {
+        cell.colour.clear();
+    }
     if !ICONS.contains(&cell.icon.as_str()) {
         cell.icon.clear();
     }

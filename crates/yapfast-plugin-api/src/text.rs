@@ -52,6 +52,35 @@ pub fn invisible(c: char) -> bool {
 /// Why a line of plugin text can't be shown, or `Ok` when it can: no control
 /// character or line break, and no invisible or direction-changing character
 /// apart from a zero-width joiner inside an emoji.
+/// A colour a plugin wrote, `#rgb`, `#rrggbb` or `#rrggbbaa` (the alpha left
+/// out), as `0xRRGGBB`; none for anything else.
+pub fn colour(code: &str) -> Option<u32> {
+    let hex = code.trim().strip_prefix('#')?;
+    if !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    match hex.len() {
+        3 => {
+            let value = u32::from_str_radix(hex, 16).ok()?;
+            let nibble = |shift: u32| ((value >> shift) & 0xf) * 0x11;
+            Some((nibble(8) << 16) | (nibble(4) << 8) | nibble(0))
+        }
+        6 => u32::from_str_radix(hex, 16).ok(),
+        8 => u32::from_str_radix(&hex[..6], 16).ok(),
+        _ => None,
+    }
+}
+
+/// [`colour`], refused with the field's name for anything else.
+pub fn check_colour(field: &str, code: Option<&str>) -> Result<(), String> {
+    match code {
+        Some(code) if colour(code).is_none() => {
+            Err(format!("{field} `{code}` isn't a colour such as #5865f2"))
+        }
+        _ => Ok(()),
+    }
+}
+
 pub fn check(text: &str) -> Result<(), &'static str> {
     let chars: Vec<char> = text.chars().collect();
     for (at, &c) in chars.iter().enumerate() {
@@ -160,5 +189,22 @@ mod tests {
         for name in ["Word Filter", "Fast Yap", "Yap"] {
             assert!(!reserved(name), "{name} is reserved");
         }
+    }
+}
+
+#[cfg(test)]
+mod colour_tests {
+    use super::*;
+
+    #[test]
+    fn a_colour_is_three_six_or_eight_hex_digits() {
+        assert_eq!(colour("#5865f2"), Some(0x5865f2));
+        assert_eq!(colour("#abc"), Some(0xaabbcc));
+        assert_eq!(colour(" #11223344 "), Some(0x112233), "the alpha left out");
+        assert_eq!(colour("5865f2"), None);
+        assert_eq!(colour("#12345"), None);
+        assert_eq!(colour("#gggggg"), None);
+        assert!(check_colour("a mark's colour", Some("red")).is_err());
+        assert!(check_colour("a mark's colour", None).is_ok());
     }
 }

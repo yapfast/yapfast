@@ -826,20 +826,31 @@ pub fn decor(slots: &Slots, item: &str) -> (u64, crate::markdown::Decor) {
         )
             .hash(&mut hasher);
         let inline = &decoration.inline;
-        decor.marks.extend(inline.marks.iter().map(|mark| Mark {
-            text: mark.text.clone(),
-            look: match mark.style {
-                MarkStyle::Bold => MarkLook::Bold,
-                MarkStyle::Italic => MarkLook::Italic,
-                MarkStyle::Strike => MarkLook::Strike,
-                MarkStyle::Highlight => MarkLook::Highlight,
-                MarkStyle::Spoiler => MarkLook::Spoiler,
-                MarkStyle::Link => MarkLook::Link,
-                MarkStyle::Wiggle => MarkLook::Wiggle,
-                MarkStyle::Rainbow => MarkLook::Rainbow,
-            },
-            url: mark.url.clone(),
-            tip: mark.tooltip.clone(),
+        decor.marks.extend(inline.marks.iter().map(|mark| {
+            Mark {
+                text: mark.text.clone(),
+                look: match mark.style {
+                    MarkStyle::Bold => MarkLook::Bold,
+                    MarkStyle::Italic => MarkLook::Italic,
+                    MarkStyle::Strike => MarkLook::Strike,
+                    MarkStyle::Highlight => MarkLook::Highlight,
+                    MarkStyle::Spoiler => MarkLook::Spoiler,
+                    MarkStyle::Link => MarkLook::Link,
+                    MarkStyle::Wiggle => MarkLook::Wiggle,
+                    MarkStyle::Rainbow => MarkLook::Rainbow,
+                    MarkStyle::Colour => MarkLook::Colour,
+                },
+                url: mark.url.clone(),
+                tip: mark.tooltip.clone(),
+                colour: mark
+                    .colour
+                    .as_deref()
+                    .and_then(yapfast_plugin_api::text::colour),
+                ground: mark
+                    .background
+                    .as_deref()
+                    .and_then(yapfast_plugin_api::text::colour),
+            }
         }));
         decor
             .pictures
@@ -888,21 +899,27 @@ fn badge_chip<'a>(
     theme: &'a Theme,
     words: String,
     ink: iced::Color,
+    words_ink: Option<iced::Color>,
     tip: String,
 ) -> Element<'a, Message> {
     tooltip(
-        container(text(words).size(10).font(BOLD).color(ink))
-            .padding([0, 4])
-            .height(16)
-            .align_y(Alignment::Center)
-            .style(move |_| {
-                iced::widget::container::Style::default()
-                    .background(iced::Color { a: 0.18, ..ink })
-                    .border(iced::Border {
-                        radius: 4.0.into(),
-                        ..iced::Border::default()
-                    })
-            }),
+        container(
+            text(words)
+                .size(10)
+                .font(BOLD)
+                .color(words_ink.unwrap_or(ink)),
+        )
+        .padding([0, 4])
+        .height(16)
+        .align_y(Alignment::Center)
+        .style(move |_| {
+            iced::widget::container::Style::default()
+                .background(iced::Color { a: 0.18, ..ink })
+                .border(iced::Border {
+                    radius: 4.0.into(),
+                    ..iced::Border::default()
+                })
+        }),
         controls::tip(theme, tip),
         tooltip::Position::Top,
     )
@@ -922,7 +939,10 @@ pub fn member_badges<'a>(ctx: Ctx<'a>, member: &'a str) -> Vec<Element<'a, Messa
             badge_chip(
                 theme,
                 badge.text.clone(),
-                plugin_tree::tone_colour(theme, badge.tone),
+                badge
+                    .colour
+                    .map_or_else(|| plugin_tree::tone_colour(theme, badge.tone), style::hex),
+                badge.text_colour.map(style::hex),
                 credit_line(&plugin.name),
             )
         })
@@ -938,20 +958,29 @@ pub fn author_badges<'a>(
 ) -> Vec<Element<'a, Message>> {
     let theme = ctx.look.theme;
     let mut chips: Vec<Element<'a, Message>> = Vec::new();
-    let chip = |words: String, ink: iced::Color, tip: String| badge_chip(theme, words, ink, tip);
+    let chip = |words: String, ink: iced::Color, words_ink: Option<iced::Color>, tip: String| {
+        badge_chip(theme, words, ink, words_ink, tip)
+    };
+    let own = |code: &Option<String>| {
+        code.as_deref()
+            .and_then(yapfast_plugin_api::text::colour)
+            .map(style::hex)
+    };
     if let Some(slots) = ctx.state.plugin_slots.as_deref() {
         for decoration in slots.decorations(&message.item) {
             let Some(plugin) = slots.names().get(decoration.plugin) else {
                 continue;
             };
             for badge in &decoration.inline.author {
-                let ink = plugin_tree::tone_colour(theme, annotation_tone(&badge.tone));
+                let ink = own(&badge.colour).unwrap_or_else(|| {
+                    plugin_tree::tone_colour(theme, annotation_tone(&badge.tone))
+                });
                 let tip = if badge.tooltip.is_empty() {
                     credit_line(&plugin.name)
                 } else {
                     format!("{} \u{b7} {}", badge.tooltip, credit_line(&plugin.name))
                 };
-                chips.push(chip(badge.text.clone(), ink, tip));
+                chips.push(chip(badge.text.clone(), ink, own(&badge.text_colour), tip));
             }
         }
     }
@@ -971,6 +1000,7 @@ pub fn author_badges<'a>(
             chips.push(chip(
                 badge.clone(),
                 theme.accent,
+                None,
                 "A plugin's badge".to_owned(),
             ));
         }
@@ -1013,7 +1043,14 @@ pub fn under_message<'a>(
         // under it carries no second name.
         let mut part = column![credit(theme, plugin)].spacing(3);
         if let Some(annotation) = &inline.annotation {
-            let tone = plugin_tree::tone_colour(theme, annotation_tone(&annotation.tone));
+            let tone = annotation
+                .colour
+                .as_deref()
+                .and_then(yapfast_plugin_api::text::colour)
+                .map_or_else(
+                    || plugin_tree::tone_colour(theme, annotation_tone(&annotation.tone)),
+                    style::hex,
+                );
             part = part.push(
                 text(annotation.text.clone())
                     .size(13)
