@@ -10,7 +10,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_FILES = ("Cargo.toml", "Cargo.lock", "build.rs", "rust-toolchain.toml", "README.md", "LICENSE", ".gitignore")
-SOURCE_DIRECTORIES = (".cargo", "src", "ui", "packaging", "crates", "scripts", "nix", "vendor", "testing", "docs")
+SOURCE_DIRECTORIES = (".cargo", "src", "ui", "packaging", "crates", "scripts", "nix", "vendor", "testing", "docs",
+                      "assets/licenses")
 
 
 def digest(path):
@@ -67,8 +68,8 @@ def source_snapshot(metadata, base, temporary, destination):
 
 
 def dependency_notices(metadata, package, licenses, webrtc):
-    """Copies each crate's and libwebrtc's licenses and notices into licenses,
-    and returns the crates' entries for THIRD-PARTY.json, with paths relative
+    """Copies bundled assets' and dependencies' licenses and notices into
+    licenses and returns entries for THIRD-PARTY.json, with paths relative
     to package."""
     dependencies = []
     licenses.mkdir()
@@ -78,6 +79,16 @@ def dependency_notices(metadata, package, licenses, webrtc):
         if license_file(path) or path.name == "README.md":
             shutil.copy2(path, font_notices / path.name)
     shutil.copy2(ROOT / "src/LICENSE-emojibase.txt", licenses / "LICENSE-emojibase.txt")
+    palette_notice = licenses / "LICENSE-theme-palettes.txt"
+    shutil.copy2(ROOT / "assets/licenses" / palette_notice.name, palette_notice)
+    dependencies.append({
+        "name": "Built-in theme palettes",
+        "version": None,
+        "license": "MIT",
+        "source": None,
+        "repository": None,
+        "license_files": [palette_notice.relative_to(package).as_posix()],
+    })
     for item in sorted(metadata["packages"], key=lambda value: (value["name"], value["version"])):
         if item["name"] == "yapfast":
             continue

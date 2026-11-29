@@ -406,8 +406,10 @@ and recipes whose imported font or picture bytes are gone, are never rewritten.
 | One Light | `one-light` | no | blue | [Atom One Light](https://github.com/atom/one-light-syntax) |
 | Lavender | `discord-light` | no | blurple | Inspired by Discord's white and light-grey appearance |
 
-The palettes of Catppuccin, Dracula, Nord, Gruvbox, Tokyo Night and Rosé Pine
-are published under the MIT licence; thanks to their authors. For Tokyo
+The palettes of Catppuccin, Dracula, Gruvbox, Nord, One Dark, One Light,
+Rosé Pine, Solarized and Tokyo Night are published under the MIT licence.
+Their notices are in [assets/licenses](../assets/licenses/LICENSE-theme-palettes.txt)
+and ship with the release packages. For Tokyo
 Night, the steps between its grounds and text (bg_highlight, fg_gutter, dark3,
 dark5) are named as folke's tokyonight.nvim names them. Yapfast takes their
 colours, not their names for UI parts, so each mapping is Yapfast's:
