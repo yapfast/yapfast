@@ -99,6 +99,7 @@ mod supervisor_decorate;
 mod supervisor_dev;
 mod supervisor_hooks;
 mod supervisor_install;
+mod supervisor_more;
 pub mod supervisor_powerful;
 mod supervisor_queries;
 mod supervisor_run;

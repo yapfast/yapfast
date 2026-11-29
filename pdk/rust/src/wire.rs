@@ -457,6 +457,8 @@ pub mod method {
     // Round 14b: more of what ported plugins need.
     pub const UI_MARK_PLACE: &str = "ui.mark_place";
     pub const UI_CLEAR_PLACES: &str = "ui.clear_places";
+    pub const UI_PICKER_OPTIONS: &str = "ui.picker_options";
+    pub const UI_SET_SUGGESTIONS: &str = "ui.set_suggestions";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.

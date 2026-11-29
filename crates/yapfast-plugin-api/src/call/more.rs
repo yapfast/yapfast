@@ -66,3 +66,72 @@ pub struct ClearPlaces {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
 }
+
+/// `ui.picker_options`: how the expression picker and the `:` suggestions
+/// behave while the plugin runs, with `ui.modify`. Each field left out stays
+/// as Yapfast has it; where two plugins ask, the first wins, and the servers
+/// they hide add up. A call replaces the plugin's last; `{}` takes it back.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PickerOptions {
+    /// `send` (Yapfast's) or `insert`: a picked GIF's link goes into the
+    /// composer instead of being sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gif_pick: Option<String>,
+    /// `send` or `insert`: a picked sticker's link goes into the composer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sticker_pick: Option<String>,
+    /// Emoji this account can't use where it is are left out of the picker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hide_unavailable: Option<bool>,
+    /// Servers whose emoji are left out of the picker and the suggestions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hide_servers: Vec<String>,
+    /// Which emoji `:` suggests: `all`, `unicode` or `here` (Unicode's and
+    /// the open server's).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggest: Option<String>,
+    /// The account's favourite emoji first among the suggestions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub favourites_first: Option<bool>,
+    /// `trending` (Yapfast's) or `favourites`: what the GIF tab opens on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gif_tab: Option<String>,
+}
+
+impl PickerOptions {
+    /// The most servers one plugin hides.
+    pub const SERVERS: usize = 512;
+}
+
+/// `ui.set_suggestions`: what the plugin offers after `:` and two letters,
+/// among Yapfast's emoji, in place of its last list; an empty list takes
+/// them away. Needs no capability: choosing one writes its `insert` where
+/// the person was typing, and nothing else.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSuggestions {
+    #[serde(default)]
+    pub items: Vec<SuggestionItem>,
+}
+
+/// One suggestion: its `name` (what the typing matches, letters, digits,
+/// `_`, `-` and `+`, as an emoji's), what choosing it writes, and a few
+/// words beside it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SuggestionItem {
+    pub name: String,
+    pub insert: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub detail: String,
+}
+
+impl SuggestionItem {
+    /// The longest name, in characters, as a `:name` Yapfast looks up.
+    pub const NAME_CHARS: usize = 32;
+    /// The most a suggestion writes, in characters: Discord's message.
+    pub const INSERT_CHARS: usize = 2000;
+    /// The longest line beside it.
+    pub const DETAIL_CHARS: usize = 64;
+}

@@ -37,6 +37,7 @@ pub mod page;
 pub mod permissions;
 pub mod places;
 pub mod powerful;
+pub mod prefs;
 pub mod rates;
 pub mod registry;
 pub mod scopes;

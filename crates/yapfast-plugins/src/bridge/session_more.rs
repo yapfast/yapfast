@@ -182,3 +182,115 @@ impl Session {
         HostReturn::Ok(serde_json::Value::Bool(true))
     }
 }
+
+/// `ui.picker_options`, checked.
+pub(super) fn picker_options(
+    request: call::PickerOptions,
+) -> Result<crate::prefs::PickerOptions, String> {
+    let pick = |field: &str, value: Option<&str>| match value {
+        None => Ok(None),
+        Some("send") => Ok(Some(false)),
+        Some("insert") => Ok(Some(true)),
+        Some(other) => Err(format!("`{field}` is `send` or `insert`, not `{other}`")),
+    };
+    if request.hide_servers.len() > call::PickerOptions::SERVERS
+        || request.hide_servers.iter().any(|server| server.len() > 128)
+    {
+        return Err(format!(
+            "`hide_servers` names at most {} servers by their ids",
+            call::PickerOptions::SERVERS
+        ));
+    }
+    let suggest = match request.suggest.as_deref() {
+        None => None,
+        Some(mode) => Some(
+            crate::prefs::Suggest::from_id(mode)
+                .ok_or_else(|| format!("`suggest` is `all`, `unicode` or `here`, not `{mode}`"))?,
+        ),
+    };
+    let gifs_favourites = match request.gif_tab.as_deref() {
+        None => None,
+        Some("trending") => Some(false),
+        Some("favourites") => Some(true),
+        Some(other) => {
+            return Err(format!(
+                "`gif_tab` is `trending` or `favourites`, not `{other}`"
+            ));
+        }
+    };
+    Ok(crate::prefs::PickerOptions {
+        gif_insert: pick("gif_pick", request.gif_pick.as_deref())?,
+        sticker_insert: pick("sticker_pick", request.sticker_pick.as_deref())?,
+        hide_unavailable: request.hide_unavailable,
+        hide_servers: request.hide_servers,
+        suggest,
+        favourites_first: request.favourites_first,
+        gifs_favourites,
+    })
+}
+
+/// `ui.set_suggestions`, checked.
+pub(super) fn suggestions(
+    request: call::SetSuggestions,
+) -> Result<Vec<crate::prefs::Suggestion>, String> {
+    if request.items.len() > crate::prefs::SUGGESTIONS {
+        return Err(format!(
+            "a plugin offers at most {} suggestions",
+            crate::prefs::SUGGESTIONS
+        ));
+    }
+    request
+        .items
+        .into_iter()
+        .map(|item| {
+            let name = item.name.trim().trim_matches(':').to_owned();
+            if name.chars().count() < 2
+                || name.chars().count() > call::SuggestionItem::NAME_CHARS
+                || !name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "_+-".contains(c))
+            {
+                return Err(format!(
+                    "`{name}` isn't a suggestion's name: 2 to {} letters, digits, `_`, `-` or `+`",
+                    call::SuggestionItem::NAME_CHARS
+                ));
+            }
+            if item.insert.is_empty()
+                || item.insert.chars().count() > call::SuggestionItem::INSERT_CHARS
+            {
+                return Err(format!(
+                    "`{name}` writes 1 to {} characters",
+                    call::SuggestionItem::INSERT_CHARS
+                ));
+            }
+            let detail = item.detail.trim().to_owned();
+            if detail.chars().count() > call::SuggestionItem::DETAIL_CHARS {
+                return Err(format!(
+                    "`{name}`'s detail is at most {} characters",
+                    call::SuggestionItem::DETAIL_CHARS
+                ));
+            }
+            yapfast_plugin_api::text::check(&detail)
+                .map_err(|why| format!("`{name}`'s detail: {why}"))?;
+            Ok(crate::prefs::Suggestion {
+                name,
+                insert: item.insert,
+                detail,
+            })
+        })
+        .collect()
+}
+
+impl Session {
+    /// Queues what a plugin asks of Yapfast's surfaces, as a drawing is.
+    pub(super) fn ask_pref(&mut self, plugin: &PluginId, pref: crate::prefs::Pref) -> HostReturn {
+        self.painting.queue(
+            Instant::now(),
+            slots::Output::Pref {
+                plugin: plugin.to_string(),
+                pref,
+            },
+        );
+        HostReturn::Ok(serde_json::Value::Bool(true))
+    }
+}

@@ -72,11 +72,15 @@ pub enum EventKind {
     /// server, so a plugin draws its `profile.badges` and `profile.section`
     /// for them: `people.read`.
     ProfileOpen,
+    /// The person picked an emoji, a sticker or a GIF in the picker or the
+    /// `:` suggestions: what, and where it went. A gesture for the plugins
+    /// told: `drafts.read`.
+    ExpressionPick,
 }
 
 impl EventKind {
     /// Every kind a manifest may name after `event:`.
-    pub const ALL: [EventKind; 26] = [
+    pub const ALL: [EventKind; 27] = [
         EventKind::MessageCreate,
         EventKind::MessageUpdate,
         EventKind::MessageDelete,
@@ -103,6 +107,7 @@ impl EventKind {
         EventKind::GameStop,
         EventKind::ComposerChange,
         EventKind::ProfileOpen,
+        EventKind::ExpressionPick,
     ];
 
     /// The name written after `event:` in a manifest.
@@ -134,6 +139,7 @@ impl EventKind {
             EventKind::GameStop => "game_stop",
             EventKind::ComposerChange => "composer_change",
             EventKind::ProfileOpen => "profile_open",
+            EventKind::ExpressionPick => "expression_pick",
         }
     }
 

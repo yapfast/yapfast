@@ -1,0 +1,227 @@
+//! What plugins ask of Yapfast's own surfaces that isn't a drawing or a mark:
+//! how the expression picker and the `:` suggestions behave, and the like.
+//! Each plugin's asks are kept apart and read together, the first plugin to
+//! ask for a thing winning, and they go with the plugin.
+
+/// What a plugin asks of the expression picker and the `:` suggestions
+/// (`ui.picker_options`); `None` leaves a thing as Yapfast has it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PickerOptions {
+    /// A picked GIF goes into the composer (`true`) instead of being sent.
+    pub gif_insert: Option<bool>,
+    /// A picked sticker's link goes into the composer instead of being sent.
+    pub sticker_insert: Option<bool>,
+    /// Emoji this account can't use here are left out of the picker and the
+    /// suggestions.
+    pub hide_unavailable: Option<bool>,
+    /// Servers whose emoji and stickers are left out of the picker and the
+    /// suggestions, by id.
+    pub hide_servers: Vec<String>,
+    /// Which emoji the `:` suggestions offer.
+    pub suggest: Option<Suggest>,
+    /// Favourite emoji first in the `:` suggestions.
+    pub favourites_first: Option<bool>,
+    /// The GIF tab opens on the favourites instead of the trending.
+    pub gifs_favourites: Option<bool>,
+}
+
+/// Which emoji the `:` suggestions offer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Suggest {
+    All,
+    /// Unicode's alone.
+    Unicode,
+    /// Unicode's and the open server's own.
+    Here,
+}
+
+impl Suggest {
+    pub fn from_id(id: &str) -> Option<Self> {
+        Some(match id {
+            "all" => Self::All,
+            "unicode" => Self::Unicode,
+            "here" => Self::Here,
+            _ => return None,
+        })
+    }
+}
+
+/// A suggestion a plugin offers after `:` and a few letters, among Yapfast's
+/// own: its name (what the typing matches), what choosing it writes, and a
+/// line beside it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Suggestion {
+    pub name: String,
+    pub insert: String,
+    pub detail: String,
+}
+
+/// How many suggestions one plugin offers.
+pub const SUGGESTIONS: usize = 512;
+
+/// One plugin's asks, by its place in the names.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Asked {
+    plugin: usize,
+    picker: Option<PickerOptions>,
+    suggestions: Vec<Suggestion>,
+}
+
+/// Every plugin's asks.
+#[derive(Clone, Debug, Default)]
+pub struct Prefs {
+    asked: Vec<Asked>,
+    changes: u64,
+}
+
+/// One of the things a plugin asks, as it arrives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Pref {
+    Picker(Option<PickerOptions>),
+    Suggestions(Vec<Suggestion>),
+}
+
+impl Prefs {
+    /// Takes a plugin's ask in place of its last of that kind; false when
+    /// nothing changed.
+    pub fn set(&mut self, plugin: usize, pref: Pref) -> bool {
+        let place = match self.asked.iter().position(|asked| asked.plugin == plugin) {
+            Some(place) => place,
+            None => {
+                self.asked.push(Asked {
+                    plugin,
+                    ..Asked::default()
+                });
+                self.asked.len() - 1
+            }
+        };
+        let asked = &mut self.asked[place];
+        let changed = match pref {
+            Pref::Picker(picker) if asked.picker != picker => {
+                asked.picker = picker;
+                true
+            }
+            Pref::Suggestions(suggestions) if asked.suggestions != suggestions => {
+                asked.suggestions = suggestions;
+                true
+            }
+            _ => false,
+        };
+        self.asked
+            .retain(|asked| asked.picker.is_some() || !asked.suggestions.is_empty());
+        if changed {
+            self.changes += 1;
+        }
+        changed
+    }
+
+    /// Takes away everything a plugin asked; false when it asked nothing.
+    pub fn forget(&mut self, plugin: usize) -> bool {
+        let before = self.asked.len();
+        self.asked.retain(|asked| asked.plugin != plugin);
+        let changed = self.asked.len() != before;
+        if changed {
+            self.changes += 1;
+        }
+        changed
+    }
+
+    pub fn clear_all(&mut self) -> bool {
+        let changed = !self.asked.is_empty();
+        self.asked.clear();
+        if changed {
+            self.changes += 1;
+        }
+        changed
+    }
+
+    /// The picker's options from every plugin not in `off`, the first to
+    /// set each one winning; the servers hidden are all of theirs together.
+    pub fn picker(&self, off: &[usize]) -> PickerOptions {
+        let mut options = PickerOptions::default();
+        for picker in self
+            .asked
+            .iter()
+            .filter(|asked| !off.contains(&asked.plugin))
+            .filter_map(|asked| asked.picker.as_ref())
+        {
+            options.gif_insert = options.gif_insert.or(picker.gif_insert);
+            options.sticker_insert = options.sticker_insert.or(picker.sticker_insert);
+            options.hide_unavailable = options.hide_unavailable.or(picker.hide_unavailable);
+            options.suggest = options.suggest.or(picker.suggest);
+            options.favourites_first = options.favourites_first.or(picker.favourites_first);
+            options.gifs_favourites = options.gifs_favourites.or(picker.gifs_favourites);
+            for server in &picker.hide_servers {
+                if !options.hide_servers.contains(server) {
+                    options.hide_servers.push(server.clone());
+                }
+            }
+        }
+        options
+    }
+
+    /// Every plugin's suggestions, with its place in the names.
+    pub fn suggestions<'a>(
+        &'a self,
+        off: &'a [usize],
+    ) -> impl Iterator<Item = (usize, &'a Suggestion)> {
+        self.asked
+            .iter()
+            .filter(|asked| !off.contains(&asked.plugin))
+            .flat_map(|asked| {
+                asked
+                    .suggestions
+                    .iter()
+                    .map(move |suggestion| (asked.plugin, suggestion))
+            })
+    }
+
+    pub fn changes(&self) -> u64 {
+        self.changes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_plugin_to_ask_wins_and_hidden_servers_add_up() {
+        let mut prefs = Prefs::default();
+        assert!(prefs.set(
+            0,
+            Pref::Picker(Some(PickerOptions {
+                gif_insert: Some(true),
+                hide_servers: vec!["a".into()],
+                ..PickerOptions::default()
+            }))
+        ));
+        assert!(prefs.set(
+            1,
+            Pref::Picker(Some(PickerOptions {
+                gif_insert: Some(false),
+                sticker_insert: Some(true),
+                hide_servers: vec!["b".into(), "a".into()],
+                ..PickerOptions::default()
+            }))
+        ));
+        let options = prefs.picker(&[]);
+        assert_eq!(options.gif_insert, Some(true));
+        assert_eq!(options.sticker_insert, Some(true));
+        assert_eq!(options.hide_servers, ["a", "b"]);
+        assert_eq!(prefs.picker(&[0]).gif_insert, Some(false), "one off here");
+        assert!(prefs.set(
+            0,
+            Pref::Suggestions(vec![Suggestion {
+                name: "shrug".into(),
+                insert: "¯\\_(ツ)_/¯".into(),
+                detail: String::new(),
+            }])
+        ));
+        assert_eq!(prefs.suggestions(&[]).count(), 1);
+        assert!(prefs.set(0, Pref::Picker(None)));
+        assert!(prefs.forget(0));
+        assert!(!prefs.forget(0));
+        assert_eq!(prefs.picker(&[]).gif_insert, Some(false));
+    }
+}

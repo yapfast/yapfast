@@ -307,6 +307,8 @@ mod ownership;
 #[cfg(feature = "discord")]
 mod people;
 mod pickers;
+#[cfg(all(feature = "plugins", feature = "discord"))]
+mod plugins_more;
 mod polls;
 #[cfg(feature = "discord")]
 mod profile_editor;

@@ -53,6 +53,9 @@ pub struct Suggest {
     pub emoji: Vec<Found>,
     /// Each one's picture's address, for a custom emoji.
     emoji_pictures: Vec<Option<String>>,
+    /// What a plugin's own suggestion writes, and its line; none for an
+    /// emoji.
+    emoji_inserts: Vec<Option<(String, String)>>,
     /// The core's mention suggestions for the `@` or `#` word, and what
     /// they were worked out from: every member and author, so once per
     /// change, not per view.
@@ -184,8 +187,15 @@ pub fn caret_moved(app: &mut App, which: Writing, text: &str, caret: usize) {
         suggest.index = 0;
         suggest.emoji.clear();
         suggest.emoji_pictures.clear();
+        suggest.emoji_inserts.clear();
         if let Some((_, name)) = &word {
-            let sets = app.client.app.usable_emoji();
+            #[cfg_attr(
+                not(feature = "plugins"),
+                allow(unused_mut, reason = "only a plugin narrows the sets")
+            )]
+            let mut sets = app.client.app.usable_emoji();
+            #[cfg(feature = "plugins")]
+            crate::plugin_slots::filter_emoji(app.client.state(), &mut sets, true);
             suggest.emoji =
                 emoji::suggestions(name, &sets, crate::picker::drawn, EMOJI_SUGGESTIONS);
             suggest.emoji_pictures = suggest
@@ -199,6 +209,15 @@ pub fn caret_moved(app: &mut App, which: Writing, text: &str, caret: usize) {
                         .map(|emoji| emoji.picture.clone())
                 })
                 .collect();
+            #[cfg(feature = "plugins")]
+            {
+                suggest.emoji_inserts = crate::plugin_slots::plugin_suggestions(
+                    app.client.state(),
+                    name,
+                    &mut suggest.emoji,
+                    &mut suggest.emoji_pictures,
+                );
+            }
         }
         suggest.emoji_word = word;
     }
@@ -267,6 +286,7 @@ pub fn dismiss_suggestions(app: &mut App) -> bool {
                 app.composer.suggest.emoji_word.take().map(|(at, _)| at);
             app.composer.suggest.emoji.clear();
             app.composer.suggest.emoji_pictures.clear();
+            app.composer.suggest.emoji_inserts.clear();
             true
         }
         None => false,
@@ -309,16 +329,37 @@ pub fn choose_suggestion(app: &mut App, which: Writing) -> Task<Message> {
             let Some((at, name)) = app.composer.suggest.emoji_word.take() else {
                 return Task::none();
             };
-            let chosen = app.composer.suggest.emoji
-                [app.composer.suggest.lit(app.composer.suggest.emoji.len())]
-            .clone();
+            let lit = app.composer.suggest.lit(app.composer.suggest.emoji.len());
+            let chosen = app.composer.suggest.emoji[lit].clone();
+            let insert = app
+                .composer
+                .suggest
+                .emoji_inserts
+                .get(lit)
+                .cloned()
+                .flatten();
             app.composer.suggest.emoji.clear();
             app.composer.suggest.emoji_pictures.clear();
+            app.composer.suggest.emoji_inserts.clear();
             let end = at + 1 + name.len();
             if text.get(at..end) != Some(format!(":{name}").as_str()) {
                 return Task::none();
             }
-            (at, end, format!("{} ", emoji::composer_text(&chosen.key)))
+            match insert {
+                // A plugin's own suggestion writes what it gave.
+                Some((insert, _)) => (at, end, format!("{insert} ")),
+                None => {
+                    #[cfg(feature = "plugins")]
+                    app.client.app.plugins_picked(
+                        "emoji",
+                        &chosen.key,
+                        chosen.name.trim_matches(':'),
+                        None,
+                        true,
+                    );
+                    (at, end, format!("{} ", emoji::composer_text(&chosen.key)))
+                }
+            }
         }
         None => return Task::none(),
     };
@@ -479,25 +520,37 @@ pub fn suggestions_view<'a>(
             list = list.push(heading(theme, format!("EMOJI MATCHING :{query}")));
             let lit = ctx.composer.suggest.lit(ctx.composer.suggest.emoji.len());
             let pictures = &ctx.composer.suggest.emoji_pictures;
+            let inserts = &ctx.composer.suggest.emoji_inserts;
             for (index, found) in ctx.composer.suggest.emoji.iter().enumerate() {
-                let face = match pictures.get(index).and_then(Option::as_deref) {
-                    Some(url) => picture_face(ctx, url, EMOJI),
-                    None => emoji_face(ctx, &found.key, EMOJI),
+                let theirs = inserts.get(index).and_then(Option::as_ref);
+                let face = match (theirs, pictures.get(index).and_then(Option::as_deref)) {
+                    // A plugin's suggestion shows what it writes, cut short.
+                    (Some((insert, _)), _) => text(insert.chars().take(3).collect::<String>())
+                        .size(14)
+                        .color(theme.text)
+                        .wrapping(text::Wrapping::None)
+                        .into(),
+                    (None, Some(url)) => picture_face(ctx, url, EMOJI),
+                    (None, None) => emoji_face(ctx, &found.key, EMOJI),
                 };
                 let face = container(face).width(24).center_x(24);
-                list = list.push(suggestion_row(
-                    ctx,
-                    index,
-                    row![
-                        face,
-                        text(found.name.clone())
-                            .size(14)
-                            .font(SEMIBOLD)
-                            .color(theme.text)
+                let mut line = row![
+                    face,
+                    text(found.name.clone())
+                        .size(14)
+                        .font(SEMIBOLD)
+                        .color(theme.text)
+                        .wrapping(text::Wrapping::None),
+                ];
+                if let Some((_, detail)) = theirs.filter(|(_, detail)| !detail.is_empty()) {
+                    line = line.push(
+                        text(detail.clone())
+                            .size(12)
+                            .color(theme.muted)
                             .wrapping(text::Wrapping::None),
-                    ],
-                    index == lit,
-                ));
+                    );
+                }
+                list = list.push(suggestion_row(ctx, index, line, index == lit));
             }
         }
     }

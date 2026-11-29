@@ -56,6 +56,16 @@ pub(super) fn same_place(one: &slots::Output, other: &slots::Output) -> bool {
                 ..
             },
         ) => one == other && one_kind == other_kind && one_id == other_id,
+        (
+            slots::Output::Pref {
+                plugin: one,
+                pref: one_pref,
+            },
+            slots::Output::Pref {
+                plugin: other,
+                pref: other_pref,
+            },
+        ) => one == other && std::mem::discriminant(one_pref) == std::mem::discriminant(other_pref),
         _ => false,
     }
 }
