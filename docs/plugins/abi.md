@@ -235,6 +235,7 @@ one call with several events rather than one call each.
 | `composer_change` | `{ "room": …, "text": … }` | `drafts.read`. A composer's text after each edit the person makes, as the draft Yapfast keeps for that conversation; a burst of keys is one call |
 | `expression_pick` | `{ "kind": "emoji"\|"sticker"\|"gif", "id": …, "name": …, "url"?: …, "inserted": … }` | `drafts.read`. The person picked an emoji, a sticker or a GIF in the picker or the `:` suggestions, in the room the event names: `id` an emoji's picker key (the emoji, or `name:id`), a sticker's or GIF's id, `url` a sticker's or GIF's address, and `inserted` whether it went into the composer rather than being sent or reacted with. A gesture for the plugins told |
 | `media_open` | `{ "kind": "image"\|"video"\|"audio"\|"voice", "message": …, "index": …, "name"?: …, "url"?: …, "width"?: …, "height"?: … }` | `media.read`. A message's picture opened in the viewer, or its video, sound file or voice message started playing (a voice message from its start), `index` the attachment's place in the message and `url` its address |
+| `message_click` | `{ "message": …, "clicks": 1\|2, "own": …, "ctrl": …, "shift": …, "alt": …, "meta": … }` | `messages.read`. The person clicked a message's row (`clicks` 1, as the button comes up) or double-clicked it (2), with the keys they held, `own` when it is theirs. A gesture for the plugins told, so a double-click may start an edit or a reply. The timeline listens only while a plugin does, and a click on a link, a button or a picture is that one's own |
 
 `voice_state` isn't coalesced: it is sent when the call changes as a whole —
 joined, left, a phase, this account's mute or deafen, its screen or camera, the
@@ -567,6 +568,8 @@ reaches REST.
 | `discord.add_emoji` | `{ server, name, image_base64 }` | `true` | Adds an emoji from a PNG, JPEG or GIF |
 | `discord.add_sticker` | `{ server, name, tags?, description?, image_base64 }` | `true` | Adds a sticker from a PNG, JPEG or GIF |
 | `messages.suppress_embeds` | `{ room, message, suppress? }`, with `messages.send` and a click | `true`, later | Hides a message's embeds for everyone (`suppress`, the default) or shows them again, as the X on an embed does: the message's flags with `SUPPRESS_EMBEDS` (4) set or cleared, the rest kept. Discord allows it on the person's own message, or where they may manage messages |
+| `messages.pin` | `{ room, message, pinned? }`, with `messages.send` and a click | `true`, later | Pins a message to its channel (`pinned`, the default) or unpins it, as its menu does; Discord's permissions decide where |
+| `messages.reveal_spoilers` | `{ room, message? }` | `true` | Shows the spoilers of one message, or of every message of the room on screen, as clicking each would; needs no capability |
 | `discord.unfurl` | `{ urls }`, one to ten web links, with `messages.read` | `{ links: [{ url, embeds }], other }`, later | The embeds Discord makes for those links, as its client asks before sending them, each embed as a message's `embeds` gives them with `type`, `image` and `thumbnail`; `other` holds embeds Discord gave for a link it rewrote |
 
 A room, server or message the person can't see is an `error`, not a silent

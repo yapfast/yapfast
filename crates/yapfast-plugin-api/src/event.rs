@@ -79,11 +79,14 @@ pub enum EventKind {
     /// A message's picture opened in the viewer, or one of its videos, sound
     /// files or voice messages started playing: `media.read`.
     MediaOpen,
+    /// The person clicked or double-clicked a message, with the keys they
+    /// held: a gesture for the plugins told: `messages.read`.
+    MessageClick,
 }
 
 impl EventKind {
     /// Every kind a manifest may name after `event:`.
-    pub const ALL: [EventKind; 28] = [
+    pub const ALL: [EventKind; 29] = [
         EventKind::MessageCreate,
         EventKind::MessageUpdate,
         EventKind::MessageDelete,
@@ -112,6 +115,7 @@ impl EventKind {
         EventKind::ProfileOpen,
         EventKind::ExpressionPick,
         EventKind::MediaOpen,
+        EventKind::MessageClick,
     ];
 
     /// The name written after `event:` in a manifest.
@@ -145,6 +149,7 @@ impl EventKind {
             EventKind::ProfileOpen => "profile_open",
             EventKind::ExpressionPick => "expression_pick",
             EventKind::MediaOpen => "media_open",
+            EventKind::MessageClick => "message_click",
         }
     }
 

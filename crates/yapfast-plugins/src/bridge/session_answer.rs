@@ -399,6 +399,16 @@ impl Session {
                     Err(error) => wrong_payload(method, error),
                 }
             }
+            call::method::MESSAGES_REVEAL_SPOILERS => match call.parse::<call::RevealSpoilers>() {
+                Ok(request) => self.ask_pref(
+                    plugin,
+                    crate::prefs::Pref::Reveal {
+                        room: request.room,
+                        message: request.message,
+                    },
+                ),
+                Err(error) => wrong_payload(method, error),
+            },
             call::method::UI_SET_SUGGESTIONS => match call.parse::<call::SetSuggestions>() {
                 Ok(request) => match super::session_more::suggestions(request) {
                     Ok(items) => self.ask_pref(plugin, crate::prefs::Pref::Suggestions(items)),

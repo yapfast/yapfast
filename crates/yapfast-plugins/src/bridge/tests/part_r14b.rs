@@ -444,3 +444,45 @@ fn a_notification_is_rewritten_shown_or_kept_back() {
         }))
     ));
 }
+
+/// Spoilers are shown for the window to take, with no capability; a pin is
+/// an edit's, behind a click.
+#[test]
+fn spoilers_are_shown_and_a_pin_waits_for_a_click() {
+    use super::super::more_calls::MoreCall;
+    const PINNER: &str = r#"{"api":1,"id":"com.example.pinner","name":"Pinner",
+        "version":"1.0.0","wasm":"plugin.wasm",
+        "permissions":{"capabilities":["messages.send"]}}"#;
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(directory.path(), PINNER, b"not a real module");
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let reveal = HostCall::new(
+        call::method::MESSAGES_REVEAL_SPOILERS,
+        serde_json::json!({ "room": "discord:1:2" }),
+    )
+    .expect("a call");
+    assert_eq!(
+        session.answer(&shared, &plugin, reveal),
+        HostReturn::Ok(serde_json::Value::Bool(true))
+    );
+    session.paint(&shared, Instant::now());
+    let pin = serde_json::json!({ "room": "discord:1:2", "message": "d:3", "pinned": false });
+    let answer = ask_app(&shared, &plugin, call::method::MESSAGES_PIN, pin.clone());
+    assert!(matches!(answer, HostReturn::Denied { .. }), "{answer:?}");
+    shared.gesture(&plugin);
+    let answer = ask_app(&shared, &plugin, call::method::MESSAGES_PIN, pin);
+    assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
+    let notices: Vec<Notice> = notices.try_iter().collect();
+    assert!(notices.iter().any(|notice| matches!(notice,
+        Notice::Slot(slots::Output::Pref { pref: crate::prefs::Pref::Reveal { room, message: None }, .. })
+            if room == "discord:1:2")));
+    assert!(notices.iter().any(|notice| matches!(
+        notice,
+        Notice::Call {
+            request: AppCall::More(MoreCall::Pin { pinned: false, .. }),
+            ..
+        }
+    )));
+}

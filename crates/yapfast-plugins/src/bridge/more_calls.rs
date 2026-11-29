@@ -18,12 +18,19 @@ pub enum MoreCall {
     /// `discord.unfurl`: the embeds Discord would make for links, answered
     /// later.
     Unfurl { urls: Vec<String> },
+    /// `messages.pin`: pin a message to its channel, or unpin it.
+    Pin {
+        room: String,
+        message: String,
+        pinned: bool,
+    },
 }
 
 /// The methods [`MoreCall`] carries.
 const METHODS: &[&str] = &[
     call::method::MESSAGES_SUPPRESS_EMBEDS,
     call::method::DISCORD_UNFURL,
+    call::method::MESSAGES_PIN,
 ];
 
 /// Whether `method` is one of them.
@@ -66,6 +73,14 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             }
             Ok(MoreCall::Unfurl { urls: asked.urls })
         }
+        call::method::MESSAGES_PIN => request
+            .parse::<call::PinMessage>()
+            .map(|asked| MoreCall::Pin {
+                room: asked.room,
+                message: asked.message,
+                pinned: asked.pinned,
+            })
+            .map_err(|error| wrong(method, error)),
         _ => Err(HostReturn::Unsupported),
     }
 }
@@ -76,7 +91,9 @@ impl MoreCall {
         match self {
             // As an edit is: the person's own message, or one they may
             // manage, which Discord's permissions decide.
-            MoreCall::SuppressEmbeds { .. } => Some(Capability::MessagesSend),
+            MoreCall::SuppressEmbeds { .. } | MoreCall::Pin { .. } => {
+                Some(Capability::MessagesSend)
+            }
             MoreCall::Unfurl { .. } => Some(Capability::MessagesRead),
         }
     }
@@ -84,21 +101,22 @@ impl MoreCall {
     /// Whether it needs a person's recent click, as an edit from a menu row
     /// does.
     pub fn needs_gesture(&self) -> bool {
-        matches!(self, MoreCall::SuppressEmbeds { .. })
+        matches!(self, MoreCall::SuppressEmbeds { .. } | MoreCall::Pin { .. })
     }
 
     /// Whether Discord answers it, later.
     pub fn answered_later(&self) -> bool {
         matches!(
             self,
-            MoreCall::SuppressEmbeds { .. } | MoreCall::Unfurl { .. }
+            MoreCall::SuppressEmbeds { .. } | MoreCall::Unfurl { .. } | MoreCall::Pin { .. }
         )
     }
 
     /// The message it is about, for the timeline's form of its id.
     pub fn message_mut(&mut self) -> Option<(&str, &mut String)> {
         match self {
-            MoreCall::SuppressEmbeds { room, message, .. } => Some((room.as_str(), message)),
+            MoreCall::SuppressEmbeds { room, message, .. }
+            | MoreCall::Pin { room, message, .. } => Some((room.as_str(), message)),
             MoreCall::Unfurl { .. } => None,
         }
     }

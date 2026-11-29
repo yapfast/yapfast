@@ -24,6 +24,20 @@ pub(super) async fn run(discord: &Discord, call: MoreCall) -> HostReturn {
                 Err(error) => failed(&error),
             }
         }
+        MoreCall::Pin {
+            room,
+            message,
+            pinned,
+        } => {
+            let Some((_, channel)) = crate::discord::parse_room(&room) else {
+                return not_discord(&room);
+            };
+            let id = message.strip_prefix("d:").unwrap_or(&message);
+            match discord.pin(channel, id, pinned).await {
+                Ok(()) => HostReturn::Ok(serde_json::Value::Bool(true)),
+                Err(error) => failed(&error),
+            }
+        }
         MoreCall::Unfurl { urls } => match discord.unfurl(&urls).await {
             Ok(embeds) => {
                 let views: Vec<EmbedView> = embeds.iter().map(embed_view).collect();

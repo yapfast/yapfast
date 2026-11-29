@@ -1110,6 +1110,12 @@ impl Slots {
             .filter_map(|(plugin, suggestion)| Some((self.names.get(plugin)?, suggestion)))
     }
 
+    /// The spoilers plugins asked to show (`messages.reveal_spoilers`), by
+    /// room and message, which the window takes once.
+    pub fn take_reveals(&mut self) -> Vec<(String, Option<String>)> {
+        self.prefs.take_reveals()
+    }
+
     /// How many times what plugins ask of Yapfast's surfaces changed.
     pub fn pref_changes(&self) -> u64 {
         self.prefs.changes()

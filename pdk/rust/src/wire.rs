@@ -462,6 +462,8 @@ pub mod method {
     pub const UI_MEDIA_OPTIONS: &str = "ui.media_options";
     pub const MESSAGES_SUPPRESS_EMBEDS: &str = "messages.suppress_embeds";
     pub const DISCORD_UNFURL: &str = "discord.unfurl";
+    pub const MESSAGES_REVEAL_SPOILERS: &str = "messages.reveal_spoilers";
+    pub const MESSAGES_PIN: &str = "messages.pin";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.

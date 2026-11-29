@@ -250,7 +250,7 @@ the hosts their `link-hosts` list; `switcher_rank` asks the first plugin with
 
 | Event | Needs |
 | --- | --- |
-| `message_create`, `message_update`, `message_delete`, `reaction_add`, `reaction_remove`, `typing` | `messages.read` |
+| `message_create`, `message_update`, `message_delete`, `reaction_add`, `reaction_remove`, `typing`, `message_click` | `messages.read` |
 | `room_selected`, `server_join`, `server_remove`, `group_dm_remove` | `servers.read` |
 | `game_start`, `game_stop` | `activity.read` |
 | `composer_change`, `expression_pick` | `drafts.read` |
