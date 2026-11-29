@@ -588,6 +588,19 @@ fn is_false(value: &bool) -> bool {
 #[serde(rename_all = "snake_case")]
 pub enum SettingKind {
     String,
+    /// A string of several lines.
+    Text,
+    /// `#rrggbb` or `#rrggbbaa`.
+    #[serde(alias = "colour")]
+    Color,
+    /// Someone, a channel, a server or a role, picked from the ones the
+    /// account knows; `multiple` picks any number.
+    Person,
+    Channel,
+    Server,
+    Role,
+    /// A heading over the settings after it, with no value.
+    Heading,
     Bool,
     Select,
     Slider,
@@ -649,6 +662,15 @@ pub struct SettingDecl {
     /// Whether this setting is drawn, and whether it can be changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub when: Option<SettingWhen>,
+    /// A picker holds any number of picks rather than one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub multiple: Option<bool>,
+    /// A string drawn hidden, as a password is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<bool>,
+    /// Kept and written by the plugin, never drawn in the form.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden: Option<bool>,
 }
 
 /// One choice in a `select` setting: a bare value, or a value and the label to

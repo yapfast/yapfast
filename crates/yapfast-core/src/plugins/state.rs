@@ -510,8 +510,21 @@ impl PluginState {
             .setting(key)
             .ok_or_else(|| format!("{plugin} declares no setting named `{key}`"))?;
         let input = match (&setting.kind, value) {
-            (settings::Kind::List { .. }, _) | (settings::Kind::Widget, _) => {
+            (settings::Kind::List { .. }, _)
+            | (settings::Kind::Widget, _)
+            | (settings::Kind::Heading, _) => {
                 return Err(format!("`{key}` isn't a setting a plugin writes whole"));
+            }
+            // A picker of several takes its ids, one a line to the form.
+            (settings::Kind::Pick { multiple: true, .. }, Value::Array(ids)) => {
+                let ids = ids
+                    .iter()
+                    .map(|id| {
+                        id.as_str()
+                            .ok_or_else(|| format!("`{key}` takes a list of ids"))
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                settings::Input::Text(ids.join("\n"))
             }
             (settings::Kind::Select { options, .. }, Value::String(chosen)) => {
                 let index = options

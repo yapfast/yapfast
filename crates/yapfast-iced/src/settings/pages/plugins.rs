@@ -124,6 +124,10 @@ pub struct PluginPage {
     /// Text a field holds before it is submitted, by setting key or
     /// `key/row/field`.
     pub drafts: BTreeMap<String, String>,
+    /// The editors of the open plugin's multi-line settings, by key, made
+    /// when its form is read so the view only borrows them.
+    #[cfg(feature = "plugins")]
+    pub areas: BTreeMap<String, crate::field::Draft>,
     /// What the window keeps of the plugin's drawings on its page (a widget
     /// setting's, its own settings page): typed text, open tabs.
     #[cfg(feature = "plugins")]
@@ -240,6 +244,12 @@ pub enum PluginEvent {
     },
     /// A field is submitted: its text becomes the setting's value.
     Submit(String),
+    /// A colour setting's code was typed: kept as typed, and the setting's
+    /// value once it's a whole code (or empty, which is none).
+    Colour {
+        key: String,
+        text: String,
+    },
     /// A switch, a select or a slider settled on a value.
     Set {
         key: String,
@@ -621,6 +631,20 @@ impl Settings {
                 PluginEvent::Draft { at, text } => {
                     self.plugins.drafts.insert(at, text);
                 }
+                PluginEvent::Colour { key, text } => {
+                    let whole = text.is_empty() || settings::colour_code(text.trim());
+                    self.plugins.drafts.insert(key.clone(), text.clone());
+                    if whole {
+                        self.edit(
+                            cx,
+                            selected.as_deref(),
+                            Some(Edit::Set {
+                                key,
+                                value: Input::Text(text),
+                            }),
+                        );
+                    }
+                }
                 PluginEvent::Submit(at) => {
                     // The typed text becomes the value; the draft goes so the
                     // field shows what the runtime settles on.
@@ -885,6 +909,32 @@ impl Settings {
         };
         self.plugins.form = Some(plugin.settings.clone());
         self.plugins.trees = plugin.settings.widgets.clone();
+        // An editor for each multi-line setting, holding its saved text; one
+        // already made keeps what the person is typing.
+        let multiline: Vec<(String, String)> = plugin
+            .settings
+            .schema
+            .settings
+            .iter()
+            .filter(|setting| matches!(&setting.kind, SettingKind::String(text) if text.multiline))
+            .map(|setting| {
+                let saved = match plugin.settings.values.get(&setting.key) {
+                    Some(Value::Text(text)) => text.clone(),
+                    _ => String::new(),
+                };
+                (setting.key.clone(), saved)
+            })
+            .collect();
+        self.plugins
+            .areas
+            .retain(|key, _| multiline.iter().any(|(kept, _)| kept == key));
+        for (key, saved) in multiline {
+            self.plugins.areas.entry(key).or_insert_with(|| {
+                let draft = crate::field::Draft::default();
+                draft.reset(&saved);
+                draft
+            });
+        }
         // The settings page's cells named by a setting's key show its value.
         self.plugins.local.bound = plugin
             .settings
@@ -985,6 +1035,7 @@ fn value_text(value: &Value) -> Option<String> {
         Value::Text(text) => text.clone(),
         Value::Number(number) => trim(*number),
         Value::Integer(number) => number.to_string(),
+        Value::Many(ids) => ids.join(","),
         Value::List(_) => return None,
     })
 }
@@ -992,7 +1043,13 @@ fn value_text(value: &Value) -> Option<String> {
 /// The edit a submitted text field makes, by its address.
 #[cfg(feature = "plugins")]
 fn submit_edit(at: &str, text: String) -> Option<Edit> {
-    let (key, rest) = at.split_once('/')?;
+    // A setting's own field is named by its key alone.
+    let Some((key, rest)) = at.split_once('/') else {
+        return Some(Edit::Set {
+            key: at.to_owned(),
+            value: Input::Text(text),
+        });
+    };
     match rest.split_once('/') {
         Some((row, field)) => Some(Edit::SetField {
             key: key.to_owned(),
@@ -2613,7 +2670,7 @@ impl<'a> Page<'a> {
     /// The open plugin's form: a row per setting it declares, the ones its
     /// own `show` rules hide left out.
     #[cfg(feature = "plugins")]
-    fn settings_form(self, theme: &Theme) -> Vec<Element<'a, Message>> {
+    fn settings_form(self, theme: &'a Theme) -> Vec<Element<'a, Message>> {
         let rows = self.setting_rows(theme, &[]);
         if rows.is_empty() {
             return Vec::new();
@@ -2629,7 +2686,7 @@ impl<'a> Page<'a> {
     /// The rows of the manifest's settings form that show now: those `keys`
     /// names, or all of them when it names none.
     #[cfg(feature = "plugins")]
-    fn setting_rows(self, theme: &Theme, keys: &[String]) -> Vec<Element<'a, Message>> {
+    fn setting_rows(self, theme: &'a Theme, keys: &[String]) -> Vec<Element<'a, Message>> {
         let Some(form_state) = self.s.plugins.form.as_ref() else {
             return Vec::new();
         };
@@ -2637,7 +2694,7 @@ impl<'a> Page<'a> {
         let states = schema.states(&form_state.values);
         let mut rows: Vec<Element<'a, Message>> = Vec::new();
         for (setting, state) in schema.settings.iter().zip(states) {
-            if !state.shown || !(keys.is_empty() || keys.contains(&setting.key)) {
+            if setting.hidden || !state.shown || !(keys.is_empty() || keys.contains(&setting.key)) {
                 continue;
             }
             let value = form_state.values.get(&setting.key);
@@ -2653,7 +2710,7 @@ impl<'a> Page<'a> {
     #[cfg(feature = "plugins")]
     fn setting_row(
         self,
-        theme: &Theme,
+        theme: &'a Theme,
         setting: &'a settings::Setting,
         value: Option<&'a Value>,
         enabled: bool,
@@ -2726,6 +2783,54 @@ impl<'a> Page<'a> {
                     .spacing(4)
                     .into();
             }
+            SettingKind::Heading => {
+                let mut heading = column![form::heading(theme, setting.label.to_uppercase())];
+                if !setting.description.is_empty() {
+                    heading = heading.push(form::note(theme, setting.description.clone()));
+                }
+                return heading.spacing(4).into();
+            }
+            SettingKind::Colour { .. } => {
+                let s = self.s;
+                let typed: &'a str = match s.plugins.drafts.get(&key) {
+                    Some(typed) => typed.as_str(),
+                    None => match value {
+                        Some(Value::Text(code)) => code.as_str(),
+                        _ => "",
+                    },
+                };
+                let colour = yapfast_core::plugins::ui::parse_colour(typed).map(|argb| {
+                    let [a, r, g, b] = argb.to_be_bytes();
+                    Color::from_rgba8(r, g, b, f32::from(a) / 255.0)
+                });
+                let wrong = !typed.trim().is_empty() && colour.is_none();
+                let shown = colour.unwrap_or(theme.sunken);
+                let row = form::colour_row(theme, setting.label.as_str(), shown, typed, wrong, {
+                    let key = key.clone();
+                    move |text| {
+                        plugin_message(PluginEvent::Colour {
+                            key: key.clone(),
+                            text,
+                        })
+                    }
+                });
+                let mut row = column![row].spacing(4);
+                if !setting.description.is_empty() {
+                    row = row.push(form::note(theme, setting.description.clone()));
+                }
+                return row.push(refused_line(refused)).into();
+            }
+            SettingKind::Pick { what, multiple, .. } => {
+                return self.picker_row(
+                    theme,
+                    setting,
+                    *what,
+                    *multiple,
+                    value,
+                    enabled,
+                    refused_line(refused),
+                );
+            }
             _ => {}
         }
         let mut rows = column![text(setting.label.clone()).size(15).color(if enabled {
@@ -2738,7 +2843,60 @@ impl<'a> Page<'a> {
             rows = rows.push(form::note(theme, setting.description.clone()));
         }
         let control: Element<'a, Message> = match &setting.kind {
-            SettingKind::Bool { .. } | SettingKind::Select { .. } => return Space::new().into(),
+            SettingKind::Bool { .. }
+            | SettingKind::Select { .. }
+            | SettingKind::Heading
+            | SettingKind::Colour { .. }
+            | SettingKind::Pick { .. } => return Space::new().into(),
+            SettingKind::String(spec) if spec.multiline => {
+                let Some(draft) = self.s.plugins.areas.get(&key) else {
+                    return rows.into();
+                };
+                let colors = crate::field::Colors {
+                    ground: theme.sunken,
+                    text: if enabled { theme.text } else { theme.muted },
+                    placeholder: theme.muted,
+                    selection: theme.selection,
+                };
+                let at = key.clone();
+                let area = crate::field::Field::new(
+                    draft,
+                    iced::widget::Id::from(format!("plugin-setting-{key}")),
+                    spec.placeholder.clone(),
+                    move |event| match event {
+                        crate::field::Event::Edited(text, _) => {
+                            plugin_message(PluginEvent::Draft {
+                                at: at.clone(),
+                                text,
+                            })
+                        }
+                        _ => plugin_message(PluginEvent::Tick),
+                    },
+                    colors,
+                )
+                .enabled(enabled)
+                .breaks()
+                .size(14.0)
+                .line_height(20.0)
+                .lines(5.0)
+                .padding(iced::Padding::from([8.0, 10.0]))
+                .radius(6.0)
+                .ring(crate::style::faded(theme.accent, 0.8));
+                let typed = self.s.plugins.drafts.contains_key(&key);
+                column![
+                    area,
+                    controls::action(
+                        theme,
+                        "Save",
+                        ActionKind::Plain,
+                        (enabled && typed)
+                            .then(|| plugin_message(PluginEvent::Submit(key.clone()))),
+                    )
+                    .small(),
+                ]
+                .spacing(6)
+                .into()
+            }
             SettingKind::String(spec) => {
                 let text_value = self.draft_or(&key, value);
                 form::field(
@@ -2747,6 +2905,7 @@ impl<'a> Page<'a> {
                     &spec.placeholder,
                     &text_value,
                 )
+                .secure(spec.secret)
                 .on_input({
                     let at = key.clone();
                     move |text| {
@@ -2929,6 +3088,208 @@ impl<'a> Page<'a> {
         rows = rows.push(container(control).width(Length::Fill));
         rows = rows.push(refused_line(refused));
         form::group([rows.into()])
+    }
+
+    /// The people, channels, servers or roles this account knows, by the id
+    /// a picker keeps and the name it shows: friends and the people of DMs
+    /// and the open member list; text channels with their server; servers;
+    /// each server's roles with its name.
+    #[cfg(feature = "plugins")]
+    fn pick_options(self, what: settings::Picked) -> Vec<(String, String)> {
+        let state = self.cx.state;
+        let server_name = |id: &str| {
+            state
+                .servers
+                .iter()
+                .find(|server| server.id == id)
+                .map(|server| server.name.clone())
+        };
+        let mut options: Vec<(String, String)> = Vec::new();
+        let mut add = |id: String, name: String| {
+            if !id.is_empty() && !options.iter().any(|(known, _)| *known == id) {
+                options.push((id, name));
+            }
+        };
+        match what {
+            settings::Picked::Person => {
+                for friend in &state.friends {
+                    add(friend.id.clone(), friend.name.clone());
+                }
+                for room in state.rooms.iter().filter(|room| room.direct) {
+                    if let Some(person) = &room.person {
+                        add(person.clone(), room.name.clone());
+                    }
+                }
+                if let Some(members) = state
+                    .members
+                    .as_ref()
+                    .and_then(|members| members.as_ref().ok())
+                {
+                    for member in members.iter() {
+                        add(member.id.clone(), member.name.clone());
+                    }
+                }
+            }
+            settings::Picked::Channel => {
+                for room in state
+                    .rooms
+                    .iter()
+                    .filter(|room| !room.direct && !room.voice)
+                {
+                    let Some((guild, _)) = yapfast_core::discord::parse_room(&room.id) else {
+                        continue;
+                    };
+                    let server = server_name(&yapfast_core::discord::server_id(guild))
+                        .map_or_else(String::new, |name| format!(" \u{b7} {name}"));
+                    add(room.id.clone(), format!("#{}{server}", room.name));
+                }
+            }
+            settings::Picked::Server => {
+                for server in state.servers.iter().filter(|server| server.discord) {
+                    add(server.id.clone(), server.name.clone());
+                }
+            }
+            settings::Picked::Role => {
+                for server in state.servers.iter().filter(|server| server.discord) {
+                    for role in self.cx.app.server_roles(&server.id) {
+                        add(
+                            format!("{}:{}", server.id, role.id),
+                            format!("{} \u{b7} {}", role.name, server.name),
+                        );
+                    }
+                }
+            }
+        }
+        options
+    }
+
+    /// A picker setting: a drop-down of what this account knows, with None
+    /// first; with `multiple`, the ones picked each with Remove, and a
+    /// drop-down that adds another.
+    #[cfg(feature = "plugins")]
+    #[allow(clippy::too_many_arguments, reason = "one row's parts, each read once")]
+    fn picker_row(
+        self,
+        theme: &Theme,
+        setting: &'a settings::Setting,
+        what: settings::Picked,
+        multiple: bool,
+        value: Option<&'a Value>,
+        enabled: bool,
+        refused: Option<iced::widget::Text<'a>>,
+    ) -> Element<'a, Message> {
+        let look = self.cx.look;
+        let key = setting.key.clone();
+        let options = self.pick_options(what);
+        let name_of = |id: &str| {
+            options
+                .iter()
+                .find(|(known, _)| known == id)
+                .map_or_else(|| id.to_owned(), |(_, name)| name.clone())
+        };
+        let words: Element<'a, Message> = if setting.description.is_empty() {
+            text(setting.label.as_str())
+                .size(15)
+                .color(theme.text)
+                .into()
+        } else {
+            labelled(theme, setting.label.as_str(), setting.description.as_str())
+        };
+        let at = format!("pick:{key}");
+        let open = self.s.plugins.dropdown.as_deref() == Some(at.as_str());
+        let toggle = plugin_message(PluginEvent::Dropdown(if open { None } else { Some(at) }));
+        if !multiple {
+            let chosen = match value {
+                Some(Value::Text(id)) => id.clone(),
+                _ => String::new(),
+            };
+            let mut labels = vec!["None".to_owned()];
+            labels.extend(options.iter().map(|(_, name)| name.clone()));
+            // One picked that this account doesn't know now keeps its id.
+            let mut ids: Vec<String> = vec![String::new()];
+            ids.extend(options.iter().map(|(id, _)| id.clone()));
+            if !chosen.is_empty() && !ids.contains(&chosen) {
+                labels.push(chosen.clone());
+                ids.push(chosen.clone());
+            }
+            let current = ids.iter().position(|id| *id == chosen);
+            let list = form::dropdown(labels, current, open, toggle, move |index| {
+                plugin_message(PluginEvent::Set {
+                    key: key.clone(),
+                    value: ids.get(index).cloned().unwrap_or_default(),
+                })
+            })
+            .width(Length::Fixed(SELECT_WIDTH))
+            .enabled(enabled)
+            .view(look);
+            return column![form::beside(words, list)]
+                .push(refused)
+                .spacing(4)
+                .into();
+        }
+        let picked: Vec<String> = match value {
+            Some(Value::Many(ids)) => ids.clone(),
+            _ => Vec::new(),
+        };
+        let mut lines: Vec<Element<'a, Message>> = Vec::new();
+        for (index, id) in picked.iter().enumerate() {
+            let mut rest = picked.clone();
+            rest.remove(index);
+            lines.push(
+                row![
+                    text(name_of(id))
+                        .size(14)
+                        .color(theme.text)
+                        .width(Length::Fill)
+                        .wrapping(text::Wrapping::WordOrGlyph),
+                    controls::action(
+                        theme,
+                        "Remove",
+                        ActionKind::Ghost,
+                        enabled.then(|| {
+                            plugin_message(PluginEvent::Set {
+                                key: key.clone(),
+                                value: rest.join("\n"),
+                            })
+                        }),
+                    )
+                    .small(),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .into(),
+            );
+        }
+        let left: Vec<(String, String)> = options
+            .iter()
+            .filter(|(id, _)| !picked.contains(id))
+            .cloned()
+            .collect();
+        if enabled && !left.is_empty() && picked.len() < settings::PICKED {
+            let labels: Vec<String> = left.iter().map(|(_, name)| name.clone()).collect();
+            let picked = picked.clone();
+            lines.push(
+                form::dropdown(labels, None, open, toggle, move |index| {
+                    let mut next = picked.clone();
+                    if let Some((id, _)) = left.get(index) {
+                        next.push(id.clone());
+                    }
+                    plugin_message(PluginEvent::Set {
+                        key: key.clone(),
+                        value: next.join("\n"),
+                    })
+                })
+                .width(Length::Fixed(SELECT_WIDTH))
+                .view(look),
+            );
+        }
+        if picked.is_empty() {
+            lines.insert(0, form::note(theme, "None picked."));
+        }
+        column![words, column(lines).spacing(6)]
+            .push(refused)
+            .spacing(8)
+            .into()
     }
 
     /// One field of a list's row.
