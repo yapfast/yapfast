@@ -43,6 +43,13 @@ The call's views and what they do are in `call/`.
   window the desktop had full screen already stays so after. Closed to
   the tray meanwhile, the tile is back in the call and the next window
   opens as a window; brought forward while full screen, it stays so. A
+  stream or screen share shown large (not a camera) comes closer with the
+  wheel, as Discord's client zooms a focused stream: 1.1 times a notch
+  about the pointer, from its fitted size up to 5 times, and a drag moves
+  it while it's closer, never past its tile's edges (`media_zoom`). Its
+  frames are then wanted that much larger, which a stream's worker holds
+  to the size the stream is sent at. The zoom holds into and out of full
+  screen and goes when another tile is shown large. A
   right click opens the person's voice menu.
 - Participants whose speaking permission Discord denies show a red blocked
   microphone. The local microphone control shows the restriction in both
