@@ -487,8 +487,11 @@ pub fn dialog<'a>(ctx: Ctx<'a>, subject: &'a str) -> Option<Element<'a, Message>
         cards = cards.push(notice_card(theme, plugin, Slot::Dialog, body));
     }
     let first = first?;
+    // The scrollbar lies over the dialog's right edge: the cards keep 12 px
+    // of the 16 there clear of it, so nothing at their end touches it.
+    let cards = container(cards).padding(Padding::ZERO.right(12));
     let body = container(scrollable(cards).height(Length::Shrink))
-        .padding(16)
+        .padding(Padding::from(16).right(4))
         .max_height(DIALOG_HEIGHT);
     Some(crate::dialog::dialog(
         theme,
