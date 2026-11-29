@@ -100,8 +100,9 @@ recording. Each change is kept at once in
   far the mouse wheel or touchpad moves lists and message fields, 50% to
   300% (`flick::set_scroll_speed`), 100% by default and kept as
   `scroll_speed`. Then Reduced Motion: Enable Reduced Motion, the
-  `reduce_motion` the Themes page's switch keeps too, which stills
-  installed themes' animations, effects, hover motion and transitions
+  `reduce_motion` the Themes page's switch keeps too, which skips the
+  brief crossfade when applying a different theme and stills installed
+  themes' animations, effects, hover motion and transitions
   ([themes](../themes.md)) and, as Discord's client overrides its
   animation settings, GIFs, emoji and stickers (`animate_stilled`), with
   Discord's note under their choice, until they're chosen again or
