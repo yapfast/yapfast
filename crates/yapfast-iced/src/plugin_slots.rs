@@ -997,34 +997,16 @@ pub fn decor(slots: &Slots, item: &str) -> (u64, crate::markdown::Decor) {
     (hasher.finish() | 1, decor)
 }
 
-/// A plugin's small badge: a few words in a tone on a faint fill of it, with
-/// whose it is on hover.
+/// A plugin's small badge, as one of Yapfast's own after a name
+/// ([`plugin_tree::badge_face`]), with whose it is on hover.
 fn badge_chip<'a>(
-    theme: &'a Theme,
-    words: String,
-    ink: iced::Color,
-    words_ink: Option<iced::Color>,
+    look: crate::look::Look<'a>,
+    face: plugin_tree::BadgeFace<'_>,
     tip: String,
 ) -> Element<'a, Message> {
     tooltip(
-        container(
-            text(words)
-                .size(10)
-                .font(BOLD)
-                .color(words_ink.unwrap_or(ink)),
-        )
-        .padding([0, 4])
-        .height(16)
-        .align_y(Alignment::Center)
-        .style(move |_| {
-            iced::widget::container::Style::default()
-                .background(iced::Color { a: 0.18, ..ink })
-                .border(iced::Border {
-                    radius: 4.0.into(),
-                    ..iced::Border::default()
-                })
-        }),
-        controls::tip(theme, tip),
+        plugin_tree::badge_face(look, face),
+        controls::tip(look.theme, tip),
         tooltip::Position::Top,
     )
     .into()
@@ -1041,12 +1023,16 @@ pub fn member_badges<'a>(ctx: Ctx<'a>, member: &'a str) -> Vec<Element<'a, Messa
         .badges(member)
         .map(|(plugin, badge)| {
             badge_chip(
-                theme,
-                badge.text.clone(),
-                badge
-                    .colour
-                    .map_or_else(|| plugin_tree::tone_colour(theme, badge.tone), style::hex),
-                badge.text_colour.map(style::hex),
+                ctx.look,
+                plugin_tree::BadgeFace {
+                    words: &badge.text,
+                    ink: badge
+                        .colour
+                        .map_or_else(|| plugin_tree::tone_colour(theme, badge.tone), style::hex),
+                    words_ink: badge.text_colour.map(style::hex),
+                    look: badge.look,
+                    icon: plugin_tree::kit_icon(&badge.icon),
+                },
                 credit_line(&plugin.name),
             )
         })
@@ -1062,9 +1048,6 @@ pub fn author_badges<'a>(
 ) -> Vec<Element<'a, Message>> {
     let theme = ctx.look.theme;
     let mut chips: Vec<Element<'a, Message>> = Vec::new();
-    let chip = |words: String, ink: iced::Color, words_ink: Option<iced::Color>, tip: String| {
-        badge_chip(theme, words, ink, words_ink, tip)
-    };
     let own = |code: &Option<String>| {
         code.as_deref()
             .and_then(yapfast_plugin_api::text::colour)
@@ -1079,12 +1062,28 @@ pub fn author_badges<'a>(
                 let ink = own(&badge.colour).unwrap_or_else(|| {
                     plugin_tree::tone_colour(theme, annotation_tone(&badge.tone))
                 });
-                let tip = if badge.tooltip.is_empty() {
-                    credit_line(&plugin.name)
-                } else {
-                    format!("{} \u{b7} {}", badge.tooltip, credit_line(&plugin.name))
+                let tip = match (badge.tooltip.is_empty(), badge.text.is_empty()) {
+                    (false, _) => format!("{} \u{b7} {}", badge.tooltip, credit_line(&plugin.name)),
+                    // An icon alone has no words: its tooltip names the plugin.
+                    (true, _) => credit_line(&plugin.name),
                 };
-                chips.push(chip(badge.text.clone(), ink, own(&badge.text_colour), tip));
+                let look = yapfast_plugin_api::message::BadgeLook::named(
+                    &badge.look,
+                    &badge.tone,
+                    badge.colour.is_some(),
+                )
+                .unwrap_or_default();
+                chips.push(badge_chip(
+                    ctx.look,
+                    plugin_tree::BadgeFace {
+                        words: &badge.text,
+                        ink,
+                        words_ink: own(&badge.text_colour),
+                        look,
+                        icon: plugin_tree::kit_icon(&badge.icon),
+                    },
+                    tip,
+                ));
             }
         }
     }
@@ -1102,10 +1101,15 @@ pub fn author_badges<'a>(
     {
         let identity = identity.at(yapfast_plugin_api::identity::IdentityPlace::Message);
         for badge in identity.badges.iter().take(3) {
-            chips.push(chip(
-                badge.clone(),
-                theme.accent,
-                None,
+            chips.push(badge_chip(
+                ctx.look,
+                plugin_tree::BadgeFace {
+                    words: badge,
+                    ink: theme.accent,
+                    words_ink: None,
+                    look: yapfast_plugin_api::message::BadgeLook::Solid,
+                    icon: None,
+                },
                 "A plugin's badge".to_owned(),
             ));
         }
