@@ -1921,6 +1921,25 @@ fn pressable<'a, M: Clone + 'a>(
     paint: Paint<'a>,
     cell: &'a Cell,
     shown: Element<'a, M>,
+    // A picture of another shape than its box sits at the box's left, at the
+    // size it fits to, as a picture in an embed does (not centred in a box
+    // wider than it): the box only limits it.
+    if cell.kind == Kind::Image
+        && !cell.round
+        && crop.is_none()
+        && cell.hover_src.is_empty()
+        && cell.hover_crop.is_none()
+    {
+        let mut shown = image(handle.clone())
+            .width(Length::Shrink)
+            .height(Length::Shrink)
+            .expand(true)
+            .content_fit(iced::ContentFit::Contain);
+        if cell.pixelated {
+            shown = shown.filter_method(image::FilterMethod::Nearest);
+        }
+        return Some(container(shown).max_width(width).max_height(height).into());
+    }
     press: M,
 ) -> Element<'a, M> {
     let theme = paint.look.theme;
