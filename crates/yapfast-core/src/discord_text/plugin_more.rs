@@ -100,11 +100,89 @@ pub(super) async fn run(discord: &Discord, call: MoreCall) -> HostReturn {
             }
             Err(error) => failed(&error),
         },
+        MoreCall::Overwrites { room } => overwrites(discord, &room),
+        MoreCall::HiddenRooms { server } => hidden_rooms(discord, &server),
         // The application answers these itself, at once.
         MoreCall::SetPersonVolume { .. } | MoreCall::PersonVolume { .. } => HostReturn::Error {
             message: "this call is the application's, answered at once".to_owned(),
         },
     }
+}
+
+/// A server channel's overwrites and what the account may do there, from
+/// what Discord sent the account.
+fn overwrites(discord: &Discord, room: &str) -> HostReturn {
+    use yapfast_plugin_api::call::{OverwriteView, RoomAccess};
+    let Some((guild, channel)) = crate::discord::parse_room(room) else {
+        return not_discord(room);
+    };
+    let snapshot = discord.snapshots().borrow().clone();
+    let Some(held) = snapshot.servers.iter().find(|held| held.id == guild) else {
+        return HostReturn::Error {
+            message: format!("{room} isn't a channel of a server the account is in"),
+        };
+    };
+    let view = |overwrite: &yapfast_discord::ready::Overwrite| OverwriteView {
+        id: overwrite.id.clone(),
+        kind: if overwrite.member { "member" } else { "role" }.to_owned(),
+        allow: overwrite.allow.to_string(),
+        deny: overwrite.deny.to_string(),
+    };
+    let me = snapshot.user_id.as_deref().unwrap_or_default();
+    if let Some(found) = held.server.channel(channel) {
+        let permissions = held.channel_permissions(found, me, &held.marks.roles);
+        return listed(RoomAccess {
+            overwrites: found.overwrites.iter().map(view).collect(),
+            permissions: permissions.to_string(),
+            hidden: found.obfuscated
+                || permissions & yapfast_discord::ready::permission::VIEW_CHANNEL == 0,
+        });
+    }
+    match held.categories.get(channel) {
+        Some(category) => listed(RoomAccess {
+            overwrites: category.overwrites.iter().map(view).collect(),
+            permissions: held.server_permissions(me, &held.marks.roles).to_string(),
+            hidden: false,
+        }),
+        None => HostReturn::Error {
+            message: format!("{room} isn't a channel Discord sent the account"),
+        },
+    }
+}
+
+/// The channels of a server the account can't see.
+fn hidden_rooms(discord: &Discord, server: &str) -> HostReturn {
+    let guild = crate::discord::parse_server(server).unwrap_or(server);
+    let snapshot = discord.snapshots().borrow().clone();
+    let Some(held) = snapshot.servers.iter().find(|held| held.id == guild) else {
+        return HostReturn::Error {
+            message: format!("the account isn't in a server `{server}`"),
+        };
+    };
+    let me = snapshot.user_id.as_deref().unwrap_or_default();
+    let hidden: Vec<serde_json::Value> = held
+        .text_channels
+        .iter()
+        .map(|channel| (channel, false))
+        .chain(held.voice_channels.iter().map(|channel| (channel, true)))
+        .filter(|(channel, _)| {
+            channel.obfuscated
+                || held.channel_permissions(channel, me, &held.marks.roles)
+                    & yapfast_discord::ready::permission::VIEW_CHANNEL
+                    == 0
+        })
+        .map(|(channel, voice)| {
+            serde_json::json!({
+                "room": crate::discord::room_id(guild, &channel.id),
+                "name": channel.name,
+                "kind": channel.channel_type,
+                "parent": channel.parent,
+                "position": channel.position,
+                "voice": voice,
+            })
+        })
+        .collect();
+    listed(hidden)
 }
 
 fn not_discord(room: &str) -> HostReturn {
