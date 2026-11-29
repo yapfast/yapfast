@@ -738,6 +738,7 @@ count of changes moved, and only the message rows whose decorations changed.
 | Profile section | `profile.section` | On a person's card and full profile, after Yapfast's own sections (Member Since, Roles, the note), each one of the card's own sections (`profile::body::section_box`): its title, as written, in the card's ink (a theme's section frame round it), the drawing's first row when that is a title, heading or caption alone, else the plugin's name; in the card's own inks on a person's profile colours | Any widget | 4 | 256 |
 | Voice panel | `voice.panel` | In the voice panel over the account while in a call, on a line under Yapfast's buttons | 3 buttons | 4 | 64 |
 | Account panel | `account.panel` | Over the account at the sidebar's foot, always shown, in or out of a call: on the voice panel's ground, 12 px in with a line under it, as Vencord's players there, the plugin named in a tooltip beside it: a small player, a status, buttons | Any widget | 2 | 64 |
+| Side panel | `aside` | Beside the conversation, where a thread or the member list shows, as wide as the thread's panel and on its ground and edge (so a theme and the see-through window colour it the same): a head with the drawing's first row when that is a title or heading (else the plugin's name) and Close, whose tooltip names the plugin, over the drawing, which scrolls. Yapfast's search, a thread and a room beside come first; closing it sends `dismissed`. Its widgets' subject is the open conversation | Any widget | 1 | 256 |
 | Channel rows | `channel.rows` | Marks on the channel list's rows and the people under a voice channel, from `ui.mark_row` and not a tree ([Marking the channel list](#marking-the-channel-list)); `ui.set_slot` refuses it, and its buttons' presses come from it | Badges, a tooltip, 3 buttons | — | — |
 | Call controls | `call.actions` | In a call's controls, after a line, before Leave, an icon button drawn as Mute is (`controls::round_button`: 52 px round, a 22 px glyph in the text's ink, the live wash while `selected`) | 2 buttons | 2 | 64 |
 | Picker tab | `picker.tab` | A tab of the composer's emoji and sticker picker, named by the plugin, after Yapfast's three, its drawing from the panel's edge | Any widget | 4 | 256 |
@@ -795,7 +796,7 @@ answers the call, not the interface, so a guest never waits on a frame:
   author can act on: *"the tree can't be drawn: it has 80 rows and cells, over
   64"*.
 - **A slot this build has no place for is refused, not dropped.** `panel`,
-  a side panel that isn't built, answers *"Yapfast has no slot called `panel`;
+  a name this build doesn't have (the side panel is `aside`), answers *"Yapfast has no slot called `panel`;
   the slots are banner, toast, composer, …"*, naming them all, and the
   `message` slot answers that what a plugin draws under a message is a
   `message.decorate` answer, not a slot. A tree is checked against its slot's

@@ -58,6 +58,10 @@ pub enum Slot {
     /// Over the account, always shown, in or out of a call: a small player,
     /// a status, buttons.
     AccountPanel,
+    /// A side panel of the plugin's own beside the conversation, where a
+    /// thread or the member list shows, with its name and a close button
+    /// over it: one plugin's at a time.
+    Aside,
     /// The channel list's rows and the people under a voice channel, which a
     /// plugin marks with `ui.mark_row` rather than draws a tree in: badges,
     /// a tooltip, buttons, or a row kept out of the list. Its buttons' presses
@@ -66,7 +70,7 @@ pub enum Slot {
 }
 
 impl Slot {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Banner,
         Self::Toast,
         Self::Composer,
@@ -85,6 +89,7 @@ impl Slot {
         Self::AccountIdentity,
         Self::TimelineIntro,
         Self::AccountPanel,
+        Self::Aside,
         Self::ChannelRows,
     ];
 
@@ -109,6 +114,7 @@ impl Slot {
             Self::AccountIdentity => "account.identity",
             Self::TimelineIntro => "timeline.intro",
             Self::AccountPanel => "account.panel",
+            Self::Aside => "aside",
             Self::ChannelRows => "channel.rows",
         }
     }
@@ -156,6 +162,7 @@ impl Slot {
             | Self::Dialog
             | Self::ProfileSection
             | Self::PickerTab
+            | Self::Aside
             | Self::SettingsPage => Limits::PAGE,
             _ => Limits::SMALL,
         }
@@ -183,6 +190,8 @@ impl Slot {
             Self::SettingsPage => usize::MAX,
             // A part has one replacement: the plugin that replaces it.
             Self::SidebarBanner | Self::AccountIdentity | Self::TimelineIntro => 1,
+            // One side panel shows, as one thread does; the next waits.
+            Self::Aside => 1,
             _ => 4,
         }
     }

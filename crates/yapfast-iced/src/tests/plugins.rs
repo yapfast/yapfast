@@ -1549,3 +1549,34 @@ fn a_plugin_marks_and_hides_channel_rows() {
         assert!(shows(&app, "VIP"), "the badge after the person's name");
     }
 }
+
+/// A plugin's side panel (`aside`) shows beside the conversation with its
+/// title and Close, and closing it hands the plugin `dismissed`.
+#[test]
+fn a_plugins_side_panel_shows_beside_the_conversation() {
+    let (mut app, _data) = preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    super::change(&mut app, |state| {
+        state.selected = Some("discord:10:11".into());
+        state.room_ready = true;
+    });
+    assert!(!crate::plugin_slots::aside_shown(&app));
+    draw(
+        &mut app,
+        Slot::Aside,
+        r#"{ "rows": [{ "cells": [{ "kind": "title", "text": "Mod notes" }] },
+                      { "cells": [{ "text": "Nothing flagged today" }] }] }"#,
+    );
+    assert!(crate::plugin_slots::aside_shown(&app));
+    assert!(shows(&app, "Mod notes"), "its title in the head");
+    assert!(shows(&app, "Nothing flagged today"), "its drawing");
+    // Close takes it away at once, and the plugin hears `dismissed`.
+    {
+        let handle = app.client.runtime().handle();
+        let _entered = handle.enter();
+        let _ = app.update(crate::plugin_slots::dismissed(PLUGIN, Slot::Aside));
+    }
+    let _ = app.sync();
+    assert!(!crate::plugin_slots::aside_shown(&app), "closed");
+}

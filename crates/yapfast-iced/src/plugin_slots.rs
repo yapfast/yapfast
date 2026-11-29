@@ -1086,6 +1086,78 @@ pub fn member_badges<'a>(ctx: Ctx<'a>, member: &'a str) -> Vec<Element<'a, Messa
         .collect()
 }
 
+/// Whether a plugin's side panel (`aside`) shows: one drew there, and no
+/// search, thread or room shows beside the conversation, which come first.
+pub fn aside_shown(app: &App) -> bool {
+    !crate::search::search_shown(app)
+        && !crate::thread::aside_shown(app)
+        && app
+            .client
+            .state()
+            .plugin_slots
+            .as_deref()
+            .is_some_and(|slots| slots.drawn(Slot::Aside).next().is_some())
+}
+
+/// The side panel a plugin draws beside the conversation (`aside`), as a
+/// thread's panel is: a head with its title (the drawing's first row when
+/// that is a title or heading, else the plugin's name) and Close, whose
+/// tooltip names the plugin, over the drawing, which scrolls. Its widgets'
+/// subject is the open conversation.
+pub fn aside_panel<'a>(ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
+    let (drawn, plugin) = shown(ctx, Slot::Aside).into_iter().next()?;
+    let theme = ctx.look.theme;
+    let (title, rest) = titled(&drawn.tree, &plugin.name, false);
+    let close = format!("Close \u{b7} {}", credit_line(&plugin.name));
+    let head = row![
+        container(
+            crate::elide::elide(title.to_owned())
+                .size(theme.header_size(15.0))
+                .font(theme.header_font(BOLD))
+                .color(theme.text),
+        )
+        .width(Length::Fill),
+        ctx.look
+            .icon_button(
+                crate::pictures::Icon::X,
+                close,
+                dismissed(&plugin.id, Slot::Aside)
+            )
+            .below(),
+    ];
+    let subject = ctx.state.selected.as_deref().unwrap_or_default();
+    let body = scrollable(
+        container(plugin_tree::draw_rows(
+            ctx.plugin_kept.paint(ctx, plugin, Slot::Aside),
+            rest,
+            acted(&plugin.id, Slot::Aside, subject),
+        ))
+        .padding(16)
+        .width(Length::Fill),
+    )
+    .height(Length::Fill);
+    // The thread panel's own ground and edge, so a theme and the see-through
+    // window colour it as they colour that panel.
+    let ground = theme.chat;
+    let line = theme.edge;
+    Some(
+        row![
+            container(iced::widget::Space::new())
+                .width(1)
+                .height(Length::Fill)
+                .style(move |_| style::fill(line)),
+            container(column![crate::thread::panel_head(ctx, head), body])
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(move |_| style::fill(ground)),
+        ]
+        // The thread panel's width, as the person dragged it or the theme set.
+        .width(ctx.aside_width)
+        .height(Length::Fill)
+        .into(),
+    )
+}
+
 /// What plugins put on a row of the channel list, or on someone's row under a
 /// voice channel (`ui.mark_row`): their badges, drawn as a member's are, each
 /// naming its plugin on hover; the words for the row's tooltip, each line
