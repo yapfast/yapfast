@@ -294,6 +294,7 @@ mod wire {
             ui::Button {
                 label: item.label,
                 action: item.action,
+                icon: item.icon,
             }
         }
     }

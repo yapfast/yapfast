@@ -275,17 +275,18 @@ same words, so it never passes for Yapfast's own. A row added to both `user` and
 
 A plugin can put a button where Yapfast draws a row of its own: at the foot of
 the server rail, and in a conversation's header. Both are data like a menu row,
-so they show for a plugin that has never run, and both take the same two fields:
+so they show for a plugin that has never run, and both take the same fields:
 
 ```json
 { "rail_items": [{ "label": "Notes", "action": "notes" }],
-  "header_buttons": [{ "label": "Summarise", "action": "summarise" }] }
+  "header_buttons": [{ "label": "Summarise", "action": "summarise", "icon": "sparkles" }] }
 ```
 
 | Field | Meaning |
 | --- | --- |
 | `label` | What the button says: plain text on one line, 1 to 64 characters |
 | `action` | What choosing it tells the plugin, as a plain name of up to 64 characters: letters, digits, `-`, `_` and `.` |
+| `icon` | Optional: one of Yapfast's icons, by the names a widget's `icon` takes. A header button with one is one of the header's own icon buttons (30 px, a 20 px glyph), its label and plugin in its tooltip; without one it is its words. An unknown name is left out |
 
 A plugin may add up to 64 of each, and needs no capability for either: a button
 is the plugin's own surface. The rail's buttons sit under a line at the rail's

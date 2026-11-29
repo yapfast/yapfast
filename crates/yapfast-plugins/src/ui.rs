@@ -44,7 +44,7 @@ pub const COLUMNS: usize = 8;
 
 /// The icons a button may name, which Yapfast draws from its own set so a
 /// plugin's button looks like the ones beside it.
-pub const ICONS: [&str; 56] = [
+pub const ICONS: [&str; 70] = [
     "previous",
     "play",
     "shuffle",
@@ -101,6 +101,20 @@ pub const ICONS: [&str; 56] = [
     "gamepad",
     "lock",
     "reply",
+    "translate",
+    "bold",
+    "italic",
+    "strikethrough",
+    "code",
+    "pencil-off",
+    "text-case",
+    "bot",
+    "sparkles",
+    "chevron-left",
+    "chevron-right",
+    "id",
+    "external",
+    "chain",
 ];
 
 /// The most characters a tooltip says.
@@ -666,6 +680,9 @@ pub struct Button {
     pub label: String,
     /// What choosing it tells the plugin, as `plugin/<index>/<action>`.
     pub action: String,
+    /// One of [`ICONS`], which a header button is drawn with; another name
+    /// is left out when the manifest is checked.
+    pub icon: Option<String>,
 }
 
 /// Where a moved row goes: before or after another row of its group.
@@ -1016,6 +1033,10 @@ pub fn check(manifest: &Manifest) -> Checked {
             checked.push(Button {
                 label,
                 action: item.action.clone(),
+                icon: item
+                    .icon
+                    .clone()
+                    .filter(|icon| ICONS.contains(&icon.as_str())),
             });
         }
         checked

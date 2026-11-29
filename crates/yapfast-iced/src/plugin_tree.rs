@@ -207,7 +207,9 @@ fn rows_view<'a, M: Clone + 'a>(
     let mut rows = column![].spacing(6).width(Length::Fill);
     for (at, line) in lines.iter().enumerate() {
         let mut drawn = row_cells(paint, line, message);
-        if line.framed {
+        // In a notice no row is a card: Yapfast's notices are one strip,
+        // and a card in them read as a box in a box.
+        if line.framed && !matches!(paint.slot, Slot::Toast | Slot::Banner) {
             // A card on whatever it lies on (a settings page's card, a
             // dialog, a toast): a wash over that ground and a hairline
             // round it, so it shows on every one of them.
@@ -470,7 +472,7 @@ pub fn kit_icon(name: &str) -> Option<crate::icons::Icon> {
         "ban" => Icon::Ban,
         "at" => Icon::AtSign,
         "calendar" => Icon::Calendar,
-        "globe" => Icon::Community,
+        "globe" => Icon::Globe,
         "smile" => Icon::Smile,
         "forward" => Icon::Forward,
         "bell-off" => Icon::BellOff,
@@ -482,6 +484,20 @@ pub fn kit_icon(name: &str) -> Option<crate::icons::Icon> {
         "gamepad" => Icon::Gamepad,
         "lock" => Icon::Lock,
         "reply" => Icon::Reply,
+        "translate" => Icon::Translate,
+        "bold" => Icon::Bold,
+        "italic" => Icon::Italic,
+        "strikethrough" => Icon::Strikethrough,
+        "code" => Icon::Code,
+        "pencil-off" => Icon::PencilOff,
+        "text-case" => Icon::TextCase,
+        "bot" => Icon::Bot,
+        "sparkles" => Icon::Sparkles,
+        "chevron-left" => Icon::ChevronLeft,
+        "chevron-right" => Icon::ChevronRight,
+        "id" => Icon::Id,
+        "external" => Icon::Link,
+        "chain" => Icon::Chain,
         _ => return None,
     })
 }
@@ -515,8 +531,10 @@ fn cell_body<'a, M: Clone + 'a>(
     message: &Sender<'a, M>,
 ) -> Element<'a, M> {
     let theme = paint.look.theme;
-    let ink = yapfast_plugin_api::text::colour(&cell.colour)
-        .map_or_else(|| tone_colour(theme, cell.tone), crate::style::hex);
+    let ink = yapfast_plugin_api::text::colour(&cell.colour).map_or_else(
+        || tone_colour(theme, cell.tone),
+        |colour| readable(theme, crate::style::hex(colour)),
+    );
     let set = {
         let message = message.clone();
         let id = cell.id.clone();
@@ -567,7 +585,7 @@ fn cell_body<'a, M: Clone + 'a>(
         Kind::Title => text(cell.text.clone())
             .size(20)
             .font(BOLD)
-            .color(theme.text)
+            .color(ink)
             .into(),
         Kind::Code => {
             let ground = theme.sunken;
@@ -771,7 +789,16 @@ fn cell_body<'a, M: Clone + 'a>(
             let message = message.clone();
             let pressed = id.clone();
             let submitted = set(value.to_owned());
-            boxed_field(theme, format!("plugin-cell-{id}"), &cell.text, value)
+            // Yapfast's own field (`form::field`): on its sunken ground with
+            // no edge at rest, as a dialog's and a page's are; only on the
+            // plugin's settings page, whose cards can be the field's own
+            // colour, a 1 px edge shows where it is.
+            let field = if paint.slot == Slot::SettingsPage {
+                boxed_field(theme, format!("plugin-cell-{id}"), &cell.text, value)
+            } else {
+                form::field(theme, format!("plugin-cell-{id}"), &cell.text, value)
+            };
+            field
                 .on_input(move |text| {
                     message(Act::Edit {
                         id: pressed.clone(),
@@ -1048,11 +1075,8 @@ fn item<'a, M: Clone + 'a>(
     let mut words = column![
         text(cell.text.clone())
             .size(name_size)
-            .font(if compact {
-                crate::fonts::SEMIBOLD
-            } else {
-                REGULAR
-            })
+            // Semibold, as a list's names are (the friends list's).
+            .font(crate::fonts::SEMIBOLD)
             .color(if cell.enabled {
                 theme.text
             } else {
@@ -1635,9 +1659,25 @@ fn labelled_above<'a, M: Clone + 'a>(
 
 /// An icon or an image: the plugin's own picture once it is read, and until
 /// then (or for a picture from the web, which the runtime fetches) its room
-/// with its label.
+/// with its label. An icon cell that names one of Yapfast's icons and no
+/// picture is that glyph, 16 px (or `width`), in its tone, the secondary
+/// ink when plain, as a row's icon is.
 fn picture<'a, M: Clone + 'a>(paint: Paint<'a>, cell: &'a Cell) -> Element<'a, M> {
     let square = cell.kind == Kind::Icon;
+    if square
+        && cell.src.is_empty()
+        && let Some(icon) = kit_icon(&cell.icon)
+    {
+        let theme = paint.look.theme;
+        let ink = if cell.tone == Tone::Normal && cell.colour.is_empty() {
+            theme.secondary
+        } else {
+            yapfast_plugin_api::text::colour(&cell.colour)
+                .map_or_else(|| tone_colour(theme, cell.tone), crate::style::hex)
+        };
+        let side = cell.width.unwrap_or(16.0).clamp(8.0, 64.0);
+        return paint.look.glyph(icon, side as u32, ink).into();
+    }
     let size = if square {
         (16.0, 16.0)
     } else {
@@ -1833,7 +1873,22 @@ fn tile<'a, M: Clone + 'a>(paint: Paint<'a>, cell: &'a Cell, press: Option<M>) -
         .width(Length::Fill)
         .align_x(Alignment::Center)
         .wrapping(text::Wrapping::WordOrGlyph);
-    let card = column![picture_at(paint, cell, (width - 16.0, side), false), label]
+    let face: Element<'a, M> = match kit_icon(&cell.icon) {
+        Some(icon) if cell.src.is_empty() => container(paint.look.glyph(
+            icon,
+            (side * 0.5).round().clamp(12.0, 64.0) as u32,
+            if cell.selected {
+                theme.text
+            } else {
+                theme.secondary
+            },
+        ))
+        .center_x(width - 16.0)
+        .center_y(side)
+        .into(),
+        _ => picture_at(paint, cell, (width - 16.0, side), false),
+    };
+    let card = column![face, label]
         .spacing(6)
         .width(width - 8.0)
         .align_x(Alignment::Center);
@@ -2150,7 +2205,7 @@ fn table<'a, M: Clone + 'a>(theme: &Theme, cell: &'a Cell, ink: Color) -> Elemen
         .into()
 }
 
-/// Tabs: a row of their labels, the chosen one raised, over the chosen
+/// Tabs: a row of their labels, the chosen one underlined, over the chosen
 /// tab's rows. Which one is chosen is the window's to keep.
 fn tabs<'a, M: Clone + 'a>(
     paint: Paint<'a>,
@@ -2164,30 +2219,26 @@ fn tabs<'a, M: Clone + 'a>(
         .shown(&key)
         .unwrap_or(0)
         .min(cell.tabs.len().saturating_sub(1));
-    let mut labels = row![].spacing(4).align_y(Alignment::Center);
+    // Yapfast's own tabs (`controls::tab`, as a full profile's): their words,
+    // bold and in the text's ink with a 2 px bar under them while chosen,
+    // the muted ink otherwise, 20 px apart.
+    let mut labels = row![].spacing(20).align_y(Alignment::End);
     for (index, pane) in cell.tabs.iter().enumerate() {
-        let on = index == chosen;
-        let ink = if on { theme.text } else { theme.muted };
-        let ground = theme.raised;
-        labels = labels.push(
-            button(
-                container(text(pane.label.clone()).size(13).font(BOLD).color(ink))
-                    .padding([5, 10])
-                    .style(move |_| {
-                        if on {
-                            style::rounded(ground, 6)
-                        } else {
-                            iced::widget::container::Style::default()
-                        }
-                    }),
-            )
-            .padding(0)
-            .on_press(message(Act::Local {
+        labels = labels.push(controls::tab(
+            controls::Tab {
+                label: pane.label.as_str(),
+                chosen: index == chosen,
+                ink: theme.text,
+                rest: theme.muted,
+                bar: theme.text,
+                height: 30.0,
+                rest_font: crate::fonts::MEDIUM,
+            },
+            message(Act::Local {
                 key: key.clone(),
                 value: index,
-            }))
-            .style(controls::ink_style(Color::TRANSPARENT, Color::TRANSPARENT)),
-        );
+            }),
+        ));
     }
     let line = theme.line;
     let body = cell.tabs.get(chosen).map_or_else(
@@ -2195,11 +2246,13 @@ fn tabs<'a, M: Clone + 'a>(
         |pane| rows_view(paint, &pane.rows, message),
     );
     column![
-        labels.wrap(),
-        container(Space::new())
-            .width(Length::Fill)
-            .height(1)
-            .style(move |_| style::fill(line)),
+        column![
+            labels.wrap(),
+            container(Space::new())
+                .width(Length::Fill)
+                .height(1)
+                .style(move |_| style::fill(line)),
+        ],
         body
     ]
     .spacing(8)
@@ -2219,6 +2272,45 @@ fn section<'a, M: Clone + 'a>(
         .local
         .shown(&key)
         .map_or(!cell.collapsed, |open| open == 1);
+    // In the sidebar, a channel list's category: its words 14 px semibold
+    // in the read channel's ink, the chevron after them, 12 px.
+    if matches!(
+        paint.slot,
+        Slot::VoicePanel | Slot::AccountPanel | Slot::SidebarBanner | Slot::AccountIdentity
+    ) {
+        let ink = theme.channel_read;
+        let heading = button(
+            row![
+                text(cell.text.clone())
+                    .size(14)
+                    .font(crate::fonts::SEMIBOLD)
+                    .color(ink)
+                    .wrapping(text::Wrapping::None),
+                paint.look.glyph(
+                    if open {
+                        crate::icons::Icon::ChevronDown
+                    } else {
+                        crate::icons::Icon::ChevronRight
+                    },
+                    12,
+                    ink,
+                ),
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center),
+        )
+        .padding([4, 0])
+        .on_press(message(Act::Local {
+            key,
+            value: usize::from(!open),
+        }))
+        .style(controls::ink_style(ink, theme.secondary));
+        let mut drawn = column![heading].spacing(4).width(Length::Fill);
+        if open {
+            drawn = drawn.push(rows_view(paint, &cell.rows, message));
+        }
+        return drawn.into();
+    }
     let mark = paint.look.glyph(
         if open {
             crate::icons::Icon::ChevronDown
@@ -2335,14 +2427,53 @@ fn trim(value: f64) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
-/// A cell's tone as the theme's colour.
+/// A colour a plugin gave words, moved toward the theme's text until it
+/// reads on the theme's ground (4.5:1, as `ui::READABLE`): a plugin can't know
+/// whether the theme is light or dark, so a pastel stays a pastel on a dark
+/// theme and darkens on a light one.
+pub fn readable(theme: &Theme, colour: Color) -> Color {
+    let ground = theme.chat;
+    let mut shown = colour;
+    for step in 1..=10 {
+        if contrast(shown, ground) >= 4.5 {
+            break;
+        }
+        shown = crate::theme::mix(theme.text, colour, step as f32 / 10.0);
+    }
+    Color {
+        a: colour.a,
+        ..shown
+    }
+}
+
+/// The contrast of two colours, as WCAG reckons it.
+fn contrast(a: Color, b: Color) -> f32 {
+    let lum = |colour: Color| {
+        let channel = |value: f32| {
+            if value <= 0.039_28 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(colour.r) + 0.7152 * channel(colour.g) + 0.0722 * channel(colour.b)
+    };
+    let (light, dark) = {
+        let (x, y) = (lum(a), lum(b));
+        if x > y { (x, y) } else { (y, x) }
+    };
+    (light + 0.05) / (dark + 0.05)
+}
+
+/// A cell's tone as the theme's colour; the warning tone, which some light
+/// themes make a pale orange, made readable on the ground ([`readable`]).
 pub fn tone_colour(theme: &Theme, tone: Tone) -> Color {
     match tone {
         Tone::Normal => theme.text,
         Tone::Muted => theme.muted,
         Tone::Accent => theme.accent,
         Tone::Success => theme.live,
-        Tone::Warning => theme.loud,
+        Tone::Warning => readable(theme, theme.loud),
         Tone::Danger => theme.danger,
         Tone::Link => theme.link,
     }

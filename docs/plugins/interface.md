@@ -276,23 +276,23 @@ widgets, so a theme styles a plugin's drawing as it styles Yapfast's.
 
 | Kind | What it draws | Its fields |
 | --- | --- | --- |
-| `text`, `muted`, `heading` | Markdown: bold, italic, strikethrough, inline code and links | `text` |
+| `text`, `muted`, `heading` | Markdown: bold, italic, strikethrough, inline code and links; with `icon`, one of Yapfast's icons before the words, 16 px in their tone (the secondary ink when plain), as a row's icon (in a notice, the notice's mark) | `text`, `icon` |
 | `title` | A dialog's or page's title, 20 px bold | `text` |
 | `caption` | A group's heading as Settings draws one (THEME, PROFILES): 12 px bold capitals in the muted ink, whatever case it was written in | `text` |
 | `code` | Monospaced text on the sunken ground | `text` |
 | `badge` | A small mark in its tone, as Yapfast's marks after a name are: a coloured tone or `colour` solid as the APP tag, `normal` and `muted` plain words; `variant` `ghost` or `link` plain, `primary`, `danger` or `success` solid; `icon` before its words, or alone without them | `text`, `tone`, `colour`, `variant`, `icon` |
-| `icon`, `image` | A picture, 16 px square or up to 240 × 135, round when `round` | `src`, `text` while it isn't there, `round` |
+| `icon`, `image` | A picture, 16 px square or up to 240 × 135, round when `round`; an `icon` cell with no `src` that names one of Yapfast's icons is that glyph, 16 px (or `width`), in its tone | `src`, `icon`, `text` while it isn't there, `round` |
 | `settings_form` | The manifest's settings form, drawn and saved as the plugin's page draws it, where this row is: only on the plugin's own settings page (`settings.page`), nothing anywhere else | `options`: the settings' keys it shows, every shown one when empty |
-| `tile` | A picture over its label in one card of a fixed width (96 px unless `width`), so a grid of them lines up, lit under the pointer and on the chosen ground while `selected`, as a picker's choices; a button when it has an `id` | `src`, `text`, `id`, and the picture fields below |
+| `tile` | A picture (or, with no `src`, one of Yapfast's icons by `icon`) over its label in one card of a fixed width (96 px unless `width`), so a grid of them lines up, lit under the pointer and on the chosen ground while `selected`, as a picker's choices; a button when it has an `id` | `src`, `text`, `id`, and the picture fields below |
 | `button`, `link` | A button, or a link's words | `id`, `text`, `enabled`, and a button's `icon`, `variant` and `small` |
 | `toggle` | The kit's switch, its label before it; with a `description`, Settings' own switch row: the label, the description under it, the switch at the row's end, and a click anywhere on the row flips it | `id`, `text`, `checked`, `description` |
 | `empty` | What a list or page shows with nothing in it, centred: one of Yapfast's icons (`icon`, 40 px and faint), what isn't there (`text`) and what to do about it (`description`) | `icon`, `text`, `description` |
-| `item` | One row of a list as Settings draws one: a picture (`src`, 32 px with a `description`, else 24; round when `round`), its name (`text`) with the `description` under it, and its `cells`, its actions, at the end, a button among them drawn small; with an `id` the whole row is pressed, lit while `selected`. Each line of the `description` is a line of its own; `width` sizes the picture, and a row with a `width` keeps the picture's box with Yapfast's avatar initial (the name's first letter, white, on the tint the name picks) when it has no `src` or its picture hasn't come, so a list with and without pictures lines up; `hover_src` is a picture shown large while the pointer rests on the small one; `small` is a player's compact row: the name 14 px semibold over 12 px lines, each on one line and cut short | `src`, `round`, `width`, `hover_src`, `text`, `description`, `cells`, `id`, `selected`, `small` |
+| `item` | One row of a list as Settings draws one: a picture (`src`, 32 px with a `description`, else 24; round when `round`), its name (`text`, semibold, as a list's names are) with the `description` under it, and its `cells`, its actions, at the end, a button among them drawn small; with an `id` the whole row is pressed, lit while `selected`. Each line of the `description` is a line of its own; `width` sizes the picture, and a row with a `width` keeps the picture's box with Yapfast's avatar initial (the name's first letter, white, on the tint the name picks) when it has no `src` or its picture hasn't come, so a list with and without pictures lines up; `hover_src` is a picture shown large while the pointer rests on the small one; `small` is a player's compact row: the name 14 px semibold over 12 px lines, each on one line and cut short | `src`, `round`, `width`, `hover_src`, `text`, `description`, `cells`, `id`, `selected`, `small` |
 | `setting` | A setting's row as Settings draws one: `text` (15 px) with `description` (13 px, muted) under it at the start, and its `cells`, the controls, at the end, a button among them drawn small | `text`, `description`, `cells` |
 | `select` | Its options as a row of buttons, the chosen one lit | `id`, `options`, `value` |
 | `segmented` | Settings' own row of choices: its options side by side on the sunken ground, the chosen one raised and bold, for two to four short options worth seeing at once; its label over it when `text` has one | `id`, `options`, `value`, `text` |
 | `dropdown` | The kit's drop-down, its label over it, 200 px or its row's width with `fill`; with `icons`, a round picture before each option's name (a server's icon, a person's avatar), one `src` per option by its place, an empty one none | `id`, `text`, `options`, `value`, `icons`, `fill` |
-| `input` | A one-line field | `id`, `text` (its placeholder), `value` |
+| `input` | A one-line field, Yapfast's own (`form::field`: the sunken ground, no edge at rest, the accent ring with the keys); on the plugin's settings page, whose cards may be the field's colour, with a 1 px edge | `id`, `text` (its placeholder), `value` |
 | `textarea` | A field of four lines, its label over it | `id`, `text`, `value` |
 | `number` | A field with − and + beside it | `id`, `text`, `value`, `min`, `max`, `step` |
 | `color` | A swatch, the `#rrggbb` field and eight colours to pick | `id`, `text`, `value` |
@@ -302,8 +302,8 @@ widgets, so a theme styles a plugin's drawing as it styles Yapfast's.
 | `list` | Its items, numbered when `ordered`, each markdown | `items`, `ordered` |
 | `table` | Its column names over its rows, each cell markdown | `header`, `table` |
 | `grid` | Its cells in `columns` (1 to 8) of equal width | `cells`, `columns` |
-| `tabs` | Its tabs' labels, and the chosen tab's rows | `id`, `tabs`: `{ "label", "rows" }` |
-| `section` | A heading that folds its rows open and shut | `id`, `text`, `rows`, `collapsed` |
+| `tabs` | Its tabs' labels as Yapfast's own tabs (`controls::tab`, as a full profile's: bold in the text's ink with a 2 px bar under it while chosen, the muted ink otherwise, 20 px apart) over a line, and the chosen tab's rows | `id`, `tabs`: `{ "label", "rows" }` |
+| `section` | A heading that folds its rows open and shut; in the sidebar's slots (the voice and account panels, the sidebar banner) a channel list's category heading: 14 px semibold in the read channel's ink, the chevron after it | `id`, `text`, `rows`, `collapsed` |
 | `divider`, `spacer` | A line, or a gap | |
 
 A button's `variant` is its face, as Yapfast's own buttons have them:
@@ -316,7 +316,7 @@ is on it, as a list row's Remove), `link` (the accent's words) or `success`. A
 A button may name one of Yapfast's own icons in `icon` — `previous`, `play`,
 `shuffle`, `repeat`, `repeat-one`,
 `pause`, `next`, `stop`, `volume`, `volume-off`, `music`, `star`, `bell`,
-`pin`, `link`, `download`, `refresh`, `search`, `settings`, `inbox`, `users`, `user`, `message`, `image`, `clock`, `eye`, `eye-off`, `shield`, `file`, `sticker`, `gif`, `trash`, `copy`, `pencil`, `plus`, `check`, `close`, `mic`, `hash`, `palette`, `history`, `ban`, `at`, `calendar`, `globe`, `smile`, `forward`, `bell-off`, `pin-off`, `folder`, `headphones`, `mic-off`, `crown`, `gamepad`, `lock` or `reply` — and is drawn as
+`pin`, `link`, `download`, `refresh`, `search`, `settings`, `inbox`, `users`, `user`, `message`, `image`, `clock`, `eye`, `eye-off`, `shield`, `file`, `sticker`, `gif`, `trash`, `copy`, `pencil`, `plus`, `check`, `close`, `mic`, `hash`, `palette`, `history`, `ban`, `at`, `calendar`, `globe`, `smile`, `forward`, `bell-off`, `pin-off`, `folder`, `headphones`, `mic-off`, `crown`, `gamepad`, `lock`, `reply`, `translate`, `bold`, `italic`, `strikethrough`, `code`, `pencil-off`, `text-case`, `bot`, `sparkles`, `chevron-left`, `chevron-right`, `id`, `external` or `chain` — and is drawn as
 an icon button with its `text` as what the tooltip and a screen reader say, so
 it looks like the buttons beside it (28 px, or `width` across with a glyph
 three quarters of that; `selected` draws its glyph in its tone, the accent's
@@ -418,7 +418,12 @@ or style `colour` for only those, and a widget cell's `colour` (its words, or
 a badge's ink). A `swatch` cell shows a colour without choosing one: a small
 square of `colour`, with `text` beside it, as a role's dot. A colour that
 isn't one refuses a decoration, as a tone that isn't one does; a cell's is
-left out. Nothing clamps the contrast: the plugin's colour is what's drawn.
+left out. A plugin can't know whether the theme is light or dark, so the
+colour of a cell's words and of an annotation is moved toward the theme's text
+until it reads on the theme's ground at 4.5:1 (`plugin_tree::readable`): a
+pastel stays itself on a dark theme and darkens on a light one. The warning
+tone goes through the same, as some light themes make it a pale orange. A
+mark's and a badge's colours, and a badge's ground, are drawn as given.
 
 ## Decorating messages
 
@@ -695,7 +700,7 @@ count of changes moved, and only the message rows whose decorations changed.
 | Person menu | `menu.user` | A person's menu, the same way | 4 buttons or toggles | 4 | 64 |
 | Profile section | `profile.section` | On a person's card and full profile, after Yapfast's own sections (Member Since, Roles, the note), each one of the card's own sections (`profile::body::section_box`): its title, as written, in the card's ink (a theme's section frame round it), the drawing's first row when that is a title, heading or caption alone, else the plugin's name; in the card's own inks on a person's profile colours | Any widget | 4 | 256 |
 | Voice panel | `voice.panel` | In the voice panel over the account while in a call, on a line under Yapfast's buttons | 3 buttons | 4 | 64 |
-| Account panel | `account.panel` | Over the account at the sidebar's foot, always shown, in or out of a call: 12 px in with a line under it, as Vencord's players there, the plugin named in a tooltip beside it: a small player, a status, buttons | Any widget | 2 | 64 |
+| Account panel | `account.panel` | Over the account at the sidebar's foot, always shown, in or out of a call: on the voice panel's ground, 12 px in with a line under it, as Vencord's players there, the plugin named in a tooltip beside it: a small player, a status, buttons | Any widget | 2 | 64 |
 | Call controls | `call.actions` | In a call's controls, after a line, before Leave, an icon button drawn as Mute is (`controls::round_button`: 52 px round, a 22 px glyph in the text's ink, the live wash while `selected`) | 2 buttons | 2 | 64 |
 | Picker tab | `picker.tab` | A tab of the composer's emoji and sticker picker, named by the plugin, after Yapfast's three, its drawing from the panel's edge | Any widget | 4 | 256 |
 | Settings page | `settings.page` | The plugin's own page under Settings → Plugins ([settings](settings.md#a-plugins-own-page)) | Any widget | its own | 256 |
@@ -730,7 +735,8 @@ A guest asks with `ui.set_slot` and `ui.clear_slot`; `ui.notice` and
 Yapfast's own notices are: the notice's mark (the warning triangle in the
 accent) unless the drawing starts with an icon or a picture of its own (a
 text cell naming an icon, as a `ui.toast` with `icon` makes, an image, a list
-row with a picture), the drawing with its words at 15 px, and Dismiss, whose
+row with a picture) or is more than a line of words, the drawing (a framed
+row in it drawn without its card, as a notice has none) with its words at 15 px, and Dismiss, whose
 tooltip names the plugin. Yapfast's warning about a plugin and Discord's rate
 limits is the first of them. A toast that names a `room` or an `id`
 (`ui::Click` on its tree, set by the bridge) takes a click anywhere its own

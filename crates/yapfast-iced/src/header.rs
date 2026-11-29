@@ -458,7 +458,7 @@ fn labelled_topic_line<'a>(ctx: crate::ctx::Ctx<'a>, topic: &'a Body) -> Element
 fn header_icon_button<'a>(
     ctx: crate::ctx::Ctx<'a>,
     icon: Icon,
-    label: &'static str,
+    label: impl Into<std::borrow::Cow<'a, str>>,
     message: impl Into<Option<Message>>,
     lit: bool,
 ) -> Element<'a, Message> {
@@ -653,10 +653,26 @@ fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
             if let Some((plugin, input)) =
                 crate::plugins_ui::chosen(overrides, *plugin, &button.action, target)
             {
-                // Named on hover, so a plugin's button can't pass for
-                // Yapfast's own.
-                buttons.push(
-                    iced::widget::tooltip(
+                // With an icon, one of the header's own icon buttons, its
+                // label and plugin in its tooltip; else its words, named on
+                // hover, so a plugin's button can't pass for Yapfast's own.
+                let icon = button
+                    .icon
+                    .as_deref()
+                    .and_then(crate::plugin_tree::kit_icon);
+                buttons.push(match icon {
+                    Some(icon) => header_icon_button(
+                        ctx,
+                        icon,
+                        format!(
+                            "{} \u{b7} {}",
+                            button.label,
+                            crate::plugin_slots::credit_line(&plugin.name)
+                        ),
+                        Some(Message::Plugin(input)),
+                        false,
+                    ),
+                    None => iced::widget::tooltip(
                         controls::action(
                             theme,
                             button.label.clone(),
@@ -668,7 +684,7 @@ fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
                         iced::widget::tooltip::Position::Bottom,
                     )
                     .into(),
-                );
+                });
             }
         }
     }

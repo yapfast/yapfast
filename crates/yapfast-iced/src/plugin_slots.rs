@@ -541,17 +541,21 @@ fn plugin_strip<'a>(
     }
 }
 
-/// Whether a drawing starts with a mark of its own (a text with one of
-/// Yapfast's icons, a picture, a list row with one), which then leads its
-/// strip in the notice mark's place.
+/// Whether a drawing leads itself rather than taking the notice's mark: it
+/// starts with a mark of its own (a text with one of Yapfast's icons, a
+/// picture, a list row with one), or it is more than one line of words (a
+/// notification with its picture and lines), which the mark would only
+/// stand beside.
 fn leads_itself(tree: &Tree) -> bool {
     let Some(first) = tree.rows.first().and_then(|row| row.cells.first()) else {
         return false;
     };
+    let one_line =
+        tree.rows.len() == 1 && matches!(first.kind, Kind::Text | Kind::Muted | Kind::Heading);
     match first.kind {
         Kind::Icon | Kind::Image => true,
         Kind::Item => !first.src.is_empty() || first.width.is_some(),
-        _ => plugin_tree::kit_icon(&first.icon).is_some(),
+        _ => plugin_tree::kit_icon(&first.icon).is_some() || !one_line,
     }
 }
 
@@ -1159,7 +1163,7 @@ pub fn under_message<'a>(
                 .and_then(yapfast_plugin_api::text::colour)
                 .map_or_else(
                     || plugin_tree::tone_colour(theme, annotation_tone(&annotation.tone)),
-                    style::hex,
+                    |colour| plugin_tree::readable(theme, style::hex(colour)),
                 );
             part = part.push(
                 text(annotation.text.clone())
@@ -1483,11 +1487,14 @@ pub fn account_panel<'a>(ctx: Ctx<'a>, subject: &'a str) -> Option<Element<'a, M
     let theme = ctx.look.theme;
     let mut panels = column![].width(Length::Fill);
     let mut any = false;
+    // On the voice panel's ground, as the panel over the account is.
+    let ground = theme.panel;
     for (drawn, plugin) in shown(ctx, Slot::AccountPanel) {
         let body = container(draw(ctx, drawn, plugin, subject))
             .padding(12)
             .width(Length::Fill)
-            .clip(true);
+            .clip(true)
+            .style(move |_| style::fill(ground));
         panels = panels.push(
             tooltip(
                 body,
