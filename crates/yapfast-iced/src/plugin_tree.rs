@@ -160,7 +160,7 @@ pub struct Paint<'a> {
     /// there: a toast's words as a notice's, a dialog's as a dialog's.
     pub slot: yapfast_core::plugins::slots::Slot,
     /// The plugin's name, which its buttons among Yapfast's own say in their
-    /// tooltips; empty on its own settings page.
+    /// tooltips with the credits on (`plugin_credits`); empty otherwise.
     pub owner: &'a str,
 }
 
@@ -509,7 +509,9 @@ fn cell_view<'a, M: Clone + 'a>(
     message: &Sender<'a, M>,
 ) -> Element<'a, M> {
     let drawn = cell_body(paint, cell, message);
-    if cell.tooltip.is_empty() {
+    // An icon button says its tooltip itself, as Yapfast's do: a second one
+    // round it would show both at once.
+    if cell.tooltip.is_empty() || (cell.kind == Kind::Button && kit_icon(&cell.icon).is_some()) {
         return drawn;
     }
     tooltip(
@@ -1249,14 +1251,20 @@ fn icon_cell<'a, M: Clone + 'a>(
         Slot::Composer | Slot::HoverBar => theme.text,
         _ => theme.accent,
     };
-    // Among Yapfast's own buttons, the tooltip says whose it is too.
+    // One tooltip, as Yapfast's own buttons have: the cell's tooltip, else
+    // its words; with the credits on, among Yapfast's own buttons, whose it
+    // is too.
+    let said = if cell.tooltip.is_empty() {
+        &cell.text
+    } else {
+        &cell.tooltip
+    };
     let label: String = match paint.slot {
         Slot::Composer | Slot::HoverBar | Slot::CallActions if !paint.owner.is_empty() => format!(
-            "{} \u{b7} {}",
-            cell.text,
+            "{said} \u{b7} {}",
             crate::plugin_slots::credit_line(paint.owner)
         ),
-        _ => cell.text.clone(),
+        _ => said.clone(),
     };
     match paint.slot {
         Slot::Composer => crate::composer::composer_face(

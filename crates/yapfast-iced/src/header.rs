@@ -664,11 +664,15 @@ fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
                     Some(icon) => header_icon_button(
                         ctx,
                         icon,
-                        format!(
-                            "{} \u{b7} {}",
-                            button.label,
-                            crate::plugin_slots::credit_line(&plugin.name)
-                        ),
+                        if ctx.layout.plugin_credits {
+                            format!(
+                                "{} \u{b7} {}",
+                                button.label,
+                                crate::plugin_slots::credit_line(&plugin.name)
+                            )
+                        } else {
+                            button.label.clone()
+                        },
                         Some(Message::Plugin(input)),
                         false,
                     ),

@@ -322,9 +322,11 @@ it looks like the buttons beside it (28 px, or `width` across with a glyph
 three quarters of that; `selected` draws its glyph in its tone, the accent's
 when `normal`, as Yapfast's toggles show they're on, on no ground). Beside the
 composer, on the hover bar and in a call it is drawn by that row's own builder,
-and its tooltip names its plugin too (*Translate · Translator plugin*). A name
-this build doesn't have draws the text. In the voice panel each button is a tile of the panel's own row, its
-tooltip naming the plugin (*Next song · Controls plugin*).
+with one tooltip, as Yapfast's own: the cell's `tooltip`, else its words (with
+**Name the plugin over what it draws** on, its plugin too: *Translate ·
+Translator plugin*). A name this build doesn't have draws the text. In the
+voice panel each button is a tile of the panel's own row, its tooltip saying
+what it does the same way.
 
 Rows are 6 px apart, and a few stand further from what is over them, as
 Settings' own groups do: 16 px over a row that starts with a `caption`, and 12

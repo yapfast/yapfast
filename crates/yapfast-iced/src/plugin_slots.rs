@@ -172,7 +172,13 @@ impl Kept {
             images: &self.images,
             plugin: &plugin.id,
             slot,
-            owner: &plugin.name,
+            // A button's tooltip names its plugin only with the credits on:
+            // Yapfast's own buttons say what they do and nothing more.
+            owner: if ctx.layout.plugin_credits {
+                &plugin.name
+            } else {
+                ""
+            },
         }
     }
 
@@ -756,7 +762,11 @@ pub fn dock_buttons<'a>(
             } else {
                 &cell.tooltip
             };
-            let label = format!("{said} \u{b7} {} plugin", plugin.name);
+            let label = if ctx.layout.plugin_credits {
+                format!("{said} \u{b7} {}", credit_line(&plugin.name))
+            } else {
+                said.clone()
+            };
             let press = cell.enabled.then(|| {
                 message(Act::Set {
                     id: cell.id.clone(),
