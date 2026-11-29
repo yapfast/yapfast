@@ -785,7 +785,16 @@ fn cell_body<'a, M: Clone + 'a>(
             let message = message.clone();
             let pressed = id.clone();
             let submitted = set(value.to_owned());
-            boxed_field(theme, format!("plugin-cell-{id}"), &cell.text, value)
+            // Yapfast's own field (`form::field`): on its sunken ground with
+            // no edge at rest, as a dialog's and a page's are; only on the
+            // plugin's settings page, whose cards can be the field's own
+            // colour, a 1 px edge shows where it is.
+            let field = if paint.slot == Slot::SettingsPage {
+                boxed_field(theme, format!("plugin-cell-{id}"), &cell.text, value)
+            } else {
+                form::field(theme, format!("plugin-cell-{id}"), &cell.text, value)
+            };
+            field
                 .on_input(move |text| {
                     message(Act::Edit {
                         id: pressed.clone(),

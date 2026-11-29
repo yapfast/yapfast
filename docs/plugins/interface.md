@@ -292,7 +292,7 @@ widgets, so a theme styles a plugin's drawing as it styles Yapfast's.
 | `select` | Its options as a row of buttons, the chosen one lit | `id`, `options`, `value` |
 | `segmented` | Settings' own row of choices: its options side by side on the sunken ground, the chosen one raised and bold, for two to four short options worth seeing at once; its label over it when `text` has one | `id`, `options`, `value`, `text` |
 | `dropdown` | The kit's drop-down, its label over it, 200 px or its row's width with `fill`; with `icons`, a round picture before each option's name (a server's icon, a person's avatar), one `src` per option by its place, an empty one none | `id`, `text`, `options`, `value`, `icons`, `fill` |
-| `input` | A one-line field | `id`, `text` (its placeholder), `value` |
+| `input` | A one-line field, Yapfast's own (`form::field`: the sunken ground, no edge at rest, the accent ring with the keys); on the plugin's settings page, whose cards may be the field's colour, with a 1 px edge | `id`, `text` (its placeholder), `value` |
 | `textarea` | A field of four lines, its label over it | `id`, `text`, `value` |
 | `number` | A field with − and + beside it | `id`, `text`, `value`, `min`, `max`, `step` |
 | `color` | A swatch, the `#rrggbb` field and eight colours to pick | `id`, `text`, `value` |
