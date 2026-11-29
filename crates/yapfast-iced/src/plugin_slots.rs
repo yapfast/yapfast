@@ -521,13 +521,34 @@ fn plugin_strip<'a>(
     });
     // A drawing wider than the strip is cut at its edge rather than
     // pushing Dismiss out of the window.
-    let body = container(credited_over(
-        ctx,
-        plugin,
-        draw(ctx, drawn, plugin, subject),
-    ))
-    .width(Length::Fill)
-    .clip(true);
+    // Several lines (a stack of toasts) are one strip: Dismiss sits with
+    // the first line, as a notice's does, not in the middle of the block.
+    let (first, below) = match drawn.tree.rows.split_first() {
+        Some((first, rest)) if !rest.is_empty() => {
+            let paint = ctx.plugin_kept.paint(ctx, plugin, drawn.slot);
+            (
+                plugin_tree::draw_rows(
+                    paint,
+                    std::slice::from_ref(first),
+                    acted(&plugin.id, drawn.slot, subject),
+                ),
+                Some(
+                    container(plugin_tree::draw_rows(
+                        paint,
+                        rest,
+                        acted(&plugin.id, drawn.slot, subject),
+                    ))
+                    .width(Length::Fill)
+                    .clip(true)
+                    .into(),
+                ),
+            )
+        }
+        _ => (draw(ctx, drawn, plugin, subject), None),
+    };
+    let body = container(credited_over(ctx, plugin, first))
+        .width(Length::Fill)
+        .clip(true);
     let dismiss = tooltip(
         controls::action(
             theme,
@@ -540,7 +561,7 @@ fn plugin_strip<'a>(
         tooltip::Position::Bottom,
     )
     .gap(6);
-    let strip = crate::banners::strip(ctx, lead, body.into(), [dismiss.into()]);
+    let strip = crate::banners::stack(ctx, lead, body.into(), below, [dismiss.into()]);
     // A toast that named a room or an id takes a click anywhere a widget of
     // its own or Dismiss doesn't, which those capture first.
     match &drawn.tree.click {

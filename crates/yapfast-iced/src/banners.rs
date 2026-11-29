@@ -132,8 +132,27 @@ pub fn strip<'a>(
     body: Element<'a, Message>,
     ends: impl IntoIterator<Item = Element<'a, Message>>,
 ) -> Element<'a, Message> {
+    stack(ctx, lead, body, None, ends)
+}
+
+/// [`strip`] over several lines: `body` is the first, with the icon before
+/// it and the buttons at its end, and `below` the lines after it, under the
+/// first line's words, so the buttons answer the first line and not the
+/// middle of the stack.
+pub fn stack<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    lead: Option<Element<'a, Message>>,
+    body: Element<'a, Message>,
+    below: Option<Element<'a, Message>>,
+    ends: impl IntoIterator<Item = Element<'a, Message>>,
+) -> Element<'a, Message> {
     let raised = banner_ground(ctx);
-    let mut line = row![].spacing(12).align_y(Alignment::Center);
+    let indent = if lead.is_some() {
+        LEAD as f32 + SPACING
+    } else {
+        0.0
+    };
+    let mut line = row![].spacing(SPACING).align_y(Alignment::Center);
     if let Some(lead) = lead {
         line = line.push(lead);
     }
@@ -141,7 +160,20 @@ pub fn strip<'a>(
     for end in ends {
         line = line.push(end);
     }
-    container(line)
+    let lines: Element<'a, Message> = match below {
+        Some(below) => iced::widget::column![
+            line,
+            container(below).padding(iced::Padding {
+                left: indent,
+                right: 8.0,
+                ..iced::Padding::ZERO
+            }),
+        ]
+        .spacing(4)
+        .into(),
+        None => line.into(),
+    };
+    container(lines)
         .padding(iced::Padding {
             top: 6.0,
             bottom: 6.0,
@@ -155,6 +187,9 @@ pub fn strip<'a>(
         })
         .into()
 }
+
+/// How far apart a strip's icon, words and buttons are.
+const SPACING: f32 = 12.0;
 
 /// A banner's ground: the raised paint, a theme's gradient included, as
 /// Slint's `Banner` (`Theme.raised-fill`).
