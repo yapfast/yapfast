@@ -147,6 +147,11 @@ pub struct When {
     /// The person the menu is about has the role with this id.
     #[serde(default)]
     pub role: Option<String>,
+    /// One of the plugin's own settings: the row shows only while it holds.
+    /// The window tests it when it builds the plugin's changes, which a
+    /// change to the settings makes it do again ([`When::setting_holds`]).
+    #[serde(default)]
+    pub setting: Option<Box<yapfast_plugin_api::manifest::SettingTest>>,
 }
 
 /// A network as a manifest names it.
@@ -170,6 +175,35 @@ pub struct Subject<'a> {
 }
 
 impl When {
+    /// Whether the setting test holds against the plugin's settings, as
+    /// `settings.get` reads them; a row without one always does. A setting
+    /// the plugin doesn't have fails every test but `empty`.
+    pub fn setting_holds(&self, values: &serde_json::Value) -> bool {
+        let Some(test) = &self.setting else {
+            return true;
+        };
+        let value = values.get(&test.setting);
+        let empty = |value: Option<&serde_json::Value>| match value {
+            None | Some(serde_json::Value::Null) => true,
+            Some(serde_json::Value::String(text)) => text.is_empty(),
+            Some(serde_json::Value::Array(rows)) => rows.is_empty(),
+            Some(_) => false,
+        };
+        if let Some(wanted) = &test.is {
+            return value == Some(wanted);
+        }
+        if let Some(unwanted) = &test.not {
+            return value.is_some_and(|value| value != unwanted);
+        }
+        if let Some(any) = &test.any {
+            return value.is_some_and(|value| any.contains(value));
+        }
+        if let Some(wanted) = test.empty {
+            return empty(value) == wanted;
+        }
+        true
+    }
+
     pub fn matches(&self, subject: &Subject<'_>) -> bool {
         let network = self
             .network
@@ -1179,6 +1213,9 @@ pub enum Kind {
     Textarea,
     /// A colour, `#rrggbb`, chosen from swatches or typed.
     Color,
+    /// A colour shown, not chosen: a small square of `colour` with `text`
+    /// beside it, as a role's dot.
+    Swatch,
     /// Something is happening: a turning mark beside `text`.
     Spinner,
     /// `items`, each markdown, numbered when `ordered`.
@@ -1394,6 +1431,10 @@ pub struct Cell {
     pub description: String,
     #[serde(default)]
     pub tone: Tone,
+    /// Its own colour, `#rrggbb`, in place of the tone's ink, on the cells
+    /// that draw words or a badge; a swatch's colour.
+    #[serde(default)]
+    pub colour: String,
     /// An input's text, a select's chosen option, a slider's or a progress
     /// bar's number.
     #[serde(default)]
@@ -1607,6 +1648,7 @@ impl Default for Cell {
             text: String::new(),
             description: String::new(),
             tone: Tone::Normal,
+            colour: String::new(),
             value: String::new(),
             checked: false,
             enabled: true,
@@ -1777,6 +1819,10 @@ fn check_cell(cell: &mut Cell, depth: usize, most: usize) -> Result<(), String> 
     cell.description = words(&cell.description);
     cell.value = words(&cell.value);
     cell.tooltip = line(&cell.tooltip, TOOLTIP_CHARS);
+    // A colour that isn't one is left out, as an icon that isn't is.
+    if yapfast_plugin_api::text::colour(&cell.colour).is_none() {
+        cell.colour.clear();
+    }
     if !ICONS.contains(&cell.icon.as_str()) {
         cell.icon.clear();
     }
@@ -1898,6 +1944,28 @@ fn check_cell(cell: &mut Cell, depth: usize, most: usize) -> Result<(), String> 
         _ => {}
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod setting_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn when(test: serde_json::Value) -> When {
+        serde_json::from_value(json!({ "setting": test })).expect("a when")
+    }
+
+    #[test]
+    fn a_row_follows_the_plugins_setting() {
+        let values = json!({ "place_avatars": true, "mode": "copy", "list": [] });
+        assert!(When::default().setting_holds(&values));
+        assert!(when(json!({ "setting": "place_avatars", "is": true })).setting_holds(&values));
+        assert!(!when(json!({ "setting": "place_avatars", "is": false })).setting_holds(&values));
+        assert!(when(json!({ "setting": "mode", "in": ["copy", "open"] })).setting_holds(&values));
+        assert!(when(json!({ "setting": "mode", "not": "open" })).setting_holds(&values));
+        assert!(when(json!({ "setting": "list", "empty": true })).setting_holds(&values));
+        assert!(!when(json!({ "setting": "gone", "is": true })).setting_holds(&values));
+    }
 }
 
 #[cfg(test)]

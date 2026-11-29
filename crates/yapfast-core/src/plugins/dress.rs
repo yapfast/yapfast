@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use yapfast_plugin_api::identity::Identity;
+use yapfast_plugin_api::identity::{Identity, IdentityPlace};
 
 use crate::chat::{ChatMember, ChatMessage};
 use crate::mention::{Mentioned, Target};
@@ -23,7 +23,9 @@ pub type Lookup<'a> = dyn Fn(&str) -> Option<Arc<Identity>> + 'a;
 pub fn message(message: &ChatMessage, look: &Lookup<'_>) -> Option<ChatMessage> {
     let author = crate::discord::sender_user(&message.sender)
         .filter(|user| !user.is_empty())
-        .and_then(look);
+        .and_then(look)
+        .map(|identity| identity.at(IdentityPlace::Message))
+        .filter(|identity| !identity.is_empty());
     let mentions = mentions(&message.body, &message.mentions, look);
     if author.is_none() && mentions.is_none() {
         return None;
@@ -66,7 +68,8 @@ pub fn mentions(
         let Target::User(person) = &mention.target else {
             continue;
         };
-        let Some(identity) = look(person) else {
+        let Some(identity) = look(person).map(|identity| identity.at(IdentityPlace::Mention))
+        else {
             continue;
         };
         if let Some(colour) = identity.name_colour {
@@ -126,7 +129,7 @@ pub fn mentions(
 
 /// A member as a plugin says they look; none when nothing changes.
 pub fn member(member: &ChatMember, look: &Lookup<'_>) -> Option<ChatMember> {
-    let identity = look(&member.id)?;
+    let identity = look(&member.id)?.at(IdentityPlace::MemberList);
     let mut dressed = member.clone();
     if let Some(name) = &identity.display_name {
         dressed.name.clone_from(name);

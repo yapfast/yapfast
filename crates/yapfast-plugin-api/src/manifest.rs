@@ -386,6 +386,10 @@ pub struct WhenClause {
     /// A role id the person the menu is about has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
+    /// One of the plugin's own settings, tested as a setting's `when` tests
+    /// another: the row shows only while it holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setting: Option<SettingTest>,
 }
 
 /// A network as a manifest names it.
@@ -705,7 +709,7 @@ pub enum SettingTests {
 }
 
 /// One test over another setting's value.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SettingTest {
     /// The key of the setting whose value is tested.

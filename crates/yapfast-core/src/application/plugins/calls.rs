@@ -119,7 +119,11 @@ impl Application {
                     },
                     None => yapfast_plugin_api::call::HostReturn::Unsupported,
                 };
-                (Vec::new(), answer)
+                let mut effects = vec![AppEffect::Plugin(Effect::Page)];
+                if self.plugin_menus_follow_settings(plugin.as_str()) {
+                    effects.push(AppEffect::Plugin(Effect::Interface));
+                }
+                (effects, answer)
             }
             AppCall::RetainStyle(style) => {
                 let look = &mut self.state.retained_look;

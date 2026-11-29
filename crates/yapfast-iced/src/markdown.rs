@@ -48,6 +48,8 @@ pub struct Run {
     pub link: Option<String>,
     /// A mention's colour, `0xrrggbb`.
     pub color: Option<u32>,
+    /// A plugin's ground behind the words, `0xrrggbb`.
+    pub ground: Option<u32>,
     /// A spoiler not yet revealed: covered, its link reveals it.
     pub hidden: bool,
     /// A custom emoji: the address of its picture, and its `:name:`. Its
@@ -140,6 +142,9 @@ pub struct Mark {
     pub url: Option<String>,
     /// A line on hover.
     pub tip: Option<String>,
+    /// The words' colour and a ground behind them, `0xRRGGBB`.
+    pub colour: Option<u32>,
+    pub ground: Option<u32>,
 }
 
 /// Everything plugins lay over a message's text: styles over its words,
@@ -231,6 +236,8 @@ pub enum MarkLook {
     Link,
     Wiggle,
     Rainbow,
+    /// Only the mark's colour and ground.
+    Colour,
 }
 
 /// Where plugins' spoilers count from in a message, past any it has of its
@@ -321,6 +328,15 @@ fn marks(body: &mut Body, marks: &[Mark], item: &str, revealed: &impl Fn(usize) 
                     }
                     MarkLook::Wiggle => marked.motion = Some(Motion::Wiggle),
                     MarkLook::Rainbow => marked.motion = Some(Motion::Rainbow),
+                    MarkLook::Colour => {}
+                }
+                if !marked.hidden {
+                    if mark.colour.is_some() {
+                        marked.color = mark.colour;
+                    }
+                    if mark.ground.is_some() {
+                        marked.ground = mark.ground;
+                    }
                 }
                 if !marked.hidden {
                     marked.tip.clone_from(&mark.tip);
@@ -570,6 +586,7 @@ impl Run {
             && self.code == other.code
             && self.link == other.link
             && self.color == other.color
+            && self.ground == other.ground
             && self.hidden == other.hidden
             && self.highlight == other.highlight
             && self.motion == other.motion
@@ -1126,6 +1143,7 @@ fn inline(markdown: &str) -> Vec<Run> {
                 .is_some_and(|link| spoiler::target(link).is_some()),
             link,
             color: style.colors.last().copied(),
+            ground: None,
             emoji: None,
             highlight: false,
             #[cfg(feature = "plugins")]
@@ -1393,6 +1411,11 @@ impl<'c> crate::ctx::Ctx<'c> {
         if run.highlight {
             piece = piece
                 .background(SEARCH_HIGHLIGHT)
+                .border(crate::style::round(2));
+        }
+        if let Some(ground) = run.ground {
+            piece = piece
+                .background(crate::style::hex(ground))
                 .border(crate::style::round(2));
         }
         piece
@@ -1783,6 +1806,8 @@ let x = 1;
                     look,
                     url: url.map(str::to_owned),
                     tip: Some("why".to_owned()),
+                    colour: None,
+                    ground: None,
                 })
                 .collect(),
             ..Decor::default()

@@ -405,7 +405,8 @@ fn cell_body<'a, M: Clone + 'a>(
     message: &Sender<'a, M>,
 ) -> Element<'a, M> {
     let theme = paint.look.theme;
-    let ink = tone_colour(theme, cell.tone);
+    let ink = yapfast_plugin_api::text::colour(&cell.colour)
+        .map_or_else(|| tone_colour(theme, cell.tone), crate::style::hex);
     let set = {
         let message = message.clone();
         let id = cell.id.clone();
@@ -658,6 +659,31 @@ fn cell_body<'a, M: Clone + 'a>(
             labelled_above(theme, &cell.text, area.into())
         }
         Kind::Color => colour(paint, cell, message),
+        Kind::Swatch => {
+            let shown = yapfast_plugin_api::text::colour(&cell.colour)
+                .map_or(theme.faint, crate::style::hex);
+            let edge = theme.line;
+            let square = container(Space::new())
+                .width(14)
+                .height(14)
+                .style(move |_| container::Style {
+                    background: Some(shown.into()),
+                    border: iced::Border {
+                        radius: 4.0.into(),
+                        width: 1.0,
+                        color: edge,
+                    },
+                    ..container::Style::default()
+                });
+            if cell.text.is_empty() {
+                square.into()
+            } else {
+                row![square, prose(theme, &cell.text, 14.0, theme.text, false)]
+                    .spacing(6)
+                    .align_y(Alignment::Center)
+                    .into()
+            }
+        }
         Kind::Slider => {
             let span = (cell.max - cell.min).max(f32::EPSILON);
             let position =

@@ -528,6 +528,16 @@ impl App {
         // A plugin whose changes to Yapfast's look the person turned off
         // keeps its rows and buttons.
         crate::plugins_ui::without_looks(&mut manifests, &self.layout.plugin_looks_off);
+        // A menu row that follows one of its plugin's settings shows only
+        // while the setting says so.
+        for manifest in manifests
+            .iter_mut()
+            .filter(|manifest| manifest.menus_follow_settings())
+        {
+            if let Some(values) = self.client.app.plugin_setting_values(&manifest.id) {
+                manifest.keep_menus_for(&values);
+            }
+        }
         // A plugin turned off where the person is changes nothing of the
         // window there: its colours, parts, rows and buttons come back when
         // they're somewhere it runs.

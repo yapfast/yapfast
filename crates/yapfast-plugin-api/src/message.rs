@@ -429,6 +429,9 @@ pub struct Annotation {
     /// which is Yapfast's own.
     #[serde(default)]
     pub tone: String,
+    /// A colour of its own, `#rrggbb`, in place of the tone's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
 }
 
 impl Annotation {
@@ -456,6 +459,7 @@ impl Annotation {
             ));
         }
         crate::text::check(text).map_err(|why| format!("its annotation: {why}"))?;
+        crate::text::check_colour("its annotation's colour", annotation.colour.as_deref())?;
         annotation.text = text.to_owned();
         if annotation.tone.is_empty() {
             annotation.tone = "muted".to_owned();
@@ -482,6 +486,12 @@ pub struct AuthorBadge {
     /// A word on hover, as a badge's description.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub tooltip: String,
+    /// A colour of its own, `#rrggbb`, in place of the tone's: the badge's
+    /// ground and, unless `text_colour` says, its words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_colour: Option<String>,
 }
 
 impl AuthorBadge {
@@ -515,6 +525,11 @@ impl AuthorBadge {
             if badge.tooltip.chars().count() > Annotation::MAX_CHARS {
                 return Err("an author badge's tooltip is too long".to_owned());
             }
+            crate::text::check_colour("an author badge's colour", badge.colour.as_deref())?;
+            crate::text::check_colour(
+                "an author badge's text colour",
+                badge.text_colour.as_deref(),
+            )?;
             if badge.tone.is_empty() {
                 badge.tone = "accent".to_owned();
             }
@@ -544,6 +559,10 @@ pub enum MarkStyle {
     Wiggle,
     /// The letters cycle through the colours of the rainbow.
     Rainbow,
+    /// Only what `colour` and `background` say: the words in a colour, or on
+    /// one.
+    #[serde(alias = "color")]
+    Colour,
 }
 
 impl MarkStyle {
@@ -570,6 +589,11 @@ pub struct Mark {
     /// A line shown while the pointer is over the words, any style.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tooltip: Option<String>,
+    /// The words' colour and a ground behind them, `#rrggbb`, with any style.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
 }
 
 impl Mark {
@@ -610,6 +634,12 @@ impl Mark {
             }
             if let Some(tooltip) = &mark.tooltip {
                 check_tip(tooltip).map_err(|why| format!("a mark's tooltip: {why}"))?;
+            }
+            crate::text::check_colour("a mark's colour", mark.colour.as_deref())?;
+            crate::text::check_colour("a mark's background", mark.background.as_deref())?;
+            if mark.style == MarkStyle::Colour && mark.colour.is_none() && mark.background.is_none()
+            {
+                return Err("a colour mark names a colour or a background".to_owned());
             }
         }
         Ok(marks)
@@ -1084,6 +1114,11 @@ pub struct MemberBadge {
     /// widget tree's cells name theirs.
     #[serde(default)]
     pub tone: String,
+    /// A colour of its own, `#rrggbb`, in place of the tone's, and its words'.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_colour: Option<String>,
 }
 
 /// The helper's report to the parent.

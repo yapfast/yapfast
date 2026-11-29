@@ -1274,6 +1274,7 @@ fn decorate_profile(
     profile: &mut crate::chat::Profile,
     identity: &yapfast_plugin_api::identity::Identity,
 ) {
+    let identity = &identity.at(yapfast_plugin_api::identity::IdentityPlace::Profile);
     if let Some(name) = &identity.display_name {
         profile.name.clone_from(name);
     }

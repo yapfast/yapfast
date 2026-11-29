@@ -184,6 +184,10 @@ impl Slot {
 /// What the plugin runtime asks of the interface, which reaches the
 /// application as `Event::PluginSlot`. A plugin is named by its id.
 #[derive(Clone, Debug, PartialEq)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one output crosses at a time, moved and not kept"
+)]
 pub enum Output {
     SetSlot {
         plugin: String,
@@ -238,6 +242,9 @@ const BADGE_CHARS: usize = 16;
 pub struct Badge {
     pub text: String,
     pub tone: Tone,
+    /// Its own colour, `0xRRGGBB`, in place of the tone's, and its words'.
+    pub colour: Option<u32>,
+    pub text_colour: Option<u32>,
 }
 
 impl Badge {
@@ -259,9 +266,19 @@ impl Badge {
             name => serde_json::from_value(serde_json::Value::String(name.to_owned()))
                 .map_err(|_| format!("its tone `{name}` isn't one the theme knows"))?,
         };
+        yapfast_plugin_api::text::check_colour("its colour", badge.colour.as_deref())?;
+        yapfast_plugin_api::text::check_colour("its text colour", badge.text_colour.as_deref())?;
         Ok(Badge {
             text: text.to_owned(),
             tone,
+            colour: badge
+                .colour
+                .as_deref()
+                .and_then(yapfast_plugin_api::text::colour),
+            text_colour: badge
+                .text_colour
+                .as_deref()
+                .and_then(yapfast_plugin_api::text::colour),
         })
     }
 }
@@ -1468,6 +1485,8 @@ mod tests {
         let badge = Badge {
             text: "Mod".into(),
             tone: Tone::Normal,
+            colour: None,
+            text_colour: None,
         };
         assert!(slots.badge("a.one", "p1", Some(badge.clone())));
         assert!(!slots.badge("a.two", "p1", None));

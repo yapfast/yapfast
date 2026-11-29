@@ -261,6 +261,7 @@ path in the plugin's directory, which no row draws yet.
 | `has_attachment` | Whether the message carries a file |
 | `is_bot` | Whether the person is a bot |
 | `role` | A role id the person the menu is about has |
+| `setting` | One of the plugin's own settings, tested as a setting's `when` tests another (`{ "setting": "place_avatars", "is": true }`, or `not`, `in`, `empty`): the row shows only while it holds, and a change to the settings builds the rows again |
 
 ## Rail items and header buttons
 
