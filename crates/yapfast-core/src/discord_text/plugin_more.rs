@@ -38,6 +38,47 @@ pub(super) async fn run(discord: &Discord, call: MoreCall) -> HostReturn {
                 Err(error) => failed(&error),
             }
         }
+        MoreCall::ReactionUsers {
+            room,
+            message,
+            emoji,
+            burst,
+            after,
+            limit,
+        } => {
+            let Some((guild, channel)) = crate::discord::parse_room(&room) else {
+                return not_discord(&room);
+            };
+            let id = message.strip_prefix("d:").unwrap_or(&message);
+            match discord
+                .reaction_users(channel, id, &emoji, burst, after.as_deref(), limit)
+                .await
+            {
+                Ok(users) => {
+                    let guild = (guild != crate::discord::DM_GUILD).then_some(guild);
+                    let people: Vec<serde_json::Value> = users
+                        .iter()
+                        .filter_map(|user| {
+                            let id = user["id"].as_str()?;
+                            let username = user["username"].as_str().unwrap_or_default();
+                            let name = discord.name(
+                                guild.unwrap_or(yapfast_discord::ready::PRIVATE),
+                                id,
+                            );
+                            Some(serde_json::json!({
+                                "id": id,
+                                "username": username,
+                                "name": name.or_else(|| user["global_name"].as_str().map(str::to_owned))
+                                    .unwrap_or_else(|| username.to_owned()),
+                                "avatar": discord.avatar(guild, id),
+                            }))
+                        })
+                        .collect();
+                    listed(people)
+                }
+                Err(error) => failed(&error),
+            }
+        }
         MoreCall::Unfurl { urls } => match discord.unfurl(&urls).await {
             Ok(embeds) => {
                 let views: Vec<EmbedView> = embeds.iter().map(embed_view).collect();

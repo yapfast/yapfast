@@ -206,7 +206,7 @@ An event with a `room` whose payload is an object also carries `room_name`, the
 conversation's name as the sidebar shows it, unless the payload has its own. A
 message's payload says `flags` (Discord's message flags: `4` its embeds are suppressed, `4096` it was sent silently), `embeds` (`[{ url, title, description, provider, author, footer, colour, video }]`, its link previews and bots' embeds as the timeline shows them), `pinned`, `webhook` (a Discord webhook sent it, so its
 author is the name and picture the webhook gave and no account),
-`stickers`, `[{ id, name }]`, when it has any, and `body_raw` beside `body`: the
+`stickers`, `[{ id, name }]`, when it has any. A reaction event's payload is `{ message, key, emoji, person }`, `person` who reacted or took theirs back, also the event's `author`, and `body_raw` beside `body`: the
 text as Discord holds it, each mention `<@id>`, `<@&role>` or `<#channel>` where
 the open conversation's `body` reads the name the timeline shows (a message read
 from another channel has Discord's text in both).
@@ -569,6 +569,7 @@ reaches REST.
 | `discord.start_reply` | `{ room, message }` | `true` | Puts the composer in reply to a message of the room on screen |
 | `discord.start_edit` | `{ room, message }` | `true` | The same for an edit, when it's this account's to edit |
 | `discord.reactors` | `{ room, message }` | `[{ emoji, count, me }]` | The reactions the open timeline holds for a message, and how many gave each |
+| `discord.reaction_users` | `{ room, message, emoji, burst?, after?, limit? }`, with `messages.read` | `[{ id, name, username, avatar }]`, later | Who reacted to a message with one emoji, as its reaction list shows them: a page of up to 100 after a user's id, super reactions with `burst`; any message of a Discord conversation the account can read |
 | `discord.pause_invites` | `{ server, invites, dms, hours }` | `true` | Pauses or resumes a server's invites and DMs, for one of the lengths Discord offers |
 | `discord.add_emoji` | `{ server, name, image_base64 }` | `true` | Adds an emoji from a PNG, JPEG or GIF |
 | `discord.add_sticker` | `{ server, name, tags?, description?, image_base64 }` | `true` | Adds a sticker from a PNG, JPEG or GIF |

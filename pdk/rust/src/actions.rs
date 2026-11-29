@@ -33,3 +33,27 @@ pub fn reveal_spoilers(room: &str, message: Option<&str>) -> Result<()> {
     )
     .map(|_| ())
 }
+
+/// Who reacted to `message` with `emoji` (as Discord writes it, the emoji or
+/// `name:id`), a page of up to 100 `after` a user's id, super reactions with
+/// `burst`: answered later as `[{ id, name, username, avatar }]`, with
+/// `messages.read`.
+pub fn reaction_users(
+    room: &str,
+    message: &str,
+    emoji: &str,
+    burst: bool,
+    after: Option<&str>,
+) -> Result<Pending> {
+    match call::send(
+        method::DISCORD_REACTION_USERS,
+        json!({ "room": room, "message": message, "emoji": emoji, "burst": burst, "after": after }),
+    )? {
+        HostReturn::Pending { tag } => Ok(Pending::from_tag(tag)),
+        other => call::value(method::DISCORD_REACTION_USERS, other).and_then(|value| {
+            Err(Error::msg(format!(
+                "`discord.reaction_users` answered at once: {value}"
+            )))
+        }),
+    }
+}

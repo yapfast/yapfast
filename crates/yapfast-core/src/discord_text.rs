@@ -838,6 +838,7 @@ pub fn plugins_observed(
             emoji,
             me,
             added,
+            user,
         } => {
             let kind = if *added {
                 EventKind::ReactionAdd
@@ -849,9 +850,9 @@ pub fn plugins_observed(
                     events,
                     kind,
                     plugin_room(discord, channels, channel),
-                    None,
+                    (!user.is_empty()).then(|| user.clone()),
                     *me,
-                    serde_json::json!({ "message": format!("d:{message}"), "key": key, "emoji": emoji }),
+                    serde_json::json!({ "message": format!("d:{message}"), "key": key, "emoji": emoji, "person": user }),
                 );
             }
         }

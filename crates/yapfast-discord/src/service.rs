@@ -590,6 +590,8 @@ pub enum Live {
         emoji: String,
         me: bool,
         added: bool,
+        /// Who reacted, or took theirs back, by id.
+        user: String,
     },
     /// Someone voted for an answer of a poll, or took their vote back.
     Vote {
