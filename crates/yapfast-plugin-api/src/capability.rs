@@ -191,6 +191,10 @@ pub enum Capability {
     /// recolour, make and take apart folders, everywhere it's signed in.
     #[serde(rename = "servers.arrange")]
     ServersArrange,
+    /// Open a conversation, or show one beside it, once as Yapfast starts,
+    /// without the person's click: `discord.open_room` and `ui.open_beside`.
+    #[serde(rename = "startup.open")]
+    StartupOpen,
 }
 
 impl Capability {
@@ -200,7 +204,7 @@ impl Capability {
     /// older version wrote still parses, and the declared list is filtered where
     /// it is read, so a stored name reads back as itself. See
     /// [`Capability::is_implemented`].
-    pub const ALL: [Capability; 54] = [
+    pub const ALL: [Capability; 55] = [
         Capability::Storage,
         Capability::MessagesRead,
         Capability::MessagesIntercept,
@@ -255,6 +259,7 @@ impl Capability {
         Capability::Overlay,
         Capability::ChannelsDecorate,
         Capability::ServersArrange,
+        Capability::StartupOpen,
     ];
 
     /// Whether anything in this build looks at this capability.
@@ -353,6 +358,7 @@ impl Capability {
             Capability::Overlay => "overlay",
             Capability::ChannelsDecorate => "channels.decorate",
             Capability::ServersArrange => "servers.arrange",
+            Capability::StartupOpen => "startup.open",
         }
     }
 
@@ -435,6 +441,7 @@ impl Capability {
             Capability::ImagesWeb => "Shows pictures from the sites it lists",
             Capability::ActivityRead => "Sees which game you're playing, even when you hide it",
             Capability::Overlay => "Draws moving pictures over Yapfast's window",
+            Capability::StartupOpen => "Opens a conversation of its choice when Yapfast starts",
             Capability::ServersArrange => {
                 "Can rearrange your server list and its folders, on every device you use"
             }

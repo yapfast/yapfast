@@ -2843,6 +2843,7 @@ mod tests {
             crate::plugins::state::AppCall::Notify {
                 text: "time to go".into(),
                 click: click("discord:@me:7"),
+                buttons: Vec::new(),
             },
         );
         assert!(matches!(answer, HostReturn::Ok(_)));
@@ -2858,6 +2859,7 @@ mod tests {
                 click: true,
                 id: "r1".into(),
                 room: Some("discord:@me:7".into()),
+                buttons: Vec::new(),
             })
         );
 
@@ -2866,6 +2868,7 @@ mod tests {
             crate::plugins::state::AppCall::Notify {
                 text: "time to go".into(),
                 click: click("nowhere"),
+                buttons: Vec::new(),
             },
         );
         assert!(effects.is_empty());

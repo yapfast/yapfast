@@ -524,7 +524,7 @@ so nothing waits on a person:
 | `composer.get_draft` | `{ room, detail? }` | The person's draft there, as a string; with `detail`, `{ body, caret, selection }`, the caret and the selection `[start, end]` (or null) as byte offsets in the body, as the composer shows them in the open conversation (the end of the draft elsewhere) |
 | `composer.set_draft` | `{ room, body }` | Replaces it, which the composer shows at once |
 | `composer.insert` | `{ room, text }` | Writes after it, never over it |
-| `notify.send` | `{ text, room?, id? }` | One OS notification, titled with the plugin and tagged with it; with `room` (a conversation this account can see, refused otherwise) or `id`, a click on it opens `room`, is the person's gesture for the plugin, and arrives at `yf_input` as `{ "kind": "clicked", "from": "notification", "id": … }` (`id` empty when only a room was given) |
+| `notify.send` | `{ text, room?, id?, buttons? }`; `buttons`, up to 3 `{ id, label }` (32 characters), are drawn by the system's notifications after Open (Linux; Windows shows none yet), and a press arrives at `yf_input` as `{ "kind": "clicked", "from": "notification", "id": <the button's id> }`, a gesture that opens no room | One OS notification, titled with the plugin and tagged with it; with `room` (a conversation this account can see, refused otherwise) or `id`, a click on it opens `room`, is the person's gesture for the plugin, and arrives at `yf_input` as `{ "kind": "clicked", "from": "notification", "id": … }` (`id` empty when only a room was given) |
 | `clipboard.write` | `{ text }` | Puts text on the clipboard, such as an ID when the person clicks it; needs `clipboard.write` and a recent gesture, and text over 1 MB (what one frame carries, the call's JSON included) is refused whole, never cut |
 | `open.url` | `{ url }` | Opens a page the way a message's link does |
 | `media.get` | `{ url }` | The bytes of an attachment, an avatar or an emoji the picture store already keeps; `{ "bytes": 1234, "bytes_base64": "…" }`, and never a fetch |
@@ -564,6 +564,8 @@ A room, server or message the person can't see is an `error`, not a silent
 nothing: Yapfast answers about what it holds. A server action the person has no
 permission for is an `error` too — `servers.manage` is what lets a plugin ask,
 and the person's own roles are what lets it happen.
+
+A plugin with `startup.open` may call `discord.open_room` or `ui.open_beside` once without a click, in the first minute after Yapfast starts, so a plugin that keeps the last channel, or opens a start page, can open it; after that, or a second time, it needs a click as any plugin does.
 
 `discord.open_room`, `ui.open_profile`, `ui.open_role_settings`, `ui.open_beside`, `ui.swap_beside`, `start_reply` and `start_edit` need no capability and do
 need a recent user gesture: a plugin can't move the window or write the composer

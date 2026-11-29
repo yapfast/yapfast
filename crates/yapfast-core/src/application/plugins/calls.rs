@@ -177,7 +177,11 @@ impl Application {
                 draft.push_str(&text);
                 (self.set_draft_in(room, draft), done)
             }
-            AppCall::Notify { text, click } => {
+            AppCall::Notify {
+                text,
+                click,
+                buttons,
+            } => {
                 if let Some(room) = click.as_ref().and_then(|click| click.room.as_deref())
                     && !self.listed_place(room)
                 {
@@ -212,6 +216,7 @@ impl Application {
                                 .map(|click| click.id.clone())
                                 .unwrap_or_default(),
                             room: click.and_then(|click| click.room),
+                            buttons,
                         }),
                     })],
                     done,

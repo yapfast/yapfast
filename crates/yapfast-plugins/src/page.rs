@@ -703,6 +703,10 @@ pub fn capability(name: &str) -> (String, Tone) {
             "Sees which game you're playing as you start and stop it, even when you hide it",
             Tone::Normal,
         ),
+        "startup.open" => (
+            "Opens a conversation of its choice when Yapfast starts",
+            Tone::Normal,
+        ),
         "servers.arrange" => (
             "Can rearrange your server list and its folders, on every device you use",
             Tone::Strong,

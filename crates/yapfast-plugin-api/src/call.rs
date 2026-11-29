@@ -1165,6 +1165,26 @@ pub struct NotifySend {
     pub room: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// Buttons on the notification, as the system draws them: a press hands
+    /// the plugin `clicked` with the button's `id`, a gesture, and opens no
+    /// room.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buttons: Vec<NotifyButton>,
+}
+
+/// A button on a plugin's notification: its id and its words.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotifyButton {
+    pub id: String,
+    pub label: String,
+}
+
+impl NotifySend {
+    /// How many buttons a notification takes: what notification servers show.
+    pub const BUTTONS: usize = 3;
+    /// The longest button label, in characters.
+    pub const LABEL_CHARS: usize = 32;
 }
 
 /// `clipboard.write`: text for the clipboard.

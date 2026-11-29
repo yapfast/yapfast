@@ -254,12 +254,23 @@ impl Session {
                     text: insert.text,
                 })
             }
-            call::method::NOTIFY_SEND => {
-                request.parse::<NotifySend>().map(|notify| AppCall::Notify {
-                    text: notify.text,
-                    click: crate::ui::Click::asked(notify.room, notify.id).map(Box::new),
-                })
-            }
+            call::method::NOTIFY_SEND => match request.parse::<NotifySend>() {
+                Err(error) => return Some(wrong_payload(method, error)),
+                Ok(notify) => match notify_buttons(&notify) {
+                    Err(message) => return Some(HostReturn::Error { message }),
+                    Ok(buttons) => {
+                        // A button's press must reach the plugin, as a click does.
+                        let id = notify
+                            .id
+                            .or_else(|| (!buttons.is_empty()).then(String::new));
+                        Ok(AppCall::Notify {
+                            text: notify.text,
+                            click: crate::ui::Click::asked(notify.room, id).map(Box::new),
+                            buttons,
+                        })
+                    }
+                },
+            },
             // Refused whole rather than cut: half of what the person meant to
             // copy, pasted somewhere, is worse than nothing copied.
             call::method::CLIPBOARD_WRITE => match request.parse::<CopyText>() {
@@ -627,7 +638,12 @@ impl Session {
         // A navigation or compose action needs no capability, and does need a
         // person's own hand behind it: a plugin must not move the window or
         // start a reply while nobody is there.
-        if needs_gesture(&app) && !shared.has_gesture(plugin) {
+        // A plugin with `startup.open` opens its room once as Yapfast starts.
+        let at_start = matches!(app, AppCall::OpenRoom { .. } | AppCall::OpenBeside { .. })
+            && permissions.allows(Capability::StartupOpen)
+            && !shared.has_gesture(plugin)
+            && shared.startup_open(plugin);
+        if needs_gesture(&app) && !at_start && !shared.has_gesture(plugin) {
             let what = if matches!(app, AppCall::SaveFile { .. }) {
                 "open a save dialog"
             } else if matches!(app, AppCall::OpenFile(_)) {
@@ -917,4 +933,34 @@ fn media_to_fetch(shared: &Shared, request: &HostCall) -> Option<String> {
         .unwrap_or_else(PoisonError::into_inner)
         .clone()?;
     pictures.bytes(&asked.url).is_none().then_some(asked.url)
+}
+
+/// A notification's buttons, checked: a few, each with an id and a line of
+/// words, refused whole with the reason.
+fn notify_buttons(notify: &NotifySend) -> Result<Vec<(String, String)>, String> {
+    if notify.buttons.len() > NotifySend::BUTTONS {
+        return Err(format!(
+            "a notification takes at most {} buttons",
+            NotifySend::BUTTONS
+        ));
+    }
+    notify
+        .buttons
+        .iter()
+        .map(|button| {
+            let label = button.label.trim();
+            if button.id.is_empty() || button.id.len() > 128 || button.id.contains('\u{1f}') {
+                return Err("a notification button's id is 1 to 128 bytes".to_owned());
+            }
+            if label.is_empty() || label.chars().count() > NotifySend::LABEL_CHARS {
+                return Err(format!(
+                    "a notification button's words are 1 to {} characters",
+                    NotifySend::LABEL_CHARS
+                ));
+            }
+            yapfast_plugin_api::text::check(label)
+                .map_err(|why| format!("a notification button's words: {why}"))?;
+            Ok((button.id.clone(), label.to_owned()))
+        })
+        .collect()
 }

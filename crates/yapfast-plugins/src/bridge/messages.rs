@@ -231,6 +231,8 @@ pub enum AppCall {
         text: String,
         /// What a click on it does, when the plugin asked for one.
         click: Option<Box<crate::ui::Click>>,
+        /// Its buttons, by id and words, checked.
+        buttons: Vec<(String, String)>,
     },
     Copy {
         text: String,

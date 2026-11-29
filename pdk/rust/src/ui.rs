@@ -136,6 +136,30 @@ pub fn swap_beside() -> Result<()> {
     Ok(())
 }
 
+/// A button on a notification: its id, which `clicked` carries back, and
+/// its words.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotifyButton {
+    pub id: String,
+    pub label: String,
+}
+
+/// Shows an OS notification titled with the plugin; with `room` or `id` a
+/// click on it reaches the plugin as `clicked` (and opens `room`), and each
+/// of `buttons` (up to 3) does with its own id. `notifications`.
+pub fn notify(
+    text: &str,
+    room: Option<&str>,
+    id: Option<&str>,
+    buttons: &[NotifyButton],
+) -> Result<()> {
+    call::ok(
+        method::NOTIFY_SEND,
+        serde_json::json!({ "text": text, "room": room, "id": id, "buttons": buttons }),
+    )?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

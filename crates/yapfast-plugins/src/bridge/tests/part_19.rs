@@ -257,3 +257,88 @@ fn a_row_click_is_taken_only_by_a_plugin_that_names_it() {
         "a plain click is never a plugin's"
     );
 }
+
+/// A plugin with `startup.open` opens its room once without a click, as
+/// Yapfast starts; a second time, or a plugin without it, needs a click.
+#[test]
+fn a_plugin_opens_its_room_once_as_yapfast_starts() {
+    let open = |id: u64| HostCall {
+        method: call::method::DISCORD_OPEN_ROOM.to_owned(),
+        payload: serde_json::json!({ "room": format!("room-{id}") }),
+    };
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(
+        directory.path(),
+        &action_manifest(&["startup.open"]),
+        b"not a real module",
+    );
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let (_session_directory, mut session, written, _inbound) = session_stub();
+    runtime().block_on(async { session.on_call(&shared, 31, plugin.clone(), open(1)) });
+    assert!(
+        notices.recv_timeout(Duration::from_secs(2)).is_ok(),
+        "the first open reaches the application"
+    );
+    runtime().block_on(async { session.on_call(&shared, 32, plugin.clone(), open(2)) });
+    let (id, answer) = loop {
+        let (id, answer) = returned(&next_frame(&written));
+        if id == 32 {
+            break (id, answer);
+        }
+    };
+    assert_eq!(id, 32);
+    assert!(
+        matches!(&answer, HostReturn::Denied { reason } if reason.contains("click")),
+        "only once: {answer:?}"
+    );
+}
+
+/// A notification's buttons are checked whole, and a notification with
+/// buttons and no id still takes its clicks.
+#[test]
+fn a_notifications_buttons_are_checked_and_reach_the_application() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(
+        directory.path(),
+        &action_manifest(&["notifications"]),
+        b"not a real module",
+    );
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let send = |buttons: serde_json::Value| HostCall {
+        method: call::method::NOTIFY_SEND.to_owned(),
+        payload: serde_json::json!({ "text": "Break time", "buttons": buttons }),
+    };
+    runtime().block_on(async {
+        session.on_call(
+            &shared,
+            41,
+            plugin.clone(),
+            send(serde_json::json!([{ "id": "", "label": "Snooze" }])),
+        )
+    });
+    let (_, answer) = returned(&next_frame(&written));
+    assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
+    runtime().block_on(async {
+        session.on_call(
+            &shared,
+            42,
+            plugin.clone(),
+            send(serde_json::json!([{ "id": "snooze", "label": "Snooze" }])),
+        )
+    });
+    let notice = notices
+        .recv_timeout(Duration::from_secs(2))
+        .expect("the notification reaches the application");
+    let Notice::Call {
+        request: AppCall::Notify { click, buttons, .. },
+        ..
+    } = notice
+    else {
+        panic!("a notification: {notice:?}");
+    };
+    assert!(click.is_some(), "a button's press must reach the plugin");
+    assert_eq!(buttons, vec![("snooze".to_owned(), "Snooze".to_owned())]);
+}

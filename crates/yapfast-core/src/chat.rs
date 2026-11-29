@@ -5711,6 +5711,9 @@ pub struct PluginAlert {
     pub click: bool,
     pub id: String,
     pub room: Option<String>,
+    /// Its buttons, by id and words, as the system draws them; a press hands
+    /// the plugin `clicked` with the button's id.
+    pub buttons: Vec<(String, String)>,
 }
 
 /// What woke the actor. Each network's own events are handled by its module.
