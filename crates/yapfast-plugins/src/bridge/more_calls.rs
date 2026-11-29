@@ -165,6 +165,12 @@ pub enum MoreNotice {
     /// The `notification_pre_show` chain answered the notification held
     /// under `id`.
     Notification { id: u64, shown: Shown },
+    /// The `activity_pre_publish` chain answered the activities held under
+    /// `id`: those to publish, or `None` for them as they were.
+    Activity {
+        id: u64,
+        activities: Option<serde_json::Value>,
+    },
 }
 
 /// What becomes of a held notification.

@@ -239,6 +239,9 @@ impl Application {
         use crate::plugins::bridge::more_calls::{MoreNotice, Shown};
         use yapfast_plugin_api::hook::NotificationPending;
         match notice {
+            MoreNotice::Activity { id, activities } => {
+                self.plugins_activities_answered(id, activities)
+            }
             MoreNotice::Notification { id, shown } => {
                 let Some(plugins) = self.state.plugins.as_mut() else {
                     return Vec::new();
@@ -320,6 +323,82 @@ impl Application {
         if let Some(plugins) = self.state.plugins.as_mut() {
             plugins.observe_gesture(event);
         }
+    }
+}
+
+impl Application {
+    /// The Discord session is about to publish `activities`: the plugins'
+    /// `activity_pre_publish` chain is asked, or the session told at once to
+    /// publish them as they are.
+    pub(in crate::application) fn plugins_activities(
+        &mut self,
+        id: u64,
+        activities: Value,
+    ) -> Vec<AppEffect> {
+        let as_is = |id: u64| {
+            vec![AppEffect::Backend(Command::Discord(
+                crate::chat::DiscordCommand::PluginPresence {
+                    id,
+                    activities: None,
+                },
+            ))]
+        };
+        if !self.plugins_on() {
+            return as_is(id);
+        }
+        let Some(plugins) = self.state.plugins.as_mut() else {
+            return as_is(id);
+        };
+        match plugins.activities(activities.clone()) {
+            Some(held) => {
+                if plugins.held_presence.len() >= 16 {
+                    plugins.held_presence.remove(0);
+                }
+                plugins.held_presence.push((held, id, activities));
+                Vec::new()
+            }
+            None => as_is(id),
+        }
+    }
+
+    /// The chain's answer about held activities, for the session.
+    fn plugins_activities_answered(
+        &mut self,
+        held: u64,
+        activities: Option<Value>,
+    ) -> Vec<AppEffect> {
+        let Some(plugins) = self.state.plugins.as_mut() else {
+            return Vec::new();
+        };
+        let Some(place) = plugins
+            .held_presence
+            .iter()
+            .position(|(chain, ..)| *chain == held)
+        else {
+            return Vec::new();
+        };
+        let (_, id, before) = plugins.held_presence.remove(place);
+        // The custom status is the person's own, never a plugin's to take:
+        // it stays first whatever the chain left.
+        let activities = activities.map(|answer| {
+            let custom = before
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|activity| activity["type"].as_u64() == Some(4))
+                .cloned();
+            let theirs = answer
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|activity| activity.is_object() && activity["type"].as_u64() != Some(4))
+                .take(10)
+                .cloned();
+            Value::Array(custom.chain(theirs).collect())
+        });
+        vec![AppEffect::Backend(Command::Discord(
+            crate::chat::DiscordCommand::PluginPresence { id, activities },
+        ))]
     }
 }
 

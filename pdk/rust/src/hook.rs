@@ -43,6 +43,14 @@ impl HookRequest {
         }
     }
 
+    /// The activities about to be published, for `activity_pre_publish`.
+    pub fn activities(&self) -> Option<&[serde_json::Value]> {
+        match &self.subject {
+            HookSubject::Activity(serde_json::Value::Array(activities)) => Some(activities),
+            _ => None,
+        }
+    }
+
     /// The notification this hook is about, for `notification_pre_show`.
     pub fn notification(&self) -> Option<&NotificationPending> {
         match &self.subject {
@@ -85,6 +93,12 @@ impl HookOutcome {
                 uri: uri.into(),
             }),
         }))
+    }
+
+    /// The activities to publish in place of those `activity_pre_publish`
+    /// was given; the custom status stays whatever this holds.
+    pub fn activities(activities: Vec<serde_json::Value>) -> Self {
+        HookOutcome::Changed(HookSubject::Activity(serde_json::Value::Array(activities)))
     }
 
     /// The notification as it should show: `show` false keeps it from

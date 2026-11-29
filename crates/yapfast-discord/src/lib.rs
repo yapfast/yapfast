@@ -40,6 +40,7 @@ pub mod opus;
 pub mod own_activity;
 pub mod plugin_activity;
 pub mod pool;
+pub mod presence_filter;
 pub mod profile;
 pub mod profile_effect;
 pub mod ready;

@@ -90,3 +90,67 @@ pub(crate) fn embed_view(embed: &serde_json::Value) -> EmbedView {
         thumbnail: url(&embed["thumbnail"]),
     }
 }
+
+/// The session's asks about the activities it publishes, waiting for the
+/// application's answer, by id.
+static WAITING: std::sync::LazyLock<
+    std::sync::Mutex<
+        std::collections::BTreeMap<u64, tokio::sync::oneshot::Sender<Option<serde_json::Value>>>,
+    >,
+> = std::sync::LazyLock::new(Default::default);
+static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// What the session asks before it publishes: the application, which runs
+/// the plugins' `activity_pre_publish` chain.
+struct PluginPresence {
+    events: tokio::sync::mpsc::UnboundedSender<crate::chat::Event>,
+}
+
+impl yapfast_discord::presence_filter::PresenceFilter for PluginPresence {
+    fn filter(
+        &self,
+        activities: serde_json::Value,
+    ) -> futures_util::future::BoxFuture<'static, Option<serde_json::Value>> {
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let (answer, answered) = tokio::sync::oneshot::channel();
+        {
+            let mut waiting = WAITING
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            // An ask the session stopped waiting for goes with the next.
+            while waiting.len() >= 16 {
+                waiting.pop_first();
+            }
+            waiting.insert(id, answer);
+        }
+        let _ = self
+            .events
+            .send(crate::chat::Event::PluginPresence { id, activities });
+        Box::pin(async move { answered.await.ok().flatten() })
+    }
+}
+
+/// Installs the filter on the session as it connects.
+pub(super) fn filter_presence(
+    discord: &Discord,
+    connected: bool,
+    events: &tokio::sync::mpsc::UnboundedSender<crate::chat::Event>,
+) {
+    if !connected {
+        return;
+    }
+    discord.set_presence_filter(Some(std::sync::Arc::new(PluginPresence {
+        events: events.clone(),
+    })));
+}
+
+/// The application's answer about the activities asked under `id`.
+pub(super) fn presence_answered(id: u64, activities: Option<serde_json::Value>) {
+    let waiting = WAITING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(&id);
+    if let Some(waiting) = waiting {
+        let _ = waiting.send(activities);
+    }
+}

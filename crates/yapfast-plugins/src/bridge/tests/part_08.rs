@@ -236,19 +236,16 @@ fn a_file_is_held_for_the_upload_chain_and_comes_back_renamed() {
 }
 
 #[test]
-fn activity_pre_publish_is_the_one_hook_this_build_doesnt_dispatch() {
-    // Yapfast publishes an activity — the game it detects, merged into its
-    // own presence in `yapfast-discord`'s `show_presence` — but the plugin
-    // bridge lives here and that publish is the service's, so no call
-    // reaches the hook. The doc says so; this holds the list to the truth,
-    // and adding a dispatch fails it until the list and the doc agree.
+fn every_hook_reaches_a_chain() {
+    // `activity_pre_publish` too, since the session asks the application's
+    // filter before it publishes (`presence_filter.rs`).
     let missing: Vec<HookKind> = HookKind::ALL
         .into_iter()
         .filter(|hook| !HookKind::DISPATCHED.contains(hook))
         .collect();
     assert_eq!(
         missing,
-        vec![HookKind::ActivityPrePublish],
-        "every hook but activity_pre_publish reaches a chain"
+        Vec::<HookKind>::new(),
+        "every hook reaches a chain"
     );
 }

@@ -68,6 +68,9 @@ pub struct PluginState {
     /// Notifications held while the plugins that gate them answer: the
     /// chain's id, the notification, and whether Do Not Disturb held it.
     pub held_alerts: Vec<(u64, crate::chat::Alert, bool)>,
+    /// Activities held while `activity_pre_publish` answers: the chain's id,
+    /// the session's, and the activities as they were.
+    pub held_presence: Vec<(u64, u64, serde_json::Value)>,
 }
 
 /// What a picture from the web is while a drawing shows it.
@@ -196,6 +199,7 @@ impl PluginState {
             roster: crate::plugins::presence::Roster::default(),
             web_pictures: WebPictures::default(),
             held_alerts: Vec::new(),
+            held_presence: Vec::new(),
         })
     }
 
@@ -638,6 +642,12 @@ impl PluginState {
     /// is applied here rather than in the helper.
     pub fn observe(&mut self, event: EventEnvelope) {
         self.bridge.observe(event);
+    }
+
+    /// Holds the activities about to be published for the plugins that
+    /// rewrite them.
+    pub fn activities(&mut self, activities: serde_json::Value) -> Option<u64> {
+        self.bridge.activities(activities)
     }
 
     /// Whether a plugin gates notifications.

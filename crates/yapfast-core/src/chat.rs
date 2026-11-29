@@ -2994,6 +2994,13 @@ pub enum DiscordCommand {
         plugin: String,
         command: Box<Command>,
     },
+    /// The activities [`Event::PluginPresence`] asked about, as the plugins
+    /// left them, or `None` for them as they were.
+    #[cfg(feature = "plugins")]
+    PluginPresence {
+        id: u64,
+        activities: Option<serde_json::Value>,
+    },
     /// Something a plugin asked that Discord or Spotify answers; see
     /// [`PluginAsk`].
     #[cfg(feature = "plugins")]
@@ -4565,6 +4572,14 @@ pub enum Event {
     PluginRate {
         plugin: String,
         note: crate::plugins::rates::Note,
+    },
+    /// The Discord session is about to publish these activities on the
+    /// account: the plugins' `activity_pre_publish` chain may rewrite them,
+    /// answered with [`DiscordCommand::PluginPresence`] under `id`.
+    #[cfg(feature = "plugins")]
+    PluginPresence {
+        id: u64,
+        activities: serde_json::Value,
     },
     /// The answer to a [`DiscordCommand::PluginAsk`], for the plugin's call.
     #[cfg(feature = "plugins")]

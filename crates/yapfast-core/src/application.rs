@@ -5058,6 +5058,10 @@ impl Application {
             // A plugin that gates notifications hears of it first, even in
             // Do Not Disturb, which it may show through.
             #[cfg(feature = "plugins")]
+            Event::PluginPresence { id, activities } => {
+                return self.plugins_activities(id, activities);
+            }
+            #[cfg(feature = "plugins")]
             Event::Notify(notification) if self.plugins_gate_notifications() => {
                 return self.plugins_hold_alert(notification);
             }
