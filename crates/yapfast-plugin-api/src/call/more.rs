@@ -214,6 +214,28 @@ pub struct PinMessage {
     pub pinned: bool,
 }
 
+/// `voice.set_person_volume`: how loud a person sounds in calls, or their
+/// stream's sound with `stream`, on Yapfast's own volume slider's scale:
+/// 0 to 400 percent, 100 as they come. With `voice.control`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PersonVolume {
+    pub person: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stream: bool,
+    pub percent: u16,
+}
+
+/// `voice.person_volume`: how loud a person sounds now, answered as
+/// `{ percent, muted }`. With `voice.read`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PersonVolumeGet {
+    pub person: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stream: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;

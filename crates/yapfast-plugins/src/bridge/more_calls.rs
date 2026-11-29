@@ -18,6 +18,14 @@ pub enum MoreCall {
     /// `discord.unfurl`: the embeds Discord would make for links, answered
     /// later.
     Unfurl { urls: Vec<String> },
+    /// `voice.set_person_volume`: how loud someone sounds, 0 to 400 percent.
+    SetPersonVolume {
+        person: String,
+        stream: bool,
+        percent: u16,
+    },
+    /// `voice.person_volume`: how loud someone sounds now.
+    PersonVolume { person: String, stream: bool },
     /// `messages.pin`: pin a message to its channel, or unpin it.
     Pin {
         room: String,
@@ -31,6 +39,8 @@ const METHODS: &[&str] = &[
     call::method::MESSAGES_SUPPRESS_EMBEDS,
     call::method::DISCORD_UNFURL,
     call::method::MESSAGES_PIN,
+    call::method::VOICE_SET_PERSON_VOLUME,
+    call::method::VOICE_PERSON_VOLUME,
 ];
 
 /// Whether `method` is one of them.
@@ -73,6 +83,29 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             }
             Ok(MoreCall::Unfurl { urls: asked.urls })
         }
+        call::method::VOICE_SET_PERSON_VOLUME => {
+            let asked = request
+                .parse::<call::PersonVolume>()
+                .map_err(|error| wrong(method, error))?;
+            if asked.percent > 400 {
+                return Err(HostReturn::Error {
+                    message: "a person's volume is 0 to 400 percent, as Yapfast's slider goes"
+                        .to_owned(),
+                });
+            }
+            Ok(MoreCall::SetPersonVolume {
+                person: asked.person,
+                stream: asked.stream,
+                percent: asked.percent,
+            })
+        }
+        call::method::VOICE_PERSON_VOLUME => request
+            .parse::<call::PersonVolumeGet>()
+            .map(|asked| MoreCall::PersonVolume {
+                person: asked.person,
+                stream: asked.stream,
+            })
+            .map_err(|error| wrong(method, error)),
         call::method::MESSAGES_PIN => request
             .parse::<call::PinMessage>()
             .map(|asked| MoreCall::Pin {
@@ -95,6 +128,8 @@ impl MoreCall {
                 Some(Capability::MessagesSend)
             }
             MoreCall::Unfurl { .. } => Some(Capability::MessagesRead),
+            MoreCall::SetPersonVolume { .. } => Some(Capability::VoiceControl),
+            MoreCall::PersonVolume { .. } => Some(Capability::VoiceRead),
         }
     }
 
@@ -117,7 +152,9 @@ impl MoreCall {
         match self {
             MoreCall::SuppressEmbeds { room, message, .. }
             | MoreCall::Pin { room, message, .. } => Some((room.as_str(), message)),
-            MoreCall::Unfurl { .. } => None,
+            MoreCall::Unfurl { .. }
+            | MoreCall::SetPersonVolume { .. }
+            | MoreCall::PersonVolume { .. } => None,
         }
     }
 }

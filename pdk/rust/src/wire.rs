@@ -464,6 +464,8 @@ pub mod method {
     pub const DISCORD_UNFURL: &str = "discord.unfurl";
     pub const MESSAGES_REVEAL_SPOILERS: &str = "messages.reveal_spoilers";
     pub const MESSAGES_PIN: &str = "messages.pin";
+    pub const VOICE_SET_PERSON_VOLUME: &str = "voice.set_person_volume";
+    pub const VOICE_PERSON_VOLUME: &str = "voice.person_volume";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.
