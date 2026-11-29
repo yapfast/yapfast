@@ -49,6 +49,9 @@ pub mod method {
     pub const STORAGE_LIST: &str = "storage.list";
     pub const STORAGE_CLEAR: &str = "storage.clear";
     pub const SETTINGS_GET: &str = "settings.get";
+    /// A key of the plugin's own settings file as it was saved, declared in
+    /// its manifest or not: what a renamed setting's old value is read with.
+    pub const SETTINGS_SAVED: &str = "settings.saved";
     /// A person's whole profile.
     pub const PEOPLE_PROFILE: &str = "people.profile";
     /// The account's servers, with their names, icons and mutes.
@@ -209,7 +212,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 124] = [
+    pub const ALL: [&str; 125] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -239,6 +242,7 @@ pub mod method {
         STORAGE_LIST,
         STORAGE_CLEAR,
         SETTINGS_GET,
+        SETTINGS_SAVED,
         SETTINGS_ON_CHANGE,
         HTTP_FETCH,
         HTTP_READ,

@@ -510,10 +510,10 @@ impl PluginState {
             .setting(key)
             .ok_or_else(|| format!("{plugin} declares no setting named `{key}`"))?;
         let input = match (&setting.kind, value) {
-            (settings::Kind::List { .. }, _)
-            | (settings::Kind::Widget, _)
-            | (settings::Kind::Heading, _) => {
-                return Err(format!("`{key}` isn't a setting a plugin writes whole"));
+            // A list is written whole: its rows, each checked by its fields.
+            (settings::Kind::List { .. }, _) => return self.replace_setting(plugin, key, value),
+            (settings::Kind::Widget, _) | (settings::Kind::Heading, _) => {
+                return Err(format!("`{key}` holds no value"));
             }
             // A picker of several takes its ids, one a line to the form.
             (settings::Kind::Pick { multiple: true, .. }, Value::Array(ids)) => {
@@ -553,6 +553,42 @@ impl PluginState {
             Some(why) => Err(format!("`{key}` was refused: {}", why.message)),
             None => Ok(()),
         }
+    }
+
+    /// A setting the plugin writes whole, as `settings.set` does with a list:
+    /// checked by its rules, stored, and told to the running plugin as a
+    /// change, as the person's own edit is.
+    fn replace_setting(
+        &mut self,
+        plugin: &PluginId,
+        key: &str,
+        value: &Value,
+    ) -> Result<(), String> {
+        let mut form = self
+            .bridge
+            .form(plugin)
+            .ok_or_else(|| format!("{plugin} has no settings"))?;
+        let changed = form
+            .replace(key, value)
+            .map_err(|why| format!("`{key}` was refused: {why}"))?;
+        if changed.is_empty() {
+            return Ok(());
+        }
+        self.refused.remove(plugin);
+        self.settings.save(plugin.as_str(), &form.values);
+        let held = form.values.to_json();
+        let values: BTreeMap<String, Value> = changed
+            .iter()
+            .filter_map(|key| Some((key.clone(), held.get(key)?.clone())))
+            .collect();
+        self.bridge.settings_news(
+            plugin,
+            SettingsNews {
+                changed: values,
+                widget: None,
+            },
+        );
+        Ok(())
     }
 
     /// Hands the input of a widget one of its settings draws to a running

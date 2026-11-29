@@ -371,6 +371,7 @@ pub mod method {
     pub const STORAGE_LIST: &str = "storage.list";
     pub const STORAGE_CLEAR: &str = "storage.clear";
     pub const SETTINGS_GET: &str = "settings.get";
+    pub const SETTINGS_SAVED: &str = "settings.saved";
     pub const HTTP_FETCH: &str = "http.fetch";
     pub const TIMERS_AFTER: &str = "timers.after";
     pub const TIMERS_EVERY: &str = "timers.every";

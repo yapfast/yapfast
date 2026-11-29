@@ -208,6 +208,25 @@ impl Session {
                     },
                 }
             }
+            // The settings file as it was saved, a key the manifest no longer
+            // declares included; null for one never saved.
+            call::method::SETTINGS_SAVED => {
+                let request: StorageGet = match call.parse() {
+                    Ok(request) => request,
+                    Err(error) => return wrong_payload(method, error),
+                };
+                let path = shared.store().settings_path(plugin);
+                let saved = std::fs::read_to_string(&path)
+                    .ok()
+                    .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+                HostReturn::Ok(
+                    saved
+                        .as_ref()
+                        .and_then(|saved| saved.get(&request.key))
+                        .cloned()
+                        .unwrap_or(serde_json::Value::Null),
+                )
+            }
             call::method::TIMERS_AFTER | call::method::TIMERS_EVERY => {
                 let request: TimerRequest = match call.parse() {
                     Ok(request) => request,

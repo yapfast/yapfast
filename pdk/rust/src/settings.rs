@@ -36,9 +36,22 @@ pub fn value(key: &str) -> Result<Option<serde_json::Value>> {
     get::<serde_json::Value>(key)
 }
 
+/// A key of the plugin's settings file as it was saved, declared in its
+/// manifest or not: how a plugin that renamed a setting reads the old value
+/// once. `None` when it was never saved.
+pub fn saved(key: &str) -> Result<Option<serde_json::Value>> {
+    let value = call::ok(
+        method::SETTINGS_SAVED,
+        wire::SettingGet {
+            key: key.to_owned(),
+        },
+    )?;
+    Ok((!value.is_null()).then_some(value))
+}
+
 /// Writes one of the plugin's own settings, as the person would on its page:
-/// a select by its option's value. The page shows it, and `settings.on_change`
-/// says so.
+/// a select by its option's value, a list as its rows, a picker of several as
+/// its ids. The page shows it, and `settings.on_change` says so.
 pub fn set(key: &str, value: impl serde::Serialize) -> Result<()> {
     call::ok(
         method::SETTINGS_SET,
