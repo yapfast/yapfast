@@ -206,6 +206,7 @@ fn a_call_that_runs_late_is_cancelled_and_faulted() {
                 body: "hi".into(),
                 reply_to: None,
                 attachments: Vec::new(),
+                reply_ping: None,
             }),
         },
     });
@@ -269,6 +270,7 @@ fn a_deadline_is_fired_again_while_the_call_is_still_out() {
                 body: "hi".into(),
                 reply_to: None,
                 attachments: Vec::new(),
+                reply_ping: None,
             }),
         },
     });

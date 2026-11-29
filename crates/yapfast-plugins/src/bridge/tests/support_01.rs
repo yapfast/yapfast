@@ -329,6 +329,7 @@ pub(super) fn draft(body: &str) -> Draft {
         body: body.to_owned(),
         reply_to: None,
         attachments: Vec::new(),
+        reply_ping: None,
     }
 }
 

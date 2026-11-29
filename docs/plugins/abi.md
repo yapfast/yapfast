@@ -293,7 +293,8 @@ from any other it is the fail-open answer and the message goes as it was.
 
 ```json
 { "hook": "message_pre_send",
-  "subject": { "draft": { "room": "room-1", "body": "hi", "attachments": [] } } }
+  "subject": { "draft": { "room": "room-1", "body": "hi", "attachments": [],
+                          "reply_to": "d:5", "reply_ping": true } } }
 { "hook": "typing_pre_send",
   "subject": { "typing": { "room": "room-1" } } }
 { "hook": "attachment_pre_upload",
@@ -341,6 +342,11 @@ Disturb), `changed` with the notification as it should be (its `title` and
 `body`, and `show`: `false` keeps it from showing, `true` shows it through Do
 Not Disturb), or `block` to keep it from showing. A chain that runs late shows
 it as Yapfast would.
+
+A reply's draft says `reply_ping`, whether it pings the person it replies to
+as the reply bar's switch has it, and a `changed` draft sets it either way,
+which the send carries; a message that notifies nobody starts its `body` with
+`@silent`, as the person's own does.
 
 An indicator has nothing to change, so `changed` is refused for it: a plugin
 either lets it go or, with `typing.intercept`, withholds it with `block`. A file

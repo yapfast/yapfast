@@ -310,6 +310,11 @@ pub struct Draft {
     pub reply_to: Option<String>,
     #[serde(default)]
     pub attachments: Vec<AttachmentView>,
+    /// For a reply: whether it pings the person it replies to, as the
+    /// reply bar's switch says; a hook's answer sets it either way (`true`
+    /// pings, `false` doesn't). None for a message that replies to nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_ping: Option<bool>,
 }
 
 /// A file on its way up, as a hook may rename or strip it.
@@ -444,6 +449,7 @@ mod tests {
                 body: "hello".into(),
                 reply_to: None,
                 attachments: Vec::new(),
+                reply_ping: None,
             }),
         };
         let text = serde_json::to_string(&request).unwrap();

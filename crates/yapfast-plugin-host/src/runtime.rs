@@ -1069,6 +1069,7 @@ mod tests {
                 body: "hello".into(),
                 reply_to: None,
                 attachments: Vec::new(),
+                reply_ping: None,
             }),
         }
     }

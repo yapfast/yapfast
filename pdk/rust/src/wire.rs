@@ -735,6 +735,10 @@ pub struct Draft {
     pub reply_to: Option<String>,
     #[serde(default)]
     pub attachments: Vec<AttachmentView>,
+    /// For a reply, whether it pings the person it replies to; an answer
+    /// sets it either way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_ping: Option<bool>,
 }
 
 /// A typing indicator on its way out. Answering `block` withholds it, which is

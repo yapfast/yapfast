@@ -357,6 +357,7 @@ fn answer_more_hook(
             body: String::new(),
             reply_to: None,
             attachments: Vec::new(),
+            reply_ping: None,
         },
         hook,
         chain: vec![plugin.clone()],
