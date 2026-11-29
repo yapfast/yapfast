@@ -149,8 +149,11 @@ into `Cargo.toml` and `Cargo.lock` before building, so the app reports it and
 the packages and `SOURCE.txt` name it. Native Linux runners build the AppImage,
 DEB, RPM and Flatpak for x86_64 and aarch64, plus the Arch package on x86_64.
 The Windows cross-build matrix produces x64 and ARM64 ZIPs, with cargo-xwin
-and Kache caches per target. A Windows runner turns both ZIPs into MSI packages.
-The workflow installs and smoke-tests each MSI on its own Windows architecture.
+and Kache caches per target. A Windows runner turns both ZIPs into MSI packages
+and builds the per-user Inno Setup EXE from the x64 ZIP with
+`scripts/package-windows.py --installer-from-zip`.
+The workflow installs and smoke-tests each MSI on its own Windows architecture
+and the Setup EXE on x64.
 The last job verifies that each build produced the same source snapshot,
 collects one copy, generates checksums for every artifact, signs them with
 the nightly key and publishes the prerelease. See [Signing releases](#signing-releases).

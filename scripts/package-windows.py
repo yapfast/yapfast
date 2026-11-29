@@ -11,6 +11,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import zipfile
 from mmap import ACCESS_READ, mmap
 from pathlib import Path
 
@@ -26,7 +27,7 @@ from release_package import (
     zip_directory,
 )
 
-# Inno Setup's compiler, run under Wine; installed once into its own prefix.
+# Inno Setup's compiler, shared by native Windows and Wine builds.
 INNO_SETUP_VERSION = "7.1.0"
 INNO_SETUP_URL = (
     "https://github.com/jrsoftware/issrc/releases/download/is-7_1_0/"
@@ -57,12 +58,7 @@ def wine_environment(prefix):
     return environment
 
 
-def inno_setup():
-    """The Wine prefix holding Inno Setup, installed there on first use."""
-    prefix = ROOT / ".local/windows/inno-setup" / INNO_SETUP_VERSION
-    if (prefix / "drive_c/InnoSetup/ISCC.exe").is_file():
-        return prefix
-    installer = prefix.parent / f"innosetup-{INNO_SETUP_VERSION}-x64.exe"
+def download_inno_setup(installer):
     if not installer.is_file() or digest(installer) != INNO_SETUP_SHA256:
         installer.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(
@@ -82,6 +78,15 @@ def inno_setup():
         if digest(installer) != INNO_SETUP_SHA256:
             installer.unlink()
             raise SystemExit(f"{INNO_SETUP_URL} doesn't match its pinned SHA-256")
+
+
+def inno_setup():
+    """The Wine prefix holding Inno Setup, installed there on first use."""
+    prefix = ROOT / ".local/windows/inno-setup" / INNO_SETUP_VERSION
+    if (prefix / "drive_c/InnoSetup/ISCC.exe").is_file():
+        return prefix
+    installer = prefix.parent / f"innosetup-{INNO_SETUP_VERSION}-x64.exe"
+    download_inno_setup(installer)
     # Its installer opens windows even when silent, so it gets a private X server.
     environment = dict(os.environ, WINEPREFIX=str(prefix), WINEDEBUG="-all")
     environment.pop("WAYLAND_DISPLAY", None)
@@ -104,12 +109,18 @@ def inno_setup():
     return prefix
 
 
-def compile_installer(package, version, flavour, output):
+def compile_installer(package, version, flavour, output, iscc=None):
     """Compiles packaging/windows/yapfast.iss over the ZIP's files."""
-    prefix = inno_setup()
-    environment = wine_environment(prefix)
+    if iscc is None:
+        environment = wine_environment(inno_setup())
+        command = ["wine", "C:\\InnoSetup\\ISCC.exe"]
+    else:
+        environment = None
+        command = [str(iscc)]
 
     def windows_path(path):
+        if iscc is not None:
+            return str(path)
         return subprocess.check_output(
             ["winepath", "-w", str(path)], env=environment, text=True, timeout=60
         ).strip()
@@ -130,8 +141,7 @@ def compile_installer(package, version, flavour, output):
         definitions.append(f"/DLicenseFile={windows_path(license_path)}")
     subprocess.run(
         [
-            "wine",
-            "C:\\InnoSetup\\ISCC.exe",
+            *command,
             "/Q",
             *definitions,
             f"/O{windows_path(output)}",
@@ -141,14 +151,60 @@ def compile_installer(package, version, flavour, output):
         check=True,
         timeout=1800,
     )
-    subprocess.run(["wineserver", "-w"], env=environment, check=True, timeout=120)
+    if iscc is None:
+        subprocess.run(["wineserver", "-w"], env=environment, check=True, timeout=120)
     return output / f"Yapfast-{version}{FLAVOURS[flavour]['suffix']}-windows-x64-setup.exe"
+
+
+def package_installer_from_zip(archive_path, output, flavour):
+    """Build the per-user installer on a native Windows runner."""
+    with tempfile.TemporaryDirectory(prefix="yapfast-inno-") as temporary:
+        temporary = Path(temporary)
+        with zipfile.ZipFile(archive_path) as archive:
+            archive.extractall(temporary)
+        payload = temporary / archive_path.stem
+        build = json.loads((payload / "BUILD.json").read_text(encoding="utf-8"))
+        version = build["version"]
+        expected = f"Yapfast-{version}{FLAVOURS[flavour]['suffix']}-windows-x64.zip"
+        if build["target"] != WINDOWS_TARGETS["x64"] or archive_path.name != expected:
+            raise SystemExit("Expected the x64 portable ZIP for this version and flavour")
+        executable = payload / "yapfast.exe"
+        check_windows_executable(executable, "x64")
+        if digest(executable) != build["executable_sha256"]:
+            raise SystemExit("Windows executable does not match BUILD.json")
+        installer = temporary / f"innosetup-{INNO_SETUP_VERSION}-x64.exe"
+        download_inno_setup(installer)
+        compiler_dir = temporary / "compiler"
+        subprocess.run(
+            [
+                str(installer),
+                "/SP-",
+                "/VERYSILENT",
+                "/SUPPRESSMSGBOXES",
+                "/CURRENTUSER",
+                "/PORTABLE=1",
+                "/NORESTART",
+                f"/DIR={compiler_dir}",
+            ],
+            check=True,
+            timeout=600,
+        )
+        output.mkdir(parents=True, exist_ok=True)
+        destination = compile_installer(payload, version, flavour, output, compiler_dir / "ISCC.exe")
+    update_checksums(output, [destination])
+    print(f"Packaged {destination}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    binary = parser.add_mutually_exclusive_group()
+    binary.add_argument(
         "--exe", type=Path, help="default: target/<MSVC target>/release/yapfast.exe"
+    )
+    binary.add_argument(
+        "--installer-from-zip",
+        type=Path,
+        help="build an x64 Setup EXE from the portable ZIP on Windows",
     )
     parser.add_argument(
         "--flavour",
@@ -161,6 +217,14 @@ def main():
         "--no-installer", action="store_true", help="skip the x64 Inno Setup installer"
     )
     args = parser.parse_args()
+    if args.installer_from_zip:
+        if os.name != "nt" or args.no_installer:
+            parser.error(
+                "--installer-from-zip requires Windows and cannot be used with --no-installer"
+            )
+        output = (args.output or args.installer_from_zip.parent).resolve()
+        package_installer_from_zip(args.installer_from_zip, output, args.flavour)
+        return
     arch = os.environ.get("YAPFAST_WINDOWS_ARCH", "x64")
     target = WINDOWS_TARGETS[arch]
     flavour = FLAVOURS[args.flavour]

@@ -341,7 +341,7 @@ yourself? Every now and then I put out a nightly build of the Discord-only app.
 They're on the [releases page](https://github.com/yapfast/yapfast/releases),
 marked **Pre-release**, newest first, each with a list of what changed:
 
-- **Windows:** portable ZIP and MSI for x64 and ARM64.
+- **Windows:** portable ZIP and MSI for x64 and ARM64, plus a per-user Setup EXE for x64.
 - **Linux:** AppImage, DEB, RPM and Flatpak for x86_64 and aarch64.
 - **Arch Linux:** the `.pkg.tar.zst`. Install it with `sudo pacman -U` and the
   file or its link.

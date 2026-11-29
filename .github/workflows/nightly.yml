@@ -157,7 +157,7 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-  msi:
+  windows-installers:
     needs: [version, windows]
     runs-on: windows-2025
     env:
@@ -177,18 +177,22 @@ jobs:
           dotnet tool install wix --version 5.0.2 --tool-path $wixPath
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           foreach ($arch in 'x64', 'arm64') {
-            python scripts/package-msi.py "dist/windows-$arch/Yapfast-$env:VERSION-windows-$arch.zip" --output msi --wix "$wixPath/wix.exe"
+            python scripts/package-msi.py "dist/windows-$arch/Yapfast-$env:VERSION-windows-$arch.zip" --output installers --wix "$wixPath/wix.exe"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+      - name: Build the x64 Setup EXE
+        run: python scripts/package-windows.py --installer-from-zip "dist/windows-x64/Yapfast-$env:VERSION-windows-x64.zip" --output installers
       - uses: actions/upload-artifact@v7
         with:
-          name: msi
-          path: msi/*.msi
+          name: installers
+          path: |
+            installers/*.msi
+            installers/*-windows-x64-setup.exe
           if-no-files-found: error
           compression-level: 0
 
   windows-smoke:
-    needs: [version, msi]
+    needs: [version, windows-installers]
     strategy:
       matrix:
         include:
@@ -203,11 +207,11 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: msi
-          path: msi
+          name: installers
+          path: installers
       - name: Install and smoke-test the MSI
         run: |
-          $msi = (Resolve-Path "msi/Yapfast-$env:VERSION-windows-$env:RELEASE_ARCH.msi").Path
+          $msi = (Resolve-Path "installers/Yapfast-$env:VERSION-windows-$env:RELEASE_ARCH.msi").Path
           $log = Join-Path $env:RUNNER_TEMP yapfast-install.log
           $arguments = '/i "{0}" /qn /norestart /l*v "{1}"' -f $msi, $log
           $install = Start-Process msiexec.exe -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
@@ -217,9 +221,23 @@ jobs:
           }
           $program = Join-Path $env:ProgramFiles 'Yapfast/yapfast.exe'
           exit (Start-Process $program -ArgumentList '--smoke-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
+      - name: Install and smoke-test the x64 Setup EXE
+        if: matrix.arch == 'x64'
+        run: |
+          $setup = (Resolve-Path "installers/Yapfast-$env:VERSION-windows-x64-setup.exe").Path
+          $installDir = Join-Path $env:RUNNER_TEMP yapfast-setup
+          $log = Join-Path $env:RUNNER_TEMP yapfast-setup.log
+          $arguments = '/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS="" /DIR="{0}" /LOG="{1}"' -f $installDir, $log
+          $install = Start-Process $setup -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
+          if ($install.ExitCode -ne 0) {
+            Get-Content $log -Tail 100
+            exit $install.ExitCode
+          }
+          $program = Join-Path $installDir yapfast.exe
+          exit (Start-Process $program -ArgumentList '--smoke-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
 
   release:
-    needs: [version, linux, windows, msi, windows-smoke]
+    needs: [version, linux, windows, windows-installers, windows-smoke]
     runs-on: ubuntu-26.04
     # Holds the nightly signing key, and gives it only to runs from main.
     environment: nightly
@@ -254,11 +272,12 @@ jobs:
             cmp "dist/linux-x86_64/$source" "dist/$build/$source"
           done
           mkdir release
-          cp "dist/linux-x86_64/$source" dist/linux-x86_64/*.pkg.tar.zst dist/msi/*.msi release/
+          cp "dist/linux-x86_64/$source" dist/linux-x86_64/*.pkg.tar.zst dist/installers/*.msi release/
           for arch in x86_64 aarch64; do
             cp dist/linux-"$arch"/*.AppImage{,.zsync} dist/linux-"$arch"/*.{deb,rpm,flatpak} release/
           done
           cp dist/windows-x64/*-windows-x64.zip dist/windows-arm64/*-windows-arm64.zip release/
+          cp "dist/installers/Yapfast-$VERSION-windows-x64-setup.exe" release/
           (cd release && sha256sum * > SHA256SUMS.txt)
           # The updater installs a nightly only with the nightly key's
           # signature, naming its tag. The key has no password: the secret
@@ -287,6 +306,7 @@ jobs:
               echo
             fi
             echo "Choose x64 or ARM64 for Windows ZIP/MSI, or x86_64 or aarch64 for Linux AppImage, DEB, RPM and Flatpak."
+            echo "Windows x64 also has a per-user Setup EXE."
             echo "External AppImage updaters use the latest stable release."
             echo
             echo "On Arch Linux, install the .pkg.tar.zst with \`sudo pacman -U\` and its link."
