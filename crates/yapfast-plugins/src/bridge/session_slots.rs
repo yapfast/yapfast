@@ -154,6 +154,7 @@ impl Session {
         parts: &[PartDecl],
         slot: Slot,
         text: &str,
+        icon: &str,
         click: Option<Box<crate::ui::Click>>,
     ) -> HostReturn {
         if text.trim().is_empty() {
@@ -162,7 +163,7 @@ impl Session {
             };
         }
         let tree = serde_json::json!({
-            "rows": [{ "cells": [{ "kind": "text", "text": text }] }]
+            "rows": [{ "cells": [{ "kind": "text", "text": text, "icon": icon }] }]
         });
         let mut tree = match crate::ui::Tree::parse(&tree.to_string()) {
             Ok(tree) => tree,

@@ -92,9 +92,12 @@ fn an_enabled_plugin_draws_its_buttons_and_slots() {
         Tree::parse(r#"{ "rows": [{ "cells": [{ "text": "Toasted" }] }] }"#).expect("a tree");
     assert!(slots.set("local.window-test", Slot::Toast, toast));
     assert!(shows(&app, "Toasted"), "the toast draws");
+    // As Yapfast's own notices: a strip with Dismiss, its plugin named in
+    // Dismiss's tooltip rather than over it.
+    assert!(shows(&app, "Dismiss"), "the toast can be dismissed");
     assert!(
-        shows(&app, "Window Test plugin"),
-        "the toast says whose it is"
+        !shows(&app, "Window Test plugin"),
+        "no caption over the toast"
     );
 
     // Turned off from Settings, its button goes with the click.

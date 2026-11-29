@@ -107,8 +107,8 @@ pub struct Layout {
     /// in MiB. Nothing chosen is the default; `u32::MAX` never marks one.
     pub plugin_heavy_cpu: Option<u32>,
     pub plugin_heavy_memory: Option<u32>,
-    /// Whether the corner says so when a plugin's Discord requests come close
-    /// to Discord's rate limits; on unless turned off. The plugin's page says
+    /// Whether a strip over the conversation says so when a plugin's Discord
+    /// requests come close to Discord's rate limits; on unless turned off. The plugin's page says
     /// it either way.
     pub plugin_rate_warnings: Option<bool>,
     /// How calls are joined: unmuted unless turned off, and deafened.

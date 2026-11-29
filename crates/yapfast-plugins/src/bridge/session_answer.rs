@@ -475,7 +475,14 @@ impl Session {
                     Slot::Toast
                 };
                 let click = crate::ui::Click::asked(request.room, request.id).map(Box::new);
-                self.paint_line(plugin, &entry.manifest.parts, slot, &request.text, click)
+                self.paint_line(
+                    plugin,
+                    &entry.manifest.parts,
+                    slot,
+                    &request.text,
+                    request.icon.as_deref().unwrap_or_default(),
+                    click,
+                )
             }
             call::method::UI_OPEN_DIALOG => {
                 let request: OpenDialog = match call.parse() {

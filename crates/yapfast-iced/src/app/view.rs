@@ -594,10 +594,10 @@ impl App {
         if let Some(forward) = crate::forward::view(&self.forward, self.ctx()) {
             layers = layers.push(self.popup(L(Layer::Forwarding), forward));
         }
-        // What plugins put over the window: their toasts in the corner and
-        // the dialogs they ask, under Yapfast's own questions (the leaving
-        // dialog, MFA, a plugin's site question), so a plugin's drawing can
-        // never cover one.
+        // The dialogs plugins ask, over the window, under Yapfast's own
+        // questions (the leaving dialog, MFA, a plugin's site question), so
+        // a plugin's drawing can never cover one. Their toasts are strips
+        // over the conversation (`banners::view`).
         #[cfg(feature = "plugins")]
         if self.client.state().plugin_slots.is_some() {
             let subject = self
@@ -605,21 +605,6 @@ impl App {
                 .state()
                 .selected_room()
                 .map_or("", |room| room.id.as_str());
-            if let Some(toasts) = crate::plugin_slots::toasts(self.ctx()) {
-                layers = layers.push(
-                    container(toasts)
-                        .width(Length::Fill)
-                        .height(Length::Fill)
-                        .align_x(iced::Alignment::End)
-                        .align_y(iced::Alignment::End)
-                        // Above the composer, so a toast never covers what
-                        // the person is typing or its buttons.
-                        .padding(iced::Padding {
-                            bottom: TOAST_LIFT,
-                            ..iced::Padding::new(16.0)
-                        }),
-                );
-            }
             if let Some(dialog) = crate::plugin_slots::dialog(self.ctx(), subject) {
                 layers = layers.push(self.popup(L(Layer::PluginDialog), dialog));
             }
@@ -1178,11 +1163,6 @@ fn zoom_turn(
     };
     step.map(|step| Message::Shell(crate::shell::Event::ZoomStep(step)))
 }
-
-/// How far above the window's foot plugins' toasts sit: clear of the
-/// composer and its buttons.
-#[cfg(feature = "plugins")]
-const TOAST_LIFT: f32 = 96.0;
 
 /// A theme's body face, which Slint makes the default face of every text
 /// that names none (`default-font-family`); `None` for the app's own.

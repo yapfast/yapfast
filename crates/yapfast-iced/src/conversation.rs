@@ -215,9 +215,12 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
                 crate::friends::requests::requests_screen(app.ctx())
             }
         };
+        // What plugins say (their notices and toasts) over the friends
+        // list too, as over a conversation.
         return column![
             crate::friends::friends_header(app.ctx(), screen),
             line,
+            column(friends_strips(app.ctx())),
             page
         ]
         .width(Length::Fill)
@@ -231,21 +234,6 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
         .extend(crate::banners::view(app.ctx()))
         .width(Length::Fill)
         .height(Length::Fill);
-    // A plugin's notice above the conversation.
-    #[cfg(feature = "plugins")]
-    {
-        let ctx = app.ctx();
-        if let Some(room) = ctx.state.selected_room()
-            && let Some(banner) = crate::plugin_slots::banner(ctx, &room.id)
-        {
-            chat = chat.push(iced::widget::container(banner).padding(iced::Padding {
-                top: 8.0,
-                right: 16.0,
-                bottom: 0.0,
-                left: 16.0,
-            }));
-        }
-    }
     // A plugin sending as an agent says so for as long as it does, with the
     // button that stops it; nothing a plugin draws can hide this.
     #[cfg(feature = "plugins")]
@@ -443,6 +431,16 @@ pub fn chat_right(app: &App) -> f32 {
         } else {
             0.0
         }
+}
+
+#[cfg(feature = "plugins")]
+fn friends_strips<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
+    crate::plugin_slots::strips(ctx)
+}
+
+#[cfg(not(feature = "plugins"))]
+fn friends_strips<'a>(_: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
+    Vec::new()
 }
 
 #[cfg(test)]

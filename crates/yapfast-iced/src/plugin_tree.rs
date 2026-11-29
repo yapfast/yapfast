@@ -20,6 +20,7 @@ use iced::{
     Alignment, Color, Element, Length, font,
     widget::{Space, button, column, container, image, rich_text, row, text, tooltip},
 };
+use yapfast_core::plugins::slots::Slot;
 use yapfast_core::plugins::ui::{Cell, Kind, Row, Tone, Tree, Variant, parse_colour};
 
 use crate::{
@@ -155,6 +156,9 @@ pub struct Paint<'a> {
     pub images: &'a Images,
     /// The plugin that drew it, whose pictures it may show.
     pub plugin: &'a str,
+    /// Where it is drawn, which picks the native element a cell is drawn as
+    /// there: a toast's words as a notice's, a dialog's as a dialog's.
+    pub slot: yapfast_core::plugins::slots::Slot,
 }
 
 type Sender<'a, M> = std::rc::Rc<dyn Fn(Act) -> M + 'a>;
@@ -490,10 +494,28 @@ fn cell_body<'a, M: Clone + 'a>(
             })
         }
     };
+    // A notice's words are 15 px, as Yapfast's own notices' are.
+    let strip = matches!(paint.slot, Slot::Toast | Slot::Banner);
     match cell.kind {
-        Kind::Text => prose(theme, &cell.text, 14.0, ink, false),
-        Kind::Muted => prose(theme, &cell.text, 13.0, theme.muted, false),
-        Kind::Heading => prose(theme, &cell.text, 15.0, ink, true),
+        Kind::Text => marked(
+            paint,
+            cell,
+            ink,
+            prose(
+                theme,
+                &cell.text,
+                if strip { 15.0 } else { 14.0 },
+                ink,
+                false,
+            ),
+        ),
+        Kind::Muted => marked(
+            paint,
+            cell,
+            theme.muted,
+            prose(theme, &cell.text, 13.0, theme.muted, false),
+        ),
+        Kind::Heading => marked(paint, cell, ink, prose(theme, &cell.text, 15.0, ink, true)),
         // Settings' group heading (`form::heading`): 12 px bold capitals in
         // the muted ink, whatever case the plugin wrote.
         Kind::Caption => text(cell.text.to_uppercase())
@@ -856,6 +878,36 @@ fn cell_body<'a, M: Clone + 'a>(
             grid.into()
         }
     }
+}
+
+/// Words with one of Yapfast's icons before them, when the cell names one:
+/// in its tone (the secondary ink for a plain one), a little larger than
+/// the words, as a row's icon is; in a notice, the notice's own mark, 18 px
+/// in the accent, 12 px from the words.
+fn marked<'a, M: Clone + 'a>(
+    paint: Paint<'a>,
+    cell: &'a Cell,
+    ink: Color,
+    words: Element<'a, M>,
+) -> Element<'a, M> {
+    let Some(icon) = kit_icon(&cell.icon) else {
+        return words;
+    };
+    let theme = paint.look.theme;
+    let plain = cell.tone == Tone::Normal && cell.colour.is_empty();
+    let (size, gap, ink) = if matches!(paint.slot, Slot::Toast | Slot::Banner) {
+        (
+            crate::banners::LEAD,
+            12,
+            if plain { theme.accent } else { ink },
+        )
+    } else {
+        (16, 6, if plain { theme.secondary } else { ink })
+    };
+    row![paint.look.glyph(icon, size, ink), words]
+        .spacing(gap)
+        .align_y(Alignment::Center)
+        .into()
 }
 
 /// A setting's row: its label (15 px) and what it does under it (13 px,

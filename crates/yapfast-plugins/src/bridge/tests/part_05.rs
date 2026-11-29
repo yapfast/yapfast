@@ -14,6 +14,7 @@ fn a_line_is_drawn_in_the_banner_or_the_toast_and_an_empty_one_is_an_error() {
         call::method::UI_NOTICE,
         Line {
             text: "  ".into(),
+            icon: None,
             room: None,
             id: None,
         },
@@ -28,6 +29,7 @@ fn a_line_is_drawn_in_the_banner_or_the_toast_and_an_empty_one_is_an_error() {
         call::method::UI_NOTICE,
         Line {
             text: "**hi** there".into(),
+            icon: None,
             room: None,
             id: None,
         },
@@ -41,6 +43,7 @@ fn a_line_is_drawn_in_the_banner_or_the_toast_and_an_empty_one_is_an_error() {
         call::method::UI_NOTICE,
         Line {
             text: "hi".into(),
+            icon: None,
             room: Some("dm".into()),
             id: None,
         },
@@ -57,6 +60,7 @@ fn a_line_is_drawn_in_the_banner_or_the_toast_and_an_empty_one_is_an_error() {
         call::method::UI_TOAST,
         Line {
             text: "done".into(),
+            icon: Some("check".into()),
             room: None,
             id: Some("t1".into()),
         },
@@ -67,15 +71,19 @@ fn a_line_is_drawn_in_the_banner_or_the_toast_and_an_empty_one_is_an_error() {
         answered(SlotDrawn::yes())
     );
     session.paint(&shared, Instant::now());
+    let mut icons = Vec::new();
     let slots: Vec<(Slot, Option<Box<crate::ui::Click>>)> =
         std::iter::from_fn(|| notices.try_recv().ok())
             .filter_map(|notice| match notice {
                 Notice::Slot(slots::Output::SetSlot { slot, tree, .. }) => {
+                    icons.push(tree.rows[0].cells[0].icon.clone());
                     Some((slot, tree.click.clone()))
                 }
                 _ => None,
             })
             .collect();
+    // The toast's icon leads its line; a notice without one has none.
+    assert_eq!(icons, ["", "check"]);
     let click = crate::ui::Click {
         room: None,
         id: "t1".into(),
@@ -173,6 +181,7 @@ fn a_tree_is_drawn_as_a_part_its_manifest_names() {
         call::method::UI_TOAST,
         Line {
             text: "done".into(),
+            icon: None,
             room: None,
             id: None,
         },
