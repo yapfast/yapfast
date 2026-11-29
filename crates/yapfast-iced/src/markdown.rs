@@ -1173,7 +1173,10 @@ fn inline(markdown: &str) -> Vec<Run> {
     // Where a block's text ends, before the line breaks it takes in.
     let end =
         |range: &Range<usize>| range.start + markdown[range.clone()].trim_end_matches('\n').len();
-    let options = Options::ENABLE_STRIKETHROUGH;
+    // Discord strikes only `~~words~~`: with subscript on, the parser reads
+    // a single `~words~` as subscript, which Discord hasn't, so its tildes
+    // show as typed.
+    let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_SUBSCRIPT;
     for (event, range) in Parser::new_ext(markdown, options).into_offset_iter() {
         if let Some(shown) = &typed {
             if range.end <= shown.end && range != *shown {
@@ -1242,6 +1245,9 @@ fn inline(markdown: &str) -> Vec<Run> {
             Event::End(TagEnd::Emphasis) => style.italic = style.italic.saturating_sub(1),
             Event::Start(Tag::Strikethrough) => style.strike += 1,
             Event::End(TagEnd::Strikethrough) => style.strike = style.strike.saturating_sub(1),
+            Event::Start(Tag::Subscript) | Event::End(TagEnd::Subscript) => {
+                push(&mut runs, &style, "~", false);
+            }
             Event::Start(Tag::Link { dest_url, .. }) => style.links.push(dest_url.into_string()),
             Event::End(TagEnd::Link) => {
                 style.links.pop();
@@ -1925,6 +1931,28 @@ let x = 1;
         assert!(find("gone").strike);
         assert!(find("code").code);
         assert!(find("under").bold);
+    }
+
+    /// As Discord's: one tilde either side is the words as typed, two
+    /// strike them.
+    #[test]
+    fn only_two_tildes_strike() {
+        let plain =
+            |text: &str| -> String { runs(text).iter().map(|run| run.text.as_str()).collect() };
+        assert_eq!(
+            plain("so <~wiggly~> and )~gay~("),
+            "so <~wiggly~> and )~gay~("
+        );
+        assert!(runs("so <~wiggly~>").iter().all(|run| !run.strike));
+        let struck = runs("a ~~gone~~ b ~kept~");
+        assert!(struck.iter().any(|run| run.text == "gone" && run.strike));
+        assert_eq!(
+            struck
+                .iter()
+                .map(|run| run.text.as_str())
+                .collect::<String>(),
+            "a gone b ~kept~"
+        );
     }
 
     #[test]
