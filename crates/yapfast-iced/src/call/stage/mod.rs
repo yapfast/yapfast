@@ -17,6 +17,7 @@ use crate::{
     app::{App, Message},
     controls::{self, ROUND, ROUND_GLYPH, bar},
     header,
+    media_zoom::StreamZoom,
     pictures::Icon,
     style::{faded, fill, hex, rounded},
     theme::rgb,
@@ -183,6 +184,7 @@ pub fn keep_focus(app: &mut App) {
     {
         app.call.focus = None;
         app.call.full = false;
+        app.call.stream_zoom = StreamZoom::default();
     }
 }
 
@@ -311,7 +313,11 @@ pub fn frames_found(app: &mut App, clip_time: Option<u64>) {
 /// tiles, and none is.
 pub fn focus_tile(app: &mut App, place: Option<usize>) {
     let voice = &app.client.state().voice;
-    app.call.focus = place.and_then(|place| Stage::of(voice).focus_at(place));
+    let focus = place.and_then(|place| Stage::of(voice).focus_at(place));
+    if focus != app.call.focus {
+        app.call.stream_zoom = StreamZoom::default();
+    }
+    app.call.focus = focus;
     if app.call.focus.is_none() {
         app.call.full = false;
     }
@@ -325,14 +331,45 @@ pub fn frame<'a>(
     key: &str,
     corners: Option<(u32, u32)>,
 ) -> Option<Element<'a, Message>> {
+    zoomed_frame(app, key, corners, StreamZoom::default())
+}
+
+fn zoomed_frame<'a>(
+    app: &'a App,
+    key: &str,
+    corners: Option<(u32, u32)>,
+    zoom: StreamZoom,
+) -> Option<Element<'a, Message>> {
     app.video.has(key).then(|| {
-        let video = Video::new(&app.video, key, Color::BLACK).scale(app.device_scale());
+        let video = Video::new(&app.video, key, Color::BLACK)
+            .scale(app.device_scale())
+            .zoom(zoom);
         let video = match corners {
             Some((radius, behind)) => video.corners(radius, behind),
             None => video,
         };
         Element::from(video)
     })
+}
+
+/// A stream's frame; shown large, it comes closer with the wheel and moves
+/// with a drag while it is, as Discord's client zooms a focused stream.
+fn stream_frame<'a>(
+    app: &'a App,
+    key: &str,
+    corners: Option<(u32, u32)>,
+    large: bool,
+) -> Option<Element<'a, Message>> {
+    if !large {
+        return frame(app, key, corners);
+    }
+    let zoom = app.call.stream_zoom;
+    let frame = zoomed_frame(app, key, corners, zoom)?;
+    Some(zoom.view(
+        frame,
+        |notches, at| Message::Call(Event::ZoomStream(notches, at)),
+        |by| Message::Call(Event::PanStream(by)),
+    ))
 }
 
 /// Holds the last frame under a note while the outgoing preview is paused,
@@ -757,7 +794,7 @@ fn stage_tile(
             let sharing = voice.sharing.as_ref();
             let live = sharing.is_some_and(|sharing| sharing.phase == SharePhase::Live);
             let status = share_status(voice);
-            let framed = frame(app, OWN_SCREEN, corners);
+            let framed = stream_frame(app, OWN_SCREEN, corners, large);
             let note = (!live && framed.is_some()).then_some(status);
             viewers = sharing.and_then(|sharing| stream_viewers(app, &sharing.viewers, None));
             let content =
@@ -781,7 +818,7 @@ fn stage_tile(
             let content = if let Some(watching) = watched(&person.id) {
                 viewers = watch_viewers(watching);
                 stop = Some(person.id.clone());
-                frame(app, &stream_key(&person.id), corners)
+                stream_frame(app, &stream_key(&person.id), corners, large)
                     .unwrap_or_else(|| tile::note(app.look(), None, watch_status(watching)))
             } else {
                 on_press = Message::Call(Event::Watch(person.id.clone()));
@@ -819,7 +856,7 @@ fn stage_tile(
             } else if let Some(watching) = watching {
                 viewers = watch_viewers(watching);
                 stop = Some(person.id.clone());
-                let content = frame(app, &stream_key(&person.id), corners)
+                let content = stream_frame(app, &stream_key(&person.id), corners, large)
                     .unwrap_or_else(|| tile::note(app.look(), None, watch_status(watching)));
                 (content, Color::BLACK)
             } else {
