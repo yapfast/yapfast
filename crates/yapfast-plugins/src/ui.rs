@@ -1482,7 +1482,8 @@ pub struct Cell {
     /// progress bar drawn thin (3 px), as a player's seek bar.
     #[serde(default)]
     pub small: bool,
-    /// A progress bar or a slider as wide as its row, on a line of its own.
+    /// A progress bar, a slider or a drop-down as wide as its row, on a line
+    /// of its own.
     #[serde(default)]
     pub fill: bool,
     /// Drawn at its row's end (with the row's other end cells after it), or

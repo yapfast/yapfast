@@ -647,11 +647,13 @@ fn cell_body<'a, M: Clone + 'a>(
                 })
                 .collect();
             let list = form::dropdown(options, current, open, toggle, pick)
-                .width(Length::Fixed(if cell.icons.is_empty() {
-                    FIELD_WIDTH
+                .width(if cell.fill {
+                    Length::Fill
+                } else if cell.icons.is_empty() {
+                    Length::Fixed(FIELD_WIDTH)
                 } else {
-                    PICTURED_FIELD_WIDTH
-                }))
+                    Length::Fixed(PICTURED_FIELD_WIDTH)
+                })
                 .enabled(cell.enabled)
                 .pictures(pictures)
                 .view(paint.look);
@@ -774,7 +776,11 @@ fn cell_body<'a, M: Clone + 'a>(
                 .mark(false)
                 .view(theme),
             )
-            .width(Length::Fixed(SLIDER_WIDTH))
+            .width(if cell.fill {
+                Length::Fill
+            } else {
+                Length::Fixed(SLIDER_WIDTH)
+            })
             .into()
         }
         Kind::Progress => progress(paint, cell, message),
