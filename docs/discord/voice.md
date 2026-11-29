@@ -333,6 +333,16 @@ voice server didn't answer address discovery". At the default log level, an
 answer to a later ask logs at info ("address discovery answered on attempt 3
 of 5"), and giving up logs a warning with the number of asks.
 
+Where Settings → Advanced → Network says to send packets before joining a
+call (`net::Prime`, off by default), the socket sends them to the voice server
+first, the person's own packet if they set one and then `00` and `01` by
+default, and waits 50 ms before the first ask, as Discord Drover does: a
+filter that blocks flows opening with the discovery ask sees another flow.
+The fake lists the short packets and each ask at `GET /_control/voice-primes`.
+Where the same section names a proxy (`net::Proxy`), the voice gateway's
+WebSocket opens through it, as the main gateway's, linking's and every HTTPS
+request do (`websocket.rs`); the call's UDP doesn't.
+
 ## Camera video
 
 Turning the camera on in a call does what Discord's clients do: the main

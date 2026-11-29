@@ -134,7 +134,14 @@ recording. Each change is kept at once in
   there's no tray, and the renderer's switch: while it differs from the
   renderer drawing, when it takes effect and Restart Yapfast. Enhanced
   live preview quality lifts the local preview's 720p and 30 fps caps for the
-  next stream, up to its own size and frame rate.
+  next stream, up to its own size and frame rate. Its Network section, for
+  places where Discord is blocked, says first that it's off Discord's own path:
+  sending packets before joining a call, as Discord Drover does (the packets
+  in hex, a packet of the person's own, and the wait, applying from the next
+  call), and a proxy for Discord's HTTPS, WebSockets and captchas (`http://`,
+  `socks5://` or `socks5h://`, kept as `network` in `layout.json`), which
+  takes a restart and shows Restart Yapfast until then; see
+  [Voice](../discord/voice.md) and [linking](../discord/README.md#account-linking).
 - Appearance (`appearance.rs`): each theme as a small window in its own
   colours, as many 150 px or wider across as fit, grouped by family with
   a separate group for custom themes. Each group is sorted by name, with
