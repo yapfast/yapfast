@@ -91,6 +91,12 @@ impl Application {
         if let Some(registry) = &self.plugin_page.registry {
             registry.describe(&mut view.installed);
         }
+        // The routes a plugin's page lists name their channel or server.
+        for plugin in &mut view.installed {
+            for route in &mut plugin.rates {
+                route.route = self.route_words(&route.route);
+            }
+        }
         view
     }
 

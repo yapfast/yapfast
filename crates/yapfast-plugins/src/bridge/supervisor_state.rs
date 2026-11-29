@@ -267,6 +267,20 @@ impl Bridge {
         self.shared.registry().scopes().off_in(place)
     }
 
+    /// Counts one Discord request made for a plugin, and answers the warning
+    /// to show when it came close to a limit, reached it or went over.
+    pub fn note_rate(
+        &self,
+        plugin: &PluginId,
+        note: &crate::rates::Note,
+    ) -> Option<crate::rates::Warning> {
+        self.shared
+            .rates
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .note(plugin, note, Instant::now())
+    }
+
     /// A number that moves whenever any plugin's scope does.
     pub fn scope_changes(&self) -> u64 {
         self.shared.registry().scopes().changes()

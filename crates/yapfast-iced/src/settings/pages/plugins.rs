@@ -331,6 +331,8 @@ pub enum PluginEvent {
     /// MiB; `u32::MAX` never.
     SetHeavyCpu(u32),
     SetHeavyMemory(u32),
+    /// The corner's warning when a plugin nears Discord's rate limits.
+    SetRateWarnings(bool),
 }
 
 /// The orders the Installed tab lists plugins in, within its on and off
@@ -828,6 +830,10 @@ impl Settings {
                             },
                         ));
                     }
+                }
+                PluginEvent::SetRateWarnings(on) => {
+                    cx.layout.plugin_rate_warnings = Some(on);
+                    cx.keep("plugin_rate_warnings", on);
                 }
                 PluginEvent::SetHeavyCpu(percent) => {
                     self.plugins.dropdown = None;
@@ -1586,6 +1592,20 @@ impl<'a> Page<'a> {
             ),
             section(theme, "RUNTIME", [list_card(theme, runtime)]),
             section(theme, "HEAVY PLUGINS", [list_card(theme, heavy_rows)]),
+            section(theme, "DISCORD RATE LIMITS", {
+                let on = self.cx.layout.plugin_rate_warnings != Some(false);
+                [form::switch(
+                    "Warn when a plugin nears Discord's limits",
+                    on,
+                    Some(plugin_message(PluginEvent::SetRateWarnings(!on))),
+                )
+                .description(
+                    "A warning in the corner when a plugin's Discord requests come close to a \
+                     rate limit, reach it or are refused. Nothing is held back: Discord's limits \
+                     pace the plugin either way. Its page lists the routes.",
+                )
+                .view(look)]
+            }),
         ]
     }
 
@@ -1617,6 +1637,9 @@ impl<'a> Page<'a> {
         }
         parts.push(self.usage_section(theme, plugin));
         parts.push(self.places_section(theme, plugin));
+        if let Some(rates) = self.rates_section(theme, plugin) {
+            parts.push(rates);
+        }
         if !plugin.capabilities.is_empty() || !plugin.grants.is_empty() {
             // The hosts it declared and those allowed in the popup are here
             // too, each with its Revoke, so "Don't ask again" can be taken back.
@@ -1782,6 +1805,81 @@ impl<'a> Page<'a> {
             ));
         }
         section(theme, "USAGE", body)
+    }
+
+    /// The Discord routes of a plugin's that came close to Discord's rate
+    /// limits this session, reached them or went over, the worst first: how
+    /// often it asked, how many requests Yapfast held back to stay inside
+    /// the limit, and how many Discord refused. None while none did.
+    #[cfg(feature = "plugins")]
+    fn rates_section(self, theme: &Theme, plugin: &Installed) -> Option<Element<'a, Message>> {
+        use yapfast_core::plugins::rates::Level;
+        if plugin.rates.is_empty() {
+            return None;
+        }
+        let rows = plugin
+            .rates
+            .iter()
+            .map(|route| {
+                let (said, tone) = match route.level {
+                    Level::Refused => ("Refused", theme.danger),
+                    Level::Reached => ("Reached the limit", theme.loud),
+                    _ => ("Close to the limit", theme.secondary),
+                };
+                let mut facts = vec![format!(
+                    "{} in the last minute, {} this session",
+                    yapfast_core::plugins::rates::requests(route.recent),
+                    count(route.requests)
+                )];
+                if let Some(limit) = route.limit {
+                    facts.push(format!("Discord allows {limit} at a time"));
+                }
+                if route.held > 0 {
+                    facts.push(format!(
+                        "{} held back, {} in all",
+                        count(route.held),
+                        processor(route.held_for)
+                    ));
+                }
+                if route.refused > 0 {
+                    facts.push(format!("{} refused", count(route.refused)));
+                }
+                if let Some(ago) = route.ago {
+                    facts.push(format!("last {} ago", processor(ago)));
+                }
+                column![
+                    row![
+                        text(route.route.clone())
+                            .size(14)
+                            .color(theme.text)
+                            .width(Length::Fill)
+                            .wrapping(text::Wrapping::WordOrGlyph),
+                        text(said).size(12).font(BOLD).color(tone),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                    form::note(theme, facts.join(" \u{b7} ")),
+                ]
+                .spacing(4)
+                .into()
+            })
+            .collect();
+        Some(section(
+            theme,
+            "DISCORD RATE LIMITS",
+            [
+                list_card(theme, rows),
+                form::note(
+                    theme,
+                    format!(
+                        "{} requests on Discord this session. Nothing is held back beyond what \
+                         Discord's limits ask; too many refused requests can get your account \
+                         blocked for a while.",
+                        count(plugin.discord_requests)
+                    ),
+                ),
+            ],
+        ))
     }
 
     /// Where a plugin runs: what it does in servers joined later, DMs, and

@@ -217,6 +217,7 @@ pub(super) fn shared_with_world(
         next_body: AtomicU64::new(0),
         oauth_returns: crate::oauth::Returns::default(),
         usage: Mutex::default(),
+        rates: Mutex::default(),
         wake,
     })
 }

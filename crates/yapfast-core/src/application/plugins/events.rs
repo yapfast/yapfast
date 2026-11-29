@@ -87,7 +87,10 @@ impl Application {
                 plugin,
                 call,
                 request,
-            }) if account::answered_later(&request) => self.plugins_ask(plugin, call, request),
+            }) if account::answered_later(&request) => {
+                let effects = self.plugins_ask(plugin.clone(), call, request);
+                for_plugin(&plugin, effects)
+            }
             News::Notice(Notice::Call {
                 plugin,
                 call,
@@ -97,7 +100,7 @@ impl Application {
                 if let Some(plugins) = self.state.plugins.as_mut() {
                     plugins.answer_call(&plugin, call, answer);
                 }
-                effects
+                for_plugin(&plugin, effects)
             }
             News::Notice(Notice::Typing { room, .. }) => {
                 vec![AppEffect::Backend(Command::Typing { room, typing: true })]
@@ -1815,4 +1818,24 @@ impl Application {
             serde_json::json!({ "account": account, "trusted": trusted }),
         ));
     }
+}
+
+/// The Discord commands a plugin's call made, marked as the plugin's, so the
+/// requests they make are counted against it (`crate::plugins::rates`).
+/// Another network's command, or one for every network, goes as it was.
+fn for_plugin(plugin: &PluginId, effects: Vec<AppEffect>) -> Vec<AppEffect> {
+    effects
+        .into_iter()
+        .map(|effect| match effect {
+            AppEffect::Backend(command)
+                if matches!(command.route(), crate::chat::Route::Discord) =>
+            {
+                AppEffect::Backend(Command::Discord(crate::chat::DiscordCommand::ForPlugin {
+                    plugin: plugin.to_string(),
+                    command: Box::new(command),
+                }))
+            }
+            effect => effect,
+        })
+        .collect()
 }

@@ -36,6 +36,7 @@ pub mod oauth;
 pub mod page;
 pub mod permissions;
 pub mod powerful;
+pub mod rates;
 pub mod registry;
 pub mod scopes;
 pub mod settings;

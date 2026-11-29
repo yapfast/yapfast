@@ -2984,6 +2984,14 @@ pub enum PluginAsk {
 /// Commands only the linked Discord account carries out.
 #[derive(Clone)]
 pub enum DiscordCommand {
+    /// A command a plugin's call made: carried out as any other, its HTTP
+    /// requests made for the plugin, so how they meet Discord's rate limits
+    /// comes back as [`Event::PluginRate`].
+    #[cfg(feature = "plugins")]
+    ForPlugin {
+        plugin: String,
+        command: Box<Command>,
+    },
     /// Something a plugin asked that Discord or Spotify answers; see
     /// [`PluginAsk`].
     #[cfg(feature = "plugins")]
@@ -4550,6 +4558,12 @@ pub enum Event {
     /// completes without anything polling for it.
     #[cfg(feature = "plugins")]
     Plugin(crate::application::plugins::News),
+    /// How one Discord request made for a plugin met Discord's rate limits.
+    #[cfg(feature = "plugins")]
+    PluginRate {
+        plugin: String,
+        note: crate::plugins::rates::Note,
+    },
     /// The answer to a [`DiscordCommand::PluginAsk`], for the plugin's call.
     #[cfg(feature = "plugins")]
     PluginAnswered {

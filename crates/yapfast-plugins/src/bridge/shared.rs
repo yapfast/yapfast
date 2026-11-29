@@ -129,6 +129,8 @@ pub(crate) struct Shared {
     /// rather than in the registry, which is read again from disk on an
     /// install, so the numbers last the session.
     pub(crate) usage: Mutex<BTreeMap<PluginId, crate::usage::Usage>>,
+    /// How each plugin's Discord requests met Discord's limits (`rates.rs`).
+    pub(crate) rates: Mutex<crate::rates::Rates>,
     pub(super) wake: Arc<dyn Fn(Notice) + Send + Sync>,
 }
 

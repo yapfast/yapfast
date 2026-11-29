@@ -961,6 +961,18 @@ pub struct Discord {
     favorite_writes: Arc<tokio::sync::Mutex<()>>,
 }
 
+impl Discord {
+    /// The same account, its HTTP requests made for `asker` (a plugin): they
+    /// count against the same limits, and each tells the asker how it met
+    /// them. What goes through the gateway is the session's, and isn't told.
+    pub fn asking_for(&self, asker: crate::limits::Asker) -> Discord {
+        Discord {
+            api: Arc::new(self.api.asking_for(asker)),
+            ..self.clone()
+        }
+    }
+}
+
 /// This account's changes to the settings' `status` on their way.
 #[derive(Default)]
 struct StatusWrites {

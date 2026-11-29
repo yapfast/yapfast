@@ -700,6 +700,10 @@ pub struct AppState {
     /// The activity a plugin shows on the account, and which plugin.
     #[cfg(feature = "plugins")]
     pub plugin_activity: Option<crate::application::plugins::ActivityShown>,
+    /// The last warning that a plugin came close to Discord's rate limits,
+    /// reached them or went over, until the person closes it.
+    #[cfg(feature = "plugins")]
+    pub plugin_rate_warning: Option<crate::application::plugins::RateShown>,
     /// How kept deleted rows are drawn, as the retaining plugin chose.
     #[cfg(feature = "plugins")]
     pub retained_look: crate::plugins::retention::Look,
@@ -5684,6 +5688,8 @@ impl Application {
                 call,
                 answer,
             } => self.plugins_answered(&plugin, call, answer),
+            #[cfg(feature = "plugins")]
+            Event::PluginRate { plugin, note } => self.plugins_rate(&plugin, &note),
             #[cfg(feature = "plugins")]
             Event::SpotifyShared(now) => self.plugins_spotify_shared(now),
             Event::LoggedOut => {

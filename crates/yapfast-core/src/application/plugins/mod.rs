@@ -70,6 +70,8 @@ pub enum Action {
     /// joined later included: off with `only`. Every server listed now keeps
     /// what it does.
     SetScopeOnly { plugin: PluginId, only: bool },
+    /// The person closed the warning about a plugin and Discord's limits.
+    DismissRateWarning,
     /// Answers a plugin's request to reach a site nobody has allowed: the
     /// dialog's two buttons and its "Don't ask again".
     AnswerConsent {
@@ -178,6 +180,19 @@ pub struct VoiceChange {
     pub input_volume: Option<u8>,
     pub output_volume: Option<u8>,
     pub suppressor: Option<crate::noise::Suppressor>,
+}
+
+/// The warning that a plugin came close to Discord's rate limits, reached
+/// them or went over, as the window's corner shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RateShown {
+    pub plugin: PluginId,
+    pub name: String,
+    /// The whole sentence, with the route by name.
+    pub words: String,
+    pub level: crate::plugins::rates::Level,
+    /// When it came, in milliseconds since the Unix epoch.
+    pub at: u64,
 }
 
 /// A plugin's sign-in through a service's own server, waiting for the token to
@@ -571,6 +586,10 @@ impl Application {
                 let mut scope = plugins.scope(&plugin);
                 scope.set(&crate::plugins::scopes::Place::named(&place), on);
                 self.plugins_set_scope(plugin, scope)
+            }
+            Action::DismissRateWarning => {
+                self.state.plugin_rate_warning = None;
+                Vec::new()
             }
             Action::SetScopeOnly { plugin, only } => {
                 let Some(plugins) = self.state.plugins.as_ref() else {
@@ -1008,6 +1027,67 @@ impl Application {
             AppEffect::Plugin(Effect::Slots),
             AppEffect::Plugin(Effect::Interface),
         ]
+    }
+
+    /// Counts a Discord request made for a plugin, and puts up the warning
+    /// when it came close to a limit, reached it or went over. Nothing is held
+    /// back here: Discord's limits pace the plugin, and the person decides.
+    pub(in crate::application) fn plugins_rate(
+        &mut self,
+        plugin: &str,
+        note: &crate::plugins::rates::Note,
+    ) {
+        let Ok(id) = PluginId::parse(plugin) else {
+            return;
+        };
+        let Some(warning) = self
+            .state
+            .plugins
+            .as_ref()
+            .and_then(|plugins| plugins.note_rate(&id, note))
+        else {
+            return;
+        };
+        let name = self.plugin_name(&id);
+        let route = self.route_words(&warning.route);
+        tracing::warn!(plugin, route = %warning.route, level = ?warning.level, recent = warning.recent, "a plugin's Discord requests are near the rate limit");
+        self.state.plugin_rate_warning = Some(RateShown {
+            plugin: id,
+            name: name.clone(),
+            words: warning.words(&name, &route),
+            level: warning.level,
+            at: crate::clock::now_ms(),
+        });
+    }
+
+    /// A route as a person reads it: the channel or server it's about by
+    /// name, where this account knows it.
+    pub fn route_words(&self, route: &str) -> String {
+        let mut out = Vec::new();
+        let mut previous = "";
+        for segment in route.split('/') {
+            let named = match previous {
+                "channels" => self
+                    .state
+                    .rooms
+                    .iter()
+                    .find(|room| {
+                        crate::discord::parse_room(&room.id)
+                            .is_some_and(|(_, channel)| channel == segment)
+                    })
+                    .map(|room| format!("#{}", room.name)),
+                "guilds" => self
+                    .state
+                    .servers
+                    .iter()
+                    .find(|server| server.id == crate::discord::server_id(segment))
+                    .map(|server| server.name.clone()),
+                _ => None,
+            };
+            out.push(named.unwrap_or_else(|| segment.to_owned()));
+            previous = segment;
+        }
+        out.join("/")
     }
 
     /// The plugins that are on, with whether each runs in `place` (a server's

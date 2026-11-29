@@ -64,6 +64,10 @@ pub enum Message {
     /// The recording bar's Stop: the plugin's recording ends now.
     #[cfg(feature = "plugins")]
     PluginStopRecording,
+    /// The warning about a plugin and Discord's limits: closed, its plugin's
+    /// page opened, or a second passed, which closes it after a while.
+    #[cfg(feature = "plugins")]
+    PluginRate(crate::plugin_slots::RateAct),
     /// The save dialog a plugin's `files.save` opened closed: the file name
     /// saved under, nothing for a cancel, or why the write failed.
     /// The open dialog a plugin's `files.open` opened closed: the copied

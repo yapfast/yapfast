@@ -488,11 +488,123 @@ pub fn dismissed(plugin: &str, slot: Slot) -> Message {
     })
 }
 
+/// What the warning about a plugin and Discord's limits does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RateAct {
+    Dismiss,
+    /// Opens the plugin's page in Settings, where its routes are listed.
+    Open(String),
+    /// A second passed while it shows.
+    Tick,
+}
+
+/// How long the warning stays in the corner.
+const RATE_SHOWN_MS: u64 = 12_000;
+
+pub fn rate_act(app: &mut App, act: RateAct) -> iced::Task<Message> {
+    use yapfast_core::application::{Action, plugins::Action as PluginAction};
+    let dismiss = |app: &mut App| {
+        app.client
+            .dispatch(Action::Plugin(PluginAction::DismissRateWarning));
+        app.dirty = true;
+    };
+    match act {
+        RateAct::Dismiss => {
+            dismiss(app);
+            iced::Task::none()
+        }
+        RateAct::Tick => {
+            let old = app
+                .client
+                .state()
+                .plugin_rate_warning
+                .as_ref()
+                .is_some_and(|shown| {
+                    yapfast_core::clock::now_ms().saturating_sub(shown.at) >= RATE_SHOWN_MS
+                });
+            if old {
+                dismiss(app);
+            }
+            iced::Task::none()
+        }
+        RateAct::Open(id) => {
+            dismiss(app);
+            let open = app.update(crate::app::settings(crate::settings::Event::Open(
+                crate::settings::Section::Plugins,
+            )));
+            let page = app.update(crate::app::settings(crate::settings::Event::Plugin(
+                crate::settings::PluginEvent::Open(id),
+            )));
+            iced::Task::batch([open, page])
+        }
+    }
+}
+
+/// Yapfast's own warning that a plugin's Discord requests came close to
+/// Discord's rate limits, reached them or went over: in the corner with the
+/// plugins' toasts, in the warning tone, with the plugin's page a click away.
+fn rate_card<'a>(ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
+    let shown = ctx.state.plugin_rate_warning.as_ref()?;
+    if ctx.layout.plugin_rate_warnings == Some(false) {
+        return None;
+    }
+    let theme = ctx.look.theme;
+    let ground = theme.raised;
+    let edge = theme.loud;
+    let title = match shown.level {
+        yapfast_core::plugins::rates::Level::Refused => "Discord refused a plugin's requests",
+        yapfast_core::plugins::rates::Level::Reached => "A plugin reached Discord's rate limit",
+        _ => "A plugin is close to Discord's rate limit",
+    };
+    Some(
+        container(
+            column![
+                row![
+                    container(text(title).size(13).font(BOLD).color(theme.loud))
+                        .width(Length::Fill),
+                    controls::action(
+                        theme,
+                        "Dismiss",
+                        ActionKind::Ghost,
+                        Some(Message::PluginRate(RateAct::Dismiss)),
+                    )
+                    .small(),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+                text(shown.words.clone())
+                    .size(13)
+                    .color(theme.text)
+                    .width(Length::Fill),
+                controls::action(
+                    theme,
+                    "Open its page",
+                    ActionKind::Plain,
+                    Some(Message::PluginRate(RateAct::Open(shown.plugin.to_string()))),
+                )
+                .small(),
+            ]
+            .spacing(6),
+        )
+        .padding(10)
+        .width(Length::Fill)
+        .style(move |_| container::Style {
+            border: iced::Border::default().rounded(8).width(1).color(edge),
+            ..style::rounded(ground, 8)
+        })
+        .into(),
+    )
+}
+
 /// The toasts in the window's corner, each gone when it says so.
 pub fn toasts<'a>(ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
     let theme = ctx.look.theme;
     let mut cards = column![].spacing(8).width(Length::Fixed(320.0));
     let mut any = false;
+    if let Some(card) = rate_card(ctx) {
+        cards = cards.push(card);
+        any = true;
+    }
     for (drawn, plugin) in shown(ctx, Slot::Toast) {
         let body = draw(ctx, drawn, plugin, "");
         let card = notice_card(theme, plugin, Slot::Toast, body);

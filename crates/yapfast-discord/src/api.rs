@@ -310,15 +310,18 @@ pub fn may_work_later(error: &anyhow::Error) -> bool {
 
 pub struct Api {
     http: Client,
-    /// Empty without a login; Discord may refresh it in READY.
-    token: RwLock<String>,
+    /// Empty without a login; Discord may refresh it in READY. Shared with the
+    /// copies made for a plugin ([`Self::asking_for`]), as the limits are.
+    token: std::sync::Arc<RwLock<String>>,
     /// The API's base URL: Discord's, or the test server's.
     pub(crate) base: String,
-    limits: Limits,
-    refusals: Refusals,
+    limits: std::sync::Arc<Limits>,
+    refusals: std::sync::Arc<Refusals>,
     /// Downloads going at once, so opening the emoji picker or a busy channel
     /// spreads its pictures out rather than asking for hundreds together.
-    downloads: tokio::sync::Semaphore,
+    downloads: std::sync::Arc<tokio::sync::Semaphore>,
+    /// Who the requests are for, when it isn't the person.
+    asker: Option<limits::Asker>,
     /// [`STALL`], shorter in tests.
     stall: std::time::Duration,
 }
@@ -347,13 +350,38 @@ impl Api {
         };
         Ok(Self {
             http,
-            token: RwLock::new(token),
+            token: std::sync::Arc::new(RwLock::new(token)),
             base,
-            limits: Limits::default(),
-            refusals: Refusals::default(),
-            downloads: tokio::sync::Semaphore::new(DOWNLOADS),
+            limits: std::sync::Arc::default(),
+            refusals: std::sync::Arc::default(),
+            downloads: std::sync::Arc::new(tokio::sync::Semaphore::new(DOWNLOADS)),
+            asker: None,
             stall: STALL,
         })
+    }
+
+    /// The same API, its requests made for `asker`: the login, the limits and
+    /// the downloads are the one Yapfast has, so what a plugin asks counts
+    /// against the same buckets, and each request tells the asker how it met
+    /// them.
+    pub fn asking_for(&self, asker: limits::Asker) -> Self {
+        Self {
+            http: self.http.clone(),
+            token: std::sync::Arc::clone(&self.token),
+            base: self.base.clone(),
+            limits: std::sync::Arc::clone(&self.limits),
+            refusals: std::sync::Arc::clone(&self.refusals),
+            downloads: std::sync::Arc::clone(&self.downloads),
+            asker: Some(asker),
+            stall: self.stall,
+        }
+    }
+
+    /// Tells the asker, if there is one, how a request met the limits.
+    fn tell(&self, note: impl FnOnce() -> limits::RateNote) {
+        if let Some(asker) = &self.asker {
+            (asker.tell)(note());
+        }
     }
 
     /// Without a login, for linking one.
@@ -2511,12 +2539,20 @@ impl Api {
                     wait.as_secs().div_ceil(60)
                 ),
             }
+            let held_from = std::time::Instant::now();
             if let Err(wait) = self.limits.acquire(&route).await {
+                self.tell(|| limits::RateNote {
+                    route: route.clone(),
+                    held: wait,
+                    remaining: Some(0),
+                    ..limits::RateNote::default()
+                });
                 bail!(
                     "Discord asks Yapfast to slow down. Try again in {} s.",
                     wait.as_secs()
                 );
             }
+            let held = held_from.elapsed();
             let again = if retried { None } else { request.try_clone() };
             let response = client
                 .execute(request)
@@ -2539,11 +2575,35 @@ impl Api {
             }
             if status != StatusCode::TOO_MANY_REQUESTS {
                 self.limits.update(&route, response.headers());
+                self.tell(|| {
+                    let mut note = limits::RateNote {
+                        route: route.clone(),
+                        held,
+                        ..limits::RateNote::default()
+                    };
+                    note.bucket(response.headers());
+                    note
+                });
                 return checked(response).await;
             }
             let headers = response.headers().clone();
             let body = body(response).await;
             self.limits.limited(&route, &headers, &body);
+            self.tell(|| {
+                let mut note = limits::RateNote {
+                    route: route.clone(),
+                    held,
+                    refused: Some(limits::sent_seconds(
+                        body["retry_after"].as_f64().unwrap_or(1.0),
+                        std::time::Duration::ZERO,
+                        limits::MAX_WAIT,
+                    )),
+                    global: body["global"] == true,
+                    ..limits::RateNote::default()
+                };
+                note.bucket(&headers);
+                note
+            });
             let Some(next) = again else {
                 return Err(refusal(status, &body));
             };

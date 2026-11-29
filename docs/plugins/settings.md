@@ -310,6 +310,32 @@ runs takes away what it drew under rows and its badges, and the rows on screen
 are asked again; going from one server to another costs a comparison unless the
 plugins off differ, when the window's plugin changes are built again.
 
+## Discord's rate limits
+
+Every Discord request Yapfast makes for a plugin (a call it made, and what that
+call starts) is counted against the plugin
+([`rates.rs`](../../crates/yapfast-plugins/src/rates.rs)): the bridge marks the
+command (`DiscordCommand::ForPlugin`), and the Discord client carries it out
+with a copy of the account's API that shares its login and its limits and tells
+the plugin how each request met them: how long Yapfast held it to stay inside a
+limit, what Discord said is left of the route's bucket, and whether Discord
+refused it as too many (`yapfast_discord::limits::RateNote`).
+
+When a route of a plugin's has a fifth of its bucket left or less, runs out,
+has a request held, or is refused, the corner says so (*A plugin is close to
+Discord's rate limit*, *reached*, *Discord refused a plugin's requests*): the
+plugin, the route with its channel or server by name, how many requests it made
+on it in the last minute, and **Open its page**. It says so again for the same
+route only after a minute, or sooner when it got worse, and closes after 12
+seconds. Advanced has **Warn when a plugin nears Discord's limits** to turn the
+corner's warning off (`plugin_rate_warnings`). The plugin's page lists each
+route that came close this session, the worst first: requests in the last
+minute and in all, the bucket's size, how many were held back and for how long,
+how many were refused, and when the last went. Nothing is capped: Discord's
+limits pace the plugin as they pace the person, and the person decides.
+What goes through the gateway (a status, joining a call) is the
+session's and isn't counted.
+
 ## Devtools
 
 Settings → Plugins → Advanced has **Plugin devtools**, off until turned on and
