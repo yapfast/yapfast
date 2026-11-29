@@ -588,12 +588,41 @@ pub fn dialog<'a>(ctx: Ctx<'a>, subject: &'a str) -> Option<Element<'a, Message>
     // What the plugin said its dialog is about, else the conversation.
     let subject = drawn.tree.subject.as_deref().unwrap_or(subject);
     let close = dismissed(&plugin.id, Slot::Dialog);
-    let (title, rest) = titled(&drawn.tree, &plugin.name, false);
-    let head = ctx.look.dialog_head_saying(
-        title,
-        close.clone(),
-        format!("Close \u{b7} {}", credit_line(&plugin.name)),
-    );
+    let paint = ctx.plugin_kept.paint(ctx, plugin, Slot::Dialog);
+    let label = format!("Close \u{b7} {}", credit_line(&plugin.name));
+    let (head, rest) = match heading_row(&drawn.tree) {
+        // The drawing's own heading is the dialog's title: its words in
+        // their own colours, a picture before them, nothing said twice.
+        Some((line, rest)) => {
+            let mut title = row![].spacing(8).align_y(Alignment::Center);
+            for cell in &line.cells {
+                title = title.push(match cell.kind {
+                    Kind::Title | Kind::Heading => ctx.look.dialog_title(
+                        cell.text.as_str(),
+                        yapfast_plugin_api::text::colour(&cell.colour).map(|colour| {
+                            plugin_tree::readable(ctx.look.theme, crate::style::hex(colour))
+                        }),
+                    ),
+                    _ => plugin_tree::draw_cell(
+                        paint,
+                        cell,
+                        acted(&plugin.id, Slot::Dialog, subject),
+                    ),
+                });
+            }
+            (
+                ctx.look.dialog_head_of(title.into(), close.clone(), label),
+                rest,
+            )
+        }
+        None => {
+            let (title, rest) = titled(&drawn.tree, &plugin.name, false);
+            (
+                ctx.look.dialog_head_saying(title, close.clone(), label),
+                rest,
+            )
+        }
+    };
     let mut body = vec![head];
     if ctx.layout.plugin_credits {
         body.push(credit(ctx.look.theme, plugin));
@@ -1554,6 +1583,19 @@ pub fn account_panel<'a>(ctx: Ctx<'a>, subject: &'a str) -> Option<Element<'a, M
         any = true;
     }
     any.then(|| panels.into())
+/// A drawing's first row when it is the dialog's whole heading: titles and
+/// headings, with pictures or icons among them (a role's icon before its
+/// name, a name in its colour), and nothing to press or type in. A lone
+/// title is [`titled`]'s.
+fn heading_row(tree: &Tree) -> Option<(&ui::Row, &[ui::Row])> {
+    let (first, rest) = tree.rows.split_first()?;
+    let words = |cell: &ui::Cell| matches!(cell.kind, Kind::Title | Kind::Heading);
+    let fits = first.cells.iter().all(|cell| {
+        words(cell) || (matches!(cell.kind, Kind::Icon | Kind::Image) && !cell.pressable())
+    });
+    (first.cells.len() > 1 && fits && first.cells.iter().any(words)).then_some((first, rest))
+}
+
 }
 
 /// The tabs plugins add to the emoji and sticker picker: each plugin's name

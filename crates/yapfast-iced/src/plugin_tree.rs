@@ -198,6 +198,17 @@ pub fn draw_row<'a, M: Clone + 'a>(
     row_cells(paint, line, &message)
 }
 
+/// One cell as [`draw`] draws it in its row, with nothing around it: a
+/// picture before a dialog's title.
+pub fn draw_cell<'a, M: Clone + 'a>(
+    paint: Paint<'a>,
+    cell: &'a Cell,
+    message: impl Fn(Act) -> M + 'a,
+) -> Element<'a, M> {
+    let message: Sender<'a, M> = std::rc::Rc::new(message);
+    cell_view(paint, cell, &message)
+}
+
 fn rows_view<'a, M: Clone + 'a>(
     paint: Paint<'a>,
     lines: &'a [Row],
