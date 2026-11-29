@@ -82,6 +82,8 @@ pub struct Installed {
     content: content::Content,
     art: ThemeArt,
     layout: theme_layout::Layout,
+    /// Its `window` layer: how much of the desktop shows through.
+    window: Option<yapfast_core::themes::window::Window>,
 }
 
 impl Installed {
@@ -740,6 +742,7 @@ fn resolve_package(
         content: resolved.content,
         art,
         layout: resolved.layout,
+        window: resolved.window,
     })
 }
 
@@ -2194,6 +2197,11 @@ impl Themes {
             .art
             .card_tapes
             .get(&tile_art_key(tile, ArtSurface::Chat))
+    }
+
+    /// The theme's window look, if it sets one (`window` in its package).
+    pub fn window(&self, id: &str) -> Option<yapfast_core::themes::window::Window> {
+        self.package(id)?.window
     }
 
     pub fn package_layout(&self, id: &str) -> Option<&theme_layout::Layout> {

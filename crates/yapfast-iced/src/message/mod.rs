@@ -1300,6 +1300,8 @@ fn author_line<'a>(
     if let Some(names) = content.map(|content| &content.names) {
         color = crate::people::themed_name_colour(names, Some(&message.sender), color, theme);
     }
+    // See-through, the name reads over the desktop (`Theme::legible_name`).
+    let color = theme.legible_name(color);
     let author = ctx.themes.marked(
         &theme.id,
         yapfast_core::themes::chrome::Place::Author,

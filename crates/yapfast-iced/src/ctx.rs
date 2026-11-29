@@ -138,6 +138,9 @@ pub enum Request {
     TitleBar(bool),
     /// Discord's bar under the system's title bar, or none.
     DiscordBar(bool),
+    /// See-through changed: the window is made again or the desktop asked
+    /// again for its blur.
+    SeeThrough,
     /// A look at the releases, telling of a newer one if `true`.
     LookForUpdates(bool),
     /// The pictures in view are asked for, as a list scrolls.

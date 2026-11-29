@@ -304,6 +304,24 @@ from. Yapfast is a window program there, so the prompt may come back before
 the output; piping it (`yapfast theme check .\mytheme | Out-Host`) waits for
 it.
 
+A theme can make the window see-through with a `window` layer, at the top
+level for every variant or in a variant, whose keys win
+(`yapfast_core::themes::window`):
+
+```json
+"window": { "see_through": 40, "look": "frosted", "frost": 40,
+            "edges": true, "grain": true, "each_pane": true }
+```
+
+`see_through` is how much of the desktop shows through the window's grounds,
+0 to 90 percent; `look` is `clear`, `blurred` or `frosted`; `frost` (0 to 100),
+`edges`, `grain` and `each_pane` dress the frosted look as Settings →
+Appearance's switches of the same names do. A theme without the layer leaves
+the window solid. The person follows the theme's look by default, or keeps
+their own (which can be solid) on every theme. `theme check` warns, without
+refusing, when text on the conversation's ground could read under 4.5:1 at
+that amount over a white desktop (black, for a light variant).
+
 Themes don't change the mouse cursor: the system's cursor always shows. An
 older theme's `cursors` layer (and its `cursors/` folder) is ignored, and
 `theme check` notes it rather than failing, so it still installs; the cursor
@@ -317,8 +335,10 @@ Save; the steps; the controls scrolling beside a live preview of the window
 (above them where the frame is narrow); Export and Delete.
 Its Start, Colours, Shape, Fonts and Advanced steps derive the package through
 `yapfast_core::themes::creator`: accent, light/dark or a chosen picture,
-picture blur and dim, message layout, corners, density, outlines, glass and
-built-in or imported body/heading fonts. Advanced lists every derived colour
+picture blur and dim, message layout, corners, density, outlines, glass,
+the window's see-through look (Shape's Window: see-through, clear, blurred or
+frosted, frost, glass edges, grain and per-pane frost, written as the
+`window` layer), and built-in or imported body/heading fonts. Advanced lists every derived colour
 by its token name, swatch and hex. Undo restores the preceding recipe and Start
 over restores the recipe that opened. Colours offers up to five of the newest
 pictures from Pictures and its Wallpapers folders beside the file chooser.

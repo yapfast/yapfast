@@ -77,6 +77,9 @@ pub struct Layout {
     /// Settings → Appearance → Readable text: reading roles use Wired's
     /// stock face and weight while the rest of an installed theme remains.
     pub readable_text: bool,
+    /// Settings → Appearance → See-through: how much of the desktop shows
+    /// through the window, and whether it's blurred or frosted.
+    pub see_through: crate::see_through::SeeThrough,
     /// The rail's open folders, by folder id.
     pub open_folders: BTreeSet<String>,
     /// The one folder open in a theme's server tree that opens one at a

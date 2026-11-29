@@ -106,6 +106,7 @@ use yapfast_iced_kit::reorder;
 mod search;
 mod search_filters;
 mod search_popout;
+mod see_through;
 mod server_dialogs;
 mod server_settings;
 mod settings;
@@ -159,6 +160,7 @@ pub use desktop::{
 };
 /// The window the desktop's parts act on, by its handles.
 pub use iced::window::Window;
+pub use see_through::Backdrop;
 pub use settings::Build;
 
 /// How the window starts.
