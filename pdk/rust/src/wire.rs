@@ -422,6 +422,9 @@ pub mod method {
     pub const DISCORD_OPEN_ROOM: &str = "discord.open_room";
     pub const UI_OPEN_PROFILE: &str = "ui.open_profile";
     pub const UI_OPEN_ROLE_SETTINGS: &str = "ui.open_role_settings";
+    pub const UI_OPEN_BESIDE: &str = "ui.open_beside";
+    pub const UI_CLOSE_BESIDE: &str = "ui.close_beside";
+    pub const UI_SWAP_BESIDE: &str = "ui.swap_beside";
     pub const DISCORD_START_REPLY: &str = "discord.start_reply";
     pub const DISCORD_START_EDIT: &str = "discord.start_edit";
     pub const DISCORD_REACTORS: &str = "discord.reactors";

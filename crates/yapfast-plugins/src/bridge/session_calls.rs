@@ -312,6 +312,11 @@ impl Session {
                         server: asked.server,
                     })
             }
+            call::method::UI_OPEN_BESIDE => request
+                .parse::<call::OpenBeside>()
+                .map(|asked| AppCall::OpenBeside { room: asked.room }),
+            call::method::UI_CLOSE_BESIDE => Ok(AppCall::CloseBeside),
+            call::method::UI_SWAP_BESIDE => Ok(AppCall::SwapBeside),
             call::method::UI_OPEN_ROLE_SETTINGS => {
                 request
                     .parse::<call::OpenRoleSettings>()

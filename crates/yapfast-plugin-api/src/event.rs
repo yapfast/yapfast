@@ -72,11 +72,14 @@ pub enum EventKind {
     /// server, so a plugin draws its `profile.badges` and `profile.section`
     /// for them: `people.read`.
     ProfileOpen,
+    /// What shows in the panel beside the conversation changed: a room opened
+    /// there (a thread, or a room in split view) or it closed: `servers.read`.
+    BesideChange,
 }
 
 impl EventKind {
     /// Every kind a manifest may name after `event:`.
-    pub const ALL: [EventKind; 26] = [
+    pub const ALL: [EventKind; 27] = [
         EventKind::MessageCreate,
         EventKind::MessageUpdate,
         EventKind::MessageDelete,
@@ -103,6 +106,7 @@ impl EventKind {
         EventKind::GameStop,
         EventKind::ComposerChange,
         EventKind::ProfileOpen,
+        EventKind::BesideChange,
     ];
 
     /// The name written after `event:` in a manifest.
@@ -134,6 +138,7 @@ impl EventKind {
             EventKind::GameStop => "game_stop",
             EventKind::ComposerChange => "composer_change",
             EventKind::ProfileOpen => "profile_open",
+            EventKind::BesideChange => "beside_change",
         }
     }
 

@@ -274,6 +274,14 @@ pub enum AppCall {
         server: String,
         role: String,
     },
+    /// `ui.open_beside`.
+    OpenBeside {
+        room: String,
+    },
+    /// `ui.close_beside`.
+    CloseBeside,
+    /// `ui.swap_beside`.
+    SwapBeside,
     StartReply {
         room: String,
         message: String,

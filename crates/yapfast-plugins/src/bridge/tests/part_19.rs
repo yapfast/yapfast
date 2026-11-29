@@ -172,3 +172,50 @@ fn a_plugin_marks_a_channel_row_and_a_voice_persons_row() {
         "{answer:?}"
     );
 }
+
+/// Opening a room beside the conversation, and swapping it, move the window,
+/// so each needs the person's click; closing it doesn't.
+#[test]
+fn showing_a_room_beside_needs_a_click_and_closing_it_doesnt() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(
+        directory.path(),
+        &action_manifest(&[]),
+        b"not a real module",
+    );
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let (_session_directory, mut session, written, _inbound) = session_stub();
+    for (id, method, payload) in [
+        (
+            21,
+            call::method::UI_OPEN_BESIDE,
+            serde_json::json!({ "room": "room-1" }),
+        ),
+        (22, call::method::UI_SWAP_BESIDE, serde_json::json!({})),
+    ] {
+        let call = HostCall {
+            method: method.to_owned(),
+            payload,
+        };
+        runtime().block_on(async { session.on_call(&shared, id, plugin.clone(), call) });
+        let (_, answer) = returned(&next_frame(&written));
+        assert!(
+            matches!(&answer, HostReturn::Denied { reason } if reason.contains("click")),
+            "{method}: {answer:?}"
+        );
+    }
+    assert!(notices.recv_timeout(Duration::from_millis(50)).is_err());
+    let call = HostCall {
+        method: call::method::UI_CLOSE_BESIDE.to_owned(),
+        payload: serde_json::json!({}),
+    };
+    runtime().block_on(async { session.on_call(&shared, 23, plugin.clone(), call) });
+    let notice = notices
+        .recv_timeout(Duration::from_secs(2))
+        .expect("closing reaches the application");
+    assert!(
+        matches!(&notice, Notice::Call { request, .. } if *request == AppCall::CloseBeside),
+        "{notice:?}"
+    );
+}

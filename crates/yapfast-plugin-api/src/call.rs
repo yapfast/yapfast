@@ -123,6 +123,14 @@ pub mod method {
     pub const UI_OPEN_PROFILE: &str = "ui.open_profile";
     /// Open a role in its server's settings, behind a click.
     pub const UI_OPEN_ROLE_SETTINGS: &str = "ui.open_role_settings";
+    /// Show a Discord channel, thread or DM in the panel beside the open
+    /// conversation, where a thread opens, and keep it there while other
+    /// rooms show: split view. Behind a click.
+    pub const UI_OPEN_BESIDE: &str = "ui.open_beside";
+    /// Close what shows beside the conversation.
+    pub const UI_CLOSE_BESIDE: &str = "ui.close_beside";
+    /// Swap the room beside and the open one. Behind a click.
+    pub const UI_SWAP_BESIDE: &str = "ui.swap_beside";
     pub const DISCORD_START_REPLY: &str = "discord.start_reply";
     pub const DISCORD_START_EDIT: &str = "discord.start_edit";
     pub const DISCORD_REACTORS: &str = "discord.reactors";
@@ -218,7 +226,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 127] = [
+    pub const ALL: [&str; 130] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -290,6 +298,9 @@ pub mod method {
         DISCORD_OPEN_ROOM,
         UI_OPEN_PROFILE,
         UI_OPEN_ROLE_SETTINGS,
+        UI_OPEN_BESIDE,
+        UI_CLOSE_BESIDE,
+        UI_SWAP_BESIDE,
         DISCORD_START_REPLY,
         DISCORD_START_EDIT,
         DISCORD_REACTORS,
@@ -2083,6 +2094,13 @@ pub struct OpenProfile {
     pub person: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<String>,
+}
+
+/// `ui.open_beside`: the room to show beside the open conversation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpenBeside {
+    pub room: String,
 }
 
 /// `ui.open_role_settings`: one role in its server's settings.

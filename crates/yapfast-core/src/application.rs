@@ -2901,6 +2901,10 @@ pub struct Application {
     /// beside a DM) plugins were last told of with `profile_open`.
     #[cfg(feature = "plugins")]
     plugin_profiles_told: Vec<String>,
+    /// The room beside the conversation, and whether it's in split view,
+    /// when plugins were last told of it with `beside_change`.
+    #[cfg(feature = "plugins")]
+    plugin_beside_told: Option<(String, bool)>,
     /// The open room and the scopes' count of changes when what shows of the
     /// plugins there was last worked out (`plugins_place_moved`).
     #[cfg(feature = "plugins")]

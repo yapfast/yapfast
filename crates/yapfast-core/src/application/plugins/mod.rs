@@ -2600,6 +2600,84 @@ mod tests {
         assert!(matches!(answer, HostReturn::Ok(_)));
     }
 
+    /// `ui.open_beside` shows a Discord DM or channel beside the open room,
+    /// where a thread opens, and it stays while other rooms show; it goes
+    /// when it opens in the conversation, swaps with the open one, closes, and
+    /// refuses the open room itself.
+    #[test]
+    fn a_plugin_shows_a_room_beside_the_conversation_and_it_stays() {
+        use crate::plugins::state::AppCall;
+        let mut app = unread_and_a_discord_dm();
+        app.apply(Event::Rooms(crate::chat::RoomIndex {
+            rooms: vec![
+                crate::chat::ChatRoom {
+                    network: crate::network::Network::Discord,
+                    person: Some("7".into()),
+                    ..preview_room("discord:@me:7", "Sam", true, 2)
+                },
+                crate::chat::ChatRoom {
+                    network: crate::network::Network::Discord,
+                    person: Some("8".into()),
+                    ..preview_room("discord:@me:8", "Kai", true, 2)
+                },
+                crate::chat::ChatRoom {
+                    network: crate::network::Network::Discord,
+                    person: Some("9".into()),
+                    ..preview_room("discord:@me:9", "Wren", true, 2)
+                },
+            ],
+            servers: vec![],
+        }));
+        let beside = |app: &mut Application, room: &str| {
+            app.plugins_call(
+                &plugin(),
+                AppCall::OpenBeside {
+                    room: room.to_owned(),
+                },
+            )
+            .1
+        };
+        assert!(
+            matches!(beside(&mut app, "discord:@me:7"), HostReturn::Error { .. }),
+            "nothing open to show it beside"
+        );
+        app.dispatch(AppAction::SelectRoom("discord:@me:8".into()));
+        assert!(
+            matches!(beside(&mut app, "discord:@me:8"), HostReturn::Error { .. }),
+            "the open room itself"
+        );
+        assert!(matches!(
+            beside(&mut app, "discord:@me:7"),
+            HostReturn::Ok(_)
+        ));
+        let shown = |app: &Application| {
+            app.state
+                .aside
+                .as_ref()
+                .map(|aside| (aside.room.clone(), aside.split))
+        };
+        assert_eq!(shown(&app), Some(("discord:@me:7".into(), true)));
+        app.dispatch(AppAction::SelectRoom("discord:@me:9".into()));
+        assert_eq!(
+            shown(&app),
+            Some(("discord:@me:7".into(), true)),
+            "it stays while another room shows"
+        );
+        let (_, answer) = app.plugins_call(&plugin(), AppCall::SwapBeside);
+        assert!(matches!(answer, HostReturn::Ok(_)), "{answer:?}");
+        assert_eq!(app.state.selected.as_deref(), Some("discord:@me:7"));
+        assert_eq!(shown(&app), Some(("discord:@me:9".into(), true)));
+        app.dispatch(AppAction::SelectRoom("discord:@me:9".into()));
+        assert_eq!(shown(&app), None, "it opened in the conversation");
+        assert!(matches!(
+            beside(&mut app, "discord:@me:8"),
+            HostReturn::Ok(_)
+        ));
+        let (_, answer) = app.plugins_call(&plugin(), AppCall::CloseBeside);
+        assert_eq!(answer, HostReturn::Ok(serde_json::Value::Bool(true)));
+        assert_eq!(shown(&app), None);
+    }
+
     /// A plugin's notification names its plugin and the room a click opens,
     /// refuses a room nobody can see, and the click opens that room.
     #[test]

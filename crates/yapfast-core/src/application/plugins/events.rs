@@ -496,6 +496,7 @@ impl Application {
             return;
         }
         self.plugins_profile_open();
+        self.plugins_beside_change();
         if !self.plugin_sent_pending.is_empty() {
             self.plugins_attribute_sent();
         }
@@ -1603,6 +1604,38 @@ impl Application {
                 payload,
             ));
         }
+    }
+
+    /// What shows beside the conversation changed: a room opened there, a
+    /// thread or a room in split view, or it closed. Told once a change.
+    pub(in crate::application) fn plugins_beside_change(&mut self) {
+        let now = self
+            .state
+            .aside
+            .as_ref()
+            .map(|aside| (aside.room.clone(), aside.split));
+        if now == self.plugin_beside_told {
+            return;
+        }
+        self.plugin_beside_told.clone_from(&now);
+        if !self.plugins_want(EventKind::BesideChange) {
+            return;
+        }
+        let network = self.on_screen_network();
+        let (room, split) = now.map_or((None, false), |(room, split)| (Some(room), split));
+        let payload = serde_json::json!({
+            "room": room,
+            "split": split,
+            "open": self.state.selected,
+        });
+        self.plugins_observe(envelope(
+            EventKind::BesideChange,
+            network,
+            room,
+            None,
+            false,
+            payload,
+        ));
     }
 
     /// The account opened a conversation, or the same one again to retry it.

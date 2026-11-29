@@ -232,6 +232,7 @@ one call with several events rather than one call each.
 | `member_join` | `{ "person": …, "name": … }` | The open room's member list, once per person who appeared in it since its last list; the first list of a conversation says nothing |
 | `member_leave` | `{ "person": … }` | The same list, once per person who left it |
 | `spotify_state` | `spotify.now`'s answer, or `{ "playing": false }` | The song the session shares for the linked Spotify, once per change |
+| `beside_change` | `{ "room": …\|null, "split": …, "open": …\|null }` | `servers.read`. The panel beside the conversation showed a room (`split` when a plugin's `ui.open_beside` put it there, else a thread), or closed (`room` null); `open` is the conversation it is beside. Once a change |
 | `composer_change` | `{ "room": …, "text": … }` | `drafts.read`. A composer's text after each edit the person makes, as the draft Yapfast keeps for that conversation; a burst of keys is one call |
 
 `voice_state` isn't coalesced: it is sent when the call changes as a whole —
@@ -541,6 +542,9 @@ reaches REST.
 | `discord.open_room` | `{ room }` | `true` | Opens it where a click in the sidebar does |
 | `ui.open_profile` | `{ person, server? }` | `true` | Opens the person's full profile as a click on their name does, as the open conversation shows them; `server`, when given, must be one the account is in |
 | `ui.open_role_settings` | `{ server, role }` | `true` | Opens the server's settings on Roles with that role in the editor, as Server Settings → Roles does; an error when the account can't open that server's settings |
+| `ui.open_beside` | `{ room }` | `true` | Shows a Discord channel, thread or DM in the panel beside the open conversation, where a thread opens, in place of what showed there, and keeps it while other rooms show (split view); it goes when it opens in the conversation. An error for the open room, a voice channel, a forum, a locked channel, a message request, or with nothing open |
+| `ui.close_beside` | none | `true`, or `false` when nothing showed | Closes the panel beside the conversation, a thread or a room |
+| `ui.swap_beside` | none | `true` | The room beside opens in the conversation and the open one beside it; an error when nothing shows beside or the open room can't |
 | `discord.start_reply` | `{ room, message }` | `true` | Puts the composer in reply to a message of the room on screen |
 | `discord.start_edit` | `{ room, message }` | `true` | The same for an edit, when it's this account's to edit |
 | `discord.reactors` | `{ room, message }` | `[{ emoji, count, me }]` | The reactions the open timeline holds for a message, and how many gave each |
@@ -553,7 +557,7 @@ nothing: Yapfast answers about what it holds. A server action the person has no
 permission for is an `error` too — `servers.manage` is what lets a plugin ask,
 and the person's own roles are what lets it happen.
 
-`discord.open_room`, `ui.open_profile`, `ui.open_role_settings`, `start_reply` and `start_edit` need no capability and do
+`discord.open_room`, `ui.open_profile`, `ui.open_role_settings`, `ui.open_beside`, `ui.swap_beside`, `start_reply` and `start_edit` need no capability and do
 need a recent user gesture: a plugin can't move the window or write the composer
 while nobody is there. Without one they answer `denied`.
 

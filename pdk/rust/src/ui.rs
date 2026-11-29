@@ -114,6 +114,28 @@ pub fn clear_rows(room: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// Shows a Discord channel, thread or DM in the panel beside the open
+/// conversation, where a thread opens, and keeps it there while other rooms
+/// show, as split view does. Needs a recent click (a widget, a menu row, a
+/// keybind); the `beside_change` event says when it opens and closes.
+pub fn open_beside(room: &str) -> Result<()> {
+    call::ok(method::UI_OPEN_BESIDE, serde_json::json!({ "room": room }))?;
+    Ok(())
+}
+
+/// Closes what shows beside the conversation; false when nothing did.
+pub fn close_beside() -> Result<bool> {
+    Ok(call::ok(method::UI_CLOSE_BESIDE, serde_json::json!({}))?
+        .as_bool()
+        .unwrap_or(false))
+}
+
+/// Swaps the room beside and the open one. Needs a recent click.
+pub fn swap_beside() -> Result<()> {
+    call::ok(method::UI_SWAP_BESIDE, serde_json::json!({}))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

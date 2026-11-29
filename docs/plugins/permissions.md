@@ -250,7 +250,7 @@ the hosts their `link-hosts` list; `switcher_rank` asks the first plugin with
 | Event | Needs |
 | --- | --- |
 | `message_create`, `message_update`, `message_delete`, `reaction_add`, `reaction_remove`, `typing` | `messages.read` |
-| `room_selected`, `server_join`, `server_remove`, `group_dm_remove` | `servers.read` |
+| `room_selected`, `server_join`, `server_remove`, `group_dm_remove`, `beside_change` | `servers.read` |
 | `game_start`, `game_stop` | `activity.read` |
 | `composer_change` | `drafts.read` |
 | `voice_state`, `speaking` | `voice.read` |
@@ -339,6 +339,8 @@ using another plugin's button, is no gesture for this one.
 | `window.set_title` | `window.title` |
 | `net.connect`, `net.send`, `net.close` | `net.socket`, the switch and the person's first yes |
 | `discord.open_room`, `start_reply`, `start_edit` | none, and a recent user gesture: without one they answer `denied` |
+| `ui.open_beside`, `ui.swap_beside` | none, and a recent user gesture |
+| `ui.close_beside` | none |
 | `ui.mark_row`, `ui.clear_rows` | `channels.decorate` |
 
 A curated action wraps something Yapfast already does, so the capability is the

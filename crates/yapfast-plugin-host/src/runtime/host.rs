@@ -321,7 +321,7 @@ fn waits_for_answer(name: &str) -> bool {
 /// Every name `call::method` has belongs here: a method left out is one no
 /// guest can reach, and a test compares the two lists to keep that from
 /// happening.
-const FORWARDED: [&str; 127] = [
+const FORWARDED: [&str; 130] = [
     method::APP_VERSION,
     method::APP_NOW,
     method::APP_LOCALE,
@@ -382,6 +382,9 @@ const FORWARDED: [&str; 127] = [
     method::MEDIA_GET,
     method::UI_OPEN_PROFILE,
     method::UI_OPEN_ROLE_SETTINGS,
+    method::UI_OPEN_BESIDE,
+    method::UI_CLOSE_BESIDE,
+    method::UI_SWAP_BESIDE,
     method::MESSAGES_SEND,
     method::MESSAGES_EDIT,
     method::MESSAGES_DELETE,

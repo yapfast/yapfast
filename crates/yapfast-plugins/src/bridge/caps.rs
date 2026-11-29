@@ -24,6 +24,9 @@ pub(super) fn is_app_call(method: &str) -> bool {
             | call::method::DISCORD_OPEN_ROOM
             | call::method::UI_OPEN_PROFILE
             | call::method::UI_OPEN_ROLE_SETTINGS
+            | call::method::UI_OPEN_BESIDE
+            | call::method::UI_CLOSE_BESIDE
+            | call::method::UI_SWAP_BESIDE
             | call::method::DISCORD_START_REPLY
             | call::method::DISCORD_START_EDIT
             | call::method::DISCORD_REACTORS
@@ -116,6 +119,9 @@ pub(super) fn app_capability(call: &AppCall) -> Option<Capability> {
         | AppCall::OpenRoom { .. }
         | AppCall::OpenProfile { .. }
         | AppCall::OpenRoleSettings { .. }
+        | AppCall::OpenBeside { .. }
+        | AppCall::CloseBeside
+        | AppCall::SwapBeside
         | AppCall::StartReply { .. }
         | AppCall::StartEdit { .. } => None,
     }
@@ -136,6 +142,8 @@ pub(super) fn needs_gesture(call: &AppCall) -> bool {
         AppCall::OpenRoom { .. }
             | AppCall::OpenProfile { .. }
             | AppCall::OpenRoleSettings { .. }
+            | AppCall::OpenBeside { .. }
+            | AppCall::SwapBeside
             | AppCall::JumpTo { .. }
             | AppCall::StartReply { .. }
             | AppCall::StartEdit { .. }

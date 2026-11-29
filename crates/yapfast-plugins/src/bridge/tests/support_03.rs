@@ -117,6 +117,26 @@ pub(super) fn curated_actions()
             },
         ),
         (
+            call::method::UI_OPEN_BESIDE,
+            serde_json::json!({ "room": "room-1" }),
+            None,
+            AppCall::OpenBeside {
+                room: "room-1".into(),
+            },
+        ),
+        (
+            call::method::UI_CLOSE_BESIDE,
+            serde_json::json!({}),
+            None,
+            AppCall::CloseBeside,
+        ),
+        (
+            call::method::UI_SWAP_BESIDE,
+            serde_json::json!({}),
+            None,
+            AppCall::SwapBeside,
+        ),
+        (
             call::method::DISCORD_START_REPLY,
             serde_json::json!({ "room": "room-1", "message": "message-1" }),
             None,

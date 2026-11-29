@@ -294,6 +294,23 @@ impl Application {
                     done,
                 )
             }
+            // Beside the conversation, where a thread opens: a room a plugin
+            // shows there stays while other rooms show, as split view.
+            AppCall::OpenBeside { room } => match self.open_beside(room) {
+                Ok(effects) => (effects, done),
+                Err(message) => (Vec::new(), HostReturn::Error { message }),
+            },
+            AppCall::CloseBeside => {
+                let open = self.state.aside.is_some();
+                (
+                    self.close_aside(),
+                    HostReturn::Ok(serde_json::Value::Bool(open)),
+                )
+            }
+            AppCall::SwapBeside => match self.swap_beside() {
+                Ok(effects) => (effects, done),
+                Err(message) => (Vec::new(), HostReturn::Error { message }),
+            },
             AppCall::OpenRoleSettings { server, role } => {
                 let Some(guild) = self.plugin_server(&server) else {
                     return (Vec::new(), not_listed(&server));
