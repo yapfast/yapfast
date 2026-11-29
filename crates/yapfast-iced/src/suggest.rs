@@ -521,6 +521,11 @@ pub fn suggestions_view<'a>(
     ))
 }
 
+/// Whether a list of suggestions shows over `which`'s field.
+pub fn shown(ctx: crate::ctx::Ctx<'_>, which: Writing) -> bool {
+    ctx.composer.suggest.field == which && shown_suggestions(ctx).is_some()
+}
+
 fn shown_suggestions<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Shown<'a>> {
     let suggest = &ctx.composer.suggest;
     // The `/` list over the composer comes first, and with a command

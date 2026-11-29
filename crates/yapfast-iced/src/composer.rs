@@ -900,7 +900,22 @@ pub fn parts<'a>(ctx: crate::ctx::Ctx<'a>) -> (Element<'a, Message>, Element<'a,
             .into()
     });
     let gutter = ctx.look.theme.spacing().chat_padding.unwrap_or(GUTTER);
-    let strip = container(crate::typing::strip(ctx, hint, look.note))
+    // A list of suggestions over the composer covers who's typing, as
+    // Discord's does: the strip keeps its room without the typing line, so
+    // it never shows cut in the gap under the list. Why this account can't
+    // send still shows.
+    let strip = if crate::suggest::shown(ctx, Writing::Draft) {
+        match hint {
+            Some(hint) => crate::typing::strip(ctx, Some(hint), false),
+            None => Space::new()
+                .width(Length::Fill)
+                .height(crate::typing::STRIP)
+                .into(),
+        }
+    } else {
+        crate::typing::strip(ctx, hint, look.note)
+    };
+    let strip = container(strip)
         .padding(Padding::ZERO.left(gutter).right(gutter))
         .into();
     let mut compose = column![];
