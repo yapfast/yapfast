@@ -440,8 +440,10 @@ Yapfast's own badges are drawn above the text, and nothing in the answer reaches
 them: a plugin's line and card are drawn under the text, under one small credit
 line, *Translator plugin*, with the plugin's id in its tooltip, and a mark
 names words rather than offsets, so it styles what the message says and can't
-say anything it doesn't. A mark never applies to a link, a mention, a custom
-emoji, a spoiler or a code block, so it can't dress one up as another, and it has
+say anything it doesn't. A mark never applies to a mention, a custom emoji, a
+spoiler or a code block, so it can't dress one up as another. On a web link's
+words it styles and colours them, but a `spoiler` or `link` mark passes a link
+by, so its words are never covered or sent somewhere else. A mark has
 no tone at all, so nothing a plugin styles looks like Yapfast's warning or
 danger. A `link` mark's words always ask before they leave, since they aren't
 the address, and a `spoiler` mark is counted apart from the message's own
