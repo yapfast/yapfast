@@ -469,6 +469,7 @@ impl Application {
             | AppCall::Profile { .. }
             | AppCall::Relations { .. }
             | AppCall::Invite { .. }
+            | AppCall::Arrange(_)
             | AppCall::Spotify(_) => (
                 Vec::new(),
                 HostReturn::Error {
@@ -517,6 +518,15 @@ impl Application {
                     },
                 ),
             },
+            AppCall::Folders => (
+                Vec::new(),
+                match serde_json::to_value(self.plugin_rail_entries()) {
+                    Ok(entries) => HostReturn::Ok(entries),
+                    Err(error) => HostReturn::Error {
+                        message: error.to_string(),
+                    },
+                },
+            ),
             AppCall::VoiceLeave => {
                 if !self.state.voice.active() {
                     return (Vec::new(), HostReturn::Ok(serde_json::Value::Bool(false)));

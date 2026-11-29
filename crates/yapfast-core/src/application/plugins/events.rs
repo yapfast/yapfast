@@ -498,6 +498,7 @@ impl Application {
         self.plugins_profile_open();
         self.plugins_beside_change();
         self.plugins_voice_moves();
+        self.plugins_folders_change();
         if !self.plugin_sent_pending.is_empty() {
             self.plugins_attribute_sent();
         }
@@ -1673,6 +1674,34 @@ impl Application {
         for event in envelopes {
             self.plugins_observe(event);
         }
+    }
+
+    /// The rail's server list changed, compared each time the lists change;
+    /// the first look after a plugin wants it says nothing.
+    pub(in crate::application) fn plugins_folders_change(&mut self) {
+        if self.plugin_folders_seen == Some(self.state.list_changes) {
+            return;
+        }
+        if !self.plugins_want(EventKind::FoldersChange) {
+            self.plugin_folders_seen = None;
+            self.plugin_folders_told = None;
+            return;
+        }
+        self.plugin_folders_seen = Some(self.state.list_changes);
+        let entries = self.plugin_rail_entries();
+        let before = self.plugin_folders_told.replace(entries.clone());
+        if before.is_none() || before.as_ref() == Some(&entries) {
+            return;
+        }
+        let payload = serde_json::json!({ "entries": entries });
+        self.plugins_observe(envelope(
+            EventKind::FoldersChange,
+            yapfast_plugin_api::event::Network::Discord,
+            None,
+            None,
+            false,
+            payload,
+        ));
     }
 
     /// What shows beside the conversation changed: a room opened there, a

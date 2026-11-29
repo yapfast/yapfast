@@ -148,6 +148,7 @@ pub enum Target {
     ForumTag,
     Composer,
     Attach,
+    Folder,
 }
 
 /// When a menu row applies: each field given must match, and an empty one

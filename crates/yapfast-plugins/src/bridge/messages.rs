@@ -297,6 +297,10 @@ pub enum AppCall {
     OpenInvite {
         code: String,
     },
+    /// `servers.folders`.
+    Folders,
+    /// `servers.arrange`.
+    Arrange(Vec<yapfast_plugin_api::call::RailEntry>),
     StartReply {
         room: String,
         message: String,

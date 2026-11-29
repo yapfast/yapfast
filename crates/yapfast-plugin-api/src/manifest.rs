@@ -343,6 +343,8 @@ pub enum MenuTarget {
     ForumTag,
     Composer,
     Attach,
+    /// A folder of servers on the rail.
+    Folder,
 }
 
 /// A menu row the manifest contributes.

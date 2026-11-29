@@ -56,6 +56,12 @@ pub mod method {
     pub const PEOPLE_PROFILE: &str = "people.profile";
     /// The account's servers, with their names, icons and mutes.
     pub const SERVERS_LIST: &str = "servers.list";
+    /// The rail's server list as Discord's settings keep it: each folder with
+    /// its name, colour and servers, and the servers outside one, in order.
+    pub const SERVERS_FOLDERS: &str = "servers.folders";
+    /// Write that list back whole, moved, renamed or recoloured:
+    /// `servers.arrange`.
+    pub const SERVERS_ARRANGE: &str = "servers.arrange";
     /// The open conversation's member list.
     pub const PEOPLE_MEMBERS: &str = "people.members";
     /// The account's friends.
@@ -236,7 +242,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 134] = [
+    pub const ALL: [&str; 136] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -255,6 +261,8 @@ pub mod method {
         MESSAGES_RETAIN_STYLE,
         SETTINGS_SET,
         SERVERS_LIST,
+        SERVERS_FOLDERS,
+        SERVERS_ARRANGE,
         PEOPLE_MEMBERS,
         PEOPLE_FRIENDS,
         PEOPLE_BLOCKED,
@@ -2108,6 +2116,43 @@ pub struct OpenProfile {
     pub person: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<String>,
+}
+
+/// One place in the rail's server list: a folder and its servers, or one
+/// server outside any (`folder` none), as `servers.folders` answers it and
+/// `servers.arrange` takes it. Servers are named as `servers.list` names them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RailEntry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<FolderView>,
+    pub servers: Vec<String>,
+}
+
+/// A folder of servers: its id (`discord-folder:<n>`; none for one
+/// `servers.arrange` makes), its name, none for the servers' names, and its
+/// colour, `#rrggbb`, none for Discord's default.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FolderView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+}
+
+/// `servers.arrange`: the whole list, in order.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArrangeServers {
+    pub entries: Vec<RailEntry>,
+}
+
+impl ArrangeServers {
+    /// The longest folder name Discord keeps.
+    pub const NAME_CHARS: usize = 100;
 }
 
 /// `discord.invite` and `ui.open_invite`: an invite's code, or a link or

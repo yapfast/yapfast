@@ -222,6 +222,21 @@ pub(super) fn command(
                     Err(error) => failed(&error),
                 }
             }
+            PluginAsk::Arrange(entries) => {
+                let folders: Vec<yapfast_discord::settings::Folder> = entries
+                    .into_iter()
+                    .map(|entry| yapfast_discord::settings::Folder {
+                        id: entry.folder,
+                        name: entry.name,
+                        color: entry.color,
+                        servers: entry.servers,
+                    })
+                    .collect();
+                match discord.arrange_servers(&folders).await {
+                    Ok(()) => HostReturn::Ok(serde_json::Value::Bool(true)),
+                    Err(error) => failed(&error),
+                }
+            }
             PluginAsk::Invite { code } => match discord.invite(&code, None).await {
                 Ok(preview) => {
                     let member = discord

@@ -2981,6 +2981,21 @@ pub enum PluginAsk {
     Spotify(yapfast_plugin_api::account::SpotifyAction),
     /// `discord.invite`, by the invite's code.
     Invite { code: String },
+    /// `servers.arrange`, checked: each entry a folder (its Discord id, name
+    /// and colour) or one server, by its Discord id.
+    Arrange(Vec<ArrangedEntry>),
+}
+
+/// One place of the server list `servers.arrange` writes: a folder by its
+/// Discord id (empty for a server on its own), its name and colour, and its
+/// servers' Discord ids.
+#[cfg(feature = "plugins")]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ArrangedEntry {
+    pub folder: String,
+    pub name: Option<String>,
+    pub color: Option<u32>,
+    pub servers: Vec<String>,
 }
 
 /// Commands only the linked Discord account carries out.

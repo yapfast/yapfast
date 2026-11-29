@@ -371,6 +371,7 @@ mod wire {
                 MenuTarget::ForumTag => ui::Target::ForumTag,
                 MenuTarget::Composer => ui::Target::Composer,
                 MenuTarget::Attach => ui::Target::Attach,
+                MenuTarget::Folder => ui::Target::Folder,
             }
         }
     }

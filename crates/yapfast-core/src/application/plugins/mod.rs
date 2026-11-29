@@ -2600,6 +2600,8 @@ mod tests {
         assert!(matches!(answer, HostReturn::Ok(_)));
     }
 
+    /// knows, what that action needs, and bare ids; whether the account may is
+    /// Discord's to say. `servers.arrange` needs servers to arrange.
     /// `discord.invite` asks the session for an invite by its code, read from
     /// a link too, and refuses words with none; `ui.open_invite` opens it as
     /// a click on its link does, once Discord is connected.

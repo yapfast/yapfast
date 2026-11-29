@@ -125,6 +125,21 @@ pub(super) fn curated_actions()
             },
         ),
         (
+            call::method::SERVERS_FOLDERS,
+            serde_json::json!({}),
+            Some(Capability::ServersRead),
+            AppCall::Folders,
+        ),
+        (
+            call::method::SERVERS_ARRANGE,
+            serde_json::json!({ "entries": [{ "servers": ["discord:1"] }] }),
+            Some(Capability::ServersArrange),
+            AppCall::Arrange(vec![call::RailEntry {
+                folder: None,
+                servers: vec!["discord:1".into()],
+            }]),
+        ),
+        (
             call::method::DISCORD_INVITE,
             serde_json::json!({ "code": "abc" }),
             Some(Capability::ServersRead),

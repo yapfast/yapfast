@@ -234,6 +234,7 @@ one call with several events rather than one call each.
 | `spotify_state` | `spotify.now`'s answer, or `{ "playing": false }` | The song the session shares for the linked Spotify, once per change |
 | `voice_join` | `{ "person": …, "name": …, "room": … }` | `voice.read`, opt-in and coalesced. Someone came into a voice channel's or a DM's call the sidebar lists, any of them, not only the one this account is in; compared each time the lists change, and the first lists after the plugin starts say nothing |
 | `voice_leave` | `{ "person": …, "room": … }` | `voice.read`, opt-in and coalesced. Someone left one |
+| `folders_change` | `{ "entries": … }`, as `servers.folders` answers | `servers.read`. The rail's server list changed, here or on another client; the first lists after the plugin starts say nothing |
 | `beside_change` | `{ "room": …\|null, "split": …, "open": …\|null }` | `servers.read`. The panel beside the conversation showed a room (`split` when a plugin's `ui.open_beside` put it there, else a thread), or closed (`room` null); `open` is the conversation it is beside. Once a change |
 | `composer_change` | `{ "room": …, "text": … }` | `drafts.read`. A composer's text after each edit the person makes, as the draft Yapfast keeps for that conversation; a burst of keys is one call |
 
@@ -554,6 +555,8 @@ reaches REST.
 | `discord.add_emoji` | `{ server, name, image_base64 }` | `true` | Adds an emoji from a PNG, JPEG or GIF |
 | `discord.add_sticker` | `{ server, name, tags?, description?, image_base64 }` | `true` | Adds a sticker from a PNG, JPEG or GIF |
 | `discord.invite` | `{ code }`, an invite's code or a link or words holding one | `{ code, server, name, icon?, room, channel, voice, members?, online?, member }`, answered later | Looks up what an invite shows before joining by it, as an invite card does; `member` when this account is in the server. `servers.read` |
+| `servers.folders` | none | `[{ folder?: { id, name?, colour? }, servers: [server] }]` | The rail's server list as Discord's settings keep it, in order: a folder and its servers, or one server on its own (no `folder`). `servers.read` |
+| `servers.arrange` | `{ entries }`, that list's shape; a folder without an `id` is made | `true`, answered later | Writes the whole list back, moved, renamed (a name of a line, up to 100 characters, none for its servers' names) or recoloured, everywhere the account is signed in; each server one the account is in, named once, and one left out keeps a place of its own at the end. `servers.arrange` |
 | `ui.open_invite` | `{ code }` | `true` | Opens the invite as a click on its link does: the server for a member, else Join a Server showing it; the person joins, never the plugin. A recent click |
 
 A room, server or message the person can't see is an `error`, not a silent

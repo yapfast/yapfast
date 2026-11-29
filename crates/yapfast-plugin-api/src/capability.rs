@@ -187,6 +187,10 @@ pub enum Capability {
     /// badges, a tooltip and buttons, or a row kept out of the list.
     #[serde(rename = "channels.decorate")]
     ChannelsDecorate,
+    /// Rearrange the account's server list and its folders: move, rename,
+    /// recolour, make and take apart folders, everywhere it's signed in.
+    #[serde(rename = "servers.arrange")]
+    ServersArrange,
 }
 
 impl Capability {
@@ -196,7 +200,7 @@ impl Capability {
     /// older version wrote still parses, and the declared list is filtered where
     /// it is read, so a stored name reads back as itself. See
     /// [`Capability::is_implemented`].
-    pub const ALL: [Capability; 53] = [
+    pub const ALL: [Capability; 54] = [
         Capability::Storage,
         Capability::MessagesRead,
         Capability::MessagesIntercept,
@@ -250,6 +254,7 @@ impl Capability {
         Capability::OAuthLogin,
         Capability::Overlay,
         Capability::ChannelsDecorate,
+        Capability::ServersArrange,
     ];
 
     /// Whether anything in this build looks at this capability.
@@ -347,6 +352,7 @@ impl Capability {
             Capability::OAuthLogin => "oauth.login",
             Capability::Overlay => "overlay",
             Capability::ChannelsDecorate => "channels.decorate",
+            Capability::ServersArrange => "servers.arrange",
         }
     }
 
@@ -429,6 +435,9 @@ impl Capability {
             Capability::ImagesWeb => "Shows pictures from the sites it lists",
             Capability::ActivityRead => "Sees which game you're playing, even when you hide it",
             Capability::Overlay => "Draws moving pictures over Yapfast's window",
+            Capability::ServersArrange => {
+                "Can rearrange your server list and its folders, on every device you use"
+            }
             Capability::ChannelsDecorate => {
                 "Marks, explains or hides rows in your channel list and the people in voice channels"
             }

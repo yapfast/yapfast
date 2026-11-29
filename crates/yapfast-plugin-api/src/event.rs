@@ -80,11 +80,15 @@ pub enum EventKind {
     VoiceJoin,
     /// Someone left one: `voice.read`. Opt-in and coalesced.
     VoiceLeave,
+    /// The rail's server list changed: a server moved, a folder was made,
+    /// renamed, recoloured or taken apart, here or on another client:
+    /// `servers.read`.
+    FoldersChange,
 }
 
 impl EventKind {
     /// Every kind a manifest may name after `event:`.
-    pub const ALL: [EventKind; 29] = [
+    pub const ALL: [EventKind; 30] = [
         EventKind::MessageCreate,
         EventKind::MessageUpdate,
         EventKind::MessageDelete,
@@ -114,6 +118,7 @@ impl EventKind {
         EventKind::BesideChange,
         EventKind::VoiceJoin,
         EventKind::VoiceLeave,
+        EventKind::FoldersChange,
     ];
 
     /// The name written after `event:` in a manifest.
@@ -148,6 +153,7 @@ impl EventKind {
             EventKind::BesideChange => "beside_change",
             EventKind::VoiceJoin => "voice_join",
             EventKind::VoiceLeave => "voice_leave",
+            EventKind::FoldersChange => "folders_change",
         }
     }
 

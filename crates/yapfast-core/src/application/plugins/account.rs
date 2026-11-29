@@ -49,6 +49,7 @@ pub(super) fn answered_later(request: &AppCall) -> bool {
             | AppCall::Profile { .. }
             | AppCall::Relations { .. }
             | AppCall::Invite { .. }
+            | AppCall::Arrange(_)
     )
 }
 
@@ -105,6 +106,13 @@ impl Application {
             AppCall::ServerDetails { server } => Some(PluginAsk::ServerDetails { server }),
             AppCall::FavouriteGifs => Some(PluginAsk::FavouriteGifs),
             AppCall::Servers => Some(PluginAsk::Servers),
+            AppCall::Arrange(entries) => match self.plugin_arrangement(entries) {
+                Ok(entries) => Some(PluginAsk::Arrange(entries)),
+                Err(message) => {
+                    self.plugins_reply(&plugin, call, HostReturn::Error { message });
+                    return Vec::new();
+                }
+            },
             AppCall::Invite { code } => match invite_code(&code) {
                 Some(code) => Some(PluginAsk::Invite { code }),
                 None => {
@@ -357,5 +365,137 @@ pub(super) fn invite_code(given: &str) -> Option<String> {
         let code = given.trim();
         (!code.is_empty() && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
             .then(|| code.to_owned())
+    }
+}
+
+impl Application {
+    /// The rail's Discord servers as Discord's settings keep them, for
+    /// `servers.folders`: each folder with its servers, in its first server's
+    /// place, and the rest one by one.
+    pub(super) fn plugin_rail_entries(&self) -> Vec<yapfast_plugin_api::call::RailEntry> {
+        let mut entries: Vec<(Option<&crate::chat::ServerFolder>, Vec<String>)> = Vec::new();
+        for server in self.state.servers.iter().filter(|server| server.discord) {
+            match (&server.folder, entries.last_mut()) {
+                (Some(folder), Some((Some(last), servers))) if last.id == folder.id => {
+                    servers.push(server.id.clone());
+                }
+                (folder, _) => entries.push((folder.as_ref(), vec![server.id.clone()])),
+            }
+        }
+        entries
+            .into_iter()
+            .map(|(folder, servers)| yapfast_plugin_api::call::RailEntry {
+                folder: folder.map(|folder| yapfast_plugin_api::call::FolderView {
+                    id: Some(folder.id.clone()),
+                    name: folder.name.clone(),
+                    colour: folder.color.map(|rgb| format!("#{rgb:06x}")),
+                }),
+                servers,
+            })
+            .collect()
+    }
+
+    /// A plugin's server list, checked for Discord: each server one the
+    /// account is in, named once; each folder's id one Discord's would be,
+    /// or a new one for a folder without; a name of a line, a colour that
+    /// is one. A server the plugin left out keeps a place of its own at the
+    /// end, so no server leaves the list.
+    pub(super) fn plugin_arrangement(
+        &self,
+        entries: Vec<yapfast_plugin_api::call::RailEntry>,
+    ) -> Result<Vec<crate::chat::ArrangedEntry>, String> {
+        let joined: Vec<&str> = self
+            .state
+            .servers
+            .iter()
+            .filter(|server| server.discord)
+            .filter_map(|server| crate::discord::parse_server(&server.id))
+            .collect();
+        if joined.is_empty() {
+            return Err("the account has no Discord servers to arrange".to_owned());
+        }
+        let taken: Vec<u64> = self
+            .state
+            .servers
+            .iter()
+            .filter_map(|server| server.folder.as_ref())
+            .filter_map(|folder| crate::discord::parse_folder(&folder.id)?.parse().ok())
+            .collect();
+        let mut fresh = 1u64 + (crate::clock::now_ms() % 4_000_000_000);
+        let mut placed: Vec<String> = Vec::new();
+        let mut arranged = Vec::new();
+        for entry in entries {
+            let mut servers = Vec::new();
+            for server in &entry.servers {
+                let guild = crate::discord::parse_server(server).unwrap_or(server);
+                if !joined.contains(&guild) {
+                    return Err(format!("the account isn't in a server `{server}`"));
+                }
+                if placed.iter().any(|known| known == guild) {
+                    return Err(format!("`{server}` is in the list twice"));
+                }
+                placed.push(guild.to_owned());
+                servers.push(guild.to_owned());
+            }
+            if servers.is_empty() {
+                continue;
+            }
+            let Some(folder) = entry.folder else {
+                for server in servers {
+                    arranged.push(crate::chat::ArrangedEntry {
+                        servers: vec![server],
+                        ..Default::default()
+                    });
+                }
+                continue;
+            };
+            let id = match folder.id.as_deref() {
+                Some(id) => crate::discord::parse_folder(id)
+                    .unwrap_or(id)
+                    .parse::<i64>()
+                    .map_err(|_| format!("`{id}` isn't a folder's id"))?
+                    .to_string(),
+                None => {
+                    while taken.contains(&fresh) {
+                        fresh += 1;
+                    }
+                    fresh += 1;
+                    (fresh - 1).to_string()
+                }
+            };
+            let name = folder
+                .name
+                .map(|name| name.trim().to_owned())
+                .filter(|name| !name.is_empty());
+            if let Some(name) = &name {
+                if name.chars().count() > yapfast_plugin_api::call::ArrangeServers::NAME_CHARS {
+                    return Err(format!(
+                        "a folder's name is at most {} characters",
+                        yapfast_plugin_api::call::ArrangeServers::NAME_CHARS
+                    ));
+                }
+                yapfast_plugin_api::text::check(name)
+                    .map_err(|why| format!("a folder's name: {why}"))?;
+            }
+            yapfast_plugin_api::text::check_colour("a folder's colour", folder.colour.as_deref())?;
+            arranged.push(crate::chat::ArrangedEntry {
+                folder: id,
+                name,
+                color: folder
+                    .colour
+                    .as_deref()
+                    .and_then(yapfast_plugin_api::text::colour),
+                servers,
+            });
+        }
+        for guild in joined {
+            if !placed.iter().any(|known| known == guild) {
+                arranged.push(crate::chat::ArrangedEntry {
+                    servers: vec![guild.to_owned()],
+                    ..Default::default()
+                });
+            }
+        }
+        Ok(arranged)
     }
 }

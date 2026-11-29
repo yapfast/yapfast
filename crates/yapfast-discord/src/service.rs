@@ -2899,6 +2899,16 @@ impl Discord {
         Ok(())
     }
 
+    /// Writes the whole server list, its folders with their names and
+    /// colours, as Discord's settings keep it, everywhere the account is
+    /// signed in; the list here follows Discord's update of the settings.
+    pub async fn arrange_servers(&self, entries: &[settings::Folder]) -> Result<()> {
+        let _turn = self.folder_writes.lock().await;
+        self.api
+            .set_user_settings(&settings::write_server_list(entries))
+            .await
+    }
+
     /// Moves a server beside or into the target, or moves a whole folder.
     pub async fn file_server(
         &self,

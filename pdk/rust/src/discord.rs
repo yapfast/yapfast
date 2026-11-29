@@ -41,3 +41,41 @@ pub fn open_invite(code: &str) -> Result<()> {
     call::ok(method::UI_OPEN_INVITE, serde_json::json!({ "code": code }))?;
     Ok(())
 }
+
+/// A folder of servers on the rail: its id (none for one to make), name and
+/// colour (`#rrggbb`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Folder {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+}
+
+/// One place in the rail's server list: a folder and its servers, or one
+/// server on its own.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RailEntry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<Folder>,
+    pub servers: Vec<String>,
+}
+
+/// The rail's server list as Discord's settings keep it: `servers.read`.
+pub fn folders() -> Result<Vec<RailEntry>> {
+    let value = call::ok(method::SERVERS_FOLDERS, serde_json::json!({}))?;
+    serde_json::from_value(value).map_err(|error| crate::Error::msg(error.to_string()))
+}
+
+/// Writes the whole server list back, moved, renamed or recoloured, as
+/// Discord's settings keep it, everywhere the account is signed in; a server
+/// left out keeps a place of its own at the end. `servers.arrange`, answered
+/// later.
+pub fn arrange(entries: &[RailEntry]) -> Result<Pending> {
+    crate::account::ask(
+        method::SERVERS_ARRANGE,
+        serde_json::json!({ "entries": entries }),
+    )
+}

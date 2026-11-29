@@ -55,6 +55,8 @@ pub(super) fn is_app_call(method: &str) -> bool {
             | call::method::MESSAGES_RETAIN_STYLE
             | call::method::SETTINGS_SET
             | call::method::SERVERS_LIST
+            | call::method::SERVERS_FOLDERS
+            | call::method::SERVERS_ARRANGE
             | call::method::PEOPLE_FRIENDS
             | call::method::PEOPLE_BLOCKED
             | call::method::PEOPLE_PROFILE
@@ -106,7 +108,8 @@ pub(super) fn app_capability(call: &AppCall) -> Option<Capability> {
         AppCall::RetainStyle(_) => Some(Capability::MessagesRetain),
         // Its own settings, which the manifest declared.
         AppCall::SetSetting { .. } => None,
-        AppCall::Servers => Some(Capability::ServersRead),
+        AppCall::Servers | AppCall::Folders => Some(Capability::ServersRead),
+        AppCall::Arrange(_) => Some(Capability::ServersArrange),
         AppCall::Profile { .. } => Some(Capability::PeopleRead),
         AppCall::Relations { .. } => Some(Capability::PeopleRead),
         AppCall::FavouriteGifs => Some(Capability::MediaRead),

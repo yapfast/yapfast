@@ -135,7 +135,8 @@ pub fn event_capability(kind: EventKind) -> Option<Capability> {
         | EventKind::ServerJoin
         | EventKind::ServerRemove
         | EventKind::GroupDmRemove
-        | EventKind::BesideChange => Some(Capability::ServersRead),
+        | EventKind::BesideChange
+        | EventKind::FoldersChange => Some(Capability::ServersRead),
         EventKind::GameStart | EventKind::GameStop => Some(Capability::ActivityRead),
         EventKind::ComposerChange => Some(Capability::DraftsRead),
         EventKind::VoiceState
@@ -457,6 +458,7 @@ mod tests {
             (EventKind::MemberJoin, Capability::PeopleRead),
             (EventKind::ProfileOpen, Capability::PeopleRead),
             (EventKind::BesideChange, Capability::ServersRead),
+            (EventKind::FoldersChange, Capability::ServersRead),
             (EventKind::VoiceJoin, Capability::VoiceRead),
             (EventKind::VoiceLeave, Capability::VoiceRead),
             (EventKind::MemberLeave, Capability::PeopleRead),
