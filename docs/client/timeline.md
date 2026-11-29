@@ -83,7 +83,13 @@ author who joined the server in the last week (`new_member`; not a bot, not
 one who left and came back, and not in a server itself under a week old, as
 Discord's client marks them), and, in a forum post, an "OP" tag for the
 post's author unless the APP tag is there; a reply's line quotes the
-author's tag a little smaller. A notice shows its icon in place of the avatar
+author's tag a little smaller. Before the name, a red clock marks an
+author who is timed out, only for an account that may time them out
+(`author_timed_out_until`, which the core sets; see
+[servers](../discord/servers.md#a-server-members-menu)); its tooltip reads "This is
+only visible to moderators and indicates this user is timed out." The row
+checks the end when it's drawn, as Discord's client checks it when it
+renders, so nothing wakes for it. A notice shows its icon in place of the avatar
 and its words in Discord's wording. An app's answer still to come says
 "{app} is thinking…", and "The application did not respond" once it's 15
 minutes old.
@@ -98,7 +104,7 @@ slash command, where one may write, is written in the composer
 - Pictures (`media.rs`): one shows at its own size, several as square
   tiles two to a row, scaled down to the room there is. A picture's corners are 4 px round. A moving picture the star
   could favourite wears a "GIF" badge in its top left while it isn't
-  playing (Appearance's animations off, or the window not in front) and isn't
+  playing (Accessibility's animations off, or the window not in front) and isn't
   pointed at, covered or loading, as Discord's does, the star taking its place
   under the pointer. A spoiler's
   picture is blurred under a cover until clicked. Copies at a tile's size
@@ -115,12 +121,17 @@ slash command, where one may write, is written in the composer
   the core's full picture once it
   comes, the preview until then at the size it opened at, fitted beside
   its bars in the current window layout; its name and place among the
-  message's pictures, Save and Close above, round buttons and the arrow
-  keys stepping through them, a note while the full one loads or why it
-  can't; Escape, Close or a click outside closes it, and the core lets go
-  of it. A right click on a picture or video, there or in the timeline,
-  offers Copy Image, Save
-  Image or Video, Copy Link and Open Link, after the message's own rows
+  message's pictures, Zoom In, Save and Close above, round buttons
+  and the arrow keys stepping through them, and a note while the full one
+  loads or why it can't. Escape, Close or a click outside closes it, and
+  the core lets go of it. Zoom is Discord's one toggle (`media_zoom`): Zoom In, or a click on the
+  picture, grows it to 2.5 times its fitted size (about the point clicked),
+  over as much of the room as it then covers; a drag or the wheel moves it
+  there, and a click without a drag or Zoom Out fits it back. Stepping to
+  another picture fits it too. Reduce Motion zooms without the move.
+  A right click on a picture or
+  video, there or in the timeline, offers Copy Image, Save Image or Video,
+  Copy Link and Open Link, after the message's own rows
   (alone when the message has none).
   Saving, from there or a file's card, asks where with the system's
   dialog, offering only the file's own name.
@@ -158,13 +169,24 @@ slash command, where one may write, is written in the composer
   in: its shares show once this account voted or it closed, and its foot
   says "View original message to interact", or the votes and "Poll
   closed"; a click on it goes to the card.
+- A sound file (`playback::audio_card`) shows as a file's card with a note
+  for its icon over a video's controls, on Discord's black at 40 % with
+  rounded corners, without full screen. Until it plays they hold Play and
+  "0:00"; Play plays it as a video (`Clip::Play`). A video's and a sound
+  file's volume slider, like a voice message's, rises from the mute in a
+  `Popover`, in iced's overlay layer, so it takes presses before what it
+  covers, such as the card's Save, and hides the pointer from it, its
+  padding too. Its time is the core's
+  (`Video::played_ms`), not a frame's, and why it stopped shows in place of
+  its time, with Play to try again.
 - A voice message (`playback.rs`) plays and pauses from its button; its
   waveform fills as it plays, and a press or a drag on it moves there
   (pausing while held); its time counts down. While the pointer is on it,
   or always with animations off, its speed and mute show; on the mute,
   the volume opens over it, an upright slider 120 px tall that the wheel
-  turns 5 % a step, staying while the pointer is on either (a
-  `widgets::Corner` made `free` to be wider than the button). Pressing
+  turns 5 % a step, staying while the pointer is on either (a `Popover`
+  `centred` on the button, in iced's overlay layer, so a press on it isn't
+  the text's under it). Pressing
   the slider takes the keys from the fields, once a press; while it's open, keys no
   field took turn it (`playback::voice_key`: Up and Down 5 %, Page Up and
   Page Down 20 %) or close it (Escape). The core plays it.
@@ -195,7 +217,9 @@ slash command, where one may write, is written in the composer
   many lines as its width asks; after the last one, Discord's add
   button (34 by 30 px, a smiling face with a plus, its edge lit under the
   pointer) opens the reaction picker where a new reaction may be added. A click on one adds this account's
-  reaction or takes it back. What the channel allows comes from the core
+  reaction or takes it back, while hovering it shows who reacted in a
+  tooltip above the chip that stays open as the pointer crosses into it
+  and opens View Reactions on that reaction when clicked. What the channel allows comes from the core
   (`reacts_in`): where it allows none, as while timed out, a chip takes
   no click; where it allows only reactions already there, as without Add
   Reactions, the hover bar, the menu and the `+` key offer no new one.
@@ -246,7 +270,12 @@ out by the core's `emoji::card`): the emoji or sticker at 48 px,
 its name and what it is, and for one of a server's this account can reach
 the server it's from, whose card asks Discord how many are online there
 and what Discover says of it; a click on the server goes there. An emoji
-of a server out of reach says "Invite-Only Server" and no more. A Discord link this
+of a server out of reach says "Invite-Only Server" and no more. A
+sticker's card says what Discord's does: from this server or another of
+this account's (with "Get Nitro to use it everywhere." without Nitro), as
+the snapshot lists every server's stickers; else from the default pack it
+is in, by name; else from a server "either invite-only or unavailable"
+(Discord's client asks `GET /stickers/{id}` first; Yapfast doesn't). A Discord link this
 account can follow stays in the app, as the core's `discord_route` reads
 it: an invite opens its Join dialog, an app's authorization, a gift and
 an event their dialogs (see [dialogs](dialogs.md)), a server, channel or

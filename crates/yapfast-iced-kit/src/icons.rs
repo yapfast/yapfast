@@ -276,6 +276,10 @@ pub enum Icon {
     Ellipsis,
     ChartBar,
     Search,
+    /// The magnifier with a plus and a minus: the picture viewer's Zoom In
+    /// and Zoom Out.
+    ZoomIn,
+    ZoomOut,
     /// Up and down arrows: a Sort menu.
     ArrowsUpDown,
     /// Two sliders: a Filter menu, as the inbox's Mentions tab has.
@@ -301,6 +305,8 @@ pub enum Icon {
     Chain,
     Eye,
     EyeOff,
+    /// Watching a stream beside those watched, as Discord's EyePlusIcon.
+    EyePlus,
     Gif,
     Sticker,
     Star,
@@ -334,6 +340,7 @@ pub enum Icon {
     NoiseBars,
     NoiseBarsOff,
     Palette,
+    Accessibility,
     Help,
     /// The window's own title bar: back and forward, minimize, restore.
     ArrowLeft,
@@ -427,6 +434,7 @@ impl Icon {
             Icon::Chain => icon!("link.svg"),
             Icon::Eye => icon!("eye.svg"),
             Icon::EyeOff => icon!("eye-off.svg"),
+            Icon::EyePlus => icon!("eye-plus.svg"),
             Icon::Gif => icon!("gif.svg"),
             Icon::Sticker => icon!("sticker.svg"),
             Icon::Star => icon!("star.svg"),
@@ -446,6 +454,8 @@ impl Icon {
             Icon::Ellipsis => icon!("ellipsis.svg"),
             Icon::ChartBar => icon!("chart-bar.svg"),
             Icon::Search => icon!("search.svg"),
+            Icon::ZoomIn => icon!("zoom-in.svg"),
+            Icon::ZoomOut => icon!("zoom-out.svg"),
             Icon::ArrowsUpDown => icon!("arrows-up-down.svg"),
             Icon::FiltersHorizontal => icon!("filters-horizontal.svg"),
             Icon::ForumPost => icon!("message-square-text.svg"),
@@ -549,6 +559,7 @@ impl Icon {
             Icon::ScreenShareOff => icon!("screen-share-off.svg"),
             Icon::Soundboard => icon!("soundboard.svg"),
             Icon::Palette => icon!("palette.svg"),
+            Icon::Accessibility => icon!("accessibility.svg"),
             Icon::Help => icon!("help-circle.svg"),
             Icon::ArrowLeft => icon!("arrow-left.svg"),
             Icon::ArrowRight => icon!("arrow-right.svg"),

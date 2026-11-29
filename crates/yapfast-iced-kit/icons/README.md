@@ -6,7 +6,7 @@ Bold style unless noted, and run through svgo, which rounds coordinates to two
 decimals. Filled icons are the rule, as in Discord; line icons are kept for
 glyphs such as check, x and chevrons.
 
-- From Solar, unchanged: at-sign (mention-circle), ban (forbidden-circle),
+- From Solar, unchanged: accessibility, at-sign (mention-circle), ban (forbidden-circle),
   bell, bell-off, chart-bar (chart), circle-plus (add-circle), circle-stop
   (stop-circle), clipboard-paste (clipboard), clock (clock-circle), copy,
   copy-plus (copy-add), crown, download (download-minimalistic), ellipsis
@@ -25,7 +25,8 @@ glyphs such as check, x and chevrons.
   icon of the same name with a slash, and a gap cut around it; screen-share is
   Solar's monitor with an arrow cut out of its screen, and screen-share-off
   that monitor with the slash; search is the
-  Linear magnifier with a 2-unit stroke.
+  Linear magnifier with a 2-unit stroke, and zoom-in and zoom-out that
+  magnifier with a plus or a minus in its glass.
 - Drawn for Yapfast in Solar's manner: user-circle (a filled disc with a
   person cut out, for Switch Accounts), gif, hash, mic and mic-off, the
   signal-high, signal-medium and signal-low bars, soundboard (the speaker of

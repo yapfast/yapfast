@@ -16,6 +16,7 @@ fn videos_play_in_the_open_room_until_it_closes() {
         gif: None,
         spoiler: false,
         video,
+        audio: name.ends_with(".wav"),
         url: None,
         description: None,
     };
@@ -24,7 +25,11 @@ fn videos_play_in_the_open_room_until_it_closes() {
         messages: timeline(vec![ChatMessage {
             id: "m".into(),
             item: "e:m".into(),
-            attachments: vec![file("notes.txt", false), file("clip.mp4", true)],
+            attachments: vec![
+                file("notes.txt", false),
+                file("clip.mp4", true),
+                file("take.wav", false),
+            ],
             ..Default::default()
         }]),
     });
@@ -39,11 +44,20 @@ fn videos_play_in_the_open_room_until_it_closes() {
         app.dispatch(play(1)).as_slice(),
         [Effect::Backend(Command::PlayVideo { room, index: 1, width: 720, .. })] if room == "dm"
     ));
+    assert!(
+        matches!(
+            app.dispatch(play(2)).as_slice(),
+            [Effect::Backend(Command::PlayVideo { index: 2, .. })]
+        ),
+        "a sound file plays as a video does"
+    );
     let video = |room: &str| chat::Video {
         room: room.into(),
         item: "e:m".into(),
         index: 1,
+        audio: false,
         frames: None,
+        played_ms: None,
         duration_ms: Some(6000),
         size: Some((480, 270)),
         loading: false,
@@ -205,6 +219,7 @@ fn the_viewer_steps_through_a_messages_images() {
         gif: None,
         spoiler: false,
         video: false,
+        audio: false,
         url: None,
         description: None,
     };
@@ -287,6 +302,7 @@ fn a_picture_with_an_address_is_copied_to_the_clipboard() {
         gif: None,
         spoiler: false,
         video: false,
+        audio: false,
         url: url.map(Into::into),
         description: None,
     };
@@ -404,4 +420,30 @@ fn asks_once_for_the_pictures_on_screen() {
         ["icon.png"]
     );
     assert!(asked(app.dispatch(Action::LoadPictures(vec!["icon.png".into()]))).is_empty());
+}
+
+#[test]
+fn a_closed_avatar_viewer_releases_its_picture_and_ignores_late_downloads() {
+    let mut app = connected();
+    let url = format!(
+        "https://cdn.discordapp.com/avatars/42/example.png?size=512{}",
+        chat::VIEW_AVATAR
+    );
+    let picture = Arc::new(Picture {
+        width: 1,
+        height: 1,
+        rgba: chat::Pixels::new(1, 1, vec![0; 4]),
+        ..Default::default()
+    });
+    let result = || Event::Picture {
+        url: url.clone(),
+        picture: picture.clone(),
+    };
+    app.dispatch(Action::LoadPicturesFirst(vec![url.clone()]));
+    app.apply(result());
+    assert!(app.state.pictures.contains_key(&url));
+    app.dispatch(Action::ReleaseAvatarPicture(url.clone()));
+    assert!(!app.state.pictures.contains_key(&url));
+    app.apply(result());
+    assert!(!app.state.pictures.contains_key(&url));
 }
