@@ -33,6 +33,32 @@ impl Api {
         .map(|_| ())
     }
 
+    /// Who reacted to a message with `emoji`, as its reaction list shows
+    /// them: a page of up to 100 users `after` one, normal reactions or
+    /// `burst` (super) ones.
+    pub async fn reaction_users(
+        &self,
+        channel: &str,
+        message: &str,
+        emoji: &str,
+        burst: bool,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<Value>> {
+        let mut path = format!(
+            "/channels/{channel}/messages/{message}/reactions/{}?limit={limit}&type={}",
+            encode(emoji),
+            u8::from(burst)
+        );
+        if let Some(after) = after {
+            let _ = write!(path, "&after={after}");
+        }
+        match self.json(self.request(Method::GET, &path)).await? {
+            Value::Array(users) => Ok(users),
+            _ => bail!("could not understand Discord's answer"),
+        }
+    }
+
     /// The embeds Discord makes for links, as its client asks before it
     /// sends them: `POST /unfurl-embed-urls`.
     pub async fn unfurl(&self, urls: &[String]) -> Result<Vec<Value>> {

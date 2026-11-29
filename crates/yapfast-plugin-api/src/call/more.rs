@@ -236,6 +236,80 @@ pub struct PersonVolumeGet {
     pub stream: bool,
 }
 
+/// What `servers.details` says of a server besides its roles, emoji and
+/// stickers: as Discord sent it to the account, nothing fetched.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerAbout {
+    /// The owner's id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// When it was made, in Unix milliseconds, from its id.
+    #[serde(default)]
+    pub created_ms: u64,
+    /// When this account joined it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joined_ms: Option<u64>,
+    /// How many members Discord last said it has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member_count: Option<u64>,
+    /// Its banner's address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner: Option<String>,
+    /// Its boosts and its boost level, 0 to 3.
+    #[serde(default)]
+    pub boosts: u32,
+    #[serde(default)]
+    pub boost_tier: u8,
+    /// Verified or Partnered, a Community server, its invites paused for
+    /// good, marked age-restricted as a whole, moderators need two-factor.
+    #[serde(default)]
+    pub verified: bool,
+    #[serde(default)]
+    pub community: bool,
+    #[serde(default)]
+    pub invites_disabled: bool,
+    /// When paused invites resume, in Unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invites_paused_until: Option<u64>,
+    #[serde(default)]
+    pub age_restricted: bool,
+    #[serde(default)]
+    pub mfa: bool,
+    /// How many text and voice channels, categories and roles it has.
+    #[serde(default)]
+    pub text_channels: u32,
+    #[serde(default)]
+    pub voice_channels: u32,
+    #[serde(default)]
+    pub categories: u32,
+    #[serde(default)]
+    pub role_count: u32,
+    /// Its rules and inactive channels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules_channel: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub afk_channel: Option<String>,
+}
+
+/// `discord.reaction_users`: who reacted to a message with one emoji, as
+/// Discord's reaction list shows them, a page of up to 100 `after` a user's
+/// id; `burst` for super reactions. Answered later as `[{ id, name,
+/// username, avatar? }]`, with `messages.read`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReactionUsers {
+    pub room: String,
+    pub message: String,
+    /// The emoji as Discord writes it: the emoji itself, or `name:id`.
+    pub emoji: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub burst: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;

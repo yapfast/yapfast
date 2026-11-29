@@ -527,3 +527,48 @@ fn the_activities_are_published_as_the_chain_leaves_them() {
         }))
     );
 }
+
+/// Who reacted is asked of Discord with `messages.read`, a page at most 100.
+#[test]
+fn who_reacted_is_asked_of_discord() {
+    use super::super::more_calls::MoreCall;
+    const READER: &str = r#"{"api":1,"id":"com.example.reactions","name":"Reactions",
+        "version":"1.0.0","wasm":"plugin.wasm",
+        "permissions":{"capabilities":["messages.read"]}}"#;
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(directory.path(), READER, b"not a real module");
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let asked =
+        serde_json::json!({ "room": "discord:1:2", "message": "3", "emoji": "👍", "limit": 500 });
+    let answer = ask_app(
+        &shared,
+        &plugin,
+        call::method::DISCORD_REACTION_USERS,
+        asked,
+    );
+    assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
+    let empty = serde_json::json!({ "room": "discord:1:2", "message": "3", "emoji": " " });
+    let answer = ask_app(
+        &shared,
+        &plugin,
+        call::method::DISCORD_REACTION_USERS,
+        empty,
+    );
+    assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
+    let handed = notices.try_iter().find_map(|notice| match notice {
+        Notice::Call { request, .. } => Some(request),
+        _ => None,
+    });
+    assert_eq!(
+        handed,
+        Some(AppCall::More(MoreCall::ReactionUsers {
+            room: "discord:1:2".into(),
+            message: "3".into(),
+            emoji: "👍".into(),
+            burst: false,
+            after: None,
+            limit: 100,
+        }))
+    );
+}

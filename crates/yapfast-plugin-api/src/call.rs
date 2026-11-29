@@ -221,6 +221,7 @@ pub mod method {
     pub const MESSAGES_PIN: &str = "messages.pin";
     pub const VOICE_SET_PERSON_VOLUME: &str = "voice.set_person_volume";
     pub const VOICE_PERSON_VOLUME: &str = "voice.person_volume";
+    pub const DISCORD_REACTION_USERS: &str = "discord.reaction_users";
 
     /// Every name above, in the order they are declared.
     ///
@@ -229,7 +230,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 136] = [
+    pub const ALL: [&str; 137] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -366,6 +367,7 @@ pub mod method {
         MESSAGES_PIN,
         VOICE_SET_PERSON_VOLUME,
         VOICE_PERSON_VOLUME,
+        DISCORD_REACTION_USERS,
     ];
 
     /// The Spotify calls, which share one capability.
@@ -1979,6 +1981,10 @@ pub struct ServerDetailsView {
     /// aren't in it.
     #[serde(default)]
     pub permissions: String,
+    /// Who owns it, when it was made, how many are in it and the rest a
+    /// server's info shows.
+    #[serde(flatten)]
+    pub about: ServerAbout,
 }
 
 /// A server's role, highest first.

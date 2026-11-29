@@ -20,6 +20,21 @@ impl Discord {
         self.api.suppress_embeds(channel, message, suppress).await
     }
 
+    /// See [`Api::reaction_users`](crate::api::Api::reaction_users).
+    pub async fn reaction_users(
+        &self,
+        channel: &str,
+        message: &str,
+        emoji: &str,
+        burst: bool,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<Value>> {
+        self.api
+            .reaction_users(channel, message, emoji, burst, after, limit)
+            .await
+    }
+
     /// See [`Api::unfurl`](crate::api::Api::unfurl).
     pub async fn unfurl(&self, urls: &[String]) -> Result<Vec<Value>> {
         self.api.unfurl(urls).await

@@ -26,6 +26,15 @@ pub enum MoreCall {
     },
     /// `voice.person_volume`: how loud someone sounds now.
     PersonVolume { person: String, stream: bool },
+    /// `discord.reaction_users`: who reacted with one emoji.
+    ReactionUsers {
+        room: String,
+        message: String,
+        emoji: String,
+        burst: bool,
+        after: Option<String>,
+        limit: u32,
+    },
     /// `messages.pin`: pin a message to its channel, or unpin it.
     Pin {
         room: String,
@@ -41,6 +50,7 @@ const METHODS: &[&str] = &[
     call::method::MESSAGES_PIN,
     call::method::VOICE_SET_PERSON_VOLUME,
     call::method::VOICE_PERSON_VOLUME,
+    call::method::DISCORD_REACTION_USERS,
 ];
 
 /// Whether `method` is one of them.
@@ -106,6 +116,25 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
                 stream: asked.stream,
             })
             .map_err(|error| wrong(method, error)),
+        call::method::DISCORD_REACTION_USERS => {
+            let asked = request
+                .parse::<call::ReactionUsers>()
+                .map_err(|error| wrong(method, error))?;
+            if asked.emoji.trim().is_empty() || asked.emoji.len() > 128 {
+                return Err(HostReturn::Error {
+                    message: "`discord.reaction_users` needs the emoji, as Discord writes it"
+                        .to_owned(),
+                });
+            }
+            Ok(MoreCall::ReactionUsers {
+                room: asked.room,
+                message: asked.message,
+                emoji: asked.emoji,
+                burst: asked.burst,
+                after: asked.after,
+                limit: asked.limit.unwrap_or(100).clamp(1, 100),
+            })
+        }
         call::method::MESSAGES_PIN => request
             .parse::<call::PinMessage>()
             .map(|asked| MoreCall::Pin {
@@ -127,7 +156,9 @@ impl MoreCall {
             MoreCall::SuppressEmbeds { .. } | MoreCall::Pin { .. } => {
                 Some(Capability::MessagesSend)
             }
-            MoreCall::Unfurl { .. } => Some(Capability::MessagesRead),
+            MoreCall::Unfurl { .. } | MoreCall::ReactionUsers { .. } => {
+                Some(Capability::MessagesRead)
+            }
             MoreCall::SetPersonVolume { .. } => Some(Capability::VoiceControl),
             MoreCall::PersonVolume { .. } => Some(Capability::VoiceRead),
         }
@@ -143,7 +174,10 @@ impl MoreCall {
     pub fn answered_later(&self) -> bool {
         matches!(
             self,
-            MoreCall::SuppressEmbeds { .. } | MoreCall::Unfurl { .. } | MoreCall::Pin { .. }
+            MoreCall::SuppressEmbeds { .. }
+                | MoreCall::Unfurl { .. }
+                | MoreCall::Pin { .. }
+                | MoreCall::ReactionUsers { .. }
         )
     }
 
@@ -151,7 +185,8 @@ impl MoreCall {
     pub fn message_mut(&mut self) -> Option<(&str, &mut String)> {
         match self {
             MoreCall::SuppressEmbeds { room, message, .. }
-            | MoreCall::Pin { room, message, .. } => Some((room.as_str(), message)),
+            | MoreCall::Pin { room, message, .. }
+            | MoreCall::ReactionUsers { room, message, .. } => Some((room.as_str(), message)),
             MoreCall::Unfurl { .. }
             | MoreCall::SetPersonVolume { .. }
             | MoreCall::PersonVolume { .. } => None,
