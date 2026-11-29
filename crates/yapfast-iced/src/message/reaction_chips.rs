@@ -68,8 +68,8 @@ const CHIP_EMOJI: f32 = 16.0;
 
 /// A message's reaction chips, on as many lines as the message's width
 /// asks. A click adds this account's reaction or takes it back, where it
-/// may react at all. Each has its tooltip from the start, so it knows the
-/// pointer is on the chip when the names come: empty until then.
+/// may react at all. Half a second on one opens a tooltip above it once
+/// the names come, which stays open while the pointer crosses into it.
 pub(super) fn reactions<'a>(
     ctx: crate::ctx::Ctx<'a>,
     index: usize,
@@ -166,7 +166,7 @@ pub(super) fn reactions<'a>(
                 )))
                 .interaction(iced::mouse::Interaction::Pointer);
         }
-        let tip = reaction_tip(ctx, &message.item, &reaction.key);
+        let tip = reaction_tip(ctx, &message.item, &reaction.key, clicks);
         let has_tip = tip.is_some();
         let mut chip = chip.on_enter(Message::Timeline(crate::timeline::Event::PointReaction(
             message.item.clone(),
@@ -258,11 +258,13 @@ fn add_chip<'a>(
 }
 
 /// A reaction's tooltip, once the core has the names, for the chip the
-/// pointer stays on.
+/// pointer stays on. A click on it opens View Reactions on that reaction,
+/// where the chip takes a click too: Discord's read-only tooltip takes none.
 pub(super) fn reaction_tip<'a>(
     ctx: crate::ctx::Ctx<'a>,
     item: &str,
     key: &str,
+    clicks: bool,
 ) -> Option<Element<'a, Message>> {
     let (tip_of, reaction) = ctx.state.reaction_tip()?;
     if tip_of.item != item || tip_of.key != key {
@@ -302,6 +304,9 @@ pub(super) fn reaction_tip<'a>(
         1.0,
         theme.surface_radius("tooltip", 6.0),
     );
+    if !clicks {
+        return Some(tip);
+    }
     Some(
         mouse_area(tip)
             .on_press(Message::Timeline(crate::timeline::Event::OpenReactions(

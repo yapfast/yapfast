@@ -353,6 +353,37 @@ fn clicking_a_reactions_hover_tooltip_opens_view_reactions_on_that_reaction() {
         app.client.state().hovered_reaction.is_none(),
         "clicking the tooltip closes it"
     );
+    // Where the chip takes no click, as while timed out, nor does its
+    // tooltip: Discord's read-only tooltip opens nothing.
+    app.client.dispatch(Action::CloseReactions);
+    change(&mut app, |state| {
+        state.discord_online = true;
+        let open = state.selected.clone();
+        for room in &mut state.rooms {
+            if Some(&room.id) == open.as_ref() {
+                let room = Arc::make_mut(room);
+                room.network = yapfast_core::network::Network::Discord;
+                room.reacts = yapfast_core::chat::Reacts::None;
+            }
+        }
+    });
+    let _ = app.update(Message::Timeline(crate::timeline::Event::PointReaction(
+        item.clone(),
+        "👍".into(),
+        true,
+    )));
+    let _ = app.update(Message::Timeline(crate::timeline::Event::ReactionDue(
+        item.clone(),
+        "👍".into(),
+    )));
+    assert!(shows(&app, tip), "a read-only chip still names who reacted");
+    interact(&mut app, |ui| {
+        ui.click(tip).expect("the reaction tooltip");
+    });
+    assert!(
+        app.client.state().reactions.is_none(),
+        "a read-only tooltip opens nothing"
+    );
 }
 
 #[test]
