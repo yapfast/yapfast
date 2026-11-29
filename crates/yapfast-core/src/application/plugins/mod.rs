@@ -2618,6 +2618,236 @@ mod tests {
         assert!(matches!(answer, HostReturn::Ok(_)));
     }
 
+    /// `discord.moderate` is checked before Discord sees it: an action it
+    /// knows, what that action needs, and bare ids; whether the account may is
+    /// Discord's to say. `servers.arrange` needs servers to arrange.
+    #[test]
+    fn a_plugins_moderation_and_arrangement_are_checked() {
+        use yapfast_plugin_api::call::Moderate;
+        let ask = |action: &str| Moderate {
+            server: "discord:10".into(),
+            person: "discord:20".into(),
+            action: action.into(),
+            ..Default::default()
+        };
+        let kick = super::account::moderation(ask("kick")).expect("a kick");
+        assert_eq!((kick.server.as_str(), kick.person.as_str()), ("10", "20"));
+        assert!(super::account::moderation(ask("explode")).is_err());
+        assert!(
+            super::account::moderation(ask("timeout")).is_err(),
+            "no minutes"
+        );
+        let timeout = Moderate {
+            minutes: Some(60),
+            ..ask("timeout")
+        };
+        assert!(super::account::moderation(timeout).is_ok());
+        let too_long = Moderate {
+            minutes: Some(Moderate::MAX_MINUTES + 1),
+            ..ask("timeout")
+        };
+        assert!(super::account::moderation(too_long).is_err());
+        assert!(
+            super::account::moderation(ask("add_role")).is_err(),
+            "no role"
+        );
+        let moved = Moderate {
+            channel: Some("discord:10:30".into()),
+            ..ask("move")
+        };
+        assert_eq!(
+            super::account::moderation(moved)
+                .expect("a move")
+                .channel
+                .as_deref(),
+            Some("30")
+        );
+        let app = connected();
+        assert!(app.plugin_arrangement(Vec::new()).is_err(), "no servers");
+        assert!(app.plugin_rail_entries().is_empty());
+    }
+
+    /// `discord.invite` asks the session for an invite by its code, read from
+    /// a link too, and refuses words with none; `ui.open_invite` opens it as
+    /// a click on its link does, once Discord is connected.
+    #[test]
+    fn a_plugin_looks_up_an_invite_and_opens_it() {
+        use crate::chat::{DiscordCommand, PluginAsk};
+        use crate::plugins::state::AppCall;
+        let mut app = connected();
+        app.state.discord_user = Some("1".into());
+        let effects = app.plugins_ask(
+            plugin(),
+            8,
+            AppCall::Invite {
+                code: "https://discord.gg/yapfast".into(),
+            },
+        );
+        let [
+            AppEffect::Backend(Command::Discord(DiscordCommand::PluginAsk {
+                call: 8, ask, ..
+            })),
+        ] = effects.as_slice()
+        else {
+            panic!("one ask of the session");
+        };
+        assert!(matches!(&**ask, PluginAsk::Invite { code } if code == "yapfast"));
+        let effects = app.plugins_ask(
+            plugin(),
+            9,
+            AppCall::Invite {
+                code: "no invite here!".into(),
+            },
+        );
+        assert!(effects.is_empty(), "refused at once");
+
+        let (_, answer) = app.plugins_call(
+            &plugin(),
+            AppCall::OpenInvite {
+                code: "yapfast".into(),
+            },
+        );
+        assert!(matches!(answer, HostReturn::Error { .. }), "offline");
+        app.state.discord_online = true;
+        let (effects, answer) = app.plugins_call(
+            &plugin(),
+            AppCall::OpenInvite {
+                code: "discord.gg/yapfast".into(),
+            },
+        );
+        assert!(matches!(answer, HostReturn::Ok(_)), "{answer:?}");
+        assert!(matches!(
+            effects.as_slice(),
+            [AppEffect::Backend(Command::Discord(DiscordCommand::ResolveInvite { code, .. }))]
+                if code == "yapfast"
+        ));
+        assert!(app.state.join.as_ref().is_some_and(|join| join.from_link));
+    }
+
+    /// `voice_join` and `voice_leave` are who came into and left each call
+    /// the sidebar lists; `voice.join` refuses a room with no call to join,
+    /// and `voice.leave` outside a call says it left nothing.
+    #[test]
+    fn a_plugin_hears_who_moves_in_any_call_and_joins_one() {
+        use crate::plugins::state::AppCall;
+        use std::collections::HashMap;
+        let people = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+            list.iter()
+                .map(|(id, name)| ((*id).to_owned(), (*name).to_owned()))
+                .collect()
+        };
+        let before = HashMap::from([
+            ("v1".to_owned(), people(&[("1", "Ann"), ("2", "Bo")])),
+            ("v2".to_owned(), people(&[("3", "Cy")])),
+        ]);
+        let now = HashMap::from([
+            ("v1".to_owned(), people(&[("1", "Ann"), ("4", "Di")])),
+            ("v3".to_owned(), people(&[("3", "Cy")])),
+        ]);
+        let mut moves = super::events::voice_moves(&before, &now);
+        moves.sort();
+        assert_eq!(
+            moves,
+            vec![
+                ("v1".to_owned(), "2".to_owned(), None),
+                ("v1".to_owned(), "4".to_owned(), Some("Di".to_owned())),
+                ("v2".to_owned(), "3".to_owned(), None),
+                ("v3".to_owned(), "3".to_owned(), Some("Cy".to_owned())),
+            ]
+        );
+
+        let mut app = unread_and_a_discord_dm();
+        let (effects, answer) = app.plugins_call(
+            &plugin(),
+            AppCall::VoiceJoin {
+                room: "dm".into(),
+                video: false,
+            },
+        );
+        assert!(effects.is_empty());
+        assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
+        let (_, answer) = app.plugins_call(&plugin(), AppCall::VoiceLeave);
+        assert_eq!(answer, HostReturn::Ok(serde_json::Value::Bool(false)));
+    }
+
+    /// `ui.open_beside` shows a Discord DM or channel beside the open room,
+    /// where a thread opens, and it stays while other rooms show; it goes
+    /// when it opens in the conversation, swaps with the open one, closes, and
+    /// refuses the open room itself.
+    #[test]
+    fn a_plugin_shows_a_room_beside_the_conversation_and_it_stays() {
+        use crate::plugins::state::AppCall;
+        let mut app = unread_and_a_discord_dm();
+        app.apply(Event::Rooms(crate::chat::RoomIndex {
+            rooms: vec![
+                crate::chat::ChatRoom {
+                    network: crate::network::Network::Discord,
+                    person: Some("7".into()),
+                    ..preview_room("discord:@me:7", "Sam", true, 2)
+                },
+                crate::chat::ChatRoom {
+                    network: crate::network::Network::Discord,
+                    person: Some("8".into()),
+                    ..preview_room("discord:@me:8", "Kai", true, 2)
+                },
+                crate::chat::ChatRoom {
+                    network: crate::network::Network::Discord,
+                    person: Some("9".into()),
+                    ..preview_room("discord:@me:9", "Wren", true, 2)
+                },
+            ],
+            servers: vec![],
+        }));
+        let beside = |app: &mut Application, room: &str| {
+            app.plugins_call(
+                &plugin(),
+                AppCall::OpenBeside {
+                    room: room.to_owned(),
+                },
+            )
+            .1
+        };
+        assert!(
+            matches!(beside(&mut app, "discord:@me:7"), HostReturn::Error { .. }),
+            "nothing open to show it beside"
+        );
+        app.dispatch(AppAction::SelectRoom("discord:@me:8".into()));
+        assert!(
+            matches!(beside(&mut app, "discord:@me:8"), HostReturn::Error { .. }),
+            "the open room itself"
+        );
+        assert!(matches!(
+            beside(&mut app, "discord:@me:7"),
+            HostReturn::Ok(_)
+        ));
+        let shown = |app: &Application| {
+            app.state
+                .aside
+                .as_ref()
+                .map(|aside| (aside.room.clone(), aside.split))
+        };
+        assert_eq!(shown(&app), Some(("discord:@me:7".into(), true)));
+        app.dispatch(AppAction::SelectRoom("discord:@me:9".into()));
+        assert_eq!(
+            shown(&app),
+            Some(("discord:@me:7".into(), true)),
+            "it stays while another room shows"
+        );
+        let (_, answer) = app.plugins_call(&plugin(), AppCall::SwapBeside);
+        assert!(matches!(answer, HostReturn::Ok(_)), "{answer:?}");
+        assert_eq!(app.state.selected.as_deref(), Some("discord:@me:7"));
+        assert_eq!(shown(&app), Some(("discord:@me:9".into(), true)));
+        app.dispatch(AppAction::SelectRoom("discord:@me:9".into()));
+        assert_eq!(shown(&app), None, "it opened in the conversation");
+        assert!(matches!(
+            beside(&mut app, "discord:@me:8"),
+            HostReturn::Ok(_)
+        ));
+        let (_, answer) = app.plugins_call(&plugin(), AppCall::CloseBeside);
+        assert_eq!(answer, HostReturn::Ok(serde_json::Value::Bool(true)));
+        assert_eq!(shown(&app), None);
+    }
+
     /// A plugin's notification names its plugin and the room a click opens,
     /// refuses a room nobody can see, and the click opens that room.
     #[test]
@@ -2631,6 +2861,7 @@ mod tests {
             crate::plugins::state::AppCall::Notify {
                 text: "time to go".into(),
                 click: click("discord:@me:7"),
+                buttons: Vec::new(),
             },
         );
         assert!(matches!(answer, HostReturn::Ok(_)));
@@ -2646,6 +2877,7 @@ mod tests {
                 click: true,
                 id: "r1".into(),
                 room: Some("discord:@me:7".into()),
+                buttons: Vec::new(),
             })
         );
 
@@ -2654,6 +2886,7 @@ mod tests {
             crate::plugins::state::AppCall::Notify {
                 text: "time to go".into(),
                 click: click("nowhere"),
+                buttons: Vec::new(),
             },
         );
         assert!(effects.is_empty());

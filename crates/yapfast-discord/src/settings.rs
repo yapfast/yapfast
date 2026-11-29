@@ -294,11 +294,16 @@ pub(crate) fn write_server_order(folders: &[&[u64]]) -> String {
 pub(crate) fn write_server_list(entries: &[Folder]) -> String {
     let mut message = Vec::new();
     for entry in entries {
+        // A server id that isn't a snowflake has no place in the list.
         let packed: Vec<u8> = entry
             .servers
             .iter()
-            .flat_map(|id| id.parse::<u64>().unwrap().to_le_bytes())
+            .filter_map(|id| id.parse::<u64>().ok())
+            .flat_map(u64::to_le_bytes)
             .collect();
+        if packed.is_empty() {
+            continue;
+        }
         let mut folder = Vec::new();
         put_bytes(&mut folder, FOLDER_GUILDS, &packed);
         if let Ok(id) = entry.id.parse::<u64>() {

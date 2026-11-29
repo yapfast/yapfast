@@ -861,8 +861,16 @@ pub fn aside_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> 
     }
     let aside = ctx.lanes.aside?;
     let theme = ctx.look.theme;
+    // A channel or DM a plugin shows beside the open room has its own icon
+    // and is closed as a pane, not a thread.
+    let split = ctx.state.aside.as_ref().is_some_and(|core| core.split);
+    let icon = match ctx.state.aside_room() {
+        Some(room) if split => crate::sidebar::room_icon(room),
+        _ => Icon::Thread,
+    };
+    let close = if split { "Close" } else { "Close thread" };
     let head = row![
-        ctx.look.glyph(Icon::Thread, 18, theme.muted),
+        ctx.look.glyph(icon, 18, theme.muted),
         container(
             elide(theme.heading(aside.name.as_str()).into_owned())
                 .size(theme.header_size(15.0))
@@ -881,7 +889,7 @@ pub fn aside_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> 
             )
             .below(),
         ctx.look
-            .icon_button(Icon::X, "Close thread", Message::Thread(Event::Close))
+            .icon_button(Icon::X, close, Message::Thread(Event::Close))
             .below(),
     ];
     let body = column![
@@ -939,10 +947,13 @@ fn aside_list<'a>(ctx: crate::ctx::Ctx<'a>, aside: &'a Aside) -> Element<'a, Mes
         if !aside.ready {
             return crate::timeline::view::messages_skeleton(ctx);
         }
-        let words = text(format!("This is the start of the {} thread.", aside.name))
-            .size(14)
-            .color(theme.muted)
-            .center();
+        let split = ctx.state.aside.as_ref().is_some_and(|core| core.split);
+        let words = if split {
+            format!("This is the start of {}.", aside.name)
+        } else {
+            format!("This is the start of the {} thread.", aside.name)
+        };
+        let words = text(words).size(14).color(theme.muted).center();
         return container(words)
             .padding([0, 16])
             .center(Length::Fill)

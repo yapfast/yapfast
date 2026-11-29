@@ -497,6 +497,11 @@ impl App {
                 Task::none()
             }
             Heard::Opened(room) if room.starts_with(PLUGIN_ALERT) => {
+                // A button's press names its notification and the button.
+                let (room, button) = match room.split_once('\u{1f}') {
+                    Some((room, button)) => (room.to_owned(), Some(button.to_owned())),
+                    None => (room, None),
+                };
                 let open = self.open_window();
                 let Some(at) = self
                     .shell
@@ -506,9 +511,14 @@ impl App {
                 else {
                     return open;
                 };
-                let Some((_, alert)) = self.shell.plugin_alerts.remove(at) else {
+                let Some((_, mut alert)) = self.shell.plugin_alerts.remove(at) else {
                     return open;
                 };
+                // A button opens no room: it is the plugin's to answer.
+                if let Some(button) = button {
+                    alert.id = button;
+                    alert.room = None;
+                }
                 let closed = if alert.room.is_some() {
                     self.close_settings()
                 } else {
@@ -913,7 +923,7 @@ impl App {
             let text = prefs.notification_text.unwrap_or(true);
             // A plugin's notification that asked for a click goes under a name
             // of its own, so its click reaches the plugin and not the room.
-            if let Some(from) = alert.plugin.take_if(|from| from.click) {
+            if let Some(from) = alert.plugin.clone().filter(|from| from.click) {
                 self.shell.plugin_alerts_made += 1;
                 let name = format!("{PLUGIN_ALERT}{}", self.shell.plugin_alerts_made);
                 if self.shell.plugin_alerts.len() == PLUGIN_ALERTS {

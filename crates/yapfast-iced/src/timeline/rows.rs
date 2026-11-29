@@ -271,15 +271,17 @@ pub fn body_of(
     } else {
         decor(&message.item)
     };
+    // Words plugins show as other words, on this screen only.
+    let source = marks.shown(&message.body);
     let body = if let Some(notice) = &message.notice {
         markdown::notice(message, notice, text, muted)
     } else if !message.formatted {
-        let mut body = markdown::plain(&message.body);
+        let mut body = markdown::plain(&source);
         markdown::mark(&mut body, &marks, &message.item, &revealed);
         body
     } else {
         let mut body = markdown::parse(
-            &message.body,
+            &source,
             &message.mentions,
             mention,
             &message.item,
@@ -288,7 +290,7 @@ pub fn body_of(
         // Only a message's own fenced blocks are asked about, so only its
         // text takes their tones: an embed's markdown is nobody's block.
         #[cfg(feature = "plugins")]
-        markdown::colour_code(&mut body, &message.body, &colours);
+        markdown::colour_code(&mut body, &source, &colours);
         #[cfg(not(feature = "plugins"))]
         let _ = &colours;
         markdown::with_emoji(&mut body, &message.emoji);

@@ -53,6 +53,7 @@ pub mod call;
 pub mod clipboard;
 pub mod command;
 pub mod embeds;
+pub mod discord;
 pub mod event;
 pub mod friends;
 pub mod hook;
@@ -71,7 +72,9 @@ pub mod servers;
 pub mod settings;
 pub mod storage;
 pub mod timers;
+pub mod ui;
 pub mod uploads;
+pub mod voice;
 pub mod volume;
 pub mod wire;
 
@@ -87,9 +90,9 @@ pub mod prelude {
     pub use crate::wire::method;
     pub use crate::yapfast_plugin;
     pub use crate::{
-        access, account, actions, app, call, clipboard, embeds, friends, http, image, log, media,
-        microphone, oauth, overlay, picker, places, servers, settings, storage, timers, uploads,
-        volume,
+        access, account, actions, app, call, clipboard, discord, embeds, friends, http, image, log,
+        media, microphone, oauth, overlay, picker, places, servers, settings, storage, timers, ui,
+        uploads, voice, volume,
     };
 
     pub use crate::call::{CallResult, HostReturn, Pending};

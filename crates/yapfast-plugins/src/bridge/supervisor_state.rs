@@ -110,6 +110,17 @@ impl Bridge {
                 plugin.clone(),
                 yapfast_plugin_api::message::InputEvent::OverlayClick { id: id.clone() },
             ),
+            crate::Input::RowClick {
+                plugin,
+                room,
+                click,
+            } => (
+                plugin.clone(),
+                yapfast_plugin_api::message::InputEvent::RowClick {
+                    room: room.clone(),
+                    click: click.clone(),
+                },
+            ),
             crate::Input::Clicked {
                 plugin,
                 notification,
@@ -140,6 +151,12 @@ impl Bridge {
             && !self.shared.declares_keybind(&plugin, action)
         {
             tracing::debug!(%plugin, %action, "a keybind for an action the plugin doesn't declare");
+            return;
+        }
+        // A row's click reaches only a plugin whose manifest takes that click.
+        if let crate::Input::RowClick { click, .. } = input
+            && self.shared.row_click_taker(click).as_ref() != Some(&plugin)
+        {
             return;
         }
         // A row chosen, a widget used or a keybind pressed is the person

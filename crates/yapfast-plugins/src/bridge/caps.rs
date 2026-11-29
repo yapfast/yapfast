@@ -24,12 +24,18 @@ pub(super) fn is_app_call(method: &str) -> bool {
             | call::method::DISCORD_OPEN_ROOM
             | call::method::UI_OPEN_PROFILE
             | call::method::UI_OPEN_ROLE_SETTINGS
+            | call::method::UI_OPEN_BESIDE
+            | call::method::UI_CLOSE_BESIDE
+            | call::method::UI_SWAP_BESIDE
             | call::method::DISCORD_START_REPLY
             | call::method::DISCORD_START_EDIT
             | call::method::DISCORD_REACTORS
             | call::method::DISCORD_PAUSE_INVITES
             | call::method::DISCORD_ADD_EMOJI
             | call::method::DISCORD_ADD_STICKER
+            | call::method::DISCORD_INVITE
+            | call::method::DISCORD_MODERATE
+            | call::method::UI_OPEN_INVITE
             | call::method::AUDIO_PLAY
             | call::method::AUDIO_SPEAK
             | call::method::FILES_SAVE
@@ -50,12 +56,16 @@ pub(super) fn is_app_call(method: &str) -> bool {
             | call::method::MESSAGES_RETAIN_STYLE
             | call::method::SETTINGS_SET
             | call::method::SERVERS_LIST
+            | call::method::SERVERS_FOLDERS
+            | call::method::SERVERS_ARRANGE
             | call::method::PEOPLE_FRIENDS
             | call::method::PEOPLE_BLOCKED
             | call::method::PEOPLE_PROFILE
             | call::method::GIFS_FAVOURITES
             | call::method::VOICE_SETTINGS
             | call::method::VOICE_SET
+            | call::method::VOICE_JOIN
+            | call::method::VOICE_LEAVE
             | call::method::MICROPHONE_PLAY
     ) || call::method::SPOTIFY.contains(&method)
         || super::more_calls::is_method(method)
@@ -79,9 +89,10 @@ pub(super) fn app_capability(call: &AppCall) -> Option<Capability> {
         // Who reacted to a message is what people said, read the way the
         // history and the message calls read it.
         AppCall::Reactors { .. } => Some(Capability::MessagesRead),
-        AppCall::PauseInvites { .. } | AppCall::AddEmoji { .. } | AppCall::AddSticker { .. } => {
-            Some(Capability::ServersManage)
-        }
+        AppCall::PauseInvites { .. }
+        | AppCall::AddEmoji { .. }
+        | AppCall::AddSticker { .. }
+        | AppCall::Moderate(_) => Some(Capability::ServersManage),
         AppCall::PlaySound { .. } => Some(Capability::AudioPlay),
         AppCall::Speak { .. } => Some(Capability::AudioSpeak),
         AppCall::SaveFile { .. } => Some(Capability::FilesSave),
@@ -97,17 +108,20 @@ pub(super) fn app_capability(call: &AppCall) -> Option<Capability> {
         AppCall::Messages { .. } => Some(Capability::MessagesRead),
         AppCall::Badges { .. } => Some(Capability::PeopleRead),
         AppCall::MediaFetch { .. } => Some(Capability::MediaRead),
-        AppCall::ServerDetails { .. } => Some(Capability::ServersRead),
+        AppCall::ServerDetails { .. } | AppCall::Invite { .. } => Some(Capability::ServersRead),
         AppCall::RetainStyle(_) => Some(Capability::MessagesRetain),
         // Its own settings, which the manifest declared.
         AppCall::SetSetting { .. } => None,
-        AppCall::Servers => Some(Capability::ServersRead),
+        AppCall::Servers | AppCall::Folders => Some(Capability::ServersRead),
+        AppCall::Arrange(_) => Some(Capability::ServersArrange),
         AppCall::Profile { .. } => Some(Capability::PeopleRead),
         AppCall::Relations { .. } => Some(Capability::PeopleRead),
         AppCall::FavouriteGifs => Some(Capability::MediaRead),
         AppCall::Spotify(_) => Some(Capability::SpotifyControl),
         AppCall::VoiceSettings => Some(Capability::VoiceRead),
-        AppCall::VoiceSet(_) => Some(Capability::VoiceControl),
+        AppCall::VoiceSet(_) | AppCall::VoiceJoin { .. } | AppCall::VoiceLeave => {
+            Some(Capability::VoiceControl)
+        }
         AppCall::PlayRecording { .. } => Some(Capability::Microphone),
         // Navigation and the composer need no capability; the plan gives them
         // a recent gesture instead, and the composer is the person's own text.
@@ -118,6 +132,10 @@ pub(super) fn app_capability(call: &AppCall) -> Option<Capability> {
         | AppCall::OpenRoom { .. }
         | AppCall::OpenProfile { .. }
         | AppCall::OpenRoleSettings { .. }
+        | AppCall::OpenBeside { .. }
+        | AppCall::OpenInvite { .. }
+        | AppCall::CloseBeside
+        | AppCall::SwapBeside
         | AppCall::StartReply { .. }
         | AppCall::StartEdit { .. } => None,
     }
@@ -141,6 +159,10 @@ pub(super) fn needs_gesture(call: &AppCall) -> bool {
         AppCall::OpenRoom { .. }
             | AppCall::OpenProfile { .. }
             | AppCall::OpenRoleSettings { .. }
+            | AppCall::OpenBeside { .. }
+            | AppCall::SwapBeside
+            | AppCall::VoiceJoin { .. }
+            | AppCall::OpenInvite { .. }
             | AppCall::JumpTo { .. }
             | AppCall::StartReply { .. }
             | AppCall::StartEdit { .. }

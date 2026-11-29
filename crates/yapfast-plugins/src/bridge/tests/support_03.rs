@@ -32,6 +32,7 @@ pub(super) fn answer_decorated(
                         pictures: None,
                         tooltips: None,
                         emoji: None,
+                        replace: None,
                     })
                     .expect("it serializes"),
                 ),
@@ -116,6 +117,81 @@ pub(super) fn curated_actions()
             AppCall::OpenRoom {
                 room: "room-1".into(),
             },
+        ),
+        (
+            call::method::UI_OPEN_BESIDE,
+            serde_json::json!({ "room": "room-1" }),
+            None,
+            AppCall::OpenBeside {
+                room: "room-1".into(),
+            },
+        ),
+        (
+            call::method::DISCORD_MODERATE,
+            serde_json::json!({ "server": "discord:1", "person": "2", "action": "kick" }),
+            Some(Capability::ServersManage),
+            AppCall::Moderate(call::Moderate {
+                server: "discord:1".into(),
+                person: "2".into(),
+                action: "kick".into(),
+                ..Default::default()
+            }),
+        ),
+        (
+            call::method::SERVERS_FOLDERS,
+            serde_json::json!({}),
+            Some(Capability::ServersRead),
+            AppCall::Folders,
+        ),
+        (
+            call::method::SERVERS_ARRANGE,
+            serde_json::json!({ "entries": [{ "servers": ["discord:1"] }] }),
+            Some(Capability::ServersArrange),
+            AppCall::Arrange(vec![call::RailEntry {
+                folder: None,
+                servers: vec!["discord:1".into()],
+            }]),
+        ),
+        (
+            call::method::DISCORD_INVITE,
+            serde_json::json!({ "code": "abc" }),
+            Some(Capability::ServersRead),
+            AppCall::Invite { code: "abc".into() },
+        ),
+        (
+            call::method::UI_OPEN_INVITE,
+            serde_json::json!({ "code": "discord.gg/abc" }),
+            None,
+            AppCall::OpenInvite {
+                code: "discord.gg/abc".into(),
+            },
+        ),
+        (
+            call::method::VOICE_JOIN,
+            serde_json::json!({ "room": "room-1", "video": true }),
+            Some(Capability::VoiceControl),
+            AppCall::VoiceJoin {
+                room: "room-1".into(),
+                video: true,
+            },
+        ),
+        (
+            call::method::VOICE_LEAVE,
+            serde_json::json!({}),
+            Some(Capability::VoiceControl),
+            AppCall::VoiceLeave,
+        ),
+        (
+            call::method::UI_CLOSE_BESIDE,
+            serde_json::json!({}),
+            None,
+            AppCall::CloseBeside,
+        ),
+        (
+            call::method::UI_SWAP_BESIDE,
+            serde_json::json!({}),
+            None,
+            AppCall::SwapBeside,
         ),
         (
             call::method::DISCORD_START_REPLY,

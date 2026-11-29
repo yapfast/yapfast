@@ -358,6 +358,7 @@ fn decorated_with(capabilities: &[&str], annotation: serde_json::Value) -> Optio
                 pictures: Some(serde_json::json!([{ "src": "emoji:12", "text": "hi" }])),
                 tooltips: Some(serde_json::json!([{ "mention": "7", "text": "Ada" }])),
                 emoji: Some(serde_json::json!([{ "emoji": ":kekw:", "with": "lol" }])),
+                replace: None,
             })
             .expect("it serializes"),
         ),

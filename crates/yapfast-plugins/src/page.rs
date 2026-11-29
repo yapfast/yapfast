@@ -600,7 +600,10 @@ pub fn capability(name: &str) -> (String, Tone) {
         "messages.send" => ("Can send messages as you", Tone::Strong),
         "messages.send.background" => (BACKGROUND_SEND, Tone::Danger),
         "messages.retain" => ("Keeps messages after they're deleted", Tone::Strong),
-        "messages.filter" => ("Can hide messages from you", Tone::Normal),
+        "messages.filter" => (
+            "Can hide messages from you, or change what they say on your screen",
+            Tone::Normal,
+        ),
         "people.read" => ("Reads people's profiles", Tone::Normal),
         "servers.read" => ("Reads server details", Tone::Normal),
         "servers.manage" => ("Can change servers you manage", Tone::Strong),
@@ -624,7 +627,7 @@ pub fn capability(name: &str) -> (String, Tone) {
         ),
         "voice.read" => ("Sees your calls", Tone::Normal),
         "voice.control" => (
-            "Changes your microphone, speakers, their volumes and noise suppression",
+            "Changes your microphone, speakers, their volumes and noise suppression, and can join or leave calls for you",
             Tone::Normal,
         ),
         "audio.play" | "audio.speak" => ("Plays sounds and speech", Tone::Normal),
@@ -709,6 +712,18 @@ pub fn capability(name: &str) -> (String, Tone) {
         ),
         "activity.read" => (
             "Sees which game you're playing as you start and stop it, even when you hide it",
+            Tone::Normal,
+        ),
+        "startup.open" => (
+            "Opens a conversation of its choice when Yapfast starts",
+            Tone::Normal,
+        ),
+        "servers.arrange" => (
+            "Can rearrange your server list and its folders, on every device you use",
+            Tone::Strong,
+        ),
+        "channels.decorate" => (
+            "Marks, explains or hides rows in your channel list and the people in voice channels",
             Tone::Normal,
         ),
         _ => {

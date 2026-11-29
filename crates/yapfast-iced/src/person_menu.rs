@@ -125,6 +125,11 @@ pub fn open_person_menu(
         && let Some(overrides) = app.plugin_ui.clone()
     {
         use yapfast_core::plugins::ui::{NetworkName, Subject, Target};
+        let granted = state
+            .selected
+            .as_deref()
+            .map(|place| crate::plugins_ui::granted(app, place))
+            .unwrap_or_default();
         let subject = Subject {
             network: match state.selected_room().map(|room| room.network) {
                 Some(yapfast_core::network::Network::Discord) => NetworkName::Discord,
@@ -135,6 +140,7 @@ pub fn open_person_menu(
             has_attachment: false,
             is_bot: state.person(user).is_some_and(|person| person.bot),
             roles: &[],
+            granted: &granted,
         };
         crate::plugins_ui::edit_rows(&overrides, Target::User, &subject, &mut rows);
         rows.extend(crate::plugins_ui::rows(

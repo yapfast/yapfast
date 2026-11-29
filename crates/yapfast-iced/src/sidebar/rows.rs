@@ -302,6 +302,14 @@ pub fn sidebar_in(
         .rooms_in(navigation)
         .filter(|room| room.name.to_lowercase().contains(&query))
         .collect();
+    // A row a plugin keeps out of the list goes, unless it's open or the call
+    // this account is in, so the person never loses where they are.
+    #[cfg(feature = "plugins")]
+    listed.retain(|room| {
+        state.selected.as_ref() == Some(&room.id)
+            || (state.voice.active() && state.voice.room.as_ref() == Some(&room.id))
+            || !crate::plugin_slots::row_hidden(state, &room.id, None)
+    });
     // A forum's row counts its posts that are unread, and its badge the
     // mentions in them, as Discord's does. Only the row: the server's badge
     // counts each post already.

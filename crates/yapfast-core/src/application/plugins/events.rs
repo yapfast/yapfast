@@ -497,6 +497,9 @@ impl Application {
             return;
         }
         self.plugins_profile_open();
+        self.plugins_beside_change();
+        self.plugins_voice_moves();
+        self.plugins_folders_change();
         if !self.plugin_sent_pending.is_empty() {
             self.plugins_attribute_sent();
         }
@@ -1606,6 +1609,134 @@ impl Application {
         }
     }
 
+    /// Who came into or left any voice channel or DM call the sidebar lists,
+    /// not only the call this account is in, compared each time the lists
+    /// change. The first lists after a plugin wants it say nothing, as the
+    /// member list's first does.
+    pub(in crate::application) fn plugins_voice_moves(&mut self) {
+        if self.plugin_voice_seen == Some(self.state.list_changes) {
+            return;
+        }
+        if !self.plugins_want(EventKind::VoiceJoin) && !self.plugins_want(EventKind::VoiceLeave) {
+            self.plugin_voice_seen = None;
+            self.plugin_voice_told.clear();
+            return;
+        }
+        let first = self.plugin_voice_seen.is_none();
+        self.plugin_voice_seen = Some(self.state.list_changes);
+        let mut now: std::collections::HashMap<String, Vec<(String, String)>> =
+            std::collections::HashMap::new();
+        for room in &self.state.rooms {
+            if !room.people.is_empty() {
+                now.insert(
+                    room.id.clone(),
+                    room.people
+                        .iter()
+                        .map(|person| (person.id.clone(), person.name.clone()))
+                        .collect(),
+                );
+            }
+        }
+        let before = std::mem::replace(&mut self.plugin_voice_told, now);
+        if first {
+            return;
+        }
+        let account = self.state.discord_user.clone();
+        let mut envelopes = Vec::new();
+        for (room, person, name) in voice_moves(&before, &self.plugin_voice_told) {
+            let network = self
+                .state
+                .rooms
+                .iter()
+                .find(|listed| listed.id == room)
+                .map_or(yapfast_plugin_api::event::Network::Discord, |listed| {
+                    plugin_network(listed.network)
+                });
+            let own = account.as_deref() == Some(person.as_str());
+            let (kind, payload) = match name {
+                Some(name) => (
+                    EventKind::VoiceJoin,
+                    serde_json::json!({ "person": person, "name": name, "room": room }),
+                ),
+                None => (
+                    EventKind::VoiceLeave,
+                    serde_json::json!({ "person": person, "room": room }),
+                ),
+            };
+            envelopes.push(envelope(
+                kind,
+                network,
+                Some(room),
+                Some(person),
+                own,
+                payload,
+            ));
+        }
+        for event in envelopes {
+            self.plugins_observe(event);
+        }
+    }
+
+    /// The rail's server list changed, compared each time the lists change;
+    /// the first look after a plugin wants it says nothing.
+    pub(in crate::application) fn plugins_folders_change(&mut self) {
+        if self.plugin_folders_seen == Some(self.state.list_changes) {
+            return;
+        }
+        if !self.plugins_want(EventKind::FoldersChange) {
+            self.plugin_folders_seen = None;
+            self.plugin_folders_told = None;
+            return;
+        }
+        self.plugin_folders_seen = Some(self.state.list_changes);
+        let entries = self.plugin_rail_entries();
+        let before = self.plugin_folders_told.replace(entries.clone());
+        if before.is_none() || before.as_ref() == Some(&entries) {
+            return;
+        }
+        let payload = serde_json::json!({ "entries": entries });
+        self.plugins_observe(envelope(
+            EventKind::FoldersChange,
+            yapfast_plugin_api::event::Network::Discord,
+            None,
+            None,
+            false,
+            payload,
+        ));
+    }
+
+    /// What shows beside the conversation changed: a room opened there, a
+    /// thread or a room in split view, or it closed. Told once a change.
+    pub(in crate::application) fn plugins_beside_change(&mut self) {
+        let now = self
+            .state
+            .aside
+            .as_ref()
+            .map(|aside| (aside.room.clone(), aside.split));
+        if now == self.plugin_beside_told {
+            return;
+        }
+        self.plugin_beside_told.clone_from(&now);
+        if !self.plugins_want(EventKind::BesideChange) {
+            return;
+        }
+        let network = self.on_screen_network();
+        let (room, split) = now.map_or((None, false), |(room, split)| (Some(room), split));
+        let payload = serde_json::json!({
+            "room": room,
+            "split": split,
+            "open": self.state.selected,
+        });
+        self.plugins_observe(envelope(
+            EventKind::BesideChange,
+            network,
+            room,
+            None,
+            false,
+            payload,
+        ));
+    }
+
     /// The account opened a conversation, or the same one again to retry it.
     /// What the sidebar shows of it goes along, so a plugin can tell a DM from
     /// a channel without asking.
@@ -1845,4 +1976,29 @@ fn for_plugin(plugin: &PluginId, effects: Vec<AppEffect>) -> Vec<AppEffect> {
             effect => effect,
         })
         .collect()
+}
+
+/// Who came into a call (with their name) and who left it (with none), by
+/// room, between two looks at who is in each.
+pub(in crate::application) fn voice_moves(
+    before: &std::collections::HashMap<String, Vec<(String, String)>>,
+    now: &std::collections::HashMap<String, Vec<(String, String)>>,
+) -> Vec<(String, String, Option<String>)> {
+    let rooms: std::collections::BTreeSet<&String> = before.keys().chain(now.keys()).collect();
+    let mut moves = Vec::new();
+    for room in rooms {
+        let was = before.get(room).map_or(&[][..], Vec::as_slice);
+        let is = now.get(room).map_or(&[][..], Vec::as_slice);
+        for (person, name) in is {
+            if !was.iter().any(|(id, _)| id == person) {
+                moves.push((room.clone(), person.clone(), Some(name.clone())));
+            }
+        }
+        for (person, _) in was {
+            if !is.iter().any(|(id, _)| id == person) {
+                moves.push((room.clone(), person.clone(), None));
+            }
+        }
+    }
+    moves
 }

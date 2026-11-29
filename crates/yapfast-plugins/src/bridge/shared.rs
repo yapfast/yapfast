@@ -76,6 +76,9 @@ pub(crate) struct Shared {
     /// its menu row, a widget it drew. A send, an edit or a navigation stands
     /// behind that plugin's own gesture and no other's.
     pub(super) gestures: crate::permissions::Gestures,
+    /// When this session started, and the plugins that opened a room since
+    /// without a click under `startup.open`: once each, in the first minute.
+    pub(super) startup_opens: Mutex<(Instant, Vec<PluginId>)>,
     /// When each plugin was last in a `message_pre_send` chain: the person
     /// sending is a gesture for editing, deleting and reacting to their own
     /// messages.
@@ -347,6 +350,21 @@ impl Shared {
         self.sent_through.path(plugin, Instant::now()) == crate::permissions::SendPath::Gesture
     }
 
+    /// Whether `plugin`, holding `startup.open`, may open a room now without
+    /// a click: once, in the first [`STARTUP_OPEN`] of the session. Taking it
+    /// uses it up.
+    pub(super) fn startup_open(&self, plugin: &PluginId) -> bool {
+        let mut opens = self
+            .startup_opens
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if opens.0.elapsed() > STARTUP_OPEN || opens.1.contains(plugin) {
+            return false;
+        }
+        opens.1.push(plugin.clone());
+        true
+    }
+
     /// Whether a person did something recently enough for a plugin's send to
     /// stand behind it.
     pub(super) fn has_gesture(&self, plugin: &PluginId) -> bool {
@@ -522,3 +540,8 @@ impl Shared {
         *self.limits.lock().unwrap_or_else(PoisonError::into_inner) = chosen;
     }
 }
+
+/// How long after the session starts a plugin with `startup.open` may open
+/// its room without a click: the account is ready by then, and the person
+/// has not yet started looking around.
+pub(super) const STARTUP_OPEN: Duration = Duration::from_secs(60);

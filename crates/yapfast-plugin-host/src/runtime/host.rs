@@ -316,8 +316,11 @@ fn waits_for_answer(name: &str) -> bool {
             | method::MICROPHONE_START
             | method::MESSAGES_VOICE
             | method::PEOPLE_BADGES
+            | method::DISCORD_INVITE
+            | method::DISCORD_MODERATE
             | method::SERVERS_DETAILS
             | method::SERVERS_LIST
+            | method::SERVERS_ARRANGE
             | method::PEOPLE_FRIENDS
             | method::PEOPLE_BLOCKED
             | method::PEOPLE_PROFILE
@@ -337,7 +340,7 @@ fn waits_for_answer(name: &str) -> bool {
 /// Every name `call::method` has belongs here: a method left out is one no
 /// guest can reach, and a test compares the two lists to keep that from
 /// happening.
-const FORWARDED: [&str; 153] = [
+const FORWARDED: [&str; 165] = [
     method::APP_VERSION,
     method::APP_NOW,
     method::APP_LOCALE,
@@ -356,6 +359,8 @@ const FORWARDED: [&str; 153] = [
     method::MESSAGES_RETAIN_STYLE,
     method::SETTINGS_SET,
     method::SERVERS_LIST,
+    method::SERVERS_FOLDERS,
+    method::SERVERS_ARRANGE,
     method::PEOPLE_MEMBERS,
     method::PEOPLE_FRIENDS,
     method::PEOPLE_BLOCKED,
@@ -392,10 +397,15 @@ const FORWARDED: [&str; 153] = [
     method::MESSAGES_VOICE,
     method::UI_REDECORATE,
     method::UI_REDECORATE_MEMBERS,
+    method::UI_MARK_ROW,
+    method::UI_CLEAR_ROWS,
     method::IDENTITY_REFRESH,
     method::MEDIA_GET,
     method::UI_OPEN_PROFILE,
     method::UI_OPEN_ROLE_SETTINGS,
+    method::UI_OPEN_BESIDE,
+    method::UI_CLOSE_BESIDE,
+    method::UI_SWAP_BESIDE,
     method::MESSAGES_SEND,
     method::MESSAGES_EDIT,
     method::MESSAGES_DELETE,
@@ -426,6 +436,9 @@ const FORWARDED: [&str; 153] = [
     method::DISCORD_PAUSE_INVITES,
     method::DISCORD_ADD_EMOJI,
     method::DISCORD_ADD_STICKER,
+    method::DISCORD_INVITE,
+    method::DISCORD_MODERATE,
+    method::UI_OPEN_INVITE,
     method::AUDIO_PLAY,
     method::AUDIO_SPEAK,
     // Reads of the call, the save dialog and the package's own assets: each
@@ -433,6 +446,8 @@ const FORWARDED: [&str; 153] = [
     method::VOICE_STATE,
     method::VOICE_SETTINGS,
     method::VOICE_SET,
+    method::VOICE_JOIN,
+    method::VOICE_LEAVE,
     method::MICROPHONE_PLAY,
     method::FILES_SAVE,
     method::FILES_OPEN,

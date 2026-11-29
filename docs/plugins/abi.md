@@ -153,11 +153,11 @@ a log.
 | `yf_event` | `EventBatch { events, results }` | Nothing |
 | `yf_hook` | `HookRequest { hook, subject }` | `HookOutcome` |
 | `yf_command` | `CommandInvocation { name, options, room }`, `room` the conversation it was typed in | `CommandOutcome` |
-| `yf_decorate` | `DecorateRequest { room, message, author, body, own }` | A widget tree, an object with `tree`, `annotation`, `marks`, `hide` and `hide_media`, or `null` for none |
+| `yf_decorate` | `DecorateRequest { room, message, author, body, own }` | A widget tree, an object with `tree`, `annotation`, `marks`, `author`, `pictures`, `tooltips`, `emoji`, `replace` (words shown as other words), `hide`, `hide_media` and `blur_media`, or `null` for none |
 | `yf_member_decorate` | `DecorateMemberRequest { server, room, member, name, own, bot, roles, role_names, owner, permissions }`: `role_names` in `roles`' order, `owner` whether they own the server, `permissions` their server-wide bits from @everyone and their roles as Discord writes them | `MemberBadge { text, tone }`, or `null` for none |
 | `yf_identity` | `IdentityRequest { person, server, name, username, own }` | An `Identity`, or `null` for none |
 | `yf_code_block` | `CodeBlockRequest { block, language, text }` | A list of spans, or `null` for none |
-| `yf_input` | `InputEvent`, one of `menu`, `widget`, `dismissed` or `keybind` | Nothing |
+| `yf_input` | `InputEvent`, one of `menu`, `widget`, `dismissed`, `keybind`, `clicked`, `overlay_frame`, `overlay_click` or `row_click` (`{ room, click }`, a click on a sidebar row the manifest's `row_clicks` takes) | Nothing |
 | `yf_call` | `HostCall { method, payload }` | `HostReturn` |
 | `yf_post` | `HostCall` | Nothing |
 
@@ -232,6 +232,10 @@ one call with several events rather than one call each.
 | `member_join` | `{ "person": …, "name": … }` | The open room's member list, once per person who appeared in it since its last list; the first list of a conversation says nothing |
 | `member_leave` | `{ "person": … }` | The same list, once per person who left it |
 | `spotify_state` | `spotify.now`'s answer, or `{ "playing": false }` | The song the session shares for the linked Spotify, once per change |
+| `voice_join` | `{ "person": …, "name": …, "room": … }` | `voice.read`, opt-in and coalesced. Someone came into a voice channel's or a DM's call the sidebar lists, any of them, not only the one this account is in; compared each time the lists change, and the first lists after the plugin starts say nothing |
+| `voice_leave` | `{ "person": …, "room": … }` | `voice.read`, opt-in and coalesced. Someone left one |
+| `folders_change` | `{ "entries": … }`, as `servers.folders` answers | `servers.read`. The rail's server list changed, here or on another client; the first lists after the plugin starts say nothing |
+| `beside_change` | `{ "room": …\|null, "split": …, "open": …\|null }` | `servers.read`. The panel beside the conversation showed a room (`split` when a plugin's `ui.open_beside` put it there, else a thread), or closed (`room` null); `open` is the conversation it is beside. Once a change |
 | `composer_change` | `{ "room": …, "text": … }` | `drafts.read`. A composer's text after each edit the person makes, as the draft Yapfast keeps for that conversation; a burst of keys is one call |
 | `expression_pick` | `{ "kind": "emoji"\|"sticker"\|"gif", "id": …, "name": …, "url"?: …, "inserted": … }` | `drafts.read`. The person picked an emoji, a sticker or a GIF in the picker or the `:` suggestions, in the room the event names: `id` an emoji's picker key (the emoji, or `name:id`), a sticker's or GIF's id, `url` a sticker's or GIF's address, and `inserted` whether it went into the composer rather than being sent or reacted with. A gesture for the plugins told |
 | `media_open` | `{ "kind": "image"\|"video"\|"audio"\|"voice", "message": …, "index": …, "name"?: …, "url"?: …, "width"?: …, "height"?: … }` | `media.read`. A message's picture opened in the viewer, or its video, sound file or voice message started playing (a voice message from its start), `index` the attachment's place in the message and `url` its address |
@@ -551,7 +555,7 @@ so nothing waits on a person:
 | `composer.get_draft` | `{ room, detail? }` | The person's draft there, as a string; with `detail`, `{ body, caret, selection }`, the caret and the selection `[start, end]` (or null) as byte offsets in the body, as the composer shows them in the open conversation (the end of the draft elsewhere) |
 | `composer.set_draft` | `{ room, body }` | Replaces it, which the composer shows at once |
 | `composer.insert` | `{ room, text }` | Writes after it, never over it |
-| `notify.send` | `{ text, room?, id? }` | One OS notification, titled with the plugin and tagged with it; with `room` (a conversation this account can see, refused otherwise) or `id`, a click on it opens `room`, is the person's gesture for the plugin, and arrives at `yf_input` as `{ "kind": "clicked", "from": "notification", "id": … }` (`id` empty when only a room was given) |
+| `notify.send` | `{ text, room?, id?, buttons? }`; `buttons`, up to 3 `{ id, label }` (32 characters), are drawn by the system's notifications after Open (Linux; Windows shows none yet), and a press arrives at `yf_input` as `{ "kind": "clicked", "from": "notification", "id": <the button's id> }`, a gesture that opens no room | One OS notification, titled with the plugin and tagged with it; with `room` (a conversation this account can see, refused otherwise) or `id`, a click on it opens `room`, is the person's gesture for the plugin, and arrives at `yf_input` as `{ "kind": "clicked", "from": "notification", "id": … }` (`id` empty when only a room was given) |
 | `clipboard.write` | `{ text }` | Puts text on the clipboard, such as an ID when the person clicks it; needs `clipboard.write` and a recent gesture, and text over 1 MB (what one frame carries, the call's JSON included) is refused whole, never cut |
 | `open.url` | `{ url }` | Opens a page the way a message's link does |
 | `media.get` | `{ url }` | The bytes of an attachment, an avatar or an emoji the picture store already keeps; `{ "bytes": 1234, "bytes_base64": "…" }`, and never a fetch |
@@ -572,6 +576,9 @@ reaches REST.
 | `discord.open_room` | `{ room }` | `true` | Opens it where a click in the sidebar does |
 | `ui.open_profile` | `{ person, server? }` | `true` | Opens the person's full profile as a click on their name does, as the open conversation shows them; `server`, when given, must be one the account is in |
 | `ui.open_role_settings` | `{ server, role }` | `true` | Opens the server's settings on Roles with that role in the editor, as Server Settings → Roles does; an error when the account can't open that server's settings |
+| `ui.open_beside` | `{ room }` | `true` | Shows a Discord channel, thread or DM in the panel beside the open conversation, where a thread opens, in place of what showed there, and keeps it while other rooms show (split view); it goes when it opens in the conversation. An error for the open room, a voice channel, a forum, a locked channel, a message request, or with nothing open |
+| `ui.close_beside` | none | `true`, or `false` when nothing showed | Closes the panel beside the conversation, a thread or a room |
+| `ui.swap_beside` | none | `true` | The room beside opens in the conversation and the open one beside it; an error when nothing shows beside or the open room can't |
 | `discord.start_reply` | `{ room, message }` | `true` | Puts the composer in reply to a message of the room on screen |
 | `discord.start_edit` | `{ room, message }` | `true` | The same for an edit, when it's this account's to edit |
 | `discord.reactors` | `{ room, message }` | `[{ emoji, count, me }]` | The reactions the open timeline holds for a message, and how many gave each |
@@ -588,13 +595,20 @@ reaches REST.
 | `messages.pin` | `{ room, message, pinned? }`, with `messages.send` and a click | `true`, later | Pins a message to its channel (`pinned`, the default) or unpins it, as its menu does; Discord's permissions decide where |
 | `messages.reveal_spoilers` | `{ room, message? }` | `true` | Shows the spoilers of one message, or of every message of the room on screen, as clicking each would; needs no capability |
 | `discord.unfurl` | `{ urls }`, one to ten web links, with `messages.read` | `{ links: [{ url, embeds }], other }`, later | The embeds Discord makes for those links, as its client asks before sending them, each embed as a message's `embeds` gives them with `type`, `image` and `thumbnail`; `other` holds embeds Discord gave for a link it rewrote |
+| `discord.invite` | `{ code }`, an invite's code or a link or words holding one | `{ code, server, name, icon?, room, channel, voice, members?, online?, member }`, answered later | Looks up what an invite shows before joining by it, as an invite card does; `member` when this account is in the server. `servers.read` |
+| `discord.moderate` | `{ server, person, action, minutes?, delete_seconds?, role?, channel?, reason? }`; `action` one of `timeout` (`minutes`, 1 to 40,320), `end_timeout`, `kick`, `ban` (`delete_seconds`, up to 604,800), `unban`, `add_role` and `remove_role` (`role`), `mute`, `unmute`, `deafen`, `undeafen`, `move` (`channel`, a voice channel) and `disconnect` | `true`, answered later | Moderates a member as the account does from their menu; Discord's own permissions decide, and a refusal is Discord's sentence. `servers.manage` |
+| `servers.folders` | none | `[{ folder?: { id, name?, colour? }, servers: [server] }]` | The rail's server list as Discord's settings keep it, in order: a folder and its servers, or one server on its own (no `folder`). `servers.read` |
+| `servers.arrange` | `{ entries }`, that list's shape; a folder without an `id` is made | `true`, answered later | Writes the whole list back, moved, renamed (a name of a line, up to 100 characters, none for its servers' names) or recoloured, everywhere the account is signed in; each server one the account is in, named once, and one left out keeps a place of its own at the end. `servers.arrange` |
+| `ui.open_invite` | `{ code }` | `true` | Opens the invite as a click on its link does: the server for a member, else Join a Server showing it; the person joins, never the plugin. A recent click |
 
 A room, server or message the person can't see is an `error`, not a silent
 nothing: Yapfast answers about what it holds. A server action the person has no
 permission for is an `error` too — `servers.manage` is what lets a plugin ask,
 and the person's own roles are what lets it happen.
 
-`discord.open_room`, `ui.open_profile`, `ui.open_role_settings`, `start_reply` and `start_edit` need no capability and do
+A plugin with `startup.open` may call `discord.open_room` or `ui.open_beside` once without a click, in the first minute after Yapfast starts, so a plugin that keeps the last channel, or opens a start page, can open it; after that, or a second time, it needs a click as any plugin does.
+
+`discord.open_room`, `ui.open_profile`, `ui.open_role_settings`, `ui.open_beside`, `ui.swap_beside`, `start_reply` and `start_edit` need no capability and do
 need a recent user gesture: a plugin can't move the window or write the composer
 while nobody is there. Without one they answer `denied`.
 
@@ -634,6 +648,8 @@ answer says the voice was asked to speak, not that it finished.
 | --- | --- | --- | --- |
 | `voice.state` | none | `VoiceView`, or `null` outside a call | `voice.read` |
 | `voice.settings` | none | `{ input_volume, output_volume, microphone?, speaker?, microphones: [{ id, name }], speakers: [{ id, name }], noise_suppression }`: volumes 0 to 200 as the Voice & video page's sliders, `noise_suppression` one of `deepfilternet`, `rnnoise`, `off` | `voice.read` |
+| `voice.join` | `{ room, video? }` | `true`: the call is joining, as a click on a voice channel or a DM's call button does, with the camera on once connected for `video`; in another call already, the person is asked to switch. An error for a room with no call to join now | `voice.control`, and a recent click |
+| `voice.leave` | none | `true`, or `false` outside a call | `voice.control` |
 | `voice.set` | any of `{ input_volume?, output_volume?, microphone?, speaker?, noise_suppression? }`, a device by an id from `voice.settings` | `true`: changed as the person changing it on the page would, kept for next time, shown on the page | `voice.control` |
 | `voice.set_person_volume` | `{ person, stream?, percent }`, with `voice.control` | `true`: how loud a person sounds in calls, or their stream's sound with `stream`, on Yapfast's own slider's scale, 0 to 400 percent and 100 as they come; their slider in the call shows it, and it lasts until Yapfast closes, a plugin keeping its own choices to set again |
 | `voice.person_volume` | `{ person, stream? }`, with `voice.read` | `{ percent, muted }`: how loud they sound now, and whether this account muted them |
@@ -949,6 +965,8 @@ The `ui` calls take a widget tree, the rows of cells
 | --- | --- | --- |
 | `ui.set_slot` | `{ "slot": "banner", "tree": { … } }`, and `"part": "now-playing"` for one of the names the manifest's `parts` gives that slot | `{ "drawn": true }`, or `{ "drawn": false, "reason": … }` for a slot this build has no place for, a tree over its cap, one that isn't a tree, or a part the manifest doesn't give that slot |
 | `ui.clear_slot` | `{ "slot": "banner" }` | `{ "drawn": true }` |
+| `ui.mark_row` | `{ room, person?, badges?, tooltip?, hidden?, buttons? }`: a channel list row, or with `person` someone's row under a voice channel; up to 3 `badges` in a member badge's shape, a `tooltip` of up to 200 characters on 4 lines, `hidden` to keep the row out of the list (an open room, and the call this account is in, still show), up to 3 `buttons` `{ id, icon?, label? }` shown under the pointer; nothing at all takes the plugin's mark away. `channels.decorate` | `{ "drawn": true }`, or an `error` saying what can't be used, refused whole |
+| `ui.clear_rows` | `{ room? }`: what the plugin marked on that room's rows and the people under it, or on every row | `{ "drawn": true }` |
 | `ui.notice` | `{ "text": "…", "icon"? }`, markdown; `icon` one of Yapfast's icons (`ui::ICONS`), which leads the line in the notice mark's place | `{ "drawn": true }`; an empty line is an error |
 | `ui.toast` | `{ "text": "…", "icon"?, "room"?, "id"? }`, plain text | `{ "drawn": true }`; with `room` or `id`, a click on the toast (not on a widget of its own or Dismiss) opens `room` while this account can see it, takes the toast away, is the person's gesture for the plugin and arrives as `{ "kind": "clicked", "from": "toast", "id": … }`; a `ui.notice` with either is an error |
 | `ui.open_dialog` | `{ "tree": { … }, "subject"? }`, `subject` what the dialog is about (a message or person a menu row asked about), which its widgets' inputs name; the open conversation when left out | `{ "drawn": true }`; a second dialog from one plugin replaces the first |

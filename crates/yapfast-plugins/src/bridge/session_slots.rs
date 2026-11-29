@@ -52,7 +52,7 @@ impl Session {
         let Some(slot) = Slot::from_id(&request.slot) else {
             let named: Vec<&str> = Slot::ALL
                 .into_iter()
-                .filter(|slot| *slot != Slot::Message)
+                .filter(|slot| !matches!(slot, Slot::Message | Slot::ChannelRows))
                 .map(Slot::id)
                 .collect();
             return HostReturn::Denied {
@@ -67,6 +67,13 @@ impl Session {
             return HostReturn::Denied {
                 reason: "what a plugin draws under a message isn't a slot: it answers \
                          `message.decorate` with a tree for each message it decorates"
+                    .to_owned(),
+            };
+        }
+        if slot == Slot::ChannelRows {
+            return HostReturn::Denied {
+                reason: "the channel list's rows take marks, not a tree: `ui.mark_row` puts \
+                         badges, a tooltip or buttons on one, under `channels.decorate`"
                     .to_owned(),
             };
         }
@@ -135,6 +142,11 @@ impl Session {
                     .to_owned(),
             };
         }
+        if slot == Slot::ChannelRows {
+            return HostReturn::Denied {
+                reason: "a row's mark goes with `ui.clear_rows`".to_owned(),
+            };
+        }
         self.painting.queue(
             Instant::now(),
             slots::Output::ClearSlot {
@@ -186,4 +198,136 @@ impl Session {
         );
         answered(SlotDrawn::yes())
     }
+
+    /// Checks a plugin's mark for a row of the channel list and queues it for
+    /// the interface, coalesced as a slot's drawing is.
+    pub(super) fn mark_row(&mut self, plugin: &PluginId, request: call::MarkRow) -> HostReturn {
+        match row_mark(&request) {
+            Ok(mark) => {
+                self.painting.queue(
+                    Instant::now(),
+                    slots::Output::MarkRow {
+                        plugin: plugin.to_string(),
+                        room: request.room,
+                        person: request.person,
+                        mark: (!mark.is_empty()).then_some(mark),
+                    },
+                );
+                answered(SlotDrawn::yes())
+            }
+            Err(reason) => HostReturn::Error {
+                message: format!("the row can't be marked: {reason}"),
+            },
+        }
+    }
+
+    /// Queues taking back what a plugin marked, on one room's rows or all.
+    pub(super) fn clear_rows(&mut self, plugin: &PluginId, room: Option<String>) -> HostReturn {
+        let room = room.filter(|room| !room.is_empty());
+        // A mark still waiting for the interface goes before the clear does,
+        // so the order the plugin called in is the order drawn.
+        self.painting.drawn.retain(|queued| {
+            !matches!(queued, slots::Output::MarkRow { plugin: by, room: on, .. }
+                if by == plugin.as_str() && room.as_ref().is_none_or(|room| room == on))
+        });
+        self.painting.queue(
+            Instant::now(),
+            slots::Output::ClearRows {
+                plugin: plugin.to_string(),
+                room,
+            },
+        );
+        answered(SlotDrawn::yes())
+    }
+}
+
+/// A `ui.mark_row` request, checked: the room and person are ids, the badges
+/// are member badges, the words are a line each, the buttons have ids and an
+/// icon or words. Refused whole with the reason, never cut.
+pub(super) fn row_mark(request: &call::MarkRow) -> Result<slots::RowMark, String> {
+    let id = |what: &str, value: &str| {
+        if value.is_empty() || value.len() > 512 || value.chars().any(char::is_control) {
+            Err(format!("its {what} isn't an id"))
+        } else {
+            Ok(())
+        }
+    };
+    id("room", &request.room)?;
+    if let Some(person) = &request.person {
+        id("person", person)?;
+    }
+    if request.badges.len() > call::MarkRow::BADGES {
+        return Err(format!(
+            "a row takes at most {} badges from one plugin",
+            call::MarkRow::BADGES
+        ));
+    }
+    let badges = request
+        .badges
+        .iter()
+        .map(|badge| slots::Badge::parse(badge).map_err(|why| format!("a badge: {why}")))
+        .collect::<Result<Vec<_>, _>>()?;
+    // A tooltip may run to a few lines, as a voice channel's card does; what
+    // a line of words can't hold is left out rather than refused.
+    let tooltip = yapfast_plugin_api::text::strip(request.tooltip.as_deref().unwrap_or_default());
+    let tooltip = tooltip.trim();
+    if tooltip.chars().count() > call::MarkRow::TOOLTIP_CHARS {
+        return Err(format!(
+            "its tooltip is longer than {} characters",
+            call::MarkRow::TOOLTIP_CHARS
+        ));
+    }
+    if tooltip.lines().count() > call::MarkRow::TOOLTIP_LINES {
+        return Err(format!(
+            "its tooltip is more than {} lines",
+            call::MarkRow::TOOLTIP_LINES
+        ));
+    }
+    if request.buttons.len() > call::MarkRow::BUTTONS {
+        return Err(format!(
+            "a row takes at most {} buttons from one plugin",
+            call::MarkRow::BUTTONS
+        ));
+    }
+    let mut buttons = Vec::with_capacity(request.buttons.len());
+    for button in &request.buttons {
+        if button.id.is_empty() || button.id.len() > call::MarkRow::ID_BYTES {
+            return Err(format!(
+                "a button's id is 1 to {} bytes",
+                call::MarkRow::ID_BYTES
+            ));
+        }
+        let icon = if button.icon.is_empty() {
+            String::new()
+        } else if crate::ui::ICONS.contains(&button.icon.as_str()) {
+            button.icon.clone()
+        } else {
+            return Err(format!("the icon `{}` isn't one of the kit's", button.icon));
+        };
+        let label = button.label.trim();
+        if label.chars().count() > call::MarkRow::LABEL_CHARS {
+            return Err(format!(
+                "a button's label is longer than {} characters",
+                call::MarkRow::LABEL_CHARS
+            ));
+        }
+        if icon.is_empty() && label.is_empty() {
+            return Err("a button needs an icon or a label".to_owned());
+        }
+        if !label.is_empty() {
+            yapfast_plugin_api::text::check(label)
+                .map_err(|why| format!("a button's label: {why}"))?;
+        }
+        buttons.push(slots::RowButton {
+            id: button.id.clone(),
+            icon,
+            label: label.to_owned(),
+        });
+    }
+    Ok(slots::RowMark {
+        badges,
+        tooltip: tooltip.to_owned(),
+        hidden: request.hidden,
+        buttons,
+    })
 }

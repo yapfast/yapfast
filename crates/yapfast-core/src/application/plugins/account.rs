@@ -49,6 +49,9 @@ pub(super) fn answered_later(request: &AppCall) -> bool {
                 | AppCall::Servers
                 | AppCall::Profile { .. }
                 | AppCall::Relations { .. }
+                | AppCall::Invite { .. }
+                | AppCall::Arrange(_)
+                | AppCall::Moderate(_)
         )
 }
 
@@ -105,6 +108,33 @@ impl Application {
             AppCall::ServerDetails { server } => Some(PluginAsk::ServerDetails { server }),
             AppCall::FavouriteGifs => Some(PluginAsk::FavouriteGifs),
             AppCall::Servers => Some(PluginAsk::Servers),
+            AppCall::Moderate(asked) => match moderation(asked) {
+                Ok(asked) => Some(PluginAsk::Moderate(asked)),
+                Err(message) => {
+                    self.plugins_reply(&plugin, call, HostReturn::Error { message });
+                    return Vec::new();
+                }
+            },
+            AppCall::Arrange(entries) => match self.plugin_arrangement(entries) {
+                Ok(entries) => Some(PluginAsk::Arrange(entries)),
+                Err(message) => {
+                    self.plugins_reply(&plugin, call, HostReturn::Error { message });
+                    return Vec::new();
+                }
+            },
+            AppCall::Invite { code } => match invite_code(&code) {
+                Some(code) => Some(PluginAsk::Invite { code }),
+                None => {
+                    self.plugins_reply(
+                        &plugin,
+                        call,
+                        HostReturn::Error {
+                            message: format!("`{code}` isn't an invite's code or link"),
+                        },
+                    );
+                    return Vec::new();
+                }
+            },
             AppCall::Profile { person, server } => {
                 let bare = person.strip_prefix("discord:").unwrap_or(&person);
                 let activities = self
@@ -331,4 +361,219 @@ impl Application {
             },
         }
     }
+}
+
+/// An invite's code from what a plugin gave: the code, or a link or words
+/// holding one, as Join a Server reads them.
+pub(super) fn invite_code(given: &str) -> Option<String> {
+    #[cfg(feature = "discord")]
+    {
+        yapfast_discord::invite::typed_code(given.trim()).map(str::to_owned)
+    }
+    #[cfg(not(feature = "discord"))]
+    {
+        let code = given.trim();
+        (!code.is_empty() && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+            .then(|| code.to_owned())
+    }
+}
+
+impl Application {
+    /// The rail's Discord servers as Discord's settings keep them, for
+    /// `servers.folders`: each folder with its servers, in its first server's
+    /// place, and the rest one by one.
+    pub(super) fn plugin_rail_entries(&self) -> Vec<yapfast_plugin_api::call::RailEntry> {
+        let mut entries: Vec<(Option<&crate::chat::ServerFolder>, Vec<String>)> = Vec::new();
+        for server in self.state.servers.iter().filter(|server| server.discord) {
+            match (&server.folder, entries.last_mut()) {
+                (Some(folder), Some((Some(last), servers))) if last.id == folder.id => {
+                    servers.push(server.id.clone());
+                }
+                (folder, _) => entries.push((folder.as_ref(), vec![server.id.clone()])),
+            }
+        }
+        entries
+            .into_iter()
+            .map(|(folder, servers)| yapfast_plugin_api::call::RailEntry {
+                folder: folder.map(|folder| yapfast_plugin_api::call::FolderView {
+                    id: Some(folder.id.clone()),
+                    name: folder.name.clone(),
+                    colour: folder.color.map(|rgb| format!("#{rgb:06x}")),
+                }),
+                servers,
+            })
+            .collect()
+    }
+
+    /// A plugin's server list, checked for Discord: each server one the
+    /// account is in, named once; each folder's id one Discord's would be,
+    /// or a new one for a folder without; a name of a line, a colour that
+    /// is one. A server the plugin left out keeps a place of its own at the
+    /// end, so no server leaves the list.
+    pub(super) fn plugin_arrangement(
+        &self,
+        entries: Vec<yapfast_plugin_api::call::RailEntry>,
+    ) -> Result<Vec<crate::chat::ArrangedEntry>, String> {
+        let joined: Vec<&str> = self
+            .state
+            .servers
+            .iter()
+            .filter(|server| server.discord)
+            .filter_map(|server| crate::discord::parse_server(&server.id))
+            .collect();
+        if joined.is_empty() {
+            return Err("the account has no Discord servers to arrange".to_owned());
+        }
+        let taken: Vec<u64> = self
+            .state
+            .servers
+            .iter()
+            .filter_map(|server| server.folder.as_ref())
+            .filter_map(|folder| crate::discord::parse_folder(&folder.id)?.parse().ok())
+            .collect();
+        let mut fresh = 1u64 + (crate::clock::now_ms() % 4_000_000_000);
+        let mut placed: Vec<String> = Vec::new();
+        let mut arranged = Vec::new();
+        for entry in entries {
+            let mut servers = Vec::new();
+            for server in &entry.servers {
+                let guild = crate::discord::parse_server(server).unwrap_or(server);
+                if !joined.contains(&guild) {
+                    return Err(format!("the account isn't in a server `{server}`"));
+                }
+                if placed.iter().any(|known| known == guild) {
+                    return Err(format!("`{server}` is in the list twice"));
+                }
+                placed.push(guild.to_owned());
+                servers.push(guild.to_owned());
+            }
+            if servers.is_empty() {
+                continue;
+            }
+            let Some(folder) = entry.folder else {
+                for server in servers {
+                    arranged.push(crate::chat::ArrangedEntry {
+                        servers: vec![server],
+                        ..Default::default()
+                    });
+                }
+                continue;
+            };
+            let id = match folder.id.as_deref() {
+                Some(id) => crate::discord::parse_folder(id)
+                    .unwrap_or(id)
+                    .parse::<i64>()
+                    .map_err(|_| format!("`{id}` isn't a folder's id"))?
+                    .to_string(),
+                None => {
+                    while taken.contains(&fresh) {
+                        fresh += 1;
+                    }
+                    fresh += 1;
+                    (fresh - 1).to_string()
+                }
+            };
+            let name = folder
+                .name
+                .map(|name| name.trim().to_owned())
+                .filter(|name| !name.is_empty());
+            if let Some(name) = &name {
+                if name.chars().count() > yapfast_plugin_api::call::ArrangeServers::NAME_CHARS {
+                    return Err(format!(
+                        "a folder's name is at most {} characters",
+                        yapfast_plugin_api::call::ArrangeServers::NAME_CHARS
+                    ));
+                }
+                yapfast_plugin_api::text::check(name)
+                    .map_err(|why| format!("a folder's name: {why}"))?;
+            }
+            yapfast_plugin_api::text::check_colour("a folder's colour", folder.colour.as_deref())?;
+            arranged.push(crate::chat::ArrangedEntry {
+                folder: id,
+                name,
+                color: folder
+                    .colour
+                    .as_deref()
+                    .and_then(yapfast_plugin_api::text::colour),
+                servers,
+            });
+        }
+        for guild in joined {
+            if !placed.iter().any(|known| known == guild) {
+                arranged.push(crate::chat::ArrangedEntry {
+                    servers: vec![guild.to_owned()],
+                    ..Default::default()
+                });
+            }
+        }
+        Ok(arranged)
+    }
+}
+
+/// A `discord.moderate` request, checked before Discord sees it: an action
+/// it knows, with what that action needs, and ids bare of their `discord:`.
+/// Whether the account may is Discord's to say.
+pub(super) fn moderation(
+    mut asked: yapfast_plugin_api::call::Moderate,
+) -> Result<yapfast_plugin_api::call::Moderate, String> {
+    use yapfast_plugin_api::call::Moderate;
+    if !Moderate::ACTIONS.contains(&asked.action.as_str()) {
+        return Err(format!(
+            "`{}` isn't something discord.moderate does; it does {}",
+            asked.action,
+            Moderate::ACTIONS.join(", ")
+        ));
+    }
+    let bare = |id: &str| -> Option<String> {
+        let id = crate::discord::parse_server(id)
+            .or_else(|| id.strip_prefix("discord:"))
+            .unwrap_or(id);
+        (!id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit())).then(|| id.to_owned())
+    };
+    asked.server = bare(&asked.server).ok_or("`server` isn't a Discord server's id")?;
+    asked.person = bare(&asked.person).ok_or("`person` isn't a Discord member's id")?;
+    match asked.action.as_str() {
+        "timeout" => match asked.minutes {
+            Some(minutes) if (1..=Moderate::MAX_MINUTES).contains(&minutes) => {}
+            _ => {
+                return Err(format!(
+                    "a timeout takes `minutes`, 1 to {}",
+                    Moderate::MAX_MINUTES
+                ));
+            }
+        },
+        "add_role" | "remove_role" => {
+            let role = asked.role.as_deref().and_then(bare);
+            asked.role = Some(role.ok_or("`role` names the role to give or take")?);
+        }
+        "move" => {
+            let channel = asked.channel.as_deref().map(|channel| {
+                crate::discord::parse_room(channel)
+                    .map_or(channel, |(_, channel)| channel)
+                    .to_owned()
+            });
+            asked.channel = Some(
+                channel
+                    .and_then(|channel| bare(&channel))
+                    .ok_or("`channel` names the voice channel to move them to")?,
+            );
+        }
+        _ => {}
+    }
+    if asked
+        .delete_seconds
+        .is_some_and(|seconds| seconds > Moderate::MAX_DELETE_SECONDS)
+    {
+        return Err(format!(
+            "`delete_seconds` is at most {}",
+            Moderate::MAX_DELETE_SECONDS
+        ));
+    }
+    if asked.reason.chars().count() > Moderate::REASON_CHARS {
+        return Err(format!(
+            "a reason is at most {} characters",
+            Moderate::REASON_CHARS
+        ));
+    }
+    Ok(asked)
 }
