@@ -1817,17 +1817,26 @@ impl<'a> Page<'a> {
     fn usage_section(self, theme: &Theme, plugin: &Installed) -> Element<'a, Message> {
         let usage = &plugin.usage;
         let (cpu_mark, memory_mark) = self.heavy_marks();
+        // The value takes the room the label leaves, on one line: the action
+        // column a list row gives its button is too narrow for it.
         let line = |label: &'static str, value: String| -> Element<'a, Message> {
-            list_row(
-                text(label).size(14).color(theme.text),
-                Some(
+            row![
+                text(label)
+                    .size(14)
+                    .color(theme.text)
+                    .wrapping(text::Wrapping::None),
+                container(
                     text(value)
                         .size(14)
                         .color(theme.secondary)
-                        .align_x(iced::alignment::Horizontal::Right)
-                        .into(),
-                ),
-            )
+                        .wrapping(text::Wrapping::None),
+                )
+                .width(Length::Fill)
+                .align_x(Alignment::End),
+            ]
+            .spacing(16)
+            .align_y(Alignment::Center)
+            .into()
         };
         let cap = u64::from(plugin.memory_pages) * 65536;
         let memory = match usage.memory {
