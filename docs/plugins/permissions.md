@@ -42,7 +42,7 @@ audio capabilities, which share one line.
 | `files.save` | Hand the person a file to save, through the system's save dialog | Saves files where you choose |
 | `files.open` | Read a file the person picks in the system's open dialog, up to 64 MB, copied for it | Reads files you pick for it |
 | `voice.read` | The call: who is in it, who speaks, mute, deafen, screens and cameras; the person's microphone, speakers, volumes and noise suppression | Sees your calls |
-| `voice.control` | Change the microphone and speakers, their volumes and noise suppression, as the Voice & video page does, and how loud each person and their stream sound (`voice.set_person_volume`) | Changes your microphone, speakers and their volumes |
+| `voice.control` | Change the microphone and speakers, their volumes and noise suppression, as the Voice & video page does, how loud each person and their stream sound (`voice.set_person_volume`), and this account's camera and screen share in a call (`voice.set_camera`, `voice.go_live`, `voice.stop_live`), which can start with nobody at the keyboard | Changes your microphone, speakers and their volumes |
 | `audio.play`, `audio.speak` | Play a sound, speak text through the OS | Plays sounds and speech |
 | `microphone` | Record the microphone as Ogg Opus or PCM, asked about the first time, with a red bar while it does | Records your microphone when it asks: you're asked the first time, and a red bar shows while it does, with Stop |
 | `notifications` | OS notifications | Shows notifications |

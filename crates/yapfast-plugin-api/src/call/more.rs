@@ -393,6 +393,97 @@ pub struct RelationshipRemove {
     pub person: String,
 }
 
+/// `channels.create`: a new channel in a server, as Create Channel makes
+/// one: `kind` `text`, `voice`, `category`, `announcement`, `stage` or
+/// `forum`, in the category `parent`, with `overwrites` as
+/// [`OverwriteView`]s. With `servers.manage` and a click; Discord's Manage
+/// Channels decides.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChannelCreate {
+    pub server: String,
+    pub name: String,
+    #[serde(default = "text_kind")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overwrites: Vec<OverwriteView>,
+}
+
+fn text_kind() -> String {
+    "text".to_owned()
+}
+
+/// `channels.delete`: deletes a server channel or category, with
+/// `servers.manage` and a click.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChannelDelete {
+    pub room: String,
+}
+
+/// `invites.create`: an invite to a channel, as Invite People makes one:
+/// `max_age` seconds (0 never ends), `max_uses` (0 for any), `temporary`
+/// membership. With `servers.manage` and a click; answered with its code.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InviteCreate {
+    pub room: String,
+    #[serde(default = "a_week")]
+    pub max_age: u32,
+    #[serde(default)]
+    pub max_uses: u32,
+    #[serde(default)]
+    pub temporary: bool,
+}
+
+fn a_week() -> u32 {
+    604_800
+}
+
+/// `invites.get`: what an invite code leads to, as its embed shows: the
+/// server, the channel, who made it and when it ends. With `servers.read`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InviteGet {
+    pub code: String,
+}
+
+/// `servers.set_invites_disabled`: pauses a server's invites for good, or
+/// lets them in again, as the `INVITES_DISABLED` feature; with
+/// `servers.manage` and a click.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InvitesDisabled {
+    pub server: String,
+    pub disabled: bool,
+}
+
+/// `voice.set_camera`: this account's camera on or off in the call it is in,
+/// with `voice.control`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetCamera {
+    pub on: bool,
+}
+
+/// `voice.go_live`: shares the screen or window picked last (in a Wayland
+/// session, what the system's dialog picks) in the call, with
+/// `voice.control`: `resolution` `480`, `720`, `1080`, `1440` or `source`,
+/// `fps` from 1 to 120, as the encoder takes them. Left out, what the
+/// person chose last.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GoLive {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fps: Option<u32>,
+}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;

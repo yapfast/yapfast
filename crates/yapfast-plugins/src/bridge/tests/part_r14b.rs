@@ -710,3 +710,56 @@ fn friends_change_behind_a_click() {
         ]
     );
 }
+
+/// A channel's body is Discord's, checked here; managing needs a click and
+/// `servers.manage`.
+#[test]
+fn a_channel_is_made_with_discords_body() {
+    use super::super::more_calls::MoreCall;
+    const MANAGER: &str = r#"{"api":1,"id":"com.example.manage","name":"Manage",
+        "version":"1.0.0","wasm":"plugin.wasm",
+        "permissions":{"capabilities":["servers.manage","servers.read"]}}"#;
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(directory.path(), MANAGER, b"not a real module");
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    shared.gesture(&plugin);
+    let category = serde_json::json!({
+        "server": "discord:1", "name": "Copy", "kind": "category",
+        "overwrites": [{ "id": "1", "kind": "role", "allow": "0", "deny": "1024" }]
+    });
+    let answer = ask_app(&shared, &plugin, call::method::CHANNELS_CREATE, category);
+    assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
+    for wrong in [
+        serde_json::json!({ "server": "discord:1", "name": "", "kind": "text" }),
+        serde_json::json!({ "server": "discord:1", "name": "x", "kind": "attic" }),
+        serde_json::json!({ "server": "discord:1", "name": "x",
+            "overwrites": [{ "id": "1", "kind": "role", "allow": "lots", "deny": "0" }] }),
+    ] {
+        let answer = ask_app(&shared, &plugin, call::method::CHANNELS_CREATE, wrong);
+        assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
+    }
+    let link = serde_json::json!({ "code": "https://discord.gg/abc" });
+    let answer = ask_app(&shared, &plugin, call::method::INVITES_GET, link);
+    assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
+    let handed: Vec<AppCall> = notices
+        .try_iter()
+        .filter_map(|notice| match notice {
+            Notice::Call { request, .. } => Some(request),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        handed,
+        [
+            AppCall::More(MoreCall::ChannelCreate {
+                server: "discord:1".into(),
+                body: serde_json::json!({
+                    "name": "Copy", "type": 4,
+                    "permission_overwrites": [{ "id": "1", "type": 0, "allow": "0", "deny": "1024" }]
+                }),
+            }),
+            AppCall::More(MoreCall::InviteGet { code: "abc".into() }),
+        ]
+    );
+}

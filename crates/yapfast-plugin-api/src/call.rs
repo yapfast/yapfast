@@ -230,6 +230,14 @@ pub mod method {
     pub const FRIENDS_INVITES: &str = "friends.invites";
     pub const FRIENDS_INVITE_CREATE: &str = "friends.invite_create";
     pub const FRIENDS_INVITES_REVOKE: &str = "friends.invites_revoke";
+    pub const CHANNELS_CREATE: &str = "channels.create";
+    pub const CHANNELS_DELETE: &str = "channels.delete";
+    pub const INVITES_CREATE: &str = "invites.create";
+    pub const INVITES_GET: &str = "invites.get";
+    pub const SERVERS_SET_INVITES_DISABLED: &str = "servers.set_invites_disabled";
+    pub const VOICE_SET_CAMERA: &str = "voice.set_camera";
+    pub const VOICE_GO_LIVE: &str = "voice.go_live";
+    pub const VOICE_STOP_LIVE: &str = "voice.stop_live";
 
     /// Every name above, in the order they are declared.
     ///
@@ -238,7 +246,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 145] = [
+    pub const ALL: [&str; 153] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -384,6 +392,14 @@ pub mod method {
         FRIENDS_INVITES,
         FRIENDS_INVITE_CREATE,
         FRIENDS_INVITES_REVOKE,
+        CHANNELS_CREATE,
+        CHANNELS_DELETE,
+        INVITES_CREATE,
+        INVITES_GET,
+        SERVERS_SET_INVITES_DISABLED,
+        VOICE_SET_CAMERA,
+        VOICE_GO_LIVE,
+        VOICE_STOP_LIVE,
     ];
 
     /// The Spotify calls, which share one capability.
