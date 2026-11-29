@@ -134,8 +134,8 @@ pub(super) struct Tracker {
     /// seconds, by channel id; shared with snapshots while it stays the
     /// same.
     voice_started: Arc<HashMap<String, u64>>,
-    /// The calls in DMs and group DMs, by channel id, with whom each rings.
-    calls: HashMap<String, Vec<String>>,
+    /// The ongoing calls in DMs and group DMs, by channel id.
+    calls: HashMap<String, PrivateCall>,
     /// This account's roles, by server id.
     my_roles: HashMap<String, Vec<String>>,
     pub(super) unreads: Unreads,
@@ -218,6 +218,12 @@ fn premium_type(user: &Value) -> u8 {
         .as_u64()
         .and_then(|premium| u8::try_from(premium).ok())
         .unwrap_or_default()
+}
+
+#[derive(Default)]
+struct PrivateCall {
+    region: Option<Arc<str>>,
+    ringing: Vec<String>,
 }
 
 impl Tracker {
@@ -438,13 +444,18 @@ impl Tracker {
                 let Some(channel) = data["channel_id"].as_str() else {
                     return false;
                 };
-                let ringing = data["ringing"]
+                let call = self.calls.entry(channel.to_owned()).or_default();
+                if let Some(region) = data.get("region")
+                    && region.as_str() != call.region.as_deref()
+                {
+                    call.region = region.as_str().map(Arc::from);
+                }
+                call.ringing = data["ringing"]
                     .as_array()
                     .into_iter()
                     .flatten()
                     .filter_map(|user| user.as_str().map(str::to_owned))
                     .collect();
-                self.calls.insert(channel.to_owned(), ringing);
                 for state in data["voice_states"].as_array().into_iter().flatten() {
                     self.voice_state(PRIVATE, state);
                 }
@@ -1809,10 +1820,11 @@ impl Tracker {
             )
                 .hash(&mut hasher);
         }
-        let ringing = self.calls.get(&private.id);
-        ringing.is_some().hash(&mut hasher);
+        let call = self.calls.get(&private.id);
+        call.is_some().hash(&mut hasher);
+        call.and_then(|call| call.region.as_ref()).hash(&mut hasher);
         (self.unreads.last_message(&private.id) == 0).hash(&mut hasher);
-        for user in ringing.into_iter().flatten() {
+        for user in call.into_iter().flat_map(|call| &call.ringing) {
             (user, names.user_name(user), names.avatar_hash(user)).hash(&mut hasher);
         }
         if private.request {
@@ -1856,16 +1868,14 @@ impl Tracker {
         } else {
             None
         };
-        let call = self.calls.contains_key(&private.id);
+        let call = self.calls.get(&private.id);
         let known = (!private.group)
             .then(|| private.recipients.first())
             .flatten()
             .and_then(|user| self.presences.get(user));
-        let ringing = self
-            .calls
-            .get(&private.id)
+        let ringing = call
             .into_iter()
-            .flatten()
+            .flat_map(|call| &call.ringing)
             .map(|user| VoiceMember {
                 user_id: user.clone(),
                 name: name(user).to_owned(),
@@ -1927,7 +1937,8 @@ impl Tracker {
             mentions: if private.request { 0 } else { mentions },
             last_read,
             muted,
-            call,
+            call: call.is_some(),
+            call_region: call.and_then(|call| call.region.clone()),
             ringing,
             presence: if private.group {
                 self.group_online(private).then_some(Presence::Online)
@@ -2557,6 +2568,10 @@ mod tests {
             .map(|person| (person.user_id.as_str(), person.name.as_str()))
             .collect();
         assert_eq!(ringing, [("1", "me")]);
+        assert_eq!(
+            snapshot.conversations[0].call_region.as_deref(),
+            Some("rotterdam")
+        );
 
         // Answering: this account joins, without a server, and stops ringing.
         tracker.apply(
@@ -2572,9 +2587,15 @@ mod tests {
         let snapshot = tracker.snapshot();
         assert_eq!(snapshot.voice["20"].len(), 2);
         assert!(snapshot.conversations[0].ringing.is_empty());
+        assert_eq!(
+            snapshot.conversations[0].call_region.as_deref(),
+            Some("rotterdam")
+        );
 
         tracker.apply(&Event::CallDelete, &json!({"channel_id": "20"}));
-        assert!(tracker.snapshot().voice.is_empty());
+        let snapshot = tracker.snapshot();
+        assert!(snapshot.voice.is_empty());
+        assert!(snapshot.conversations[0].call_region.is_none());
     }
 
     #[test]

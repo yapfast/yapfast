@@ -117,7 +117,12 @@ pub fn stage_size(app: &App) -> Size {
         // Above a DM's messages, beside its profile panel.
         (
             crate::conversation::chat_right(app),
-            crate::call::dm::dm_panel_height(app, below_header),
+            crate::call::dm::dm_panel_height(app, below_header)
+                - if app.client.state().discord_online {
+                    crate::call::dm::REGION_ROW_HEIGHT
+                } else {
+                    0.0
+                },
         )
     };
     let width = right - crate::conversation::chat_left(app);

@@ -2478,7 +2478,7 @@ function guildChannel(id: string, name: string, type: number, position: number, 
     ...(type === 0
       ? { topic: (id === GENERAL ? generalTopic : null) as string | null, nsfw: false, rate_limit_per_user: 0, last_message_id: messages.get(id)?.at(-1)?.id ?? null }
       : {}),
-    ...(type === 2 ? { bitrate: 64000, user_limit: 0, rtc_region: null, last_message_id: null } : {}),
+    ...(type === 2 ? { bitrate: 64000, user_limit: 0, rtc_region: null as string | null, last_message_id: null } : {}),
     ...(type === 15 ? forumFields() : {}),
   };
 }
@@ -2500,6 +2500,11 @@ function forumFields() {
   };
 }
 type GuildChannel = ReturnType<typeof guildChannel>;
+
+const voiceRegions = [
+  { id: "rotterdam", name: "Rotterdam", optimal: true, deprecated: false, custom: false },
+  { id: "us-east", name: "US East", optimal: false, deprecated: false, custom: false },
+];
 
 // Channels and categories of "Server" made, changed and deleted through the
 // API: POST /guilds/{id}/channels, PATCH and DELETE /channels/{id}.
@@ -3774,7 +3779,7 @@ function moved(user: string, before: VoiceState | undefined, origin: string) {
 // the voice server's server id. Alice may ring only her friends in a DM, as
 // GET /channels/{id}/call says; Dave isn't one until he accepts her request.
 
-type Call = { ringing: Set<string>; message: string; rang: number };
+type Call = { ringing: Set<string>; message: string; rang: number; region: string };
 const calls = new Map<string, Call>();
 const ANSWER_MS = 3000;
 const RING_MS = 30_000;
@@ -3797,7 +3802,7 @@ function wireCall(channel: string) {
   return {
     channel_id: channel,
     message_id: call.message,
-    region: "fake",
+    region: call.region,
     ringing: [...call.ringing],
     voice_states: [...voice]
       .filter(([, state]) => state.guild === null && state.channel === channel)
@@ -3817,7 +3822,7 @@ function joinedCall(channel: string, user: string, origin: string) {
     return;
   }
   const message = post(channel, userById.get(user)!, "", Date.now(), { type: 3, call: { participants: new Set([user]) } });
-  calls.set(channel, { ringing: new Set(), message: message.id, rang: 0 });
+  calls.set(channel, { ringing: new Set(), message: message.id, rang: 0, region: "rotterdam" });
   dispatch("MESSAGE_CREATE", dispatched(message, origin));
   dispatch("CALL_CREATE", wireCall(channel));
 }
@@ -7449,6 +7454,9 @@ async function api(req: Request, path: string, origin: string): Promise<Response
   }
   const envServer = (m = path.match(/^\/channels\/(\d+)$/)) ? world?.channelGuild.get(m[1]!) : undefined;
   if (method === "GET" && envServer) return json(envGuild(envServer).channels.find((channel) => channel.id === m![1]));
+  if (method === "GET" && (path === "/voice/regions" || /^\/guilds\/\d+\/regions$/.test(path))) {
+    return json(voiceRegions);
+  }
   // A channel's overwrites, one at a time, as Channel Permissions saves them.
   if ((m = path.match(/^\/channels\/(\d+)\/permissions\/(\d+)$/)) && guildChannels().some((channel) => channel.id === m![1])) {
     const [id, target] = [m[1]!, m[2]!];
@@ -7491,6 +7499,12 @@ async function api(req: Request, path: string, origin: string): Promise<Response
       }
       if ("name" in body) edit.name = before.type === 0 ? body.name.trim().toLowerCase().replace(/\s+/g, "-") : body.name.trim();
       for (const key of ["position", "parent_id"] as const) if (key in body) (edit as any)[key] = body[key];
+      if ("rtc_region" in body) {
+        if (before.type !== 2 || (body.rtc_region !== null && !voiceRegions.some((region) => region.id === body.rtc_region))) {
+          return json({ message: "Invalid Form Body", code: 50035 }, 400);
+        }
+        edit.rtc_region = body.rtc_region;
+      }
       if (before.type === 0) {
         for (const key of ["topic", "nsfw", "rate_limit_per_user"] as const) if (key in body) (edit as any)[key] = body[key];
       }
@@ -7859,6 +7873,20 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     const dm = privates.get(m[1]!);
     if (!dm) return notFound("Unknown Channel", 10003);
     return json({ ringable: ringable(dm) });
+  }
+
+  if (method === "PATCH" && (m = path.match(/^\/channels\/(\d+)\/call$/))) {
+    const channel = m[1]!;
+    if (!privates.has(channel)) return notFound("Unknown Channel", 10003);
+    const call = calls.get(channel);
+    if (!call) return empty();
+    const body: any = await req.json().catch(() => ({}));
+    if (!voiceRegions.some((region) => region.id === body.region)) {
+      return json({ message: "Invalid Form Body", code: 50035 }, 400);
+    }
+    call.region = body.region;
+    dispatch("CALL_UPDATE", wireCall(channel));
+    return empty();
   }
 
   // Ringing for a DM call: everyone not in it, or these people; stopping

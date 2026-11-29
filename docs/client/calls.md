@@ -124,7 +124,9 @@ The call's views and what they do are in `call/`.
   Their words and graph are the core's `call_details`.
 - A DM's call (`call/dm.rs`) shows above its messages, taking more room
   while a tile is large: the stage and controls while in it, else who is
-  in it with Join the call, or Accept and Decline while it rings. A call
+  in it with Join the call, or Accept and Decline while it rings. The
+  Voice region menu above an active Discord DM or group call shows the
+  current region and can change it for everyone in the call. A call
   ringing in a DM that isn't open shows a card at the window's top, its
   ring round the caller pulsing once a second (`call::dm::Pulse`, drawn
   anew 30 times a second only while it rings), and

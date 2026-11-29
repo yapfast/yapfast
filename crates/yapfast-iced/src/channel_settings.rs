@@ -358,6 +358,48 @@ impl<'a> View<'a> {
                     .into(),
             ]),
         ];
+        if core.kind == ChannelKind::Voice {
+            let regions = draft.voice_regions.clone();
+            let mut names = vec!["Automatic".to_owned()];
+            names.extend(regions.iter().map(|region| region.name.clone()));
+            let selected = match draft.rtc_region.as_deref() {
+                None => 0,
+                Some(id) => regions
+                    .iter()
+                    .position(|region| region.id == id)
+                    .map_or_else(
+                        || {
+                            names.push(id.to_owned());
+                            names.len() - 1
+                        },
+                        |index| index + 1,
+                    ),
+            };
+            let current_region = draft.rtc_region.clone();
+            parts.push(form::group([
+                form::heading(theme, "REGION OVERRIDE"),
+                form::dropdown(
+                    names,
+                    Some(selected),
+                    ready && core.region_picker,
+                    input(ChannelInput::ToggleRegionPicker),
+                    move |index| {
+                        let region = index.checked_sub(1).and_then(|index| {
+                            regions
+                                .get(index)
+                                .map(|region| region.id.clone())
+                                .or_else(|| current_region.clone())
+                        });
+                        input(ChannelInput::Region(region))
+                    },
+                )
+                .enabled(ready)
+                .view(self.cx.look),
+            ]));
+            if draft.voice_regions_unavailable {
+                parts.push(form::note(theme, "Couldn’t load available voice regions."));
+            }
+        }
         if core.kind == ChannelKind::Text {
             let step = SLOWMODES
                 .iter()

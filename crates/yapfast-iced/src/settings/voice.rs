@@ -85,6 +85,7 @@ pub enum Event {
     LevelVoice(bool),
     Dereverb(bool),
     WindowsEffects(bool),
+    DiscordVoiceQos(bool),
     Noise(usize),
     Strength(usize),
     InputMode(usize),
@@ -268,6 +269,11 @@ impl Settings {
                 voice.reduce_room_echo = on;
                 yapfast_core::noise::set_dereverb(on);
                 crate::layout::store(&root, "reduce_room_echo", on);
+            }
+            Event::DiscordVoiceQos(on) => {
+                voice.discord_voice_qos = on;
+                yapfast_core::yapfast_discord::voice_qos::set_enabled(on);
+                crate::layout::store(&root, "discord_voice_qos", on);
             }
             Event::WindowsEffects(on) => {
                 voice.windows_microphone_effects = on;
@@ -624,6 +630,18 @@ impl<'a> Page<'a> {
             .description("For a bare or echoey room that makes your voice sound far away. Uses a little more processing, and your voice goes out 10 ms later.")
             .view(self.cx.look),
         );
+        if cfg!(any(windows, target_os = "linux")) {
+            let qos = voice.discord_voice_qos;
+            parts.push(
+                switch(
+                    "Prioritize Discord call packets",
+                    qos,
+                    Some(voice_message(Event::DiscordVoiceQos(!qos))),
+                )
+                .description("Requests priority for outgoing voice and camera packets when the network supports it. Takes effect when you rejoin the call.")
+                .view(self.cx.look),
+            );
+        }
         if cfg!(windows) {
             let effects = voice.windows_microphone_effects;
             parts.push(

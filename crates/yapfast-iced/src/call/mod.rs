@@ -70,6 +70,7 @@ pub struct Call {
     pub spot: Cell<Rectangle>,
     /// The device list open in a device menu.
     pub listing: bool,
+    pub region_picker: Option<String>,
     /// The share menu's choices, once its sources are listed; while
     /// they're being listed, which listing the menu waits for, by its
     /// count (`listings`), so one answering after a cancel opens nothing.
@@ -135,6 +136,8 @@ pub enum Event {
     /// A voice channel's Join, or a DM's call joined.
     Join(String),
     Leave,
+    ToggleRegionPicker(String),
+    SetRegion(String, String),
     Mute,
     Deafen,
     Camera,
@@ -225,7 +228,22 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
     let voice = &app.client.state().voice;
     let action = match event {
         Event::Join(room) => Action::RequestJoinVoice(room),
-        Event::Leave => Action::Voice(Command::Leave),
+        Event::Leave => {
+            app.call.region_picker = None;
+            Action::Voice(Command::Leave)
+        }
+        Event::ToggleRegionPicker(room) => {
+            if app.call.region_picker.as_ref() == Some(&room) {
+                app.call.region_picker = None;
+                return Task::none();
+            }
+            app.call.region_picker = Some(room);
+            Action::LoadCallRegions
+        }
+        Event::SetRegion(room, region) => {
+            app.call.region_picker = None;
+            Action::SetCallRegion { room, region }
+        }
         Event::Mute => Action::Voice(Command::Mute(!voice.muted)),
         Event::Deafen => Action::Voice(Command::Deafen(!voice.deafened)),
         // A click while the camera starts cancels it.
@@ -478,6 +496,13 @@ pub fn call_sync(app: &mut App) {
         app.call.details.pointed = false;
     }
     let voice = &app.client.state().voice;
+    if app.call.region_picker.is_some()
+        && (!voice.active()
+            || app.call.region_picker != voice.room
+            || app.call.region_picker != app.client.state().selected)
+    {
+        app.call.region_picker = None;
+    }
     if !voice.active() {
         app.call.full = false;
         if matches!(app.call.popup, Some(Popup::Share | Popup::Soundboard))

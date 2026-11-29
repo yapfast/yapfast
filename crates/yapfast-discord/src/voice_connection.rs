@@ -301,6 +301,7 @@ pub(crate) struct Identity {
 /// A connection after its handshake.
 pub(crate) struct Connection {
     pub ws: Socket,
+    _priority: Option<crate::voice_qos::Priority>,
     pub udp: UdpSocket,
     pub transport: Transport,
     pub dave: Dave,
@@ -319,7 +320,12 @@ pub(crate) struct Connection {
 impl Connection {
     /// Identifies, offers `codecs`, and agrees encryption. DAVE starts
     /// knowing `known` are in the call.
-    pub async fn open(identity: &Identity, codecs: Value, known: &[u64]) -> Result<Self> {
+    pub async fn open(
+        identity: &Identity,
+        codecs: Value,
+        known: &[u64],
+        call_media: bool,
+    ) -> Result<Self> {
         let url = gateway_url(&identity.endpoint)?;
         let (mut ws, _) = timeout(HANDSHAKE, websocket::connect(url.as_str()))
             .await
@@ -448,8 +454,14 @@ impl Connection {
             group = identity.group,
             "connected to a Discord voice server"
         );
+        let priority = if call_media {
+            crate::voice_qos::apply(&udp)
+        } else {
+            None
+        };
         Ok(Self {
             ws,
+            _priority: priority,
             udp,
             transport,
             dave,

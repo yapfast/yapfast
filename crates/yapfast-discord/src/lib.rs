@@ -60,6 +60,7 @@ pub mod token;
 pub mod unread;
 pub mod voice;
 mod voice_connection;
+pub mod voice_qos;
 mod websocket;
 pub mod widgets;
 pub mod wishlist;
