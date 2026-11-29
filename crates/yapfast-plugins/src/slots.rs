@@ -347,6 +347,9 @@ pub struct Inline {
     pub tooltips: Vec<yapfast_plugin_api::message::LinkTip>,
     /// Emoji hidden or shown as something else.
     pub emoji: Vec<yapfast_plugin_api::message::EmojiSwap>,
+    /// What the cover over the row's pictures says, in place of "SPOILER";
+    /// empty for the spoiler's own word.
+    pub cover: String,
 }
 
 impl Inline {
@@ -358,6 +361,7 @@ impl Inline {
             && self.pictures.is_empty()
             && self.tooltips.is_empty()
             && self.emoji.is_empty()
+            && self.cover.is_empty()
     }
 }
 
@@ -863,6 +867,16 @@ impl Slots {
     /// nothing else.
     pub fn hidden(&self, message: &str) -> Hidden {
         self.hidden.get(message).copied().unwrap_or_default()
+    }
+
+    /// The words on the cover a plugin puts over a message's pictures, when
+    /// it gave some.
+    pub fn cover_words(&self, message: &str) -> Option<&str> {
+        self.decorations
+            .iter()
+            .filter(|kept| kept.message == message && kept.blur_media)
+            .map(|kept| kept.inline.cover.as_str())
+            .find(|words| !words.is_empty())
     }
 
     /// Whether any plugin hides a row: while none does, the timeline builds

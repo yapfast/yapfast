@@ -117,7 +117,8 @@ fn cells<'a>(
                     ctx.shot(
                         Shot::new(attachment.preview.as_ref(), natural)
                             .fit(media::Fit::Contain)
-                            .covered(covered),
+                            .covered(covered)
+                            .worded(cover_words(ctx, message)),
                     ),
                 )
                 .width(cell.width)
@@ -130,7 +131,8 @@ fn cells<'a>(
             None => ctx.shot(
                 Shot::new(attachment.preview.as_ref(), cell.size())
                     .radius(CELL_RADIUS)
-                    .covered(covered),
+                    .covered(covered)
+                    .worded(cover_words(ctx, message)),
             ),
         };
         let mut shot: Element<'a, Message> = if covered {
@@ -262,6 +264,25 @@ pub fn covered(ctx: crate::ctx::Ctx<'_>, message: &ChatMessage, at: usize) -> bo
             .timeline
             .revealed
             .contains(&reveal_key(&message.item, at))
+}
+
+/// The words a plugin's cover over this message's pictures says, when it
+/// gave some: the cover says "SPOILER" otherwise.
+pub fn cover_words<'a>(ctx: crate::ctx::Ctx<'a>, message: &ChatMessage) -> Option<&'a str> {
+    plugin_words(ctx, message)
+}
+
+#[cfg(feature = "plugins")]
+fn plugin_words<'a>(ctx: crate::ctx::Ctx<'a>, message: &ChatMessage) -> Option<&'a str> {
+    ctx.state
+        .plugin_slots
+        .as_ref()
+        .and_then(|slots| slots.cover_words(&message.item))
+}
+
+#[cfg(not(feature = "plugins"))]
+fn plugin_words<'a>(_: crate::ctx::Ctx<'a>, _: &ChatMessage) -> Option<&'a str> {
+    None
 }
 
 /// Whether a plugin covers this message's pictures until they are clicked.

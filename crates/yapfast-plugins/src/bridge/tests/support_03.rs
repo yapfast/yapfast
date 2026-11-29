@@ -25,6 +25,7 @@ pub(super) fn answer_decorated(
                         hide,
                         hide_media,
                         blur_media: false,
+                        blur_label: String::new(),
                         annotation: None,
                         marks: None,
                         author: None,

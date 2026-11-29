@@ -351,6 +351,7 @@ fn decorated_with(capabilities: &[&str], annotation: serde_json::Value) -> Optio
                 hide: false,
                 hide_media: false,
                 blur_media: false,
+                blur_label: String::new(),
                 annotation: Some(annotation),
                 marks: Some(serde_json::json!([{ "text": "hi", "style": "bold" }])),
                 author: None,

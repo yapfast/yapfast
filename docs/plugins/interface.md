@@ -448,7 +448,7 @@ When a row comes on screen, the parent asks the plugin for that row with
 | `tooltips` | A line shown while the pointer is on a link the message has, or a person's mentions: `[{ "link": "https://bit.ly/x", "text": "goes to example.com" }, { "mention": "1", "text": "Ada, the admin" }]`, at most 16 | `messages.read` |
 | `emoji` | Emoji hidden from the text, or shown as something else: `[{ "emoji": "<custom id>" }, { "emoji": ":kekw:", "with": "lol" }, { "emoji": "\u2764", "with_emoji": "<custom id>" }]`; `emoji` is a custom emoji's id or `:name:` or a typed emoji; `with` is up to 32 characters, `with_emoji` another custom emoji's picture; at most 64 | `messages.read` |
 | `hide`, `hide_media` | Keep the row, or its pictures and files, out of view | `messages.filter` ([below](#keeping-a-deleted-row-and-hiding-one)) |
-| `blur_media` | Cover the row's pictures, blurred under the spoiler's cover, until the person clicks one, as BlurNSFW does; a room's `nsfw` (in `rooms.get`, `rooms.list` and `room_selected`) says the channel is age-restricted | `messages.filter` |
+| `blur_media` | Cover the row's pictures, blurred under the spoiler's cover, until the person clicks one, as BlurNSFW does; a room's `nsfw` (in `rooms.get`, `rooms.list` and `room_selected`) says the channel is age-restricted. `blur_label` is what the cover says in place of "SPOILER" ("NSFW", "Sensitive"), up to 24 characters | `messages.filter` |
 
 A bare widget tree is still an answer, so a plugin that only draws a card says
 what it always said.
