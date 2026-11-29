@@ -193,7 +193,26 @@ fn rows_view<'a, M: Clone + 'a>(
         // width, so a narrow card stacks a row rather than crushing its text
         // into a column a letter wide. A container takes the row's width.
         let wide = line.cells.iter().any(|cell| wide(cell.kind) || cell.fill);
-        let drawn: Element<'a, M> = if wide {
+        let drawn: Element<'a, M> = if let Some(stretched) = beside_small(line) {
+            // One cell that takes the room (a search field, a grid of lines,
+            // a list) among small ones (a picture, a button, a select): side
+            // by side, the small ones at their own width and the one taking
+            // the rest, as an activity's art beside its lines or a search
+            // field with its button.
+            let mut cells = row![]
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .width(Length::Fill);
+            for (index, cell) in line.cells.iter().enumerate() {
+                let drawn = cell_view(paint, cell, message);
+                cells = cells.push(if index == stretched {
+                    container(drawn).width(Length::Fill).into()
+                } else {
+                    drawn
+                });
+            }
+            cells.into()
+        } else if wide {
             let mut cells = column![].spacing(6).width(Length::Fill);
             for cell in &line.cells {
                 cells = cells.push(cell_view(paint, cell, message));
@@ -286,6 +305,51 @@ fn room_above(line: &Row) -> f32 {
         _ if line.cells.iter().all(|cell| cell.end) => 6.0,
         _ => 0.0,
     }
+}
+
+/// Where the one cell that takes the room is in a row of it and small
+/// cells only, which then sit beside it rather than under it.
+fn beside_small(line: &Row) -> Option<usize> {
+    let stretches = |cell: &Cell| {
+        cell.kind == Kind::Input || cell.fill || (wide(cell.kind) && besides(cell.kind))
+    };
+    let small = |cell: &Cell| {
+        matches!(
+            cell.kind,
+            Kind::Icon
+                | Kind::Image
+                | Kind::Button
+                | Kind::Badge
+                | Kind::Swatch
+                | Kind::Spinner
+                | Kind::Dropdown
+                | Kind::Select
+                | Kind::Segmented
+                | Kind::Number
+                | Kind::Link
+        ) || (cell.kind == Kind::Toggle && cell.description.is_empty())
+    };
+    if line.cells.len() < 2 {
+        return None;
+    }
+    let mut stretched = None;
+    for (index, cell) in line.cells.iter().enumerate() {
+        if stretches(cell) && stretched.is_none() {
+            stretched = Some(index);
+        } else if !small(cell) || cell.fill {
+            return None;
+        }
+    }
+    stretched
+}
+
+/// A wide cell that can stand beside small ones: not one that heads or
+/// frames what's under it (tabs, a section, a setting's row).
+fn besides(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::Grid | Kind::List | Kind::Item | Kind::Table | Kind::Textarea
+    )
 }
 
 /// A cell that takes its row's whole width rather than its own.
