@@ -677,7 +677,6 @@ fn a_video_full_screen_has_save_and_a_menu_of_the_videos_rows() {
 #[test]
 fn clicking_a_full_screen_videos_volume_slider_does_not_pause_it() {
     use crate::{app::Message, playback::Clip};
-    use iced::{Event, mouse, time, window};
     let (mut app, _folder) = preview();
     a_video_full_screen(&mut app);
     app.playback.clip_volume = 1;
@@ -691,22 +690,13 @@ fn clicking_a_full_screen_videos_volume_slider_does_not_pause_it() {
     // 28 px button, 6 px gap, 28 px mute button); the slider rises 112 px
     // above it, overlapping the bottom-right of the video.
     let slider_x = foot_right - 6.0 - 28.0 - 6.0 - 14.0;
-    let click_and_redraw = |at: iced::Point| {
-        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), window, app.view());
-        ui.point_at(at);
-        ui.simulate([
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
-        ]);
-        // A single click toggles playback after the double-click interval.
-        ui.simulate([Event::Window(window::Event::RedrawRequested(
-            time::Instant::now() + time::Duration::from_secs(1),
-        ))]);
-        ui.into_messages().collect::<Vec<_>>()
-    };
     // Upper half of the track (away from the initial 0.5 value) so the
     // slider publishes a new volume while overlapping the video.
-    let on_slider = click_and_redraw(iced::Point::new(slider_x, foot_y - 74.0));
+    let on_slider = clicked(
+        &app,
+        iced::Point::new(slider_x, foot_y - 74.0),
+        iced::mouse::Button::Left,
+    );
     assert!(
         on_slider
             .iter()
@@ -720,7 +710,11 @@ fn clicking_a_full_screen_videos_volume_slider_does_not_pause_it() {
         "did not toggle or close the video"
     );
     // Its top padding also overlaps the video and leaves playback alone.
-    let on_padding = click_and_redraw(iced::Point::new(slider_x, foot_y - 104.0));
+    let on_padding = clicked(
+        &app,
+        iced::Point::new(slider_x, foot_y - 104.0),
+        iced::mouse::Button::Left,
+    );
     assert!(
         !on_padding
             .iter()
@@ -729,7 +723,7 @@ fn clicking_a_full_screen_videos_volume_slider_does_not_pause_it() {
     );
     // Clicking the video itself still toggles playback.
     let middle = iced::Point::new(window.width / 2.0, window.height / 2.0);
-    let on_video = click_and_redraw(middle);
+    let on_video = clicked(&app, middle, iced::mouse::Button::Left);
     assert!(
         on_video
             .iter()
