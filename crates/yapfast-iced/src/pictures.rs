@@ -669,6 +669,36 @@ pub fn tint(key: &str) -> u32 {
     TINTS[(hash >> 20) as usize % TINTS.len()]
 }
 
+/// An avatar without a picture: `name`'s first letter, white, on the tint
+/// `key` picks, `size` across with `radius` corners; a plugin's picture that
+/// hasn't come is drawn with it too.
+pub fn initial_face<'a, M: 'a>(
+    theme: &crate::theme::Theme,
+    name: &str,
+    key: &str,
+    size: f32,
+    radius: f32,
+    opacity: f32,
+) -> Element<'a, M> {
+    let tint = faded(hex(tint(key)), opacity);
+    // A theme's window draws the initials as Slint does: 700, 0.42 of
+    // the face, in the theme's body face; otherwise the window's face.
+    let words = text(initials(name)).color(faded(Color::WHITE, opacity));
+    let words = if theme.packaged() {
+        let mut font = theme.font("body", crate::fonts::BOLD);
+        font.weight = crate::fonts::BOLD.weight;
+        words.size(size * 0.42).font(font)
+    } else {
+        words
+            .size(size * 0.4)
+            .font(theme.font("small", crate::fonts::MEDIUM))
+    };
+    container(words)
+        .center(size)
+        .style(move |_| rounded(tint, radius))
+        .into()
+}
+
 /// The first letter, in capitals, which an avatar without a picture shows.
 pub fn initials(name: &str) -> String {
     name.chars()
@@ -1062,24 +1092,7 @@ impl<'a> crate::ctx::Ctx<'a> {
                 .opacity(opacity)
                 .into();
         }
-        let tint = faded(hex(tint(key)), opacity);
-        // A theme's window draws the initials as Slint does: 700, 0.42 of
-        // the face, in the theme's body face; otherwise the window's face.
-        let theme = self.look.theme;
-        let words = text(initials(name)).color(faded(Color::WHITE, opacity));
-        let words = if theme.packaged() {
-            let mut font = theme.font("body", crate::fonts::BOLD);
-            font.weight = crate::fonts::BOLD.weight;
-            words.size(size * 0.42).font(font)
-        } else {
-            words
-                .size(size * 0.4)
-                .font(theme.font("small", crate::fonts::MEDIUM))
-        };
-        container(words)
-            .center(size)
-            .style(move |_| rounded(tint, radius))
-            .into()
+        initial_face(self.look.theme, name, key, size, radius, opacity)
     }
 
     /// A Nitro avatar at `url` playing its GIF, `size` across, its still

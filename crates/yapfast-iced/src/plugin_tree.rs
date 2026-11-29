@@ -1082,31 +1082,21 @@ fn item<'a, M: Clone + 'a>(
 /// How large a list row's picture shows while the pointer rests on it.
 const LARGE: f32 = 220.0;
 
-/// A list row's picture until it comes (or when it never will): its name's
-/// first letter on a faint ground, round when the picture would be, as
-/// Discord draws a server without an icon.
+/// A list row's picture until it comes (or when it never will): Yapfast's
+/// own avatar without a picture (`pictures::initial_face`), its name's first
+/// letter in white on the tint its name picks, round when the picture would
+/// be, else with a server icon's corners.
 fn initial<'a, M: Clone + 'a>(theme: &Theme, cell: &'a Cell, side: f32) -> Element<'a, M> {
-    let letter: String = cell
+    let name = cell
         .text
         .trim_start_matches(['#', '@'])
-        .chars()
-        .find(|character| character.is_alphanumeric())
-        .map(|character| character.to_uppercase().collect())
-        .unwrap_or_default();
-    let ground = theme.active;
-    let radius = if cell.round { side / 2.0 } else { 8.0 };
-    container(
-        text(letter)
-            .size(side * 0.45)
-            .font(BOLD)
-            .color(theme.secondary),
-    )
-    .width(side)
-    .height(side)
-    .align_x(Alignment::Center)
-    .align_y(Alignment::Center)
-    .style(move |_| style::rounded(ground, radius))
-    .into()
+        .trim_start_matches(|character: char| !character.is_alphanumeric());
+    let radius = if cell.round {
+        side / 2.0
+    } else {
+        (side * 0.3).round()
+    };
+    crate::pictures::initial_face(theme, name, &cell.text, side, radius, 1.0)
 }
 
 /// What a list shows with nothing in it, centred: its icon (40 px, faint),
@@ -1441,7 +1431,14 @@ fn picture_at<'a, M: Clone + 'a>(
         }
         return shown;
     }
-    let ground = theme.raised;
+    // A round picture that hasn't come (an avatar) is Yapfast's own
+    // avatar without one, its initial on its tint, when it has a name.
+    if cell.round && !cell.text.trim().is_empty() {
+        return initial(theme, cell, width.min(height));
+    }
+    // A wash that shows on whatever is under it: a card's ground, the
+    // chat's, a dialog's.
+    let ground = theme.wash(0.08);
     // A picture from the web that hasn't come yet says so, where the plugin
     // gave it no words of its own.
     let loading = !paint
@@ -1550,8 +1547,8 @@ fn pressable<'a, M: Clone + 'a>(
 const TILE_WIDTH: f32 = 96.0;
 
 /// A tile: its picture over its label, centred, in one card of a fixed
-/// width, so a grid of them lines up; a button with an accent ring when
-/// chosen.
+/// width, so a grid of them lines up; a button, on the chosen ground when
+/// chosen, as the picker's chosen tab and a lit row are.
 fn tile<'a, M: Clone + 'a>(paint: Paint<'a>, cell: &'a Cell, press: Option<M>) -> Element<'a, M> {
     let theme = paint.look.theme;
     let width = cell.width.unwrap_or(TILE_WIDTH);
@@ -1570,7 +1567,7 @@ fn tile<'a, M: Clone + 'a>(paint: Paint<'a>, cell: &'a Cell, press: Option<M>) -
         .spacing(6)
         .width(width - 8.0)
         .align_x(Alignment::Center);
-    let (accent, hover, ground) = (theme.accent, theme.row_hover, theme.raised);
+    let (active, hover) = (theme.active, theme.row_hover);
     let selected = cell.selected;
     let card = button(card)
         .padding(4)
@@ -1579,12 +1576,12 @@ fn tile<'a, M: Clone + 'a>(paint: Paint<'a>, cell: &'a Cell, press: Option<M>) -
         .style(move |_, status| {
             let lit = matches!(status, button::Status::Hovered | button::Status::Pressed);
             button::Style {
-                background: Some(iced::Background::Color(if lit { hover } else { ground })),
-                border: iced::Border {
-                    color: if selected { accent } else { Color::TRANSPARENT },
-                    width: if selected { 2.0 } else { 0.0 },
-                    radius: 8.0.into(),
+                background: if selected {
+                    Some(active.into())
+                } else {
+                    lit.then(|| hover.into())
                 },
+                border: iced::Border::default().rounded(8),
                 ..button::Style::default()
             }
         });

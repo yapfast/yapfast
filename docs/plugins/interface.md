@@ -283,11 +283,11 @@ widgets, so a theme styles a plugin's drawing as it styles Yapfast's.
 | `badge` | A small mark in its tone | `text`, `tone` |
 | `icon`, `image` | A picture, 16 px square or up to 240 × 135, round when `round` | `src`, `text` while it isn't there, `round` |
 | `settings_form` | The manifest's settings form, drawn and saved as the plugin's page draws it, where this row is: only on the plugin's own settings page (`settings.page`), nothing anywhere else | `options`: the settings' keys it shows, every shown one when empty |
-| `tile` | A picture over its label in one card of a fixed width (96 px unless `width`), so a grid of them lines up; a button when it has an `id` | `src`, `text`, `id`, and the picture fields below |
+| `tile` | A picture over its label in one card of a fixed width (96 px unless `width`), so a grid of them lines up, lit under the pointer and on the chosen ground while `selected`, as a picker's choices; a button when it has an `id` | `src`, `text`, `id`, and the picture fields below |
 | `button`, `link` | A button, or a link's words | `id`, `text`, `enabled`, and a button's `icon`, `variant` and `small` |
 | `toggle` | The kit's switch, its label before it; with a `description`, Settings' own switch row: the label, the description under it, the switch at the row's end, and a click anywhere on the row flips it | `id`, `text`, `checked`, `description` |
 | `empty` | What a list or page shows with nothing in it, centred: one of Yapfast's icons (`icon`, 40 px and faint), what isn't there (`text`) and what to do about it (`description`) | `icon`, `text`, `description` |
-| `item` | One row of a list as Settings draws one: a picture (`src`, 32 px with a `description`, else 24; round when `round`), its name (`text`) with the `description` under it, and its `cells`, its actions, at the end, a button among them drawn small; with an `id` the whole row is pressed, lit while `selected`. Each line of the `description` is a line of its own; `width` sizes the picture, and a row with a `width` keeps the picture's box with the name's initial when it has no `src`, so a list with and without pictures lines up; `hover_src` is a picture shown large while the pointer rests on the small one; `small` is a player's compact row: the name 14 px semibold over 12 px lines, each on one line and cut short | `src`, `round`, `width`, `hover_src`, `text`, `description`, `cells`, `id`, `selected`, `small` |
+| `item` | One row of a list as Settings draws one: a picture (`src`, 32 px with a `description`, else 24; round when `round`), its name (`text`) with the `description` under it, and its `cells`, its actions, at the end, a button among them drawn small; with an `id` the whole row is pressed, lit while `selected`. Each line of the `description` is a line of its own; `width` sizes the picture, and a row with a `width` keeps the picture's box with Yapfast's avatar initial (the name's first letter, white, on the tint the name picks) when it has no `src` or its picture hasn't come, so a list with and without pictures lines up; `hover_src` is a picture shown large while the pointer rests on the small one; `small` is a player's compact row: the name 14 px semibold over 12 px lines, each on one line and cut short | `src`, `round`, `width`, `hover_src`, `text`, `description`, `cells`, `id`, `selected`, `small` |
 | `setting` | A setting's row as Settings draws one: `text` (15 px) with `description` (13 px, muted) under it at the start, and its `cells`, the controls, at the end, a button among them drawn small | `text`, `description`, `cells` |
 | `select` | Its options as a row of buttons, the chosen one lit | `id`, `options`, `value` |
 | `segmented` | Settings' own row of choices: its options side by side on the sunken ground, the chosen one raised and bold, for two to four short options worth seeing at once; its label over it when `text` has one | `id`, `options`, `value`, `text` |
@@ -787,7 +787,7 @@ they all draw in
 takes `crop: [x, y, width, height]`, the part of its picture shown in the
 picture's own pixels, so one atlas holds a whole sprite sheet; `pixelated:
 true`, drawn pixel-sharp; `width` and `height`, 8 to 512; `selected: true`,
-drawn with an accent ring; and `hover_src` or `hover_crop`, another picture or
+on the chosen ground (a tile) or with an accent ring (an image); and `hover_src` or `hover_crop`, another picture or
 another part of the same while the pointer is on it. With an `id` it is a
 button: a press reports `{ id, value: id }` as a button's does.
 
@@ -799,7 +799,10 @@ person, at most 752 KiB of it (what one answer carries), and decodes it on a
 blocking thread to at most 512 px a side. The core keeps the last 48 pictures
 (`WebPictures`), each asked for once, and forgets a plugin's when it stops. The
 cell shows *Loading picture…*, or its own words, until it arrives, and its
-words if it never does.
+words if it never does, on a faint wash that shows on any ground. A round
+picture with words (an avatar) shows Yapfast's own avatar without a picture
+instead, as a list row's missing picture does: the first letter of its words in
+white on the tint those words pick (`pictures::initial_face`).
 
 A `src` on Discord's own CDN (`cdn.discordapp.com`, `media.discordapp.net`: an
 avatar `people.get` gave, a server's icon) needs neither: the window asks the
