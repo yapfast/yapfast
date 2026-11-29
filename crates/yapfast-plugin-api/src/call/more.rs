@@ -193,6 +193,27 @@ impl Unfurl {
     pub const URLS: usize = 10;
 }
 
+/// `messages.reveal_spoilers`: shows the spoilers of one message, or of every
+/// message of the room on screen, as clicking each would.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RevealSpoilers {
+    pub room: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// `messages.pin`: pins a message to its channel, or unpins it, as its menu
+/// does, where the person may.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PinMessage {
+    pub room: String,
+    pub message: String,
+    #[serde(default = "yes")]
+    pub pinned: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;

@@ -237,3 +237,51 @@ impl Application {
         }
     }
 }
+
+impl Application {
+    /// Whether a plugin listens for clicks on messages, which the timeline
+    /// asks before it listens for them itself.
+    pub fn plugins_hear_clicks(&self) -> bool {
+        self.plugins_on()
+            && self
+                .state
+                .plugins
+                .as_ref()
+                .is_some_and(|plugins| plugins.subscribes(EventKind::MessageClick))
+    }
+
+    /// The person clicked (`clicks` 1) or double-clicked (2) a message with
+    /// these keys held: the plugins subscribed to `message_click` are told,
+    /// and it is their gesture.
+    pub fn plugins_message_click(&mut self, item: &str, clicks: u8, keys: [bool; 4]) {
+        if !self.plugins_hear_clicks() {
+            return;
+        }
+        let Some(message) = self.state.message(item) else {
+            return;
+        };
+        let own = message.own;
+        let [ctrl, shift, alt, meta] = keys;
+        let payload = serde_json::json!({
+            "message": item,
+            "clicks": clicks,
+            "own": own,
+            "ctrl": ctrl,
+            "shift": shift,
+            "alt": alt,
+            "meta": meta,
+        });
+        let room = self.state.room_of(item).cloned();
+        let event = envelope(
+            EventKind::MessageClick,
+            self.on_screen_network(),
+            room,
+            None,
+            true,
+            payload,
+        );
+        if let Some(plugins) = self.state.plugins.as_mut() {
+            plugins.observe_gesture(event);
+        }
+    }
+}

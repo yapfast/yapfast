@@ -374,11 +374,21 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
         // bubble's (Bubblegum's band ran the row's width under its pill).
         crate::theme_effects::message_row(content, ctx, pointed && !bubbled(ctx, message))
     };
-    whole = whole.push(
-        mouse_area(content)
-            .on_enter(Message::Timeline(Event::PointRow(look.item.clone(), true)))
-            .on_exit(Message::Timeline(Event::PointRow(look.item.clone(), false))),
-    );
+    let area = mouse_area(content)
+        .on_enter(Message::Timeline(Event::PointRow(look.item.clone(), true)))
+        .on_exit(Message::Timeline(Event::PointRow(look.item.clone(), false)));
+    // A plugin that listens for clicks on messages hears them; nothing else
+    // in the row changes (`message_click`).
+    #[cfg(feature = "plugins")]
+    let area = if ctx.state.plugins.as_ref().is_some_and(|plugins| {
+        plugins.subscribes(yapfast_plugin_api::event::EventKind::MessageClick)
+    }) {
+        area.on_release(Message::Timeline(Event::RowClick(look.item.clone(), 1)))
+            .on_double_click(Message::Timeline(Event::RowClick(look.item.clone(), 2)))
+    } else {
+        area
+    };
+    whole = whole.push(area);
     if look.last {
         whole = whole.push(Space::new().height((TAIL - message_gap).max(0.0)));
     }

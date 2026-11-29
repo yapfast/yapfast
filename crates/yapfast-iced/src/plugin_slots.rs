@@ -343,6 +343,42 @@ pub fn cdn_pictures(slots: &Slots) -> Vec<String> {
 /// Brings what the window keeps up to what the plugins drew; called as the
 /// window syncs, and nothing while no plugin draws.
 pub fn follow(app: &mut App) {
+    // Spoilers a plugin asked to show, as clicking each would: a message's,
+    // or every message's of the room on screen.
+    let reveals = app
+        .client
+        .app
+        .state
+        .plugin_slots
+        .as_deref_mut()
+        .map(yapfast_core::plugins::slots::Slots::take_reveals)
+        .unwrap_or_default();
+    for (room, message) in reveals {
+        let state = app.client.state();
+        if state.selected.as_deref() != Some(room.as_str()) {
+            continue;
+        }
+        let shown: Vec<String> = state
+            .messages
+            .iter()
+            .filter(|held| message.as_deref().is_none_or(|item| held.item == item))
+            .flat_map(|held| {
+                let spoilers = held.body.matches("||").count() / 2;
+                (0..spoilers)
+                    .map(|spoiler| format!("{}/{spoiler}", held.item))
+                    .chain(
+                        held.attachments
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, attachment)| attachment.spoiler)
+                            .map(|(index, _)| crate::message::reveal_key(&held.item, index)),
+                    )
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        app.timeline.revealed.extend(shown);
+        app.dirty = true;
+    }
     let Some(slots) = app.client.app.state.plugin_slots.as_deref() else {
         return;
     };

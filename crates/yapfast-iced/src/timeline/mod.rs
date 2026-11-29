@@ -414,6 +414,9 @@ pub enum Event {
     ShowBlocked(Arc<str>),
     /// The pointer came onto or left a message, by its item.
     PointRow(Arc<str>, bool),
+    /// A message was clicked (1) or double-clicked (2), for the plugins that
+    /// listen (`message_click`).
+    RowClick(Arc<str>, u8),
     /// The pointer came onto or left the card of a message's thread, by
     /// the message's item.
     PointThread(Arc<str>, bool),
@@ -504,6 +507,20 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::PointRow(item, entered) => {
             crate::app::point(&mut app.pointed.message, item, entered);
             app.ask()
+        }
+        Event::RowClick(item, clicks) => {
+            #[cfg(feature = "plugins")]
+            {
+                let held = app.modifiers;
+                app.client.app.plugins_message_click(
+                    &item,
+                    clicks,
+                    [held.control(), held.shift(), held.alt(), held.logo()],
+                );
+            }
+            #[cfg(not(feature = "plugins"))]
+            let _ = (item, clicks);
+            Task::none()
         }
         Event::PointThread(item, entered) => {
             crate::app::point(&mut app.pointed.thread, item, entered);

@@ -130,7 +130,8 @@ pub fn event_capability(kind: EventKind) -> Option<Capability> {
         | EventKind::MessageDelete
         | EventKind::ReactionAdd
         | EventKind::ReactionRemove
-        | EventKind::Typing => Some(Capability::MessagesRead),
+        | EventKind::Typing
+        | EventKind::MessageClick => Some(Capability::MessagesRead),
         EventKind::RoomSelected
         | EventKind::ServerJoin
         | EventKind::ServerRemove
@@ -455,6 +456,7 @@ mod tests {
             (EventKind::ProfileOpen, Capability::PeopleRead),
             (EventKind::ExpressionPick, Capability::DraftsRead),
             (EventKind::MediaOpen, Capability::MediaRead),
+            (EventKind::MessageClick, Capability::MessagesRead),
             (EventKind::MemberLeave, Capability::PeopleRead),
             (EventKind::Typing, Capability::MessagesRead),
             (EventKind::ReactionAdd, Capability::MessagesRead),

@@ -217,6 +217,8 @@ pub mod method {
     pub const UI_MEDIA_OPTIONS: &str = "ui.media_options";
     pub const MESSAGES_SUPPRESS_EMBEDS: &str = "messages.suppress_embeds";
     pub const DISCORD_UNFURL: &str = "discord.unfurl";
+    pub const MESSAGES_REVEAL_SPOILERS: &str = "messages.reveal_spoilers";
+    pub const MESSAGES_PIN: &str = "messages.pin";
 
     /// Every name above, in the order they are declared.
     ///
@@ -225,7 +227,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 132] = [
+    pub const ALL: [&str; 134] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -358,6 +360,8 @@ pub mod method {
         UI_MEDIA_OPTIONS,
         MESSAGES_SUPPRESS_EMBEDS,
         DISCORD_UNFURL,
+        MESSAGES_REVEAL_SPOILERS,
+        MESSAGES_PIN,
     ];
 
     /// The Spotify calls, which share one capability.

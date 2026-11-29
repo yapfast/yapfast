@@ -92,6 +92,8 @@ struct Asked {
 pub struct Prefs {
     asked: Vec<Asked>,
     changes: u64,
+    /// Spoilers to show, for the window to take.
+    reveals: Vec<(String, Option<String>)>,
 }
 
 /// One of the things a plugin asks, as it arrives.
@@ -100,12 +102,25 @@ pub enum Pref {
     Picker(Option<PickerOptions>),
     Suggestions(Vec<Suggestion>),
     Media(Option<MediaOptions>),
+    /// Show a message's spoilers, or every message's in a room: an act, not
+    /// a setting, which the window takes once.
+    Reveal {
+        room: String,
+        message: Option<String>,
+    },
 }
 
 impl Prefs {
     /// Takes a plugin's ask in place of its last of that kind; false when
     /// nothing changed.
     pub fn set(&mut self, plugin: usize, pref: Pref) -> bool {
+        if let Pref::Reveal { room, message } = pref {
+            if self.reveals.len() < 64 {
+                self.reveals.push((room, message));
+            }
+            self.changes += 1;
+            return true;
+        }
         let place = match self.asked.iter().position(|asked| asked.plugin == plugin) {
             Some(place) => place,
             None => {
@@ -224,6 +239,11 @@ impl Prefs {
 
     pub fn changes(&self) -> u64 {
         self.changes
+    }
+
+    /// The spoilers plugins asked to show since the window last took them.
+    pub fn take_reveals(&mut self) -> Vec<(String, Option<String>)> {
+        std::mem::take(&mut self.reveals)
     }
 }
 
