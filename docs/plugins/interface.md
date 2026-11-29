@@ -418,7 +418,12 @@ or style `colour` for only those, and a widget cell's `colour` (its words, or
 a badge's ink). A `swatch` cell shows a colour without choosing one: a small
 square of `colour`, with `text` beside it, as a role's dot. A colour that
 isn't one refuses a decoration, as a tone that isn't one does; a cell's is
-left out. Nothing clamps the contrast: the plugin's colour is what's drawn.
+left out. A plugin can't know whether the theme is light or dark, so the
+colour of a cell's words and of an annotation is moved toward the theme's text
+until it reads on the theme's ground at 4.5:1 (`plugin_tree::readable`): a
+pastel stays itself on a dark theme and darkens on a light one. The warning
+tone goes through the same, as some light themes make it a pale orange. A
+mark's and a badge's colours, and a badge's ground, are drawn as given.
 
 ## Decorating messages
 

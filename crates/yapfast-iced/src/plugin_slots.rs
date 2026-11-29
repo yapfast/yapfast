@@ -1159,7 +1159,7 @@ pub fn under_message<'a>(
                 .and_then(yapfast_plugin_api::text::colour)
                 .map_or_else(
                     || plugin_tree::tone_colour(theme, annotation_tone(&annotation.tone)),
-                    style::hex,
+                    |colour| plugin_tree::readable(theme, style::hex(colour)),
                 );
             part = part.push(
                 text(annotation.text.clone())

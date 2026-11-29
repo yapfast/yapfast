@@ -529,8 +529,10 @@ fn cell_body<'a, M: Clone + 'a>(
     message: &Sender<'a, M>,
 ) -> Element<'a, M> {
     let theme = paint.look.theme;
-    let ink = yapfast_plugin_api::text::colour(&cell.colour)
-        .map_or_else(|| tone_colour(theme, cell.tone), crate::style::hex);
+    let ink = yapfast_plugin_api::text::colour(&cell.colour).map_or_else(
+        || tone_colour(theme, cell.tone),
+        |colour| readable(theme, crate::style::hex(colour)),
+    );
     let set = {
         let message = message.clone();
         let id = cell.id.clone();
@@ -2423,14 +2425,53 @@ fn trim(value: f64) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
-/// A cell's tone as the theme's colour.
+/// A colour a plugin gave words, moved toward the theme's text until it
+/// reads on the theme's ground (4.5:1, as `ui::READABLE`): a plugin can't know
+/// whether the theme is light or dark, so a pastel stays a pastel on a dark
+/// theme and darkens on a light one.
+pub fn readable(theme: &Theme, colour: Color) -> Color {
+    let ground = theme.chat;
+    let mut shown = colour;
+    for step in 1..=10 {
+        if contrast(shown, ground) >= 4.5 {
+            break;
+        }
+        shown = crate::theme::mix(theme.text, colour, step as f32 / 10.0);
+    }
+    Color {
+        a: colour.a,
+        ..shown
+    }
+}
+
+/// The contrast of two colours, as WCAG reckons it.
+fn contrast(a: Color, b: Color) -> f32 {
+    let lum = |colour: Color| {
+        let channel = |value: f32| {
+            if value <= 0.039_28 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(colour.r) + 0.7152 * channel(colour.g) + 0.0722 * channel(colour.b)
+    };
+    let (light, dark) = {
+        let (x, y) = (lum(a), lum(b));
+        if x > y { (x, y) } else { (y, x) }
+    };
+    (light + 0.05) / (dark + 0.05)
+}
+
+/// A cell's tone as the theme's colour; the warning tone, which some light
+/// themes make a pale orange, made readable on the ground ([`readable`]).
 pub fn tone_colour(theme: &Theme, tone: Tone) -> Color {
     match tone {
         Tone::Normal => theme.text,
         Tone::Muted => theme.muted,
         Tone::Accent => theme.accent,
         Tone::Success => theme.live,
-        Tone::Warning => theme.loud,
+        Tone::Warning => readable(theme, theme.loud),
         Tone::Danger => theme.danger,
         Tone::Link => theme.link,
     }
