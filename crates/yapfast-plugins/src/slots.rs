@@ -245,6 +245,9 @@ pub struct Badge {
     /// Its own colour, `0xRRGGBB`, in place of the tone's, and its words'.
     pub colour: Option<u32>,
     pub text_colour: Option<u32>,
+    pub look: yapfast_plugin_api::message::BadgeLook,
+    /// One of `ui::ICONS`, or empty.
+    pub icon: String,
 }
 
 impl Badge {
@@ -254,9 +257,20 @@ impl Badge {
         let badge: yapfast_plugin_api::message::MemberBadge =
             serde_json::from_value(value.clone()).map_err(|error| error.to_string())?;
         let text = badge.text.trim();
-        if text.is_empty() {
-            return Err("its text is empty".to_owned());
+        let icon = if crate::ui::ICONS.contains(&badge.icon.as_str()) {
+            badge.icon.clone()
+        } else {
+            String::new()
+        };
+        if text.is_empty() && icon.is_empty() {
+            return Err("its text is empty and it names no icon".to_owned());
         }
+        let look = yapfast_plugin_api::message::BadgeLook::named(
+            &badge.look,
+            &badge.tone,
+            badge.colour.is_some(),
+        )
+        .ok_or_else(|| format!("its look `{}` isn't solid, tint or plain", badge.look))?;
         if text.chars().count() > BADGE_CHARS {
             return Err(format!("its text is longer than {BADGE_CHARS} characters"));
         }
@@ -279,6 +293,8 @@ impl Badge {
                 .text_colour
                 .as_deref()
                 .and_then(yapfast_plugin_api::text::colour),
+            look,
+            icon,
         })
     }
 }
@@ -1484,6 +1500,27 @@ mod tests {
     }
 
     #[test]
+    fn a_badge_takes_a_look_and_an_icon_and_may_be_an_icon_alone() {
+        use yapfast_plugin_api::message::BadgeLook;
+        let parse = |value| Badge::parse(&value);
+        let plain =
+            parse(serde_json::json!({ "text": "3:42 PM", "tone": "muted" })).expect("a badge");
+        assert_eq!(plain.look, BadgeLook::Plain, "a muted badge is words");
+        let tag = parse(serde_json::json!({ "text": "MOD", "tone": "accent" })).expect("a badge");
+        assert_eq!(tag.look, BadgeLook::Solid, "a coloured one is a tag");
+        let tint = parse(serde_json::json!({ "text": "x", "look": "tint" })).expect("a badge");
+        assert_eq!(tint.look, BadgeLook::Tint);
+        let icon =
+            parse(serde_json::json!({ "icon": "crown", "tone": "warning" })).expect("an icon");
+        assert_eq!((icon.text.as_str(), icon.icon.as_str()), ("", "crown"));
+        assert!(
+            parse(serde_json::json!({ "icon": "no-such-icon" })).is_err(),
+            "nothing to show"
+        );
+        assert!(parse(serde_json::json!({ "text": "x", "look": "round" })).is_err());
+    }
+
+    #[test]
     fn a_rebadge_keeps_the_badge_and_asks_again() {
         let mut slots = slots();
         let badge = Badge {
@@ -1491,6 +1528,8 @@ mod tests {
             tone: Tone::Normal,
             colour: None,
             text_colour: None,
+            look: Default::default(),
+            icon: String::new(),
         };
         assert!(slots.badge("a.one", "p1", Some(badge.clone())));
         assert!(!slots.badge("a.two", "p1", None));

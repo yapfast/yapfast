@@ -280,7 +280,7 @@ widgets, so a theme styles a plugin's drawing as it styles Yapfast's.
 | `title` | A dialog's or page's title, 20 px bold | `text` |
 | `caption` | A group's heading as Settings draws one (THEME, PROFILES): 12 px bold capitals in the muted ink, whatever case it was written in | `text` |
 | `code` | Monospaced text on the sunken ground | `text` |
-| `badge` | A small mark in its tone | `text`, `tone` |
+| `badge` | A small mark in its tone, as Yapfast's marks after a name are: a coloured tone or `colour` solid as the APP tag, `normal` and `muted` plain words; `variant` `ghost` or `link` plain, `primary`, `danger` or `success` solid; `icon` before its words, or alone without them | `text`, `tone`, `colour`, `variant`, `icon` |
 | `icon`, `image` | A picture, 16 px square or up to 240 × 135, round when `round` | `src`, `text` while it isn't there, `round` |
 | `settings_form` | The manifest's settings form, drawn and saved as the plugin's page draws it, where this row is: only on the plugin's own settings page (`settings.page`), nothing anywhere else | `options`: the settings' keys it shows, every shown one when empty |
 | `tile` | A picture over its label in one card of a fixed width (96 px unless `width`), so a grid of them lines up, lit under the pointer and on the chosen ground while `selected`, as a picker's choices; a button when it has an `id` | `src`, `text`, `id`, and the picture fields below |
@@ -537,8 +537,8 @@ from it:
   copies only the rows a plugin changed.
 - **The member list's rows**, the **voice list** and the **typing strip**: the
   same name, colour, avatar and decoration.
-- **The `badges` field** is drawn on the author line, after the name, as small
-  chips.
+- **The `badges` field** is drawn on the author line, after the name, as
+  solid tags, as the APP tag is.
 
 The people on screen are asked about as they come: the last sixty authors of the
 open conversation and the first two hundred of its member list, each a lookup
@@ -550,7 +550,15 @@ plugin dressed them.
 **The author line.** A decoration may also answer `author`, up to three small
 badges after the author's name: `[{ "text": "MOD", "tone": "accent", "tooltip":
 "Moderator" }]`, each 1 to 24 characters in one of the annotation tones, saying
-whose it is on hover. It needs no capability: it says something about the
+whose it is on hover. Each is drawn as one of Yapfast's own marks after a name
+(`plugin_tree::badge_face`): `"look": "solid"` the APP tag's face
+(`looks::tag`: its colour's ground, its words white or black, whichever reads),
+`"tint"` a faint ground of its colour with its words in it, `"plain"` its words
+alone in its colour, 12 px semibold as the time is. Left out, a badge in a
+coloured tone or a colour of its own is solid, and one in `normal` or `muted` is
+plain. `"icon"` names one of Yapfast's icons before its words, and with no
+words it is the icon alone, 16 px in its colour, as a role's icon beside a
+name. It needs no capability: it says something about the
 author, not the text. `people.badges` reads a person's own Discord badges
 ([the ABI](abi.md)) for a plugin that draws them there.
 
@@ -566,7 +574,8 @@ beside a name in a list it already shows.
 
 The parent asks with `yf_member_decorate` for the rows the list is showing as it
 scrolls, one person at a time, and what comes back is a few characters and a
-tone — a mark rather than a tree. [`plugins/slots.rs`](../../crates/yapfast-plugins/src/slots.rs)
+tone — a mark rather than a tree, with the author badge's `look` and `icon`
+(an icon alone needs no text). [`plugins/slots.rs`](../../crates/yapfast-plugins/src/slots.rs)
 keeps them under `BADGES`: at most 640 people, 3 badges a person and 16
 characters a badge, so a name stays a name. `ui/people.slint` draws a member
 row's badges beside Discord's own, each saying whose it is to a screen reader,

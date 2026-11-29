@@ -548,7 +548,34 @@ fn cell_body<'a, M: Clone + 'a>(
             .style(move |_| style::rounded(ground, 6))
             .into()
         }
-        Kind::Badge => badge(theme, &cell.text, ink),
+        // A badge cell is a badge after a name: a coloured tone or colour
+        // solid as the APP tag, normal and muted plain words; a ghost or
+        // link face plain, a secondary one tinted.
+        Kind::Badge => badge_face(
+            paint.look,
+            BadgeFace {
+                words: &cell.text,
+                ink,
+                words_ink: None,
+                look: match cell.variant {
+                    Variant::Ghost | Variant::Link => yapfast_plugin_api::message::BadgeLook::Plain,
+                    Variant::Primary | Variant::Danger | Variant::Success => {
+                        yapfast_plugin_api::message::BadgeLook::Solid
+                    }
+                    Variant::Secondary => yapfast_plugin_api::message::BadgeLook::named(
+                        "",
+                        match cell.tone {
+                            Tone::Normal => "normal",
+                            Tone::Muted => "muted",
+                            _ => "accent",
+                        },
+                        !cell.colour.is_empty(),
+                    )
+                    .unwrap_or_default(),
+                },
+                icon: kit_icon(&cell.icon),
+            },
+        ),
         Kind::Icon | Kind::Image => {
             let shown = picture(paint, cell);
             if cell.pressable() {
@@ -1332,13 +1359,105 @@ const FIELD_WIDTH: f32 = 200.0;
 /// A drop-down with pictures, whose names start further in.
 const PICTURED_FIELD_WIDTH: f32 = 260.0;
 
-/// A small mark in its tone on the raised ground.
-fn badge<'a, M: Clone + 'a>(theme: &Theme, words: &str, ink: Color) -> Element<'a, M> {
-    let ground = theme.raised;
-    container(text(words.to_owned()).size(11).font(BOLD).color(ink))
-        .padding([2, 6])
-        .style(move |_| style::rounded(ground, 999))
-        .into()
+/// What a badge shows and how: its words (empty for an icon alone), its
+/// colour, its words' own colour, its look and its icon.
+pub struct BadgeFace<'w> {
+    pub words: &'w str,
+    pub ink: Color,
+    pub words_ink: Option<Color>,
+    pub look: yapfast_plugin_api::message::BadgeLook,
+    pub icon: Option<crate::icons::Icon>,
+}
+
+/// A plugin's badge drawn as one of Yapfast's own after a name: solid as
+/// the APP tag (`looks::tag`, its words white or black, whichever reads on
+/// its colour), tinted as a faint ground of its colour, or plain words in its
+/// colour, 12 px semibold as the time is; an icon before the words, or alone
+/// at 16 px as a role's icon beside a name.
+pub fn badge_face<'a, M: 'a>(look: Look<'a>, face: BadgeFace<'_>) -> Element<'a, M> {
+    use yapfast_plugin_api::message::BadgeLook;
+    let BadgeFace {
+        words,
+        ink,
+        words_ink,
+        look: shape,
+        icon,
+    } = face;
+    if words.is_empty() {
+        return match icon {
+            Some(icon) => look.glyph(icon, 16, ink).into(),
+            None => Space::new().into(),
+        };
+    }
+    let words_ink = words_ink.unwrap_or(match shape {
+        BadgeLook::Solid => on(ink),
+        BadgeLook::Tint | BadgeLook::Plain => ink,
+    });
+    let shown: Element<'a, M> = match icon {
+        Some(icon) => row![
+            look.glyph(icon, 12, words_ink),
+            text(words.to_owned()).color(words_ink).size(10).font(BOLD)
+        ]
+        .spacing(3)
+        .align_y(Alignment::Center)
+        .into(),
+        None => text(words.to_owned()).into(),
+    };
+    match (shape, icon) {
+        (BadgeLook::Plain, _) => match icon {
+            Some(icon) => row![
+                look.glyph(icon, 14, words_ink),
+                text(words.to_owned())
+                    .size(12)
+                    .font(crate::fonts::SEMIBOLD)
+                    .color(words_ink)
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .into(),
+            None => text(words.to_owned())
+                .size(12)
+                .font(crate::fonts::SEMIBOLD)
+                .color(words_ink)
+                .into(),
+        },
+        (BadgeLook::Solid | BadgeLook::Tint, Some(_)) => {
+            let fill = if shape == BadgeLook::Solid {
+                ink
+            } else {
+                Color { a: 0.18, ..ink }
+            };
+            container(shown)
+                .padding([0, 4])
+                .height(16)
+                .align_y(Alignment::Center)
+                .style(move |_| style::rounded(fill, 4))
+                .into()
+        }
+        (BadgeLook::Solid, None) => crate::looks::tag(text(words.to_owned()).color(words_ink), ink),
+        (BadgeLook::Tint, None) => crate::looks::tag(
+            text(words.to_owned()).color(words_ink),
+            Color { a: 0.18, ..ink },
+        ),
+    }
+}
+
+/// White or black, whichever reads better on `ground`.
+pub fn on(ground: Color) -> Color {
+    let lum = |channel: f32| {
+        if channel <= 0.039_28 {
+            channel / 12.92
+        } else {
+            ((channel + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let light = 0.2126 * lum(ground.r) + 0.7152 * lum(ground.g) + 0.0722 * lum(ground.b);
+    // The luminance at which white and black read alike on it.
+    if light > 0.179 {
+        Color::BLACK
+    } else {
+        Color::WHITE
+    }
 }
 
 /// A control with its label before it, the label taking what the control

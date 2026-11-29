@@ -652,18 +652,20 @@ impl<'a> crate::ctx::Ctx<'a> {
             self.look.theme.token_colour("app-badge", hex(BLURPLE)),
             opacity,
         );
-        container(
-            text(label)
-                .size(10)
-                .font(BOLD)
-                .color(faded(Color::WHITE, opacity)),
-        )
+        tag(text(label).color(faded(Color::WHITE, opacity)), fill)
+    }
+}
+
+/// A tag after a name, as Discord's APP: 16 px tall, 4 px in from its 4 px
+/// corners, its words 10 px bold, on `fill`. A plugin's solid and tinted
+/// badges are drawn with it too, so they stand as the APP tag does.
+pub fn tag<'a, M: 'a>(words: iced::widget::Text<'a>, fill: Color) -> Element<'a, M> {
+    container(words.size(10).font(BOLD))
         .padding([0, 4])
         .height(16)
         .align_y(Alignment::Center)
         .style(move |_| rounded(fill, 4))
         .into()
-    }
 }
 
 /// A gradient role name's letters, each in the colour under it, as

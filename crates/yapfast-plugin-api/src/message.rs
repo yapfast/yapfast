@@ -492,6 +492,44 @@ pub struct AuthorBadge {
     pub colour: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_colour: Option<String>,
+    /// How it is drawn ([`BadgeLook`]): `solid`, `tint` or `plain`; left out,
+    /// solid in a coloured tone or a colour of its own, plain in `normal` or
+    /// `muted`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub look: String,
+    /// One of Yapfast's icons by name (`ui::ICONS`) before its words; with
+    /// no words, the icon alone, as a role's icon beside a name. An unknown
+    /// name is left out.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub icon: String,
+}
+
+/// How a plugin's badge is drawn, each as one of Yapfast's own: `Solid` is
+/// the APP tag's face (a ground in its colour, white bold words), `Tint` a
+/// faint ground of its colour with its words in it, `Plain` its words alone in
+/// its colour, as the time after a name.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum BadgeLook {
+    #[default]
+    Solid,
+    Tint,
+    Plain,
+}
+
+impl BadgeLook {
+    /// The look a badge names, or the one its tone gives when it names none:
+    /// plain in `normal` and `muted`, which are words rather than tags, solid
+    /// otherwise. `None` for a name that isn't one.
+    pub fn named(look: &str, tone: &str, coloured: bool) -> Option<Self> {
+        Some(match look {
+            "solid" => Self::Solid,
+            "tint" => Self::Tint,
+            "plain" => Self::Plain,
+            "" if !coloured && matches!(tone, "" | "normal" | "muted") => Self::Plain,
+            "" => Self::Solid,
+            _ => return None,
+        })
+    }
 }
 
 impl AuthorBadge {
@@ -515,10 +553,17 @@ impl AuthorBadge {
         for badge in &mut badges {
             badge.text = badge.text.trim().to_owned();
             let count = badge.text.chars().count();
-            if count == 0 || count > Self::MAX_CHARS {
+            // An icon alone is a badge too, its words its tooltip.
+            if (count == 0 && badge.icon.is_empty()) || count > Self::MAX_CHARS {
                 return Err(format!(
-                    "an author badge is 1 to {} characters",
+                    "an author badge is 1 to {} characters, or an icon",
                     Self::MAX_CHARS
+                ));
+            }
+            if BadgeLook::named(&badge.look, "", false).is_none() {
+                return Err(format!(
+                    "an author badge's look `{}` isn't solid, tint or plain",
+                    badge.look
                 ));
             }
             crate::text::check(&badge.text).map_err(|why| format!("an author badge: {why}"))?;
@@ -1109,6 +1154,7 @@ pub struct DecorateMemberRequest {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MemberBadge {
+    #[serde(default)]
     pub text: String,
     /// `normal`, `muted`, `accent`, `success`, `warning` or `danger`, as a
     /// widget tree's cells name theirs.
@@ -1119,6 +1165,13 @@ pub struct MemberBadge {
     pub colour: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_colour: Option<String>,
+    /// As an author badge's: `solid`, `tint` or `plain` ([`BadgeLook`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub look: String,
+    /// As an author badge's: one of Yapfast's icons, alone when there are no
+    /// words.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub icon: String,
 }
 
 /// The helper's report to the parent.
