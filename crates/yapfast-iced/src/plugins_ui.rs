@@ -98,7 +98,15 @@ pub fn rows(
         rows.push(MenuRow {
             act: MenuAct::Plugin(input),
             label: added.label.clone().into(),
-            icon: added.icon.and_then(crate::plugin_tree::kit_icon),
+            // Without an icon of its own, the Plugins glyph: every row of a
+            // menu has one, as Yapfast's own rows do, so a plugin's stands
+            // as tall and starts its words where theirs do.
+            icon: Some(
+                added
+                    .icon
+                    .and_then(crate::plugin_tree::kit_icon)
+                    .unwrap_or(crate::pictures::Icon::Plugins),
+            ),
             danger: false,
             separated: true,
             disabled: false,

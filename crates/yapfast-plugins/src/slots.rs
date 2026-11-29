@@ -463,7 +463,7 @@ impl Slots {
 
     /// Shows a plugin's tree in a slot, in place of its last one there.
     /// False when nothing changed: the same tree, or a plugin not enabled.
-    /// A slot of buttons keeps only its buttons.
+    /// A slot of buttons keeps only its buttons (a menu's, its toggles too).
     pub fn set(&mut self, plugin: &str, slot: Slot, mut tree: Tree) -> bool {
         let Some(plugin) = self.index(plugin) else {
             return false;
@@ -472,7 +472,11 @@ impl Slots {
             let mut kept = 0;
             for row in &mut tree.rows {
                 row.cells.retain(|cell| {
-                    let button = cell.kind == super::ui::Kind::Button;
+                    // A menu's rows may be toggles too: a row with a
+                    // checkbox, as Yapfast's own menus have.
+                    let button = cell.kind == super::ui::Kind::Button
+                        || (matches!(slot, Slot::MenuMessage | Slot::MenuUser)
+                            && cell.kind == super::ui::Kind::Toggle);
                     kept += usize::from(button);
                     button && kept <= slot.buttons_each()
                 });

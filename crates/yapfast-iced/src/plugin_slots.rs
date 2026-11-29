@@ -504,9 +504,13 @@ fn plugin_strip<'a>(
     });
     // A drawing wider than the strip is cut at its edge rather than
     // pushing Dismiss out of the window.
-    let body = container(draw(ctx, drawn, plugin, subject))
-        .width(Length::Fill)
-        .clip(true);
+    let body = container(credited_over(
+        ctx,
+        plugin,
+        draw(ctx, drawn, plugin, subject),
+    ))
+    .width(Length::Fill)
+    .clip(true);
     let dismiss = tooltip(
         controls::action(
             theme,
@@ -550,37 +554,56 @@ fn leads_itself(tree: &Tree) -> bool {
     }
 }
 
-/// The dialogs plugins ask, one card each, each naming its plugin, in the
-/// kit's dialog frame. They scroll past a height, so no tree can push
-/// Dismiss off the window, and a click outside or Escape dismisses the first.
+/// The dialog a plugin asks, drawn as Yapfast's own dialogs are
+/// (`theme_art::framed_dialog`): its title on the first line with the close
+/// button beside it, which names the plugin on hover, then the plugin's
+/// drawing, 12 px apart in 20 px of padding, scrolling in the kit's scroller
+/// past the window's height. The title is the drawing's first row when that
+/// is a title or a heading alone, else the plugin's name. Several plugins'
+/// dialogs show one at a time, the first to ask first; a click outside or
+/// Escape dismisses it.
 pub fn dialog<'a>(ctx: Ctx<'a>, subject: &'a str) -> Option<Element<'a, Message>> {
-    let theme = ctx.look.theme;
-    let mut cards = column![].spacing(12).width(Length::Fill);
-    let mut first = None;
-    for (drawn, plugin) in shown(ctx, Slot::Dialog) {
-        first.get_or_insert(plugin.id.as_str());
-        // What the plugin said its dialog is about, else the conversation.
-        let subject = drawn.tree.subject.as_deref().unwrap_or(subject);
-        let body = draw(ctx, drawn, plugin, subject);
-        cards = cards.push(notice_card(theme, plugin, Slot::Dialog, body));
+    let (drawn, plugin) = shown(ctx, Slot::Dialog).into_iter().next()?;
+    // What the plugin said its dialog is about, else the conversation.
+    let subject = drawn.tree.subject.as_deref().unwrap_or(subject);
+    let close = dismissed(&plugin.id, Slot::Dialog);
+    let (title, rest) = match drawn.tree.rows.split_first() {
+        Some((first, rest))
+            if first.cells.len() == 1
+                && matches!(first.cells[0].kind, Kind::Title | Kind::Heading) =>
+        {
+            (first.cells[0].text.as_str(), rest)
+        }
+        _ => (plugin.name.as_str(), drawn.tree.rows.as_slice()),
+    };
+    let head = ctx.look.dialog_head_saying(
+        title,
+        close.clone(),
+        format!("Close \u{b7} {}", credit_line(&plugin.name)),
+    );
+    let mut body = vec![head];
+    if ctx.layout.plugin_credits {
+        body.push(credit(ctx.look.theme, plugin));
     }
-    let first = first?;
-    // The scrollbar lies over the dialog's right edge: the cards keep 12 px
-    // of the 16 there clear of it, so nothing at their end touches it.
-    let cards = container(cards).padding(Padding::ZERO.right(12));
-    let body = container(scrollable(cards).height(Length::Shrink))
-        .padding(Padding::from(16).right(4))
-        .max_height(DIALOG_HEIGHT);
-    Some(crate::dialog::dialog(
-        theme,
-        body.into(),
+    if !rest.is_empty() {
+        body.push(
+            container(plugin_tree::draw_rows(
+                ctx.plugin_kept.paint(ctx, &plugin.id, Slot::Dialog),
+                rest,
+                acted(&plugin.id, Slot::Dialog, subject),
+            ))
+            .width(Length::Fill)
+            .clip(true)
+            .into(),
+        );
+    }
+    Some(crate::theme_art::framed_dialog(
+        ctx,
+        body,
         crate::dialog::CONFIRM_WIDTH,
-        dismissed(first, Slot::Dialog),
+        close,
     ))
 }
-
-/// The tallest a plugin's dialog draws before it scrolls.
-const DIALOG_HEIGHT: f32 = 520.0;
 
 /// What closing a plugin's notice or dialog tells it.
 pub fn dismissed(plugin: &str, slot: Slot) -> Message {
@@ -807,8 +830,10 @@ pub fn hover_bar<'a>(ctx: Ctx<'a>, item: &'a str) -> Option<Element<'a, Message>
 }
 
 /// The rows plugins add to a menu from their `menu.message` or `menu.user`
-/// drawing: each button a row under its plugin's name, choosing it what
-/// pressing the button would be, about `subject`.
+/// drawing, as Yapfast's own rows: each button a row with its icon (the
+/// Plugins glyph without one), choosing it what pressing the button would
+/// be, and each toggle a row with a checkbox at its end, choosing it what
+/// flipping the toggle would be, about `subject`.
 pub fn menu_rows(
     state: &yapfast_core::application::AppState,
     slot: Slot,
@@ -823,7 +848,8 @@ pub fn menu_rows(
             continue;
         };
         for cell in drawn.tree.rows.iter().flat_map(|row| &row.cells) {
-            if cell.kind != Kind::Button || !cell.enabled {
+            let toggle = cell.kind == Kind::Toggle;
+            if !(cell.kind == Kind::Button || toggle) || !cell.enabled {
                 continue;
             }
             rows.push(crate::menus::MenuRow {
@@ -835,7 +861,11 @@ pub fn menu_rows(
                     },
                     Act::Set {
                         id: cell.id.clone(),
-                        value: String::new(),
+                        value: if toggle {
+                            (!cell.checked).to_string()
+                        } else {
+                            String::new()
+                        },
                     },
                 ),
                 label: cell
@@ -844,14 +874,21 @@ pub fn menu_rows(
                     .take(ui::LABEL_CHARS)
                     .collect::<String>()
                     .into(),
-                icon: crate::plugin_tree::kit_icon(&cell.icon),
-                danger: false,
+                icon: Some(
+                    crate::plugin_tree::kit_icon(&cell.icon)
+                        .unwrap_or(crate::pictures::Icon::Plugins),
+                ),
+                danger: cell.variant == ui::Variant::Danger,
                 // The first of them under a line, after Yapfast's own.
                 separated: rows.is_empty(),
                 disabled: false,
                 // Whose row it is, so no plugin's row passes for Yapfast's own.
                 subtitle: Some(plugin.name.clone().into()),
-                check: Default::default(),
+                check: if toggle {
+                    crate::controls::Check::Box(cell.checked)
+                } else {
+                    crate::controls::Check::None
+                },
                 key: String::new(),
                 submenu: Vec::new(),
                 side: Vec::new(),
@@ -1076,11 +1113,13 @@ pub fn author_badges<'a>(
     chips
 }
 
-/// What plugins add under a message's text: each one's line, its card and,
-/// when it styled the text, a word saying so. Each plugin's part is credited
-/// once, by one small line over it naming the plugin, with its id in a
-/// tooltip ([`credit`]). Nothing here reaches the author's line, the time or a
-/// badge: those are drawn above the text, and this is drawn below it.
+/// What plugins add under a message's text: each one's line and its drawing,
+/// as the message's own accessories are, on no ground of their own; a
+/// pointer resting on one names its plugin. With `plugin_credits` on, each
+/// plugin's part has one small line over it naming the plugin ([`credit`]),
+/// and words it styled a line saying so. Nothing here reaches the author's
+/// line, the time or a badge: those are drawn above the text, and this is
+/// drawn below it.
 pub fn under_message<'a>(
     ctx: Ctx<'a>,
     slots: &'a Slots,
@@ -1095,7 +1134,7 @@ pub fn under_message<'a>(
         };
         let inline = &decoration.inline;
         if inline.annotation.is_none() && decoration.tree.is_none() {
-            if !inline.marks.is_empty() {
+            if !inline.marks.is_empty() && ctx.layout.plugin_credits {
                 // Styled words alone: the credit is the whole of it.
                 shown = shown.push(credited(
                     theme,
@@ -1106,10 +1145,13 @@ pub fn under_message<'a>(
             }
             continue;
         }
-        // The credit over the plugin's part, so a translation reads as the
-        // plugin's and never as more of what the author wrote, and the card
-        // under it carries no second name.
-        let mut part = column![credit(theme, plugin)].spacing(3);
+        // With the credits on, a line over the plugin's part names it, so a
+        // translation reads as the plugin's and never as more of what the
+        // author wrote; off, the part says so on hover.
+        let mut part = column![].spacing(3);
+        if ctx.layout.plugin_credits {
+            part = part.push(credit(theme, plugin));
+        }
         if let Some(annotation) = &inline.annotation {
             let tone = annotation
                 .colour
@@ -1128,29 +1170,28 @@ pub fn under_message<'a>(
         }
         if let Some(tree) = &decoration.tree {
             part = part.push(
-                container(
-                    container(plugin_tree::draw(
-                        ctx.plugin_kept.paint(ctx, &plugin.id, Slot::Message),
-                        tree,
-                        acted(&plugin.id, Slot::Message, item),
-                    ))
-                    .width(Length::Fill)
-                    .clip(true),
-                )
-                .padding(8)
-                .max_width(520)
-                .style(move |_| style::rounded(theme.raised, 8)),
+                container(plugin_tree::draw(
+                    ctx.plugin_kept.paint(ctx, &plugin.id, Slot::Message),
+                    tree,
+                    acted(&plugin.id, Slot::Message, item),
+                ))
+                .width(Length::Fill)
+                .clip(true),
             );
         }
-        shown = shown.push(part);
+        shown = shown.push(if ctx.layout.plugin_credits {
+            part.into()
+        } else {
+            named_on_rest(theme, plugin, part.into())
+        });
         any = true;
     }
     any.then(|| container(shown).padding(Padding::ZERO.top(4)).into())
 }
 
 /// What the plugin that replaces a built-in part (`ui.parts.replace`) draws in
-/// its place, credited with a small line over it, or, where there is no room
-/// for a line, in a tooltip; `None` while it hasn't drawn, and Yapfast's own
+/// its place, named in a tooltip, or with `plugin_credits` on and room for
+/// it (`line`), by a small line over it; `None` while it hasn't drawn, and Yapfast's own
 /// part shows.
 pub fn replaced<'a>(
     ctx: Ctx<'a>,
@@ -1167,8 +1208,10 @@ pub fn replaced<'a>(
         .find(|(_, plugin)| plugin.id == owner.id)?;
     let body = draw(ctx, drawn, plugin, subject);
     let theme = ctx.look.theme;
-    Some(if line {
+    Some(if line && ctx.layout.plugin_credits {
         column![credit(theme, plugin), body].spacing(4).into()
+    } else if line {
+        named_on_rest(theme, plugin, body)
     } else {
         tooltip(
             body,
@@ -1203,6 +1246,41 @@ fn credited<'a>(theme: &'a Theme, plugin: &PluginName, words: String) -> Element
         controls::tip(theme, format!("Plugin {}", plugin.id)),
         tooltip::Position::Top,
     )
+    .into()
+}
+
+/// `body` with the plugin's credit line over it when `plugin_credits` is on.
+fn credited_over<'a>(
+    ctx: Ctx<'a>,
+    plugin: &PluginName,
+    body: Element<'a, Message>,
+) -> Element<'a, Message> {
+    if ctx.layout.plugin_credits {
+        column![credit(ctx.look.theme, plugin), body]
+            .spacing(4)
+            .into()
+    } else {
+        body
+    }
+}
+
+/// How long the pointer rests on a plugin's part under a message before it
+/// is named: long enough that passing over a message names nothing.
+const NAMED_AFTER: std::time::Duration = std::time::Duration::from_millis(700);
+
+/// `part`, its plugin named in a tooltip once the pointer rests on it.
+fn named_on_rest<'a>(
+    theme: &'a Theme,
+    plugin: &PluginName,
+    part: Element<'a, Message>,
+) -> Element<'a, Message> {
+    tooltip(
+        part,
+        controls::tip(theme, format!("From the {}", credit_line(&plugin.name))),
+        tooltip::Position::Top,
+    )
+    .gap(4)
+    .delay(NAMED_AFTER)
     .into()
 }
 
@@ -1334,14 +1412,17 @@ pub fn picker_tab<'a>(
     let (drawn, name) = shown(ctx, Slot::PickerTab)
         .into_iter()
         .find(|(_, name)| name.id == plugin)?;
-    let theme = ctx.look.theme;
+    // As the picker's own tabs: its drawing from the panel's edge, the
+    // plugin named by its tab's tooltip (or a line over it, with the
+    // credits on).
     Some(
-        column![
-            credit(theme, name),
-            scrollable(container(draw(ctx, drawn, name, subject)).padding([0, 8]))
-                .height(Length::Fill),
-        ]
-        .spacing(8)
+        column![credited_over(
+            ctx,
+            name,
+            scrollable(draw(ctx, drawn, name, subject))
+                .height(Length::Fill)
+                .into(),
+        )]
         .padding(12)
         .height(Length::Fill)
         .into(),
@@ -1366,42 +1447,6 @@ fn named<'a>(
 /// How a plugin's drawing is labelled: its name and id.
 pub fn from(plugin: &PluginName) -> String {
     format!("{} \u{b7} plugin {}", plugin.name, plugin.id)
-}
-
-/// A dialog's card, its plugin named so it can't pass for Yapfast's own, and
-/// the button that closes it.
-fn notice_card<'a>(
-    theme: &'a Theme,
-    plugin: &PluginName,
-    slot: Slot,
-    body: Element<'a, Message>,
-) -> Element<'a, Message> {
-    let ground = theme.raised;
-    let close: Element<'a, Message> = controls::action(
-        theme,
-        "Dismiss",
-        ActionKind::Ghost,
-        Some(dismissed(&plugin.id, slot)),
-    )
-    .small()
-    .into();
-    container(
-        column![
-            // The name takes what Dismiss leaves and wraps, so a narrow
-            // conversation never pushes Dismiss out of the card.
-            row![container(credit(theme, plugin)).width(Length::Fill), close]
-                .spacing(8)
-                .align_y(Alignment::Center),
-            // A drawing wider than the card is cut at its edge rather than
-            // spilling over what is beside it.
-            container(body).width(Length::Fill).clip(true),
-        ]
-        .spacing(6),
-    )
-    .padding(10)
-    .width(Length::Fill)
-    .style(move |_| style::rounded(ground, 8))
-    .into()
 }
 
 /// The strip over the conversation while a plugin sends as an agent, without a

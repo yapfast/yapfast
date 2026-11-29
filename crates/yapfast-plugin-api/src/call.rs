@@ -1684,7 +1684,8 @@ pub struct Line {
 }
 
 /// `ui.open_dialog`: a widget tree to ask the person something with; the
-/// first heading or text row is what the dialog is titled.
+/// first row, when it is a title or a heading alone, is what the dialog is
+/// titled, beside its close button; else it takes the plugin's name.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OpenDialog {
     pub tree: Value,

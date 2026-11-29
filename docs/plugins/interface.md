@@ -209,9 +209,10 @@ application, and a change applies where Yapfast already builds that part:
   hidden. A part a manifest replaces is drawn by its plugin, through the slot
   of the part's own name (`sidebar.banner`, `account.identity`,
   `timeline.intro`), in the box Yapfast's own part takes, so nothing around it
-  moves; until the plugin draws, Yapfast's own part shows. The banner and the
-  welcome carry the small *Name plugin* line over what it drew, and the
-  account's name, which has no room for one, says so in its tooltip; the
+  moves; until the plugin draws, Yapfast's own part shows. Each names its
+  plugin in a tooltip; with **Name the plugin over what it draws** on
+  (`plugin_credits`) the banner and the welcome carry a small *Name plugin*
+  line over what it drew too; the
   picture, the status menu and the call buttons beside it stay Yapfast's, and
   a DM's welcome, which holds Block, isn't replaced.
 - **Sizes.** `text-size` is the timeline's text size, in place of the one
@@ -282,11 +283,11 @@ widgets, so a theme styles a plugin's drawing as it styles Yapfast's.
 | `badge` | A small mark in its tone | `text`, `tone` |
 | `icon`, `image` | A picture, 16 px square or up to 240 × 135, round when `round` | `src`, `text` while it isn't there, `round` |
 | `settings_form` | The manifest's settings form, drawn and saved as the plugin's page draws it, where this row is: only on the plugin's own settings page (`settings.page`), nothing anywhere else | `options`: the settings' keys it shows, every shown one when empty |
-| `tile` | A picture over its label in one card of a fixed width (96 px unless `width`), so a grid of them lines up; a button when it has an `id` | `src`, `text`, `id`, and the picture fields below |
+| `tile` | A picture over its label in one card of a fixed width (96 px unless `width`), so a grid of them lines up, lit under the pointer and on the chosen ground while `selected`, as a picker's choices; a button when it has an `id` | `src`, `text`, `id`, and the picture fields below |
 | `button`, `link` | A button, or a link's words | `id`, `text`, `enabled`, and a button's `icon`, `variant` and `small` |
 | `toggle` | The kit's switch, its label before it; with a `description`, Settings' own switch row: the label, the description under it, the switch at the row's end, and a click anywhere on the row flips it | `id`, `text`, `checked`, `description` |
 | `empty` | What a list or page shows with nothing in it, centred: one of Yapfast's icons (`icon`, 40 px and faint), what isn't there (`text`) and what to do about it (`description`) | `icon`, `text`, `description` |
-| `item` | One row of a list as Settings draws one: a picture (`src`, 32 px with a `description`, else 24; round when `round`), its name (`text`) with the `description` under it, and its `cells`, its actions, at the end, a button among them drawn small; with an `id` the whole row is pressed, lit while `selected`. Each line of the `description` is a line of its own; `width` sizes the picture, and a row with a `width` keeps the picture's box with the name's initial when it has no `src`, so a list with and without pictures lines up; `hover_src` is a picture shown large while the pointer rests on the small one; `small` is a player's compact row: the name 14 px semibold over 12 px lines, each on one line and cut short | `src`, `round`, `width`, `hover_src`, `text`, `description`, `cells`, `id`, `selected`, `small` |
+| `item` | One row of a list as Settings draws one: a picture (`src`, 32 px with a `description`, else 24; round when `round`), its name (`text`) with the `description` under it, and its `cells`, its actions, at the end, a button among them drawn small; with an `id` the whole row is pressed, lit while `selected`. Each line of the `description` is a line of its own; `width` sizes the picture, and a row with a `width` keeps the picture's box with Yapfast's avatar initial (the name's first letter, white, on the tint the name picks) when it has no `src` or its picture hasn't come, so a list with and without pictures lines up; `hover_src` is a picture shown large while the pointer rests on the small one; `small` is a player's compact row: the name 14 px semibold over 12 px lines, each on one line and cut short | `src`, `round`, `width`, `hover_src`, `text`, `description`, `cells`, `id`, `selected`, `small` |
 | `setting` | A setting's row as Settings draws one: `text` (15 px) with `description` (13 px, muted) under it at the start, and its `cells`, the controls, at the end, a button among them drawn small | `text`, `description`, `cells` |
 | `select` | Its options as a row of buttons, the chosen one lit | `id`, `options`, `value` |
 | `segmented` | Settings' own row of choices: its options side by side on the sunken ground, the chosen one raised and bold, for two to four short options worth seeing at once; its label over it when `text` has one | `id`, `options`, `value`, `text` |
@@ -423,7 +424,7 @@ When a row comes on screen, the parent asks the plugin for that row with
 
 | Part | What it does | Needs |
 | --- | --- | --- |
-| `tree` | A small card under the message, drawn from the widget set, under the plugin's credit line | `decorate` |
+| `tree` | A small drawing under the message, from the widget set, as its own accessories are | `decorate` |
 | `annotation` | One line under the text, such as a translation or a tag: `{ "text": "hello (French)", "tone": "muted" }`, at most 280 characters, in `normal`, `muted`, `accent`, `success` or `warning` | `messages.read` |
 | `marks` | Styles over words the text already says: `[{ "text": "bonjour", "style": "highlight" }]`, at most 16, each naming 1 to 200 characters, styled `bold`, `italic`, `strike`, `highlight`, `spoiler` (covered until clicked, as a spoiler is), `link` (with `"url"`, an `http` or `https` address, which asks before it leaves as a masked link does), `wiggle` or `rainbow` (the letters bob, or run through the rainbow, 20 frames a second while the row is on screen, and still when pictures don't play); any mark may carry a `"tooltip"` shown while the pointer is on its words | `messages.read` |
 | `pictures` | Small pictures set into the text, before (or with `"after": true` after) words it says or a person's mentions: `[{ "src": "https://cdn.discordapp.com/avatars/1/a.png", "mention": "1", "round": true }]` or `{ "src": "emoji:<id>", "text": "France", "after": true }`; `src` is a Discord CDN address (`cdn.discordapp.com`, `media.discordapp.net`, fetched through Yapfast's own session) or `emoji:<id>`; at most 16, each with an optional `tooltip` | `messages.read` |
@@ -437,8 +438,11 @@ what it always said.
 
 **What it can never touch.** The author's line, the time, the reply line and
 Yapfast's own badges are drawn above the text, and nothing in the answer reaches
-them: a plugin's line and card are drawn under the text, under one small credit
-line, *Translator plugin*, with the plugin's id in its tooltip, and a mark
+them: a plugin's line and drawing are drawn under the text, as the message's
+own accessories, on no ground of their own, and name their plugin once the
+pointer rests on them (with **Name the plugin over what it draws** on, under one
+small credit line, *Translator plugin*, with the plugin's id in its tooltip),
+and a mark
 names words rather than offsets, so it styles what the message says and can't
 say anything it doesn't. A mark never applies to a mention, a custom emoji, a
 spoiler or a code block, so it can't dress one up as another. On a web link's
@@ -447,8 +451,9 @@ by, so its words are never covered or sent somewhere else. A mark has
 no tone at all, so nothing a plugin styles looks like Yapfast's warning or
 danger. A `link` mark's words always ask before they leave, since they aren't
 the address, and a `spoiler` mark is counted apart from the message's own
-spoilers, so revealing one never reveals the other. A message a plugin styled without adding a line says so under the text,
-*Styled by Translator*. An annotation in a tone Yapfast keeps for itself, a mark
+spoilers, so revealing one never reveals the other. With the credits on, a
+message a plugin styled without adding a line says so under the text, *Styled
+by Translator*. An annotation in a tone Yapfast keeps for itself, a mark
 list past its cap, or text with a control or direction character is dropped
 where it arrives and the rest of the answer still draws.
 
@@ -665,15 +670,15 @@ count of changes moved, and only the message rows whose decorations changed.
 | Composer | `composer` | Beside the composer's GIF, sticker and emoji buttons | 3 buttons | 4 | 64 |
 | Hover bar | `message.actions` | On a message's hover bar, before More, in the open channel | 2 buttons | 2 | 64 |
 | Message | `message` | Under a message's text, attachments and cards, before its reactions | Any widget | — | 64 |
-| Dialog | `dialog` | Over the window, modal, with Dismiss; one per plugin, so another replaces it | Any widget | 3 | 256 |
+| Dialog | `dialog` | Over the window, modal, drawn as Yapfast's own dialogs: the first row's title (or heading) on the first line with the close button, else the plugin's name; the body's plain words in the secondary ink; the kit's scroller. One per plugin, so another replaces it, and one shown at a time | Any widget | 3 | 256 |
 | Profile badges | `profile.badges` | On the open person's card, under their own details and above its notes | Any widget | 4 | 64 |
-| Message menu | `menu.message` | A message's right-click menu: each button a row, after Yapfast's, one line over the plugin's rows, its icon beside it, its plugin's name under it only where another row has its words | 4 buttons | 4 | 64 |
-| Person menu | `menu.user` | A person's menu, the same way | 4 buttons | 4 | 64 |
+| Message menu | `menu.message` | A message's right-click menu: each button a row, after Yapfast's, one line over the plugin's rows, its icon beside it (the Plugins glyph when it names none, so it stands as Yapfast's icon rows do), each toggle a row with a checkbox at its end, a danger button a danger row, its plugin's name under it only where another row has its words. A picture's and a sticker's plugin rows go with these, at the menu's end | 4 buttons or toggles | 4 | 64 |
+| Person menu | `menu.user` | A person's menu, the same way | 4 buttons or toggles | 4 | 64 |
 | Profile section | `profile.section` | On a person's card and full profile, under the badges, headed by the plugin's name, in the card's own inks on a person's profile colours | Any widget | 4 | 256 |
 | Voice panel | `voice.panel` | In the voice panel over the account while in a call, on a line under Yapfast's buttons | 3 buttons | 4 | 64 |
 | Account panel | `account.panel` | Over the account at the sidebar's foot, always shown, in or out of a call: 12 px in with a line under it, as Vencord's players there, the plugin named in a tooltip beside it: a small player, a status, buttons | Any widget | 2 | 64 |
 | Call controls | `call.actions` | In a call's controls, after a line, before Leave | 2 buttons | 2 | 64 |
-| Picker tab | `picker.tab` | A tab of the composer's emoji and sticker picker, named by the plugin, after Yapfast's three | Any widget | 4 | 256 |
+| Picker tab | `picker.tab` | A tab of the composer's emoji and sticker picker, named by the plugin, after Yapfast's three, its drawing from the panel's edge | Any widget | 4 | 256 |
 | Settings page | `settings.page` | The plugin's own page under Settings → Plugins ([settings](settings.md#a-plugins-own-page)) | Any widget | its own | 256 |
 | Sidebar banner | `sidebar.banner` | In place of a server's banner over its channels, for the plugin whose manifest replaces it | Any widget | 1 | 64 |
 | Account | `account.identity` | In place of the account's name over the voice panel, the same way | Any widget | 1 | 64 |
@@ -684,10 +689,13 @@ the first to draw there show, and the others' trees wait until one of them goes,
 so no crowd of plugins pushes Yapfast's own controls away. A slot of buttons
 keeps that many of one plugin's buttons (`Slot::buttons_each`) and drops the
 rest of its tree. *Tree* is the most rows and cells the slot takes. Every surface
-names the plugin: a card says *Name plugin* over what it drew, with the id in its
-tooltip, a button and
-a picker's tab say it in their tooltip, a menu row under its label and a
-profile section in its heading. With no plugin enabled `AppState::plugin_slots`
+names the plugin, without a caption a native surface doesn't have: a notice's
+Dismiss and a dialog's close button say it in their tooltips, as a button and a
+picker's tab do, a drawing under a message once the pointer rests on it, a menu
+row under its label where another row has its words, and a profile section in
+its title when the drawing gives none. **Name the plugin over what it draws** in
+Settings → Plugins → Advanced (`plugin_credits`) puts a small *Name plugin* line
+over drawings under messages, notices, dialogs and picker tabs as well. With no plugin enabled `AppState::plugin_slots`
 is `None` and each surface pays one test of it.
 
 The header buttons and rail items of a manifest, and the member list's badges
@@ -779,7 +787,7 @@ they all draw in
 takes `crop: [x, y, width, height]`, the part of its picture shown in the
 picture's own pixels, so one atlas holds a whole sprite sheet; `pixelated:
 true`, drawn pixel-sharp; `width` and `height`, 8 to 512; `selected: true`,
-drawn with an accent ring; and `hover_src` or `hover_crop`, another picture or
+on the chosen ground (a tile) or with an accent ring (an image); and `hover_src` or `hover_crop`, another picture or
 another part of the same while the pointer is on it. With an `id` it is a
 button: a press reports `{ id, value: id }` as a button's does.
 
@@ -791,7 +799,10 @@ person, at most 752 KiB of it (what one answer carries), and decodes it on a
 blocking thread to at most 512 px a side. The core keeps the last 48 pictures
 (`WebPictures`), each asked for once, and forgets a plugin's when it stops. The
 cell shows *Loading picture…*, or its own words, until it arrives, and its
-words if it never does.
+words if it never does, on a faint wash that shows on any ground. A round
+picture with words (an avatar) shows Yapfast's own avatar without a picture
+instead, as a list row's missing picture does: the first letter of its words in
+white on the tint those words pick (`pictures::initial_face`).
 
 A `src` on Discord's own CDN (`cdn.discordapp.com`, `media.discordapp.net`: an
 avatar `people.get` gave, a server's icon) needs neither: the window asks the
