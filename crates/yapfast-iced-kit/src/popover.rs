@@ -50,6 +50,7 @@ pub struct Popover<'a, M> {
     right: bool,
     centred: bool,
     outside: Option<M>,
+    on_leave: Option<M>,
 }
 
 impl<'a, M: Clone> Popover<'a, M> {
@@ -63,6 +64,7 @@ impl<'a, M: Clone> Popover<'a, M> {
             right: false,
             centred: false,
             outside: None,
+            on_leave: None,
         }
     }
 
@@ -92,6 +94,14 @@ impl<'a, M: Clone> Popover<'a, M> {
     /// What a press outside the popup and the widget says.
     pub fn outside(mut self, message: M) -> Self {
         self.outside = Some(message);
+        self
+    }
+
+    /// What leaving the widget, its popup, and the gap between them says:
+    /// for an interactive tooltip or hover card that stays open as the
+    /// pointer crosses from the widget into the popup.
+    pub fn on_leave(mut self, message: M) -> Self {
+        self.on_leave = Some(message);
         self
     }
 }
@@ -228,6 +238,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Popover<'_, M> {
                 right: self.right,
                 centred: self.centred,
                 outside: self.outside.clone(),
+                on_leave: self.on_leave.clone(),
             }))),
             _ => None,
         };
@@ -259,6 +270,31 @@ struct Open<'a, 'b, M> {
     right: bool,
     centred: bool,
     outside: Option<M>,
+    on_leave: Option<M>,
+}
+
+/// The vertical strip between the widget and its popup, across the wider of
+/// the two, so crossing the gap from widget to popup doesn't close it.
+fn bridge(base: Rectangle, popup: Rectangle) -> Rectangle {
+    let x = base.x.min(popup.x);
+    let right = (base.x + base.width).max(popup.x + popup.width);
+    if popup.y + popup.height <= base.y {
+        Rectangle {
+            x,
+            y: popup.y + popup.height,
+            width: right - x,
+            height: base.y - (popup.y + popup.height),
+        }
+    } else if base.y + base.height <= popup.y {
+        Rectangle {
+            x,
+            y: base.y + base.height,
+            width: right - x,
+            height: popup.y - (base.y + base.height),
+        }
+    } else {
+        Rectangle::default()
+    }
 }
 
 impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Open<'_, '_, M> {
@@ -329,6 +365,25 @@ impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Open<'_, '_, M> {
         shell: &mut Shell<'_, M>,
     ) {
         let bounds = layout.bounds();
+        if let Some(leave) = &self.on_leave {
+            match event {
+                iced::Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft) => {
+                    let gap = bridge(self.base, bounds);
+                    let over_gap = gap.height > 0.0 && cursor.is_over(gap);
+                    if !cursor.is_over(self.base) && !cursor.is_over(bounds) && !over_gap {
+                        shell.publish(leave.clone());
+                        return;
+                    }
+                }
+                iced::Event::Mouse(mouse::Event::WheelScrolled { .. })
+                    if !cursor.is_over(bounds) =>
+                {
+                    shell.publish(leave.clone());
+                    return;
+                }
+                _ => {}
+            }
+        }
         if let iced::Event::Mouse(mouse::Event::ButtonPressed(_)) = event
             && let Some(outside) = &self.outside
             && !cursor.is_over(bounds)
@@ -365,7 +420,13 @@ impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Open<'_, '_, M> {
         // iced hides the pointer from what's under an overlay only where the
         // overlay has an interaction: its padding too, or a button under it
         // would light up and show its tooltip.
-        if interaction == mouse::Interaction::None && cursor.is_over(bounds) {
+        if interaction == mouse::Interaction::None
+            && (cursor.is_over(bounds)
+                || (self.on_leave.is_some() && {
+                    let gap = bridge(self.base, bounds);
+                    gap.height > 0.0 && cursor.is_over(gap)
+                }))
+        {
             mouse::Interaction::Idle
         } else {
             interaction
@@ -431,5 +492,82 @@ mod tests {
         assert!(entered(Point::new(80.0, 80.0)), "beside the popup");
         // In its padding, under its 10 px of content.
         assert!(!entered(Point::new(20.0, 80.0)), "under the popup");
+    }
+
+    #[test]
+    fn on_leave_keeps_open_across_base_gap_and_popup_then_fires_outside() {
+        install_fonts();
+        let view = || -> iced::Element<'static, Message> {
+            let popup = container(Space::new().width(60).height(20));
+            let base = Popover::new(
+                Space::new().width(20).height(20),
+                Some(popup.into()),
+                Side::Above,
+            )
+            .width(Width::Own(60.0))
+            .gap(6.0)
+            .centred()
+            .on_leave(Message::Copied("left".into()));
+            container(base)
+                .padding(iced::Padding {
+                    top: 130.0,
+                    left: 60.0,
+                    ..iced::Padding::ZERO
+                })
+                .into()
+        };
+        let left = |at: Point| {
+            let mut ui = Simulator::with_size(Settings::default(), Size::new(200.0, 200.0), view());
+            ui.point_at(at);
+            ui.simulate([Event::Mouse(iced::mouse::Event::CursorMoved {
+                position: at,
+            })]);
+            ui.into_messages()
+                .any(|message| matches!(message, Message::Copied(_)))
+        };
+        // Base is at (60..80, 130..150); gap is (40..100, 124..130); popup is (40..100, 104..124).
+        assert!(!left(Point::new(70.0, 140.0)), "on the base");
+        assert!(
+            !left(Point::new(70.0, 127.0)),
+            "in the gap between base and popup"
+        );
+        assert!(!left(Point::new(70.0, 114.0)), "on the popup");
+        assert!(left(Point::new(10.0, 10.0)), "outside all three");
+        let mut ui = Simulator::with_size(Settings::default(), Size::new(200.0, 200.0), view());
+        ui.point_at(Point::new(70.0, 140.0));
+        ui.simulate([Event::Mouse(iced::mouse::Event::WheelScrolled {
+            delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y: -1.0 },
+        })]);
+        assert!(
+            ui.into_messages()
+                .any(|message| matches!(message, Message::Copied(_))),
+            "scrolling off the popup closes it"
+        );
+    }
+
+    #[test]
+    fn on_leave_popover_shows_when_scrolled_far_down_in_a_scrollable() {
+        install_fonts();
+        let view = || -> iced::Element<'static, Message> {
+            let popup = container(iced::widget::text("tip text")).padding(4);
+            let base = Popover::new(
+                Space::new().width(40).height(20),
+                Some(popup.into()),
+                Side::Above,
+            )
+            .width(Width::Own(120.0))
+            .gap(6.0)
+            .centred()
+            .on_leave(Message::Copied("left".into()));
+            iced::widget::scrollable(column![Space::new().width(10).height(2000), base])
+                .anchor_bottom()
+                .height(iced::Length::Fill)
+                .into()
+        };
+        let mut ui = Simulator::with_size(Settings::default(), Size::new(300.0, 300.0), view());
+        assert!(
+            ui.find("tip text").is_ok(),
+            "tooltip overlay renders even when base layout.y exceeds viewport height"
+        );
     }
 }

@@ -82,6 +82,7 @@ mod bot_modal;
 mod looks;
 mod markdown;
 mod media;
+mod media_zoom;
 mod members;
 mod menus;
 mod message;
@@ -247,12 +248,15 @@ pub fn run(
     video::install();
     frames::install();
     fonts::install(TWEMOJI);
-    let prefs = layout::Layout::read(&root).prefs;
+    let saved = layout::Layout::read(&root);
+    // The network settings before the client connects anywhere.
+    saved.network.apply_at_start();
     iced::advanced::graphics::text::cosmic_text::set_window_font_smoothing(
-        prefs.font_smoothing().renderer_mode(),
+        saved.prefs.font_smoothing().renderer_mode(),
     );
-    if !prefs.ui_font_files.is_empty() {
-        custom_font::set(&prefs.ui_font_files);
+    // The font the person chose to draw the window in, if any.
+    if !saved.prefs.ui_font_files.is_empty() {
+        custom_font::set(&saved.prefs.ui_font_files);
     }
     EXECUTOR
         .set(runtime.block_on(async { tokio::runtime::Handle::current() }))
