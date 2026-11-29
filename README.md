@@ -108,10 +108,11 @@ Voice channels and DM calls, with mute, deafen, a volume for each person,
 noise suppression, echo removal, and a voice gate you can tune, or
 push-to-talk on any key or combination, held in any app. Keybinds mute,
 deafen or push to mute from any app too ([keybinds](docs/keybinds.md)). Go
-Live, watch other people's streams, turn on your camera and play the
-soundboard. The call stays up while you read other channels, busy voice
-channels say how long their call has gone on, and pointing at a Discord
-voice channel shows who is in it, who is live and whose camera is on.
+Live, watch other people's streams, as many at once as you like, turn on
+your camera and play the soundboard. The call stays up while you read other
+channels, busy voice channels say how long their call has gone on, and
+pointing at a Discord voice channel shows who is in it, who is live and
+whose camera is on.
 
 The noise suppression could be better, though. Know an open source one that
 does a better job? PLEASE tell me.
@@ -468,7 +469,7 @@ on each system and for running against the fake Discord server.
 ### Without Nix
 
 On Linux, `cargo run --locked` works without Nix too, with rustup, which
-installs Rust 1.100 from `rust-toolchain.toml`, and the tools and libraries
+installs Rust 1.100.1 from `rust-toolchain.toml`, and the tools and libraries
 the Arch package builds with, in `packaging/arch/PKGBUILD`. Cargo downloads
 the same libwebrtc archive the Nix shell pins.
 

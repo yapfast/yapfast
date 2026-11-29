@@ -24,7 +24,8 @@ recording. Each change is kept at once in
 - My account (`pages/`, a file a page, with the preferences' changes in
   its `mod.rs`): the account's card, where its login is kept,
   Reconnect while offline, Edit profile, the custom status, and Sign out
-  (Back to sign in in the preview).
+  (Back to sign in in the preview). Clicking the account's avatar opens
+  it in the image viewer.
 - Voice & video (`voice.rs`): the microphone, speakers and camera, each a
   dropdown of the devices the core lists (listed again as the page shows),
   the microphone's and speakers' volumes, which play while dragged and are
@@ -79,32 +80,78 @@ recording. Each change is kept at once in
   text field captures the key (but Ctrl+E a field took stays the
   field's, which opens the picker for it); chat actions wait while a dialog takes keys,
   and all built-ins rest while recording.
-- Messages: a message as the clock and text size show it; the text size
-  (which the timeline's text takes), the clock and its seconds, the date's
-  order (message times are worked out again for each), when GIFs and emoji
-  play, link previews (hidden ones leave "A card, hidden while link
+- Messages: a message as the clock and text size show it; the clock and
+  its seconds, the date's order (message times are worked out again for
+  each), link previews (hidden ones leave "A card, hidden while link
   previews are off." where a card was the whole message), long messages
   folding, boost gems in the member list, sharing that this account types
   (off, the core's typing commands go nowhere), mentioning those replied
   to and tracking taken out of links.
-- Notifications, Sounds (the set, which plays a sound when chosen, the
-  volume, and each sound's own with its play button) and Advanced.
-  Advanced holds Start when you sign in, Open Discord
+- Accessibility (`pages/accessibility.rs`), laid out as Discord's page
+  with the parts Yapfast has: a preview of two messages at the text size,
+  then Text Readability's text size in chat, a slider that stops only at
+  Discord's sizes (12, 14, 15, 16, 18, 20 and 24 px, labelled under it),
+  which the timeline's text and names take, their lines 1.3 times the
+  text where that's more than the 19.5 px (names 20 px) they keep up to
+  15 px (`message::line_height`), kept as `chat_text_size` when it's let
+  go. 15 px is the default, as Messages' Default was, where Discord's is
+  16; a layout from before keeps its Small (14), Default or Large (18)
+  from `text_size`. Then Scroll Speed, which Discord's client hasn't: how
+  far the mouse wheel or touchpad moves lists and message fields, 50% to
+  300% (`flick::set_scroll_speed`), 100% by default and kept as
+  `scroll_speed`. Then Reduced Motion: Enable Reduced Motion, the
+  `reduce_motion` the Themes page's switch keeps too, which stills
+  installed themes' animations, effects, hover motion and transitions
+  ([themes](../themes.md)) and, as Discord's client overrides its
+  animation settings, GIFs, emoji and stickers (`animate_stilled`), with
+  Discord's note under their choice, until they're chosen again or
+  reduced motion goes; Sync with computer setting (`sync_reduced_motion`,
+  off by default, where Discord's is on), which follows what the desktop
+  asks for (the root crate's `motion.rs`: the portal's
+  `enable-animations`, or KDE's animation speed at 0, on Linux, "Show
+  animations in Windows" there), read as the window opens and each time
+  it takes the focus; turning it off keeps what the desktop said, and
+  choosing reduced motion stops it. Last, when GIFs, emoji and stickers
+  play: while Yapfast is focused, always or never (`animate`). Discord's
+  Visual Density, Color & Contrast, Always underline links, its separate
+  GIF, emoji and sticker switches and Minimum notification duration aren't
+  there; its Display Name Styles is Appearance's Show name styles.
+- Notifications, Sounds and Advanced. Sounds has the sound set (which
+  plays a sound when chosen), Event volume, each sound's own volume with
+  its play button, and Custom sound set, off until turned on. With it on,
+  the incoming and outgoing DM call tones and each sound get a menu:
+  Default (the theme's sound, the set's or the call tone), Custom to pick a
+  file, and Uploaded file once one is picked, with a button to remove it.
+  The files are WAV, Ogg, Opus or MP3, up to 1 MiB and four seconds, six
+  for call tones, kept decoded on this device and loaded only while the
+  switch is on; turning it off keeps them and the choices.
+  Advanced holds Discord's two startup switches on Windows and Linux
+  outside the preview: Automatically open Yapfast when your computer starts
+  up, and Start Yapfast minimized (to the tray), off until chosen and greyed
+  out, shown off, while the first is off. Advanced also holds Open Discord
   links in Yapfast (outside the preview), Close to tray, saying where
   there's no tray, and the renderer's switch: while it differs from the
-  renderer drawing, when it takes effect and Restart Yapfast.
+  renderer drawing, when it takes effect and Restart Yapfast. Enhanced
+  live preview quality lifts the local preview's 720p and 30 fps caps for the
+  next stream, up to its own size and frame rate.
 - Appearance (`appearance.rs`): each theme as a small window in its own
-  colours, as many 150 px or wider across as fit; a click shows one and
-  keeps it. New theme opens the editor on a copy of the theme shown (Start
+  colours, as many 150 px or wider across as fit, grouped by family with
+  a separate group for custom themes. Each group is sorted by name, with
+  Yap pinned first.
+  Long names end in an ellipsis.
+  All, Dark and Light filter the tiles
+  and hide empty groups. A click shows and keeps the theme, and its preview
+  gains a check. Its full name stays beside the filter. New theme opens the
+  editor on a copy of the theme shown (Start
   from takes another, and its name unless it was renamed); each custom
   theme's pencil edits it. A colour's swatch opens its `ColourPad` card and
   its field shows its change at once, or says "Not a colour"; Save keeps the
   theme among the person's own and chooses it, Cancel (or leaving Appearance
   or Settings) shows the theme from before, and a saved one's Delete asks
-  once more. Import, beside New theme, and Export, in the editor beside Save
-  and Cancel, open the system's file dialog and share a theme as a file (see
-  [themes](../themes.md#sharing-themes)); Paste and Copy beside them do the
-  same through the clipboard. A line under the title says how it went. Then
+  once more. The Import menu accepts a theme from a file or the clipboard.
+  The editor's Export and Copy share a theme through a file or the clipboard
+  (see [themes](../themes.md#sharing-themes)). A line under the title says
+  how it went. Then
   Font (`font.rs`): Choose font files opens the system's file dialog for TTF,
   OTF, TTC and WOFF files, which draw the whole window in
   their font; each file is listed with the faces it gave and a Remove, a file
@@ -131,7 +178,10 @@ recording. Each change is kept at once in
   draw its own, and the profile switches, which the core is told of. The
   last, "Show connections on profile cards" (off by default), is the
   window's alone: the floating card lists the connections the profile
-  already carries.
+  already carries. The member list's own section has Show activity cards,
+  which keeps `activity_cards_hidden`, the pref the panel's eye writes. Off,
+  the panel keeps its "Activity — N" heading and its eye, as Discord's does,
+  and a click there shows the cards again.
 - Discord: linking, as the sign-in screen's panel, while none is linked;
   then Unlink in a build with Matrix, hidden channels, reads marked on
   Discord, idle while away, blocked people's messages hidden, and those

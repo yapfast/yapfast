@@ -36,6 +36,83 @@ fn stored(folder: &tempfile::TempDir) -> serde_json::Value {
     .expect("JSON")
 }
 
+#[test]
+fn custom_sounds_show_call_tones_and_keep_files_when_turned_off() {
+    use yapfast_core::themes::media::SoundSlot;
+
+    use crate::custom_sounds::Choice;
+
+    let (mut app, folder) = preview();
+    open(&mut app, Section::Sounds);
+    assert!(!app.layout.voice.adjust_each_sound);
+    assert!(!shows(&app, "Incoming call"));
+    interact(&mut app, |ui| {
+        ui.click("Custom sound set").expect("the switch");
+    });
+    assert!(shows(&app, "Incoming call"));
+    assert!(shows(&app, "Outgoing call"));
+    assert!(!shows(&app, "Uploaded file"));
+
+    interact(&mut app, |ui| {
+        let row = super::last(ui, "Outgoing call");
+        let source = ui
+            .find(
+                |candidate: iced_test::selector::Candidate<'_>| match candidate {
+                    iced_test::selector::Candidate::Text {
+                        content: "Default",
+                        visible_bounds: Some(bounds),
+                        ..
+                    } if (bounds.center_y() - row.y).abs() < 8.0 => Some(bounds.center()),
+                    _ => None,
+                },
+            )
+            .expect("the outgoing call's source");
+        ui.point_at(source);
+        let _ = ui.simulate(iced_test::simulator::click());
+    });
+    // A file or the default, no other set's sounds: the only Glow is the
+    // sound set's, above the rows.
+    assert!(shows(&app, "Custom"));
+    interact(&mut app, |ui| {
+        assert!(super::last(ui, "Glow").y < super::last(ui, "Incoming call").y);
+    });
+    interact(&mut app, |ui| {
+        ui.click("Custom").expect("the file picker option");
+    });
+    assert!(!shows(&app, "Custom"));
+    assert_eq!(
+        app.layout.voice.sound_choice(SoundSlot::Ringback),
+        Choice::Default,
+    );
+    crate::custom_sounds::save(folder.path(), SoundSlot::Ring, &[100, -100]).unwrap();
+    interact(&mut app, |ui| {
+        ui.click("Custom sound set")
+            .expect("turn the custom set off");
+    });
+    assert!(app.layout.voice.custom_sounds.is_empty());
+    let mut reopened = start(&folder, true);
+    open(&mut reopened, Section::Sounds);
+    assert!(!reopened.layout.voice.uses_custom_sounds());
+    assert!(reopened.layout.voice.custom_sounds.is_empty());
+    interact(&mut reopened, |ui| {
+        ui.click("Custom sound set")
+            .expect("turn the custom set back on");
+    });
+    assert!(shows(&reopened, "Uploaded file"));
+    assert_eq!(
+        reopened.layout.voice.sound_choice(SoundSlot::Ring),
+        Choice::File
+    );
+    assert_eq!(
+        reopened.layout.voice.sound_choice(SoundSlot::Ringback),
+        Choice::Default,
+    );
+    reopened.shell.frame.width = 800.0;
+    crate::window_bar::fit_window(&mut reopened);
+    assert!(shows(&reopened, "Outgoing call"));
+    assert!(shows(&reopened, "Uploaded file"));
+}
+
 /// The text glow switch stops a theme's soft edge, and is kept.
 #[test]
 fn the_text_glow_switch_stops_the_soft_edge_and_is_kept() {
@@ -99,19 +176,59 @@ fn a_theme_chosen_in_appearance_shows_at_once_and_is_kept() {
     interact(&mut app, |ui| {
         ui.click("Appearance").expect("the section");
     });
-    assert!(shows(&app, "Catppuccin Latte"), "the themes' tiles");
+    assert!(shows(&app, "Yapfast"), "the first theme family");
     interact(&mut app, |ui| {
-        ui.click("Nord").expect("its tile");
+        ui.click("Sakura").expect("its tile");
     });
-    assert_eq!(app.theme.id, "nord", "at once");
-    assert_eq!(stored(&folder)["theme"], "nord");
+    assert_eq!(app.theme.id, "sakura", "at once");
+    assert_eq!(stored(&folder)["theme"], "sakura");
+    assert!(shows(&app, "Current: Sakura"));
     // Escape closes Settings and lets go of what it held.
     let _ = app.update(Message::Key(
         Key::Named(key::Named::Escape),
         Default::default(),
     ));
     assert!(!app.win.settings.is_open());
-    assert_eq!(start(&folder, true).theme.id, "nord", "the next start too");
+    assert_eq!(
+        start(&folder, true).theme.id,
+        "sakura",
+        "the next start too"
+    );
+}
+
+#[test]
+fn appearance_filters_the_tiles_and_opens_the_import_menu() {
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::Appearance);
+    interact(&mut app, |ui| {
+        ui.click("Yap").expect("a dark theme");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Light").expect("the light filter");
+    });
+    assert!(shows(&app, "Catppuccin"));
+    assert!(shows(&app, "Latte"));
+    assert!(!shows(&app, "Macchiato"));
+    assert!(shows(&app, "Current: Yap"), "selection survives the filter");
+
+    interact(&mut app, |ui| {
+        ui.click("Dark").expect("the dark filter");
+    });
+    assert!(shows(&app, "Macchiato"));
+    assert!(!shows(&app, "Latte"));
+    assert!(!shows(&app, "Custom themes"));
+
+    interact(&mut app, |ui| {
+        ui.click("Import").expect("the import menu");
+    });
+    assert!(shows(&app, "From file"));
+    assert!(shows(&app, "From clipboard"));
+    let _ = app.update(Message::Key(
+        Key::Named(key::Named::Escape),
+        Default::default(),
+    ));
+    assert!(app.win.settings.is_open());
+    assert!(!shows(&app, "From clipboard"));
 }
 
 fn ctrl_shift_t(app: &mut App) {
@@ -244,7 +361,7 @@ fn ctrl_shift_t_lets_go_of_the_creators_preview() {
 fn themes_is_its_own_settings_section_while_appearance_keeps_shortcuts() {
     let (mut app, _folder) = preview();
     open(&mut app, Section::Appearance);
-    assert!(shows(&app, "Catppuccin Latte"), "Appearance's shortcuts");
+    assert!(shows(&app, "Sakura"), "Appearance's shortcuts");
     assert!(!shows(&app, "Marketplace"));
     assert!(!shows(&app, "PERFORMANCE"));
     interact(&mut app, |ui| {
@@ -262,14 +379,23 @@ fn showing_connections_on_cards_is_kept() {
     let (mut app, folder) = preview();
     assert!(!app.layout.prefs.card_connections, "off by default");
     open(&mut app, Section::Appearance);
-    interact(&mut app, |ui| {
-        ui.click("Show connections on profile cards")
-            .expect("the switch");
-    });
+    click_appearance_profile_switch(&mut app, "Show connections on profile cards");
     assert!(app.layout.prefs.card_connections);
     assert_eq!(stored(&folder)["card_connections"], true);
     let again = start(&folder, true);
     assert!(again.layout.prefs.card_connections);
+}
+
+fn click_appearance_profile_switch(app: &mut App, label: &str) {
+    use iced::mouse::{Event, ScrollDelta};
+
+    interact(app, |ui| {
+        ui.point_at(iced::Point::new(500.0, 400.0));
+        ui.simulate([iced::Event::Mouse(Event::WheelScrolled {
+            delta: ScrollDelta::Pixels { x: 0.0, y: -1200.0 },
+        })]);
+        ui.click(label).expect("the switch below the theme grid");
+    });
 }
 
 #[test]
@@ -1475,9 +1601,13 @@ fn preferences_are_kept_across_a_restart() {
     interact(&mut app, |ui| {
         ui.click("Collapse long messages").expect("the switch");
     });
-    interact(&mut app, |ui| {
-        ui.click("Large").expect("the text size");
-    });
+    open(&mut app, Section::Accessibility);
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::TextPx(18),
+    ));
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::KeepTextPx,
+    ));
     assert!(app.layout.prefs.twelve_hour_clock && app.layout.prefs.clock_seconds);
     // The timeline's times follow at once: 9:41:05 PM, say.
     let time = &app.timeline.looks.last().expect("a message").time;
@@ -1486,9 +1616,17 @@ fn preferences_are_kept_across_a_restart() {
         "{time}"
     );
     open(&mut app, Section::Notifications);
-    interact(&mut app, |ui| {
-        ui.click("Flash the taskbar").expect("the switch");
-    });
+    // Only Windows offers it, as Discord's client does.
+    if cfg!(windows) {
+        interact(&mut app, |ui| {
+            ui.click("Flash the taskbar").expect("the switch");
+        });
+    } else {
+        assert!(!shows(&app, "Flash the taskbar"));
+        let _ = app.update(crate::settings::pref_message(
+            crate::settings::Pref::FlashTaskbar(false),
+        ));
+    }
     open(&mut app, Section::Advanced);
     interact(&mut app, |ui| {
         ui.click("Developer Mode").expect("the switch");
@@ -1497,12 +1635,25 @@ fn preferences_are_kept_across_a_restart() {
     let prefs = &again.layout.prefs;
     assert!(prefs.twelve_hour_clock && prefs.clock_seconds);
     assert!(again.layout.collapse_long && again.layout.developer_mode);
-    assert_eq!(prefs.text_size, Some(2));
+    assert_eq!(prefs.text_px(), 18);
     assert_eq!(prefs.flash_taskbar, Some(false));
     // `layout.json` keeps them under the keys older versions wrote.
     let layout = stored(&folder);
     assert_eq!(layout["twelve_hour_clock"], true);
     assert_eq!(layout["flash_taskbar"], false);
+}
+
+/// Appearance's Show activity cards says what the member list's eye left:
+/// one click after the eye hid them shows them again.
+#[test]
+fn show_activity_cards_follows_the_member_lists_eye() {
+    let (mut app, folder) = preview();
+    let _ = app.update(Message::Members(crate::members::Event::HideActivity));
+    assert!(app.client.state().activity_cards_hidden, "the eye hid them");
+    open(&mut app, Section::Appearance);
+    click_appearance_profile_switch(&mut app, "Show activity cards");
+    assert!(!app.client.state().activity_cards_hidden, "shown again");
+    assert_eq!(stored(&folder)["activity_cards_hidden"], false);
 }
 
 #[test]
@@ -1868,6 +2019,137 @@ fn the_theme_command_switches_the_colours_and_keeps_the_choice() {
     assert_eq!(start(&folder, true).theme.id, "sakura");
 }
 
+/// Accessibility shows Discord's sections, the text size at the one older
+/// versions chose, and the animations Messages had; the text size follows
+/// the slider's marks, and the rows take it.
+#[test]
+fn accessibility_keeps_the_text_size_and_the_animations() {
+    let folder = tempfile::tempdir_in(local()).expect("test folder");
+    std::fs::write(
+        folder.path().join("layout.json"),
+        br#"{"text_size":2,"animate":"never"}"#,
+    )
+    .expect("an older layout");
+    let mut app = start(&folder, true);
+    let _ = app.sync();
+    open(&mut app, Section::Accessibility);
+    for words in [
+        "TEXT READABILITY",
+        "Text size in chat",
+        "18px",
+        "REDUCED MOTION",
+        "Enable Reduced Motion",
+        "Sync with computer setting",
+        "PLAY GIFS, EMOJI AND STICKERS",
+    ] {
+        assert!(shows(&app, words), "{words}");
+    }
+    open(&mut app, Section::Messages);
+    assert!(!shows(&app, "PLAY GIFS, EMOJI AND STICKERS"), "moved");
+    open(&mut app, Section::Accessibility);
+    interact(&mut app, |ui| {
+        ui.click("Always").expect("the animations");
+    });
+    assert_eq!(app.layout.prefs.animate, crate::layout::Animate::Always);
+    // A size between two marks goes to the nearest, and is kept as the
+    // slider's let go.
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::TextPx(21),
+    ));
+    assert_eq!(app.layout.prefs.text_px(), 20);
+    assert!(
+        stored(&folder).get("chat_text_size").is_none(),
+        "not while dragged"
+    );
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::KeepTextPx,
+    ));
+    assert_eq!(stored(&folder)["chat_text_size"], 20);
+    assert_eq!(crate::message::text_size(app.ctx()), 20.0);
+}
+
+#[test]
+fn accessibility_keeps_scroll_speed() {
+    let (mut app, folder) = preview();
+    assert_eq!(app.layout.prefs.scroll_speed(), 100);
+    open(&mut app, Section::Accessibility);
+    interact(&mut app, |ui| {
+        ui.click("300%").expect("the scroll speed preset");
+    });
+    assert_eq!(app.layout.prefs.scroll_speed(), 300);
+    assert_eq!(stored(&folder)["scroll_speed"], 300);
+    assert_eq!(start(&folder, true).layout.prefs.scroll_speed(), 300);
+}
+
+/// Enable Reduced Motion stills GIFs, emoji and stickers as Discord's
+/// client does, until they're chosen again; off, they play as chosen.
+/// Synced to the desktop, the desktop's wish decides, and unsyncing keeps
+/// what it said.
+#[test]
+fn reduced_motion_stills_animations_and_can_follow_the_desktop() {
+    use crate::layout::Animate;
+    let (mut app, folder) = preview();
+    app.layout.prefs.animate = Animate::Always;
+    open(&mut app, Section::Accessibility);
+    assert!(!app.layout.reduced_motion(), "off, as today");
+    assert!(!app.layout.sync_reduced_motion, "not synced, as today");
+    interact(&mut app, |ui| {
+        ui.click("Enable Reduced Motion").expect("the switch");
+    });
+    assert!(app.layout.reduced_motion());
+    assert_eq!(app.layout.animate(), Animate::Never, "stilled");
+    assert!(shows(
+        &app,
+        "This setting has been automatically disabled because of your Reduced Motion setting."
+    ));
+    assert_eq!(stored(&folder)["reduce_motion"], true);
+    // Chosen again, they play with reduced motion on.
+    interact(&mut app, |ui| {
+        ui.click("Always").expect("the animations");
+    });
+    assert_eq!(app.layout.animate(), Animate::Always);
+    interact(&mut app, |ui| {
+        ui.click("Enable Reduced Motion").expect("the switch");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Enable Reduced Motion").expect("the switch");
+    });
+    assert_eq!(app.layout.animate(), Animate::Never, "stilled again");
+    interact(&mut app, |ui| {
+        ui.click("Enable Reduced Motion").expect("the switch");
+    });
+    assert_eq!(app.layout.animate(), Animate::Always, "as chosen");
+
+    // Synced, the desktop's wish counts.
+    interact(&mut app, |ui| {
+        ui.click("Sync with computer setting").expect("the switch");
+    });
+    assert!(app.layout.sync_reduced_motion);
+    let _ = app.update(Message::Shell(crate::shell::Event::SystemMotion(Some(
+        true,
+    ))));
+    assert!(app.layout.reduced_motion());
+    assert_eq!(app.layout.animate(), Animate::Never);
+    // Unsynced, the choice is what the desktop last said.
+    interact(&mut app, |ui| {
+        ui.click("Sync with computer setting").expect("the switch");
+    });
+    assert!(!app.layout.sync_reduced_motion);
+    assert!(app.layout.reduced_motion() && app.layout.reduce_motion);
+    // Choosing it stops following the desktop.
+    interact(&mut app, |ui| {
+        ui.click("Sync with computer setting").expect("the switch");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Enable Reduced Motion").expect("the switch");
+    });
+    assert!(!app.layout.sync_reduced_motion && !app.layout.reduced_motion());
+    let layout = stored(&folder);
+    assert_eq!(layout["sync_reduced_motion"], false);
+    assert_eq!(layout["reduce_motion"], false);
+    assert_eq!(layout["animate_stilled"], false);
+}
+
 #[test]
 fn theme_performance_reduced_motion_and_readable_text_are_kept_in_the_layout() {
     let (mut app, folder) = preview();
@@ -2180,4 +2462,33 @@ fn a_theme_review_shows_the_whole_window_in_the_stock_look() {
         Market::CancelReview,
     )));
     assert_eq!(app.theme.id, "nord");
+}
+
+/// Under the desktop's title bar, Appearance turns Discord's bar off and
+/// on again, and the content takes its room; Yapfast's own bar has no such
+/// switch.
+#[test]
+fn discords_bar_under_the_desktops_can_be_turned_off() {
+    let (mut app, folder) = preview();
+    app.shell.own_title_bar = false;
+    app.shell.bar_under_frame = true;
+    open(&mut app, Section::Appearance);
+    let frame = app.shell.frame;
+    assert_eq!(app.window.height, frame.height - crate::window_bar::HEIGHT);
+    interact(&mut app, |ui| {
+        ui.click("Show Discord's bar under it").expect("the switch");
+    });
+    assert!(!app.shell.bar_under_frame);
+    assert_eq!(
+        app.window.height, frame.height,
+        "the content takes its room"
+    );
+    assert_eq!(stored(&folder)["discord_bar"], false);
+    interact(&mut app, |ui| {
+        ui.click("Show Discord's bar under it").expect("the switch");
+    });
+    assert!(app.shell.bar_under_frame);
+    assert_eq!(app.window.height, frame.height - crate::window_bar::HEIGHT);
+    app.shell.own_title_bar = true;
+    assert!(!shows(&app, "Show Discord's bar under it"));
 }

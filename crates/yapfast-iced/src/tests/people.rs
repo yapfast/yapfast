@@ -279,6 +279,114 @@ fn view_reactions_opens_from_a_messages_menu_and_escape_closes_it() {
 }
 
 #[test]
+fn clicking_a_reactions_hover_tooltip_opens_view_reactions_on_that_reaction() {
+    let (mut app, _folder) = preview();
+    let mut item = String::new();
+    change(&mut app, |state| {
+        let messages: Vec<Arc<ChatMessage>> = state
+            .messages
+            .iter()
+            .map(|message| {
+                let mut message = (**message).clone();
+                if message.body == RILEYS {
+                    item = message.item.clone();
+                    message.reactions = vec![
+                        Reaction {
+                            key: "👍".into(),
+                            count: 2,
+                            mine: true,
+                        },
+                        Reaction {
+                            key: "🎉".into(),
+                            count: 5,
+                            mine: false,
+                        },
+                    ];
+                }
+                Arc::new(message)
+            })
+            .collect();
+        state.messages = Arc::new(messages);
+    });
+    let room = app.client.state().selected.clone().expect("selected room");
+    // Hover the less-used reaction so we verify the modal opens on it rather
+    // than defaulting to the most-reacted emoji.
+    let _ = app.update(Message::Timeline(crate::timeline::Event::PointReaction(
+        item.clone(),
+        "👍".into(),
+        true,
+    )));
+    let _ = app.update(Message::Timeline(crate::timeline::Event::ReactionDue(
+        item.clone(),
+        "👍".into(),
+    )));
+    app.client.app.apply(yapfast_core::chat::Event::Reactors {
+        room,
+        item: item.clone(),
+        key: "👍".into(),
+        after: None,
+        limit: yapfast_core::application::TIP_PEOPLE,
+        result: Ok(vec![
+            yapfast_core::chat::Reactor {
+                id: "riley".into(),
+                name: "Riley".into(),
+                me: false,
+                ..Default::default()
+            },
+            yapfast_core::chat::Reactor {
+                id: "me".into(),
+                name: "You".into(),
+                me: true,
+                ..Default::default()
+            },
+        ]),
+    });
+    let tip = ":thumbsup: reacted by Riley and You";
+    assert!(shows(&app, tip), "the hover tooltip shows who reacted");
+    interact(&mut app, |ui| {
+        ui.click(tip).expect("the reaction tooltip");
+    });
+    let window = app.client.state().reactions.as_ref().expect("the window");
+    assert_eq!(window.item, item);
+    assert_eq!(window.key, "👍", "opens on the tooltip's reaction");
+    assert!(
+        app.client.state().hovered_reaction.is_none(),
+        "clicking the tooltip closes it"
+    );
+    // Where the chip takes no click, as while timed out, nor does its
+    // tooltip: Discord's read-only tooltip opens nothing.
+    app.client.dispatch(Action::CloseReactions);
+    change(&mut app, |state| {
+        state.discord_online = true;
+        let open = state.selected.clone();
+        for room in &mut state.rooms {
+            if Some(&room.id) == open.as_ref() {
+                let room = Arc::make_mut(room);
+                room.network = yapfast_core::network::Network::Discord;
+                room.reacts = yapfast_core::chat::Reacts::None;
+            }
+        }
+    });
+    let _ = app.update(Message::Timeline(crate::timeline::Event::PointReaction(
+        item.clone(),
+        "👍".into(),
+        true,
+    )));
+    let _ = app.update(Message::Timeline(crate::timeline::Event::ReactionDue(
+        item.clone(),
+        "👍".into(),
+    )));
+    assert!(shows(&app, tip), "a read-only chip still names who reacted");
+    interact(&mut app, |ui| {
+        ui.click(tip).expect("the reaction tooltip");
+    });
+    assert!(
+        app.client.state().reactions.is_none(),
+        "a read-only tooltip opens nothing"
+    );
+}
+
+#[test]
 fn the_header_shows_and_hides_the_profile_beside_a_dm_and_remembers_it() {
     let (mut app, folder) = preview();
     app.client
@@ -1639,4 +1747,54 @@ fn someone_in_voice_wears_their_server_tag() {
     let _ = app.sync();
     assert!(shows(&app, "Riley"), "Riley under Party");
     assert!(shows(&app, "GUYS"), "with her server tag");
+}
+
+#[test]
+fn a_nitro_avatar_in_the_member_list_plays_only_while_its_row_is_pointed_at() {
+    let (mut app, _folder) = preview();
+    let still = "https://cdn.discordapp.com/avatars/3/a_riley.png?size=128";
+    let gif = "https://cdn.discordapp.com/avatars/3/a_riley.gif?size=128";
+    let party = super::animated_emoji();
+    let mut riley = String::new();
+    change(&mut app, |state| {
+        for members in state.members.iter_mut().flatten() {
+            for member in Arc::make_mut(members).iter_mut() {
+                if member.name == "Riley" {
+                    member.avatar = Some(still.into());
+                    riley = member.id.clone();
+                }
+            }
+        }
+        state.pictures.insert(gif.into(), party.clone());
+    });
+    app.show_roster(false);
+    app.layout.prefs.animate = crate::layout::Animate::Always;
+    let plays = |app: &App| {
+        super::redraw(app);
+        let at = Arc::as_ptr(&party) as usize;
+        app.win
+            .pictures
+            .players
+            .keys()
+            .iter()
+            .any(|key| key.0 == at)
+    };
+    let wanted = |app: &App| app.pictures_shown(false).iter().any(|url| url == gif);
+    assert!(
+        !wanted(&app) && !plays(&app),
+        "held still and not asked for"
+    );
+    let _ = app.update(Message::Members(crate::members::Event::Point(
+        riley.clone(),
+        true,
+    )));
+    assert!(wanted(&app), "asked for while pointed at");
+    assert!(plays(&app), "playing while pointed at");
+    // Animate's Never holds it still, and nothing asks for it.
+    app.layout.prefs.animate = crate::layout::Animate::Never;
+    assert!(!wanted(&app) && !plays(&app));
+    app.layout.prefs.animate = crate::layout::Animate::Always;
+    let _ = app.update(Message::Members(crate::members::Event::Point(riley, false)));
+    assert!(!wanted(&app), "let go once the pointer leaves");
+    assert!(!plays(&app), "and its player with it");
 }

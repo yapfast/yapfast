@@ -300,6 +300,21 @@ impl<'a> Lanes<'a> {
             None => self.timeline.looks.get(row),
         }
     }
+
+    /// Whether `pointed` is a message of the group row `head` starts: its
+    /// author's avatar and decoration play then, as Discord's client plays
+    /// them while the pointer is on any message of the group
+    /// (`ANIMATE_CHAT_AVATAR`, keyed by the group and its author).
+    pub fn group_pointed(self, head: usize, pointed: Option<&str>) -> bool {
+        let Some(pointed) = pointed else {
+            return false;
+        };
+        (head..)
+            .map_while(|row| self.row_look(row))
+            .enumerate()
+            .take_while(|(at, look)| *at == 0 || !look.first)
+            .any(|(_, look)| &*look.item == pointed)
+    }
 }
 
 /// The channel's timeline and the thread's, for what reads rows.
@@ -366,6 +381,8 @@ pub enum Event {
     /// fell due.
     PointReaction(String, String, bool),
     ReactionDue(String, String),
+    /// A reaction's hover tooltip was clicked: open View Reactions on it.
+    OpenReactions(String, String),
     /// An app's button that asks the app, on a message by item, by the
     /// button's id.
     UseButton(String, String),
@@ -375,6 +392,11 @@ pub enum Event {
     /// An app's slash command a row names, by its name: written in the
     /// composer for its list to find.
     UseCommand(String),
+    /// Jump to a message in `room`, such as a forwarded message's original.
+    JumpInRoom {
+        room: String,
+        item: String,
+    },
 }
 
 /// What each of the timeline's events does.
@@ -485,6 +507,17 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             }
             Task::none()
         }
+        Event::OpenReactions(item, key) => {
+            app.pointed.reaction = None;
+            app.client.dispatch(Action::ShowReactions {
+                item,
+                key: Some(key),
+            });
+            Task::batch([
+                app.sync(),
+                iced::widget::operation::focus(crate::app::NOBODY),
+            ])
+        }
         Event::UseButton(item, custom_id) => {
             app.client.dispatch(Action::UseButton { item, custom_id });
             app.sync()
@@ -502,6 +535,10 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 app.sync(),
                 iced::widget::operation::focus(crate::composer::COMPOSER),
             ])
+        }
+        Event::JumpInRoom { room, item } => {
+            app.client.dispatch(Action::JumpInRoom { room, item });
+            app.sync()
         }
     }
 }
