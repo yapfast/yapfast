@@ -69,10 +69,7 @@ pub fn hover_bar<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Option<Element<'
     let act = |act: MenuAct| Message::Menu(crate::menus::Event::Act(act, item.clone(), at));
     let hover_wash = theme.token_colour("actions-hover", theme.wash(0.1));
     let button = |icon: Icon, label: &'static str, message: Message| {
-        ctx.look
-            .icon_button(icon, label, message)
-            .size(BAR_BUTTON, 20)
-            .hover_wash(hover_wash)
+        bar_button(ctx.look, icon, label, message)
     };
     let mut buttons = row![].align_y(Alignment::Center);
     if quick && message.can_pin {
@@ -299,4 +296,19 @@ fn hidden(ctx: crate::ctx::Ctx<'_>, which: Hidden) -> bool {
         let _ = (ctx, which);
         false
     }
+}
+
+/// One of the hover bar's buttons: 32 px, its glyph 20 px, the theme's
+/// `actions-hover` wash under the pointer. A plugin's buttons on the bar are
+/// drawn with it.
+pub fn bar_button<'a, M: Clone + 'a>(
+    look: crate::look::Look<'a>,
+    icon: Icon,
+    label: impl Into<std::borrow::Cow<'a, str>>,
+    message: impl Into<Option<M>>,
+) -> yapfast_iced_kit::controls::IconButton<'a, M> {
+    let theme = look.theme;
+    look.icon_button(icon, label, message)
+        .size(super::BAR_BUTTON, 20)
+        .hover_wash(theme.token_colour("actions-hover", theme.wash(0.1)))
 }

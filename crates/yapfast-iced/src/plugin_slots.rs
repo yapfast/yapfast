@@ -165,13 +165,14 @@ impl Kept {
     }
 
     /// What a drawing of `plugin`'s reads besides its tree.
-    pub fn paint<'a>(&'a self, ctx: Ctx<'a>, plugin: &'a str, slot: Slot) -> Paint<'a> {
+    pub fn paint<'a>(&'a self, ctx: Ctx<'a>, plugin: &'a PluginName, slot: Slot) -> Paint<'a> {
         Paint {
             look: ctx.look,
-            local: self.local(plugin, slot),
+            local: self.local(&plugin.id, slot),
             images: &self.images,
-            plugin,
+            plugin: &plugin.id,
             slot,
+            owner: &plugin.name,
         }
     }
 
@@ -415,7 +416,7 @@ fn draw<'a>(
     subject: &str,
 ) -> Element<'a, Message> {
     plugin_tree::draw(
-        ctx.plugin_kept.paint(ctx, &plugin.id, drawn.slot),
+        ctx.plugin_kept.paint(ctx, plugin, drawn.slot),
         &drawn.tree,
         acted(&plugin.id, drawn.slot, subject),
     )
@@ -429,7 +430,7 @@ fn draw_inline<'a>(
     subject: &str,
 ) -> Element<'a, Message> {
     plugin_tree::draw_inline(
-        ctx.plugin_kept.paint(ctx, &plugin.id, drawn.slot),
+        ctx.plugin_kept.paint(ctx, plugin, drawn.slot),
         &drawn.tree,
         acted(&plugin.id, drawn.slot, subject),
     )
@@ -588,7 +589,7 @@ pub fn dialog<'a>(ctx: Ctx<'a>, subject: &'a str) -> Option<Element<'a, Message>
     if !rest.is_empty() {
         body.push(
             container(plugin_tree::draw_rows(
-                ctx.plugin_kept.paint(ctx, &plugin.id, Slot::Dialog),
+                ctx.plugin_kept.paint(ctx, plugin, Slot::Dialog),
                 rest,
                 acted(&plugin.id, Slot::Dialog, subject),
             ))
@@ -718,16 +719,19 @@ fn rate_strip<'a>(ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
 }
 
 /// The buttons plugins add to a row of Yapfast's own (`slot` is one of
-/// buttons), each plugin's under a tooltip naming it.
+/// buttons), drawn as that row's own buttons and as far apart, each saying
+/// in its tooltip what it does and whose it is.
 pub fn buttons<'a>(ctx: Ctx<'a>, slot: Slot, subject: &'a str) -> Option<Element<'a, Message>> {
-    let mut buttons = row![].spacing(4).align_y(Alignment::Center);
+    let gap = match slot {
+        Slot::Composer => 6,
+        Slot::HoverBar => 0,
+        Slot::CallActions => 12,
+        _ => 4,
+    };
+    let mut buttons = row![].spacing(gap).align_y(Alignment::Center);
     let mut any = false;
     for (drawn, plugin) in shown(ctx, slot) {
-        buttons = buttons.push(named(
-            ctx.look.theme,
-            plugin,
-            draw_inline(ctx, drawn, plugin, subject),
-        ));
+        buttons = buttons.push(draw_inline(ctx, drawn, plugin, subject));
         any = true;
     }
     any.then(|| buttons.into())
@@ -1175,7 +1179,7 @@ pub fn under_message<'a>(
         if let Some(tree) = &decoration.tree {
             part = part.push(
                 container(plugin_tree::draw(
-                    ctx.plugin_kept.paint(ctx, &plugin.id, Slot::Message),
+                    ctx.plugin_kept.paint(ctx, plugin, Slot::Message),
                     tree,
                     acted(&plugin.id, Slot::Message, item),
                 ))
@@ -1235,7 +1239,7 @@ pub fn credit<'a>(theme: &'a Theme, plugin: &PluginName) -> Element<'a, Message>
 
 /// [`credit`]'s words: the name, and "plugin" after it unless the name says
 /// so already.
-fn credit_line(name: &str) -> String {
+pub(crate) fn credit_line(name: &str) -> String {
     if name.to_lowercase().ends_with("plugin") {
         name.to_owned()
     } else {
@@ -1431,21 +1435,6 @@ pub fn picker_tab<'a>(
         .height(Length::Fill)
         .into(),
     )
-}
-
-/// A plugin's buttons, with a tooltip that names the plugin, so a button that
-/// says "Report" can't pass for Yapfast's own.
-fn named<'a>(
-    theme: &'a Theme,
-    plugin: &PluginName,
-    drawn: Element<'a, Message>,
-) -> Element<'a, Message> {
-    tooltip(
-        drawn,
-        controls::tip(theme, from(plugin)),
-        tooltip::Position::Top,
-    )
-    .into()
 }
 
 /// How a plugin's drawing is labelled: its name and id.
