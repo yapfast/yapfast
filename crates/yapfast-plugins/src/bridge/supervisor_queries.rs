@@ -60,6 +60,7 @@ impl Bridge {
             next_body: AtomicU64::new(0),
             oauth_returns: crate::oauth::Returns::default(),
             usage: Mutex::default(),
+            rates: Mutex::default(),
             wake,
         });
         shared.publish();

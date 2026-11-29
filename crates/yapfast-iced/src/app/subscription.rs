@@ -209,8 +209,16 @@ impl App {
             );
         }
         #[cfg(feature = "plugins")]
+        // The warning about a plugin and Discord's limits closes on its own.
+        if self.client.state().plugin_rate_warning.is_some() {
+            subscriptions.push(
+                iced::time::every(Duration::from_secs(1))
+                    .map(|_| Message::PluginRate(crate::plugin_slots::RateAct::Tick)),
+            );
+        }
         // The Installed tab and a plugin's page show what each plugin costs
         // now, which moves every second.
+        #[cfg(feature = "plugins")]
         if self.win.settings.get().is_some_and(|settings| {
             settings.section == Some(crate::settings::Section::Plugins)
                 && (settings.plugins.open.is_some()

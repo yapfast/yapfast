@@ -169,6 +169,7 @@ impl Bridge {
             .iter()
             .map(|(id, usage)| (id.clone(), usage.shown(now)))
             .collect::<HashMap<_, _>>();
+        let rates = shared.rates.lock().unwrap_or_else(PoisonError::into_inner);
         // With no helper running, no instance holds anything, whatever the
         // last report before it left said.
         let running = matches!(self.helper(), bridge::HelperState::Running { .. });
@@ -218,6 +219,8 @@ impl Bridge {
                         .map(|record| log_line(record, clock))
                         .collect(),
                     scope: listed.scope.clone(),
+                    rates: rates.shown(id, now),
+                    discord_requests: rates.requests(id),
                     usage: usage
                         .get(id)
                         .copied()

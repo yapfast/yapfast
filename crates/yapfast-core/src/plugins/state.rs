@@ -762,6 +762,16 @@ impl PluginState {
         self.bridge.off_in(place)
     }
 
+    /// Counts one Discord request made for a plugin, and answers the warning
+    /// to show, if this one is worth one.
+    pub fn note_rate(
+        &self,
+        plugin: &PluginId,
+        note: &crate::plugins::rates::Note,
+    ) -> Option<crate::plugins::rates::Warning> {
+        self.bridge.note_rate(plugin, note)
+    }
+
     /// A number that moves whenever where any plugin runs does.
     pub fn scope_changes(&self) -> u64 {
         self.bridge.scope_changes()

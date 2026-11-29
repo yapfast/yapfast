@@ -261,6 +261,36 @@ impl Chat {
     }
 
     pub(crate) fn command(&mut self, command: Command, events: &UnboundedSender<Event>) {
+        // A plugin's command is carried out as any other, with the account's
+        // requests made for the plugin: whatever it starts holds that copy.
+        #[cfg(feature = "plugins")]
+        if let Command::Discord(DiscordCommand::ForPlugin { plugin, command }) = command {
+            let told = events.clone();
+            let name = plugin.clone();
+            let asker = yapfast_discord::limits::Asker {
+                name: plugin.into(),
+                tell: std::sync::Arc::new(move |note: yapfast_discord::limits::RateNote| {
+                    let _ = told.send(Event::PluginRate {
+                        plugin: name.clone(),
+                        note: crate::plugins::rates::Note {
+                            route: note.route,
+                            held_ms: u64::try_from(note.held.as_millis()).unwrap_or(u64::MAX),
+                            remaining: note.remaining,
+                            limit: note.limit,
+                            refused_ms: note
+                                .refused
+                                .map(|wait| u64::try_from(wait.as_millis()).unwrap_or(u64::MAX)),
+                            global: note.global,
+                        },
+                    });
+                }),
+            };
+            let asking = self.discord.asking_for(asker);
+            let own = std::mem::replace(&mut self.discord, asking);
+            self.command(*command, events);
+            self.discord = own;
+            return;
+        }
         match command {
             Command::Discord(DiscordCommand::Pictures(urls)) => {
                 self.pictures.fetch(&self.discord, urls, events);
@@ -918,6 +948,10 @@ fn plugin_room(discord: &Discord, channels: &Channels, channel: &str) -> String 
 /// Answers a command for Discord while Discord isn't running, which `why`
 /// explains: it fails, so nothing waits on it.
 pub(crate) fn without(command: Command, why: &str, events: &UnboundedSender<Event>) {
+    #[cfg(feature = "plugins")]
+    if let Command::Discord(DiscordCommand::ForPlugin { command, .. }) = command {
+        return without(*command, why, events);
+    }
     let (done, _) = tokio::sync::mpsc::unbounded_channel();
     self::command(command, Err(why), &mut Channels::default(), &done, events);
 }

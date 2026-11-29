@@ -101,6 +101,11 @@ pub struct Installed {
     /// Where it runs: everywhere, unless the person turned it off in some
     /// servers or DMs, or chose the few it runs in.
     pub scope: crate::scopes::Scope,
+    /// Its Discord routes that came close to Discord's limits, reached them
+    /// or went over this session, the worst first, and how many requests it
+    /// made on Discord in all.
+    pub rates: Vec<crate::rates::Shown>,
+    pub discord_requests: u64,
 }
 
 /// What one plugin's code costs, as its row and page show it.
