@@ -1200,7 +1200,48 @@ fn initial<'a, M: Clone + 'a>(theme: &Theme, cell: &'a Cell, side: f32) -> Eleme
     } else {
         (side * 0.3).round()
     };
-    crate::pictures::initial_face(theme, name, &cell.text, side, radius, 1.0)
+    crate::pictures::initial_face(theme, name, &person_key(cell, name), side, radius, 1.0)
+}
+
+/// What a placeholder's tint is keyed on, so one person is one colour in
+/// every row and plugin, as a member is in Yapfast's own lists: the id in
+/// the picture's address (an avatar's, a server icon's), else one in the
+/// cell's own id (`open.123`), else the name's first word, never the whole
+/// of a row's words ("bo left", "bo changed status").
+fn person_key(cell: &Cell, name: &str) -> String {
+    let snowflake = |text: &str| {
+        text.split(|character: char| !character.is_ascii_digit())
+            .find(|run| (15..=21).contains(&run.len()))
+            .map(str::to_owned)
+    };
+    let path = cell.src.split(['?', '#']).next().unwrap_or_default();
+    let segments: Vec<&str> = path.split('/').collect();
+    // `/guilds/<server>/users/<person>/avatars/`: the person, not the server.
+    let after = |word: &str| {
+        segments
+            .iter()
+            .position(|segment| *segment == word)
+            .and_then(|at| segments.get(at + 1))
+            .and_then(|next| snowflake(next))
+    };
+    [
+        "users",
+        "avatars",
+        "icons",
+        "role-icons",
+        "banners",
+        "emojis",
+    ]
+    .iter()
+    .find_map(|word| after(word))
+    .or_else(|| snowflake(&cell.id))
+    .unwrap_or_else(|| {
+        name.split_whitespace()
+            .next()
+            .unwrap_or(name)
+            .trim_matches(|character: char| !character.is_alphanumeric())
+            .to_owned()
+    })
 }
 
 /// What a list shows with nothing in it, centred: its icon (40 px, faint),
@@ -2711,4 +2752,44 @@ pub fn boxed_field<'a, M: Clone + 'a>(
         }
         style
     })
+}
+
+#[cfg(test)]
+mod person_key_tests {
+    use super::*;
+
+    fn cell(text: &str, src: &str, id: &str) -> Cell {
+        serde_json::from_value(serde_json::json!({ "text": text, "src": src, "id": id }))
+            .expect("a cell")
+    }
+
+    #[test]
+    fn one_person_is_one_key_whatever_the_row_says() {
+        let src = "https://cdn.discordapp.com/avatars/123456789012345678/abc.png?size=64";
+        let said = person_key(&cell("bo left", src, ""), "bo left");
+        let again = person_key(&cell("bo changed status to offline", src, ""), "bo changed");
+        assert_eq!(said, "123456789012345678");
+        assert_eq!(said, again);
+    }
+
+    #[test]
+    fn a_servers_user_avatar_is_the_person_not_the_server() {
+        let src = "https://cdn.discordapp.com/guilds/111111111111111111/users/222222222222222222/avatars/h.png";
+        assert_eq!(
+            person_key(&cell("Ada", src, ""), "Ada"),
+            "222222222222222222"
+        );
+    }
+
+    #[test]
+    fn without_a_picture_address_the_id_then_the_first_word_is_the_key() {
+        assert_eq!(
+            person_key(&cell("Ada", "", "open.333333333333333333"), "Ada"),
+            "333333333333333333"
+        );
+        assert_eq!(
+            person_key(&cell("Bo (offline)", "", "row"), "Bo (offline)"),
+            "Bo"
+        );
+    }
 }
