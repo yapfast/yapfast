@@ -135,17 +135,23 @@ recording. Each change is kept at once in
   live preview quality lifts the local preview's 720p and 30 fps caps for the
   next stream, up to its own size and frame rate.
 - Appearance (`appearance.rs`): each theme as a small window in its own
-  colours, as many 150 px or wider across as fit; a click shows one and
-  keeps it. New theme opens the editor on a copy of the theme shown (Start
+  colours, as many 150 px or wider across as fit, grouped by family with
+  a separate group for custom themes. Each group is sorted by name, with
+  Yap pinned first.
+  Long names end in an ellipsis.
+  All, Dark and Light filter the tiles
+  and hide empty groups. A click shows and keeps the theme, and its preview
+  gains a check. Its full name stays beside the filter. New theme opens the
+  editor on a copy of the theme shown (Start
   from takes another, and its name unless it was renamed); each custom
   theme's pencil edits it. A colour's swatch opens its `ColourPad` card and
   its field shows its change at once, or says "Not a colour"; Save keeps the
   theme among the person's own and chooses it, Cancel (or leaving Appearance
   or Settings) shows the theme from before, and a saved one's Delete asks
-  once more. Import, beside New theme, and Export, in the editor beside Save
-  and Cancel, open the system's file dialog and share a theme as a file (see
-  [themes](../themes.md#sharing-themes)); Paste and Copy beside them do the
-  same through the clipboard. A line under the title says how it went. Then
+  once more. The Import menu accepts a theme from a file or the clipboard.
+  The editor's Export and Copy share a theme through a file or the clipboard
+  (see [themes](../themes.md#sharing-themes)). A line under the title says
+  how it went. Then
   Font (`font.rs`): Choose font files opens the system's file dialog for TTF,
   OTF, TTC and WOFF files, which draw the whole window in
   their font; each file is listed with the faces it gave and a Remove, a file

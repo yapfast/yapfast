@@ -9,8 +9,10 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_FILES = ("Cargo.toml", "Cargo.lock", "build.rs", "rust-toolchain.toml", "README.md", "LICENSE", ".gitignore")
-SOURCE_DIRECTORIES = (".cargo", "src", "ui", "packaging", "crates", "scripts", "nix", "vendor", "testing", "docs")
+SOURCE_FILES = ("Cargo.toml", "Cargo.lock", "build.rs", "rust-toolchain.toml", "README.md", "LICENSE", ".gitignore",
+                ".gitattributes")
+SOURCE_DIRECTORIES = (".cargo", "src", "ui", "packaging", "crates", "scripts", "nix", "vendor", "testing", "docs",
+                      "assets/licenses", "themes")
 
 
 def digest(path):
@@ -61,14 +63,14 @@ def source_snapshot(metadata, base, temporary, destination):
     # a nightly's Linux and Windows jobs, zip the same snapshot.
     committed = int(subprocess.check_output(["git", "log", "-1", "--format=%ct"], cwd=ROOT, timeout=30))
     for path in source.rglob("*"):
-        os.utime(path, (committed, committed), follow_symlinks=False)
+        os.utime(path, (committed, committed))
     zip_directory(source, destination)
     return rtc is not None
 
 
 def dependency_notices(metadata, package, licenses, webrtc):
-    """Copies each crate's and libwebrtc's licenses and notices into licenses,
-    and returns the crates' entries for THIRD-PARTY.json, with paths relative
+    """Copies bundled assets' and dependencies' licenses and notices into
+    licenses and returns entries for THIRD-PARTY.json, with paths relative
     to package."""
     dependencies = []
     licenses.mkdir()
@@ -78,6 +80,21 @@ def dependency_notices(metadata, package, licenses, webrtc):
         if license_file(path) or path.name == "README.md":
             shutil.copy2(path, font_notices / path.name)
     shutil.copy2(ROOT / "src/LICENSE-emojibase.txt", licenses / "LICENSE-emojibase.txt")
+    for name, filename, license_id, repository in (
+        ("Built-in theme palettes", "LICENSE-theme-palettes.txt", "MIT", None),
+        ("tokyonight.nvim palette", "LICENSE-tokyonight.nvim.txt", "Apache-2.0",
+         "https://github.com/folke/tokyonight.nvim"),
+    ):
+        notice = licenses / filename
+        shutil.copy2(ROOT / "assets/licenses" / filename, notice)
+        dependencies.append({
+            "name": name,
+            "version": None,
+            "license": license_id,
+            "source": None,
+            "repository": repository,
+            "license_files": [notice.relative_to(package).as_posix()],
+        })
     for item in sorted(metadata["packages"], key=lambda value: (value["name"], value["version"])):
         if item["name"] == "yapfast":
             continue
