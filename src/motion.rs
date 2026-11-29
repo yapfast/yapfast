@@ -17,17 +17,14 @@ pub fn reduced() -> Option<bool> {
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use zbus::{
-        blocking::Connection,
-        zvariant::{OwnedValue, Value},
-    };
+    use zbus::{Connection, OwnedVariant, Variant, block_on};
 
     const PORTAL: &str = "org.freedesktop.portal.Desktop";
     const PATH: &str = "/org/freedesktop/portal/desktop";
     const SETTINGS: &str = "org.freedesktop.portal.Settings";
 
     pub fn reduced() -> Option<bool> {
-        let connection = match Connection::session() {
+        let connection = match block_on(Connection::session()) {
             Ok(connection) => connection,
             Err(error) => {
                 tracing::debug!(%error, "no session bus to read reduced motion from");
@@ -54,36 +51,35 @@ mod linux {
 
     /// One setting from the portal: `ReadOne`, or `Read` on portals older
     /// than its version 2, which wraps the value once more.
-    fn read(connection: &Connection, namespace: &str, key: &str) -> Option<OwnedValue> {
+    fn read(connection: &Connection, namespace: &str, key: &str) -> Option<OwnedVariant> {
         ["ReadOne", "Read"].into_iter().find_map(|method| {
-            let reply = connection
-                .call_method(
-                    Some(PORTAL),
-                    PATH,
-                    Some(SETTINGS),
-                    method,
-                    &(namespace, key),
-                )
-                .ok()?;
+            let reply = block_on(connection.call_method(
+                Some(PORTAL),
+                PATH,
+                Some(SETTINGS),
+                method,
+                &(namespace, key),
+            ))
+            .ok()?;
             reply.body().deserialize().ok()
         })
     }
 
-    fn boolean(value: &Value<'_>) -> Option<bool> {
+    fn boolean(value: &Variant<'_>) -> Option<bool> {
         match value {
-            Value::Bool(on) => Some(*on),
-            Value::Value(inner) => boolean(inner),
+            Variant::Bool(on) => Some(*on),
+            Variant::Variant(inner) => boolean(inner),
             _ => None,
         }
     }
 
     /// KDE's portal gives its settings as they're written, in text.
-    fn number(value: &Value<'_>) -> Option<f64> {
+    fn number(value: &Variant<'_>) -> Option<f64> {
         match value {
-            Value::F64(number) => Some(*number),
-            Value::I32(number) => Some(f64::from(*number)),
-            Value::Str(text) => text.as_str().trim().parse().ok(),
-            Value::Value(inner) => number(inner),
+            Variant::F64(number) => Some(*number),
+            Variant::I32(number) => Some(f64::from(*number)),
+            Variant::Str(text) => text.as_str().trim().parse().ok(),
+            Variant::Variant(inner) => number(inner),
             _ => None,
         }
     }
