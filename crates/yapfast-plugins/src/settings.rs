@@ -1576,6 +1576,46 @@ impl Form {
     }
 }
 
+/// A number brought to the nearest end of a setting's range, and to its
+/// step, when it is past it: how a value from another client, whose slider
+/// went further, still comes over. `None` for anything but a number setting,
+/// or a value that isn't a number.
+pub fn nearest(kind: &Kind, json: &Json) -> Option<Json> {
+    let number = json.as_f64()?;
+    match kind {
+        Kind::Slider(range) | Kind::Number(range) => {
+            let mut near = number;
+            if let Some(min) = range.min {
+                near = near.max(min);
+            }
+            if let Some(max) = range.max {
+                near = near.min(max);
+            }
+            if let (Some(step), Some(base)) = (
+                range.step.filter(|step| *step > 0.0),
+                range.min.or(Some(0.0)),
+            ) {
+                near = base + ((near - base) / step).round() * step;
+                if let Some(max) = range.max {
+                    near = near.min(max);
+                }
+            }
+            serde_json::Number::from_f64(near).map(Json::Number)
+        }
+        Kind::Integer { min, max, .. } => {
+            let mut near = number.round() as i64;
+            if let Some(min) = min {
+                near = near.max(*min);
+            }
+            if let Some(max) = max {
+                near = near.min(*max);
+            }
+            Some(Json::from(near))
+        }
+        _ => None,
+    }
+}
+
 /// Where a plugin's values are kept: `data/<id>/settings.json` in `folder`,
 /// the plugins' folder, `<data>/plugins`.
 pub fn path(folder: &Path, plugin: &str) -> PathBuf {

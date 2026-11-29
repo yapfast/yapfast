@@ -524,6 +524,70 @@ impl PluginState {
         changed
     }
 
+    /// Sets a plugin's settings from another client's, as bringing it over
+    /// does: each value checked by its setting's own rules ([`Form::replace`]),
+    /// a number past a setting's range brought to its nearest end, the rest
+    /// refused with the setting's reason. Stored once, and told to a running
+    /// instance. Answers the keys set, and those refused with why.
+    ///
+    /// [`Form::replace`]: settings::Form::replace
+    pub fn bring_settings(
+        &mut self,
+        plugin: &PluginId,
+        values: &BTreeMap<String, Value>,
+    ) -> (Vec<String>, Vec<(String, String)>) {
+        if values.is_empty() {
+            return (Vec::new(), Vec::new());
+        }
+        let Some(mut form) = self.bridge.form(plugin) else {
+            return (
+                Vec::new(),
+                values
+                    .keys()
+                    .map(|key| (key.clone(), "its settings couldn't be read".to_owned()))
+                    .collect(),
+            );
+        };
+        let mut applied = Vec::new();
+        let mut refused = Vec::new();
+        let mut changed = Vec::new();
+        for (key, value) in values {
+            let tried = form.replace(key, value).or_else(|why| {
+                let nearest = form
+                    .schema
+                    .setting(key)
+                    .and_then(|setting| settings::nearest(&setting.kind, value));
+                match nearest {
+                    Some(nearest) => form.replace(key, &nearest),
+                    None => Err(why),
+                }
+            });
+            match tried {
+                Ok(keys) => {
+                    applied.push(key.clone());
+                    changed.extend(keys);
+                }
+                Err(why) => refused.push((key.clone(), why)),
+            }
+        }
+        if !changed.is_empty() {
+            self.settings.save(plugin.as_str(), &form.values);
+            let held = form.values.to_json();
+            let news: BTreeMap<String, Value> = changed
+                .iter()
+                .filter_map(|key| Some((key.clone(), held.get(key)?.clone())))
+                .collect();
+            self.bridge.settings_news(
+                plugin,
+                SettingsNews {
+                    changed: news,
+                    widget: None,
+                },
+            );
+        }
+        (applied, refused)
+    }
+
     /// `settings.set`: a plugin writes one of its own settings, checked as the
     /// page checks the person's typing; a select takes its option's value. A
     /// list setting is the person's to edit row by row and isn't written

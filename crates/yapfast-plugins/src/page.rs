@@ -35,6 +35,69 @@ pub struct View {
     /// id, which "Turn them back on" restores; empty when nothing is
     /// remembered.
     pub all_off: Vec<String>,
+    /// Bringing plugins over from another client: what was read, only once
+    /// the person asked, and how the bringing went.
+    pub bring: BringView,
+}
+
+/// Bringing plugins over from another client, as the page shows it. Nothing
+/// here exists until the person asks: no folder is looked in on its own.
+#[derive(Clone, Debug, Default)]
+pub struct BringView {
+    /// The clients found when the person asked to look, or the one in the
+    /// folder they chose; `None` until then.
+    pub found: Option<Arc<[crate::bring::Found]>>,
+    /// Why the folder they chose gave nothing.
+    pub problem: Option<String>,
+    pub run: BringRun,
+}
+
+/// Bringing the plugins the person ticked.
+#[derive(Clone, Debug, Default)]
+pub enum BringRun {
+    #[default]
+    Idle,
+    /// `done` of `total`, `name` being the one under way.
+    Working {
+        done: usize,
+        total: usize,
+        name: String,
+    },
+    /// What came over and what didn't, one line each.
+    Done(Arc<[Brought]>),
+}
+
+/// One plugin to bring: the port to install and turn on, and the settings its
+/// import map made of theirs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BringItem {
+    /// The marketplace entry.
+    pub id: String,
+    pub name: String,
+    /// What the other client called it.
+    pub theirs: String,
+    /// Our settings, by key, still to be checked by each setting's rules.
+    pub settings: std::collections::BTreeMap<String, serde_json::Value>,
+    /// Their settings no map names, and those a map couldn't read.
+    pub unknown: Vec<String>,
+}
+
+/// How one plugin came over.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Brought {
+    pub id: String,
+    pub name: String,
+    pub theirs: String,
+    /// Installed (or already there) and on; or why not.
+    pub result: Result<(), String>,
+    /// It was installed already, so only switched on.
+    pub already: bool,
+    /// Our settings set from theirs.
+    pub applied: Vec<String>,
+    /// Ours a value of theirs was given for that the setting refused, and why.
+    pub refused: Vec<(String, String)>,
+    /// Their settings that didn't come over.
+    pub unknown: Vec<String>,
 }
 
 impl View {
@@ -277,6 +340,10 @@ pub struct Listing {
     pub reviewed: bool,
     pub capabilities: Vec<String>,
     pub network: Vec<String>,
+    /// The plugins it ports, and how their settings come over: see
+    /// [`crate::bring`].
+    pub ported_from: Vec<crate::bring::Original>,
+    pub import: Option<Arc<crate::bring::Spec>>,
 }
 
 impl Listing {
@@ -675,6 +742,21 @@ pub enum Request {
     /// Restores the set [`Request::TurnAllOff`] remembered: exactly those on,
     /// and the rest off.
     TurnBackOn,
+    /// Looks in the folders other clients keep their plugins in, read-only.
+    /// Only ever the person's own click.
+    LookForClients,
+    /// Reads the folder (or file) the person chose, instead of looking.
+    ReadClientFolder(PathBuf),
+    /// Installs from the marketplace, turns on and sets up the plugins the
+    /// person ticked. A plugin asking for a powerful permission is installed
+    /// only with `powerful` (the person said they understand).
+    Bring {
+        items: Vec<BringItem>,
+        powerful: bool,
+    },
+    /// Drops what was read from other clients and the summary: the screen
+    /// closed. Nothing of their files is kept.
+    ForgetClients,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1740,6 +1822,32 @@ impl Source for Fixture {
                     };
                 }
             }
+            // The sample looks nowhere on its own either: only a folder it is
+            // handed is read.
+            Request::LookForClients => {
+                self.view.bring.found = Some(Arc::from(Vec::new()));
+            }
+            Request::ReadClientFolder(path) => match crate::bring::read_chosen(&path) {
+                Ok(found) => self.view.bring.found = Some(Arc::from(vec![found])),
+                Err(problem) => self.view.bring.problem = Some(problem),
+            },
+            Request::Bring { items, .. } => {
+                let done: Vec<Brought> = items
+                    .into_iter()
+                    .map(|item| Brought {
+                        applied: item.settings.keys().cloned().collect(),
+                        id: item.id,
+                        name: item.name,
+                        theirs: item.theirs,
+                        result: Ok(()),
+                        already: false,
+                        refused: Vec::new(),
+                        unknown: item.unknown,
+                    })
+                    .collect();
+                self.view.bring.run = BringRun::Done(Arc::from(done));
+            }
+            Request::ForgetClients => self.view.bring = BringView::default(),
         }
     }
 }

@@ -20,6 +20,7 @@
 //! carries it ([`bridge::world::World`]). See `docs/plugins/`.
 
 pub mod bridge;
+pub mod bring;
 mod budget;
 pub mod code_block;
 pub mod devtools;

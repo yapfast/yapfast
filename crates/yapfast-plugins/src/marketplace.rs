@@ -125,6 +125,12 @@ pub struct Entry {
     pub changes: String,
     pub capabilities: Vec<String>,
     pub network: Vec<String>,
+    /// The plugins it ports, as the registry lists them (`ported_from`):
+    /// what bringing plugins over from another client matches by.
+    pub ported_from: Vec<super::bring::Original>,
+    /// How another client's settings for it become its own (`import`),
+    /// when its port says.
+    pub import: Option<Arc<super::bring::Spec>>,
 }
 
 /// The most of an entry's `changes` that is kept, in characters.
@@ -165,6 +171,8 @@ impl Entry {
             reviewed,
             capabilities: self.capabilities.clone(),
             network: self.network.clone(),
+            ported_from: self.ported_from.clone(),
+            import: self.import.clone(),
         }
     }
 
@@ -361,6 +369,18 @@ struct Written {
     changes: Option<String>,
     #[serde(default)]
     permissions: Permissions,
+    #[serde(default)]
+    ported_from: Vec<WrittenOriginal>,
+    #[serde(default)]
+    import: Option<serde_json::Value>,
+}
+
+#[derive(Deserialize)]
+struct WrittenOriginal {
+    #[serde(default, rename = "mod")]
+    family: String,
+    #[serde(default)]
+    name: String,
 }
 
 #[derive(Default, Deserialize)]
@@ -441,6 +461,19 @@ impl Entry {
         {
             return Err(Refusal::Icon(icon.clone()));
         }
+        // A map this Yapfast can't read leaves the plugin listed: only
+        // bringing its settings over is lost.
+        let import =
+            written
+                .import
+                .as_ref()
+                .and_then(|json| match super::bring::Spec::parse(json) {
+                    Ok(spec) => Some(Arc::new(spec)),
+                    Err(error) => {
+                        tracing::warn!(%id, %error, "a listing's import map can't be read");
+                        None
+                    }
+                });
         Ok(Entry {
             kind,
             id,
@@ -460,6 +493,16 @@ impl Entry {
             changes: changes_line(written.changes),
             capabilities: written.permissions.capabilities,
             network: written.permissions.network,
+            ported_from: written
+                .ported_from
+                .into_iter()
+                .filter(|original| !original.name.trim().is_empty())
+                .map(|original| super::bring::Original {
+                    family: super::bring::Family::of_mod(&original.family),
+                    name: original.name,
+                })
+                .collect(),
+            import,
         })
     }
 }
@@ -1112,6 +1155,56 @@ mod tests {
             says.update_over(&same).is_none(),
             "this commit is installed"
         );
+    }
+
+    /// What an entry ports, and its import map, come through to the listing
+    /// the importer matches by; a map that can't be read loses only itself.
+    #[test]
+    fn an_entry_carries_what_it_ports_and_its_import_map() {
+        let file = "plugins/com.example.word-filter.json";
+        let text = entry_text("com.example.word-filter").replacen(
+            "\"api\": 1,",
+            r#""api": 1,
+               "ported_from": [
+                   {"mod": "Vencord", "name": "WordFilter", "url": "https://example.invalid"},
+                   {"mod": "oneko.js (loaded by Vencord)", "name": "oneko.js", "url": "https://example.invalid"},
+                   {"mod": "Vencord", "name": "", "url": "https://example.invalid"}
+               ],
+               "import": {"names": {"BetterDiscord": ["Censor"]},
+                          "settings": {"Vencord": {"words": {"to": "words", "how": "list"}}}},"#,
+            1,
+        );
+        let entry = Entry::parse(&text, file).expect("an entry");
+        assert_eq!(
+            entry.ported_from,
+            [
+                super::super::bring::Original {
+                    family: Some(super::super::bring::Family::Vencord),
+                    name: "WordFilter".into()
+                },
+                super::super::bring::Original {
+                    family: None,
+                    name: "oneko.js".into()
+                }
+            ]
+        );
+        let listing = entry.listing(true);
+        let spec = listing.import.expect("its map");
+        assert_eq!(
+            spec.names_for(super::super::bring::Family::BetterDiscord)
+                .collect::<Vec<_>>(),
+            ["Censor"]
+        );
+        assert_eq!(
+            spec.rules_for(super::super::bring::Family::Equicord).len(),
+            1
+        );
+
+        let broken = text
+            .replacen("\"import\": {", "\"import\": [{", 1)
+            .replacen("}}},", "}}}],", 1);
+        let entry = Entry::parse(&broken, file).expect("still listed");
+        assert!(entry.import.is_none());
     }
 
     /// An entry says whether it is a plugin or a theme. One that doesn't is a

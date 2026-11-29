@@ -65,6 +65,21 @@ pub struct PageState {
     /// starts when the one before was installed, and a plugin whose update
     /// needs the person's review, or fails, ends the rest.
     pub updating: Vec<String>,
+    /// Bringing plugins over from another client.
+    pub bring: BringState,
+}
+
+/// Bringing plugins over: what was read (only when the person asked), the
+/// plugins still to bring, one at a time, and how each went. Dropped with
+/// `Request::ForgetClients` and when the page closes.
+#[derive(Default)]
+pub struct BringState {
+    pub view: page::BringView,
+    pub queue: std::collections::VecDeque<page::BringItem>,
+    pub current: Option<page::BringItem>,
+    pub total: usize,
+    pub done: Vec<page::Brought>,
+    pub powerful: bool,
 }
 
 /// A fetched plugin and the review it waits to show.
@@ -127,12 +142,16 @@ pub enum Ask {
     Bulk {
         id: String,
     },
+    /// One plugin of those being brought over from another client.
+    Bring {
+        id: String,
+    },
 }
 
 impl Ask {
     fn id(&self) -> &str {
         match self {
-            Ask::Install { id } | Ask::Update { id, .. } | Ask::Bulk { id } => id,
+            Ask::Install { id } | Ask::Update { id, .. } | Ask::Bulk { id } | Ask::Bring { id } => id,
         }
     }
 
@@ -165,6 +184,7 @@ impl Application {
             turn_on: run.turn_on,
         });
         view.catalog = self.plugin_page.catalog.clone();
+        view.bring = self.plugin_page.bring.view.clone();
         // What the registry lists is what makes a plugin's origin The
         // marketplace, and what says whether a newer commit is listed. It is
         // read here rather than kept in the row, so a page with no catalog
@@ -325,7 +345,187 @@ impl Application {
                     ..limits
                 })
             }
+            Request::LookForClients => {
+                let found = crate::plugins::bring::look(&crate::plugins::bring::Env::current());
+                self.plugin_page.bring.view.problem = None;
+                self.plugin_page.bring.view.found = Some(Arc::from(found));
+                vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
+            }
+            Request::ReadClientFolder(path) => {
+                let bring = &mut self.plugin_page.bring.view;
+                match crate::plugins::bring::read_chosen(&path) {
+                    Ok(found) => {
+                        bring.problem = None;
+                        bring.found = Some(Arc::from(vec![found]));
+                    }
+                    Err(problem) => {
+                        bring.found = None;
+                        bring.problem = Some(format!("{}: {problem}.", path.display()));
+                    }
+                }
+                vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
+            }
+            Request::Bring { items, powerful } => self.plugins_bring(items, powerful),
+            Request::ForgetClients => {
+                self.plugin_page.bring = BringState::default();
+                vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
+            }
         }
+    }
+
+    /// Starts bringing the ticked plugins over: one at a time, each fetched
+    /// at the commit its listing pins and checked against it, as an install
+    /// from the marketplace is. The ticked list was the review.
+    fn plugins_bring(&mut self, items: Vec<page::BringItem>, powerful: bool) -> Vec<AppEffect> {
+        let bring = &mut self.plugin_page.bring;
+        if bring.current.is_some() || !bring.queue.is_empty() {
+            return Vec::new();
+        }
+        bring.total = items.len();
+        bring.queue = items.into();
+        bring.done.clear();
+        bring.powerful = powerful;
+        let mut effects = self.plugins_bring_next();
+        effects.push(AppEffect::Plugin(crate::application::plugins::Effect::Page));
+        effects
+    }
+
+    /// Takes the next plugin to bring, and fetches it, or finishes at once
+    /// when it is installed already. With none left, the summary shows.
+    fn plugins_bring_next(&mut self) -> Vec<AppEffect> {
+        let mut effects = Vec::new();
+        loop {
+            let Some(item) = self.plugin_page.bring.queue.pop_front() else {
+                let bring = &mut self.plugin_page.bring;
+                bring.current = None;
+                bring.view.run = page::BringRun::Done(Arc::from(std::mem::take(&mut bring.done)));
+                return effects;
+            };
+            let bring = &mut self.plugin_page.bring;
+            bring.view.run = page::BringRun::Working {
+                done: bring.total - bring.queue.len() - 1,
+                total: bring.total,
+                name: item.name.clone(),
+            };
+            let installed = self
+                .plugins_page()
+                .installed
+                .iter()
+                .any(|installed| installed.id == item.id);
+            if installed {
+                effects.extend(self.plugins_bring_finish(item, true));
+                continue;
+            }
+            let entry = self
+                .plugin_page
+                .registry
+                .as_deref()
+                .and_then(|registry| registry.entry(&item.id))
+                .cloned();
+            let Some(entry) = entry else {
+                self.plugins_bring_failed(item, "the marketplace doesn't list it".into());
+                continue;
+            };
+            if self.state.plugins.is_none() {
+                let why = self.plugins_unavailable("it can't be installed");
+                self.plugins_bring_failed(item, why);
+                continue;
+            }
+            self.plugin_page.bring.current = Some(item.clone());
+            let url = entry.url();
+            self.plugin_page
+                .asks
+                .insert(url.clone(), Ask::Bring { id: item.id });
+            if let Some(plugins) = self.state.plugins.as_mut() {
+                plugins.fetch(url);
+            }
+            return effects;
+        }
+    }
+
+    fn plugins_bring_failed(&mut self, item: page::BringItem, why: String) {
+        self.plugin_page.bring.done.push(page::Brought {
+            id: item.id,
+            name: item.name,
+            theirs: item.theirs,
+            result: Err(why),
+            already: false,
+            applied: Vec::new(),
+            refused: Vec::new(),
+            unknown: item.unknown,
+        });
+    }
+
+    /// A plugin being brought was fetched, or wasn't: it is checked against
+    /// its listing and installed, then turned on and set up, and the next
+    /// one is fetched.
+    fn plugins_bring_fetched(
+        &mut self,
+        result: Result<installing::Fetched, String>,
+    ) -> Vec<AppEffect> {
+        let Some(item) = self.plugin_page.bring.current.take() else {
+            return Vec::new();
+        };
+        let mut effects = Vec::new();
+        let outcome = result.and_then(|fetched| {
+            let registry = self.plugin_page.registry.clone();
+            if let Some(entry) = registry.as_deref().and_then(|registry| registry.entry(&item.id)) {
+                registry
+                    .as_deref()
+                    .expect("the entry came from it")
+                    .verify(entry, &fetched)?;
+            }
+            let review = fetched.review();
+            if !review.powerful.is_empty() && !self.plugin_page.bring.powerful {
+                return Err(format!(
+                    "it asks for a powerful permission ({}), and the box saying you understand wasn't ticked",
+                    review.powerful.join("; ")
+                ));
+            }
+            let plugins = self
+                .state
+                .plugins
+                .as_mut()
+                .ok_or_else(|| "the plugin system isn't running".to_owned())?;
+            plugins
+                .install(&fetched.package())
+                .map_err(|error| format!("{error:#}"))
+        });
+        match outcome {
+            Ok(()) => effects.extend(self.plugins_bring_finish(item, false)),
+            Err(why) => self.plugins_bring_failed(item, why),
+        }
+        effects.extend(self.plugins_bring_next());
+        effects
+    }
+
+    /// An installed plugin being brought: turned on, and given the settings
+    /// its map made of theirs, each checked by the setting's own rules. A
+    /// number past a setting's range is brought to its nearest end.
+    fn plugins_bring_finish(&mut self, item: page::BringItem, already: bool) -> Vec<AppEffect> {
+        let Ok(id) = PluginId::parse(&item.id) else {
+            self.plugins_bring_failed(item, "its id isn't a plugin id".into());
+            return Vec::new();
+        };
+        let (applied, refused) = match self.state.plugins.as_mut() {
+            Some(plugins) => plugins.bring_settings(&id, &item.settings),
+            None => (Vec::new(), Vec::new()),
+        };
+        let effects = self.dispatch(AppAction::Plugin(PluginAction::SetEnabled {
+            plugin: id,
+            enabled: true,
+        }));
+        self.plugin_page.bring.done.push(page::Brought {
+            id: item.id,
+            name: item.name,
+            theirs: item.theirs,
+            result: Ok(()),
+            already,
+            applied,
+            refused,
+            unknown: item.unknown,
+        });
+        effects
     }
 
     /// What one Advanced picker asks for: the pair in force with one number
@@ -525,6 +725,9 @@ impl Application {
         result: Result<installing::Fetched, String>,
     ) -> Vec<AppEffect> {
         let ask = self.plugin_page.asks.remove(&url);
+        if matches!(ask, Some(Ask::Bring { .. })) {
+            return self.plugins_bring_fetched(result);
+        }
         let mut effects = Vec::new();
         match result {
             Ok(fetched) => {
@@ -927,6 +1130,11 @@ impl Application {
         self.plugin_page.updating.clear();
         self.plugin_page.asked = false;
         self.plugin_page.open = false;
+        // What was read from other clients goes with the page, unless plugins
+        // are still being brought over.
+        if self.plugin_page.bring.current.is_none() && self.plugin_page.bring.queue.is_empty() {
+            self.plugin_page.bring = BringState::default();
+        }
         let forgot = self.forget_plugin_icons();
         if held || forgot {
             vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
@@ -1506,6 +1714,180 @@ mod tests {
                 assets: Vec::new(),
             })
             .expect("it installs");
+    }
+
+    fn bring_item(id: &str, settings: serde_json::Value) -> page::BringItem {
+        page::BringItem {
+            id: id.into(),
+            name: "Settings".into(),
+            theirs: "TheirSettings".into(),
+            settings: settings
+                .as_object()
+                .expect("an object")
+                .iter()
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect(),
+            unknown: vec!["leftOver".into()],
+        }
+    }
+
+    fn brought(app: &Application) -> Vec<page::Brought> {
+        match &app.plugins_page().bring.run {
+            page::BringRun::Done(done) => done.to_vec(),
+            other => panic!("still {other:?}"),
+        }
+    }
+
+    /// A plugin brought over that is installed already is turned on and set
+    /// up: each value checked by its setting, a number past the range at its
+    /// nearest end, and what can't be used said with why.
+    #[test]
+    fn bringing_an_installed_plugin_turns_it_on_with_their_settings() {
+        let directory = tempfile::tempdir().expect("a data directory");
+        install_with_settings(directory.path());
+        let mut app = Application::default();
+        let (events, _received) = tokio::sync::mpsc::unbounded_channel();
+        app.open_plugins(directory.path(), "0.0.0", events);
+
+        app.plugins_page_request(Request::Bring {
+            items: vec![bring_item(
+                "local.settings",
+                serde_json::json!({"mode": "hide", "shortest": 99, "nope": true, "mode2": 1}),
+            )],
+            powerful: false,
+        });
+        let done = brought(&app);
+        assert_eq!(done.len(), 1);
+        let one = &done[0];
+        assert_eq!(one.result, Ok(()));
+        assert!(one.already, "it was installed");
+        assert_eq!(one.applied, ["mode", "shortest"]);
+        let refused: Vec<&str> = one.refused.iter().map(|(key, _)| key.as_str()).collect();
+        assert_eq!(refused, ["mode2", "nope"]);
+        assert_eq!(one.unknown, ["leftOver"]);
+        // The store writes on a thread of its own, once 500 ms pass without
+        // another change, and the page reads back what it stored.
+        let mut stored = None;
+        for _ in 0..30 {
+            let view = app.plugins_page();
+            let plugin = view.plugin("local.settings").expect("installed");
+            assert!(plugin.enabled, "turned on");
+            stored = Some((
+                plugin.settings.values.get("shortest").cloned(),
+                plugin.settings.values.get("mode").cloned(),
+            ));
+            if stored.as_ref().is_some_and(|(shortest, _)| {
+                *shortest == Some(crate::plugins::settings::Value::Integer(20))
+            }) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert_eq!(
+            stored,
+            Some((
+                Some(crate::plugins::settings::Value::Integer(20)),
+                Some(crate::plugins::settings::Value::Text("hide".into()))
+            )),
+            "99 is past 20: it comes over as 20"
+        );
+    }
+
+    /// A plugin the marketplace doesn't list (or with no marketplace read)
+    /// isn't fetched from anywhere else: the summary says so, and the rest
+    /// carry on.
+    #[test]
+    fn bringing_a_plugin_the_marketplace_doesnt_list_says_why() {
+        let directory = tempfile::tempdir().expect("a data directory");
+        install_with_settings(directory.path());
+        let mut app = Application::default();
+        let (events, _received) = tokio::sync::mpsc::unbounded_channel();
+        app.open_plugins(directory.path(), "0.0.0", events);
+        app.plugins_page_request(Request::Bring {
+            items: vec![
+                bring_item("io.example.missing", serde_json::json!({})),
+                bring_item("local.settings", serde_json::json!({})),
+            ],
+            powerful: false,
+        });
+        let done = brought(&app);
+        assert_eq!(done.len(), 2);
+        assert!(
+            done[0]
+                .result
+                .as_ref()
+                .unwrap_err()
+                .contains("doesn't list")
+        );
+        assert_eq!(done[1].result, Ok(()));
+    }
+
+    /// A fetched plugin being brought is installed without a review of its
+    /// own (the ticked list was it), turned on, and the run moves on.
+    #[test]
+    fn a_fetched_plugin_being_brought_is_installed_and_turned_on() {
+        let directory = tempfile::tempdir().expect("a data directory");
+        let source = tempfile::tempdir().expect("a folder");
+        let module = source.path().join("echo.wasm");
+        std::fs::copy(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../testing/plugins/bad_answer.wasm"),
+            &module,
+        )
+        .expect("a module");
+        std::fs::write(
+            source.path().join("yapfast-plugin.json"),
+            r#"{
+                "api": 1, "id": "local.echo", "name": "Echo", "version": "0.1.0",
+                "wasm": "echo.wasm", "limits": { "memory_pages": 64 },
+                "permissions": { "capabilities": [], "network": [] }
+            }"#,
+        )
+        .expect("its manifest");
+        let mut app = Application::default();
+        let (events, _received) = tokio::sync::mpsc::unbounded_channel();
+        app.open_plugins(directory.path(), "0.0.0", events);
+        let item = bring_item("local.echo", serde_json::json!({}));
+        app.plugin_page.bring.total = 1;
+        app.plugin_page.bring.current = Some(item);
+        app.plugin_page.asks.insert(
+            "file://echo".into(),
+            Ask::Bring {
+                id: "local.echo".into(),
+            },
+        );
+        let fetched = installing::from_wasm(&module).expect("a package");
+        app.plugins_fetched("file://echo".into(), Ok(fetched));
+        let done = brought(&app);
+        assert_eq!(done[0].result, Ok(()), "{done:?}");
+        assert!(!done[0].already);
+        assert!(
+            app.plugins_page()
+                .plugin("local.echo")
+                .is_some_and(|plugin| plugin.enabled)
+        );
+        // Closing the screen keeps nothing of it.
+        app.plugins_page_request(Request::ForgetClients);
+        assert!(matches!(app.plugins_page().bring.run, page::BringRun::Idle));
+        assert!(app.plugins_page().bring.found.is_none());
+    }
+
+    /// Nothing is read from another client unless asked: a page opened and
+    /// closed has looked nowhere.
+    #[test]
+    fn the_page_looks_for_no_client_on_its_own() {
+        let mut app = Application::default();
+        app.plugins_page_request(Request::Open);
+        assert!(app.plugins_page().bring.found.is_none());
+        app.plugins_page_request(Request::ReadClientFolder(
+            "/nonexistent/yapfast-test".into(),
+        ));
+        assert!(app.plugins_page().bring.problem.is_some());
+        app.plugins_page_request(Request::Close);
+        assert!(
+            app.plugins_page().bring.problem.is_none(),
+            "closing forgets it"
+        );
     }
 
     #[test]
