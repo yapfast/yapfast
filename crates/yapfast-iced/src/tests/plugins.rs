@@ -99,6 +99,13 @@ fn an_enabled_plugin_draws_its_buttons_and_slots() {
         !shows(&app, "Window Test plugin"),
         "no caption over the toast"
     );
+    // Settings' switch puts the plugin's name over what it draws.
+    app.layout.plugin_credits = true;
+    assert!(
+        shows(&app, "Window Test plugin"),
+        "the toast names its plugin with the credits on"
+    );
+    app.layout.plugin_credits = false;
 
     // Turned off from Settings, its button goes with the click.
     {

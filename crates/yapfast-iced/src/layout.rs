@@ -111,6 +111,11 @@ pub struct Layout {
     /// requests come close to Discord's rate limits; on unless turned off. The plugin's page says
     /// it either way.
     pub plugin_rate_warnings: Option<bool>,
+    /// Whether what plugins draw says whose it is in a small line over it
+    /// (a card under a message, a notice, a dialog, a picker tab, "Styled by"
+    /// under styled words), as well as on hover. Off by default: plugins'
+    /// drawings look as Yapfast's own, and say whose they are on hover.
+    pub plugin_credits: bool,
     /// How calls are joined: unmuted unless turned off, and deafened.
     pub unmute_on_join: Option<bool>,
     pub deafen_on_join: bool,

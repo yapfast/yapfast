@@ -504,9 +504,13 @@ fn plugin_strip<'a>(
     });
     // A drawing wider than the strip is cut at its edge rather than
     // pushing Dismiss out of the window.
-    let body = container(draw(ctx, drawn, plugin, subject))
-        .width(Length::Fill)
-        .clip(true);
+    let body = container(credited_over(
+        ctx,
+        plugin,
+        draw(ctx, drawn, plugin, subject),
+    ))
+    .width(Length::Fill)
+    .clip(true);
     let dismiss = tooltip(
         controls::action(
             theme,
@@ -578,6 +582,9 @@ pub fn dialog<'a>(ctx: Ctx<'a>, subject: &'a str) -> Option<Element<'a, Message>
         format!("Close \u{b7} {}", credit_line(&plugin.name)),
     );
     let mut body = vec![head];
+    if ctx.layout.plugin_credits {
+        body.push(credit(ctx.look.theme, plugin));
+    }
     if !rest.is_empty() {
         body.push(
             container(plugin_tree::draw_rows(
@@ -1092,11 +1099,13 @@ pub fn author_badges<'a>(
     chips
 }
 
-/// What plugins add under a message's text: each one's line, its card and,
-/// when it styled the text, a word saying so. Each plugin's part is credited
-/// once, by one small line over it naming the plugin, with its id in a
-/// tooltip ([`credit`]). Nothing here reaches the author's line, the time or a
-/// badge: those are drawn above the text, and this is drawn below it.
+/// What plugins add under a message's text: each one's line and its drawing,
+/// as the message's own accessories are, on no ground of their own; a
+/// pointer resting on one names its plugin. With `plugin_credits` on, each
+/// plugin's part has one small line over it naming the plugin ([`credit`]),
+/// and words it styled a line saying so. Nothing here reaches the author's
+/// line, the time or a badge: those are drawn above the text, and this is
+/// drawn below it.
 pub fn under_message<'a>(
     ctx: Ctx<'a>,
     slots: &'a Slots,
@@ -1111,7 +1120,7 @@ pub fn under_message<'a>(
         };
         let inline = &decoration.inline;
         if inline.annotation.is_none() && decoration.tree.is_none() {
-            if !inline.marks.is_empty() {
+            if !inline.marks.is_empty() && ctx.layout.plugin_credits {
                 // Styled words alone: the credit is the whole of it.
                 shown = shown.push(credited(
                     theme,
@@ -1122,10 +1131,13 @@ pub fn under_message<'a>(
             }
             continue;
         }
-        // The credit over the plugin's part, so a translation reads as the
-        // plugin's and never as more of what the author wrote, and the card
-        // under it carries no second name.
-        let mut part = column![credit(theme, plugin)].spacing(3);
+        // With the credits on, a line over the plugin's part names it, so a
+        // translation reads as the plugin's and never as more of what the
+        // author wrote; off, the part says so on hover.
+        let mut part = column![].spacing(3);
+        if ctx.layout.plugin_credits {
+            part = part.push(credit(theme, plugin));
+        }
         if let Some(annotation) = &inline.annotation {
             let tone = annotation
                 .colour
@@ -1144,29 +1156,28 @@ pub fn under_message<'a>(
         }
         if let Some(tree) = &decoration.tree {
             part = part.push(
-                container(
-                    container(plugin_tree::draw(
-                        ctx.plugin_kept.paint(ctx, &plugin.id, Slot::Message),
-                        tree,
-                        acted(&plugin.id, Slot::Message, item),
-                    ))
-                    .width(Length::Fill)
-                    .clip(true),
-                )
-                .padding(8)
-                .max_width(520)
-                .style(move |_| style::rounded(theme.raised, 8)),
+                container(plugin_tree::draw(
+                    ctx.plugin_kept.paint(ctx, &plugin.id, Slot::Message),
+                    tree,
+                    acted(&plugin.id, Slot::Message, item),
+                ))
+                .width(Length::Fill)
+                .clip(true),
             );
         }
-        shown = shown.push(part);
+        shown = shown.push(if ctx.layout.plugin_credits {
+            part.into()
+        } else {
+            named_on_rest(theme, plugin, part.into())
+        });
         any = true;
     }
     any.then(|| container(shown).padding(Padding::ZERO.top(4)).into())
 }
 
 /// What the plugin that replaces a built-in part (`ui.parts.replace`) draws in
-/// its place, credited with a small line over it, or, where there is no room
-/// for a line, in a tooltip; `None` while it hasn't drawn, and Yapfast's own
+/// its place, named in a tooltip, or with `plugin_credits` on and room for
+/// it (`line`), by a small line over it; `None` while it hasn't drawn, and Yapfast's own
 /// part shows.
 pub fn replaced<'a>(
     ctx: Ctx<'a>,
@@ -1183,8 +1194,10 @@ pub fn replaced<'a>(
         .find(|(_, plugin)| plugin.id == owner.id)?;
     let body = draw(ctx, drawn, plugin, subject);
     let theme = ctx.look.theme;
-    Some(if line {
+    Some(if line && ctx.layout.plugin_credits {
         column![credit(theme, plugin), body].spacing(4).into()
+    } else if line {
+        named_on_rest(theme, plugin, body)
     } else {
         tooltip(
             body,
@@ -1219,6 +1232,41 @@ fn credited<'a>(theme: &'a Theme, plugin: &PluginName, words: String) -> Element
         controls::tip(theme, format!("Plugin {}", plugin.id)),
         tooltip::Position::Top,
     )
+    .into()
+}
+
+/// `body` with the plugin's credit line over it when `plugin_credits` is on.
+fn credited_over<'a>(
+    ctx: Ctx<'a>,
+    plugin: &PluginName,
+    body: Element<'a, Message>,
+) -> Element<'a, Message> {
+    if ctx.layout.plugin_credits {
+        column![credit(ctx.look.theme, plugin), body]
+            .spacing(4)
+            .into()
+    } else {
+        body
+    }
+}
+
+/// How long the pointer rests on a plugin's part under a message before it
+/// is named: long enough that passing over a message names nothing.
+const NAMED_AFTER: std::time::Duration = std::time::Duration::from_millis(700);
+
+/// `part`, its plugin named in a tooltip once the pointer rests on it.
+fn named_on_rest<'a>(
+    theme: &'a Theme,
+    plugin: &PluginName,
+    part: Element<'a, Message>,
+) -> Element<'a, Message> {
+    tooltip(
+        part,
+        controls::tip(theme, format!("From the {}", credit_line(&plugin.name))),
+        tooltip::Position::Top,
+    )
+    .gap(4)
+    .delay(NAMED_AFTER)
     .into()
 }
 
@@ -1350,14 +1398,17 @@ pub fn picker_tab<'a>(
     let (drawn, name) = shown(ctx, Slot::PickerTab)
         .into_iter()
         .find(|(_, name)| name.id == plugin)?;
-    let theme = ctx.look.theme;
+    // As the picker's own tabs: its drawing from the panel's edge, the
+    // plugin named by its tab's tooltip (or a line over it, with the
+    // credits on).
     Some(
-        column![
-            credit(theme, name),
-            scrollable(container(draw(ctx, drawn, name, subject)).padding([0, 8]))
-                .height(Length::Fill),
-        ]
-        .spacing(8)
+        column![credited_over(
+            ctx,
+            name,
+            scrollable(draw(ctx, drawn, name, subject))
+                .height(Length::Fill)
+                .into(),
+        )]
         .padding(12)
         .height(Length::Fill)
         .into(),

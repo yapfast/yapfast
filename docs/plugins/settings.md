@@ -352,6 +352,16 @@ limits pace the plugin as they pace the person, and the person decides.
 What goes through the gateway (a status, joining a call) is the
 session's and isn't counted.
 
+## Naming the plugin
+
+What a plugin draws looks as Yapfast's own does: no caption over it. Each
+surface names its plugin on hover instead ([the interface](interface.md#slots)).
+Settings → Plugins → Advanced → Look has **Name the plugin over what it draws**,
+off until turned on and kept in `layout.json` (`plugin_credits`): on, a small
+*Name plugin* line sits over a plugin's drawings under messages, its notices,
+dialogs, picker tabs and the parts it replaces, and *Styled by Name* under words
+it styled.
+
 ## Devtools
 
 Settings → Plugins → Advanced has **Plugin devtools**, off until turned on and

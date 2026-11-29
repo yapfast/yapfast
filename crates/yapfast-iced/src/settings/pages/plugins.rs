@@ -343,6 +343,7 @@ pub enum PluginEvent {
     SetHeavyMemory(u32),
     /// The corner's warning when a plugin nears Discord's rate limits.
     SetRateWarnings(bool),
+    SetCredits(bool),
 }
 
 /// The orders the Installed tab lists plugins in, within its on and off
@@ -858,6 +859,10 @@ impl Settings {
                 PluginEvent::SetRateWarnings(on) => {
                     cx.layout.plugin_rate_warnings = Some(on);
                     cx.keep("plugin_rate_warnings", on);
+                }
+                PluginEvent::SetCredits(on) => {
+                    cx.layout.plugin_credits = on;
+                    cx.keep("plugin_credits", on);
                 }
                 PluginEvent::SetHeavyCpu(percent) => {
                     self.plugins.dropdown = None;
@@ -1629,6 +1634,23 @@ impl<'a> Page<'a> {
                         theme.danger,
                     ),
                 ],
+            ),
+            section(
+                theme,
+                "LOOK",
+                [form::switch(
+                    "Name the plugin over what it draws",
+                    self.cx.layout.plugin_credits,
+                    Some(plugin_message(PluginEvent::SetCredits(
+                        !self.cx.layout.plugin_credits,
+                    ))),
+                )
+                .description(
+                    "A small line with the plugin's name over its cards under messages, its \
+                     notices, dialogs and picker tabs, and under words it styled. Off, they \
+                     look as Yapfast's own, and pointing at one names its plugin.",
+                )
+                .view(look)],
             ),
             section(
                 theme,

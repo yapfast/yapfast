@@ -209,9 +209,10 @@ application, and a change applies where Yapfast already builds that part:
   hidden. A part a manifest replaces is drawn by its plugin, through the slot
   of the part's own name (`sidebar.banner`, `account.identity`,
   `timeline.intro`), in the box Yapfast's own part takes, so nothing around it
-  moves; until the plugin draws, Yapfast's own part shows. The banner and the
-  welcome carry the small *Name plugin* line over what it drew, and the
-  account's name, which has no room for one, says so in its tooltip; the
+  moves; until the plugin draws, Yapfast's own part shows. Each names its
+  plugin in a tooltip; with **Name the plugin over what it draws** on
+  (`plugin_credits`) the banner and the welcome carry a small *Name plugin*
+  line over what it drew too; the
   picture, the status menu and the call buttons beside it stay Yapfast's, and
   a DM's welcome, which holds Block, isn't replaced.
 - **Sizes.** `text-size` is the timeline's text size, in place of the one
@@ -423,7 +424,7 @@ When a row comes on screen, the parent asks the plugin for that row with
 
 | Part | What it does | Needs |
 | --- | --- | --- |
-| `tree` | A small card under the message, drawn from the widget set, under the plugin's credit line | `decorate` |
+| `tree` | A small drawing under the message, from the widget set, as its own accessories are | `decorate` |
 | `annotation` | One line under the text, such as a translation or a tag: `{ "text": "hello (French)", "tone": "muted" }`, at most 280 characters, in `normal`, `muted`, `accent`, `success` or `warning` | `messages.read` |
 | `marks` | Styles over words the text already says: `[{ "text": "bonjour", "style": "highlight" }]`, at most 16, each naming 1 to 200 characters, styled `bold`, `italic`, `strike`, `highlight`, `spoiler` (covered until clicked, as a spoiler is), `link` (with `"url"`, an `http` or `https` address, which asks before it leaves as a masked link does), `wiggle` or `rainbow` (the letters bob, or run through the rainbow, 20 frames a second while the row is on screen, and still when pictures don't play); any mark may carry a `"tooltip"` shown while the pointer is on its words | `messages.read` |
 | `pictures` | Small pictures set into the text, before (or with `"after": true` after) words it says or a person's mentions: `[{ "src": "https://cdn.discordapp.com/avatars/1/a.png", "mention": "1", "round": true }]` or `{ "src": "emoji:<id>", "text": "France", "after": true }`; `src` is a Discord CDN address (`cdn.discordapp.com`, `media.discordapp.net`, fetched through Yapfast's own session) or `emoji:<id>`; at most 16, each with an optional `tooltip` | `messages.read` |
@@ -437,8 +438,11 @@ what it always said.
 
 **What it can never touch.** The author's line, the time, the reply line and
 Yapfast's own badges are drawn above the text, and nothing in the answer reaches
-them: a plugin's line and card are drawn under the text, under one small credit
-line, *Translator plugin*, with the plugin's id in its tooltip, and a mark
+them: a plugin's line and drawing are drawn under the text, as the message's
+own accessories, on no ground of their own, and name their plugin once the
+pointer rests on them (with **Name the plugin over what it draws** on, under one
+small credit line, *Translator plugin*, with the plugin's id in its tooltip),
+and a mark
 names words rather than offsets, so it styles what the message says and can't
 say anything it doesn't. A mark never applies to a mention, a custom emoji, a
 spoiler or a code block, so it can't dress one up as another. On a web link's
@@ -447,8 +451,9 @@ by, so its words are never covered or sent somewhere else. A mark has
 no tone at all, so nothing a plugin styles looks like Yapfast's warning or
 danger. A `link` mark's words always ask before they leave, since they aren't
 the address, and a `spoiler` mark is counted apart from the message's own
-spoilers, so revealing one never reveals the other. A message a plugin styled without adding a line says so under the text,
-*Styled by Translator*. An annotation in a tone Yapfast keeps for itself, a mark
+spoilers, so revealing one never reveals the other. With the credits on, a
+message a plugin styled without adding a line says so under the text, *Styled
+by Translator*. An annotation in a tone Yapfast keeps for itself, a mark
 list past its cap, or text with a control or direction character is dropped
 where it arrives and the rest of the answer still draws.
 
@@ -673,7 +678,7 @@ count of changes moved, and only the message rows whose decorations changed.
 | Voice panel | `voice.panel` | In the voice panel over the account while in a call, on a line under Yapfast's buttons | 3 buttons | 4 | 64 |
 | Account panel | `account.panel` | Over the account at the sidebar's foot, always shown, in or out of a call: 12 px in with a line under it, as Vencord's players there, the plugin named in a tooltip beside it: a small player, a status, buttons | Any widget | 2 | 64 |
 | Call controls | `call.actions` | In a call's controls, after a line, before Leave | 2 buttons | 2 | 64 |
-| Picker tab | `picker.tab` | A tab of the composer's emoji and sticker picker, named by the plugin, after Yapfast's three | Any widget | 4 | 256 |
+| Picker tab | `picker.tab` | A tab of the composer's emoji and sticker picker, named by the plugin, after Yapfast's three, its drawing from the panel's edge | Any widget | 4 | 256 |
 | Settings page | `settings.page` | The plugin's own page under Settings → Plugins ([settings](settings.md#a-plugins-own-page)) | Any widget | its own | 256 |
 | Sidebar banner | `sidebar.banner` | In place of a server's banner over its channels, for the plugin whose manifest replaces it | Any widget | 1 | 64 |
 | Account | `account.identity` | In place of the account's name over the voice panel, the same way | Any widget | 1 | 64 |
@@ -684,10 +689,13 @@ the first to draw there show, and the others' trees wait until one of them goes,
 so no crowd of plugins pushes Yapfast's own controls away. A slot of buttons
 keeps that many of one plugin's buttons (`Slot::buttons_each`) and drops the
 rest of its tree. *Tree* is the most rows and cells the slot takes. Every surface
-names the plugin: a card says *Name plugin* over what it drew, with the id in its
-tooltip, a button and
-a picker's tab say it in their tooltip, a menu row under its label and a
-profile section in its heading. With no plugin enabled `AppState::plugin_slots`
+names the plugin, without a caption a native surface doesn't have: a notice's
+Dismiss and a dialog's close button say it in their tooltips, as a button and a
+picker's tab do, a drawing under a message once the pointer rests on it, a menu
+row under its label where another row has its words, and a profile section in
+its title when the drawing gives none. **Name the plugin over what it draws** in
+Settings → Plugins → Advanced (`plugin_credits`) puts a small *Name plugin* line
+over drawings under messages, notices, dialogs and picker tabs as well. With no plugin enabled `AppState::plugin_slots`
 is `None` and each surface pays one test of it.
 
 The header buttons and rail items of a manifest, and the member list's badges
