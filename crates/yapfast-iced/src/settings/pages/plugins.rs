@@ -313,6 +313,131 @@ pub enum PluginEvent {
     },
     SetMemoryBudget(u32),
     SetIdleMinutes(u32),
+    /// The Installed tab's order, as `layout.json` keeps it.
+    SortInstalled(Sort),
+    /// What marks a plugin heavy: a share of one core in percent, a memory in
+    /// MiB; `u32::MAX` never.
+    SetHeavyCpu(u32),
+    SetHeavyMemory(u32),
+}
+
+/// The orders the Installed tab lists plugins in, within its on and off
+/// groups.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Sort {
+    #[default]
+    Name,
+    /// The most processor time in the last ten seconds first.
+    CpuNow,
+    Memory,
+    /// The most processor time since Yapfast started first.
+    CpuTotal,
+}
+
+#[cfg(feature = "plugins")]
+impl Sort {
+    const ALL: [Sort; 4] = [Sort::Name, Sort::CpuNow, Sort::Memory, Sort::CpuTotal];
+
+    /// What `layout.json` keeps.
+    fn key(self) -> &'static str {
+        match self {
+            Sort::Name => "name",
+            Sort::CpuNow => "cpu",
+            Sort::Memory => "memory",
+            Sort::CpuTotal => "total",
+        }
+    }
+
+    fn of(key: &str) -> Sort {
+        Sort::ALL
+            .into_iter()
+            .find(|sort| sort.key() == key)
+            .unwrap_or_default()
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Sort::Name => "Name",
+            Sort::CpuNow => "Processor, last 10 s",
+            Sort::Memory => "Memory",
+            Sort::CpuTotal => "Processor, since start",
+        }
+    }
+}
+
+/// The steps a plugin's heavy marks are chosen from: a share of one core over
+/// the last ten seconds, in percent, and a memory, in MiB. `u32::MAX` is never.
+#[cfg(feature = "plugins")]
+const HEAVY_CPU: [u32; 7] = [1, 2, 5, 10, 25, 50, u32::MAX];
+#[cfg(feature = "plugins")]
+const HEAVY_MEMORY: [u32; 7] = [8, 16, 32, 64, 128, 256, u32::MAX];
+/// What marks a plugin heavy until the person picks: 5% of a core, 64 MiB.
+#[cfg(feature = "plugins")]
+const HEAVY_CPU_DEFAULT: u32 = 5;
+#[cfg(feature = "plugins")]
+const HEAVY_MEMORY_DEFAULT: u32 = 64;
+
+/// Why a plugin is heavy, if it is: what it took over the thresholds.
+#[cfg(feature = "plugins")]
+fn heavy(usage: &page::Usage, cpu_percent: u32, memory_mib: u32) -> Option<String> {
+    let mut why = Vec::new();
+    if cpu_percent != u32::MAX && usage.recent_percent() > f64::from(cpu_percent) {
+        why.push(format!(
+            "{} of a processor core over the last 10 s",
+            percent(usage.recent_percent())
+        ));
+    }
+    if memory_mib != u32::MAX
+        && usage
+            .memory
+            .is_some_and(|bytes| bytes > u64::from(memory_mib) << 20)
+    {
+        why.push(format!(
+            "{} of memory",
+            page::bytes(usage.memory.unwrap_or_default())
+        ));
+    }
+    (!why.is_empty()).then(|| why.join(" and "))
+}
+
+/// A share of a processor core, as `0.4%`, `12%`.
+#[cfg(feature = "plugins")]
+fn percent(value: f64) -> String {
+    if value > 0.0 && value < 0.1 {
+        "under 0.1%".to_owned()
+    } else if value < 10.0 {
+        format!("{value:.1}%")
+    } else {
+        format!("{value:.0}%")
+    }
+}
+
+/// An amount of processor time, as `38 ms`, `4.2 s`, `3 min 5 s`.
+#[cfg(feature = "plugins")]
+fn processor(time: std::time::Duration) -> String {
+    let ms = time.as_millis();
+    if ms < 1_000 {
+        format!("{ms} ms")
+    } else if ms < 60_000 {
+        format!("{:.1} s", time.as_secs_f64())
+    } else {
+        let secs = time.as_secs();
+        format!("{} min {} s", secs / 60, secs % 60)
+    }
+}
+
+/// A count with thousands marked, as `9,812`.
+#[cfg(feature = "plugins")]
+fn count(value: u64) -> String {
+    let digits = value.to_string();
+    let mut out = String::new();
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
 }
 
 /// The Installed tab's search field, which Ctrl+F focuses on that tab.
@@ -665,6 +790,21 @@ impl Settings {
                 PluginEvent::SetMemoryBudget(mib) => {
                     cx.plugin_request(Request::SetMemoryBudget(mib));
                 }
+                PluginEvent::SortInstalled(sort) => {
+                    self.plugins.dropdown = None;
+                    sort.key().clone_into(&mut cx.layout.plugin_sort);
+                    cx.keep("plugin_sort", sort.key());
+                }
+                PluginEvent::SetHeavyCpu(percent) => {
+                    self.plugins.dropdown = None;
+                    cx.layout.plugin_heavy_cpu = Some(percent);
+                    cx.keep("plugin_heavy_cpu", percent);
+                }
+                PluginEvent::SetHeavyMemory(mib) => {
+                    self.plugins.dropdown = None;
+                    cx.layout.plugin_heavy_memory = Some(mib);
+                    cx.keep("plugin_heavy_memory", mib);
+                }
                 PluginEvent::SetIdleMinutes(minutes) => {
                     cx.plugin_request(Request::SetIdleMinutes(minutes));
                 }
@@ -951,14 +1091,52 @@ impl<'a> Page<'a> {
             .collect();
         let mut parts = vec![self.installed_search(theme)];
         let total = view.installed.len();
-        parts.push(form::note(
-            theme,
-            if query.trim().is_empty() {
-                format!("{total} installed")
-            } else {
-                format!("{} of {total}", matching.len())
-            },
-        ));
+        let (cpu_mark, memory_mark) = self.heavy_marks();
+        let heavy_count = view
+            .installed
+            .iter()
+            .filter(|plugin| heavy(&plugin.usage, cpu_mark, memory_mark).is_some())
+            .count();
+        let counted = if query.trim().is_empty() {
+            format!("{total} installed")
+        } else {
+            format!("{} of {total}", matching.len())
+        };
+        let counted = match heavy_count {
+            0 => counted,
+            heavy => format!("{counted} \u{b7} {heavy} heavy"),
+        };
+        let sort = Sort::of(&self.cx.layout.plugin_sort);
+        let sorting = self.s.plugins.dropdown.as_deref() == Some("sort");
+        parts.push(
+            row![
+                container(form::note(theme, counted)).width(Length::Fill),
+                text("Sort by").size(13).color(theme.muted),
+                form::dropdown(
+                    Sort::ALL
+                        .iter()
+                        .map(|sort| sort.label().to_owned())
+                        .collect(),
+                    Sort::ALL.iter().position(|each| *each == sort),
+                    sorting,
+                    plugin_message(PluginEvent::Dropdown(if sorting {
+                        None
+                    } else {
+                        Some("sort".to_owned())
+                    })),
+                    |index| {
+                        plugin_message(PluginEvent::SortInstalled(
+                            Sort::ALL.get(index).copied().unwrap_or_default(),
+                        ))
+                    },
+                )
+                .width(Length::Fixed(SELECT_WIDTH))
+                .view(look),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into(),
+        );
         if matching.is_empty() {
             parts.push(list_card(
                 theme,
@@ -994,7 +1172,12 @@ impl<'a> Page<'a> {
                         .drawn_by(&plugin.id, yapfast_core::plugins::slots::Slot::SettingsPage)
                         .is_some()
                 });
-            let row = installed_row(look, plugin, page);
+            let row = installed_row(
+                look,
+                plugin,
+                page,
+                heavy(&plugin.usage, cpu_mark, memory_mark),
+            );
             // The activity a plugin shows on the profile, which everyone
             // sees, is said under it here, where it can be turned off.
             match showing.filter(|shown| shown.plugin.as_str() == plugin.id) {
@@ -1012,8 +1195,20 @@ impl<'a> Page<'a> {
         };
         // Plugins that are on come first, under their own heading; the rest
         // follow in their own group.
-        let (on, off): (Vec<&Installed>, Vec<&Installed>) =
+        let (mut on, mut off): (Vec<&Installed>, Vec<&Installed>) =
             matching.into_iter().partition(|plugin| plugin.enabled);
+        // The view lists them by id; a sort by what they cost puts the most
+        // first, and ties keep that order.
+        for group in [&mut on, &mut off] {
+            match sort {
+                Sort::Name => group.sort_by_cached_key(|plugin| plugin.name.to_lowercase()),
+                Sort::CpuNow => {
+                    group.sort_by_key(|plugin| std::cmp::Reverse(plugin.usage.recent_cpu));
+                }
+                Sort::Memory => group.sort_by_key(|plugin| std::cmp::Reverse(plugin.usage.memory)),
+                Sort::CpuTotal => group.sort_by_key(|plugin| std::cmp::Reverse(plugin.usage.cpu)),
+            }
+        }
         for (heading, group) in [("TURNED ON", on), ("TURNED OFF", off)] {
             if group.is_empty() {
                 continue;
@@ -1226,6 +1421,65 @@ impl<'a> Page<'a> {
             ));
         }
         runtime.extend([budget_row, idle_row]);
+        let (cpu_mark, memory_mark) = self.heavy_marks();
+        let mark = |steps: &'static [u32; 7],
+                    current: u32,
+                    key: &'static str,
+                    label: &'static str,
+                    what: &'static str,
+                    unit: &'static str,
+                    set: fn(u32) -> PluginEvent| {
+            let chosen = self.s.plugins.dropdown.as_deref() == Some(key);
+            list_row(
+                labelled(theme, label, what),
+                Some(
+                    form::dropdown(
+                        steps
+                            .iter()
+                            .map(|step| {
+                                if *step == u32::MAX {
+                                    "Never".to_owned()
+                                } else {
+                                    format!("{step}{unit}")
+                                }
+                            })
+                            .collect(),
+                        steps.iter().position(|step| *step == current),
+                        chosen,
+                        plugin_message(PluginEvent::Dropdown(if chosen {
+                            None
+                        } else {
+                            Some(key.to_owned())
+                        })),
+                        move |index| {
+                            plugin_message(set(steps.get(index).copied().unwrap_or(current)))
+                        },
+                    )
+                    .width(Length::Fixed(ACTIONS))
+                    .view(look),
+                ),
+            )
+        };
+        let heavy_rows = vec![
+            mark(
+                &HEAVY_CPU,
+                cpu_mark,
+                "heavy-cpu",
+                "Heavy on the processor",
+                "A plugin whose code took more than this share of one core over the last 10 seconds is marked heavy.",
+                "%",
+                PluginEvent::SetHeavyCpu,
+            ),
+            mark(
+                &HEAVY_MEMORY,
+                memory_mark,
+                "heavy-memory",
+                "Heavy on memory",
+                "A plugin holding more memory than this is marked heavy.",
+                " MiB",
+                PluginEvent::SetHeavyMemory,
+            ),
+        ];
         vec![
             section(
                 theme,
@@ -1297,6 +1551,7 @@ impl<'a> Page<'a> {
                 .view(look)],
             ),
             section(theme, "RUNTIME", [list_card(theme, runtime)]),
+            section(theme, "HEAVY PLUGINS", [list_card(theme, heavy_rows)]),
         ]
     }
 
@@ -1326,6 +1581,7 @@ impl<'a> Page<'a> {
         if let Some(actions) = self.plugin_actions(theme, plugin) {
             parts.push(actions);
         }
+        parts.push(self.usage_section(theme, plugin));
         if !plugin.capabilities.is_empty() || !plugin.grants.is_empty() {
             // The hosts it declared and those allowed in the popup are here
             // too, each with its Revoke, so "Don't ask again" can be taken back.
@@ -1423,6 +1679,74 @@ impl<'a> Page<'a> {
         parts.extend(self.settings_form(theme));
         parts.push(self.remove_section(theme, plugin));
         form::page(parts)
+    }
+
+    /// What the person chose to mark plugins heavy by, or the defaults.
+    #[cfg(feature = "plugins")]
+    fn heavy_marks(self) -> (u32, u32) {
+        (
+            self.cx.layout.plugin_heavy_cpu.unwrap_or(HEAVY_CPU_DEFAULT),
+            self.cx
+                .layout
+                .plugin_heavy_memory
+                .unwrap_or(HEAVY_MEMORY_DEFAULT),
+        )
+    }
+
+    /// What a plugin's code costs: the processor time and calls of the last
+    /// ten seconds and since Yapfast started, and its memory against its cap.
+    #[cfg(feature = "plugins")]
+    fn usage_section(self, theme: &Theme, plugin: &Installed) -> Element<'a, Message> {
+        let usage = &plugin.usage;
+        let (cpu_mark, memory_mark) = self.heavy_marks();
+        let line = |label: &'static str, value: String| -> Element<'a, Message> {
+            list_row(
+                text(label).size(14).color(theme.text),
+                Some(
+                    text(value)
+                        .size(14)
+                        .color(theme.secondary)
+                        .align_x(iced::alignment::Horizontal::Right)
+                        .into(),
+                ),
+            )
+        };
+        let cap = u64::from(plugin.memory_pages) * 65536;
+        let memory = match usage.memory {
+            Some(bytes) => format!("{} of {}", page::bytes(bytes), page::bytes(cap)),
+            None => "Not measured here".to_owned(),
+        };
+        let mut rows = vec![
+            line(
+                "Last 10 seconds",
+                format!(
+                    "{} \u{b7} {} \u{b7} {} calls",
+                    processor(usage.recent_cpu),
+                    percent(usage.recent_percent()),
+                    count(usage.recent_calls)
+                ),
+            ),
+            line(
+                "Since Yapfast started",
+                format!(
+                    "{} \u{b7} {} calls",
+                    processor(usage.cpu),
+                    count(usage.calls)
+                ),
+            ),
+            line("Memory now", memory),
+        ];
+        if let Some(peak) = usage.peak_memory {
+            rows.push(line("Most at once", page::bytes(peak)));
+        }
+        let mut body = vec![list_card(theme, rows)];
+        if let Some(why) = heavy(usage, cpu_mark, memory_mark) {
+            body.push(form::note_in(
+                format!("Heavy: {why}. What marks a plugin heavy is in Plugins, Advanced."),
+                theme.loud,
+            ));
+        }
+        section(theme, "USAGE", body)
     }
 
     /// A plugin page's head: the way back to the list, small, over the
@@ -2485,6 +2809,7 @@ fn installed_row<'a>(
     look: crate::look::Look<'a>,
     plugin: &Installed,
     page: bool,
+    heavy: Option<String>,
 ) -> Element<'a, Message> {
     let theme = look.theme;
     let switch = form::switch(
@@ -2511,6 +2836,33 @@ fn installed_row<'a>(
         .any(|capability| capability.is_powerful())
     {
         facts = facts.push(text("POWERFUL").size(11).font(BOLD).color(theme.danger));
+    }
+    // What it costs now, while it runs or ran this session: the heavy ones
+    // in the warning tone, with why.
+    let usage = &plugin.usage;
+    if usage.calls > 0 || usage.memory.is_some_and(|bytes| bytes > 0) {
+        let now = match usage.memory {
+            Some(bytes) => format!(
+                "{} processor \u{b7} {}",
+                percent(usage.recent_percent()),
+                page::bytes(bytes)
+            ),
+            None => format!("{} processor", percent(usage.recent_percent())),
+        };
+        match &heavy {
+            Some(why) => {
+                facts = facts.push(
+                    row![
+                        text("HEAVY").size(11).font(BOLD).color(theme.loud),
+                        text(now).size(12).color(theme.loud),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+                );
+                facts = facts.push(text(why.clone()).size(12).color(theme.muted));
+            }
+            None => facts = facts.push(text(now).size(12).color(theme.muted)),
+        }
     }
     if !status.is_empty() {
         facts = facts.push(
@@ -3022,6 +3374,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_plugin_over_either_mark_is_heavy_and_says_why() {
+        let usage = page::Usage {
+            recent_cpu: std::time::Duration::from_millis(1_200),
+            memory: Some(80 << 20),
+            ..page::Usage::default()
+        };
+        // 12% of a core and 80 MiB: over 5% and 64 MiB, both said.
+        let why = heavy(&usage, 5, 64).expect("heavy");
+        assert!(why.contains("12%") && why.contains("80.0 MiB"), "{why}");
+        assert_eq!(heavy(&usage, 25, 128), None);
+        assert_eq!(heavy(&usage, u32::MAX, u32::MAX), None, "never marks");
+        assert_eq!(percent(0.04), "under 0.1%");
+        assert_eq!(
+            processor(std::time::Duration::from_millis(65_000)),
+            "1 min 5 s"
+        );
+        assert_eq!(count(9_812_000), "9,812,000");
+        assert_eq!(Sort::of("memory"), Sort::Memory);
+        assert_eq!(Sort::of("something else"), Sort::Name);
+    }
+
+    #[test]
     fn the_installed_search_finds_a_plugin_by_its_name_description_or_id() {
         let plugin = Installed {
             id: "dev.yapfast.message-logger".to_owned(),
@@ -3089,7 +3463,7 @@ mod tests {
             );
             ui.find(words).is_ok()
         };
-        let row = || installed_row(app.look(), &plugin, true);
+        let row = || installed_row(app.look(), &plugin, true, None);
         for words in ["Hog", "Restart", "Settings", "Details", "Version 1.0.0"] {
             assert!(finds(row(), words), "{words}");
         }
@@ -3097,7 +3471,7 @@ mod tests {
             status: page::Status::Idle,
             ..plugin.clone()
         };
-        let row = installed_row(app.look(), &running, false);
+        let row = installed_row(app.look(), &running, false, None);
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             iced::Size::new(700.0, 200.0),

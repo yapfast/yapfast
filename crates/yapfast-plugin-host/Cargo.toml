@@ -38,6 +38,9 @@ gix.workspace = true
 # Landlock and seccomp for `run`'s sandbox, through raw syscalls.
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2.189"
+# The memories each plugin's instances are made in, counted (runtime/memory.rs).
+# The same wasmtime Extism is built on: its `Config` is the one Extism takes.
+wasmtime = { version = "49", default-features = false, features = ["runtime"] }
 
 [dev-dependencies]
 # The fetch tests build real repositories in directories of their own.

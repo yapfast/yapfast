@@ -99,6 +99,14 @@ pub struct Layout {
     /// hidden parts) are turned off, by id: each runs, and draws in its
     /// slots, without them.
     pub plugin_looks_off: BTreeSet<String>,
+    /// The Installed tab's order: `name` (or nothing), `cpu` (the last ten
+    /// seconds), `memory` or `total` (processor time since Yapfast started).
+    pub plugin_sort: String,
+    /// What marks a plugin heavy on its row: more than this share of one core
+    /// over the last ten seconds, in percent, or more than this much memory,
+    /// in MiB. Nothing chosen is the default; `u32::MAX` never marks one.
+    pub plugin_heavy_cpu: Option<u32>,
+    pub plugin_heavy_memory: Option<u32>,
     /// How calls are joined: unmuted unless turned off, and deafened.
     pub unmute_on_join: Option<bool>,
     pub deafen_on_join: bool,

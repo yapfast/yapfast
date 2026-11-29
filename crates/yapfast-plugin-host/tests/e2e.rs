@@ -140,6 +140,48 @@ fn a_plugin_activates_and_runs_an_event() {
     );
 }
 
+/// What a plugin costs reaches the parent: its calls, its processor time and,
+/// on Linux, the linear memory its instance holds, counted by the memories the
+/// runtime makes for it.
+#[test]
+fn a_plugins_calls_and_memory_are_told_to_the_parent() {
+    let mut helper = Helper::start("usage");
+    let echo = plugin("echo");
+    helper.activate(&echo, "echo.wat", PAGES);
+    helper.wait_for(BUDGET, "Activated", |message| {
+        matches!(message, FromHelper::Activated { .. })
+    });
+    for _ in 0..3 {
+        helper.event(&echo, an_event());
+        helper.wait_for(BUDGET, "EventDone", |message| {
+            matches!(message, FromHelper::EventDone { .. })
+        });
+    }
+    // The activation is told at once; the three events inside the same
+    // second are told when it is up.
+    match helper.wait_for(
+        BUDGET,
+        "Usage with every call",
+        |message| matches!(message, FromHelper::Usage { calls, .. } if *calls >= 3),
+    ) {
+        FromHelper::Usage {
+            plugin,
+            memory_bytes,
+            ..
+        } => {
+            assert_eq!(plugin, echo);
+            if cfg!(target_os = "linux") {
+                let bytes = memory_bytes.expect("Linux measures a plugin's memory");
+                assert!(
+                    bytes >= 65536 && bytes <= u64::from(PAGES) * 65536 * 2,
+                    "an instance holds at least a page of its own, not {bytes}"
+                );
+            }
+        }
+        other => panic!("expected Usage, got {other:?}"),
+    }
+}
+
 /// The repository's sample plugin, built with the PDK, answers every hook the
 /// parent can put it in front of without trapping. A module built from an
 /// older PDK traps on a subject it doesn't know, which is how a stale

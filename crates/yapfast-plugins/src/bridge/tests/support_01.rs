@@ -216,6 +216,7 @@ pub(super) fn shared_with_world(
         overlay_pictures: Mutex::new(BTreeMap::new()),
         next_body: AtomicU64::new(0),
         oauth_returns: crate::oauth::Returns::default(),
+        usage: Mutex::default(),
         wake,
     })
 }

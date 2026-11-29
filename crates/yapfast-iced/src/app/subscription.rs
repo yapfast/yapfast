@@ -209,12 +209,13 @@ impl App {
             );
         }
         #[cfg(feature = "plugins")]
-        if self.layout.plugin_devtools
-            && self.win.settings.get().is_some_and(|settings| {
-                settings.section == Some(crate::settings::Section::Plugins)
-                    && settings.plugins.open.is_some()
-            })
-        {
+        // The Installed tab and a plugin's page show what each plugin costs
+        // now, which moves every second.
+        if self.win.settings.get().is_some_and(|settings| {
+            settings.section == Some(crate::settings::Section::Plugins)
+                && (settings.plugins.open.is_some()
+                    || settings.plugins.tab == crate::settings::PluginTab::Installed)
+        }) {
             subscriptions.push(iced::time::every(Duration::from_secs(1)).map(|_| {
                 crate::app::settings(crate::settings::Event::Plugin(
                     crate::settings::PluginEvent::Tick,

@@ -1242,9 +1242,21 @@ pub enum FromHelper {
     /// A line of a plugin's log.
     Log { plugin: PluginId, record: LogRecord },
     /// The processor time a plugin's code has taken since its helper started,
-    /// in microseconds, for the parent's devtools. Sent at most once a second
-    /// per plugin, after a call it ran; a parent that doesn't show it drops it.
-    Usage { plugin: PluginId, cpu_micros: u64 },
+    /// in microseconds, how many calls into it ran, and what its instances
+    /// hold in linear memory now, for the plugin's page. Sent at most once a
+    /// second per plugin while it runs, and once more within a second of its
+    /// last call or of its instance going; a parent that doesn't show it drops
+    /// it.
+    Usage {
+        plugin: PluginId,
+        cpu_micros: u64,
+        /// Calls into its code: events, hooks, decorations, answers.
+        #[serde(default)]
+        calls: u64,
+        /// Its linear memory in bytes, where the runtime can tell.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        memory_bytes: Option<u64>,
+    },
     /// The helper is exiting, and why.
     Bye { reason: String },
 }

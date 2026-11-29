@@ -28,6 +28,7 @@
 
 mod host;
 pub(crate) mod kept;
+pub(crate) mod memory;
 mod module;
 
 use std::collections::HashMap;
@@ -92,6 +93,9 @@ pub struct ExtismBackend {
     /// what keeps an instance with an answer still owed off the eviction list.
     /// It is set once, by the scheduler, before any module is loaded.
     waits: std::sync::Mutex<Option<Waits>>,
+    /// What each plugin's instances hold in linear memory, read without the
+    /// plugin's own lock: the watchdog reads it while a call holds that.
+    memories: std::sync::Mutex<HashMap<PluginId, Arc<memory::Counter>>>,
 }
 
 /// The triggers of every live instance, shared with the tokens handed out.
@@ -154,6 +158,7 @@ impl ExtismBackend {
             loaded: std::sync::Mutex::new(HashMap::new()),
             live: LiveMap::default(),
             waits: std::sync::Mutex::new(None),
+            memories: std::sync::Mutex::new(HashMap::new()),
         })
     }
 
@@ -180,6 +185,11 @@ impl ExtismBackend {
             Some(config) => builder.with_cache_config(config.clone()),
             None => builder.with_cache_disabled(),
         };
+        // Memories that count themselves, for the plugin's page.
+        #[cfg(target_os = "linux")]
+        {
+            builder = builder.with_wasmtime_config(memory::config());
+        }
         builder.compile().map_err(|error| Fault {
             kind: FaultKind::BadModule,
             reason: format!("`{}` didn't compile: {error:#}", spec.plugin),
@@ -214,6 +224,15 @@ impl Backend for ExtismBackend {
         ));
         let compiled = self.compile(&spec, channel.clone())?;
         let state = spec.state.clone();
+        // A plugin keeps its counter across a reload: the instance that is
+        // dropped gives its bytes back to the same one.
+        let memory = Arc::clone(
+            self.memories
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .entry(spec.plugin.clone())
+                .or_default(),
+        );
         let mut loaded = self
             .loaded
             .lock()
@@ -227,6 +246,7 @@ impl Backend for ExtismBackend {
                 channel,
                 instance: None,
                 state,
+                memory,
             })),
         );
         drop(loaded);
@@ -237,6 +257,10 @@ impl Backend for ExtismBackend {
         // Dropping the entry drops the instance, its store and its linear
         // memory, and then the compiled module.
         self.loaded
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(plugin);
+        self.memories
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(plugin);
@@ -380,6 +404,17 @@ impl Backend for ExtismBackend {
         loaded.instance.as_ref().map(|_| loaded.spec.memory_pages)
     }
 
+    fn memory_bytes(&self, plugin: &PluginId) -> Option<u64> {
+        if !memory::MEASURED {
+            return None;
+        }
+        self.memories
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(plugin)
+            .map(|counter| counter.bytes())
+    }
+
     fn cancel_handle(&self, plugin: &PluginId) -> Option<CancelToken> {
         // A plugin that isn't loaded has nothing that could run, and nothing to
         // cancel. One that is loaded gets a token even before its instance
@@ -492,6 +527,8 @@ struct Loaded {
     /// durable belongs in storage. A replacement load brings its own, so the
     /// state crosses the swap of a version as it crosses a deactivation.
     state: Option<String>,
+    /// What its instances hold in linear memory; see [`memory`].
+    memory: Arc<memory::Counter>,
 }
 
 impl Loaded {
@@ -516,6 +553,8 @@ impl Loaded {
                 ),
             });
         }
+        // Whatever instantiating makes is this plugin's memory.
+        let _named = memory::attribute(&self.memory);
         let plugin = Plugin::new_from_compiled(&self.compiled).map_err(|error| Fault {
             kind: FaultKind::BadModule,
             reason: format!("`{}` didn't instantiate: {error:#}", self.spec.plugin),
@@ -608,6 +647,9 @@ impl Loaded {
         // stopped, and read as proof it would make the next ordinary trap or
         // out-of-memory report itself as a deadline.
         cancel.fired.begin();
+        // Extism instantiates the guest on its first call, so the memories a
+        // call makes are this plugin's too.
+        let _named = memory::attribute(&self.memory);
         let answer = instance.plugin.call::<&[u8], Option<&[u8]>>(export, input);
         // Taken as the call ends, whichever way it ended, so the flag is clear
         // for the next one and true only when a fire landed while this guest ran.

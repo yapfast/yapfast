@@ -424,6 +424,7 @@ fn watch<B: Backend + 'static>(shared: Arc<Shared<B>>) {
         let idle_after = state.idle_after;
         let mut overdue: Vec<u64> = Vec::new();
         let mut idle: Vec<usize> = Vec::new();
+        let mut untold: Vec<(PluginId, Duration, u64)> = Vec::new();
         let mut next: Option<Instant> = None;
         let mut latest_overdue: Option<Instant> = None;
         for running in &state.running {
@@ -439,6 +440,19 @@ fn watch<B: Backend + 'static>(shared: Arc<Shared<B>>) {
                     Some(latest_overdue.map_or(deadline, |at: Instant| at.max(deadline)));
             } else {
                 next = earliest(next, deadline);
+            }
+        }
+        for slot in &mut state.slots {
+            if !slot.usage_untold {
+                continue;
+            }
+            let at = slot.cpu_told.map_or(now, |told| told + USAGE_EVERY);
+            if at <= now {
+                slot.usage_untold = false;
+                slot.cpu_told = Some(now);
+                untold.push((PluginId::clone(&slot.id), slot.cpu, slot.calls));
+            } else {
+                next = earliest(next, at);
             }
         }
         for (index, slot) in state.slots.iter_mut().enumerate() {
@@ -470,8 +484,9 @@ fn watch<B: Backend + 'static>(shared: Arc<Shared<B>>) {
             let pace = ((now - latest) / 4).clamp(RE_FIRE, RE_FIRE_MAX);
             next = earliest(next, now + pace);
         }
-        if !overdue.is_empty() || !idle.is_empty() {
+        if !overdue.is_empty() || !idle.is_empty() || !untold.is_empty() {
             drop(state);
+            shared.tell_usage(std::mem::take(&mut untold));
             for serial in &overdue {
                 shared.fire(*serial);
             }
@@ -1694,6 +1709,7 @@ impl<B: Backend + 'static> Shared<B> {
             Arc::clone(&entry.id)
         };
         self.backend.evict(&plugin);
+        self.usage_moved(slot);
         self.status(slot, PluginStatus::Enabled);
         self.check_empty();
     }
@@ -2027,14 +2043,16 @@ impl<B: Backend + 'static> Shared<B> {
     }
 
     /// Adds the processor time a call took to its plugins, split evenly
-    /// between a hook chain's, and tells the parent each one's total at most
-    /// once a second, for its devtools.
+    /// between a hook chain's, and tells the parent each one's totals and
+    /// memory at most once a second. A call inside that second is told by the
+    /// watchdog when the second is up.
     fn charge(&self, slots: &[usize], spent: Duration) {
         if slots.is_empty() {
             return;
         }
         let share = spent / slots.len() as u32;
         let mut due = Vec::new();
+        let mut later = false;
         {
             let mut state = lock(&self.state);
             let now = Instant::now();
@@ -2043,21 +2061,46 @@ impl<B: Backend + 'static> Shared<B> {
                     continue;
                 };
                 entry.cpu += share;
+                entry.calls += 1;
                 if entry
                     .cpu_told
                     .is_none_or(|told| now.duration_since(told) >= USAGE_EVERY)
                 {
                     entry.cpu_told = Some(now);
-                    due.push((PluginId::clone(&entry.id), entry.cpu));
+                    entry.usage_untold = false;
+                    due.push((PluginId::clone(&entry.id), entry.cpu, entry.calls));
+                } else {
+                    later |= !entry.usage_untold;
+                    entry.usage_untold = true;
                 }
             }
         }
-        for (plugin, cpu) in due {
+        if later {
+            self.watch.notify_all();
+        }
+        self.tell_usage(due);
+    }
+
+    /// Tells the parent these plugins' totals, each with its memory now.
+    fn tell_usage(&self, due: Vec<(PluginId, Duration, u64)>) {
+        for (plugin, cpu, calls) in due {
+            let memory_bytes = self.backend.memory_bytes(&plugin);
             self.report(&FromHelper::Usage {
                 plugin,
                 cpu_micros: u64::try_from(cpu.as_micros()).unwrap_or(u64::MAX),
+                calls,
+                memory_bytes,
             });
         }
+    }
+
+    /// Something about a plugin's usage moved outside a call, as its instance
+    /// going: the watchdog tells the parent within the second.
+    fn usage_moved(&self, slot: usize) {
+        if let Some(entry) = lock(&self.state).slots.get_mut(slot) {
+            entry.usage_untold = true;
+        }
+        self.watch.notify_all();
     }
 
     /// Fires a deadline that has passed.
@@ -2143,6 +2186,8 @@ impl<B: Backend + 'static> Shared<B> {
         let plugin = self.id(slot);
         self.backend.evict(&plugin);
         lock(&self.state).slots[slot].live = false;
+        // Its memory went with it.
+        self.usage_moved(slot);
     }
 
     fn status(&self, slot: usize, status: PluginStatus) {
@@ -2375,10 +2420,16 @@ struct Slot {
     /// Whether its background lane is full and dropping work, so that is said
     /// once rather than for every job; cleared when the lane empties.
     overflowing: bool,
-    /// The processor time its code has taken, and when the parent was last
-    /// told it.
+    /// The processor time its code has taken, how many calls into it ran,
+    /// and when the parent was last told.
     cpu: Duration,
+    calls: u64,
     cpu_told: Option<Instant>,
+    /// Something moved since the parent was last told (a call inside the
+    /// second since, an instance dropped), which the watchdog tells once that
+    /// second is up: a plugin that stops being called still has its last
+    /// second counted, and its memory going back to nothing is seen.
+    usage_untold: bool,
 }
 
 impl Slot {
@@ -2400,7 +2451,9 @@ impl Slot {
             timer: false,
             overflowing: false,
             cpu: Duration::ZERO,
+            calls: 0,
             cpu_told: None,
+            usage_untold: false,
         }
     }
 
