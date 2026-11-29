@@ -293,6 +293,8 @@ impl App {
         if accent != self.theme.accent && !(resting && every.is_some()) {
             self.theme.accent = accent;
             self.theme = self.theme.clone().worked_out();
+            #[cfg(feature = "plugins")]
+            self.plugin_kept.keep_cards(&self.theme);
         }
     }
 
@@ -465,6 +467,8 @@ impl App {
         } else {
             Task::none()
         };
+        #[cfg(feature = "plugins")]
+        app.plugin_kept.keep_cards(&app.theme);
         let away = crate::away::watch_away();
         let system_theme = iced::system::theme().map(Message::SystemTheme);
         let motion = if app.layout.sync_reduced_motion {

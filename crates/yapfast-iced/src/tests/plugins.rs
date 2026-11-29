@@ -857,6 +857,27 @@ fn a_manifest_menu_row_shows_in_the_message_menu() {
     );
 }
 
+/// On a person's own dark profile colours, a light theme's plugin section
+/// paints with the card's light inks, as the card's own words do, not the
+/// theme's dark ones; on a plain card it keeps the theme's.
+#[test]
+fn a_profile_section_takes_the_cards_inks() {
+    use crate::profile::look::Inks;
+
+    let (app, _data) = preview();
+    let latte = app.themes.find("catppuccin-latte").expect("a light theme");
+    let mut kept = crate::plugin_slots::Kept::default();
+    kept.keep_cards(&latte);
+    let navy = Inks::new(&latte, Some([0x1a2340, 0x0b1020]), iced::Color::BLACK);
+    let pink = Inks::new(&latte, Some([0xfde2e4, 0xffc8dd]), iced::Color::BLACK);
+    let plain = Inks::new(&latte, None, latte.raised);
+    let on = |inks: &Inks| kept.card(&latte, inks).text;
+    assert_eq!(on(&navy), navy.ink, "white words on a navy card");
+    assert_eq!(on(&pink), pink.ink, "dark words on a pale one");
+    assert_eq!(on(&plain), latte.text, "the theme's own on a plain card");
+    assert_eq!(kept.card(&latte, &navy).muted, navy.ink3);
+}
+
 /// An image cell on Discord's CDN (an avatar `people.get` gave) is asked of
 /// the core's picture store with the avatars on screen, needing no
 /// `images.web`, and shows once the store holds it.

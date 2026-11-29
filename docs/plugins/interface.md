@@ -667,7 +667,7 @@ count of changes moved, and only the message rows whose decorations changed.
 | Profile badges | `profile.badges` | On the open person's card, under their own details and above its notes | Any widget | 4 | 64 |
 | Message menu | `menu.message` | A message's right-click menu: each button a row, after Yapfast's, one line over the plugin's rows, its icon beside it, its plugin's name under it only where another row has its words | 4 buttons | 4 | 64 |
 | Person menu | `menu.user` | A person's menu, the same way | 4 buttons | 4 | 64 |
-| Profile section | `profile.section` | On a person's card and full profile, under the badges, headed by the plugin's name | Any widget | 4 | 256 |
+| Profile section | `profile.section` | On a person's card and full profile, under the badges, headed by the plugin's name, in the card's own inks on a person's profile colours | Any widget | 4 | 256 |
 | Voice panel | `voice.panel` | In the voice panel over the account while in a call, on a line under Yapfast's buttons | 3 buttons | 4 | 64 |
 | Account panel | `account.panel` | Over the account at the sidebar's foot, always shown, in or out of a call: 12 px in with a line under it, as Vencord's players there, the plugin named in a tooltip beside it: a small player, a status, buttons | Any widget | 2 | 64 |
 | Call controls | `call.actions` | In a call's controls, after a line, before Leave | 2 buttons | 2 | 64 |
