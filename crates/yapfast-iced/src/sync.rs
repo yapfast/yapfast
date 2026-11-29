@@ -55,6 +55,15 @@ impl Scroll {
         }
     }
 
+    /// Match the scrollable's offset clamp when its content shrinks, before
+    /// the next viewport report reaches the virtualized list.
+    pub fn within(self, content_height: f32) -> Self {
+        Self {
+            offset: self.offset.min((content_height - self.height).max(0.0)),
+            ..self
+        }
+    }
+
     /// The rows of `height` each, after `top`, to build out of `count`: those
     /// in view and [`MARGIN`] beyond.
     pub fn range(&self, count: usize, height: f32, top: f32) -> (usize, usize) {
@@ -1059,6 +1068,9 @@ impl App {
         }
         for url in crate::profile::profile_pictures(self.ctx()) {
             want(Some(&url));
+        }
+        for url in self.viewer.avatar_urls() {
+            want(Some(url));
         }
         for url in self.status.activity_pictures() {
             want(Some(url));

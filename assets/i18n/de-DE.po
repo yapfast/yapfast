@@ -3121,6 +3121,12 @@ msgstr "Anrufen ohne Ton beitreten"
 msgid "Import"
 msgstr "Importieren"
 
+msgid "From file"
+msgstr "Aus Datei"
+
+msgid "From clipboard"
+msgstr "Aus der Zwischenablage"
+
 msgid "Paste"
 msgstr "Einfügen"
 

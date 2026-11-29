@@ -203,6 +203,7 @@ pub enum Drop {
     Camera,
     Entrance,
     Start,
+    ThemeImport,
     /// A keybind's action, by its row.
     Keybind(usize),
 }
@@ -213,6 +214,7 @@ pub struct Settings {
     pub section: Option<Section>,
     pub query: String,
     pub open: Option<Drop>,
+    theme_filter: appearance::ThemeFilter,
     /// The version was copied a moment ago, which the stamp and About say.
     pub copied: bool,
     /// Themes' editor while it's open, and the theme as edited,

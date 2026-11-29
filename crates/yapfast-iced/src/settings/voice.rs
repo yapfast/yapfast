@@ -619,20 +619,13 @@ impl<'a> Page<'a> {
                 ),
             ]));
         }
-        let state = self.cx.state;
-        let board = settings.voice.soundboard.unwrap_or_else(|| {
-            yapfast_core::volume::to_slider(state.soundboard_volume / 100.0)
-                .round()
-                .clamp(0.0, 100.0) as u32
-        });
         parts.push(form::group([
             form::heading(theme, crate::i18n::tr!(self.cx.i18n, "SOUNDBOARD VOLUME")),
-            slider(crate::i18n::tr!(self.cx.i18n, "Soundboard volume"), board, 100, |value| {
-                voice_message(Event::SoundboardVolume(value, false))
-            })
-            .mark(false)
-            .on_release(voice_message(Event::SoundboardVolume(board, true)))
-            .view(theme),
+            crate::call::popups::device::soundboard_slider(
+                self.cx,
+                settings.voice.soundboard,
+                |value, done| voice_message(Event::SoundboardVolume(value, done)),
+            ),
             form::note(
                 theme,
                 crate::i18n::tr!(self.cx.i18n, "How loud soundboard sounds play in Discord calls, yours and everyone else's. Discord keeps it for all your devices."),

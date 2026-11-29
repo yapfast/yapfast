@@ -63,6 +63,100 @@ fn closing_the_viewer_lets_go_of_its_picture() {
     assert!(!shows(&app, "a.png"), "and the viewer is gone");
 }
 
+/// The viewer's one Zoom In / Zoom Out, as the bar's button sends it.
+fn toggle_zoom(app: &mut crate::app::App) {
+    use crate::{
+        image_viewer::Event,
+        media_zoom::{Picture, Room},
+    };
+    let _ = app.update(crate::app::Message::Image(Event::Zoom(
+        Picture::Toggle,
+        Room::default(),
+    )));
+}
+
+#[test]
+fn a_pictures_zoom_goes_when_stepping_to_the_next_picture() {
+    use crate::{app::Message, image_viewer::Event};
+    let (mut app, _folder) = preview();
+    only(
+        &mut app,
+        ChatMessage {
+            attachments: vec![
+                picture_at("first.png", 400, Placement::Message, false),
+                picture_at("second.png", 400, Placement::Message, false),
+            ],
+            ..Default::default()
+        },
+    );
+    let _ = app.update(Message::Image(Event::Open("i0".into(), 0)));
+    toggle_zoom(&mut app);
+    assert!(app.viewer.zoomed());
+    let _ = app.update(Message::Image(Event::Step(1)));
+    assert!(shows(&app, "second.png"));
+    assert!(!app.viewer.zoomed(), "Discord's viewer fits the next one");
+}
+
+#[test]
+fn a_zoomed_picture_takes_more_of_the_room() {
+    use crate::{app::Message, image_viewer::Event};
+    let (mut app, _folder) = preview();
+    viewing(&mut app);
+    let window = app.shell.frame;
+    // 40 wide, so 23 right of its middle is beside it until it's zoomed.
+    let point = iced::Point::new(window.width / 2.0 + 23.0, window.height / 2.0);
+    let on_picture = |app: &crate::app::App| {
+        clicked(app, point, iced::mouse::Button::Right)
+            .iter()
+            .any(|message| matches!(message, Message::Image(Event::Menu(..))))
+    };
+    assert!(!on_picture(&app));
+    toggle_zoom(&mut app);
+    assert!(on_picture(&app));
+}
+
+#[test]
+fn a_click_zooms_a_picture_in_and_another_fits_it_back() {
+    let (mut app, _folder) = preview();
+    viewing(&mut app);
+    let window = app.shell.frame;
+    let center = iced::Point::new(window.width / 2.0, window.height / 2.0);
+    let left = iced::mouse::Button::Left;
+    let click = clicked(&app, center, left);
+    apply(&mut app, click);
+    assert!(app.viewer.zoomed(), "a click zooms in, as Discord's does");
+    assert!(app.client.state().viewer.is_some(), "and doesn't close it");
+    let click = clicked(&app, center, left);
+    apply(&mut app, click);
+    assert!(!app.viewer.zoomed(), "a click fits it back");
+    toggle_zoom(&mut app);
+    assert!(app.viewer.zoomed(), "the bar's button zooms in too");
+    toggle_zoom(&mut app);
+    assert!(!app.viewer.zoomed());
+}
+
+#[test]
+fn a_servers_menu_opens_its_icon_in_the_image_viewer() {
+    let (mut app, _folder) = preview();
+    let icon = "https://cdn.discordapp.com/icons/42/a_blue.png?size=128";
+    let mut server = app.client.state().servers[0].as_ref().clone();
+    server.icon = Some(icon.into());
+    let id = server.id.clone();
+    change(&mut app, |state| {
+        state.servers = vec![Arc::new(server)];
+    });
+    let _ =
+        crate::place_menus::open_place_menu(&mut app, &id, iced::Point::new(70.0, 100.0), false);
+    super::interact(&mut app, |ui| {
+        ui.click("View Server Icon").expect("view server icon");
+    });
+    assert!(app.win.menu.is_none());
+    assert!(app.viewer.is_open(app.client.state()));
+    assert!(app.viewer.avatar_urls().any(|url| {
+        url == "https://cdn.discordapp.com/icons/42/a_blue.gif?size=512#avatar-view"
+    }));
+}
+
 #[test]
 fn the_viewer_closes_when_its_message_goes_and_gives_the_keys_back() {
     let (mut app, _folder) = preview();

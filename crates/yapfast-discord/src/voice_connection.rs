@@ -266,6 +266,14 @@ async fn discover_waiting(udp: &UdpSocket, ssrc: u32, wait: Duration) -> Result<
     })
 }
 
+/// Before discovery, the packets Settings → Advanced → Network sends, if
+/// it's on ([`crate::net`]); nothing otherwise.
+async fn primed(udp: &UdpSocket) {
+    if let Some(prime) = crate::net::prime_setting() {
+        crate::net::prime(udp, &prime).await;
+    }
+}
+
 /// The address and port in an address discovery answer.
 fn discovered(answer: &[u8]) -> Result<(IpAddr, u16)> {
     let Some(answer) = answer.first_chunk::<74>() else {
@@ -386,6 +394,7 @@ impl Connection {
 
             let udp = UdpSocket::bind(if ip.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" }).await?;
             udp.connect((ip, port)).await?;
+            primed(&udp).await;
             let (address, port) = discover(&udp, ssrc).await?;
             send_json(
                 &mut ws,
@@ -668,6 +677,37 @@ mod tests {
             );
             assert_eq!(*lock(&asks), lost + 1);
         }
+    }
+
+    /// Off, the default, the first packet on the socket is discovery's 74
+    /// bytes, as before; on, Drover's two come first, then the pause.
+    /// One test, as the setting is the process's.
+    #[tokio::test]
+    async fn priming_follows_the_setting() {
+        for on in [false, true] {
+            crate::net::set_prime(on.then(crate::net::Prime::drover));
+            let server = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            let udp = client(server.local_addr().unwrap()).await;
+            let started = std::time::Instant::now();
+            primed(&udp).await;
+            udp.send(&[0u8; 74]).await.unwrap();
+            let mut lengths = Vec::new();
+            let mut packet = [0u8; 1500];
+            loop {
+                let (length, _) = server.recv_from(&mut packet).await.unwrap();
+                lengths.push(length);
+                if length == 74 {
+                    break;
+                }
+            }
+            if on {
+                assert_eq!(lengths, [1, 1, 74]);
+                assert!(started.elapsed() >= crate::net::DROVER_DELAY);
+            } else {
+                assert_eq!(lengths, [74]);
+            }
+        }
+        crate::net::set_prime(None);
     }
 
     #[tokio::test]

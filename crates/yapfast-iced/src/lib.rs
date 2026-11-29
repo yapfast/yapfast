@@ -83,6 +83,7 @@ mod bot_modal;
 mod looks;
 mod markdown;
 mod media;
+mod media_zoom;
 mod members;
 mod menus;
 mod message;
@@ -249,8 +250,11 @@ pub fn run(
     video::install();
     frames::install();
     fonts::install(TWEMOJI);
+    let saved = layout::Layout::read(&root);
+    // The network settings before the client connects anywhere.
+    saved.network.apply_at_start();
     // The font the person chose to draw the window in, if any.
-    let own_font = layout::Layout::read(&root).prefs.ui_font_files;
+    let own_font = saved.prefs.ui_font_files;
     if !own_font.is_empty() {
         custom_font::set(&own_font);
     }

@@ -3121,6 +3121,12 @@ msgstr "Подключаться с выключенным звуком"
 msgid "Import"
 msgstr "Импортировать"
 
+msgid "From file"
+msgstr "Из файла"
+
+msgid "From clipboard"
+msgstr "Из буфера обмена"
+
 msgid "Paste"
 msgstr "Вставить"
 

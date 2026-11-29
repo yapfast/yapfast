@@ -211,25 +211,13 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
         };
         if voice.soundboard.is_some() {
             let message = when(Message::Call(Event::Open(Popup::Soundboard)));
-            buttons = buttons.push(
-                ctx.spot(
-                    gel(
-                        Icon::Soundboard,
-                        crate::i18n::tr!(ctx.i18n, "Open Soundboard"),
-                        false,
-                        message.clone(),
-                    )
-                    .unwrap_or_else(|| {
-                        controls::dock_button(
-                            face(Icon::Soundboard),
-                            crate::i18n::tr!(ctx.i18n, "Open Soundboard"),
-                            false,
-                            theme,
-                            message,
-                        )
-                    }),
-                ),
-            );
+            let label = crate::i18n::tr!(ctx.i18n, "Open Soundboard");
+            buttons = buttons.push(ctx.popup_on_right_click(
+                gel(Icon::Soundboard, label, false, message.clone()).unwrap_or_else(|| {
+                    controls::dock_button(face(Icon::Soundboard), label, false, theme, message)
+                }),
+                Popup::SoundboardVolume,
+            ));
         }
         if voice.can_film {
             let on = voice.camera_phase != voice::CameraPhase::Off;
