@@ -638,7 +638,7 @@ pub fn loaded<'a, M: 'a>(
         move |shown, renderer, at, child| {
             child(renderer);
             if ready && shown < 1.0 {
-                cover(renderer, at.bounds, ground, 1.0 - shown);
+                cover(renderer, at.bounds, at.viewport, ground, 1.0 - shown);
                 placeholder(renderer, at.bounds, 1.0 - shown);
             }
         },
@@ -680,18 +680,35 @@ pub fn rounded_quad(
     );
 }
 
-pub fn cover(renderer: &mut Renderer, bounds: iced::Rectangle, ground: Color, opacity: f32) {
-    renderer.fill_quad(
-        renderer::Quad {
-            bounds,
-            ..Default::default()
-        },
-        Color {
-            a: ground.a * opacity,
-            ..ground
-        },
-    );
+/// `ground` over what's drawn in `bounds` so far, where `viewport` shows
+/// it, in a layer of its own: within a layer iced draws every quad before
+/// the pictures and text, and a list in a scrollable draws in a layer of
+/// its own, so a quad in the same layer would land under what it's meant
+/// to cover. A layer clips to its own bounds only, hence the viewport.
+pub fn cover(
+    renderer: &mut Renderer,
+    bounds: iced::Rectangle,
+    viewport: iced::Rectangle,
+    ground: Color,
+    opacity: f32,
+) {
+    let Some(shown) = bounds.intersection(&viewport) else {
+        return;
+    };
+    renderer.with_layer(shown, |renderer| {
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds,
+                ..Default::default()
+            },
+            Color {
+                a: ground.a * opacity,
+                ..ground
+            },
+        );
+    });
 }
+
 /// A transition that starts when data changes rather than when a row enters
 /// the widget tree. Retiring rows stop taking events immediately.
 pub fn timed_fade<'a, M: Clone + 'a>(
@@ -757,7 +774,7 @@ impl<M: Clone> Hooks<M> for TimedFade<M> {
         draw(renderer);
         let opacity = if self.leaving { t } else { (1.0 - t).powi(2) };
         if opacity > 0.0 && self.ground.a > 0.0 {
-            cover(renderer, at.bounds, self.ground, opacity);
+            cover(renderer, at.bounds, at.viewport, self.ground, opacity);
         }
     }
 
