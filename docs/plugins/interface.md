@@ -319,9 +319,11 @@ A button may name one of Yapfast's own icons in `icon` — `previous`, `play`,
 `pin`, `link`, `download`, `refresh`, `search`, `settings`, `inbox`, `users`, `user`, `message`, `image`, `clock`, `eye`, `eye-off`, `shield`, `file`, `sticker`, `gif`, `trash`, `copy`, `pencil`, `plus`, `check`, `close`, `mic`, `hash`, `palette`, `history`, `ban`, `at`, `calendar`, `globe`, `smile`, `forward`, `bell-off`, `pin-off`, `folder`, `headphones`, `mic-off`, `crown`, `gamepad`, `lock` or `reply` — and is drawn as
 an icon button with its `text` as what the tooltip and a screen reader say, so
 it looks like the buttons beside it (28 px, or `width` across with a glyph
-three quarters of that; `selected` sits it on a light wash of its tone, the
-accent's when `normal`, as a player's shuffle and repeat show they're on); a name this build doesn't have draws the
-text. In the voice panel each button is a tile of the panel's own row, its
+three quarters of that; `selected` draws its glyph in its tone, the accent's
+when `normal`, as Yapfast's toggles show they're on, on no ground). Beside the
+composer, on the hover bar and in a call it is drawn by that row's own builder,
+and its tooltip names its plugin too (*Translate · Translator plugin*). A name
+this build doesn't have draws the text. In the voice panel each button is a tile of the panel's own row, its
 tooltip naming the plugin (*Next song · Controls plugin*).
 
 Rows are 6 px apart, and a few stand further from what is over them, as
@@ -330,15 +332,23 @@ over a `setting` row, a toggle with a `description` and a row of `end` cells.
 
 A row with `framed` is a card: a light wash over the ground it lies on and a
 hairline round it, so it shows on a settings page, in a dialog and on a toast
-alike; `indent` (0 to 3) steps a row in from the start, and `center` puts its
+alike. Under a message it is Yapfast's own embed card instead
+(`message::card_frame`, what a link's and a bot's embeds are drawn in): the
+bar at its left in the row's `colour` (`#rrggbb`; the card's own grey without
+one), the embed's ground and line, its padding, a theme's embed dress, at most
+432 px wide, and a button of words in it a bot card's button. A drawing under
+a message with no framed row that reads as a card (it has a title, a heading or
+a picture) is one such card as a whole; words and buttons alone are a line
+under the message; `indent` (0 to 3) steps a row in from the start, and `center` puts its
 cells in the middle of its width, as a player's buttons sit.
 
 Any cell takes a `tooltip`, plain text shown when the pointer rests on it, and
 `end`: the row's cells with `end` sit together at its end, in their order, and
 the rest wrap from its start, so a dialog's Cancel and Delete sit at its right
 as Yapfast's own do; in a grid, an `end` cell sits at its column's end. A
-cell's `tone` is `normal`, `muted`, `accent`, `success`, `warning` or `danger`,
-never a colour. A row's cells sit side by side while they fit the slot and wrap
+cell's `tone` is `normal`, `muted`, `accent`, `success`, `warning`, `danger` or
+`link` (a link's ink, as an embed's title that leads somewhere), never a
+colour. A row's cells sit side by side while they fit the slot and wrap
 onto lines of their own when they don't, each at its natural width, so a plugin
 needn't size a row for the narrowest window; a row holding a container, a table,
 a list or a text area stacks its cells and gives each the row's width.
@@ -676,17 +686,17 @@ count of changes moved, and only the message rows whose decorations changed.
 | --- | --- | --- | --- | --- | --- |
 | Banner | `banner` | A strip across the top of the conversation, under Yapfast's own notices and drawn as they are (`banners::strip`): the notice's mark, the drawing, Dismiss | Any widget | 4 | 256 |
 | Toast | `toast` | A strip as the banner's, under the banners, over the conversation, the friends list or a call, until dismissed or taken back | Any widget | 3 | 64 |
-| Composer | `composer` | Beside the composer's GIF, sticker and emoji buttons | 3 buttons | 4 | 64 |
-| Hover bar | `message.actions` | On a message's hover bar, before More, in the open channel | 2 buttons | 2 | 64 |
+| Composer | `composer` | Beside the composer's GIF, sticker and emoji buttons, an icon button drawn as theirs (`composer::composer_face`: 32 px, a 22 px glyph in the secondary ink, the text's ink while `selected`), words as a ghost button | 3 buttons | 4 | 64 |
+| Hover bar | `message.actions` | On a message's hover bar, before More, in the open channel, an icon button drawn as Reply is (`hover_bar::bar_button`: 32 px, a 20 px glyph, the theme's `actions-hover` wash; the text's ink while `selected`), words as a ghost button | 2 buttons | 2 | 64 |
 | Message | `message` | Under a message's text, attachments and cards, before its reactions | Any widget | — | 64 |
 | Dialog | `dialog` | Over the window, modal, drawn as Yapfast's own dialogs: the first row's title (or heading) on the first line with the close button, else the plugin's name; the body's plain words in the secondary ink; the kit's scroller. One per plugin, so another replaces it, and one shown at a time | Any widget | 3 | 256 |
-| Profile badges | `profile.badges` | On the open person's card, under their own details and above its notes | Any widget | 4 | 64 |
+| Profile badges | `profile.badges` | On the open person's card, under their own details and above its notes: a drawing of pictures alone (images, icons) is a row of 20 px badges in Discord's badge pill as the person's own are, each saying its words and plugin on hover; anything else is drawn as it is, its plugin named on hover | Any widget | 4 | 64 |
 | Message menu | `menu.message` | A message's right-click menu: each button a row, after Yapfast's, one line over the plugin's rows, its icon beside it (the Plugins glyph when it names none, so it stands as Yapfast's icon rows do), each toggle a row with a checkbox at its end, a danger button a danger row, its plugin's name under it only where another row has its words. A picture's and a sticker's plugin rows go with these, at the menu's end | 4 buttons or toggles | 4 | 64 |
 | Person menu | `menu.user` | A person's menu, the same way | 4 buttons or toggles | 4 | 64 |
-| Profile section | `profile.section` | On a person's card and full profile, under the badges, headed by the plugin's name, in the card's own inks on a person's profile colours | Any widget | 4 | 256 |
+| Profile section | `profile.section` | On a person's card and full profile, after Yapfast's own sections (Member Since, Roles, the note), each one of the card's own sections (`profile::body::section_box`): its title, as written, in the card's ink (a theme's section frame round it), the drawing's first row when that is a title, heading or caption alone, else the plugin's name; in the card's own inks on a person's profile colours | Any widget | 4 | 256 |
 | Voice panel | `voice.panel` | In the voice panel over the account while in a call, on a line under Yapfast's buttons | 3 buttons | 4 | 64 |
 | Account panel | `account.panel` | Over the account at the sidebar's foot, always shown, in or out of a call: 12 px in with a line under it, as Vencord's players there, the plugin named in a tooltip beside it: a small player, a status, buttons | Any widget | 2 | 64 |
-| Call controls | `call.actions` | In a call's controls, after a line, before Leave | 2 buttons | 2 | 64 |
+| Call controls | `call.actions` | In a call's controls, after a line, before Leave, an icon button drawn as Mute is (`controls::round_button`: 52 px round, a 22 px glyph in the text's ink, the live wash while `selected`) | 2 buttons | 2 | 64 |
 | Picker tab | `picker.tab` | A tab of the composer's emoji and sticker picker, named by the plugin, after Yapfast's three, its drawing from the panel's edge | Any widget | 4 | 256 |
 | Settings page | `settings.page` | The plugin's own page under Settings → Plugins ([settings](settings.md#a-plugins-own-page)) | Any widget | its own | 256 |
 | Sidebar banner | `sidebar.banner` | In place of a server's banner over its channels, for the plugin whose manifest replaces it | Any widget | 1 | 64 |

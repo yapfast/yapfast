@@ -851,26 +851,44 @@ pub fn composer_button(
     tint: iced::Color,
     message: Option<Message>,
 ) -> Element<'static, Message> {
+    composer_face(ctx.look, icon, label, glyph, tint, message)
+}
+
+/// [`composer_button`] for any message: 32 px, `glyph` px of `icon` in
+/// `tint` (faded without a message), the overlay's wash under the pointer,
+/// `label` in its tooltip. A plugin's buttons beside the composer are drawn
+/// with it.
+pub fn composer_face<'a, M: Clone + 'a>(
+    look: crate::look::Look<'_>,
+    icon: Icon,
+    label: impl text::IntoFragment<'a>,
+    glyph: u32,
+    tint: iced::Color,
+    message: Option<M>,
+) -> Element<'a, M> {
     let tint = if message.is_some() {
         tint
     } else {
         faded(tint, 0.45)
     };
-    let face = ctx.look.glyph(icon, glyph, tint).boxed(32);
+    let face = look.glyph(icon, glyph, tint).boxed(32);
     let face = button(face)
         .padding(0)
         .width(32)
         .height(32)
         .on_press_maybe(message)
-        .style(lit_style(None, ctx.look.theme.wash(0.1), 6.0));
+        .style(lit_style(None, look.theme.wash(0.1), 6.0));
     tooltip(
         face,
-        controls::tip(ctx.look.theme, label),
+        controls::tip(look.theme, label),
         tooltip::Position::Top,
     )
     .gap(6)
     .into()
 }
+
+/// The glyph size of the composer's own buttons (GIF, sticker, emoji).
+pub const COMPOSER_GLYPH: u32 = 22;
 
 /// The composer in two: the typing strip, and the rest under it (the
 /// bars, the box and the foot), each in the composer's gutters. A theme's
@@ -1180,7 +1198,7 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
             KeySlot::Gif,
             Icon::Gif,
             "Open GIF picker",
-            22,
+            COMPOSER_GLYPH,
             tint(Tab::Gifs),
             opens(Tab::Gifs).filter(|_| state.can_pick_gifs()),
         )));
@@ -1191,7 +1209,7 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
             KeySlot::Sticker,
             Icon::Sticker,
             "Open sticker picker",
-            22,
+            COMPOSER_GLYPH,
             tint(Tab::Stickers),
             opens(Tab::Stickers).filter(|_| state.can_pick_stickers()),
         )));
@@ -1213,7 +1231,7 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
         KeySlot::Emoji,
         Icon::Smile,
         "Add an emoji",
-        22,
+        COMPOSER_GLYPH,
         tint(Tab::Emoji),
         opens(Tab::Emoji),
     )));

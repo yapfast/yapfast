@@ -32,6 +32,9 @@ pub mod attachments;
 mod beside;
 mod embed;
 pub mod hover_bar;
+
+#[cfg(feature = "plugins")]
+pub(crate) use embed::card_frame;
 mod reaction_chips;
 
 pub use attachments::files;

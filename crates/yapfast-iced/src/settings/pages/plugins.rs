@@ -2555,6 +2555,7 @@ impl<'a> Page<'a> {
                     images: &self.cx.plugin_kept.images,
                     plugin: self.s.plugins.open.as_deref().unwrap_or_default(),
                     slot: yapfast_core::plugins::slots::Slot::SettingsPage,
+                    owner: "",
                 };
                 // A `settings_form` row is the manifest's form, drawn where it
                 // is, between cards of what the plugin drew around it.
@@ -3109,6 +3110,7 @@ impl<'a> Page<'a> {
                             images: &self.cx.plugin_kept.images,
                             plugin: self.s.plugins.open.as_deref().unwrap_or_default(),
                             slot: yapfast_core::plugins::slots::Slot::SettingsPage,
+                            owner: "",
                         },
                         tree,
                         {

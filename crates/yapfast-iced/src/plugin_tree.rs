@@ -159,6 +159,9 @@ pub struct Paint<'a> {
     /// Where it is drawn, which picks the native element a cell is drawn as
     /// there: a toast's words as a notice's, a dialog's as a dialog's.
     pub slot: yapfast_core::plugins::slots::Slot,
+    /// The plugin's name, which its buttons among Yapfast's own say in their
+    /// tooltips; empty on its own settings page.
+    pub owner: &'a str,
 }
 
 type Sender<'a, M> = std::rc::Rc<dyn Fn(Act) -> M + 'a>;
@@ -184,6 +187,17 @@ pub fn draw_rows<'a, M: Clone + 'a>(
     rows_view(paint, rows, &message)
 }
 
+/// One row's cells as [`draw`] lays them out, without its frame or its
+/// indent: what a card drawn by its slot (an embed under a message) holds.
+pub fn draw_row<'a, M: Clone + 'a>(
+    paint: Paint<'a>,
+    line: &'a Row,
+    message: impl Fn(Act) -> M + 'a,
+) -> Element<'a, M> {
+    let message: Sender<'a, M> = std::rc::Rc::new(message);
+    row_cells(paint, line, &message)
+}
+
 fn rows_view<'a, M: Clone + 'a>(
     paint: Paint<'a>,
     lines: &'a [Row],
@@ -192,6 +206,49 @@ fn rows_view<'a, M: Clone + 'a>(
     let theme = paint.look.theme;
     let mut rows = column![].spacing(6).width(Length::Fill);
     for (at, line) in lines.iter().enumerate() {
+        let mut drawn = row_cells(paint, line, message);
+        if line.framed {
+            // A card on whatever it lies on (a settings page's card, a
+            // dialog, a toast): a wash over that ground and a hairline
+            // round it, so it shows on every one of them.
+            let (ground, edge) = (theme.wash(0.04), theme.line);
+            drawn = container(drawn)
+                .padding(12)
+                .width(Length::Fill)
+                .style(move |_| container::Style {
+                    background: Some(ground.into()),
+                    border: style::edge(edge, 8.0),
+                    ..container::Style::default()
+                })
+                .into();
+        } else if line.indent > 0 {
+            let indent = f32::from(line.indent.min(3)) * 16.0;
+            drawn = row![Space::new().width(indent), drawn].into();
+        }
+        // Settings' rhythm: a group's caption, a setting's row and a row of
+        // end buttons stand further from what is over them.
+        let above = if at == 0 { 0.0 } else { room_above(line) };
+        if above > 0.0 {
+            drawn = container(drawn)
+                .padding(iced::Padding {
+                    top: above,
+                    ..iced::Padding::ZERO
+                })
+                .width(Length::Fill)
+                .into();
+        }
+        rows = rows.push(drawn);
+    }
+    rows.into()
+}
+
+/// A row's cells, laid out as [`rows_view`] says.
+fn row_cells<'a, M: Clone + 'a>(
+    paint: Paint<'a>,
+    line: &'a Row,
+    message: &Sender<'a, M>,
+) -> Element<'a, M> {
+    {
         // A row's cells sit side by side while they fit, and the ones that
         // don't move to a line of their own: every cell keeps its natural
         // width, so a narrow card stacks a row rather than crushing its text
@@ -259,40 +316,8 @@ fn rows_view<'a, M: Clone + 'a>(
                 start
             }
         };
-        let mut drawn = drawn;
-        if line.framed {
-            // A card on whatever it lies on (a settings page's card, a
-            // dialog, a toast): a wash over that ground and a hairline
-            // round it, so it shows on every one of them.
-            let (ground, edge) = (theme.wash(0.04), theme.line);
-            drawn = container(drawn)
-                .padding(12)
-                .width(Length::Fill)
-                .style(move |_| container::Style {
-                    background: Some(ground.into()),
-                    border: style::edge(edge, 8.0),
-                    ..container::Style::default()
-                })
-                .into();
-        } else if line.indent > 0 {
-            let indent = f32::from(line.indent.min(3)) * 16.0;
-            drawn = row![Space::new().width(indent), drawn].into();
-        }
-        // Settings' rhythm: a group's caption, a setting's row and a row of
-        // end buttons stand further from what is over them.
-        let above = if at == 0 { 0.0 } else { room_above(line) };
-        if above > 0.0 {
-            drawn = container(drawn)
-                .padding(iced::Padding {
-                    top: above,
-                    ..iced::Padding::ZERO
-                })
-                .width(Length::Fill)
-                .into();
-        }
-        rows = rows.push(drawn);
+        drawn
     }
-    rows.into()
 }
 
 /// The room a row takes over the 6 px between rows: 10 more over a group's
@@ -382,7 +407,15 @@ pub fn draw_inline<'a, M: Clone + 'a>(
     message: impl Fn(Act) -> M + 'a,
 ) -> Element<'a, M> {
     let message: Sender<'a, M> = std::rc::Rc::new(message);
-    let mut cells = row![].spacing(4).align_y(Alignment::Center);
+    // As far apart as the row's own buttons: the composer's 6 px, the hover
+    // bar's none, a call's 12.
+    let gap = match paint.slot {
+        Slot::Composer => 6,
+        Slot::HoverBar => 0,
+        Slot::CallActions => 12,
+        _ => 4,
+    };
+    let mut cells = row![].spacing(gap).align_y(Alignment::Center);
     for cell in tree.rows.iter().flat_map(|line| &line.cells) {
         cells = cells.push(cell_view(paint, cell, &message));
     }
@@ -586,36 +619,43 @@ fn cell_body<'a, M: Clone + 'a>(
         }
         Kind::Tile => tile(paint, cell, cell.pressable().then(|| set(cell.id.clone()))),
         // A button that names one of Yapfast's icons draws it, its words the
-        // tooltip, so it looks like the icon buttons beside it.
+        // tooltip, as the buttons of the row it is in: the composer's, the
+        // hover bar's, a call's, or the kit's icon button elsewhere.
         Kind::Button => match kit_icon(&cell.icon) {
-            Some(icon) => {
-                let mut shown = paint.look.icon_button(
-                    icon,
-                    cell.text.clone(),
-                    cell.enabled.then(|| set(cell.id.clone())),
-                );
-                // `width` sizes it (its glyph three quarters of that), as a
-                // player's 32 px buttons; chosen, it sits on a wash of its
-                // tone, as a player's shuffle and repeat do while on.
-                if let Some(side) = cell.width {
-                    shown = shown.size(side, (side * 0.75).round() as u32);
-                }
-                if cell.selected {
-                    let tint = if cell.tone == Tone::Normal {
-                        theme.accent
-                    } else {
-                        ink
-                    };
-                    shown = shown.fill(Color { a: 0.16, ..tint });
-                }
-                shown.into()
-            }
-            None => action_button(
-                theme,
+            Some(icon) => icon_cell(
+                paint,
                 cell,
-                cell.small,
+                icon,
+                ink,
                 cell.enabled.then(|| set(cell.id.clone())),
             ),
+            None => match paint.slot {
+                // Among icon buttons, words are a ghost button as tall as
+                // they are, never a filled box.
+                Slot::Composer | Slot::HoverBar | Slot::CallActions => container(
+                    controls::action(
+                        theme,
+                        cell.text.clone(),
+                        ActionKind::Ghost,
+                        cell.enabled.then(|| set(cell.id.clone())),
+                    )
+                    .small(),
+                )
+                .height(32)
+                .align_y(Alignment::Center)
+                .into(),
+                // Under a message, a bot card's button: the kit's small
+                // button in the theme's `card-button` dress.
+                Slot::Message if cell.variant != Variant::Link => {
+                    card_button(theme, cell, cell.enabled.then(|| set(cell.id.clone())))
+                }
+                _ => action_button(
+                    theme,
+                    cell,
+                    cell.small,
+                    cell.enabled.then(|| set(cell.id.clone())),
+                ),
+            },
         },
         Kind::Link => link_words(theme, cell, cell.enabled.then(|| set(cell.id.clone()))),
         Kind::Toggle if !cell.description.is_empty() => {
@@ -1163,6 +1203,76 @@ fn empty<'a, M: Clone + 'a>(paint: Paint<'a>, cell: &'a Cell) -> Element<'a, M> 
         .into()
 }
 
+/// A button showing one of Yapfast's icons, drawn by the builder of the row
+/// it sits in, so it is that row's own: beside the composer as the GIF and
+/// emoji buttons (32 px, a 22 px glyph), on the hover bar as Reply (32 px, 20),
+/// in a call as Mute (52 px round, its glyph in the text's ink), elsewhere the
+/// kit's icon button, `width` sizing it. Chosen, its glyph takes its tone
+/// (the text's ink in the composer and on the hover bar, as a picker's
+/// button while its picker is open; the accent elsewhere), or in a call the
+/// live wash Yapfast's camera button has while on.
+fn icon_cell<'a, M: Clone + 'a>(
+    paint: Paint<'a>,
+    cell: &'a Cell,
+    icon: crate::icons::Icon,
+    ink: Color,
+    press: Option<M>,
+) -> Element<'a, M> {
+    let theme = paint.look.theme;
+    let plain = cell.tone == Tone::Normal && cell.colour.is_empty();
+    let lit = match paint.slot {
+        _ if !plain => ink,
+        Slot::Composer | Slot::HoverBar => theme.text,
+        _ => theme.accent,
+    };
+    // Among Yapfast's own buttons, the tooltip says whose it is too.
+    let label: String = match paint.slot {
+        Slot::Composer | Slot::HoverBar | Slot::CallActions if !paint.owner.is_empty() => format!(
+            "{} \u{b7} {}",
+            cell.text,
+            crate::plugin_slots::credit_line(paint.owner)
+        ),
+        _ => cell.text.clone(),
+    };
+    match paint.slot {
+        Slot::Composer => crate::composer::composer_face(
+            paint.look,
+            icon,
+            label,
+            crate::composer::COMPOSER_GLYPH,
+            if cell.selected { lit } else { theme.secondary },
+            press,
+        ),
+        Slot::HoverBar => {
+            let shown = crate::message::hover_bar::bar_button(paint.look, icon, label, press);
+            if cell.selected { shown.ink(lit) } else { shown }.into()
+        }
+        Slot::CallActions => controls::round_button(
+            paint.look.glyph(icon, controls::ROUND_GLYPH, theme.text),
+            label,
+            if cell.selected {
+                style::faded(theme.live, 0.22)
+            } else {
+                theme.raised
+            },
+            theme,
+            press,
+        ),
+        _ => {
+            let mut shown = paint.look.icon_button(icon, label, press);
+            // `width` sizes it (its glyph three quarters of that), as a
+            // player's 32 px buttons.
+            if let Some(side) = cell.width {
+                shown = shown.size(side, (side * 0.75).round() as u32);
+            }
+            if cell.selected {
+                shown = shown.ink(lit);
+            }
+            shown.into()
+        }
+    }
+}
+
 /// A control at a row's end: a button there is drawn small.
 fn trailing<'a, M: Clone + 'a>(
     paint: Paint<'a>,
@@ -1321,6 +1431,26 @@ fn action_button<'a, M: Clone + 'a>(
     } else {
         action.into()
     }
+}
+
+/// A button under a message, as a bot card's buttons are
+/// (`components::card_button`): small, in the theme's `card-button` dress.
+fn card_button<'a, M: Clone + 'a>(
+    theme: &Theme,
+    cell: &'a Cell,
+    press: Option<M>,
+) -> Element<'a, M> {
+    let kind = match cell.variant {
+        Variant::Primary => ActionKind::Primary,
+        Variant::Danger => ActionKind::Danger,
+        Variant::Ghost => ActionKind::Ghost,
+        Variant::Success => ActionKind::Success,
+        Variant::Secondary | Variant::Link => ActionKind::Plain,
+    };
+    controls::action(theme, cell.text.clone(), kind, press)
+        .surface(theme, "card-button")
+        .small()
+        .into()
 }
 
 /// A link's words, or a button drawn as one: the accent's ink, lit under
@@ -1659,6 +1789,27 @@ fn pressable<'a, M: Clone + 'a>(
             tooltip::Position::Top,
         )
         .into()
+    }
+}
+
+/// A badge's picture, `side` across: the cell's own picture once it is
+/// read, else its icon (one of Yapfast's, in its tone), else its room.
+pub fn badge_picture<'a, M: Clone + 'a>(
+    paint: Paint<'a>,
+    cell: &'a Cell,
+    side: f32,
+) -> Element<'a, M> {
+    if let Some(shown) = drawn(paint, cell, &cell.src, cell.crop, (side, side)) {
+        return shown;
+    }
+    let theme = paint.look.theme;
+    match kit_icon(&cell.icon) {
+        Some(icon) => {
+            let ink = yapfast_plugin_api::text::colour(&cell.colour)
+                .map_or_else(|| tone_colour(theme, cell.tone), crate::style::hex);
+            paint.look.glyph(icon, side as u32, ink).into()
+        }
+        None => Space::new().width(side).height(side).into(),
     }
 }
 
@@ -2193,6 +2344,7 @@ pub fn tone_colour(theme: &Theme, tone: Tone) -> Color {
         Tone::Success => theme.live,
         Tone::Warning => theme.loud,
         Tone::Danger => theme.danger,
+        Tone::Link => theme.link,
     }
 }
 
