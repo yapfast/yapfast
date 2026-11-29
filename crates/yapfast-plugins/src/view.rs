@@ -47,6 +47,9 @@ struct Disk {
     install: (String, String),
     icon: Option<Arc<[u8]>>,
     schema: Arc<Schema>,
+    /// Why its manifest's settings couldn't be used, when they couldn't: the
+    /// page says so rather than showing none.
+    refused: Option<String>,
     /// The settings file's modification time when `values` were read from it.
     settings: Option<(Option<SystemTime>, Values)>,
 }
@@ -74,21 +77,27 @@ impl DiskCache {
         plugin: &PluginId,
         manifest: &yapfast_plugin_api::PluginManifest,
         entry: &LockEntry,
-    ) -> (Option<Arc<[u8]>>, Form) {
+    ) -> (Option<Arc<[u8]>>, Form, Option<String>) {
         let install = (entry.store.clone(), entry.manifest_sha256.clone());
         let disk = match self.plugins.get_mut(plugin) {
             Some(disk) if disk.install == install && !install.0.is_empty() => disk,
             _ => {
-                let schema = store
+                let parsed = store
                     .manifest_text(entry)
-                    .ok()
-                    .and_then(|text| crate::Manifest::parse(&text).ok())
-                    .map(|manifest| Arc::clone(&manifest.settings))
-                    .unwrap_or_default();
+                    .map_err(|error| format!("its manifest couldn't be read: {error:#}"))
+                    .and_then(|text| crate::Manifest::parse(&text));
+                let (schema, refused) = match parsed {
+                    Ok(manifest) => (Arc::clone(&manifest.settings), None),
+                    Err(why) => {
+                        tracing::warn!(%plugin, %why, "a plugin's settings were refused; its page says why");
+                        (Arc::default(), Some(why))
+                    }
+                };
                 let disk = Disk {
                     install,
                     icon: store.icon(entry, manifest).map(Arc::from),
                     schema,
+                    refused,
                     settings: None,
                 };
                 self.plugins.insert(plugin.clone(), disk);
@@ -108,6 +117,7 @@ impl DiskCache {
         (
             disk.icon.clone(),
             Form::new(Arc::clone(&disk.schema), values),
+            disk.refused.clone(),
         )
     }
 
@@ -181,7 +191,8 @@ impl Bridge {
                     .as_ref()
                     .and_then(|lock| lock.plugins.get(id).cloned())
                     .unwrap_or_default();
-                let (icon, settings) = cache.plugin(&store, id, &listed.manifest, &entry);
+                let (icon, settings, settings_refused) =
+                    cache.plugin(&store, id, &listed.manifest, &entry);
                 Installed {
                     id: id.to_string(),
                     name: listed.manifest.name.clone(),
@@ -219,6 +230,7 @@ impl Bridge {
                         .map(|record| log_line(record, clock))
                         .collect(),
                     scope: listed.scope.clone(),
+                    settings_refused,
                     rates: rates.shown(id, now),
                     discord_requests: rates.requests(id),
                     usage: usage

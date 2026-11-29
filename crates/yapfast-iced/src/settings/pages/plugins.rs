@@ -1786,6 +1786,9 @@ impl<'a> Page<'a> {
                 )],
             ));
         }
+        if let Some(refusal) = refused_settings(theme, plugin) {
+            parts.push(refusal);
+        }
         parts.extend(self.sounds(theme, plugin));
         parts.extend(self.looks(theme, plugin));
         if self.cx.layout.plugin_devtools {
@@ -2506,6 +2509,9 @@ impl<'a> Page<'a> {
             format!("{} settings", plugin.name),
             format!("Drawn by the plugin {}", plugin.id),
         )];
+        if let Some(refusal) = refused_settings(theme, plugin) {
+            parts.push(refusal);
+        }
         let drawn =
             self.cx.state.plugin_slots.as_deref().and_then(|slots| {
                 slots.drawn_by(id, yapfast_core::plugins::slots::Slot::SettingsPage)
@@ -2545,7 +2551,8 @@ impl<'a> Page<'a> {
                         ));
                     }
                     let mut shown = self.setting_rows(theme, &embedded.options);
-                    if captioned {
+                    // A caption over a form that draws nothing heads nothing.
+                    if captioned && !shown.is_empty() {
                         shown.insert(
                             0,
                             plugin_tree::draw_rows(paint, &rows[end..at], |act| {
@@ -3542,6 +3549,34 @@ fn installed_row<'a>(
     ]
     .spacing(8)
     .into()
+}
+
+/// The line a plugin page shows where its settings would be when the host
+/// refused them: why, in the checker's words, which the log has too.
+#[cfg(feature = "plugins")]
+fn refused_settings<'a>(theme: &Theme, plugin: &Installed) -> Option<Element<'a, Message>> {
+    let why = plugin.settings_refused.as_ref()?;
+    Some(section(
+        theme,
+        "SETTINGS",
+        [list_card(
+            theme,
+            vec![
+                column![
+                    text("Its settings couldn't be used")
+                        .size(14)
+                        .font(BOLD)
+                        .color(theme.danger),
+                    form::note(
+                        theme,
+                        format!("Yapfast refused the plugin's manifest: {why}. The plugin's author can fix it."),
+                    ),
+                ]
+                .spacing(4)
+                .into(),
+            ],
+        )],
+    ))
 }
 
 /// Whether a plugin is stopped for this session after its failures, which
