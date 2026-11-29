@@ -43,8 +43,9 @@ reqwest = { version = "0.13", default-features = false, features = [
     "cookies",
     "http2",
     "rustls-no-provider",
+    "socks",
 ] }
-cookie_store = "0.22"
+cookie_store = { version = "0.22", features = ["serde_json"] }
 rustls.workspace = true
 # Which certificates the WebSockets trust: the same as reqwest's HTTPS.
 rustls-platform-verifier = "0.7"

@@ -70,6 +70,8 @@ pub struct Call {
     pub spot: Cell<Rectangle>,
     /// The device list open in a device menu.
     pub listing: bool,
+    /// The soundboard slider's position while it is being adjusted.
+    pub soundboard_volume: Option<u32>,
     /// The share menu's choices, once its sources are listed; while
     /// they're being listed, which listing the menu waits for, by its
     /// count (`listings`), so one answering after a cancel opens nothing.
@@ -125,6 +127,7 @@ pub enum Popup {
     Output,
     Share,
     Soundboard,
+    SoundboardVolume,
     /// The connection's details, from the signal.
     Link,
 }
@@ -171,6 +174,7 @@ pub enum Event {
     /// A device menu's volume, the microphone's or the speakers', and
     /// whether it's the drag's last.
     DeviceVolume(bool, u32, bool),
+    SoundboardVolume(u32, bool),
     Suppressor(yapfast_core::noise::Suppressor),
     /// A soundboard sound played for everyone, heard here first, or starred.
     Play(String),
@@ -326,6 +330,14 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             crate::call::popups::device::device_volume(app, input, value, done);
             return Task::none();
         }
+        Event::SoundboardVolume(value, done) => {
+            let draft = &mut app.call.soundboard_volume;
+            if !done {
+                *draft = Some(value);
+                return Task::none();
+            }
+            Action::SoundboardVolume(draft.take().unwrap_or(value) as f32)
+        }
         Event::Suppressor(suppressor) => {
             choose_suppressor(app, suppressor);
             return Task::none();
@@ -480,8 +492,10 @@ pub fn call_sync(app: &mut App) {
     let voice = &app.client.state().voice;
     if !voice.active() {
         app.call.full = false;
-        if matches!(app.call.popup, Some(Popup::Share | Popup::Soundboard))
-            || app.call.share_listing.is_some()
+        if matches!(
+            app.call.popup,
+            Some(Popup::Share | Popup::Soundboard | Popup::SoundboardVolume)
+        ) || app.call.share_listing.is_some()
         {
             crate::call::popups::close_popup(app);
         }
