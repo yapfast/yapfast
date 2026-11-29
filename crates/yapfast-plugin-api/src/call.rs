@@ -1663,8 +1663,9 @@ pub struct ClearSlot {
     pub person: Option<String>,
 }
 
-/// `ui.notice` and `ui.toast`: a line for the person, under the plugin's
-/// name. `text` is markdown for a notice and plain text for a toast.
+/// `ui.notice` and `ui.toast`: a line for the person, drawn as Yapfast's own
+/// notices are, a strip over the conversation, its plugin named on hover.
+/// `text` is markdown for a notice and plain text for a toast.
 ///
 /// A toast also takes `room` and `id`, as `notify.send` does: a click on it
 /// opens `room`, counts as the person's gesture for the plugin and hands it a
@@ -1672,6 +1673,10 @@ pub struct ClearSlot {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Line {
     pub text: String,
+    /// One of Yapfast's icons by name (`ui::ICONS`), which leads the line
+    /// in the notice mark's place; an unknown name is left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

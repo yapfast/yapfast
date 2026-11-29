@@ -1,5 +1,5 @@
-//! The places a plugin puts something in the window: a notice over the
-//! conversation, a toast in a corner, a dialog over everything, buttons beside
+//! The places a plugin puts something in the window: a notice and a toast
+//! over the conversation, as Yapfast's own notices, a dialog over everything, buttons beside
 //! the composer, on a message's hover bar, in the voice panel and in a call,
 //! rows in a message's and a person's menu, a section on a person's profile,
 //! a tab in the emoji picker, and badges on a person.
@@ -171,6 +171,7 @@ impl Kept {
             local: self.local(plugin, slot),
             images: &self.images,
             plugin,
+            slot,
         }
     }
 
@@ -458,18 +459,95 @@ fn shown<'a>(ctx: Ctx<'a>, slot: Slot) -> Vec<(&'a Drawn, &'a PluginName)> {
         .collect()
 }
 
-/// A notice a plugin puts over the conversation, with the button that closes
-/// it: the chat's top banner area.
-pub fn banner<'a>(ctx: Ctx<'a>, subject: &'a str) -> Option<Element<'a, Message>> {
-    let theme = ctx.look.theme;
-    let mut shown_ = column![].spacing(8).width(Length::Fill);
-    let mut any = false;
-    for (drawn, plugin) in shown(ctx, Slot::Banner) {
-        let body = draw(ctx, drawn, plugin, subject);
-        shown_ = shown_.push(notice_card(theme, plugin, Slot::Banner, body));
-        any = true;
+/// What plugins say over the conversation, as the strips Yapfast's own
+/// notices are (`banners::strip`): Yapfast's warning about a plugin and
+/// Discord's limits first, then each plugin's notice (`ui.notice`, about the
+/// open conversation) and toast. A toast stays until it's dismissed or its
+/// plugin takes it back, as a notice does; one that named a room or an id
+/// takes a click.
+pub fn strips<'a>(ctx: Ctx<'a>) -> Vec<Element<'a, Message>> {
+    let mut lines = Vec::new();
+    if let Some(rate) = rate_strip(ctx) {
+        lines.push(rate);
     }
-    any.then(|| shown_.into())
+    let room = ctx
+        .state
+        .selected_room()
+        .map_or("", |room| room.id.as_str());
+    for slot in [Slot::Banner, Slot::Toast] {
+        let subject = if slot == Slot::Banner { room } else { "" };
+        for (drawn, plugin) in shown(ctx, slot) {
+            lines.push(plugin_strip(ctx, drawn, plugin, subject));
+        }
+    }
+    lines
+}
+
+/// One plugin's notice or toast as a strip: the notice's mark before it
+/// unless its drawing starts with an icon or a picture of its own, its
+/// drawing, and Dismiss, which names the plugin on hover.
+fn plugin_strip<'a>(
+    ctx: Ctx<'a>,
+    drawn: &'a Drawn,
+    plugin: &'a PluginName,
+    subject: &'a str,
+) -> Element<'a, Message> {
+    let theme = ctx.look.theme;
+    let lead = (!leads_itself(&drawn.tree)).then(|| {
+        ctx.look
+            .glyph(
+                crate::pictures::Icon::TriangleAlert,
+                crate::banners::LEAD,
+                theme.accent,
+            )
+            .into()
+    });
+    // A drawing wider than the strip is cut at its edge rather than
+    // pushing Dismiss out of the window.
+    let body = container(draw(ctx, drawn, plugin, subject))
+        .width(Length::Fill)
+        .clip(true);
+    let dismiss = tooltip(
+        controls::action(
+            theme,
+            "Dismiss",
+            ActionKind::Ghost,
+            Some(dismissed(&plugin.id, drawn.slot)),
+        )
+        .small(),
+        controls::tip(theme, format!("From the {}", credit_line(&plugin.name))),
+        tooltip::Position::Bottom,
+    )
+    .gap(6);
+    let strip = crate::banners::strip(ctx, lead, body.into(), [dismiss.into()]);
+    // A toast that named a room or an id takes a click anywhere a widget of
+    // its own or Dismiss doesn't, which those capture first.
+    match &drawn.tree.click {
+        Some(click) => iced::widget::mouse_area(strip)
+            .on_press(Message::Plugin(yapfast_core::plugins::Input::Clicked {
+                plugin: plugin.id.clone(),
+                notification: false,
+                id: click.id.clone(),
+                room: click.room.clone(),
+            }))
+            .interaction(iced::mouse::Interaction::Pointer)
+            .into(),
+        None => strip,
+    }
+}
+
+/// Whether a drawing starts with a mark of its own (a text with one of
+/// Yapfast's icons, a picture, a list row with one), which then leads its
+/// strip in the notice mark's place.
+fn leads_itself(tree: &Tree) -> bool {
+    let Some(first) = tree.rows.first().and_then(|row| row.cells.first()) else {
+        return false;
+    };
+    match first.kind {
+        Kind::Icon | Kind::Image => true,
+        Kind::Item => !first.src.is_empty() || first.width.is_some(),
+        _ => plugin_tree::kit_icon(&first.icon).is_some(),
+    }
 }
 
 /// The dialogs plugins ask, one card each, each naming its plugin, in the
@@ -522,7 +600,7 @@ pub enum RateAct {
     Tick,
 }
 
-/// How long the warning stays in the corner.
+/// How long the warning stays over the conversation.
 const RATE_SHOWN_MS: u64 = 12_000;
 
 pub fn rate_act(app: &mut App, act: RateAct) -> iced::Task<Message> {
@@ -565,90 +643,55 @@ pub fn rate_act(app: &mut App, act: RateAct) -> iced::Task<Message> {
 }
 
 /// Yapfast's own warning that a plugin's Discord requests came close to
-/// Discord's rate limits, reached them or went over: in the corner with the
-/// plugins' toasts, in the warning tone, with the plugin's page a click away.
-fn rate_card<'a>(ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
+/// Discord's rate limits, reached them or went over: a strip over the
+/// conversation as its other notices are, its mark in the warning tone, with
+/// the plugin's page a click away.
+fn rate_strip<'a>(ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
     let shown = ctx.state.plugin_rate_warning.as_ref()?;
     if ctx.layout.plugin_rate_warnings == Some(false) {
         return None;
     }
     let theme = ctx.look.theme;
-    let ground = theme.raised;
-    let edge = theme.loud;
     let title = match shown.level {
         yapfast_core::plugins::rates::Level::Refused => "Discord refused a plugin's requests",
         yapfast_core::plugins::rates::Level::Reached => "A plugin reached Discord's rate limit",
         _ => "A plugin is close to Discord's rate limit",
     };
-    Some(
-        container(
-            column![
-                row![
-                    container(text(title).size(13).font(BOLD).color(theme.loud))
-                        .width(Length::Fill),
-                    controls::action(
-                        theme,
-                        "Dismiss",
-                        ActionKind::Ghost,
-                        Some(Message::PluginRate(RateAct::Dismiss)),
-                    )
-                    .small(),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-                text(shown.words.clone())
-                    .size(13)
-                    .color(theme.text)
-                    .width(Length::Fill),
-                controls::action(
-                    theme,
-                    "Open its page",
-                    ActionKind::Plain,
-                    Some(Message::PluginRate(RateAct::Open(shown.plugin.to_string()))),
+    Some(crate::banners::strip(
+        ctx,
+        Some(
+            ctx.look
+                .glyph(
+                    crate::pictures::Icon::TriangleAlert,
+                    crate::banners::LEAD,
+                    theme.loud,
                 )
-                .small(),
-            ]
-            .spacing(6),
-        )
-        .padding(10)
-        .width(Length::Fill)
-        .style(move |_| container::Style {
-            border: iced::Border::default().rounded(8).width(1).color(edge),
-            ..style::rounded(ground, 8)
-        })
-        .into(),
-    )
-}
-
-/// The toasts in the window's corner, each gone when it says so.
-pub fn toasts<'a>(ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
-    let theme = ctx.look.theme;
-    let mut cards = column![].spacing(8).width(Length::Fixed(320.0));
-    let mut any = false;
-    if let Some(card) = rate_card(ctx) {
-        cards = cards.push(card);
-        any = true;
-    }
-    for (drawn, plugin) in shown(ctx, Slot::Toast) {
-        let body = draw(ctx, drawn, plugin, "");
-        let card = notice_card(theme, plugin, Slot::Toast, body);
-        // A toast that named a room or an id takes a click anywhere a widget
-        // of its own or Dismiss doesn't, which those capture first.
-        cards = cards.push(match &drawn.tree.click {
-            Some(click) => iced::widget::mouse_area(card)
-                .on_press(Message::Plugin(yapfast_core::plugins::Input::Clicked {
-                    plugin: plugin.id.clone(),
-                    notification: false,
-                    id: click.id.clone(),
-                    room: click.room.clone(),
-                }))
-                .interaction(iced::mouse::Interaction::Pointer)
                 .into(),
-            None => card,
-        });
-        any = true;
-    }
-    any.then(|| cards.into())
+        ),
+        text(format!("{title}. {}", shown.words))
+            .size(15)
+            .color(theme.text)
+            .width(Length::Fill)
+            .into(),
+        [
+            controls::action(
+                theme,
+                "Open its page",
+                ActionKind::Ghost,
+                Some(Message::PluginRate(RateAct::Open(shown.plugin.to_string()))),
+            )
+            .small()
+            .into(),
+            controls::action(
+                theme,
+                "Dismiss",
+                ActionKind::Ghost,
+                Some(Message::PluginRate(RateAct::Dismiss)),
+            )
+            .small()
+            .into(),
+        ],
+    ))
 }
 
 /// The buttons plugins add to a row of Yapfast's own (`slot` is one of
@@ -1325,8 +1368,8 @@ pub fn from(plugin: &PluginName) -> String {
     format!("{} \u{b7} plugin {}", plugin.name, plugin.id)
 }
 
-/// A notice, its plugin named so it can't pass for Yapfast's own, and the
-/// button that closes it.
+/// A dialog's card, its plugin named so it can't pass for Yapfast's own, and
+/// the button that closes it.
 fn notice_card<'a>(
     theme: &'a Theme,
     plugin: &PluginName,
@@ -1334,7 +1377,6 @@ fn notice_card<'a>(
     body: Element<'a, Message>,
 ) -> Element<'a, Message> {
     let ground = theme.raised;
-    let (floats, edge) = (slot == Slot::Toast, theme.edge);
     let close: Element<'a, Message> = controls::action(
         theme,
         "Dismiss",
@@ -1358,20 +1400,7 @@ fn notice_card<'a>(
     )
     .padding(10)
     .width(Length::Fill)
-    .style(move |_| {
-        let card = style::rounded(ground, 8);
-        if !floats {
-            return card;
-        }
-        // A toast floats over whatever is under it (the member list, the
-        // chat): a hairline and the raised shadow lift it off a ground of
-        // nearly its own colour, as a light theme's is.
-        container::Style {
-            border: style::edge(edge, 8.0),
-            shadow: style::raised_shadow(),
-            ..card
-        }
-    })
+    .style(move |_| style::rounded(ground, 8))
     .into()
 }
 

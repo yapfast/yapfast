@@ -337,13 +337,14 @@ limit, what Discord said is left of the route's bucket, and whether Discord
 refused it as too many (`yapfast_discord::limits::RateNote`).
 
 When a route of a plugin's has a fifth of its bucket left or less, runs out,
-has a request held, or is refused, the corner says so (*A plugin is close to
+has a request held, or is refused, a strip over the conversation says so, as
+Yapfast's other notices do, its mark in the warning tone (*A plugin is close to
 Discord's rate limit*, *reached*, *Discord refused a plugin's requests*): the
 plugin, the route with its channel or server by name, how many requests it made
 on it in the last minute, and **Open its page**. It says so again for the same
 route only after a minute, or sooner when it got worse, and closes after 12
 seconds. Advanced has **Warn when a plugin nears Discord's limits** to turn the
-corner's warning off (`plugin_rate_warnings`). The plugin's page lists each
+warning off (`plugin_rate_warnings`). The plugin's page lists each
 route that came close this session, the worst first: requests in the last
 minute and in all, the bucket's size, how many were held back and for how long,
 how many were refused, and when the last went. Nothing is capped: Discord's

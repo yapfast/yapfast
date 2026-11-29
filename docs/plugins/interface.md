@@ -660,8 +660,8 @@ count of changes moved, and only the message rows whose decorations changed.
 
 | Slot | Id | Where | Draws | Plugins shown | Tree |
 | --- | --- | --- | --- | --- | --- |
-| Banner | `banner` | The chat's top banner area: under Yapfast's own notices, above the conversation, with Dismiss | Any widget | 4 | 256 |
-| Toast | `toast` | Over the window's bottom right, gone after 6 s while the window is focused and the pointer isn't on it | Any widget | 3 | 64 |
+| Banner | `banner` | A strip across the top of the conversation, under Yapfast's own notices and drawn as they are (`banners::strip`): the notice's mark, the drawing, Dismiss | Any widget | 4 | 256 |
+| Toast | `toast` | A strip as the banner's, under the banners, over the conversation, the friends list or a call, until dismissed or taken back | Any widget | 3 | 64 |
 | Composer | `composer` | Beside the composer's GIF, sticker and emoji buttons | 3 buttons | 4 | 64 |
 | Hover bar | `message.actions` | On a message's hover bar, before More, in the open channel | 2 buttons | 2 | 64 |
 | Message | `message` | Under a message's text, attachments and cards, before its reactions | Any widget | — | 64 |
@@ -699,9 +699,15 @@ slot and the part around it can share one.
 
 A guest asks with `ui.set_slot` and `ui.clear_slot`; `ui.notice` and
 `ui.toast` are the same thing in one line, and `ui.open_dialog` is
-`ui.set_slot` on the `dialog` slot. A toast that names a `room` or an `id`
+`ui.set_slot` on the `dialog` slot. A notice and a toast are the strip
+Yapfast's own notices are: the notice's mark (the warning triangle in the
+accent) unless the drawing starts with an icon or a picture of its own (a
+text cell naming an icon, as a `ui.toast` with `icon` makes, an image, a list
+row with a picture), the drawing with its words at 15 px, and Dismiss, whose
+tooltip names the plugin. Yapfast's warning about a plugin and Discord's rate
+limits is the first of them. A toast that names a `room` or an `id`
 (`ui::Click` on its tree, set by the bridge) takes a click anywhere its own
-widgets and Dismiss don't: the card is a `mouse_area` sending
+widgets and Dismiss don't: the strip is a `mouse_area` sending
 `Input::Clicked`, which opens the room, clears the toast and hands the plugin
 `clicked`. `notify.send` takes the same two; its `Alert` carries a
 `PluginAlert`, and the shell hands the notifier a name of its own

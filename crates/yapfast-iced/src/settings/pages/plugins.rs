@@ -1657,8 +1657,8 @@ impl<'a> Page<'a> {
                     Some(plugin_message(PluginEvent::SetRateWarnings(!on))),
                 )
                 .description(
-                    "A warning in the corner when a plugin's Discord requests come close to a \
-                     rate limit, reach it or are refused. Nothing is held back: Discord's limits \
+                    "A warning over the conversation when a plugin's Discord requests come close \
+                     to a rate limit, reach it or are refused. Nothing is held back: Discord's limits \
                      pace the plugin either way. Its page lists the routes.",
                 )
                 .view(look)]
@@ -2532,6 +2532,7 @@ impl<'a> Page<'a> {
                     local: &self.s.plugins.local,
                     images: &self.cx.plugin_kept.images,
                     plugin: self.s.plugins.open.as_deref().unwrap_or_default(),
+                    slot: yapfast_core::plugins::slots::Slot::SettingsPage,
                 };
                 // A `settings_form` row is the manifest's form, drawn where it
                 // is, between cards of what the plugin drew around it.
@@ -3085,6 +3086,7 @@ impl<'a> Page<'a> {
                             local: &self.s.plugins.local,
                             images: &self.cx.plugin_kept.images,
                             plugin: self.s.plugins.open.as_deref().unwrap_or_default(),
+                            slot: yapfast_core::plugins::slots::Slot::SettingsPage,
                         },
                         tree,
                         {
