@@ -103,17 +103,23 @@ what costs is kept out of the view:
   system's. A character none of
   those has, whatever its script (𝔟, ⓒ, ⠃, ᐊ, z̷), is handed over by the
   shaper (`vendor/cosmic-text` patch 1); the system's font for that
-  character (fontconfig's `:charset=`, on Windows the first of a list of
-  symbol and script fonts whose character map has it, led by the CJK fonts
-  for an ideograph, kana or hangul) is loaded once and
+  character (fontconfig's `:charset=`, its ranked `-s` list when the best
+  match lacks one of a cluster's characters; on Windows the first of a list
+  of symbol and script fonts whose character map has it, led by the CJK
+  fonts for an ideograph, kana or hangul, then the person's own installed
+  fonts) is loaded once and
   named for that character from then on, and a face already chosen for a
   character in the same block of
   128 code points is used when it has it. Each character is looked up
   once, found or not. fontconfig is asked through `fc-match`, started
   without `LD_LIBRARY_PATH`, whose libraries from the dev shell or the Nix
   wrapper the system's `fc-match` can't link against; one that can't run
-  is reported once and not started again. The lookups and loads run on a
-  blocking thread (`wakes`), the font system's version moves so iced
+  is reported once and not started again. The scripts and characters a
+  shaping pass queued are looked up side by side (`each_at_once`), up to
+  16 at a time. A cluster that asks to be an emoji (`is_emoji`: one by
+  default, variation selector 16, a keycap, a flag, a skin tone) takes
+  Twemoji's glyph ahead of DM Sans and the script's font (patch 5). The
+  lookups and loads run on a blocking thread (`wakes`), the font system's version moves so iced
   shapes text again, and `Message::FontsLoaded` lays the window out
   again. Fallback faces are mapped from their files and kept upright and
   italic at any weight: the
