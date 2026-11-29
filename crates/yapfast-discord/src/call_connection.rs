@@ -32,10 +32,9 @@ use crate::{
     voice_connection::{Closed, Connection, Identity, lock, receive, send_json},
 };
 
-/// The microphone's bit rate and mode: stereo at 128 kbit/s in Opus's music
-/// mode, as songbird sent it when it ran calls, and as Yapfast's voice
-/// processing was tuned with.
-const BITRATE: i32 = 128_000;
+/// The microphone's bit rate unless changed; it goes in stereo in Opus's
+/// music mode, as songbird sent it when it ran calls.
+const BITRATE: i32 = crate::voice::DEFAULT_BITRATE;
 /// 20 ms of Opus silence, which Discord's clients send five of when they
 /// stop talking.
 const SILENCE: [u8; 3] = [0xf8, 0xff, 0xfe];
@@ -305,19 +304,16 @@ fn catches_up(read: usize, taken: Duration) -> bool {
     read < CATCH_UP && taken < CATCH_UP_TIME
 }
 
-/// Takes the next 20 ms of the microphone into `pcm`, in both channels,
-/// and says whether a whole frame waited; if not, it takes nothing.
+/// Takes the next 20 ms of the microphone into `pcm`, interleaved stereo
+/// as it waits, and says whether a whole frame waited; if not, it takes
+/// nothing.
 fn take_frame(buffer: &mut VecDeque<f32>, pcm: &mut [f32]) -> bool {
-    if buffer.len() < FRAME {
+    if buffer.len() < pcm.len() {
         return false;
     }
-    for (out, sample) in pcm
-        .as_chunks_mut::<2>()
-        .0
-        .iter_mut()
-        .zip(buffer.drain(..FRAME))
-    {
-        out.fill(sample);
+    let length = pcm.len();
+    for (out, sample) in pcm.iter_mut().zip(buffer.drain(..length)) {
+        *out = sample;
     }
     true
 }
@@ -391,6 +387,8 @@ fn codecs() -> Value {
 /// The call's audio and video, kept across moves and reconnections.
 struct Media {
     encoder: opus::Encoder,
+    /// The bit rate and whether it's constant, as the encoder was last set.
+    encoding: (i32, bool),
     /// One frame of the microphone, in both channels, and its Opus packet.
     pcm: Vec<f32>,
     packet: Vec<u8>,
@@ -542,6 +540,7 @@ impl Media {
     fn new(video: channel::SyncSender<VideoFrame>, stats: Arc<CallStats>) -> Result<Self> {
         Ok(Self {
             encoder: opus::Encoder::new(2, opus::Application::Audio, BITRATE)?,
+            encoding: (BITRATE, false),
             pcm: vec![0.0; FRAME * 2],
             packet: vec![0; 1500],
             out: Vec::new(),
@@ -789,6 +788,26 @@ impl Media {
         }
     }
 
+    /// Takes up the bit rate chosen in Voice settings, when it changed.
+    /// One libopus refuses keeps the last, and says so once, as it isn't
+    /// asked again until the setting changes.
+    fn follow_bitrate(&mut self) {
+        let wanted = (crate::voice::bitrate(), crate::voice::constant_bitrate());
+        if wanted == self.encoding {
+            return;
+        }
+        let (bitrate, constant) = wanted;
+        let set = self
+            .encoder
+            .set_bitrate(bitrate)
+            .and_then(|()| self.encoder.set_constant_bitrate(constant));
+        match set {
+            Ok(()) => tracing::info!(bitrate, constant, "the call's microphone bitrate changed"),
+            Err(error) => tracing::warn!(%error, bitrate, "the call keeps its bitrate"),
+        }
+        self.encoding = wanted;
+    }
+
     /// Sends 20 ms of the microphone while it plays, then five silent
     /// frames when it stops. Each call is a tick. A tick with less than a
     /// whole frame of the microphone waiting, as when its thread is held
@@ -843,6 +862,7 @@ impl Media {
             );
         }
         if playing {
+            self.follow_bitrate();
             let length = self.encoder.encode_float(&self.pcm, &mut self.packet)?;
             let opus = &self.packet[..length];
             if let Some(payload) = connection.dave.encrypt_opus(opus) {
@@ -1309,18 +1329,16 @@ mod tests {
     #[test]
     fn a_tick_takes_only_a_whole_frame_of_the_microphone() {
         let mut pcm = vec![1.0; FRAME * 2];
-        let mut buffer: VecDeque<f32> = (0..FRAME / 2).map(|at| at as f32).collect();
+        let mut buffer: VecDeque<f32> = (0..FRAME).map(|at| at as f32).collect();
         assert!(!take_frame(&mut buffer, &mut pcm));
-        assert_eq!(
-            buffer.len(),
-            FRAME / 2,
-            "what waited stays for the next tick"
-        );
-        buffer.extend((FRAME / 2..FRAME * 3 / 2).map(|at| at as f32));
+        assert_eq!(buffer.len(), FRAME, "what waited stays for the next tick");
+        buffer.extend((FRAME..FRAME * 3).map(|at| at as f32));
         assert!(take_frame(&mut buffer, &mut pcm));
-        assert_eq!(&pcm[..4], &[0.0, 0.0, 1.0, 1.0]);
-        assert_eq!(pcm[FRAME * 2 - 1], (FRAME - 1) as f32);
-        assert_eq!(buffer.front(), Some(&(FRAME as f32)));
+        // Interleaved as it waited: a stereo microphone's channels stay
+        // apart, and a mono one comes already in both.
+        assert_eq!(&pcm[..4], &[0.0, 1.0, 2.0, 3.0]);
+        assert_eq!(pcm[FRAME * 2 - 1], (FRAME * 2 - 1) as f32);
+        assert_eq!(buffer.front(), Some(&(FRAME as f32 * 2.0)));
     }
 
     fn tone(encoder: &mut opus::Encoder, frame: usize) -> Vec<u8> {
