@@ -1463,17 +1463,27 @@ pub fn badges<'a>(
     ctx: Ctx<'a>,
     person: &'a str,
     inks: &crate::profile::look::Inks,
+    in_row: bool,
 ) -> Option<Element<'a, Message>> {
     let ctx = on_card(ctx, inks);
     let theme = ctx.look.theme;
     let mut cards = column![].spacing(4).width(Length::Fill);
     let mut any = false;
     for (drawn, plugin) in shown_for(ctx, Slot::ProfileBadges, person) {
-        any = true;
-        if let Some(pill) = badge_pictures(ctx, drawn, plugin) {
-            cards = cards.push(pill);
+        if let Some(faces) = badge_pictures(ctx, drawn, plugin) {
+            // With the person's own badges showing, these are in their row.
+            if !in_row {
+                any = true;
+                cards = cards.push(crate::profile::body::badge_pill(
+                    faces
+                        .into_iter()
+                        .fold(row![].spacing(2), |pill, face| pill.push(face))
+                        .align_y(Alignment::Center),
+                ));
+            }
             continue;
         }
+        any = true;
         let drawing = credited_over(ctx, plugin, draw(ctx, drawn, plugin, person));
         cards = cards.push(if ctx.layout.plugin_credits {
             drawing
@@ -1484,12 +1494,22 @@ pub fn badges<'a>(
     any.then(|| cards.into())
 }
 
-/// A drawing of pictures alone as a badge pill, or `None` for any other.
+/// The picture badges plugins draw for a person, to stand in the row of
+/// the person's own: each 20 px with its words and plugin on hover.
+pub fn badge_faces<'a>(ctx: Ctx<'a>, person: &'a str) -> Vec<Element<'a, Message>> {
+    shown_for(ctx, Slot::ProfileBadges, person)
+        .into_iter()
+        .filter_map(|(drawn, plugin)| badge_pictures(ctx, drawn, plugin))
+        .flatten()
+        .collect()
+}
+
+/// A drawing of pictures alone as badge faces, or `None` for any other.
 fn badge_pictures<'a>(
     ctx: Ctx<'a>,
     drawn: &'a Drawn,
     plugin: &'a PluginName,
-) -> Option<Element<'a, Message>> {
+) -> Option<Vec<Element<'a, Message>>> {
     let cells: Vec<&Cell> = drawn.tree.rows.iter().flat_map(|row| &row.cells).collect();
     let picture = |cell: &&Cell| {
         matches!(cell.kind, Kind::Image | Kind::Icon)
@@ -1500,7 +1520,7 @@ fn badge_pictures<'a>(
     }
     let theme = ctx.look.theme;
     let paint = ctx.plugin_kept.paint(ctx, plugin, Slot::ProfileBadges);
-    let mut pill = row![].spacing(2).align_y(Alignment::Center);
+    let mut faces = Vec::new();
     for cell in cells.into_iter().take(12) {
         let face = plugin_tree::badge_picture(paint, cell, 20.0);
         let said = if cell.tooltip.is_empty() {
@@ -1513,9 +1533,13 @@ fn badge_pictures<'a>(
         } else {
             format!("{said} \u{b7} {}", credit_line(&plugin.name))
         };
-        pill = pill.push(tooltip(face, controls::tip(theme, tip), tooltip::Position::Top).gap(6));
+        faces.push(
+            tooltip(face, controls::tip(theme, tip), tooltip::Position::Top)
+                .gap(6)
+                .into(),
+        );
     }
-    Some(crate::profile::body::badge_pill(pill))
+    Some(faces)
 }
 
 /// `ctx` painting on a profile card in `inks`: on a person's own colours
@@ -1557,6 +1581,19 @@ pub fn profile_sections<'a>(
             crate::profile::body::section_box(theme, title, body.into(), inks.ink, true)
         })
         .collect()
+}
+
+/// A drawing's first row when it is the dialog's whole heading: titles and
+/// headings, with pictures or icons among them (a role's icon before its
+/// name, a name in its colour), and nothing to press or type in. A lone
+/// title is [`titled`]'s.
+fn heading_row(tree: &Tree) -> Option<(&ui::Row, &[ui::Row])> {
+    let (first, rest) = tree.rows.split_first()?;
+    let words = |cell: &ui::Cell| matches!(cell.kind, Kind::Title | Kind::Heading);
+    let fits = first.cells.iter().all(|cell| {
+        words(cell) || (matches!(cell.kind, Kind::Icon | Kind::Image) && !cell.pressable())
+    });
+    (first.cells.len() > 1 && fits && first.cells.iter().any(words)).then_some((first, rest))
 }
 
 /// A drawing's title and the rows under it: its first row when that is a
@@ -1604,19 +1641,6 @@ pub fn account_panel<'a>(ctx: Ctx<'a>, subject: &'a str) -> Option<Element<'a, M
         any = true;
     }
     any.then(|| panels.into())
-/// A drawing's first row when it is the dialog's whole heading: titles and
-/// headings, with pictures or icons among them (a role's icon before its
-/// name, a name in its colour), and nothing to press or type in. A lone
-/// title is [`titled`]'s.
-fn heading_row(tree: &Tree) -> Option<(&ui::Row, &[ui::Row])> {
-    let (first, rest) = tree.rows.split_first()?;
-    let words = |cell: &ui::Cell| matches!(cell.kind, Kind::Title | Kind::Heading);
-    let fits = first.cells.iter().all(|cell| {
-        words(cell) || (matches!(cell.kind, Kind::Icon | Kind::Image) && !cell.pressable())
-    });
-    (first.cells.len() > 1 && fits && first.cells.iter().any(words)).then_some((first, rest))
-}
-
 }
 
 /// The tabs plugins add to the emoji and sticker picker: each plugin's name
