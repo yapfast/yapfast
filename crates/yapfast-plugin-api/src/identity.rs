@@ -50,6 +50,28 @@ impl IdentityRequest {
     }
 }
 
+/// Where Yapfast draws a person, for an answer that applies in some places
+/// and not others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IdentityPlace {
+    /// A message's author line, and the badges beside it.
+    Message,
+    /// Someone mentioned in a message's text.
+    Mention,
+    /// The member list.
+    MemberList,
+    /// The people in a call, in the voice list.
+    Voice,
+    /// Who's typing, above the composer.
+    Typing,
+    /// Their profile card and full profile.
+    Profile,
+}
+
+/// The most places one list names: every one of them.
+pub const MAX_PLACES: usize = 6;
+
 /// How one person should look, as a plugin answers.
 ///
 /// Every field is optional: a plugin that only changes the name answers only
@@ -77,9 +99,68 @@ pub struct Identity {
     /// Badges to show on their profile, in this order, in place of theirs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub badges: Vec<String>,
+    /// Where the answer applies; empty for everywhere a person is drawn.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<IdentityPlace>,
+    /// Where the name, its colour and the avatar apply, each in place of
+    /// `places` for that field; empty follows `places`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub name_places: Vec<IdentityPlace>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub colour_places: Vec<IdentityPlace>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub avatar_places: Vec<IdentityPlace>,
+}
+
+/// One of an answer's fields, for [`Identity::applies`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IdentityField {
+    Name,
+    Colour,
+    Avatar,
+    /// Everything else: the banner, decoration, pronouns and badges.
+    Rest,
 }
 
 impl Identity {
+    /// Whether `field` of the answer applies where a person is drawn at
+    /// `place`.
+    pub fn applies(&self, field: IdentityField, place: IdentityPlace) -> bool {
+        let own = match field {
+            IdentityField::Name => &self.name_places,
+            IdentityField::Colour => &self.colour_places,
+            IdentityField::Avatar => &self.avatar_places,
+            IdentityField::Rest => &self.places,
+        };
+        let list = if own.is_empty() { &self.places } else { own };
+        list.is_empty() || list.contains(&place)
+    }
+
+    /// The answer as it applies at `place`: the fields that don't, left out.
+    pub fn at(&self, place: IdentityPlace) -> Identity {
+        let keep = |field: IdentityField| self.applies(field, place);
+        Identity {
+            display_name: self
+                .display_name
+                .clone()
+                .filter(|_| keep(IdentityField::Name)),
+            name_colour: self.name_colour.filter(|_| keep(IdentityField::Colour)),
+            avatar: self.avatar.clone().filter(|_| keep(IdentityField::Avatar)),
+            banner: self.banner.clone().filter(|_| keep(IdentityField::Rest)),
+            decoration: self
+                .decoration
+                .clone()
+                .filter(|_| keep(IdentityField::Rest)),
+            pronouns: self.pronouns.clone().filter(|_| keep(IdentityField::Rest)),
+            badges: if keep(IdentityField::Rest) {
+                self.badges.clone()
+            } else {
+                Vec::new()
+            },
+            ..Identity::default()
+        }
+    }
+
     /// Nothing here changes how the person looks, so there is nothing to cache.
     pub fn is_empty(&self) -> bool {
         self.display_name.is_none()
@@ -112,6 +193,20 @@ impl Identity {
         self.avatar = self.avatar.filter(|url| address(url));
         self.banner = self.banner.filter(|url| address(url));
         self.decoration = self.decoration.filter(|url| address(url));
+        for places in [
+            &mut self.places,
+            &mut self.name_places,
+            &mut self.colour_places,
+            &mut self.avatar_places,
+        ] {
+            let mut seen = Vec::new();
+            places.retain(|place| {
+                let first = !seen.contains(place);
+                seen.push(*place);
+                first
+            });
+            places.truncate(MAX_PLACES);
+        }
         self
     }
 }
@@ -161,6 +256,7 @@ mod tests {
             banner: Some("https://example.test/b.png".into()),
             decoration: Some("data:image/png;base64,AAAA".into()),
             badges: (0..MAX_BADGES + 4).map(|n| format!("b{n}")).collect(),
+            ..Identity::default()
         }
         .sanitized();
         assert_eq!(kept.display_name.as_deref(), Some("Ada"));
@@ -170,6 +266,26 @@ mod tests {
         assert_eq!(kept.banner.as_deref(), Some("https://example.test/b.png"));
         assert_eq!(kept.decoration, None);
         assert_eq!(kept.badges.len(), MAX_BADGES);
+    }
+
+    #[test]
+    fn an_answer_applies_where_it_says_and_each_field_may_say_its_own() {
+        let answer: Identity = serde_json::from_value(serde_json::json!({
+            "display_name": "Ada", "name_colour": 255,
+            "places": ["message", "profile"],
+            "colour_places": ["member_list"]
+        }))
+        .expect("an answer");
+        let in_chat = answer.at(IdentityPlace::Message);
+        assert_eq!(in_chat.display_name.as_deref(), Some("Ada"));
+        assert_eq!(in_chat.name_colour, None, "the colour is the member list's");
+        let in_list = answer.at(IdentityPlace::MemberList);
+        assert_eq!(
+            (in_list.display_name, in_list.name_colour),
+            (None, Some(255))
+        );
+        assert!(answer.at(IdentityPlace::Voice).is_empty());
+        assert!(Identity::default().applies(IdentityField::Name, IdentityPlace::Typing));
     }
 
     #[test]

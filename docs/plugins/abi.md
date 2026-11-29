@@ -449,6 +449,14 @@ is one line of at most 64 characters, there are at most 8 badges, a colour is
 `0xRRGGBB`, and a picture address is `https` and at most 2048 characters: a
 field that isn't is dropped, and the rest of the answer still applies.
 
+An answer applies wherever Yapfast draws the person unless it says where:
+`places` lists them (`message`, the author line and its badges; `mention`;
+`member_list`; `voice`; `typing`; `profile`), and `name_places`,
+`colour_places` and `avatar_places` each say it for one field in place of
+`places`. So a plugin that colours names in chat but not in the member list
+answers `{ "name_colour": 11580159, "colour_places": ["message", "mention"] }`.
+The answer is still one per (person, server).
+
 `yf_input` is the click, not the question: the interface has already changed — a
 toggle took its value, a notice left the screen — so there is nothing to answer.
 `menu` carries the row's `action` and what the menu was about, `keybind` the

@@ -996,6 +996,7 @@ pub fn author_badges<'a>(
         yapfast_core::discord::sender_user(&message.sender),
     ) && let Some(identity) = plugins.identity_of(person, server)
     {
+        let identity = identity.at(yapfast_plugin_api::identity::IdentityPlace::Message);
         for badge in identity.badges.iter().take(3) {
             chips.push(chip(
                 badge.clone(),

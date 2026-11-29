@@ -933,9 +933,11 @@ impl Application {
         // The voice list and the typing strip are made again by every change
         // Yapfast hears, so they are dressed where they stand.
         for person in &mut self.state.voice.participants {
-            if let Some(name) =
-                look(&person.person).and_then(|identity| identity.display_name.clone())
-            {
+            if let Some(name) = look(&person.person).and_then(|identity| {
+                identity
+                    .at(yapfast_plugin_api::identity::IdentityPlace::Voice)
+                    .display_name
+            }) {
                 person.user = name;
             }
         }
@@ -947,7 +949,11 @@ impl Application {
                     .iter()
                     .find(|member| member.name == *name)
                     .and_then(|member| look(&member.id))
-                    .and_then(|identity| identity.display_name.clone());
+                    .and_then(|identity| {
+                        identity
+                            .at(yapfast_plugin_api::identity::IdentityPlace::Typing)
+                            .display_name
+                    });
                 if let Some(renamed) = renamed {
                     *name = renamed;
                 }
