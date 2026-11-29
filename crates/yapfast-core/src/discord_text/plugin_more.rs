@@ -59,6 +59,10 @@ pub(super) async fn run(discord: &Discord, call: MoreCall) -> HostReturn {
             }
             Err(error) => failed(&error),
         },
+        // The application answers these itself, at once.
+        MoreCall::SetPersonVolume { .. } | MoreCall::PersonVolume { .. } => HostReturn::Error {
+            message: "this call is the application's, answered at once".to_owned(),
+        },
     }
 }
 

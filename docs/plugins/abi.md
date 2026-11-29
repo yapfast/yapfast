@@ -618,6 +618,8 @@ answer says the voice was asked to speak, not that it finished.
 | `voice.state` | none | `VoiceView`, or `null` outside a call | `voice.read` |
 | `voice.settings` | none | `{ input_volume, output_volume, microphone?, speaker?, microphones: [{ id, name }], speakers: [{ id, name }], noise_suppression }`: volumes 0 to 200 as the Voice & video page's sliders, `noise_suppression` one of `deepfilternet`, `rnnoise`, `off` | `voice.read` |
 | `voice.set` | any of `{ input_volume?, output_volume?, microphone?, speaker?, noise_suppression? }`, a device by an id from `voice.settings` | `true`: changed as the person changing it on the page would, kept for next time, shown on the page | `voice.control` |
+| `voice.set_person_volume` | `{ person, stream?, percent }`, with `voice.control` | `true`: how loud a person sounds in calls, or their stream's sound with `stream`, on Yapfast's own slider's scale, 0 to 400 percent and 100 as they come; their slider in the call shows it, and it lasts until Yapfast closes, a plugin keeping its own choices to set again |
+| `voice.person_volume` | `{ person, stream? }`, with `voice.read` | `{ percent, muted }`: how loud they sound now, and whether this account muted them |
 | `files.save` | `{ name, text }` or `{ name, bytes_base64 }` | `pending`, then `{ saved, name? }` | `files.save`, and a recent user gesture |
 | `files.open` | `{ title?, extensions? }` | `pending`, then `{ opened, body?, name?, bytes?, type? }` | `files.open`, and a recent user gesture |
 | `window.set_title` | `{ suffix }`, or `{}` to take it away | `true` | `window.title` |

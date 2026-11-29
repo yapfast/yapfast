@@ -120,14 +120,51 @@ impl Application {
         _plugin: &PluginId,
         call: crate::plugins::bridge::more_calls::MoreCall,
     ) -> (Vec<AppEffect>, HostReturn) {
-        let later = call.answered_later();
-        debug_assert!(later, "every round 14b call so far is Discord's");
-        (
-            Vec::new(),
-            HostReturn::Error {
-                message: "this call is answered by Discord, later".to_owned(),
-            },
-        )
+        use crate::plugins::bridge::more_calls::MoreCall;
+        let kind = |stream: bool| {
+            if stream {
+                crate::volume::Kind::Stream
+            } else {
+                crate::volume::Kind::Voice
+            }
+        };
+        let bare = |person: &str| -> String {
+            person.strip_prefix("discord:").unwrap_or(person).to_owned()
+        };
+        match call {
+            // The person's own slider moves with it, since it reads the same
+            // volume; it lasts until Yapfast closes, as a plugin's setting is
+            // its own to keep.
+            MoreCall::SetPersonVolume {
+                person,
+                stream,
+                percent,
+            } => {
+                crate::volume::set(
+                    kind(stream),
+                    &bare(&person),
+                    crate::volume::from_slider(f32::from(percent)),
+                );
+                (Vec::new(), HostReturn::Ok(Value::Bool(true)))
+            }
+            MoreCall::PersonVolume { person, stream } => {
+                let person = bare(&person);
+                let gain = crate::volume::get(kind(stream), &person);
+                (
+                    Vec::new(),
+                    HostReturn::Ok(serde_json::json!({
+                        "percent": crate::volume::to_slider(gain).round() as u16,
+                        "muted": !stream && crate::volume::muted(&person),
+                    })),
+                )
+            }
+            _ => (
+                Vec::new(),
+                HostReturn::Error {
+                    message: "this call is answered by Discord, later".to_owned(),
+                },
+            ),
+        }
     }
 }
 
@@ -283,5 +320,41 @@ impl Application {
         if let Some(plugins) = self.state.plugins.as_mut() {
             plugins.observe_gesture(event);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugins::bridge::more_calls::MoreCall;
+    use crate::plugins::state::AppCall;
+
+    /// A plugin sets how loud someone sounds on the slider's own scale, and
+    /// reads it back as the slider shows it.
+    #[test]
+    fn a_plugin_sets_and_reads_a_persons_volume() {
+        let mut app = Application::default();
+        let plugin = PluginId::parse("dev.local.volume").expect("an id");
+        let (_, answer) = app.plugins_call(
+            &plugin,
+            AppCall::More(MoreCall::SetPersonVolume {
+                person: "discord:r14b-volume".into(),
+                stream: false,
+                percent: 250,
+            }),
+        );
+        assert_eq!(answer, HostReturn::Ok(Value::Bool(true)));
+        let (_, answer) = app.plugins_call(
+            &plugin,
+            AppCall::More(MoreCall::PersonVolume {
+                person: "r14b-volume".into(),
+                stream: false,
+            }),
+        );
+        assert_eq!(
+            answer,
+            HostReturn::Ok(serde_json::json!({ "percent": 250, "muted": false }))
+        );
+        crate::volume::set(crate::volume::Kind::Voice, "r14b-volume", 1.0);
     }
 }

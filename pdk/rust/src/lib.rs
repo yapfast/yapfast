@@ -69,6 +69,7 @@ pub mod settings;
 pub mod storage;
 pub mod timers;
 pub mod uploads;
+pub mod volume;
 pub mod wire;
 
 /// The modules and types a plugin's `lib.rs` wants, in one line.
@@ -84,7 +85,7 @@ pub mod prelude {
     pub use crate::yapfast_plugin;
     pub use crate::{
         account, actions, app, call, clipboard, embeds, http, image, log, media, microphone, oauth,
-        overlay, picker, places, settings, storage, timers, uploads,
+        overlay, picker, places, settings, storage, timers, uploads, volume,
     };
 
     pub use crate::call::{CallResult, HostReturn, Pending};
