@@ -345,6 +345,22 @@ impl Session {
                 });
                 HostReturn::Ok(serde_json::Value::Bool(true))
             }
+            call::method::UI_MARK_PLACE => match call.parse::<call::MarkPlace>() {
+                Ok(request) => {
+                    let actions: Vec<String> = entry
+                        .manifest
+                        .rail_items
+                        .iter()
+                        .map(|item| item.action.clone())
+                        .collect();
+                    self.mark_place(plugin, permissions, &actions, request)
+                }
+                Err(error) => wrong_payload(method, error),
+            },
+            call::method::UI_CLEAR_PLACES => match call.parse::<call::ClearPlaces>() {
+                Ok(request) => self.clear_places(plugin, request),
+                Err(error) => wrong_payload(method, error),
+            },
             call::method::IDENTITY_REFRESH => {
                 let person = call
                     .payload

@@ -84,6 +84,7 @@ mod session_frame;
 mod session_graph;
 mod session_hooks;
 mod session_lifecycle;
+mod session_more;
 pub(in crate::bridge) mod session_oauth;
 mod session_powerful;
 mod session_slots;

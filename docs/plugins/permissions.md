@@ -47,7 +47,7 @@ audio capabilities, which share one line.
 | `microphone` | Record the microphone as Ogg Opus or PCM, asked about the first time, with a red bar while it does | Records your microphone when it asks: you're asked the first time, and a red bar shows while it does, with Stop |
 | `notifications` | OS notifications | Shows notifications |
 | `clipboard.write` | Write text to the clipboard, up to 1 MB, on a gesture | Copy text to your clipboard when you click something in it. |
-| `ui.modify` | Change, hide or replace named parts of the interface | Can change Yapfast's interface |
+| `ui.modify` | Change, hide or replace named parts of the interface, and hide, rename, picture, dot, tint or reorder the rail's places and the friends page's rows (`ui.mark_place`) | Can change Yapfast's interface |
 | `network` | HTTPS to the hosts the manifest lists, and to no other | Uses network |
 | `network.local` | One exact loopback port, which the manifest names | Connects to an app on this computer |
 | `open.app` | Open other applications through listed URI schemes | Opens other apps |

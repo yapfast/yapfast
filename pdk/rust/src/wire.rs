@@ -454,6 +454,9 @@ pub mod method {
     pub const SPOTIFY_VOLUME: &str = "spotify.volume";
     pub const SPOTIFY_SHUFFLE: &str = "spotify.shuffle";
     pub const SPOTIFY_REPEAT: &str = "spotify.repeat";
+    // Round 14b: more of what ported plugins need.
+    pub const UI_MARK_PLACE: &str = "ui.mark_place";
+    pub const UI_CLEAR_PLACES: &str = "ui.clear_places";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.

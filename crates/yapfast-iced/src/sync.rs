@@ -139,6 +139,13 @@ pub fn lists_key(state: &yapfast_core::application::AppState, theme: &str) -> u6
     (state.people_changes, state.reading, theme).hash(&mut hasher);
     // The DMs someone types in, which their rows show.
     state.typing_dms.hash(&mut hasher);
+    // What plugins marked the rail's places and the friends' rows with.
+    #[cfg(feature = "plugins")]
+    state
+        .plugin_slots
+        .as_deref()
+        .map(yapfast_core::plugins::slots::Slots::place_changes)
+        .hash(&mut hasher);
     hasher.finish()
 }
 

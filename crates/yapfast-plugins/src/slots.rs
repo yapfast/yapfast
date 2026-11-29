@@ -219,6 +219,20 @@ pub enum Output {
         member: String,
         badge: Option<Badge>,
     },
+    /// What a plugin puts on a server, a folder, the DM home, one of its rail
+    /// buttons or a friend's row (`places.rs`); `None` takes it away.
+    MarkPlace {
+        plugin: String,
+        kind: crate::places::PlaceKind,
+        id: String,
+        mark: Option<crate::places::PlaceMark>,
+    },
+    /// Takes away a plugin's marks on one place, one list, or every list.
+    ClearPlaces {
+        plugin: String,
+        kind: Option<crate::places::PlaceKind>,
+        id: Option<String>,
+    },
 }
 
 /// How many messages' decorations are kept, the least recently decorated
@@ -411,6 +425,8 @@ pub struct Slots {
     /// The plugins turned off where the person is now, by their place in the
     /// names: nothing they draw shows here but their own settings page.
     off_here: Vec<usize>,
+    /// What plugins mark the rail's places and the friends page's rows with.
+    places: crate::places::Places,
 }
 
 impl Slots {
@@ -662,6 +678,8 @@ impl Slots {
                 changed = true;
             }
         }
+        // Its marks on places are its own, as a slot's tree is.
+        changed |= self.places.clear(index, None, None);
         self.forget_decorations(plugin) || changed
     }
 
@@ -720,8 +738,9 @@ impl Slots {
         let drawn = !self.drawn.is_empty();
         let decorated = !self.decorations.is_empty();
         let badged = !self.badges.is_empty();
+        let placed = self.places.clear_all();
         if !drawn && !decorated && !badged {
-            return false;
+            return placed;
         }
         self.drawn.clear();
         if !self.hidden.is_empty() {
@@ -1026,6 +1045,58 @@ impl Slots {
         true
     }
 
+    /// What plugins put on a place, in the order they first marked it, each
+    /// with its plugin's name; a plugin turned off here marks nothing.
+    pub fn place_marks<'a>(
+        &'a self,
+        kind: crate::places::PlaceKind,
+        id: &str,
+    ) -> impl Iterator<Item = (&'a PluginName, &'a crate::places::PlaceMark)> {
+        self.places
+            .marks(kind, id)
+            .filter(|(plugin, _)| !self.off_here.contains(plugin))
+            .filter_map(|(plugin, mark)| Some((self.names.get(plugin)?, mark)))
+            .collect::<Vec<_>>()
+            .into_iter()
+    }
+
+    /// Whether any plugin marked a place of this list: a list nobody marks
+    /// pays one test.
+    pub fn marks_places(&self, kind: crate::places::PlaceKind) -> bool {
+        self.places.any(kind)
+    }
+
+    /// The pictures plugins put on places, for the window to fetch.
+    pub fn place_pictures(&self) -> impl Iterator<Item = &str> {
+        self.places.pictures()
+    }
+
+    /// How many times the places' marks changed.
+    pub fn place_changes(&self) -> u64 {
+        self.places.changes()
+    }
+
+    fn mark_place(
+        &mut self,
+        plugin: &str,
+        kind: crate::places::PlaceKind,
+        id: &str,
+        mark: Option<crate::places::PlaceMark>,
+    ) -> bool {
+        self.index(plugin)
+            .is_some_and(|plugin| self.places.mark(plugin, kind, id, mark))
+    }
+
+    fn clear_places(
+        &mut self,
+        plugin: &str,
+        kind: Option<crate::places::PlaceKind>,
+        id: Option<&str>,
+    ) -> bool {
+        self.index(plugin)
+            .is_some_and(|plugin| self.places.clear(plugin, kind, id))
+    }
+
     pub fn apply(&mut self, output: Output) -> bool {
         match output {
             Output::SetSlot { plugin, slot, tree } => self.set(&plugin, slot, tree),
@@ -1046,6 +1117,15 @@ impl Slots {
                 member,
                 badge,
             } => self.badge(&plugin, &member, badge),
+            Output::MarkPlace {
+                plugin,
+                kind,
+                id,
+                mark,
+            } => self.mark_place(&plugin, kind, &id, mark),
+            Output::ClearPlaces { plugin, kind, id } => {
+                self.clear_places(&plugin, kind, id.as_deref())
+            }
         }
     }
 }

@@ -331,7 +331,9 @@ fn web_sources(slots: &Slots) -> impl Iterator<Item = (&PluginName, &str)> {
 /// for with the avatars on screen, through Yapfast's own session.
 pub fn cdn_pictures(slots: &Slots) -> Vec<String> {
     web_sources(slots)
-        .filter_map(|(_, src)| match ui::source(src) {
+        .map(|(_, src)| src)
+        .chain(slots.place_pictures())
+        .filter_map(|src| match ui::source(src) {
             Some(source @ Source::Web { url, .. }) if source.discord_cdn() => Some(url.to_owned()),
             _ => None,
         })
@@ -1734,4 +1736,198 @@ pub fn sent_by<'a>(theme: &'a Theme, name: &str) -> Element<'a, Message> {
             yapfast_core::plugins::ui::Tone::Warning,
         ))
         .into()
+}
+
+/// What plugins put on one of their own rail buttons (`ui.mark_place`
+/// `rail_item`): its label, its icon, the first badge's words as the pill at
+/// its corner, its unread dot and lines for its tooltip.
+#[derive(Default)]
+pub struct RailItemMark<'a> {
+    pub name: Option<&'a str>,
+    pub icon: Option<&'a str>,
+    pub badge: &'a str,
+    pub unread: bool,
+    pub tip: String,
+}
+
+/// The mark the plugin that owns a rail button put on it.
+pub fn rail_item_mark<'a>(
+    state: &'a yapfast_core::application::AppState,
+    owner: &str,
+    action: &str,
+) -> RailItemMark<'a> {
+    use yapfast_core::plugins::places::PlaceKind;
+    let mut marked = RailItemMark::default();
+    let Some(slots) = state.plugin_slots.as_deref() else {
+        return marked;
+    };
+    if !slots.marks_places(PlaceKind::RailItem) {
+        return marked;
+    }
+    if let Some((_, mark)) = slots
+        .place_marks(PlaceKind::RailItem, action)
+        .find(|(plugin, _)| plugin.id == owner)
+    {
+        marked.name = mark.name.as_deref();
+        marked.icon = mark.icon.as_deref();
+        marked.badge = mark.badges.first().map_or("", |badge| badge.text.as_str());
+        marked.unread = mark.unread.unwrap_or(false);
+        marked.tip.clone_from(&mark.tooltip);
+    }
+    marked
+}
+
+/// Puts what plugins marked the rail's servers and folders with on its rows
+/// (`ui.mark_place`): a name, a picture, the unread dot, a folder's colour and
+/// the first badge's words as the pill at the corner, the first plugin to say
+/// each winning; and takes out what they hide, a folder with its servers, but
+/// never the server on screen or the one the call is in.
+pub fn mark_rail(
+    state: &yapfast_core::application::AppState,
+    items: &mut Vec<crate::rail::RailItem>,
+) {
+    use crate::rail::Kind as RailKind;
+    use yapfast_core::plugins::places::PlaceKind;
+    let Some(slots) = state.plugin_slots.as_deref() else {
+        return;
+    };
+    if !slots.marks_places(PlaceKind::Server) && !slots.marks_places(PlaceKind::Folder) {
+        return;
+    }
+    let mut hidden_folder = false;
+    let mut folder_tint: Option<u32> = None;
+    items.retain_mut(|item| {
+        let kind = match item.kind {
+            RailKind::Server => {
+                hidden_folder = false;
+                folder_tint = None;
+                PlaceKind::Server
+            }
+            RailKind::Nested { .. } => PlaceKind::Server,
+            RailKind::Folder { .. } => {
+                hidden_folder = false;
+                folder_tint = None;
+                PlaceKind::Folder
+            }
+            _ => return true,
+        };
+        let (mut hidden, mut named, mut pictured, mut dotted, mut tinted, mut badged) =
+            (false, false, false, false, false, false);
+        for (_, mark) in slots.place_marks(kind, &item.id) {
+            hidden |= mark.hidden;
+            if !named && let Some(name) = &mark.name {
+                item.name.clone_from(name);
+                named = true;
+            }
+            if !pictured
+                && let Some(icon) = mark
+                    .icon
+                    .as_deref()
+                    .filter(|icon| icon.starts_with("https://"))
+            {
+                item.icon = Some(icon.to_owned());
+                pictured = true;
+            }
+            if !dotted && let Some(unread) = mark.unread {
+                item.unread = unread;
+                dotted = true;
+            }
+            if !badged && let Some(badge) = mark.badges.first() {
+                item.badge.clone_from(&badge.text);
+                badged = true;
+            }
+            if !tinted && let Some(colour) = mark.colour {
+                tinted = true;
+                match &mut item.kind {
+                    RailKind::Folder { tint, .. } => {
+                        *tint = colour;
+                        folder_tint = Some(colour);
+                    }
+                    RailKind::Nested { tint, .. } => *tint = colour,
+                    _ => {}
+                }
+            }
+        }
+        if let (RailKind::Nested { tint, .. }, Some(colour), false) =
+            (&mut item.kind, folder_tint, tinted)
+        {
+            *tint = colour;
+        }
+        let kept = item.selected || item.call;
+        match item.kind {
+            RailKind::Folder { .. } => {
+                hidden_folder = hidden && !kept;
+                !hidden_folder
+            }
+            RailKind::Nested { .. } if hidden_folder => kept,
+            _ => !hidden || kept,
+        }
+    });
+}
+
+/// The DM home with what plugins marked it with: a kit icon in place of the
+/// logo, the first badge's words, the unread dot, and tooltip lines.
+pub fn mark_home(state: &yapfast_core::application::AppState, home: &mut crate::rail::Home) {
+    use yapfast_core::plugins::places::PlaceKind;
+    let Some(slots) = state.plugin_slots.as_deref() else {
+        return;
+    };
+    if !slots.marks_places(PlaceKind::Home) {
+        return;
+    }
+    let mut lines = Vec::new();
+    let (mut iconed, mut dotted, mut badged) = (false, false, false);
+    for (_, mark) in slots.place_marks(PlaceKind::Home, "") {
+        if !iconed
+            && let Some(icon) = mark
+                .icon
+                .as_deref()
+                .filter(|icon| !icon.starts_with("https://"))
+        {
+            icon.clone_into(&mut home.icon);
+            iconed = true;
+        }
+        if !dotted && let Some(unread) = mark.unread {
+            home.unread = unread;
+            dotted = true;
+        }
+        if !badged && let Some(badge) = mark.badges.first() {
+            home.badge.clone_from(&badge.text);
+            badged = true;
+        }
+        if !mark.tooltip.is_empty() {
+            lines.push(mark.tooltip.as_str());
+        }
+    }
+    home.tip = lines.join("\n");
+}
+
+/// A rail tile's tooltip with the lines plugins added under its name.
+pub fn rail_tip<'a>(
+    state: &yapfast_core::application::AppState,
+    item: &crate::rail::RailItem,
+    name: std::borrow::Cow<'a, str>,
+) -> std::borrow::Cow<'a, str> {
+    use yapfast_core::plugins::places::PlaceKind;
+    let Some(slots) = state.plugin_slots.as_deref() else {
+        return name;
+    };
+    let kind = match item.kind {
+        crate::rail::Kind::Server | crate::rail::Kind::Nested { .. } => PlaceKind::Server,
+        crate::rail::Kind::Folder { .. } => PlaceKind::Folder,
+        _ => return name,
+    };
+    if !slots.marks_places(kind) {
+        return name;
+    }
+    let lines: Vec<&str> = slots
+        .place_marks(kind, &item.id)
+        .map(|(_, mark)| mark.tooltip.as_str())
+        .filter(|tip| !tip.is_empty())
+        .collect();
+    if lines.is_empty() {
+        name
+    } else {
+        std::borrow::Cow::Owned(format!("{name}\n{}", lines.join("\n")))
+    }
 }

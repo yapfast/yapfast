@@ -1469,3 +1469,7 @@ fn the_switcher_shows_a_plugins_order_and_says_so() {
     assert_eq!(shown, order, "its order, and only the places it kept");
     assert!(shows(&app, "Sorted by the Extras plugin"));
 }
+
+// Round 14b's window tests, in a file of their own.
+#[path = "plugins_more.rs"]
+mod more;
