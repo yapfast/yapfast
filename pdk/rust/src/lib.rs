@@ -67,6 +67,7 @@ pub mod overlay;
 pub mod picker;
 pub mod places;
 pub mod plugin;
+pub mod servers;
 pub mod settings;
 pub mod storage;
 pub mod timers;
@@ -87,7 +88,8 @@ pub mod prelude {
     pub use crate::yapfast_plugin;
     pub use crate::{
         access, account, actions, app, call, clipboard, embeds, friends, http, image, log, media,
-        microphone, oauth, overlay, picker, places, settings, storage, timers, uploads, volume,
+        microphone, oauth, overlay, picker, places, servers, settings, storage, timers, uploads,
+        volume,
     };
 
     pub use crate::call::{CallResult, HostReturn, Pending};

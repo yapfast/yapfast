@@ -576,6 +576,11 @@ reaches REST.
 | `discord.start_edit` | `{ room, message }` | `true` | The same for an edit, when it's this account's to edit |
 | `discord.reactors` | `{ room, message }` | `[{ emoji, count, me }]` | The reactions the open timeline holds for a message, and how many gave each |
 | `discord.reaction_users` | `{ room, message, emoji, burst?, after?, limit? }`, with `messages.read` | `[{ id, name, username, avatar }]`, later | Who reacted to a message with one emoji, as its reaction list shows them: a page of up to 100 after a user's id, super reactions with `burst`; any message of a Discord conversation the account can read |
+| `channels.create` | `{ server, name, kind?, parent?, topic?, overwrites? }`, with `servers.manage` and a click | `{ room }`, later | Makes a channel as Create Channel does: `kind` `text` (the default), `voice`, `category`, `announcement`, `stage` or `forum`, in the category `parent`, with `overwrites` as `rooms.overwrites` gives them (a category's copied, say) |
+| `channels.delete` | `{ room }`, with `servers.manage` and a click | `true`, later | Deletes a channel or a category |
+| `invites.create` | `{ room, max_age?, max_uses?, temporary? }`, with `servers.manage` and a click | `{ code, url }`, later | An invite as Invite People makes one: `max_age` seconds, a week by default and 0 for ever; `max_uses`, 0 for any; `temporary` membership |
+| `invites.get` | `{ code }`, a code or a `discord.gg` link, with `servers.read` | `{ code, server, server_name, features, channel, channel_name, inviter, inviter_name, expires_at, members, online }`, later | What an invite leads to, as its embed shows it |
+| `servers.set_invites_disabled` | `{ server, disabled }`, with `servers.manage` and a click | `true`, later | Pauses the server's invites with no end (the `INVITES_DISABLED` feature, its other features kept), or lets them in again |
 | `discord.pause_invites` | `{ server, invites, dms, hours }` | `true` | Pauses or resumes a server's invites and DMs, for one of the lengths Discord offers |
 | `discord.add_emoji` | `{ server, name, image_base64 }` | `true` | Adds an emoji from a PNG, JPEG or GIF |
 | `discord.add_sticker` | `{ server, name, tags?, description?, image_base64 }` | `true` | Adds a sticker from a PNG, JPEG or GIF |

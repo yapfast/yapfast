@@ -147,6 +147,55 @@ pub(super) async fn run(discord: &Discord, call: MoreCall) -> HostReturn {
             Ok(_) => HostReturn::Ok(serde_json::Value::Bool(true)),
             Err(error) => failed(&error),
         },
+        MoreCall::ChannelCreate { server, body } => {
+            let guild = crate::discord::parse_server(&server).unwrap_or(&server);
+            match discord.plugin_create_channel(guild, &body).await {
+                Ok(made) => listed(serde_json::json!({
+                    "room": crate::discord::room_id(guild, made["id"].as_str().unwrap_or_default()),
+                })),
+                Err(error) => failed(&error),
+            }
+        }
+        MoreCall::ChannelDelete { room } => {
+            let Some((_, channel)) = crate::discord::parse_room(&room) else {
+                return not_discord(&room);
+            };
+            match discord.plugin_delete_channel(channel).await {
+                Ok(()) => HostReturn::Ok(serde_json::Value::Bool(true)),
+                Err(error) => failed(&error),
+            }
+        }
+        MoreCall::InviteCreate {
+            room,
+            max_age,
+            max_uses,
+            temporary,
+        } => {
+            let Some((_, channel)) = crate::discord::parse_room(&room) else {
+                return not_discord(&room);
+            };
+            match discord
+                .plugin_invite(channel, max_age, max_uses, temporary)
+                .await
+            {
+                Ok(code) => listed(serde_json::json!({
+                    "code": code,
+                    "url": format!("https://discord.gg/{code}"),
+                })),
+                Err(error) => failed(&error),
+            }
+        }
+        MoreCall::InviteGet { code } => match discord.plugin_resolve_invite(&code).await {
+            Ok(invite) => listed(invite_view(&invite)),
+            Err(error) => failed(&error),
+        },
+        MoreCall::InvitesDisabled { server, disabled } => {
+            let guild = crate::discord::parse_server(&server).unwrap_or(&server);
+            match discord.set_invites_disabled(guild, disabled).await {
+                Ok(()) => HostReturn::Ok(serde_json::Value::Bool(true)),
+                Err(error) => failed(&error),
+            }
+        }
         MoreCall::Overwrites { room } => overwrites(discord, &room),
         MoreCall::HiddenRooms { server } => hidden_rooms(discord, &server),
         // The application answers these itself, at once.
@@ -230,6 +279,25 @@ fn hidden_rooms(discord: &Discord, server: &str) -> HostReturn {
         })
         .collect();
     listed(hidden)
+}
+
+/// What an invite leads to, as its embed shows it.
+fn invite_view(invite: &serde_json::Value) -> serde_json::Value {
+    let text = |value: &serde_json::Value| value.as_str().map(str::to_owned);
+    serde_json::json!({
+        "code": text(&invite["code"]),
+        "server": text(&invite["guild"]["id"]).map(|id| crate::discord::server_id(&id)),
+        "server_name": text(&invite["guild"]["name"]),
+        "features": invite["guild"]["features"],
+        "channel": text(&invite["channel"]["id"]),
+        "channel_name": text(&invite["channel"]["name"]),
+        "inviter": text(&invite["inviter"]["id"]),
+        "inviter_name": text(&invite["inviter"]["global_name"])
+            .or_else(|| text(&invite["inviter"]["username"])),
+        "expires_at": text(&invite["expires_at"]),
+        "members": invite["approximate_member_count"],
+        "online": invite["approximate_presence_count"],
+    })
 }
 
 fn not_discord(room: &str) -> HostReturn {

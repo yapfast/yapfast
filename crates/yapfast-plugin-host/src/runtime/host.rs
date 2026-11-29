@@ -284,6 +284,11 @@ fn waits_for_answer(name: &str) -> bool {
             | method::SETTINGS_ON_CHANGE
             | method::FILES_SAVE
             | method::FILES_OPEN
+            | method::SERVERS_SET_INVITES_DISABLED
+            | method::INVITES_GET
+            | method::INVITES_CREATE
+            | method::CHANNELS_DELETE
+            | method::CHANNELS_CREATE
             | method::FRIENDS_INVITES_REVOKE
             | method::FRIENDS_INVITE_CREATE
             | method::FRIENDS_INVITES
@@ -332,7 +337,7 @@ fn waits_for_answer(name: &str) -> bool {
 /// Every name `call::method` has belongs here: a method left out is one no
 /// guest can reach, and a test compares the two lists to keep that from
 /// happening.
-const FORWARDED: [&str; 145] = [
+const FORWARDED: [&str; 150] = [
     method::APP_VERSION,
     method::APP_NOW,
     method::APP_LOCALE,
@@ -495,6 +500,11 @@ const FORWARDED: [&str; 145] = [
     method::FRIENDS_INVITES,
     method::FRIENDS_INVITE_CREATE,
     method::FRIENDS_INVITES_REVOKE,
+    method::CHANNELS_CREATE,
+    method::CHANNELS_DELETE,
+    method::INVITES_CREATE,
+    method::INVITES_GET,
+    method::SERVERS_SET_INVITES_DISABLED,
 ];
 
 /// Whether this build has a method, and so whether it is worth a round trip.

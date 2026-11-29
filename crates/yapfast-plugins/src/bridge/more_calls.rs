@@ -61,6 +61,31 @@ pub enum MoreCall {
     FriendInvites,
     FriendInviteCreate,
     FriendInvitesRevoke,
+    /// `channels.create`, with Discord's own body for it.
+    ChannelCreate {
+        server: String,
+        body: serde_json::Value,
+    },
+    /// `channels.delete`.
+    ChannelDelete {
+        room: String,
+    },
+    /// `invites.create`.
+    InviteCreate {
+        room: String,
+        max_age: u32,
+        max_uses: u32,
+        temporary: bool,
+    },
+    /// `invites.get`.
+    InviteGet {
+        code: String,
+    },
+    /// `servers.set_invites_disabled`.
+    InvitesDisabled {
+        server: String,
+        disabled: bool,
+    },
     /// `messages.pin`: pin a message to its channel, or unpin it.
     Pin {
         room: String,
@@ -84,6 +109,11 @@ const METHODS: &[&str] = &[
     call::method::FRIENDS_INVITES,
     call::method::FRIENDS_INVITE_CREATE,
     call::method::FRIENDS_INVITES_REVOKE,
+    call::method::CHANNELS_CREATE,
+    call::method::CHANNELS_DELETE,
+    call::method::INVITES_CREATE,
+    call::method::INVITES_GET,
+    call::method::SERVERS_SET_INVITES_DISABLED,
 ];
 
 /// Whether `method` is one of them.
@@ -202,6 +232,50 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
         call::method::FRIENDS_INVITES => Ok(MoreCall::FriendInvites),
         call::method::FRIENDS_INVITE_CREATE => Ok(MoreCall::FriendInviteCreate),
         call::method::FRIENDS_INVITES_REVOKE => Ok(MoreCall::FriendInvitesRevoke),
+        call::method::CHANNELS_CREATE => {
+            let asked = request
+                .parse::<call::ChannelCreate>()
+                .map_err(|error| wrong(method, error))?;
+            channel_create(asked)
+        }
+        call::method::CHANNELS_DELETE => request
+            .parse::<call::ChannelDelete>()
+            .map(|asked| MoreCall::ChannelDelete { room: asked.room })
+            .map_err(|error| wrong(method, error)),
+        call::method::INVITES_CREATE => request
+            .parse::<call::InviteCreate>()
+            .map(|asked| MoreCall::InviteCreate {
+                room: asked.room,
+                max_age: asked.max_age,
+                max_uses: asked.max_uses,
+                temporary: asked.temporary,
+            })
+            .map_err(|error| wrong(method, error)),
+        call::method::INVITES_GET => {
+            let asked = request
+                .parse::<call::InviteGet>()
+                .map_err(|error| wrong(method, error))?;
+            let code = asked
+                .code
+                .trim()
+                .trim_start_matches("https://")
+                .trim_start_matches("discord.gg/")
+                .trim_start_matches("discord.com/invite/")
+                .to_owned();
+            if code.is_empty() || code.len() > 64 || code.contains(['/', '?', '#']) {
+                return Err(HostReturn::Error {
+                    message: format!("`{}` isn't an invite's code", asked.code),
+                });
+            }
+            Ok(MoreCall::InviteGet { code })
+        }
+        call::method::SERVERS_SET_INVITES_DISABLED => request
+            .parse::<call::InvitesDisabled>()
+            .map(|asked| MoreCall::InvitesDisabled {
+                server: asked.server,
+                disabled: asked.disabled,
+            })
+            .map_err(|error| wrong(method, error)),
         call::method::MESSAGES_PIN => request
             .parse::<call::PinMessage>()
             .map(|asked| MoreCall::Pin {
@@ -212,6 +286,63 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             .map_err(|error| wrong(method, error)),
         _ => Err(HostReturn::Unsupported),
     }
+}
+
+/// `channels.create`'s body as Discord takes it, or why it isn't one.
+fn channel_create(asked: call::ChannelCreate) -> Result<MoreCall, HostReturn> {
+    let refuse = |message: String| Err(HostReturn::Error { message });
+    let name = asked.name.trim();
+    if name.is_empty() || name.chars().count() > 100 {
+        return refuse("a channel's name is 1 to 100 characters".to_owned());
+    }
+    let kind = match asked.kind.as_str() {
+        "text" => 0,
+        "voice" => 2,
+        "category" => 4,
+        "announcement" => 5,
+        "stage" => 13,
+        "forum" => 15,
+        other => {
+            return refuse(format!(
+                "`{other}` isn't a channel kind: text, voice, category, announcement, stage or forum"
+            ));
+        }
+    };
+    let mut overwrites = Vec::new();
+    for overwrite in &asked.overwrites {
+        let kind = match overwrite.kind.as_str() {
+            "role" => 0,
+            "member" => 1,
+            other => {
+                return refuse(format!(
+                    "an overwrite's kind is role or member, not `{other}`"
+                ));
+            }
+        };
+        if overwrite.allow.parse::<u64>().is_err() || overwrite.deny.parse::<u64>().is_err() {
+            return refuse(
+                "an overwrite's allow and deny are bit fields as decimal strings".to_owned(),
+            );
+        }
+        overwrites.push(serde_json::json!({
+            "id": overwrite.id, "type": kind, "allow": overwrite.allow, "deny": overwrite.deny,
+        }));
+    }
+    let mut body = serde_json::json!({ "name": name, "type": kind });
+    if let Some(parent) = asked.parent.filter(|_| kind != 4) {
+        body["parent_id"] =
+            serde_json::Value::String(parent.rsplit(':').next().unwrap_or(&parent).to_owned());
+    }
+    if let Some(topic) = asked.topic {
+        body["topic"] = serde_json::Value::String(topic);
+    }
+    if !overwrites.is_empty() {
+        body["permission_overwrites"] = serde_json::Value::Array(overwrites);
+    }
+    Ok(MoreCall::ChannelCreate {
+        server: asked.server,
+        body,
+    })
 }
 
 impl MoreCall {
@@ -235,6 +366,11 @@ impl MoreCall {
             | MoreCall::FriendInvites
             | MoreCall::FriendInviteCreate
             | MoreCall::FriendInvitesRevoke => Some(Capability::RelationshipsWrite),
+            MoreCall::ChannelCreate { .. }
+            | MoreCall::ChannelDelete { .. }
+            | MoreCall::InviteCreate { .. }
+            | MoreCall::InvitesDisabled { .. } => Some(Capability::ServersManage),
+            MoreCall::InviteGet { .. } => Some(Capability::ServersRead),
             MoreCall::PersonVolume { .. } => Some(Capability::VoiceRead),
         }
     }
@@ -250,6 +386,10 @@ impl MoreCall {
                 | MoreCall::Unfriend { .. }
                 | MoreCall::FriendInviteCreate
                 | MoreCall::FriendInvitesRevoke
+                | MoreCall::ChannelCreate { .. }
+                | MoreCall::ChannelDelete { .. }
+                | MoreCall::InviteCreate { .. }
+                | MoreCall::InvitesDisabled { .. }
         )
     }
 
@@ -268,6 +408,11 @@ impl MoreCall {
                 | MoreCall::FriendInvites
                 | MoreCall::FriendInviteCreate
                 | MoreCall::FriendInvitesRevoke
+                | MoreCall::ChannelCreate { .. }
+                | MoreCall::ChannelDelete { .. }
+                | MoreCall::InviteCreate { .. }
+                | MoreCall::InviteGet { .. }
+                | MoreCall::InvitesDisabled { .. }
         )
     }
 
@@ -286,7 +431,12 @@ impl MoreCall {
             | MoreCall::Unfriend { .. }
             | MoreCall::FriendInvites
             | MoreCall::FriendInviteCreate
-            | MoreCall::FriendInvitesRevoke => None,
+            | MoreCall::FriendInvitesRevoke
+            | MoreCall::ChannelCreate { .. }
+            | MoreCall::ChannelDelete { .. }
+            | MoreCall::InviteCreate { .. }
+            | MoreCall::InviteGet { .. }
+            | MoreCall::InvitesDisabled { .. } => None,
         }
     }
 }

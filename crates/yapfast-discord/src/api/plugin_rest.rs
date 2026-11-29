@@ -80,6 +80,40 @@ impl Api {
             .await
     }
 
+    /// An invite to a channel, as Invite People makes one; its code.
+    pub async fn plugin_invite(
+        &self,
+        channel: &str,
+        max_age: u32,
+        max_uses: u32,
+        temporary: bool,
+    ) -> Result<String> {
+        let path = format!("/channels/{channel}/invites");
+        let body = json!({ "max_age": max_age, "max_uses": max_uses, "temporary": temporary });
+        self.invite(with_json(self.request(Method::POST, &path), &body))
+            .await
+    }
+
+    /// Pauses a server's invites for good, or lets them in again: its
+    /// features with `INVITES_DISABLED` added or taken out, the rest kept.
+    pub async fn set_invites_disabled(&self, guild: &str, disabled: bool) -> Result<()> {
+        let held = self.guild(guild).await?;
+        let mut features: Vec<String> = held["features"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter(|feature| *feature != "INVITES_DISABLED")
+            .map(str::to_owned)
+            .collect();
+        if disabled {
+            features.push("INVITES_DISABLED".to_owned());
+        }
+        self.modify_guild(guild, &json!({ "features": features }))
+            .await
+            .map(|_| ())
+    }
+
     /// The embeds Discord makes for links, as its client asks before it
     /// sends them: `POST /unfurl-embed-urls`.
     pub async fn unfurl(&self, urls: &[String]) -> Result<Vec<Value>> {

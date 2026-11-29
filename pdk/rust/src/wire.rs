@@ -475,6 +475,11 @@ pub mod method {
     pub const FRIENDS_INVITES: &str = "friends.invites";
     pub const FRIENDS_INVITE_CREATE: &str = "friends.invite_create";
     pub const FRIENDS_INVITES_REVOKE: &str = "friends.invites_revoke";
+    pub const CHANNELS_CREATE: &str = "channels.create";
+    pub const CHANNELS_DELETE: &str = "channels.delete";
+    pub const INVITES_CREATE: &str = "invites.create";
+    pub const INVITES_GET: &str = "invites.get";
+    pub const SERVERS_SET_INVITES_DISABLED: &str = "servers.set_invites_disabled";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.

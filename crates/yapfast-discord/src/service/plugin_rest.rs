@@ -48,6 +48,35 @@ impl Discord {
         self.api.revoke_friend_invites().await
     }
 
+    /// A server channel made from Discord's body for one.
+    pub async fn plugin_create_channel(&self, guild: &str, body: &Value) -> Result<Value> {
+        self.api.create_channel(guild, body).await
+    }
+
+    pub async fn plugin_delete_channel(&self, channel: &str) -> Result<()> {
+        self.api.delete_channel(channel).await
+    }
+
+    pub async fn plugin_invite(
+        &self,
+        channel: &str,
+        max_age: u32,
+        max_uses: u32,
+        temporary: bool,
+    ) -> Result<String> {
+        self.api
+            .plugin_invite(channel, max_age, max_uses, temporary)
+            .await
+    }
+
+    pub async fn plugin_resolve_invite(&self, code: &str) -> Result<Value> {
+        self.api.resolve_invite(code, None).await
+    }
+
+    pub async fn set_invites_disabled(&self, guild: &str, disabled: bool) -> Result<()> {
+        self.api.set_invites_disabled(guild, disabled).await
+    }
+
     /// See [`Api::unfurl`](crate::api::Api::unfurl).
     pub async fn unfurl(&self, urls: &[String]) -> Result<Vec<Value>> {
         self.api.unfurl(urls).await
