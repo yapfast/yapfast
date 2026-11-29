@@ -920,6 +920,12 @@ impl PluginState {
         self.bridge.interfaces()
     }
 
+    /// A plugin's settings as `settings.get` reads them, the defaults where
+    /// nothing was set: what a manifest's setting tests are tested against.
+    pub fn setting_values(&self, plugin: &PluginId) -> Option<Value> {
+        self.bridge.form(plugin).map(|form| form.values.to_json())
+    }
+
     /// Every installed plugin's manifest, state and recent log, for the page
     /// that lists them.
     pub fn listed(&self) -> Vec<crate::plugins::registry::Listed> {

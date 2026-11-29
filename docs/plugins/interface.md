@@ -110,7 +110,10 @@ rest, in words a plugin's page can show:
   characters.
 - **`when`** is a closed set of fields, all of which must match: `network`
   (`discord` or `matrix`), `own`, `dm`, `has_attachment`, `is_bot` and
-  `role`, a role id the person the menu is about has.
+  `role`, a role id the person the menu is about has, and `setting`, a test
+  over one of the plugin's own settings (as a setting's `when` has), which the
+  window applies when it builds the plugin's rows and again whenever the
+  plugin's settings change.
 - **Parts** are a closed list of IDs. `sidebar.banner`, `timeline.typing`,
   `message.actions.reply`, `message.actions.react` and
   `message.actions.more` can be hidden. `sidebar.banner`,

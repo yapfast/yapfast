@@ -171,7 +171,15 @@ impl Application {
             // says why under its field.
             Request::Setting { plugin, edit } => {
                 self.plugins_set_setting(&plugin, edit);
-                vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
+                let mut effects =
+                    vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)];
+                // Menu rows that follow its settings are built again.
+                if self.plugin_menus_follow_settings(&plugin) {
+                    effects.push(AppEffect::Plugin(
+                        crate::application::plugins::Effect::Interface,
+                    ));
+                }
+                effects
             }
             // The person used a widget a widget setting draws. It holds no value
             // to store; the plugin hears about it the way it hears about a
@@ -286,6 +294,23 @@ impl Application {
     /// Applies one setting's change, which the runtime makes true at once: the
     /// value is checked as the form declares it, stored, and handed to the
     /// running instance.
+    /// Whether a plugin's menu rows follow one of its settings.
+    pub(in crate::application) fn plugin_menus_follow_settings(&self, plugin: &str) -> bool {
+        self.state.plugins.as_ref().is_some_and(|plugins| {
+            plugins
+                .interfaces()
+                .iter()
+                .any(|manifest| manifest.id == plugin && manifest.menus_follow_settings())
+        })
+    }
+
+    /// A plugin's settings, for the window to test its manifest's menu rows
+    /// against.
+    pub fn plugin_setting_values(&self, plugin: &str) -> Option<serde_json::Value> {
+        let plugin = PluginId::parse(plugin).ok()?;
+        self.state.plugins.as_ref()?.setting_values(&plugin)
+    }
+
     fn plugins_set_setting(&mut self, plugin: &str, edit: crate::plugins::settings::Edit) {
         let Ok(plugin) = PluginId::parse(plugin) else {
             tracing::warn!(%plugin, "a setting changed for a name that isn't a plugin id");

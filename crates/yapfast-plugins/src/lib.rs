@@ -169,6 +169,26 @@ pub struct Permissions {
 }
 
 impl Manifest {
+    /// Whether a menu row of its own, or a change to one of Yapfast's,
+    /// follows one of its settings: then a change to its settings builds the
+    /// window's plugin changes again.
+    pub fn menus_follow_settings(&self) -> bool {
+        self.menus.iter().any(|row| row.when.setting.is_some())
+            || self
+                .ui
+                .as_ref()
+                .is_some_and(|ui| ui.menu.iter().any(|row| row.when.setting.is_some()))
+    }
+
+    /// Leaves out the menu rows whose setting test fails against `values`,
+    /// the plugin's settings as `settings.get` reads them.
+    pub fn keep_menus_for(&mut self, values: &serde_json::Value) {
+        self.menus.retain(|row| row.when.setting_holds(values));
+        if let Some(ui) = &mut self.ui {
+            ui.menu.retain(|row| row.when.setting_holds(values));
+        }
+    }
+
     /// A manifest from its file's text, refused with the reason when it
     /// isn't one this Yapfast can use.
     pub fn parse(text: &str) -> Result<Self, String> {
@@ -318,6 +338,7 @@ mod wire {
                 has_attachment: clause.has_attachment,
                 is_bot: clause.is_bot,
                 role: clause.role,
+                setting: clause.setting.map(Box::new),
             }
         }
     }
