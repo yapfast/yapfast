@@ -13184,6 +13184,7 @@ dependencies = [
  "tempfile",
  "tracing",
  "tracing-subscriber",
+ "wasmtime",
  "yapfast-plugin-api",
 ]
 

@@ -244,6 +244,39 @@ and rules, and draws the page it wants for them:
 ] }] }] }
 ```
 
+## What a plugin costs
+
+Every plugin's row on the Installed tab says what it costs now, once it has run
+this session: its share of one processor core over the last ten seconds and the
+memory its instance holds (*0.4% processor · 3.3 MiB*). **Sort by** beside the
+count orders each group (on, then off) by name, by processor time in the last
+ten seconds, by memory, or by processor time since Yapfast started, the most
+first; the choice is kept in `layout.json` (`plugin_sort`). A plugin over either
+mark is **HEAVY** on its row, in the warning tone, with what it took, and the
+count says how many are ("12 installed · 1 heavy"). The marks are the Advanced
+tab's *Heavy plugins*: 5% of a core and 64 MiB until changed, each from a few
+steps or *Never* (`plugin_heavy_cpu`, `plugin_heavy_memory`). Nothing is capped
+by them: a heavy plugin runs as it did, and the person decides.
+
+A plugin's page has *Usage*: the last ten seconds (processor time, the share of
+a core and the calls into its code), the same since Yapfast started, its memory
+now against its cap and the most it held at once. The tab and the page are read
+again each second while they show.
+
+The numbers are the helper's
+([`usage.rs`](../../crates/yapfast-plugins/src/usage.rs) keeps them in the
+parent). It reads the worker thread's own clock around every call into a plugin
+(`CLOCK_THREAD_CPUTIME_ID` on Linux, the wall clock elsewhere) and counts the
+call, which is two clock reads and an add. The memory is counted where wasmtime
+makes it: on Linux the helper hands wasmtime the code that makes every linear
+memory ([`runtime/memory.rs`](../../crates/yapfast-plugin-host/src/runtime/memory.rs)),
+one address-space reservation each that opens as the guest grows, and each
+keeps a counter that belongs to its plugin, so a plugin's size is one atomic
+read and growing is one atomic add. Elsewhere wasmtime makes its own memories
+and the page says memory isn't measured. Each plugin's totals reach the parent
+at most once a second (`FromHelper::Usage`), and once more within a second of
+its last call or of its instance going, so a plugin that stops is seen to stop.
+
 ## Devtools
 
 Settings → Plugins → Advanced has **Plugin devtools**, off until turned on and
@@ -269,8 +302,8 @@ off, which costs one atomic load per call, and turning them off forgets
 everything. The processor time is the helper's: it reads the worker thread's own
 clock around each export it calls (`CLOCK_THREAD_CPUTIME_ID` on Linux, the wall
 clock elsewhere) and reports each plugin's total at most once a second
-(`FromHelper::Usage`). A plugin's live memory isn't on the list: Extism doesn't
-expose an instance's memory size, so the page shows its cap.
+(`FromHelper::Usage`); the page's *Usage* has the memory
+([above](#what-a-plugin-costs)).
 
 ## Where it lives
 

@@ -38,7 +38,7 @@ mod plugins;
 pub use plugins::DevTab;
 pub use plugins::PluginEvent;
 pub(super) use plugins::PluginPage;
-#[cfg(all(test, feature = "plugins"))]
+#[cfg(feature = "plugins")]
 pub use plugins::Tab;
 #[cfg(feature = "plugins")]
 pub(in crate::settings) use plugins::plugin_dialog;

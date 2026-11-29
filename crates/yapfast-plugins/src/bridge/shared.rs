@@ -125,6 +125,10 @@ pub(crate) struct Shared {
     pub(super) next_body: AtomicU64,
     /// The sign-ins waiting for a service's server to hand a token back.
     pub(super) oauth_returns: crate::oauth::Returns,
+    /// What each plugin's code costs, as the helper measures it: kept here
+    /// rather than in the registry, which is read again from disk on an
+    /// install, so the numbers last the session.
+    pub(crate) usage: Mutex<BTreeMap<PluginId, crate::usage::Usage>>,
     pub(super) wake: Arc<dyn Fn(Notice) + Send + Sync>,
 }
 

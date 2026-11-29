@@ -228,6 +228,14 @@ pub trait Backend: Send + Sync {
     /// The pages an instance holds now, for the page and the budget.
     fn memory_pages(&self, plugin: &PluginId) -> Option<u32>;
 
+    /// What a plugin's instances hold in linear memory now, in bytes, for its
+    /// page; `None` where the runtime can't tell. Read from the watchdog's
+    /// thread while a call may hold the plugin, so it takes no lock a call
+    /// holds.
+    fn memory_bytes(&self, _plugin: &PluginId) -> Option<u64> {
+        None
+    }
+
     /// A trigger for the call this plugin is running, if it is running one.
     ///
     /// A deadline is fired from the watchdog, while the call holds the backend,

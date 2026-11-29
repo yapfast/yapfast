@@ -46,6 +46,7 @@ pub mod transport;
 pub mod tweaks;
 pub mod ui;
 pub mod uploads;
+pub mod usage;
 pub mod view;
 pub mod web_picture;
 

@@ -95,7 +95,13 @@ pub struct Installed {
     pub settings: Form,
     /// Its recent log lines, oldest first.
     pub log: Vec<LogLine>,
+    /// What its code costs: processor time and calls in the last ten
+    /// seconds and since Yapfast started, and its memory.
+    pub usage: Usage,
 }
+
+/// What one plugin's code costs, as its row and page show it.
+pub use crate::usage::Shown as Usage;
 
 /// What a plugin is doing; see the states in `docs/plugins/interface.md`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1016,6 +1022,14 @@ impl Fixture {
                         error: false,
                     },
                 ],
+                usage: Usage {
+                    recent_cpu: std::time::Duration::from_millis(38),
+                    recent_calls: 61,
+                    cpu: std::time::Duration::from_millis(4_210),
+                    calls: 9_812,
+                    memory: Some(3_407_872),
+                    peak_memory: Some(4_194_304),
+                },
                 ..Installed::default()
             },
             Installed {
@@ -1045,6 +1059,14 @@ impl Fixture {
                     text: "Translate ran out of its 16 MiB and was restarted.".into(),
                     error: true,
                 }],
+                usage: Usage {
+                    recent_cpu: std::time::Duration::from_millis(1_640),
+                    recent_calls: 212,
+                    cpu: std::time::Duration::from_millis(31_900),
+                    calls: 18_400,
+                    memory: Some(0),
+                    peak_memory: Some(16_777_216),
+                },
                 ..Installed::default()
             },
             Installed {

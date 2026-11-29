@@ -103,7 +103,7 @@ given a fresh one.
 | `status` | `plugin`, `status` | A plugin's state changed, for the page and the registry |
 | `fault` | `plugin`, `fault` | An instance was discarded, and why |
 | `log` | `plugin`, `record` | One line of a plugin's log |
-| `usage` | `plugin`, `cpu_micros` | The processor time a plugin's code has taken since the helper started, for the devtools; at most once a second a plugin, after a call it ran |
+| `usage` | `plugin`, `cpu_micros`, `calls`, `memory_bytes`? | The processor time a plugin's code has taken since the helper started, how many calls into it ran, and the linear memory its instances hold now (Linux only; left out elsewhere), for its page and the devtools; at most once a second a plugin, and once more within a second of its last call or of its instance going |
 | `bye` | `reason` | The helper is exiting, and why |
 
 `status` is one of `installed`, `enabled`, `active`,

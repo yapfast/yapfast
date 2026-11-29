@@ -161,6 +161,17 @@ impl Bridge {
         let lock = cache.lock(&store);
         let listed = self.listed();
         cache.keep(&listed);
+        let now = std::time::Instant::now();
+        let usage = shared
+            .usage
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(|(id, usage)| (id.clone(), usage.shown(now)))
+            .collect::<HashMap<_, _>>();
+        // With no helper running, no instance holds anything, whatever the
+        // last report before it left said.
+        let running = matches!(self.helper(), bridge::HelperState::Running { .. });
         listed
             .into_iter()
             .map(|listed| {
@@ -206,6 +217,16 @@ impl Bridge {
                         .iter()
                         .map(|record| log_line(record, clock))
                         .collect(),
+                    usage: usage
+                        .get(id)
+                        .copied()
+                        .map(|mut usage| {
+                            if !running {
+                                usage.memory = usage.memory.map(|_| 0);
+                            }
+                            usage
+                        })
+                        .unwrap_or_default(),
                 }
             })
             .collect()

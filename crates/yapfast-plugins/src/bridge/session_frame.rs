@@ -188,8 +188,21 @@ impl Session {
                 self.swap_answered(shared, frame.id);
                 None
             }
-            FromHelper::Usage { plugin, cpu_micros } => {
-                crate::devtools::used(plugin.as_str(), Duration::from_micros(cpu_micros));
+            FromHelper::Usage {
+                plugin,
+                cpu_micros,
+                calls,
+                memory_bytes,
+            } => {
+                let cpu = Duration::from_micros(cpu_micros);
+                crate::devtools::used(plugin.as_str(), cpu);
+                shared
+                    .usage
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .entry(plugin)
+                    .or_default()
+                    .note(Instant::now(), cpu, calls, memory_bytes);
                 None
             }
             FromHelper::Log { plugin, record } => {

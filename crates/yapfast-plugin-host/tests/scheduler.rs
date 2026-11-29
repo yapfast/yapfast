@@ -480,6 +480,35 @@ fn resumed_at(reports: &[FromHelper], plugin: &PluginId) -> Option<usize> {
     })
 }
 
+/// Usage is told at most once a second, and the calls inside that second are
+/// told when it is up, rather than waiting for a call that may never come.
+#[test]
+fn the_calls_after_the_last_report_are_told_within_a_second() {
+    let harness = Harness::new(config(1));
+    let a = plugin("a");
+    harness.load(&a, 256);
+    harness.live(&a, 101);
+    for id in 2..5 {
+        harness.send(Message::Event {
+            id,
+            plugin: a.clone(),
+            events: Events::new(&[event("e")], &[]),
+        });
+    }
+    harness.wait_replies(4);
+    let reports = harness.wait_until(|reports| {
+        reports
+            .iter()
+            .any(|report| matches!(report, FromHelper::Usage { calls, .. } if *calls >= 3))
+    });
+    let told = reports
+        .iter()
+        .filter(|report| matches!(report, FromHelper::Usage { .. }))
+        .count();
+    assert!(told <= 3, "told at most once a second, not {told} times");
+    harness.finish();
+}
+
 #[test]
 fn idle_eviction_leaves_an_instance_holding_a_timer() {
     let harness = Harness::new(Config {
