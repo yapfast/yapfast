@@ -780,7 +780,19 @@ impl App {
     /// asked for after half a second on it, as Discord's client waits.
     pub fn point_reaction(&mut self, item: String, key: String, entered: bool) -> Task<Message> {
         if entered {
+            let same = self
+                .client
+                .state()
+                .hovered_reaction
+                .as_ref()
+                .is_some_and(|(i, k)| *i == item && *k == key);
+            if !same && self.client.state().hovered_reaction.is_some() {
+                self.client.dispatch(Action::HoverReaction(None));
+            }
             self.pointed.reaction = Some((item.clone(), key.clone()));
+            if same {
+                return Task::none();
+            }
             let due = crate::timeline::Event::ReactionDue(item, key);
             return after(Duration::from_millis(500), Message::Timeline(due));
         }
@@ -791,9 +803,15 @@ impl App {
             .is_some_and(|(i, k)| *i == item && *k == key)
         {
             self.pointed.reaction = None;
-            if self.client.state().hovered_reaction.is_some() {
-                self.client.dispatch(Action::HoverReaction(None));
-            }
+        }
+        if self
+            .client
+            .state()
+            .hovered_reaction
+            .as_ref()
+            .is_some_and(|(i, k)| *i == item && *k == key)
+        {
+            self.client.dispatch(Action::HoverReaction(None));
         }
         Task::none()
     }
