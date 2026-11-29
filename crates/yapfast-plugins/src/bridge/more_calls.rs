@@ -103,3 +103,22 @@ impl MoreCall {
         }
     }
 }
+
+/// Round 14b's notices to the application.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MoreNotice {
+    /// The `notification_pre_show` chain answered the notification held
+    /// under `id`.
+    Notification { id: u64, shown: Shown },
+}
+
+/// What becomes of a held notification.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Shown {
+    /// As Yapfast would show it, or not in Do Not Disturb.
+    AsIs,
+    /// As a plugin rewrote it, shown when its `show` says.
+    Changed(yapfast_plugin_api::hook::NotificationPending),
+    /// Not at all.
+    Dropped,
+}

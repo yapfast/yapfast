@@ -69,6 +69,7 @@ audio capabilities, which share one line.
 | `overlay` | A layer of its own pictures over the window, which clicks go through, and frames at the pace it asks | Draws moving pictures over Yapfast's window; clicks go through them |
 | `oauth.login` | Sign the person in to the services its `oauth` names, in their browser, with its own app, and use the account through `http.fetch` | Asks you to sign in to another site in your browser, and uses that account |
 | `activity.read` | `game_start` and `game_stop`, the game Yapfast sees this account playing | Sees which game you're playing, even when you hide it |
+| `notifications.intercept` | The `notification_pre_show` hook: each notification about a message, its author and text, before it shows, to retitle, rewrite, keep back or show through Do Not Disturb | Sees your notifications about messages and can change them, keep them back or show them through Do Not Disturb |
 
 Two of those sentences are shown in the dialog's danger tone:
 `messages.send.background`, the one that lets a plugin act as the person without
@@ -244,7 +245,8 @@ part in `message_pre_send` only if its manifest holds `messages.intercept`,
 because intercepting a send is not something a plugin can do by accident.
 `link_open` asks the plugins with `links.offer`, and only about a link to one of
 the hosts their `link-hosts` list; `switcher_rank` asks the first plugin with
-`switcher.rank`.
+`switcher.rank`, and `notification_pre_show` the plugins with
+`notifications.intercept`.
 
 | Event | Needs |
 | --- | --- |

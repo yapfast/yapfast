@@ -319,6 +319,23 @@ with the same `query` and the places in its own order, any left out being
 hidden. One that adds a place or names one twice is ignored, and the list keeps
 Yapfast's order until the answer comes, within 60 ms.
 
+`notification_pre_show` is asked, with `notifications.intercept`, before a
+notification about a message shows, the chain's plugins in turn within 150 ms,
+and in Do Not Disturb too:
+
+```json
+{ "hook": "notification_pre_show",
+  "subject": { "notification": { "room": "d:1/2", "message": "d:3", "author": "4",
+      "author_name": "Ann", "title": "Ann in #general (Friends)", "body": "hi",
+      "mention": false, "direct": false, "dnd": false, "show": true } } }
+```
+
+The answer is `unchanged` (it shows as Yapfast would, and not in Do Not
+Disturb), `changed` with the notification as it should be (its `title` and
+`body`, and `show`: `false` keeps it from showing, `true` shows it through Do
+Not Disturb), or `block` to keep it from showing. A chain that runs late shows
+it as Yapfast would.
+
 An indicator has nothing to change, so `changed` is refused for it: a plugin
 either lets it go or, with `typing.intercept`, withholds it with `block`. A file
 is answered by `changed` with the `attachment` it should be uploaded as — a new

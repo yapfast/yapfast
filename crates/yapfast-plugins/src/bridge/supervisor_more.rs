@@ -15,3 +15,33 @@ impl Bridge {
         self.observe(event);
     }
 }
+
+impl Bridge {
+    /// Whether an enabled plugin gates notifications, which every
+    /// notification asks; one lookup when none does.
+    pub fn gates_notifications(&self) -> bool {
+        self.shared.enabled.load(Ordering::Relaxed)
+            && !self
+                .shared
+                .registry()
+                .chain(HookKind::NotificationPreShow)
+                .is_empty()
+    }
+
+    /// Holds a notification while the plugins that gate them answer; the id
+    /// its answer comes back under as [`MoreNotice::Notification`], or `None`
+    /// when no plugin there gates one.
+    ///
+    /// [`MoreNotice::Notification`]: super::more_calls::MoreNotice::Notification
+    pub fn notification(
+        &mut self,
+        pending: yapfast_plugin_api::hook::NotificationPending,
+    ) -> Option<u64> {
+        let room = pending.room.clone();
+        self.hold_hook(
+            HookKind::NotificationPreShow,
+            HookSubject::Notification(pending),
+            &room,
+        )
+    }
+}

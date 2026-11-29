@@ -63,6 +63,8 @@ pub(super) fn notification(
             &message.channel_id,
         ),
         author,
+        author_id: message.author_id.clone(),
+        message: format!("d:{}", message.id),
         body,
         avatar: Some(discord.avatar(guild, &message.author_id)),
         mention: message.mentions_me(

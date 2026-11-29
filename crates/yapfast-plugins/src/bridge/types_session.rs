@@ -68,6 +68,13 @@ impl HeldSend {
             // front of one can't have anything waiting on it. A link and the
             // switcher are already on screen; no answer leaves them as they are.
             HookKind::ActivityPrePublish | HookKind::LinkOpen | HookKind::SwitcherRank => {}
+            // The notification shows as Yapfast would show it.
+            HookKind::NotificationPreShow => {
+                shared.announce(Notice::More(super::more_calls::MoreNotice::Notification {
+                    id: self.id,
+                    shown: super::more_calls::Shown::AsIs,
+                }));
+            }
         }
     }
 }

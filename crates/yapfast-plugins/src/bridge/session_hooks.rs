@@ -50,7 +50,8 @@ impl Session {
             }
             HookKind::TypingPreSend
             | HookKind::AttachmentPreUpload
-            | HookKind::ActivityPrePublish => true,
+            | HookKind::ActivityPrePublish
+            | HookKind::NotificationPreShow => true,
             // Nothing to stop: a link opens or not as the person chooses, and
             // the switcher shows its places either way.
             HookKind::LinkOpen | HookKind::SwitcherRank => false,
@@ -77,6 +78,12 @@ impl Session {
                         name: None,
                         blocked: Some(reason),
                     });
+                }
+                HookKind::NotificationPreShow => {
+                    shared.announce(Notice::More(super::more_calls::MoreNotice::Notification {
+                        id: held.id,
+                        shown: super::more_calls::Shown::Dropped,
+                    }));
                 }
                 HookKind::ActivityPrePublish | HookKind::LinkOpen | HookKind::SwitcherRank => {}
             },
@@ -150,6 +157,14 @@ impl Session {
                         order,
                     });
                 }
+            }
+            HookOutcome::Changed(HookSubject::Notification(shown))
+                if held.hook == HookKind::NotificationPreShow =>
+            {
+                shared.announce(Notice::More(super::more_calls::MoreNotice::Notification {
+                    id: held.id,
+                    shown: super::more_calls::Shown::Changed(shown),
+                }));
             }
             HookOutcome::Changed(HookSubject::Typing(_)) => {
                 // There is nothing in an indicator to change; a chain that

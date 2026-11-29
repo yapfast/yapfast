@@ -1795,6 +1795,8 @@ async fn notification_of(
     Some(Notification {
         room: room.room_id().to_string(),
         author,
+        author_id: event.sender().to_string(),
+        message: String::new(),
         body,
         avatar: None,
         mention: notification

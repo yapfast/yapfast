@@ -30,6 +30,10 @@ pub enum HookKind {
     /// What the quick switcher found for a search, before it is shown: a
     /// plugin may reorder it or leave places out.
     SwitcherRank,
+    /// A notification about a message, before it shows: a plugin may retitle
+    /// it, rewrite it, show it through Do Not Disturb, or keep it from
+    /// showing.
+    NotificationPreShow,
 }
 
 impl HookKind {
@@ -42,17 +46,18 @@ impl HookKind {
     /// the constant says so rather than leaving it to be guessed. The bridge's
     /// test holds this list to [`HookKind::ALL`]: adding a dispatch fails it
     /// until the list is updated.
-    pub const DISPATCHED: [HookKind; 6] = [
+    pub const DISPATCHED: [HookKind; 7] = [
         HookKind::MessagePreSend,
         HookKind::MessagePreEdit,
         HookKind::TypingPreSend,
         HookKind::AttachmentPreUpload,
         HookKind::LinkOpen,
         HookKind::SwitcherRank,
+        HookKind::NotificationPreShow,
     ];
 
     /// Every hook kind.
-    pub const ALL: [HookKind; 7] = [
+    pub const ALL: [HookKind; 8] = [
         HookKind::MessagePreSend,
         HookKind::MessagePreEdit,
         HookKind::TypingPreSend,
@@ -60,6 +65,7 @@ impl HookKind {
         HookKind::ActivityPrePublish,
         HookKind::LinkOpen,
         HookKind::SwitcherRank,
+        HookKind::NotificationPreShow,
     ];
 
     /// The name a manifest writes, without the prefix.
@@ -72,6 +78,7 @@ impl HookKind {
             HookKind::ActivityPrePublish => "activity_pre_publish",
             HookKind::LinkOpen => "link_open",
             HookKind::SwitcherRank => "switcher_rank",
+            HookKind::NotificationPreShow => "notification_pre_show",
         }
     }
 
@@ -85,6 +92,7 @@ impl HookKind {
             HookKind::ActivityPrePublish => Capability::PresenceWrite,
             HookKind::LinkOpen => Capability::LinksOffer,
             HookKind::SwitcherRank => Capability::SwitcherRank,
+            HookKind::NotificationPreShow => Capability::NotificationsIntercept,
         }
     }
 
@@ -125,6 +133,13 @@ impl HookKind {
                 lane: Lane::Interactive,
                 per_plugin_ms: 30,
                 chain_ms: Some(60),
+            },
+            // Nobody waits on a notification to the millisecond; one that
+            // waited longer than this would read as late.
+            HookKind::NotificationPreShow => Budget {
+                lane: Lane::Interactive,
+                per_plugin_ms: 50,
+                chain_ms: Some(150),
             },
         }
     }
@@ -167,6 +182,51 @@ pub enum HookSubject {
     Link(LinkPending),
     /// What the quick switcher found, which a plugin answers in its order.
     Switcher(SwitcherPending),
+    /// A notification about to show, which a plugin answers as it should.
+    Notification(NotificationPending),
+}
+
+/// A notification about a message, before it shows: who wrote where, what
+/// Yapfast would title and say, and whether Do Not Disturb holds it back.
+///
+/// A plugin answers `changed` with the same notification and its own `title`,
+/// `body` and `show` (`true` shows it through Do Not Disturb, `false` keeps it
+/// from showing), or `block` to keep it from showing.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotificationPending {
+    pub room: String,
+    /// The message, as the timeline names it.
+    #[serde(default)]
+    pub message: String,
+    /// Its author, by id and by the name the notification shows.
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub author_name: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    /// It mentions the account, rather than notifying as any message there
+    /// does.
+    #[serde(default)]
+    pub mention: bool,
+    /// It came in a DM or a group DM.
+    #[serde(default)]
+    pub direct: bool,
+    /// Do Not Disturb is on, so Yapfast wouldn't show it.
+    #[serde(default)]
+    pub dnd: bool,
+    /// Whether it shows; a plugin's answer may turn it either way.
+    #[serde(default)]
+    pub show: bool,
+}
+
+impl NotificationPending {
+    /// The longest title a plugin may give, in characters.
+    pub const MAX_TITLE: usize = 256;
+    /// The longest body, in characters.
+    pub const MAX_BODY: usize = 2000;
 }
 
 /// A link the person clicked, on its way to the leaving dialog.

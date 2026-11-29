@@ -7,7 +7,7 @@
 
 pub use crate::wire::{
     AttachmentPending, Draft, HookKind, HookOutcome, HookRequest, HookSubject, LinkOffer,
-    LinkPending, SwitcherPending, SwitcherPlace, TypingPending,
+    LinkPending, NotificationPending, SwitcherPending, SwitcherPlace, TypingPending,
 };
 
 impl HookRequest {
@@ -39,6 +39,14 @@ impl HookRequest {
     pub fn switcher(&self) -> Option<&SwitcherPending> {
         match &self.subject {
             HookSubject::Switcher(switcher) => Some(switcher),
+            _ => None,
+        }
+    }
+
+    /// The notification this hook is about, for `notification_pre_show`.
+    pub fn notification(&self) -> Option<&NotificationPending> {
+        match &self.subject {
+            HookSubject::Notification(notification) => Some(notification),
             _ => None,
         }
     }
@@ -77,6 +85,12 @@ impl HookOutcome {
                 uri: uri.into(),
             }),
         }))
+    }
+
+    /// The notification as it should show: `show` false keeps it from
+    /// showing, true shows it through Do Not Disturb.
+    pub fn notification(notification: NotificationPending) -> Self {
+        HookOutcome::Changed(HookSubject::Notification(notification))
     }
 
     /// The switcher's places in this order: the ids of places it was given,
