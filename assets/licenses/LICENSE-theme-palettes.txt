@@ -8,13 +8,13 @@ Dracula
 https://github.com/dracula/dracula-theme
 Copyright (c) 2023 Dracula Theme
 
-Gruvbox Dark
+Gruvbox Dark and Gruvbox Light
 https://github.com/morhetz/gruvbox
 By morhetz
 
 Nord
 https://github.com/nordtheme/nord
-Copyright (c) 2016-present Sven Greb <development@svengreb.de>
+Copyright (c) 2016-present Sven Greb <development@svengreb.de> (https://www.svengreb.de)
 
 One Dark and One Light
 https://github.com/atom/one-dark-syntax
@@ -29,7 +29,7 @@ Solarized Dark and Solarized Light
 https://github.com/altercation/solarized
 Copyright (c) 2011 Ethan Schoonover
 
-Tokyo Night
+Tokyo Day and Tokyo Night
 https://github.com/tokyo-night/tokyo-night-vscode-theme
 Copyright (c) 2018-present Enkia
 

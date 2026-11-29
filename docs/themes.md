@@ -1,8 +1,14 @@
 # Themes
 
 Settings → Appearance offers the themes Yapfast comes with and the person's
-own as quick choices. Settings → Themes is the dedicated theme-management
-destination. It currently manages installed packages and custom themes, their
+own as quick choices. The built-in tiles are grouped under Yapfast, Catppuccin
+and Classic palettes. Custom themes have their own group. Each group is
+sorted by name, with Default(Yap) pinned first.
+All, Dark and Light filter the groups and hide any that are empty. The current
+theme is named beside the filter and has an outline and a check in its
+preview. The Import menu opens a
+theme from a file or from the clipboard. Settings → Themes is the dedicated
+theme-management destination. It manages installed packages and custom themes, their
 options, content permission, performance and reduced motion. Its Marketplace
 and Add from URL tabs fetch public GitHub themes through the core's bounded,
 verified package pipeline, show a stock-themed permission/cost review, and do
@@ -386,7 +392,7 @@ and recipes whose imported font or picture bytes are gone, are never rewritten.
 
 | Theme | Id | Dark | Accent | From |
 | --- | --- | --- | --- | --- |
-| Yap | `yap` | yes | marigold | Yapfast's own |
+| Default(Yap) | `yap` | yes | marigold | Yapfast's own |
 | Bonfire | `bonfire` | yes | blurple | Discord's Dark theme, the default |
 | Catppuccin Frappé | `catppuccin-frappe` | yes | mauve | [Catppuccin](https://catppuccin.com/palette/) |
 | Catppuccin Macchiato | `catppuccin-macchiato` | yes | mauve | [Catppuccin](https://catppuccin.com/palette/) |
@@ -394,6 +400,8 @@ and recipes whose imported font or picture bytes are gone, are never rewritten.
 | Dracula | `dracula` | yes | purple | [Dracula](https://draculatheme.com/contribute) |
 | Nord | `nord` | yes | frost nord8 | [Nord](https://www.nordtheme.com/docs/colors-and-palettes) |
 | Gruvbox Dark | `gruvbox-dark` | yes | orange | [Gruvbox](https://github.com/morhetz/gruvbox) |
+| Gruvbox Light | `gruvbox-light` | no | orange | [Gruvbox](https://github.com/morhetz/gruvbox) |
+| Tokyo Day | `tokyo-day` | no | blue | [Tokyo Night](https://github.com/tokyo-night/tokyo-night-vscode-theme), Light style |
 | Tokyo Night | `tokyo-night` | yes | blue | [Tokyo Night](https://github.com/tokyo-night/tokyo-night-vscode-theme), Night style |
 | Solarized Dark | `solarized-dark` | yes | cyan | [Solarized](https://ethanschoonover.com/solarized/) |
 | One Dark | `one-dark` | yes | blue | [Atom One Dark](https://github.com/atom/one-dark-syntax) |
@@ -410,9 +418,10 @@ The palettes of Catppuccin, Dracula, Gruvbox, Nord, One Dark, One Light,
 Rosé Pine, Solarized and Tokyo Night are published under the MIT licence.
 Their notices are in [assets/licenses](../assets/licenses/LICENSE-theme-palettes.txt)
 and ship with the release packages. For Tokyo
-Night, the steps between its grounds and text (bg_highlight, fg_gutter, dark3,
-dark5) are named as folke's tokyonight.nvim names them. Yapfast takes their
-colours, not their names for UI parts, so each mapping is Yapfast's:
+Night, some intermediate shades also come from folke's tokyonight.nvim
+(bg_highlight, fg_gutter, dark3, dark5). Its
+[Apache 2.0 notice](../assets/licenses/LICENSE-tokyonight.nvim.txt) ships
+alongside the MIT notice. Yapfast assigns the palette colours to its own UI:
 
 - The ground steps go rail, sidebar, chat from the deepest to the one text
   sits on, with raised surfaces (popovers, reactions, stage tiles) and the
@@ -425,6 +434,8 @@ colours, not their names for UI parts, so each mapping is Yapfast's:
   keeps at least 2.5:1 against the sidebar, near Yap's 2.8:1.
 - Button labels (on-accent, on-danger) use dark or light ink for contrast
   against both the normal and hovered button fill.
+- Light palettes separate panel backgrounds from dividers, control outlines
+  and default button fills, including hover states.
 - Light themes wash hovers with a dark overlay (black, or the palette's text
   colour) instead of white, sweep skeletons with a white band, and draw the
   tooltip light, since its text is the theme's text colour.
