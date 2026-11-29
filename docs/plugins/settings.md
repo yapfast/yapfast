@@ -277,6 +277,39 @@ and the page says memory isn't measured. Each plugin's totals reach the parent
 at most once a second (`FromHelper::Usage`), and once more within a second of
 its last call or of its instance going, so a plugin that stops is seen to stop.
 
+## Where a plugin runs
+
+A plugin runs in every server and in DMs until the person turns it off
+somewhere. Its page has *Where it runs*: **Servers you join later** (*Runs
+there*, or *Stays off*, which is "only in the servers I pick"), a switch for
+**Direct messages** (every DM and group DM), and one per Discord server this
+account is in, with its icon. A server's menu in the rail, and a DM's, ends with
+**Plugins**: the plugins that are on fold open under it, in the same menu, each
+with a checkbox for whether it runs there (a DM's turns it for every DM). The
+row on the Installed tab says *Off in 2 servers*, *Only in 1 server and DMs*
+and so on, when it isn't everywhere.
+
+Off somewhere is off there completely: events from there aren't handed to it,
+its hooks don't hold a send, an edit, an upload or the typing there, it isn't
+asked to decorate a row, badge a member or say how someone looks there, its
+slash commands aren't offered there, and nothing it draws shows while the person
+is there: its slots, its decorations and badges, and its manifest's colours,
+parts, rows and buttons, which the window builds again without it. Its own
+settings page shows wherever the person is, and Matrix rooms and the home
+screen aren't scoped. Nothing it calls is refused because of where it's off: a
+plugin that sends to a channel it's off in still sends, as the person allowed.
+
+The choice is kept in `plugins/scopes.json` beside the lock file, one entry
+per plugin that isn't everywhere
+([`scopes.rs`](../../crates/yapfast-plugins/src/scopes.rs)): `only` says what
+happens in a place the lists don't name, and the lists are the exceptions, so a
+server joined later follows `only`. Switching *Servers you join later* keeps
+every listed place as it is. A file this build can't read is left alone and
+every plugin runs everywhere, with a line in the log. Changing where a plugin
+runs takes away what it drew under rows and its badges, and the rows on screen
+are asked again; going from one server to another costs a comparison unless the
+plugins off differ, when the window's plugin changes are built again.
+
 ## Devtools
 
 Settings → Plugins → Advanced has **Plugin devtools**, off until turned on and

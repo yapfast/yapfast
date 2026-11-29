@@ -2897,6 +2897,10 @@ pub struct Application {
     /// beside a DM) plugins were last told of with `profile_open`.
     #[cfg(feature = "plugins")]
     plugin_profiles_told: Vec<String>,
+    /// The open room and the scopes' count of changes when what shows of the
+    /// plugins there was last worked out (`plugins_place_moved`).
+    #[cfg(feature = "plugins")]
+    plugin_place_seen: Option<(Option<String>, u64)>,
     /// The enabled plugins' [`crate::plugins::PluginState::interface_key`]
     /// when the interface last built their changes, so a status that changes
     /// nothing it draws rebuilds nothing.
@@ -3433,6 +3437,7 @@ impl Application {
     pub fn enable_plugins(&mut self, names: Vec<crate::plugins::ui::PluginName>) {
         self.state.plugin_slots =
             (!names.is_empty()).then(|| Box::new(crate::plugins::slots::Slots::new(names)));
+        self.plugin_place_seen = None;
     }
 
     /// Adds these plugins to the ones whose drawings are kept, leaving what the
@@ -3440,6 +3445,8 @@ impl Application {
     /// does while the window is open.
     #[cfg(feature = "plugins")]
     pub fn add_plugin_names(&mut self, names: Vec<crate::plugins::ui::PluginName>) {
+        // A plugin named now may be one off where the person is.
+        self.plugin_place_seen = None;
         match &mut self.state.plugin_slots {
             Some(slots) => {
                 slots.add_names(names);
@@ -3524,6 +3531,8 @@ impl Application {
         let mut effects = self.dispatch_action(action);
         #[cfg(feature = "plugins")]
         self.plugins_sync_world();
+        #[cfg(feature = "plugins")]
+        effects.extend(self.plugins_place_moved());
         effects.extend(self.send_pending_message());
         effects.extend(self.show_panel_profile());
         if !composing {
@@ -3538,6 +3547,8 @@ impl Application {
         // state, whether or not anything subscribed to an event.
         #[cfg(feature = "plugins")]
         self.plugins_sync_world();
+        #[cfg(feature = "plugins")]
+        effects.extend(self.plugins_place_moved());
         // A DM just started, or a thread asked for, opens once the lists
         // have it.
         if let Some(room) = self

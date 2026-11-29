@@ -179,6 +179,15 @@ pub enum MenuAct {
     /// its button.
     #[cfg(feature = "plugins")]
     PluginAct(crate::plugin_slots::Scope, crate::plugin_tree::Act),
+    /// A server's or a DM's Plugins row, which folds the plugins that are on
+    /// open under itself, each with whether it runs there; its `key` is the
+    /// place (a server's id, or `dms`).
+    #[cfg(feature = "plugins")]
+    PluginsHere,
+    /// One of those plugins, by its id in `key`: its checkbox turns it on or
+    /// off in the menu's place.
+    #[cfg(feature = "plugins")]
+    PluginHere,
     AddReaction,
     ViewReactions,
     Edit,
@@ -700,6 +709,12 @@ pub fn choose(app: &mut App, index: usize) -> Task<Message> {
     else {
         return Task::none();
     };
+    // The Plugins row folds its rows open or shut, and the menu stays.
+    #[cfg(feature = "plugins")]
+    if matches!(row.act, MenuAct::PluginsHere) {
+        fold_plugins(app, index);
+        return Task::none();
+    }
     // One with a submenu opens it, unless clicking it does its own thing.
     if !row.submenu.is_empty() {
         match row.click.clone() {
@@ -889,6 +904,26 @@ fn carry_out(app: &mut App, row: &MenuRow, ticked: Option<bool>, stays: bool) ->
             crate::settings::block_game(app, &row.key);
             focus
         }
+        #[cfg(feature = "plugins")]
+        MenuAct::PluginsHere => focus,
+        #[cfg(feature = "plugins")]
+        MenuAct::PluginHere => {
+            let (Ok(plugin), Some(place)) = (
+                yapfast_plugin_api::PluginId::parse(&row.key),
+                menu.place.as_deref().and_then(plugins_place),
+            ) else {
+                return focus;
+            };
+            app.client
+                .dispatch(yapfast_core::application::Action::Plugin(
+                    yapfast_core::application::plugins::Action::SetPlaceOn {
+                        plugin,
+                        place,
+                        on: ticked.unwrap_or(true),
+                    },
+                ));
+            Task::batch([focus, app.sync()])
+        }
         MenuAct::SearchSort => {
             let sort = crate::search::sort_of(&row.key);
             app.client
@@ -936,6 +971,56 @@ fn carry_out(app: &mut App, row: &MenuRow, ticked: Option<bool>, stays: bool) ->
     }
 }
 
+/// What a place's menu turns plugins on and off in: a server's id, or
+/// `dms` for any DM's.
+#[cfg(feature = "plugins")]
+pub fn plugins_place(menu_place: &str) -> Option<String> {
+    match yapfast_core::plugins::scopes::Place::of_room(menu_place) {
+        yapfast_core::plugins::scopes::Place::Unscoped => None,
+        place => place.name().map(str::to_owned),
+    }
+}
+
+/// Folds the plugins that are on open under the Plugins row at `index`, each
+/// a checkbox for whether it runs in the menu's place, or shuts them: the
+/// rows stay in the one menu, under the row that opened them.
+#[cfg(feature = "plugins")]
+fn fold_plugins(app: &mut App, index: usize) {
+    let Some(menu) = app.win.menu.as_mut() else {
+        return;
+    };
+    let Some(row) = menu.rows.get_mut(index) else {
+        return;
+    };
+    let crate::controls::Check::Fold(open) = row.check else {
+        return;
+    };
+    row.check = crate::controls::Check::Fold(!open);
+    let place = row.key.clone();
+    let after = index + 1;
+    if open {
+        let end = menu.rows[after..]
+            .iter()
+            .position(|row| !matches!(row.act, MenuAct::PluginHere))
+            .map_or(menu.rows.len(), |at| after + at);
+        menu.rows.drain(after..end);
+    } else {
+        let rows: Vec<MenuRow> = app
+            .client
+            .app
+            .plugins_in_place(&place)
+            .into_iter()
+            .map(|(plugin, name, on)| MenuRow {
+                check: crate::controls::Check::Box(on),
+                ..MenuRow::plain(MenuAct::PluginHere, name).key(plugin.to_string())
+            })
+            .collect();
+        menu.rows.splice(after..after, rows);
+    }
+    menu.lit = Some(index);
+    menu.fits = Default::default();
+}
+
 /// The web address a link in a message's text leads to: a masked link's,
 /// behind the question asked before leaving. A mention or one of Yapfast's
 /// own links has none.
@@ -978,6 +1063,9 @@ pub fn act(
 ) -> Task<Message> {
     let focus = crate::composer::refocus(app);
     match act {
+        // A place's menu carries these out itself (`carry_out`).
+        #[cfg(feature = "plugins")]
+        MenuAct::PluginsHere | MenuAct::PluginHere => focus,
         #[cfg(feature = "plugins")]
         MenuAct::Plugin(input) => {
             app.client.dispatch(Action::PluginInput(input));
@@ -1665,6 +1753,7 @@ fn fit(rows: &[MenuRow], slot: bool) -> f32 {
             };
             let end = match row.check {
                 Check::Box(_) => CHECKBOX + ROW_GAP,
+                Check::Fold(_) => crate::controls::SUBMENU_ARROW as f32 + ROW_GAP,
                 _ if !row.submenu.is_empty() => crate::controls::SUBMENU_ARROW as f32 + ROW_GAP,
                 _ => 0.0,
             };

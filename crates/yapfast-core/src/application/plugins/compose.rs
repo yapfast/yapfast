@@ -388,7 +388,13 @@ impl Application {
         {
             return None;
         }
-        let declared = self.state.plugins.as_ref()?.commands();
+        let plugins = self.state.plugins.as_ref()?;
+        let place = crate::plugins::scopes::Place::of_room(room);
+        let declared: Vec<_> = plugins
+            .commands()
+            .into_iter()
+            .filter(|(plugin, _)| plugins.runs_in(plugin, &place))
+            .collect();
         let (plugin, invocation) = parse_command(self.state.drafts.get(room)?, &declared)?;
         // A command isn't a message: its text leaves the composer, which saves
         // the empty draft the next keystroke would have saved anyway.

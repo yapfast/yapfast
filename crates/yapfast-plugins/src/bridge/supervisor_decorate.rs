@@ -13,7 +13,7 @@ impl Bridge {
         // a plugin that decorates without it is asked with the body left out,
         // or one that also holds a network host could send every row on
         // screen away.
-        let (plugins, enabled): (Vec<(PluginId, bool, u64)>, u64) = {
+        let (plugins, enabled, scopes): (Vec<(PluginId, bool, u64)>, u64, _) = {
             let registry = self.shared.registry();
             let plugins = registry
                 .decorators()
@@ -33,7 +33,9 @@ impl Bridge {
                     Some((plugin, reads, version))
                 })
                 .collect();
-            (plugins, registry.interface_key())
+            // Where each runs, copied only when one is off somewhere.
+            let scopes = registry.scopes().any().then(|| registry.scopes().clone());
+            (plugins, registry.interface_key(), scopes)
         };
         if plugins.is_empty() || rows.is_empty() {
             return;
@@ -46,7 +48,17 @@ impl Bridge {
         // One pass asks about a screenful, and a screenful is the most a person
         // can see: more than this is a report the interface got wrong.
         for row in rows.iter().take(MAX_DECORATE_ROWS) {
+            let place = scopes
+                .as_ref()
+                .map(|_| crate::scopes::Place::of_room(&row.room));
             for (plugin, reads, version) in &plugins {
+                // A plugin the person turned off here isn't asked about the
+                // rows here, and keeps nothing it said elsewhere.
+                if let (Some(scopes), Some(place)) = (&scopes, &place)
+                    && !scopes.allows(plugin, place)
+                {
+                    continue;
+                }
                 // Two layers, each with its own saving. A scroll reports the
                 // screen every 50 ms: a row that stayed on it is looked at
                 // once a second, so a pass over a still screen costs a hash
@@ -106,12 +118,23 @@ impl Bridge {
         &mut self,
         rows: &[yapfast_plugin_api::message::DecorateMemberRequest],
     ) {
-        let plugins = self.shared.registry().member_decorators();
+        let (plugins, scopes) = {
+            let registry = self.shared.registry();
+            let scopes = registry.scopes().any().then(|| registry.scopes().clone());
+            (registry.member_decorators(), scopes)
+        };
         if plugins.is_empty() || rows.is_empty() {
             return;
         }
         for row in rows.iter().take(MAX_DECORATE_ROWS) {
+            let place = crate::scopes::Place::of_server(Some(&row.server));
             for plugin in &plugins {
+                if scopes
+                    .as_ref()
+                    .is_some_and(|scopes| !scopes.allows(plugin, &place))
+                {
+                    continue;
+                }
                 self.send(Request::DecorateMember {
                     plugin: plugin.clone(),
                     request: row.clone(),

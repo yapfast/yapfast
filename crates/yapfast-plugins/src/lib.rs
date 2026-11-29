@@ -37,6 +37,7 @@ pub mod page;
 pub mod permissions;
 pub mod powerful;
 pub mod registry;
+pub mod scopes;
 pub mod settings;
 pub mod slots;
 pub mod socket;

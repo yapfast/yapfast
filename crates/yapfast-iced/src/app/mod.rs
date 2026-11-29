@@ -528,6 +528,17 @@ impl App {
         // A plugin whose changes to Yapfast's look the person turned off
         // keeps its rows and buttons.
         crate::plugins_ui::without_looks(&mut manifests, &self.layout.plugin_looks_off);
+        // A plugin turned off where the person is changes nothing of the
+        // window there: its colours, parts, rows and buttons come back when
+        // they're somewhere it runs.
+        if let Some(slots) = self.client.state().plugin_slots.as_deref() {
+            for manifest in manifests
+                .iter_mut()
+                .filter(|manifest| slots.is_off_here(&manifest.id))
+            {
+                manifest.ui = None;
+            }
+        }
         let before = (
             self.plugin_ui
                 .as_ref()

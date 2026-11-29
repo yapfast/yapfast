@@ -57,7 +57,10 @@ impl Bridge {
         let id = self.next_send + 1;
         pending.upload = id;
         pending.hold = false;
-        let chain = self.shared.registry().chain(HookKind::AttachmentPreUpload);
+        let chain = self
+            .shared
+            .registry()
+            .chain_in(HookKind::AttachmentPreUpload, &room);
         self.shared.uploads().hold(
             id,
             crate::uploads::Held::new(&room, &pending.name, path, pending.bytes, limit, chain),
@@ -231,7 +234,7 @@ impl Bridge {
 
     /// Holds an outgoing draft for one chain, whichever hook it is.
     pub(super) fn intercept(&mut self, hook: HookKind, draft: Draft) -> PreSend {
-        let chain = self.shared.registry().chain(hook);
+        let chain = self.shared.registry().chain_in(hook, &draft.room);
         if chain.is_empty() {
             return PreSend::Send(draft);
         }

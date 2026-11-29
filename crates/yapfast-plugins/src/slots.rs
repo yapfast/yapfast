@@ -375,6 +375,9 @@ pub struct Slots {
     badges: VecDeque<Badged>,
     /// The people whose badges changed since the UI last took them.
     badged: Vec<String>,
+    /// The plugins turned off where the person is now, by their place in the
+    /// names: nothing they draw shows here but their own settings page.
+    off_here: Vec<usize>,
 }
 
 impl Slots {
@@ -407,6 +410,38 @@ impl Slots {
 
     fn index(&self, plugin: &str) -> Option<usize> {
         self.names.iter().position(|name| name.id == plugin)
+    }
+
+    /// Says which plugins are off where the person is now (`scopes.rs`): what
+    /// they draw is kept and doesn't show until the person is somewhere they
+    /// run. True when that changed, which counts as a change of every slot.
+    pub fn set_off_here(&mut self, plugins: &[&str]) -> bool {
+        let mut off: Vec<usize> = plugins
+            .iter()
+            .filter_map(|plugin| self.index(plugin))
+            .collect();
+        off.sort_unstable();
+        if off == self.off_here {
+            return false;
+        }
+        self.off_here = off;
+        for slot in Slot::ALL {
+            self.changes[slot as usize] += 1;
+        }
+        self.hidden_changed = true;
+        true
+    }
+
+    /// Whether a plugin is off where the person is now.
+    pub fn is_off_here(&self, plugin: &str) -> bool {
+        self.index(plugin)
+            .is_some_and(|plugin| self.off_here.contains(&plugin))
+    }
+
+    /// Whether what a plugin draws in a slot shows where the person is: its
+    /// settings page shows wherever they are.
+    fn shows(&self, plugin: usize, slot: Slot) -> bool {
+        slot == Slot::SettingsPage || !self.off_here.contains(&plugin)
     }
 
     /// Shows a plugin's tree in a slot, in place of its last one there.
@@ -487,7 +522,7 @@ impl Slots {
     pub fn drawn_for<'a>(&'a self, slot: Slot, person: &str) -> Vec<&'a Drawn> {
         let mut plugins: Vec<usize> = Vec::new();
         for drawn in self.drawn.iter().filter(|drawn| drawn.slot == slot) {
-            if !plugins.contains(&drawn.plugin) {
+            if !plugins.contains(&drawn.plugin) && self.shows(drawn.plugin, slot) {
                 plugins.push(drawn.plugin);
             }
         }
@@ -527,7 +562,7 @@ impl Slots {
     pub fn drawn(&self, slot: Slot) -> impl Iterator<Item = &Drawn> {
         self.drawn
             .iter()
-            .filter(move |drawn| drawn.slot == slot)
+            .filter(move |drawn| drawn.slot == slot && self.shows(drawn.plugin, slot))
             .take(slot.most_plugins())
     }
 
@@ -548,7 +583,9 @@ impl Slots {
     /// Whether any plugin draws in `slot`: what a surface asks before it
     /// builds anything for plugins, so a window without them pays one test.
     pub fn any(&self, slot: Slot) -> bool {
-        self.drawn.iter().any(|drawn| drawn.slot == slot)
+        self.drawn
+            .iter()
+            .any(|drawn| drawn.slot == slot && self.shows(drawn.plugin, slot))
     }
 
     /// The slot a plugin's named part is drawn in, by its id
@@ -575,19 +612,31 @@ impl Slots {
     /// An instance evicted for being idle keeps its trees: it is still enabled,
     /// and the next time it runs it draws them again or doesn't.
     pub fn forget(&mut self, plugin: &str) -> bool {
-        let Some(plugin) = self.index(plugin) else {
+        let Some(index) = self.index(plugin) else {
             return false;
         };
         let mut changed = false;
         for slot in Slot::ALL {
             let before = self.drawn.len();
             self.drawn
-                .retain(|drawn| !(drawn.plugin == plugin && drawn.slot == slot));
+                .retain(|drawn| !(drawn.plugin == index && drawn.slot == slot));
             if self.drawn.len() != before {
                 self.changes[slot as usize] += 1;
                 changed = true;
             }
         }
+        self.forget_decorations(plugin) || changed
+    }
+
+    /// Takes away what a plugin drew under messages and the badges it gave
+    /// people, and keeps the trees it drew in slots: what changing where it
+    /// runs does, since the rows are asked about again and its slots are its
+    /// own to draw.
+    pub fn forget_decorations(&mut self, plugin: &str) -> bool {
+        let Some(plugin) = self.index(plugin) else {
+            return false;
+        };
+        let mut changed = false;
         let kept: VecDeque<Decoration> = self
             .decorations
             .iter()
@@ -767,7 +816,7 @@ impl Slots {
     pub fn decorations<'a>(&'a self, message: &'a str) -> impl Iterator<Item = &'a Decoration> {
         self.decorations
             .iter()
-            .filter(move |kept| kept.message == message)
+            .filter(move |kept| kept.message == message && !self.off_here.contains(&kept.plugin))
     }
 
     /// What is hidden for one message, across every plugin that asked: a row
@@ -896,7 +945,7 @@ impl Slots {
     ) -> impl Iterator<Item = (&'a PluginName, &'a Badge)> {
         self.badges
             .iter()
-            .filter(move |kept| kept.member == member)
+            .filter(move |kept| kept.member == member && !self.off_here.contains(&kept.plugin))
             .filter_map(|kept| Some((self.names.get(kept.plugin)?, kept.badge.as_ref()?)))
     }
 
@@ -983,6 +1032,40 @@ mod tests {
                 name: "Two".into(),
             },
         ])
+    }
+
+    #[test]
+    fn what_a_plugin_off_here_drew_waits_and_its_settings_page_still_shows() {
+        let mut slots = slots();
+        let words = tree(r#"{ "rows": [{ "cells": [{ "text": "Hello" }] }] }"#);
+        assert!(slots.set("a.one", Slot::Banner, words.clone()));
+        assert!(slots.set("a.one", Slot::SettingsPage, words.clone()));
+        assert!(slots.set("a.two", Slot::Banner, words));
+        assert!(slots.set_off_here(&["a.one"]));
+        assert!(!slots.set_off_here(&["a.one"]), "the same again");
+        assert!(slots.is_off_here("a.one") && !slots.is_off_here("a.two"));
+        let banners: Vec<usize> = slots
+            .drawn(Slot::Banner)
+            .map(|drawn| drawn.plugin)
+            .collect();
+        assert_eq!(banners, vec![1], "only Two's banner shows here");
+        assert!(slots.drawn(Slot::SettingsPage).next().is_some());
+        assert!(slots.set_off_here(&[]));
+        assert_eq!(slots.drawn(Slot::Banner).count(), 2, "kept, and back");
+        // Its decorations go and its slots stay when where it runs changes.
+        assert!(slots.decorate(
+            "a.one",
+            "d:1",
+            None,
+            Hidden {
+                row: true,
+                ..Hidden::default()
+            }
+        ));
+        assert!(slots.hidden("d:1").row);
+        assert!(slots.forget_decorations("a.one"));
+        assert!(!slots.hidden("d:1").row);
+        assert_eq!(slots.drawn(Slot::Banner).count(), 2);
     }
 
     #[test]
