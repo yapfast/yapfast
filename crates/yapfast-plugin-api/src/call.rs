@@ -225,6 +225,11 @@ pub mod method {
     pub const UI_TIME_OPTIONS: &str = "ui.time_options";
     pub const ROOMS_OVERWRITES: &str = "rooms.overwrites";
     pub const ROOMS_HIDDEN: &str = "rooms.hidden";
+    pub const RELATIONSHIPS_ADD: &str = "relationships.add";
+    pub const RELATIONSHIPS_REMOVE: &str = "relationships.remove";
+    pub const FRIENDS_INVITES: &str = "friends.invites";
+    pub const FRIENDS_INVITE_CREATE: &str = "friends.invite_create";
+    pub const FRIENDS_INVITES_REVOKE: &str = "friends.invites_revoke";
 
     /// Every name above, in the order they are declared.
     ///
@@ -233,7 +238,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 140] = [
+    pub const ALL: [&str; 145] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -374,6 +379,11 @@ pub mod method {
         UI_TIME_OPTIONS,
         ROOMS_OVERWRITES,
         ROOMS_HIDDEN,
+        RELATIONSHIPS_ADD,
+        RELATIONSHIPS_REMOVE,
+        FRIENDS_INVITES,
+        FRIENDS_INVITE_CREATE,
+        FRIENDS_INVITES_REVOKE,
     ];
 
     /// The Spotify calls, which share one capability.

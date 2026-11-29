@@ -35,6 +35,19 @@ impl Discord {
             .await
     }
 
+    /// The account's friend invites; a new one; every one revoked.
+    pub async fn friend_invites(&self) -> Result<Value> {
+        self.api.friend_invites().await
+    }
+
+    pub async fn create_friend_invite(&self) -> Result<Value> {
+        self.api.create_friend_invite().await
+    }
+
+    pub async fn revoke_friend_invites(&self) -> Result<Value> {
+        self.api.revoke_friend_invites().await
+    }
+
     /// See [`Api::unfurl`](crate::api::Api::unfurl).
     pub async fn unfurl(&self, urls: &[String]) -> Result<Vec<Value>> {
         self.api.unfurl(urls).await

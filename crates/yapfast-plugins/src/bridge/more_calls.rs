@@ -17,7 +17,9 @@ pub enum MoreCall {
     },
     /// `discord.unfurl`: the embeds Discord would make for links, answered
     /// later.
-    Unfurl { urls: Vec<String> },
+    Unfurl {
+        urls: Vec<String>,
+    },
     /// `voice.set_person_volume`: how loud someone sounds, 0 to 400 percent.
     SetPersonVolume {
         person: String,
@@ -25,7 +27,10 @@ pub enum MoreCall {
         percent: u16,
     },
     /// `voice.person_volume`: how loud someone sounds now.
-    PersonVolume { person: String, stream: bool },
+    PersonVolume {
+        person: String,
+        stream: bool,
+    },
     /// `discord.reaction_users`: who reacted with one emoji.
     ReactionUsers {
         room: String,
@@ -36,9 +41,26 @@ pub enum MoreCall {
         limit: u32,
     },
     /// `rooms.overwrites`: a channel's overwrites and the account's access.
-    Overwrites { room: String },
+    Overwrites {
+        room: String,
+    },
     /// `rooms.hidden`: the channels of a server the account can't see.
-    HiddenRooms { server: String },
+    HiddenRooms {
+        server: String,
+    },
+    /// `relationships.add`: befriend someone by id or username.
+    Befriend {
+        person: Option<String>,
+        username: Option<String>,
+    },
+    /// `relationships.remove`: unfriend, or ignore or cancel a request.
+    Unfriend {
+        person: String,
+    },
+    /// `friends.invites`, `friends.invite_create`, `friends.invites_revoke`.
+    FriendInvites,
+    FriendInviteCreate,
+    FriendInvitesRevoke,
     /// `messages.pin`: pin a message to its channel, or unpin it.
     Pin {
         room: String,
@@ -57,6 +79,11 @@ const METHODS: &[&str] = &[
     call::method::DISCORD_REACTION_USERS,
     call::method::ROOMS_OVERWRITES,
     call::method::ROOMS_HIDDEN,
+    call::method::RELATIONSHIPS_ADD,
+    call::method::RELATIONSHIPS_REMOVE,
+    call::method::FRIENDS_INVITES,
+    call::method::FRIENDS_INVITE_CREATE,
+    call::method::FRIENDS_INVITES_REVOKE,
 ];
 
 /// Whether `method` is one of them.
@@ -151,6 +178,30 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
                 server: asked.server,
             })
             .map_err(|error| wrong(method, error)),
+        call::method::RELATIONSHIPS_ADD => {
+            let asked = request
+                .parse::<call::RelationshipAdd>()
+                .map_err(|error| wrong(method, error))?;
+            if asked.person.is_none() == asked.username.is_none() {
+                return Err(HostReturn::Error {
+                    message: "`relationships.add` takes a `person` or a `username`, one of them"
+                        .to_owned(),
+                });
+            }
+            Ok(MoreCall::Befriend {
+                person: asked.person,
+                username: asked.username,
+            })
+        }
+        call::method::RELATIONSHIPS_REMOVE => request
+            .parse::<call::RelationshipRemove>()
+            .map(|asked| MoreCall::Unfriend {
+                person: asked.person,
+            })
+            .map_err(|error| wrong(method, error)),
+        call::method::FRIENDS_INVITES => Ok(MoreCall::FriendInvites),
+        call::method::FRIENDS_INVITE_CREATE => Ok(MoreCall::FriendInviteCreate),
+        call::method::FRIENDS_INVITES_REVOKE => Ok(MoreCall::FriendInvitesRevoke),
         call::method::MESSAGES_PIN => request
             .parse::<call::PinMessage>()
             .map(|asked| MoreCall::Pin {
@@ -179,6 +230,11 @@ impl MoreCall {
             MoreCall::Overwrites { .. } | MoreCall::HiddenRooms { .. } => {
                 Some(Capability::ServersRead)
             }
+            MoreCall::Befriend { .. }
+            | MoreCall::Unfriend { .. }
+            | MoreCall::FriendInvites
+            | MoreCall::FriendInviteCreate
+            | MoreCall::FriendInvitesRevoke => Some(Capability::RelationshipsWrite),
             MoreCall::PersonVolume { .. } => Some(Capability::VoiceRead),
         }
     }
@@ -186,7 +242,15 @@ impl MoreCall {
     /// Whether it needs a person's recent click, as an edit from a menu row
     /// does.
     pub fn needs_gesture(&self) -> bool {
-        matches!(self, MoreCall::SuppressEmbeds { .. } | MoreCall::Pin { .. })
+        matches!(
+            self,
+            MoreCall::SuppressEmbeds { .. }
+                | MoreCall::Pin { .. }
+                | MoreCall::Befriend { .. }
+                | MoreCall::Unfriend { .. }
+                | MoreCall::FriendInviteCreate
+                | MoreCall::FriendInvitesRevoke
+        )
     }
 
     /// Whether Discord answers it, later.
@@ -199,6 +263,11 @@ impl MoreCall {
                 | MoreCall::ReactionUsers { .. }
                 | MoreCall::Overwrites { .. }
                 | MoreCall::HiddenRooms { .. }
+                | MoreCall::Befriend { .. }
+                | MoreCall::Unfriend { .. }
+                | MoreCall::FriendInvites
+                | MoreCall::FriendInviteCreate
+                | MoreCall::FriendInvitesRevoke
         )
     }
 
@@ -212,7 +281,12 @@ impl MoreCall {
             | MoreCall::SetPersonVolume { .. }
             | MoreCall::PersonVolume { .. }
             | MoreCall::Overwrites { .. }
-            | MoreCall::HiddenRooms { .. } => None,
+            | MoreCall::HiddenRooms { .. }
+            | MoreCall::Befriend { .. }
+            | MoreCall::Unfriend { .. }
+            | MoreCall::FriendInvites
+            | MoreCall::FriendInviteCreate
+            | MoreCall::FriendInvitesRevoke => None,
         }
     }
 }

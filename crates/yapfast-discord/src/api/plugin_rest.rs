@@ -59,6 +59,27 @@ impl Api {
         }
     }
 
+    /// The account's friend invites, as the Add Friend page lists them.
+    pub async fn friend_invites(&self) -> Result<Value> {
+        self.json(self.request(Method::GET, "/users/@me/invites"))
+            .await
+    }
+
+    /// A new friend invite, as the Add Friend page makes one.
+    pub async fn create_friend_invite(&self) -> Result<Value> {
+        self.json(with_json(
+            self.request(Method::POST, "/users/@me/invites"),
+            &json!({}),
+        ))
+        .await
+    }
+
+    /// Revokes every friend invite the account made.
+    pub async fn revoke_friend_invites(&self) -> Result<Value> {
+        self.json(self.request(Method::DELETE, "/users/@me/invites"))
+            .await
+    }
+
     /// The embeds Discord makes for links, as its client asks before it
     /// sends them: `POST /unfurl-embed-urls`.
     pub async fn unfurl(&self, urls: &[String]) -> Result<Vec<Value>> {

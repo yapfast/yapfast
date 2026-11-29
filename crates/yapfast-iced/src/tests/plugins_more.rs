@@ -138,3 +138,54 @@ fn a_plugins_suggestions_follow_the_emoji() {
         "after Yapfast's own emoji"
     );
 }
+
+/// A friend a plugin hides leaves the friends list, and one it orders comes
+/// first, with its name (`ui.mark_place` `friend`).
+#[test]
+fn a_plugin_orders_renames_and_hides_friends() {
+    let (mut app, _data) = preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    let people: Vec<yapfast_core::chat::Friend> = ["ann", "bo", "cy"]
+        .into_iter()
+        .map(|id| yapfast_core::chat::Friend {
+            id: id.into(),
+            name: id.into(),
+            nickname: None,
+            avatar: None,
+            decoration: None,
+            presence: None,
+            activity: None,
+            activities: Default::default(),
+            since: None,
+            style: None,
+        })
+        .collect();
+    let friends: Vec<String> = people.iter().map(|friend| friend.id.clone()).collect();
+    let last = friends.last().expect("a friend").clone();
+    mark(
+        &mut app,
+        PlaceKind::Friend,
+        &last,
+        PlaceMark {
+            order: Some(-1),
+            ..PlaceMark::default()
+        },
+    );
+    mark(
+        &mut app,
+        PlaceKind::Friend,
+        &friends[0],
+        PlaceMark {
+            hidden: true,
+            ..PlaceMark::default()
+        },
+    );
+    let mut shown: Vec<&yapfast_core::chat::Friend> = people.iter().collect();
+    crate::plugin_slots::order_friends(app.client.state(), &mut shown);
+    assert_eq!(
+        shown.first().map(|friend| friend.id.as_str()),
+        Some(last.as_str())
+    );
+    assert!(!shown.iter().any(|friend| friend.id == friends[0]));
+}

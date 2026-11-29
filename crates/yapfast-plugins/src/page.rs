@@ -614,6 +614,10 @@ pub fn capability(name: &str) -> (String, Tone) {
         "media.read" => ("Reads attachments and pictures", Tone::Normal),
         "files.save" => ("Saves files where you choose", Tone::Normal),
         "files.open" => ("Reads files you pick for it", Tone::Normal),
+        "relationships.write" => (
+            "Adds and removes friends, answers friend requests and makes friend invites",
+            Tone::Normal,
+        ),
         "notifications.intercept" => (
             "Sees your notifications about messages and can change them, keep them back or show them through Do Not Disturb",
             Tone::Normal,

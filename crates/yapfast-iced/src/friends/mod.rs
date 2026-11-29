@@ -672,12 +672,29 @@ fn friend_row<'a>(
         false,
         theme.dark,
     );
+    #[cfg(feature = "plugins")]
+    let marked = crate::plugin_slots::friend_mark(ctx, &friend.id);
+    #[cfg(feature = "plugins")]
+    let shown_name = marked.name.unwrap_or(friend.name.as_str());
+    #[cfg(not(feature = "plugins"))]
+    let shown_name = friend.name.as_str();
     let name = ctx.person_name(
-        &friend.name,
+        shown_name,
         crate::people::NameInk::new(16.0, 700, theme.text)
             .style(style.as_ref())
             .plain(!pointed),
     );
+    // A plugin's badges after the name.
+    #[cfg(feature = "plugins")]
+    let name: Element<'a, Message> = if marked.badges.is_empty() {
+        name
+    } else {
+        let mut line = row![name].spacing(4).align_y(Alignment::Center);
+        for badge in marked.badges {
+            line = line.push(badge);
+        }
+        line.into()
+    };
     let status = Status::of(friend.activity.as_deref());
     let sub: Element<'a, Message> = match (spot, status.is_empty()) {
         (Some(spot), true) => ctx.voice_spot(spot, 13.0, false),
@@ -761,7 +778,19 @@ fn friend_row<'a>(
             friend.id.clone(),
             false,
         )));
-    RightPress::new(area, move |_| Message::Friends(Event::Menu(id.clone()))).into()
+    let row: Element<'a, Message> =
+        RightPress::new(area, move |_| Message::Friends(Event::Menu(id.clone()))).into();
+    // A plugin's lines on hover.
+    #[cfg(feature = "plugins")]
+    if !marked.tip.is_empty() {
+        return iced::widget::tooltip(
+            row,
+            controls::tip(theme, marked.tip),
+            iced::widget::tooltip::Position::Bottom,
+        )
+        .into();
+    }
+    row
 }
 
 /// The dialog that adds a Discord friend by username.
@@ -835,10 +864,20 @@ pub fn add_friend_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Messa
 /// search's text.
 fn friends_shown<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<&'a Friend> {
     let query = ctx.friends.filter.trim().to_lowercase();
-    ctx.state
+    #[cfg_attr(
+        not(feature = "plugins"),
+        allow(unused_mut, reason = "only a plugin orders or hides friends")
+    )]
+    let mut shown: Vec<&'a Friend> = ctx
+        .state
         .friends
         .iter()
         .filter(|friend| ctx.friends.all || around(friend))
         .filter(|friend| query.is_empty() || friend.name.to_lowercase().contains(&query))
-        .collect()
+        .collect();
+    // What plugins mark friends with (`ui.mark_place` `friend`): hidden ones
+    // leave the list, and an order sorts the rest, Yapfast's after them.
+    #[cfg(feature = "plugins")]
+    crate::plugin_slots::order_friends(ctx.state, &mut shown);
+    shown
 }

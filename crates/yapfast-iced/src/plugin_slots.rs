@@ -2129,3 +2129,80 @@ pub fn plugin_suggestions(
     }
     inserts
 }
+
+/// What plugins put on a friend's row (`ui.mark_place` `friend`): a name
+/// in place of theirs, badges after it and lines on hover.
+pub struct FriendMark<'a> {
+    pub name: Option<&'a str>,
+    pub badges: Vec<Element<'a, Message>>,
+    pub tip: String,
+}
+
+/// The marks on one friend's row.
+pub fn friend_mark<'a>(ctx: Ctx<'a>, person: &str) -> FriendMark<'a> {
+    use yapfast_core::plugins::places::PlaceKind;
+    let mut marked = FriendMark {
+        name: None,
+        badges: Vec::new(),
+        tip: String::new(),
+    };
+    let Some(slots) = ctx.state.plugin_slots.as_deref() else {
+        return marked;
+    };
+    if !slots.marks_places(PlaceKind::Friend) {
+        return marked;
+    }
+    let theme = ctx.look.theme;
+    let mut lines = Vec::new();
+    for (plugin, mark) in slots.place_marks(PlaceKind::Friend, person) {
+        if marked.name.is_none() {
+            marked.name = mark.name.as_deref();
+        }
+        if !mark.tooltip.is_empty() {
+            lines.push(mark.tooltip.as_str());
+        }
+        for badge in &mark.badges {
+            marked.badges.push(badge_chip(
+                ctx.look,
+                plugin_tree::BadgeFace {
+                    words: &badge.text,
+                    ink: badge
+                        .colour
+                        .map_or_else(|| plugin_tree::tone_colour(theme, badge.tone), style::hex),
+                    words_ink: badge.text_colour.map(style::hex),
+                    look: badge.look,
+                    icon: plugin_tree::kit_icon(&badge.icon),
+                },
+                credit_line(&plugin.name),
+            ));
+        }
+    }
+    marked.tip = lines.join("\n");
+    marked
+}
+
+/// The friends a list shows, less those plugins hide, in the order plugins
+/// give, the rest after them in Yapfast's.
+pub fn order_friends(
+    state: &yapfast_core::application::AppState,
+    shown: &mut Vec<&yapfast_core::chat::Friend>,
+) {
+    use yapfast_core::plugins::places::PlaceKind;
+    let Some(slots) = state.plugin_slots.as_deref() else {
+        return;
+    };
+    if !slots.marks_places(PlaceKind::Friend) {
+        return;
+    }
+    let mark = |id: &str| -> (bool, Option<i32>) {
+        let mut hidden = false;
+        let mut order = None;
+        for (_, mark) in slots.place_marks(PlaceKind::Friend, id) {
+            hidden |= mark.hidden;
+            order = order.or(mark.order);
+        }
+        (hidden, order)
+    };
+    shown.retain(|friend| !mark(&friend.id).0);
+    shown.sort_by_key(|friend| mark(&friend.id).1.map_or((1, 0), |order| (0, order)));
+}

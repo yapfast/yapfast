@@ -284,6 +284,11 @@ fn waits_for_answer(name: &str) -> bool {
             | method::SETTINGS_ON_CHANGE
             | method::FILES_SAVE
             | method::FILES_OPEN
+            | method::FRIENDS_INVITES_REVOKE
+            | method::FRIENDS_INVITE_CREATE
+            | method::FRIENDS_INVITES
+            | method::RELATIONSHIPS_REMOVE
+            | method::RELATIONSHIPS_ADD
             | method::ROOMS_HIDDEN
             | method::ROOMS_OVERWRITES
             | method::DISCORD_REACTION_USERS
@@ -327,7 +332,7 @@ fn waits_for_answer(name: &str) -> bool {
 /// Every name `call::method` has belongs here: a method left out is one no
 /// guest can reach, and a test compares the two lists to keep that from
 /// happening.
-const FORWARDED: [&str; 140] = [
+const FORWARDED: [&str; 145] = [
     method::APP_VERSION,
     method::APP_NOW,
     method::APP_LOCALE,
@@ -485,6 +490,11 @@ const FORWARDED: [&str; 140] = [
     method::UI_TIME_OPTIONS,
     method::ROOMS_OVERWRITES,
     method::ROOMS_HIDDEN,
+    method::RELATIONSHIPS_ADD,
+    method::RELATIONSHIPS_REMOVE,
+    method::FRIENDS_INVITES,
+    method::FRIENDS_INVITE_CREATE,
+    method::FRIENDS_INVITES_REVOKE,
 ];
 
 /// Whether this build has a method, and so whether it is worth a round trip.
