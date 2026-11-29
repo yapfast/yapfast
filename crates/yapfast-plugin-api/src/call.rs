@@ -1979,6 +1979,10 @@ pub struct ServerDetailsView {
     /// aren't in it.
     #[serde(default)]
     pub permissions: String,
+    /// Who owns it, when it was made, how many are in it and the rest a
+    /// server's info shows.
+    #[serde(flatten)]
+    pub about: ServerAbout,
 }
 
 /// A server's role, highest first.

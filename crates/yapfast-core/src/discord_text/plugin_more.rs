@@ -154,3 +154,59 @@ pub(super) fn presence_answered(id: u64, activities: Option<serde_json::Value>) 
         let _ = waiting.send(activities);
     }
 }
+
+/// What `servers.details` says of a server besides its roles and expressions.
+pub(super) fn server_about(
+    server: &yapfast_discord::ready::Server,
+) -> yapfast_plugin_api::call::ServerAbout {
+    use yapfast_discord::message::{iso_ms, snowflake_ms};
+    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+    yapfast_plugin_api::call::ServerAbout {
+        owner: server.owner_id.clone(),
+        created_ms: snowflake_ms(&server.id),
+        joined_ms: server.joined_at.as_deref().and_then(iso_ms),
+        member_count: server.member_count,
+        banner: server.banner.clone(),
+        boosts: server.boosts,
+        boost_tier: server.premium_tier,
+        verified: server.verified,
+        community: server.community,
+        invites_disabled: server.invites_disabled,
+        invites_paused_until: server.invites_paused_until,
+        age_restricted: server.age_restricted,
+        mfa: server.mfa_level > 0,
+        text_channels: count(server.text_channels.len()),
+        voice_channels: count(server.voice_channels.len()),
+        categories: count(server.categories.len()),
+        role_count: count(server.role_names.len().saturating_sub(1)),
+        rules_channel: server.rules_channel.clone(),
+        afk_channel: server.afk_channel.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_servers_details_say_who_owns_it_when_it_began_and_its_counts() {
+        let server = yapfast_discord::ready::Server {
+            id: "175928847299117063".into(),
+            name: "Test".into(),
+            owner_id: Some("42".into()),
+            member_count: Some(1234),
+            boosts: 7,
+            premium_tier: 2,
+            joined_at: Some("2024-01-02T03:04:05.000000+00:00".into()),
+            text_channels: vec![Default::default(), Default::default()],
+            ..Default::default()
+        };
+        let about = server_about(&server);
+        assert_eq!(about.owner.as_deref(), Some("42"));
+        assert_eq!(about.created_ms, 1_462_015_105_796);
+        assert_eq!(about.member_count, Some(1234));
+        assert_eq!((about.boosts, about.boost_tier), (7, 2));
+        assert_eq!(about.text_channels, 2);
+        assert!(about.joined_ms.is_some());
+    }
+}

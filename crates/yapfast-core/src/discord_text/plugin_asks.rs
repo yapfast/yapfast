@@ -640,6 +640,7 @@ fn server_details(
                 ),
             })
             .collect(),
+        about: super::plugin_more::server_about(server),
     }
 }
 
