@@ -1381,13 +1381,19 @@ fn picture_at<'a, M: Clone + 'a>(
     } else {
         cell.text.clone()
     };
+    // A round picture waits in a circle, as it will show.
+    let radius = if cell.round {
+        width.min(height) / 2.0
+    } else {
+        6.0
+    };
     container(text(label).size(11).color(theme.muted))
         .width(width)
         .height(height)
         .align_x(Alignment::Center)
         .align_y(Alignment::Center)
         .clip(true)
-        .style(move |_| style::rounded(ground, 6))
+        .style(move |_| style::rounded(ground, radius))
         .into()
 }
 
