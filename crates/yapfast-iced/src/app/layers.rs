@@ -258,6 +258,7 @@ impl Layer {
                 | Layer::Search
                 | Layer::TagsMenu
                 | Layer::Modal
+                | Layer::Card
         )
     }
 }

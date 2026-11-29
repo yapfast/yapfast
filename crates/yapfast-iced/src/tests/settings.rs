@@ -169,7 +169,7 @@ fn settings_opened_again_as_they_close_open_anew() {
 }
 
 #[test]
-fn a_theme_chosen_in_appearance_shows_at_once_and_is_kept() {
+fn a_theme_chosen_with_reduced_motion_shows_at_once_and_is_kept() {
     let (mut app, folder) = preview();
     open(&mut app, Section::Account);
     assert!(shows(&app, "My account"));
@@ -177,6 +177,9 @@ fn a_theme_chosen_in_appearance_shows_at_once_and_is_kept() {
         ui.click("Appearance").expect("the section");
     });
     assert!(shows(&app, "Yapfast"), "the first theme family");
+    let _ = app.update(crate::settings::appearance_event(
+        crate::settings::ThemeEvent::ReduceMotion(true),
+    ));
     interact(&mut app, |ui| {
         ui.click("Sakura").expect("its tile");
     });
@@ -1288,6 +1291,7 @@ fn a_custom_theme_is_exported_from_the_editor_and_imported_by_another_install() 
     // Nothing to export outside the editor, or while a field holds no colour.
     assert!(file(&app).is_none());
     let _ = app.update(theme(ThemeEvent::Choose("tokyo-night".into())));
+    app.finish_headless_theme_capture();
     interact(&mut app, |ui| {
         ui.click("New theme").expect("New theme");
     });
@@ -1334,6 +1338,7 @@ fn a_custom_theme_is_exported_from_the_editor_and_imported_by_another_install() 
     let (mut other, other_folder) = preview();
     open(&mut other, Section::Appearance);
     let _ = other.update(theme(ThemeEvent::Imported(path.clone())));
+    other.finish_headless_theme_capture();
     assert_eq!(other.theme.id, "custom:1");
     assert_eq!(other.theme.chat, crate::style::hex(0x102030));
     assert!(!other.theme.dark);
@@ -1351,6 +1356,7 @@ fn a_custom_theme_is_exported_from_the_editor_and_imported_by_another_install() 
 
     // Importing it again adds another with its own id.
     let _ = other.update(theme(ThemeEvent::Imported(path.clone())));
+    other.finish_headless_theme_capture();
     assert_eq!(other.theme.id, "custom:2");
     assert_eq!(other.themes.custom.len(), 2);
 
@@ -1359,6 +1365,7 @@ fn a_custom_theme_is_exported_from_the_editor_and_imported_by_another_install() 
     // note.
     let pasted = std::fs::read_to_string(&path).expect("the file");
     let _ = other.update(theme(ThemeEvent::Pasted(Some(pasted))));
+    other.finish_headless_theme_capture();
     assert_eq!(other.theme.id, "custom:3");
     assert_eq!(other.themes.custom[2].theme, made);
     let _ = other.update(theme(ThemeEvent::Pasted(None)));
