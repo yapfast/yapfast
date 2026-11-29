@@ -36,6 +36,7 @@ pub struct Room {
     pub muted: bool,
     pub locked: bool,
     pub voice: bool,
+    pub voice_limit: Option<std::num::NonZeroU8>,
     /// A DM, with its picture, its person's presence and the line under it.
     pub direct: bool,
     pub avatar: Option<String>,
@@ -58,6 +59,9 @@ pub struct Room {
     /// A DM with a call going on, and a DM pinned to the top.
     pub call: bool,
     pub pinned: bool,
+    /// A DM someone else is typing in, whose avatar shows Discord's typing
+    /// dots in place of its status dot.
+    pub typing: bool,
     /// A thread under its channel, and whether another of its follows.
     pub thread: bool,
     pub thread_continues: bool,
@@ -520,6 +524,11 @@ fn room_row(
         muted: room.muted && !room.voice,
         locked: room.locked || room.join_locked,
         voice: room.voice,
+        // As Discord's client: not on the open channel, nor where this
+        // account may not connect.
+        voice_limit: room
+            .voice_limit
+            .filter(|_| !selected && !room.locked && !room.join_locked),
         direct: room.direct,
         avatar: room.avatar.clone(),
         group_icon: room_group_icon(room),
@@ -574,6 +583,7 @@ fn room_row(
             }),
         call: room.direct && !room.people.is_empty(),
         pinned: room.direct && state.pinned.contains(&room.id),
+        typing: room.direct && state.typing_dms.contains(&room.id),
         thread: room.parent.is_some(),
         thread_continues: false,
         has_threads: false,
