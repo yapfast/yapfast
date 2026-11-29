@@ -1014,6 +1014,7 @@ impl Application {
         ) else {
             return Vec::new();
         };
+        let overlays = &mut self.state.plugin_overlays;
         let changes = plugins.scope_changes();
         let room = self.state.selected.as_deref();
         if self
@@ -1029,13 +1030,22 @@ impl Application {
         });
         let off = plugins.off_in(&place);
         let off: Vec<&str> = off.iter().map(PluginId::as_str).collect();
-        if !slots.set_off_here(&off) {
-            return Vec::new();
+        // A plugin turned off here floats nothing over the window here: its
+        // overlay goes at once, and starts fresh where it runs again.
+        let mut overlay = false;
+        for id in &off {
+            overlay |= overlays.remove(*id).is_some();
         }
-        vec![
-            AppEffect::Plugin(Effect::Slots),
-            AppEffect::Plugin(Effect::Interface),
-        ]
+        let moved = slots.set_off_here(&off);
+        let mut effects = Vec::new();
+        if moved {
+            effects.push(AppEffect::Plugin(Effect::Slots));
+            effects.push(AppEffect::Plugin(Effect::Interface));
+        }
+        if overlay {
+            effects.push(AppEffect::Plugin(Effect::Overlay));
+        }
+        effects
     }
 
     /// Counts a Discord request made for a plugin, and puts up the warning

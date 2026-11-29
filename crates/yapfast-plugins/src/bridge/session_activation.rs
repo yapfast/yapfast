@@ -20,6 +20,8 @@ impl Session {
         {
             return Started::Refused;
         }
+        // It runs: what it draws shows.
+        shared.unsilence(plugin);
         // The module travels with the activation when this process hasn't given
         // it yet. One request for the whole phase: a `Load` frame and then an
         // `Activate` left the helper holding a module with no instance in

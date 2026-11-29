@@ -188,6 +188,7 @@ impl Bridge {
         self.shared.publish();
         if enabled {
             for id in &turning {
+                self.shared.unsilence(id);
                 self.shared.declare(id);
             }
             // The person is asking for it to work: a helper that gave up

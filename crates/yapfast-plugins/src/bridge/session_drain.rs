@@ -70,6 +70,7 @@ impl Session {
                     memory_pages: 0,
                 };
                 shared.registry_mut().set_status(&plugin, status.clone());
+                shared.announce(Notice::SlotsGone(plugin.clone()));
                 shared.announce(Notice::Status { plugin, status });
             }
             Purpose::Invocation {

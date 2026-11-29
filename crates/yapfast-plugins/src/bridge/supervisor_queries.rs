@@ -56,6 +56,7 @@ impl Bridge {
             )),
             bodies: Mutex::new(BTreeMap::new()),
             overlay_waiting: Mutex::new(BTreeMap::new()),
+            silenced: Mutex::new(std::collections::BTreeSet::new()),
             overlay_pictures: Mutex::new(BTreeMap::new()),
             next_body: AtomicU64::new(0),
             oauth_returns: crate::oauth::Returns::default(),

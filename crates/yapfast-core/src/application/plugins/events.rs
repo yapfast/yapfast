@@ -382,44 +382,12 @@ impl Application {
             // A plugin that was turned off or suspended draws nothing, so
             // every tree it left goes with it. An instance evicted for being
             // idle keeps its trees: it is still enabled.
-            News::Notice(Notice::SlotsGone(plugin)) => {
-                if let Some(plugins) = self.state.plugins.as_mut() {
-                    plugins.web_pictures.forget(plugin.as_str());
-                }
-                // A plugin that stopped draws no overlay, and records nothing.
-                self.state.plugin_overlays.remove(plugin.as_str());
-                let _ = self.plugins_recording_ended(&plugin);
-                // A plugin that stopped adds nothing to the title any more.
-                if self
-                    .state
-                    .plugin_title
-                    .as_ref()
-                    .is_some_and(|shown| shown.plugin == plugin)
-                {
-                    self.state.plugin_title = None;
-                }
-                let gone = self
-                    .state
-                    .plugin_slots
-                    .as_mut()
-                    .is_some_and(|slots| slots.forget(plugin.as_ref()));
-                // What it hid or drew on rows goes with it.
-                self.plugins_rows_moved();
-                let identities = self
-                    .state
-                    .plugins
-                    .as_mut()
-                    .is_some_and(|plugins| plugins.forget_identities());
-                let mut effects = redraw_if(gone || identities);
-                effects.extend(self.plugins_interface_moved());
-                // A plugin that stopped shows no activity on the account.
-                effects.extend(self.plugins_activity_gone(&plugin));
-                effects
-            }
+            News::Notice(Notice::SlotsGone(plugin)) => self.plugins_forget(&plugin),
             // The store changed under the instances that drew what's on
             // screen, so all of it goes.
             News::Notice(Notice::SlotsReset) => {
                 self.state.plugin_title = None;
+                let overlay = !self.state.plugin_overlays.is_empty();
                 self.state.plugin_overlays.clear();
                 let gone = self
                     .state
@@ -435,6 +403,9 @@ impl Application {
                 // An uninstall of the last plugin announces no status, so this
                 // is where its colours and parts are noticed gone.
                 let mut effects = redraw_if(gone || identities);
+                if overlay {
+                    effects.push(AppEffect::Plugin(Effect::Overlay));
+                }
                 effects.extend(self.plugins_interface_moved());
                 effects
             }
@@ -628,6 +599,105 @@ impl Application {
         if wants_presence {
             self.plugins_presence(room, members, account);
         }
+    }
+
+    /// Everything of a plugin's the host holds, gone at once: what it drew in
+    /// its slots (toasts, notices and dialogs among them), its marks, cards and
+    /// badges, its overlay and what it put in the title, its recording,
+    /// pictures, identities and activity, and the questions it put to the
+    /// person (an access request, a sign-in, a link to open). Called wherever
+    /// a plugin stops: turned off, uninstalled, suspended, or the store moved
+    /// under it. A plugin turned on again starts fresh.
+    pub(in crate::application) fn plugins_forget(&mut self, plugin: &PluginId) -> Vec<AppEffect> {
+        if let Some(plugins) = self.state.plugins.as_mut() {
+            plugins.web_pictures.forget(plugin.as_str());
+        }
+        // A plugin that stopped draws no overlay, and records nothing.
+        let overlay = self.state.plugin_overlays.remove(plugin.as_str()).is_some();
+        let _ = self.plugins_recording_ended(plugin);
+        // A plugin that stopped adds nothing to the title any more.
+        if self
+            .state
+            .plugin_title
+            .as_ref()
+            .is_some_and(|shown| shown.plugin == *plugin)
+        {
+            self.state.plugin_title = None;
+        }
+        // Nor does it keep a question open that only it can be answered by,
+        // a sound line, a rate warning or an agent's banner.
+        let state = &mut self.state;
+        if state
+            .plugin_consent
+            .as_ref()
+            .is_some_and(|ask| ask.plugin == *plugin)
+        {
+            state.plugin_consent = None;
+        }
+        if state
+            .plugin_powerful
+            .as_ref()
+            .is_some_and(|ask| ask.plugin == *plugin)
+        {
+            state.plugin_powerful = None;
+        }
+        if state
+            .plugin_sign_in
+            .as_ref()
+            .is_some_and(|ask| ask.plugin == *plugin)
+        {
+            state.plugin_sign_in = None;
+        }
+        if state
+            .plugin_agent
+            .as_ref()
+            .is_some_and(|shown| shown.plugin == *plugin)
+        {
+            state.plugin_agent = None;
+        }
+        if state
+            .plugin_switcher
+            .as_ref()
+            .is_some_and(|shown| shown.plugin == *plugin)
+        {
+            state.plugin_switcher = None;
+        }
+        if state
+            .plugin_playing
+            .as_ref()
+            .is_some_and(|shown| shown.plugin == *plugin)
+        {
+            state.plugin_playing = None;
+        }
+        if state
+            .plugin_rate_warning
+            .as_ref()
+            .is_some_and(|shown| shown.plugin == *plugin)
+        {
+            state.plugin_rate_warning = None;
+        }
+        let gone = self
+            .state
+            .plugin_slots
+            .as_mut()
+            .is_some_and(|slots| slots.forget(plugin.as_ref()));
+        // What it hid or drew on rows goes with it.
+        self.plugins_rows_moved();
+        let identities = self
+            .state
+            .plugins
+            .as_mut()
+            .is_some_and(|plugins| plugins.forget_identities());
+        let mut effects = redraw_if(gone || identities);
+        // The window draws the overlay layer from what is kept, so it is told
+        // it moved, or the last frame stays on the screen.
+        if overlay {
+            effects.push(AppEffect::Plugin(Effect::Overlay));
+        }
+        effects.extend(self.plugins_interface_moved());
+        // A plugin that stopped shows no activity on the account.
+        effects.extend(self.plugins_activity_gone(plugin));
+        effects
     }
 
     /// A decoration is drawn in its row, and what it hides is left out of it,

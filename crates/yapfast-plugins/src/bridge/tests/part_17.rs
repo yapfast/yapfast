@@ -185,3 +185,134 @@ fn an_overlay_is_drawn_from_the_packages_pictures() {
         );
     }
 }
+
+/// What a plugin that stopped still has in flight (an overlay frame, a toast, a
+/// menu row, a decoration, a badge) is dropped, not drawn after the interface
+/// cleared it: the cat that stayed on the screen after oneko was turned off.
+/// It draws again once the plugin is turned on.
+#[test]
+fn what_a_stopped_plugin_still_had_in_flight_is_not_drawn() {
+    use crate::slots::{Hidden, Output, Slot};
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(
+        directory.path(),
+        r#"{"api":1,"id":"com.example.cat","name":"Cat","version":"1.0.0",
+            "wasm":"plugin.wasm","assets":{"cat":"cat.png"},
+            "permissions":{"capabilities":["overlay"]}}"#,
+        b"not a real module",
+    );
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let tree = || {
+        crate::ui::Tree::parse(r#"{ "rows": [{ "cells": [{ "text": "hi" }] }] }"#).expect("a tree")
+    };
+    let late = |shared: &Arc<Shared>| {
+        let layer: call::OverlaySet = serde_json::from_value(serde_json::json!({
+            "fps": 12, "sprites": [{ "id": "neko", "image": "cat", "x": 1.0, "y": 2.0 }]
+        }))
+        .expect("an overlay");
+        shared.announce(Notice::Overlay {
+            plugin: plugin.clone(),
+            layer: Some(layer),
+        });
+        for slot in [
+            Slot::Toast,
+            Slot::MenuMessage,
+            Slot::Composer,
+            Slot::HoverBar,
+        ] {
+            shared.announce(Notice::Slot(Output::SetSlot {
+                plugin: plugin.to_string(),
+                slot,
+                tree: tree(),
+            }));
+        }
+        shared.announce(Notice::Slot(Output::Decorate {
+            plugin: plugin.to_string(),
+            message: "m1".to_owned(),
+            tree: Some(tree()),
+            hide: Hidden::default(),
+            inline: Default::default(),
+        }));
+        shared.announce(Notice::Slot(Output::MemberBadge {
+            plugin: plugin.to_string(),
+            member: "p1".to_owned(),
+            badge: None,
+        }));
+    };
+    let drawn = |notices: &std::sync::mpsc::Receiver<Notice>| {
+        notices
+            .try_iter()
+            .filter(|notice| matches!(notice, Notice::Overlay { .. } | Notice::Slot(_)))
+            .count()
+    };
+
+    // Running, everything draws.
+    late(&shared);
+    assert_eq!(drawn(&notices), 7, "a running plugin draws");
+
+    // Turned off: the interface clears it, and the frames still in flight are
+    // dropped. Clearing an overlay or a slot is still said.
+    shared.announce(Notice::SlotsGone(plugin.clone()));
+    late(&shared);
+    shared.announce(Notice::Overlay {
+        plugin: plugin.clone(),
+        layer: None,
+    });
+    shared.announce(Notice::Slot(Output::ClearSlot {
+        plugin: plugin.to_string(),
+        slot: Slot::Toast,
+        subject: None,
+    }));
+    let after: Vec<Notice> = notices.try_iter().collect();
+    assert!(
+        after
+            .iter()
+            .any(|notice| matches!(notice, Notice::SlotsGone(by) if *by == plugin)),
+        "the plugin going is said"
+    );
+    assert!(
+        !after.iter().any(|notice| matches!(
+            notice,
+            Notice::Overlay { layer: Some(_), .. } | Notice::Slot(_)
+        )),
+        "nothing it had in flight is drawn: {after:?}"
+    );
+
+    // Turned on again, it starts fresh.
+    shared.unsilence(&plugin);
+    late(&shared);
+    assert_eq!(drawn(&notices), 7, "and draws again");
+}
+
+/// A plugin that faulted loses what it drew with its instance, and one that is
+/// uninstalled too: the interface is told, which is what takes the overlay, the
+/// toasts and the rows away.
+#[test]
+fn a_fault_takes_away_what_the_plugin_drew() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(
+        directory.path(),
+        r#"{"api":1,"id":"com.example.cat","name":"Cat","version":"1.0.0",
+            "wasm":"plugin.wasm","permissions":{"capabilities":["overlay"]}}"#,
+        b"not a real module",
+    );
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    session.on_fault(
+        &shared,
+        plugin.clone(),
+        yapfast_plugin_api::message::Fault {
+            kind: yapfast_plugin_api::message::FaultKind::Trap,
+            reason: "it trapped".to_owned(),
+        },
+    );
+    let heard: Vec<Notice> = notices.try_iter().collect();
+    assert!(
+        heard
+            .iter()
+            .any(|notice| matches!(notice, Notice::SlotsGone(by) if *by == plugin)),
+        "{heard:?}"
+    );
+}
