@@ -1268,3 +1268,55 @@ fn a_load_that_waits_a_moment_for_its_activation_is_not_the_end() {
         matches!(message, FromHelper::Activated { .. })
     });
 }
+
+/// The Split sample, through the real helper: it marks a channel's row as it
+/// starts, a row click its manifest takes becomes `ui.open_beside` with the
+/// clicked room, and its row button becomes `voice.join` with the row's room.
+/// So the helper forwards round 14's calls and hands a guest `row_click`.
+#[test]
+fn the_split_sample_marks_a_row_and_answers_its_clicks() {
+    let mut helper = Helper::start("split");
+    let split = plugin("split");
+    let module = fixtures().join("split").join("plugin.wasm");
+    helper.activate_module(&split, &module, PAGES);
+    let FromHelper::Call { request, .. } = helper.wait_for(BUDGET, "ui.mark_row", |message| {
+        matches!(message, FromHelper::Call { .. })
+    }) else {
+        unreachable!("waited for a call");
+    };
+    assert_eq!(request.method, "ui.mark_row");
+    assert_eq!(request.payload["room"], "discord:1:2");
+    assert_eq!(request.payload["buttons"][0]["id"], "join");
+
+    let mut ask = |input: yapfast_plugin_api::message::InputEvent| {
+        let id = helper.next_id();
+        helper.send(
+            FrameKind::Request,
+            id,
+            &ToHelper::Input {
+                plugin: split.clone(),
+                input,
+            },
+        );
+        let FromHelper::Call { request, .. } = helper.wait_for(BUDGET, "a call", |message| {
+            matches!(message, FromHelper::Call { .. })
+        }) else {
+            unreachable!("waited for a call");
+        };
+        request
+    };
+    let beside = ask(yapfast_plugin_api::message::InputEvent::RowClick {
+        room: "discord:@me:7".into(),
+        click: "ctrl".into(),
+    });
+    assert_eq!(beside.method, "ui.open_beside");
+    assert_eq!(beside.payload["room"], "discord:@me:7");
+    let join = ask(yapfast_plugin_api::message::InputEvent::Widget {
+        slot: "channel.rows".into(),
+        id: "join".into(),
+        value: String::new(),
+        subject: "discord:1:9".into(),
+    });
+    assert_eq!(join.method, "voice.join");
+    assert_eq!(join.payload["room"], "discord:1:9");
+}
