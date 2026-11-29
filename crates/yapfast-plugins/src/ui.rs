@@ -680,6 +680,9 @@ pub struct Button {
     pub label: String,
     /// What choosing it tells the plugin, as `plugin/<index>/<action>`.
     pub action: String,
+    /// One of [`ICONS`], which a header button is drawn with; another name
+    /// is left out when the manifest is checked.
+    pub icon: Option<String>,
 }
 
 /// Where a moved row goes: before or after another row of its group.
@@ -1030,6 +1033,10 @@ pub fn check(manifest: &Manifest) -> Checked {
             checked.push(Button {
                 label,
                 action: item.action.clone(),
+                icon: item
+                    .icon
+                    .clone()
+                    .filter(|icon| ICONS.contains(&icon.as_str())),
             });
         }
         checked

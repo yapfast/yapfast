@@ -430,6 +430,12 @@ pub struct ButtonDecl {
     pub label: String,
     /// What choosing it tells the plugin, as a plain name.
     pub action: String,
+    /// One of Yapfast's icons by name, the same names a widget's `icon`
+    /// takes: a header button with one is an icon button, its label the
+    /// tooltip, as Yapfast's own header buttons are. An unknown name is left
+    /// out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 /// The most characters in the name a plugin gives a part it draws.
