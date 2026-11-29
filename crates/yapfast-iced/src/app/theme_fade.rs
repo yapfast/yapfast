@@ -138,7 +138,11 @@ impl App {
         {
             let started = Instant::now();
             self.theme_fade.fade = Some(Fade {
-                image: image::Handle::from_rgba(shot.size.width, shot.size.height, shot.rgba),
+                image: image::Handle::from_rgba(
+                    shot.size.width,
+                    shot.size.height,
+                    native(shot.rgba),
+                ),
                 started,
                 frame: self.shell.frame,
                 scale: self.device_scale(),
@@ -162,6 +166,20 @@ impl App {
     }
 }
 
+/// A screenshot's pixels as the renderer takes an `Rgba` handle's: wgpu
+/// takes RGBA, but tiny-skia takes its own premultiplied BGRA, which its
+/// screenshot gave with red and blue swapped.
+fn native(rgba: bytes::Bytes) -> bytes::Bytes {
+    if crate::renderer::gpu() {
+        return rgba;
+    }
+    let mut pixels = Vec::from(rgba);
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    pixels.into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,7 +199,8 @@ mod tests {
             .as_ref()
             .expect("capture requested")
             .token;
-        let screenshot = window::Screenshot::new(vec![255; 4], Size::new(1, 1), 1.0);
+        // Red, as tiny-skia's screenshot gives it.
+        let screenshot = window::Screenshot::new(vec![255, 0, 0, 255], Size::new(1, 1), 1.0);
         let _ = app.update(Message::ThemeCaptured(token, Some(screenshot)));
         assert_eq!(app.theme.id, "nord");
         let started = app
@@ -190,6 +209,11 @@ mod tests {
             .as_ref()
             .expect("frame retained")
             .started;
+        let image::Handle::Rgba { pixels, .. } = &app.theme_fade.fade.as_ref().unwrap().image
+        else {
+            panic!("the frame's own pixels");
+        };
+        assert_eq!(&pixels[..], [0, 0, 255, 255], "tiny-skia's BGRA, still red");
         let _ = app.update(Message::ThemeCaptured(token, None));
         assert!(app.theme_fade.fade.is_some(), "late timeout ignored");
 
