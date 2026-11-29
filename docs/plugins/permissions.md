@@ -47,7 +47,7 @@ audio capabilities, which share one line.
 | `microphone` | Record the microphone as Ogg Opus or PCM, asked about the first time, with a red bar while it does | Records your microphone when it asks: you're asked the first time, and a red bar shows while it does, with Stop |
 | `notifications` | OS notifications | Shows notifications |
 | `clipboard.write` | Write text to the clipboard, up to 1 MB, on a gesture | Copy text to your clipboard when you click something in it. |
-| `ui.modify` | Change, hide or replace named parts of the interface, and hide, rename, picture, dot, tint or reorder the rail's places and the friends page's rows (`ui.mark_place`), and how the expression picker and the `:` suggestions behave (`ui.picker_options`) | Can change Yapfast's interface |
+| `ui.modify` | Change, hide or replace named parts of the interface, and hide, rename, picture, dot, tint or reorder the rail's places and the friends page's rows (`ui.mark_place`), how the expression picker and the `:` suggestions behave (`ui.picker_options`), and how the picture viewer and the players do (`ui.media_options`) | Can change Yapfast's interface |
 | `network` | HTTPS to the hosts the manifest lists, and to no other | Uses network |
 | `network.local` | One exact loopback port, which the manifest names | Connects to an app on this computer |
 | `open.app` | Open other applications through listed URI schemes | Opens other apps |
@@ -256,6 +256,7 @@ the hosts their `link-hosts` list; `switcher_rank` asks the first plugin with
 | `presence`, `member_join`, `member_leave` | `people.read` |
 | `relationship_add`, `relationship_remove`, `relationship_request` | `relationships.read` |
 | `startup_timing` | `app.timing` |
+| `media_open` | `media.read` |
 | `app_focus`, `account_ready` | Nothing, since they say nothing about a person |
 
 A read is the same: what it answers is what the capability names.

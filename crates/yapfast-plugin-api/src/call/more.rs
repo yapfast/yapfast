@@ -135,3 +135,30 @@ impl SuggestionItem {
     /// The longest line beside it.
     pub const DETAIL_CHARS: usize = 64;
 }
+
+/// `ui.media_options`: how the picture viewer and the players behave while
+/// the plugin runs, with `ui.modify`. Each field left out stays as Yapfast
+/// has it; the first plugin to set one wins. `{}` takes them back.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MediaOptions {
+    /// The viewer zooms with the wheel, around the pointer, and pans with a
+    /// drag while zoomed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub viewer_zoom: Option<bool>,
+    /// How much a notch of the wheel zooms: 0.1 to 5, 0.5 by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zoom_speed: Option<f32>,
+    /// The most it zooms in: 1 to 50 times, 10 by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_zoom: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invert_scroll: Option<bool>,
+    /// A video or a sound file in the timeline starts again when it ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video_loop: Option<bool>,
+    /// How fast voice messages play: 0.5 to 2 times, the range Yapfast's
+    /// player keeps its pitch over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_speed: Option<f32>,
+}

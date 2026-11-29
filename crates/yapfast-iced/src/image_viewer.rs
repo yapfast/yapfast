@@ -66,6 +66,14 @@ pub enum Event {
     /// The pointer came onto a GIF's star: the favourites are asked for,
     /// if they haven't come.
     WantFavorites,
+    /// The wheel turned over the picture, by this many lines, with a
+    /// plugin's zoom on (`ui.media_options`).
+    Zoom(f32),
+    /// The pointer pressed on the picture, moved over it, or let go: a drag
+    /// pans a zoomed picture.
+    Grab,
+    Pointer(iced::Point),
+    Drop,
 }
 
 /// What the window keeps of the viewer: the size it opened at, for its
@@ -73,6 +81,41 @@ pub enum Event {
 #[derive(Default)]
 pub struct Viewed {
     pub size: Option<(String, usize, Size)>,
+    /// How far a plugin's zoom has it in, and the point of the picture at
+    /// the middle of its box, as shares of its width and height.
+    pub zoom: Zoom,
+}
+
+/// The viewer's zoom, which a plugin turns on (`ui.media_options`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Zoom {
+    pub by: f32,
+    pub centre: (f32, f32),
+    /// Where the pointer is over the picture, and where a drag pressed.
+    pointer: Option<iced::Point>,
+    grabbed: Option<iced::Point>,
+}
+
+impl Zoom {
+    /// The middle kept where the zoomed picture still fills its box.
+    fn clamped(&self) -> (f32, f32) {
+        let half = 0.5 / self.by;
+        (
+            self.centre.0.clamp(half, 1.0 - half),
+            self.centre.1.clamp(half, 1.0 - half),
+        )
+    }
+}
+
+impl Default for Zoom {
+    fn default() -> Self {
+        Zoom {
+            by: 1.0,
+            centre: (0.5, 0.5),
+            pointer: None,
+            grabbed: None,
+        }
+    }
 }
 
 impl Viewed {
@@ -81,15 +124,20 @@ impl Viewed {
     pub fn update(&mut self, event: Event, cx: &mut Cx<'_>) -> Task<Message> {
         match event {
             Event::Open(item, index) => {
+                self.zoom = Zoom::default();
                 cx.dispatch(Action::ViewImage { item, index });
                 return iced::widget::operation::focus(crate::app::NOBODY);
             }
             Event::Close => {
                 cx.dispatch(Action::CloseImage);
                 self.size = None;
+                self.zoom = Zoom::default();
                 cx.request(Request::Focus(Focus::Default));
             }
-            Event::Step(step) => cx.dispatch(Action::StepImage(step)),
+            Event::Step(step) => {
+                self.zoom = Zoom::default();
+                cx.dispatch(Action::StepImage(step));
+            }
             Event::Saved(item, index, path) => {
                 if let Some(path) = path {
                     cx.dispatch(Action::SaveAttachment { item, index, path });
@@ -100,6 +148,50 @@ impl Viewed {
                 cx.dispatch(Action::FavoriteMessageGif { item, index });
             }
             Event::WantFavorites => cx.dispatch(Action::LoadFavoriteGifs),
+            Event::Zoom(lines) => {
+                #[cfg(feature = "plugins")]
+                {
+                    let options = cx.client.app.plugin_media();
+                    let speed = options.zoom_speed.unwrap_or(0.5);
+                    let most = options.max_zoom.unwrap_or(10.0);
+                    let lines = if options.invert_scroll == Some(true) {
+                        -lines
+                    } else {
+                        lines
+                    };
+                    let size = self.size.as_ref().map(|(_, _, size)| *size);
+                    let before = self.zoom.by;
+                    let by = (before * (1.0 + speed * lines.signum())).clamp(1.0, most);
+                    // The point under the pointer stays under it.
+                    if let (Some(at), Some(size)) = (self.zoom.pointer, size) {
+                        let (cx_, cy) = self.zoom.centre;
+                        let under = (
+                            cx_ + (at.x / size.width - 0.5) / before,
+                            cy + (at.y / size.height - 0.5) / before,
+                        );
+                        self.zoom.centre = (
+                            under.0 - (at.x / size.width - 0.5) / by,
+                            under.1 - (at.y / size.height - 0.5) / by,
+                        );
+                    }
+                    self.zoom.by = by;
+                    self.zoom.centre = self.zoom.clamped();
+                }
+                #[cfg(not(feature = "plugins"))]
+                let _ = lines;
+            }
+            Event::Grab => self.zoom.grabbed = self.zoom.pointer,
+            Event::Pointer(at) => {
+                if let (Some(from), Some((_, _, size))) = (self.zoom.grabbed, self.size.as_ref()) {
+                    let by = self.zoom.by;
+                    self.zoom.centre.0 -= (at.x - from.x) / size.width / by;
+                    self.zoom.centre.1 -= (at.y - from.y) / size.height / by;
+                    self.zoom.centre = self.zoom.clamped();
+                    self.zoom.grabbed = Some(at);
+                }
+                self.zoom.pointer = Some(at);
+            }
+            Event::Drop => self.zoom.grabbed = None,
             Event::Save(..) | Event::Menu(..) => {}
         }
         Task::none()
@@ -192,6 +284,7 @@ pub fn save(item: String, index: usize, state: &AppState) -> Task<Message> {
 pub fn view<'a>(viewed: &'a Viewed, cx: Ctx<'a>) -> Option<Element<'a, Message>> {
     View {
         s: &viewed.size,
+        zoom: viewed.zoom,
         cx,
     }
     .view()
@@ -201,6 +294,7 @@ pub fn view<'a>(viewed: &'a Viewed, cx: Ctx<'a>) -> Option<Element<'a, Message>>
 #[derive(Clone, Copy)]
 struct View<'a> {
     s: &'a Option<(String, usize, Size)>,
+    zoom: Zoom,
     cx: Ctx<'a>,
 }
 
@@ -241,11 +335,54 @@ impl<'a> View<'a> {
             (natural.height * scale).round().max(1.0),
         );
         let shown = full.or(attachment.preview.as_ref());
-        let picture = self.cx.shot(Shot {
-            fit: Fit::Contain,
-            ground: false,
-            ..Shot::new(shown, size)
-        });
+        #[cfg(feature = "plugins")]
+        let zooms = self
+            .cx
+            .state
+            .plugin_slots
+            .as_deref()
+            .is_some_and(|slots| slots.media_options().viewer_zoom == Some(true));
+        #[cfg(not(feature = "plugins"))]
+        let zooms = false;
+        let picture = if zooms && self.zoom.by > 1.0 {
+            // Drawn as large as the zoom, its middle where the zoom has it,
+            // and clipped to the box it fits in.
+            let big = Size::new(size.width * self.zoom.by, size.height * self.zoom.by);
+            let x = self.zoom.centre.0 * big.width - size.width / 2.0;
+            let y = self.zoom.centre.1 * big.height - size.height / 2.0;
+            let large = self.cx.shot(Shot {
+                fit: Fit::Contain,
+                ground: false,
+                ..Shot::new(shown, big)
+            });
+            container(iced::widget::pin(large).x(-x).y(-y))
+                .width(size.width)
+                .height(size.height)
+                .clip(true)
+                .into()
+        } else {
+            self.cx.shot(Shot {
+                fit: Fit::Contain,
+                ground: false,
+                ..Shot::new(shown, size)
+            })
+        };
+        let picture: Element<'a, Message> = if zooms {
+            iced::widget::mouse_area(picture)
+                .on_scroll(|delta| {
+                    let lines = match delta {
+                        iced::mouse::ScrollDelta::Lines { y, .. } => y,
+                        iced::mouse::ScrollDelta::Pixels { y, .. } => y / 40.0,
+                    };
+                    Message::Image(Event::Zoom(lines))
+                })
+                .on_press(Message::Image(Event::Grab))
+                .on_release(Message::Image(Event::Drop))
+                .on_move(|at| Message::Image(Event::Pointer(at)))
+                .into()
+        } else {
+            picture
+        };
         let (item, index) = (viewer.item.clone(), viewer.index);
         let picture = RightPress::new(picture, move |_| {
             Message::Image(Event::Menu(item.clone(), index, false))

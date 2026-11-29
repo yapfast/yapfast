@@ -658,6 +658,26 @@ person chose it.
 What the person picks, in the picker or the suggestions, reaches the plugins
 with `drafts.read` that subscribe to `expression_pick`, as a gesture.
 
+## The picture viewer and the players
+
+`ui.media_options`, with `ui.modify`, changes the viewer and the players
+while the plugin runs; each field left out stays as Yapfast has it and the
+first plugin to set one wins:
+
+| Field | Values | What it does |
+| --- | --- | --- |
+| `viewer_zoom` | `true`, `false` | The viewer zooms with the wheel, the point under the pointer staying under it, and a drag pans the zoomed picture inside its box; stepping to another picture or closing starts over |
+| `zoom_speed` | 0.1 to 5, 0.5 by default | How much a notch of the wheel zooms |
+| `max_zoom` | 1 to 50, 10 by default | The most it zooms in |
+| `invert_scroll` | `true`, `false` | The wheel the other way |
+| `video_loop` | `true`, `false` | A video or a sound file in the timeline starts again when it ends |
+| `voice_speed` | 0.5 to 2 | How fast voice messages play, over the range Yapfast's player keeps their pitch |
+
+The viewer zooms the picture it has, the full one once it came. A video's
+speed, a player of the plugin's own and a picture-in-picture window aren't
+there yet. `media_open`, with `media.read`, says when a picture opened or a
+video, a sound file or a voice message started.
+
 ## Keeping a deleted row, and hiding one
 
 A plugin that declares `messages.retain` keeps a deleted row on screen. When a

@@ -459,6 +459,7 @@ pub mod method {
     pub const UI_CLEAR_PLACES: &str = "ui.clear_places";
     pub const UI_PICKER_OPTIONS: &str = "ui.picker_options";
     pub const UI_SET_SUGGESTIONS: &str = "ui.set_suggestions";
+    pub const UI_MEDIA_OPTIONS: &str = "ui.media_options";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.

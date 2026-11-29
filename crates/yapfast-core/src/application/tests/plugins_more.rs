@@ -84,3 +84,22 @@ fn a_plugin_has_picks_go_into_the_composer() {
     ask(&mut app, Pref::Picker(None));
     assert_eq!(app.plugin_picker(), PickerOptions::default());
 }
+
+/// A plugin's voice speed is what a voice message plays at.
+#[test]
+fn a_plugins_media_options_are_read_back_together() {
+    use crate::plugins::prefs::{MediaOptions, Pref};
+    let mut app = discord_channel();
+    ask(
+        &mut app,
+        Pref::Media(Some(MediaOptions {
+            voice_speed: Some(1.5),
+            viewer_zoom: Some(true),
+            ..MediaOptions::default()
+        })),
+    );
+    let media = app.plugin_media();
+    assert_eq!(media.voice_speed, Some(1.5));
+    assert_eq!(media.viewer_zoom, Some(true));
+    assert_eq!(media.video_loop, None);
+}

@@ -346,6 +346,28 @@ pub fn follow(app: &mut App) {
     let Some(slots) = app.client.app.state.plugin_slots.as_deref() else {
         return;
     };
+    // A plugin's loop starts a video or a sound file again when it ends.
+    if slots.media_options().video_loop == Some(true)
+        && app
+            .client
+            .app
+            .state
+            .video
+            .as_ref()
+            .is_some_and(|video| video.ended && !video.playing)
+    {
+        app.client
+            .dispatch(yapfast_core::application::Action::Video(
+                yapfast_core::chat::VideoCommand::Seek(0),
+            ));
+        app.client
+            .dispatch(yapfast_core::application::Action::Video(
+                yapfast_core::chat::VideoCommand::Play,
+            ));
+    }
+    let Some(slots) = app.client.app.state.plugin_slots.as_deref() else {
+        return;
+    };
     let plugins = app.client.app.state.plugins.as_ref();
     // An installed plugin's picture is one of its assets, read from the store
     // as `assets.get` reads it. A `YAPFAST_PLUGINS_DIR` preview has no store

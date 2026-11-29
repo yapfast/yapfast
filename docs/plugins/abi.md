@@ -234,6 +234,7 @@ one call with several events rather than one call each.
 | `spotify_state` | `spotify.now`'s answer, or `{ "playing": false }` | The song the session shares for the linked Spotify, once per change |
 | `composer_change` | `{ "room": …, "text": … }` | `drafts.read`. A composer's text after each edit the person makes, as the draft Yapfast keeps for that conversation; a burst of keys is one call |
 | `expression_pick` | `{ "kind": "emoji"\|"sticker"\|"gif", "id": …, "name": …, "url"?: …, "inserted": … }` | `drafts.read`. The person picked an emoji, a sticker or a GIF in the picker or the `:` suggestions, in the room the event names: `id` an emoji's picker key (the emoji, or `name:id`), a sticker's or GIF's id, `url` a sticker's or GIF's address, and `inserted` whether it went into the composer rather than being sent or reacted with. A gesture for the plugins told |
+| `media_open` | `{ "kind": "image"\|"video"\|"audio"\|"voice", "message": …, "index": …, "name"?: …, "url"?: …, "width"?: …, "height"?: … }` | `media.read`. A message's picture opened in the viewer, or its video, sound file or voice message started playing (a voice message from its start), `index` the attachment's place in the message and `url` its address |
 
 `voice_state` isn't coalesced: it is sent when the call changes as a whole —
 joined, left, a phase, this account's mute or deafen, its screen or camera, the
@@ -913,6 +914,7 @@ The `ui` calls take a widget tree, the rows of cells
 | `ui.clear_places` | `{ place?, id? }` | `true`: its marks on one place, one list, or everywhere, gone |
 | `ui.picker_options` | `{ gif_pick?, sticker_pick?, hide_unavailable?, hide_servers?, suggest?, favourites_first?, gif_tab? }`, with `ui.modify` | `true`: how the expression picker and the `:` suggestions behave while it runs, in place of its last; `{}` takes them back ([the picker](interface.md#the-expression-picker-and-the-suggestions)) |
 | `ui.set_suggestions` | `{ items: [{ name, insert, detail? }] }` | `true`: its own suggestions after `:`, among the emoji, in place of its last list; at most 512 |
+| `ui.media_options` | `{ viewer_zoom?, zoom_speed?, max_zoom?, invert_scroll?, video_loop?, voice_speed? }`, with `ui.modify` | `true`: how the picture viewer and the players behave while it runs, in place of its last; `{}` takes them back ([the viewer and the players](interface.md#the-picture-viewer-and-the-players)) |
 
 A drawing doesn't wait for the interface: the call is answered as soon as the
 tree is checked, and what reaches the screen is coalesced to a frame and capped
