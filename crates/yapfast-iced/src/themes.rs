@@ -1360,6 +1360,13 @@ impl Themes {
         palette::chosen(self.chosen.as_deref().or(Some(DEFAULT)), &self.custom).0
     }
 
+    pub fn chosen_name(&self) -> Option<&str> {
+        self.trial
+            .as_ref()
+            .map(|trial| trial.name.as_str())
+            .or_else(|| self.theme_name(self.chosen_id()))
+    }
+
     /// The theme Settings → Themes' Back action would restore, and its
     /// display name. A missing package or deleted custom theme is not
     /// offered, nor is the theme already shown.
@@ -1368,8 +1375,11 @@ impl Themes {
             .previous
             .as_deref()
             .filter(|previous| self.chosen.as_deref() != Some(*previous))?;
-        let name = self
-            .installed
+        Some((id, self.theme_name(id)?))
+    }
+
+    fn theme_name(&self, id: &str) -> Option<&str> {
+        self.installed
             .iter()
             .find(|installed| installed.id == id)
             .map(|installed| installed.name.as_str())
@@ -1379,8 +1389,7 @@ impl Themes {
                     .iter()
                     .find(|custom| custom.id == id)
                     .map(|custom| custom.name.as_str())
-            })?;
-        Some((id, name))
+            })
     }
 
     /// `id`'s theme, if it's one Yapfast has or the person made.

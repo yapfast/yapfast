@@ -214,7 +214,10 @@ pub struct Profiles {
 }
 
 impl Profiles {
-    /// Opens `user`'s card at `at`.
+    /// Opens `user`'s card at `at`, its message box taking the keys, as
+    /// Discord's popout focuses its `Message @name` box as it opens, so
+    /// typing goes there. Their own card and a bot's have no box, and the
+    /// keys go nowhere, as under any card.
     pub fn open_card(&mut self, user: String, at: Point, cx: &mut Cx<'_>) {
         cx.dispatch(Action::ShowProfile {
             user: user.clone(),
@@ -223,6 +226,7 @@ impl Profiles {
         self.card = Some(Card { user, at });
         self.field.clear();
         self.unpoint_card();
+        cx.request(Request::Focus(Focus::Id(MESSAGE_FIELD)));
     }
 
     /// The full profile's tab, once per tab and person: Board, Activity and
@@ -447,7 +451,8 @@ pub fn profile_sync(app: &mut App) -> Task<Message> {
         .profile
         .as_ref()
         .and_then(|view| live_of(state, &view.profile.id));
-    app.profiles.shown = make_shown(core, shown, state.profile.as_ref(), shown_live, link);
+    let (made, remade) = make_shown(core, shown, state.profile.as_ref(), shown_live, link);
+    app.profiles.shown = made;
     let live = panel_view
         .and(state.selected_room())
         .map(|room| look::Live {
@@ -455,7 +460,7 @@ pub fn profile_sync(app: &mut App) -> Task<Message> {
             activity: room.activity.clone(),
             activities: room.activities.clone(),
         });
-    app.profiles.panel = make_shown(core, panel, panel_view, live, link);
+    app.profiles.panel = make_shown(core, panel, panel_view, live, link).0;
     {
         let mut cx = crate::ctx::cx!(app);
         editor::follow(&mut app.profiles.editor, &mut cx);
@@ -478,7 +483,53 @@ pub fn profile_sync(app: &mut App) -> Task<Message> {
     }
     let mut cx = crate::ctx::cx!(app);
     app.profiles.tell_tab(&mut cx);
-    Task::none()
+    keep_card_keys(app, remade)
+}
+
+/// The card's message box keeps the keys it took as the card opened:
+/// a Discord profile's answer adds rows above it (mutual servers, roles),
+/// and iced gives a widget that moved in the tree new state, unfocused.
+/// So each time the card is made again while it's on top, its box takes
+/// the keys back, its caret left where it is when it still has them.
+fn keep_card_keys(app: &App, remade: bool) -> Task<Message> {
+    let has_box = app
+        .profiles
+        .shown
+        .as_ref()
+        .is_some_and(|shown| !shown.look.view.large && !shown.look.message_hint.is_empty());
+    if !remade
+        || app.profiles.card.is_none()
+        || !has_box
+        || app.layers().next() != Some(crate::app::layers::Layer::Card)
+    {
+        return Task::none();
+    }
+    iced::advanced::widget::operate(HoldFocus(iced::widget::Id::new(MESSAGE_FIELD)))
+}
+
+/// Focuses the field `0` unless it has the keys already, unfocusing the
+/// rest; iced's own focus moves the caret to the end each time.
+struct HoldFocus(iced::widget::Id);
+
+impl<T> iced::advanced::widget::Operation<T> for HoldFocus {
+    fn focusable(
+        &mut self,
+        id: Option<&iced::widget::Id>,
+        _bounds: iced::Rectangle,
+        state: &mut dyn iced::advanced::widget::operation::Focusable,
+    ) {
+        if id == Some(&self.0) {
+            if !state.is_focused() {
+                state.focus();
+            }
+        } else {
+            state.unfocus();
+        }
+    }
+
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<T>)) {
+        operate(self);
+    }
 }
 
 /// The account's own card while its popover shows: made again only
@@ -596,8 +647,10 @@ fn make_shown(
     view: Option<&Arc<ProfileView>>,
     live: Option<look::Live>,
     link: u32,
-) -> Option<Shown> {
-    let view = view?;
+) -> (Option<Shown>, bool) {
+    let Some(view) = view else {
+        return (None, false);
+    };
     // The core shares a view while it stays the same.
     let same = |shown: &Shown| {
         Arc::ptr_eq(&shown.look.view, view)
@@ -605,19 +658,20 @@ fn make_shown(
             && shown.look.live == live
     };
     if shown.as_ref().is_some_and(same) {
-        return shown;
+        return (shown, false);
     }
     let look = || {
         let choices = app.person_choices(&view.profile.id);
         Look::new(&app.state, view, live, &choices, link)
     };
-    Some(match shown {
+    let made = match shown {
         Some(mut shown) if shown.look.view.profile.id == view.profile.id => {
             shown.look = look();
             shown
         }
         _ => Shown::new(look()),
-    })
+    };
+    (Some(made), true)
 }
 
 /// The tab the full profile shows.
