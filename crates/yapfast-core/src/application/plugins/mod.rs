@@ -72,6 +72,9 @@ pub enum Action {
     SetScopeOnly { plugin: PluginId, only: bool },
     /// The person closed the warning about a plugin and Discord's limits.
     DismissRateWarning,
+    /// The person clicked Show Message on a message a plugin hid behind a
+    /// placeholder: it draws as a message again.
+    ShowBlocked { message: String },
     /// Answers a plugin's request to reach a site nobody has allowed: the
     /// dialog's two buttons and its "Don't ask again".
     AnswerConsent {
@@ -589,6 +592,12 @@ impl Application {
             }
             Action::DismissRateWarning => {
                 self.state.plugin_rate_warning = None;
+                Vec::new()
+            }
+            Action::ShowBlocked { message } => {
+                if let Some(slots) = self.state.plugin_slots.as_mut() {
+                    slots.reveal(&message);
+                }
                 Vec::new()
             }
             Action::SetScopeOnly { plugin, only } => {

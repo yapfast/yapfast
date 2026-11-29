@@ -21,6 +21,9 @@ use super::{
     LINE_HEIGHT, ROW_GAP, TAIL, THREAD_CARD,
 };
 
+/// How tall the muted line a plugin leaves for a message it hides is.
+pub const COLLAPSED: f32 = 28.0;
+
 /// Whether `message` continues the group of the one `before` it, as
 /// Discord groups them: the same person within seven minutes (timestamps
 /// are seconds), not replying or answering a command, and no notice.
@@ -86,6 +89,9 @@ pub struct Laid {
     /// A plugin hides the row (`hide`): it keeps its place in the list and
     /// draws nothing, so the rows around it group as if it weren't there.
     pub plugin_hidden: bool,
+    /// With `plugin_hidden`: the row draws a muted "blocked message" line
+    /// with Show Message where it was (`collapse`).
+    pub plugin_collapsed: bool,
     /// A plugin hides the row's pictures and files (`hide_media`).
     pub media_hidden: bool,
 }
@@ -332,6 +338,7 @@ pub fn body_of(
         reply,
         decor,
         plugin_hidden: marks.hide,
+        plugin_collapsed: marks.hide && marks.collapse,
         media_hidden: marks.hide_media,
     }
 }
@@ -471,7 +478,12 @@ pub fn row_height(
         } else {
             0.0
         };
-        return (edge + tail).round();
+        let line = if look.body.plugin_collapsed {
+            COLLAPSED
+        } else {
+            0.0
+        };
+        return (edge + line + tail).round();
     }
     let avatar = spacing.avatar_size.unwrap_or(AVATAR);
     let gutter = avatar + 2.0 * spacing.chat_padding.unwrap_or((GUTTER - AVATAR) / 2.0);

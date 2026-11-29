@@ -1091,6 +1091,10 @@ pub fn decor(slots: &Slots, item: &str) -> (u64, crate::markdown::Decor) {
     let hidden = slots.hidden(item);
     decor.hide = hidden.row;
     decor.hide_media = hidden.media;
+    decor.collapse = hidden.collapse;
+    // Showing a placeholder's message changes the row without any
+    // decoration changing.
+    (hidden.row, hidden.collapse).hash(&mut hasher);
     (hasher.finish() | 1, decor)
 }
 

@@ -578,6 +578,17 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
 
 /// A spoiler over a message's attachment was clicked: it shows.
 pub fn reveal(app: &mut App, item: &str, attachment: usize) -> Task<Message> {
+    // Show Message on a placeholder a plugin left for a hidden message.
+    #[cfg(feature = "plugins")]
+    if attachment == usize::MAX {
+        app.client
+            .dispatch(yapfast_core::application::Action::Plugin(
+                yapfast_core::application::plugins::Action::ShowBlocked {
+                    message: item.to_owned(),
+                },
+            ));
+        return Task::none();
+    }
     app.timeline
         .revealed
         .insert(crate::message::reveal_key(item, attachment));

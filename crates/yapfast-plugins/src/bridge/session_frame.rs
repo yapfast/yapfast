@@ -109,6 +109,7 @@ impl Session {
                 hide_media,
                 blur_media,
                 blur_label,
+                collapse,
                 annotation,
                 marks,
                 author,
@@ -126,6 +127,7 @@ impl Session {
                         row: hide,
                         media: hide_media,
                         blur: blur_media,
+                        collapse,
                     },
                     super::session_decorate::Said {
                         blur_label,

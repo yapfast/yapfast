@@ -357,6 +357,9 @@ pub struct Decoration {
     /// What the cover says, in place of a spoiler's "SPOILER" ("NSFW",
     /// "Sensitive"): 24 characters at most, with `blur_media`.
     pub blur_label: String,
+    /// With `hide`: leave a muted "blocked message" line in the row's place,
+    /// with Show Message, as Discord does for a blocked person's message.
+    pub collapse: bool,
     /// A line under the text, as the plugin wrote it: checked by the parent
     /// with [`Annotation::check`].
     pub annotation: Option<serde_json::Value>,
@@ -400,6 +403,7 @@ impl Decoration {
             hide: flag("hide").unwrap_or(false),
             hide_media: flag("hide_media").unwrap_or(false),
             blur_media: flag("blur_media").unwrap_or(false),
+            collapse: flag("collapse").unwrap_or(false),
             blur_label: object
                 .get("blur_label")
                 .and_then(serde_json::Value::as_str)
@@ -1038,6 +1042,9 @@ mod decoration_tests {
         let blurred = Decoration::parse(serde_json::json!({ "blur_media": true })).unwrap();
         assert!(blurred.blur_media && !blurred.hide_media);
         assert!(blurred.blur_label.is_empty(), "the spoiler's own word");
+        let collapsed =
+            Decoration::parse(serde_json::json!({ "hide": true, "collapse": true })).unwrap();
+        assert!(collapsed.hide && collapsed.collapse && !blurred.collapse);
         let worded = Decoration::parse(serde_json::json!({
             "blur_media": true,
             "blur_label": "  NSFW\n content that goes on past twenty four characters ",
@@ -1297,6 +1304,9 @@ pub enum FromHelper {
         /// What that cover says, instead of "SPOILER".
         #[serde(default, skip_serializing_if = "String::is_empty")]
         blur_label: String,
+        /// A hidden row leaves a placeholder.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        collapse: bool,
         /// A line under the text, unchecked: the parent checks it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         annotation: Option<serde_json::Value>,

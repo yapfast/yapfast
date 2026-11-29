@@ -231,6 +231,9 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
     // A row a plugin hides (`hide`) draws nothing of its message, only what
     // the list puts around it.
     if look.body.plugin_hidden {
+        if look.body.plugin_collapsed {
+            whole = whole.push(blocked_line(ctx, &message.item));
+        }
         return row_end(ctx, index, look, aside, message_gap, whole).into();
     }
     let pointed = ctx.pointed.message.as_deref() == Some(message.item.as_str());
@@ -387,6 +390,54 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
 
 /// What follows a row's message: the tail under the last, and under a
 /// window of older messages what's after it.
+/// What a plugin leaves of a message it hides behind a placeholder, as
+/// Discord leaves a blocked person's: a muted line in the message column
+/// saying so, and Show Message, which draws the message as it was.
+fn blocked_line<'a>(ctx: crate::ctx::Ctx<'a>, item: &str) -> Element<'a, Message> {
+    let theme = ctx.look.theme;
+    let (muted, link) = (theme.muted, theme.link);
+    let size = theme.type_size("body", 14.0);
+    let font = theme.font("body", crate::fonts::REGULAR);
+    let item: Arc<str> = Arc::from(item);
+    let show = button(text("Show Message").size(size).font(font).color(muted))
+        .padding(0)
+        .on_press(Message::Timeline(Event::Reveal(item, usize::MAX)))
+        .style(move |_, status| iced::widget::button::Style {
+            text_color: if matches!(status, iced::widget::button::Status::Hovered) {
+                link
+            } else {
+                muted
+            },
+            ..iced::widget::button::Style::default()
+        });
+    // In the message column, whatever the theme's avatar and padding make it.
+    let spacing = theme.spacing();
+    let gutter = spacing.avatar_size.unwrap_or(super::AVATAR)
+        + 2.0
+            * spacing
+                .chat_padding
+                .unwrap_or((super::GUTTER - super::AVATAR) / 2.0);
+    container(
+        row![
+            text("1 blocked message \u{b7}")
+                .size(size)
+                .font(font)
+                .color(muted),
+            show
+        ]
+        .spacing(4)
+        .align_y(iced::Alignment::Center),
+    )
+    .padding(Padding {
+        left: gutter,
+        ..Padding::ZERO
+    })
+    .height(super::rows::COLLAPSED)
+    .align_y(iced::alignment::Vertical::Center)
+    .width(Length::Fill)
+    .into()
+}
+
 fn row_end<'a>(
     ctx: crate::ctx::Ctx<'a>,
     index: usize,

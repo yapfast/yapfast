@@ -251,6 +251,8 @@ impl Session {
         if hide.blur {
             inline.cover = blur_label;
         }
+        // A placeholder is for a hidden row.
+        hide.collapse &= hide.row;
         let output = (tree.is_some() || !hide.none() || !inline.is_empty()).then(|| {
             crate::slots::Output::Decorate {
                 plugin: plugin.to_string(),
