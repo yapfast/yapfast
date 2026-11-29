@@ -639,8 +639,8 @@ pub struct Parts {
 pub struct MenuItem {
     pub target: Target,
     pub label: String,
-    /// The plugin's own picture for it. Not drawn yet: assets come with
-    /// installing from git.
+    /// One of the kit's icons ([`ICONS`]), drawn beside its label; a
+    /// picture of the plugin's own isn't drawn yet.
     #[serde(default)]
     pub icon: Option<String>,
     pub action: String,
@@ -741,6 +741,8 @@ pub struct AddedRow {
     pub label: String,
     pub action: String,
     pub when: When,
+    /// The kit's icon it draws, when its `icon` names one of [`ICONS`].
+    pub icon: Option<&'static str>,
 }
 
 /// Something in a manifest Yapfast won't apply, and why, as the plugin's
@@ -827,6 +829,10 @@ pub fn check(manifest: &Manifest) -> Checked {
             label: text,
             action: item.action.clone(),
             when: item.when.clone(),
+            icon: item
+                .icon
+                .as_deref()
+                .and_then(|icon| ICONS.iter().copied().find(|name| *name == icon)),
         });
     }
     let mut changes: Vec<Change> = Vec::new();

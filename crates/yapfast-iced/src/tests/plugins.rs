@@ -818,7 +818,8 @@ fn a_manifest_menu_row_shows_in_the_message_menu() {
 
     let (mut app, _data) = preview();
     let source = folder_plugin_with(
-        r#""menus": [{ "target": "message", "label": "Answer with AI", "action": "answer" }],"#,
+        r#""menus": [{ "target": "message", "label": "Answer with AI", "action": "answer", "icon": "search" },
+                     { "target": "message", "label": "Copy Text", "action": "copy" }],"#,
     );
     load(&mut app, source.path());
     let index = app.timeline.messages.len() - 1;
@@ -833,6 +834,27 @@ fn a_manifest_menu_row_shows_in_the_message_menu() {
         panic!("the plugin's act, not {:?}", row.act);
     };
     assert_eq!((plugin.as_str(), action.as_str()), (PLUGIN, "answer"));
+    // One line over the plugin's rows, its icon drawn, and one line high
+    // unless its words are another row's too.
+    assert!(row.separated);
+    assert_eq!(row.icon, Some(crate::icons::Icon::Search));
+    assert_eq!(row.subtitle, None);
+    let copies: Vec<_> = menu
+        .rows
+        .iter()
+        .filter(|row| row.label.eq_ignore_ascii_case("copy text"))
+        .collect();
+    assert_eq!(copies.len(), 2, "Yapfast's and the plugin's");
+    let theirs = copies.last().expect("the plugin's copy row");
+    assert!(
+        !theirs.separated,
+        "under the same line as the plugin's first"
+    );
+    assert_eq!(
+        theirs.subtitle.as_deref(),
+        Some("Window Test"),
+        "named, as its words are Yapfast's too"
+    );
 }
 
 /// An image cell on Discord's CDN (an avatar `people.get` gave) is asked of

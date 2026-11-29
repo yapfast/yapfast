@@ -777,7 +777,7 @@ pub fn menu_rows(
                     .take(ui::LABEL_CHARS)
                     .collect::<String>()
                     .into(),
-                icon: None,
+                icon: crate::plugin_tree::kit_icon(&cell.icon),
                 danger: false,
                 // The first of them under a line, after Yapfast's own.
                 separated: rows.is_empty(),

@@ -98,7 +98,7 @@ pub fn rows(
         rows.push(MenuRow {
             act: MenuAct::Plugin(input),
             label: added.label.clone().into(),
-            icon: None,
+            icon: added.icon.and_then(crate::plugin_tree::kit_icon),
             danger: false,
             separated: true,
             disabled: false,

@@ -182,8 +182,10 @@ application, and a change applies where Yapfast already builds that part:
   and a row moved before or after one this menu doesn't have stays where it
   was. Plugins' own
   rows follow, under a line, after the built-in rows and before a last
-  group holding a danger row. Each shows its plugin's name under its label,
-  so no plugin's row passes for Yapfast's own, and its id is
+  group holding a danger row, one line over each plugin's run of them. A
+  row shows its plugin's name under its label where another row of the menu
+  has the same words, so no plugin's row passes for Yapfast's own, and a
+  button's `icon` draws beside it. Its id is
   `plugin/<index>/<action>`, by the plugin's place in `UiOverrides`. A
   server's menu is `server`, its header's dropdown `server_header`; a
   person's, someone's in a call, and a one-to-one DM's menu are `user`; a
@@ -663,7 +665,7 @@ count of changes moved, and only the message rows whose decorations changed.
 | Message | `message` | Under a message's text, attachments and cards, before its reactions | Any widget | — | 64 |
 | Dialog | `dialog` | Over the window, modal, with Dismiss; one per plugin, so another replaces it | Any widget | 3 | 256 |
 | Profile badges | `profile.badges` | On the open person's card, under their own details and above its notes | Any widget | 4 | 64 |
-| Message menu | `menu.message` | A message's right-click menu: each button a row, after Yapfast's, under a line, its plugin's name under its label | 4 buttons | 4 | 64 |
+| Message menu | `menu.message` | A message's right-click menu: each button a row, after Yapfast's, one line over the plugin's rows, its icon beside it, its plugin's name under it only where another row has its words | 4 buttons | 4 | 64 |
 | Person menu | `menu.user` | A person's menu, the same way | 4 buttons | 4 | 64 |
 | Profile section | `profile.section` | On a person's card and full profile, under the badges, headed by the plugin's name | Any widget | 4 | 256 |
 | Voice panel | `voice.panel` | In the voice panel over the account while in a call, on a line under Yapfast's buttons | 3 buttons | 4 | 64 |

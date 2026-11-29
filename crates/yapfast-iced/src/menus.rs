@@ -88,6 +88,8 @@ pub struct Menu {
 impl Menu {
     /// A menu of `rows` opening at the pointer at `at`.
     pub fn new(at: Point, rows: Vec<MenuRow>) -> Self {
+        #[cfg(feature = "plugins")]
+        let rows = plugin_rows_tidied(rows);
         Self {
             at,
             rows,
@@ -1683,6 +1685,58 @@ impl<'a> View<'a> {
             theme.menu_line,
         ))
     }
+}
+
+/// The plugin whose row this is, for a row a plugin added.
+#[cfg(feature = "plugins")]
+fn row_plugin(row: &MenuRow) -> Option<&str> {
+    match &row.act {
+        MenuAct::Plugin(yapfast_core::plugins::Input::Menu { plugin, .. }) => Some(plugin),
+        MenuAct::PluginAct(scope, _) => Some(&scope.plugin),
+        _ => None,
+    }
+}
+
+/// Plugins' rows as Discord draws an app's: one line over each plugin's run
+/// of rows rather than one over every row, and one line high, the plugin
+/// named under a row only where another row of the menu has its words, so
+/// no plugin's row passes for Yapfast's own (or another plugin's). A row
+/// added twice (a plugin targeting both `user` and `user_profile`) shows
+/// once.
+#[cfg(feature = "plugins")]
+fn plugin_rows_tidied(mut rows: Vec<MenuRow>) -> Vec<MenuRow> {
+    if !rows.iter().any(|row| row_plugin(row).is_some()) {
+        return rows;
+    }
+    let mut seen: Vec<(MenuAct, std::borrow::Cow<'static, str>)> = Vec::new();
+    rows.retain(|row| {
+        if row_plugin(row).is_none() {
+            return true;
+        }
+        let key = (row.act.clone(), row.label.clone());
+        if seen.contains(&key) {
+            return false;
+        }
+        seen.push(key);
+        true
+    });
+    let words: Vec<String> = rows.iter().map(|row| row.label.to_lowercase()).collect();
+    for at in 0..rows.len() {
+        let Some(plugin) = row_plugin(&rows[at]).map(str::to_owned) else {
+            continue;
+        };
+        if at > 0 && row_plugin(&rows[at - 1]) == Some(plugin.as_str()) {
+            rows[at].separated = false;
+        }
+        let shared = words
+            .iter()
+            .enumerate()
+            .any(|(other, label)| other != at && *label == words[at]);
+        if !shared {
+            rows[at].subtitle = None;
+        }
+    }
+    rows
 }
 
 /// A separator's height between rows, as `controls::menu_separator`
