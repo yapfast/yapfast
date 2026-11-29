@@ -295,6 +295,36 @@ impl Session {
     }
 }
 
+/// `ui.time_options`, checked: short patterns on one line each.
+pub(super) fn time_options(
+    request: call::TimeOptions,
+) -> Result<Option<crate::prefs::TimeOptions>, String> {
+    let checked = |field: &str, pattern: Option<String>| -> Result<Option<String>, String> {
+        match pattern {
+            None => Ok(None),
+            Some(pattern) if pattern.trim().is_empty() => Ok(None),
+            Some(pattern) => {
+                if pattern.chars().count() > call::TimeOptions::PATTERN_CHARS {
+                    return Err(format!(
+                        "`{field}` is at most {} characters",
+                        call::TimeOptions::PATTERN_CHARS
+                    ));
+                }
+                yapfast_plugin_api::text::check(&pattern)
+                    .map_err(|why| format!("`{field}`: {why}"))?;
+                Ok(Some(pattern))
+            }
+        }
+    };
+    let options = crate::prefs::TimeOptions {
+        same_day: checked("same_day", request.same_day)?,
+        last_day: checked("last_day", request.last_day)?,
+        last_week: checked("last_week", request.last_week)?,
+        other: checked("other", request.other)?,
+    };
+    Ok((options != crate::prefs::TimeOptions::default()).then_some(options))
+}
+
 /// `ui.media_options`, checked.
 pub(super) fn media_options(
     request: call::MediaOptions,

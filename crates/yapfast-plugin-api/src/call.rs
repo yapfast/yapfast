@@ -222,6 +222,7 @@ pub mod method {
     pub const VOICE_SET_PERSON_VOLUME: &str = "voice.set_person_volume";
     pub const VOICE_PERSON_VOLUME: &str = "voice.person_volume";
     pub const DISCORD_REACTION_USERS: &str = "discord.reaction_users";
+    pub const UI_TIME_OPTIONS: &str = "ui.time_options";
 
     /// Every name above, in the order they are declared.
     ///
@@ -230,7 +231,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 137] = [
+    pub const ALL: [&str; 138] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -368,6 +369,7 @@ pub mod method {
         VOICE_SET_PERSON_VOLUME,
         VOICE_PERSON_VOLUME,
         DISCORD_REACTION_USERS,
+        UI_TIME_OPTIONS,
     ];
 
     /// The Spotify calls, which share one capability.

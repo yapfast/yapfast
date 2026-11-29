@@ -340,6 +340,12 @@ pub fn cdn_pictures(slots: &Slots) -> Vec<String> {
         .collect()
 }
 
+thread_local! {
+    /// The time patterns the clock was last given.
+    static TIME_PATTERNS: std::cell::RefCell<Option<yapfast_core::plugins::prefs::TimeOptions>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 /// Brings what the window keeps up to what the plugins drew; called as the
 /// window syncs, and nothing while no plugin draws.
 pub fn follow(app: &mut App) {
@@ -377,6 +383,31 @@ pub fn follow(app: &mut App) {
             })
             .collect();
         app.timeline.revealed.extend(shown);
+        app.dirty = true;
+    }
+    let Some(slots) = app.client.app.state.plugin_slots.as_deref() else {
+        // No plugin left to give the clock patterns.
+        if TIME_PATTERNS
+            .with(|applied| applied.borrow_mut().take())
+            .is_some()
+        {
+            yapfast_core::clock_format::set(None);
+            crate::timeline::clocks::retime(app);
+        }
+        return;
+    };
+    // A plugin's patterns for message times (`ui.time_options`): set for the
+    // clock, and the times on screen worked out again when they change.
+    let time = slots.time_options();
+    if TIME_PATTERNS.with(|applied| *applied.borrow() != time) {
+        TIME_PATTERNS.with(|applied| applied.borrow_mut().clone_from(&time));
+        yapfast_core::clock_format::set(time.map(|time| yapfast_core::clock_format::TimeFormats {
+            same_day: time.same_day,
+            last_day: time.last_day,
+            last_week: time.last_week,
+            other: time.other,
+        }));
+        crate::timeline::clocks::retime(app);
         app.dirty = true;
     }
     let Some(slots) = app.client.app.state.plugin_slots.as_deref() else {

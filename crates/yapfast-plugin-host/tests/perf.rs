@@ -397,6 +397,7 @@ fn a_hook() -> HookRequest {
             body: "a message of an ordinary length, about to be sent".into(),
             reply_to: None,
             attachments: Vec::new(),
+            reply_ping: None,
         }),
     }
 }

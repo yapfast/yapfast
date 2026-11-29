@@ -357,6 +357,7 @@ fn answer_more_hook(
             body: String::new(),
             reply_to: None,
             attachments: Vec::new(),
+            reply_ping: None,
         },
         hook,
         chain: vec![plugin.clone()],
@@ -571,4 +572,44 @@ fn who_reacted_is_asked_of_discord() {
             limit: 100,
         }))
     );
+}
+
+/// Time patterns need `ui.modify` and fit a line.
+#[test]
+fn time_patterns_are_checked() {
+    const TIMES: &str = r#"{"api":1,"id":"com.example.times","name":"Times",
+        "version":"1.0.0","wasm":"plugin.wasm",
+        "permissions":{"capabilities":["ui.modify"]}}"#;
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(directory.path(), TIMES, b"not a real module");
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let times = |payload: serde_json::Value| {
+        HostCall::new(call::method::UI_TIME_OPTIONS, payload).expect("a call")
+    };
+    assert_eq!(
+        session.answer(
+            &shared,
+            &plugin,
+            times(serde_json::json!({ "same_day": "[Today at] HH:mm" }))
+        ),
+        HostReturn::Ok(serde_json::Value::Bool(true))
+    );
+    let long = "Y".repeat(65);
+    assert!(matches!(
+        session.answer(
+            &shared,
+            &plugin,
+            times(serde_json::json!({ "other": long }))
+        ),
+        HostReturn::Error { .. }
+    ));
+    session.paint(&shared, Instant::now());
+    let given = notices.try_iter().any(|notice| {
+        matches!(notice,
+        Notice::Slot(slots::Output::Pref { pref: crate::prefs::Pref::Time(Some(time)), .. })
+            if time.same_day.as_deref() == Some("[Today at] HH:mm"))
+    });
+    assert!(given);
 }

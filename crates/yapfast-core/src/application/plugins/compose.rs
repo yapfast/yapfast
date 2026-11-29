@@ -67,6 +67,7 @@ impl Application {
             // open, so the chain sees no reply to keep.
             reply_to: None,
             attachments: Vec::new(),
+            reply_ping: None,
         };
         let decided = self.state.plugins.as_mut()?.pre_edit(draft);
         self.plugins_edit_answer(decided)
@@ -108,6 +109,20 @@ impl Application {
             // A hook changes text; files are `attachment.pre_upload`'s, and
             // they stay with the composer until the send they belong to.
             attachments: Vec::new(),
+            reply_ping: match self.state.compose.get(room) {
+                Some(Compose::Reply { ping, .. }) => Some(*ping),
+                _ => None,
+            },
+        }
+    }
+
+    /// What a chain's answer says of a reply's ping: the reply bar's switch
+    /// as the answer has it, so the send carries it.
+    pub(super) fn plugins_reply_ping(&mut self, room: &str, draft: &Draft) {
+        if let (Some(answered), Some(Compose::Reply { ping, .. })) =
+            (draft.reply_ping, self.state.compose.get_mut(room))
+        {
+            *ping = answered;
         }
     }
 
@@ -126,6 +141,7 @@ impl Application {
             // message goes as it always does, carrying whatever the chain made
             // of it. A chain that changed nothing leaves no trace at all.
             PreSend::Send(draft) => {
+                self.plugins_reply_ping(room, &draft);
                 let typed = self.state.drafts.get(room).cloned().unwrap_or_default();
                 if draft.body == typed {
                     return None;
@@ -332,6 +348,7 @@ impl Application {
             self.state.sending = None;
         }
         self.sent_draft = None;
+        self.plugins_reply_ping(&draft.room.clone(), &draft);
         // Anything written in that room while the chain ran is the person's,
         // and stays where it is.
         let typed = self.state.drafts.insert(draft.room.clone(), draft.body);

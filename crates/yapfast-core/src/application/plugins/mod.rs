@@ -2073,6 +2073,7 @@ mod tests {
             body: body.into(),
             reply_to: None,
             attachments: Vec::new(),
+            reply_ping: None,
         }
     }
 

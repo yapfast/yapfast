@@ -436,4 +436,32 @@ mod tests {
         );
         crate::volume::set(crate::volume::Kind::Voice, "r14b-volume", 1.0);
     }
+
+    /// A reply's draft says whether it pings, and the chain's answer turns
+    /// the reply bar's switch the way it says.
+    #[test]
+    fn a_chain_decides_whether_a_reply_pings() {
+        let mut app = Application::default();
+        app.state.compose.insert(
+            "room".into(),
+            Compose::Reply {
+                item: "d:1".into(),
+                author: "Ann".into(),
+                body: "hi".into(),
+                emoji: Vec::new(),
+                ping: true,
+            },
+        );
+        let draft = app.plugins_draft("room");
+        assert_eq!(draft.reply_ping, Some(true));
+        let quiet = Draft {
+            reply_ping: Some(false),
+            ..draft
+        };
+        app.plugins_reply_ping("room", &quiet);
+        assert!(matches!(
+            app.state.compose.get("room"),
+            Some(Compose::Reply { ping: false, .. })
+        ));
+    }
 }

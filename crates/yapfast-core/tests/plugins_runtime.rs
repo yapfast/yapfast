@@ -628,6 +628,7 @@ fn a_draft(body: &str) -> yapfast_plugin_api::hook::Draft {
         body: body.to_owned(),
         reply_to: None,
         attachments: Vec::new(),
+        reply_ping: None,
     }
 }
 

@@ -1101,6 +1101,11 @@ impl Slots {
         self.prefs.media(&self.off_here)
     }
 
+    /// The patterns plugins give message times in (`ui.time_options`).
+    pub fn time_options(&self) -> Option<crate::prefs::TimeOptions> {
+        self.prefs.time(&self.off_here)
+    }
+
     /// The `:` suggestions plugins offer, each with its plugin's name.
     pub fn plugin_suggestions(
         &self,

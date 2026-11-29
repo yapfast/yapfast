@@ -33,3 +33,22 @@ pub struct Options {
 pub fn options(options: &Options) -> Result<()> {
     call::ok(method::UI_MEDIA_OPTIONS, options).map(|_| ())
 }
+
+/// The patterns a message's time shows in on its author line, by its day,
+/// in moment.js's tokens (`ui.time_options`, with `ui.modify`); a day left
+/// `None` keeps Yapfast's own words, and all `None` takes them back.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct TimeOptions {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub same_day: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_day: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_week: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub other: Option<String>,
+}
+
+pub fn time_options(options: &TimeOptions) -> Result<()> {
+    call::ok(method::UI_TIME_OPTIONS, options).map(|_| ())
+}

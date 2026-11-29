@@ -65,6 +65,16 @@ pub struct MediaOptions {
     pub voice_speed: Option<f32>,
 }
 
+/// The patterns a plugin gives a message's time in, by its day
+/// (`ui.time_options`), moment.js's tokens; one left out keeps Yapfast's.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TimeOptions {
+    pub same_day: Option<String>,
+    pub last_day: Option<String>,
+    pub last_week: Option<String>,
+    pub other: Option<String>,
+}
+
 /// A suggestion a plugin offers after `:` and a few letters, among Yapfast's
 /// own: its name (what the typing matches), what choosing it writes, and a
 /// line beside it.
@@ -85,6 +95,7 @@ struct Asked {
     picker: Option<PickerOptions>,
     suggestions: Vec<Suggestion>,
     media: Option<MediaOptions>,
+    time: Option<TimeOptions>,
 }
 
 /// Every plugin's asks.
@@ -102,6 +113,7 @@ pub enum Pref {
     Picker(Option<PickerOptions>),
     Suggestions(Vec<Suggestion>),
     Media(Option<MediaOptions>),
+    Time(Option<TimeOptions>),
     /// Show a message's spoilers, or every message's in a room: an act, not
     /// a setting, which the window takes once.
     Reveal {
@@ -145,10 +157,17 @@ impl Prefs {
                 asked.media = media;
                 true
             }
+            Pref::Time(time) if asked.time != time => {
+                asked.time = time;
+                true
+            }
             _ => false,
         };
         self.asked.retain(|asked| {
-            asked.picker.is_some() || !asked.suggestions.is_empty() || asked.media.is_some()
+            asked.picker.is_some()
+                || !asked.suggestions.is_empty()
+                || asked.media.is_some()
+                || asked.time.is_some()
         });
         if changed {
             self.changes += 1;
@@ -219,6 +238,14 @@ impl Prefs {
             options.voice_speed = options.voice_speed.or(media.voice_speed);
         }
         options
+    }
+
+    /// The time patterns of the first plugin not in `off` that gave some.
+    pub fn time(&self, off: &[usize]) -> Option<TimeOptions> {
+        self.asked
+            .iter()
+            .filter(|asked| !off.contains(&asked.plugin))
+            .find_map(|asked| asked.time.clone())
     }
 
     /// Every plugin's suggestions, with its place in the names.

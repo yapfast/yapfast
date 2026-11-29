@@ -35,6 +35,7 @@ fn answer_hook(
             body,
             reply_to: None,
             attachments: Vec::new(),
+            reply_ping: None,
         },
         hook,
         chain: vec![plugin.clone()],

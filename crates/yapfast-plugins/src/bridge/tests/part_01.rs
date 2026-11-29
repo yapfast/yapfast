@@ -49,6 +49,7 @@ fn a_bridge_with_nothing_installed_costs_nothing() {
         body: "hello".to_owned(),
         reply_to: None,
         attachments: Vec::new(),
+        reply_ping: None,
     };
     match bridge.pre_send(draft.clone()) {
         PreSend::Send(sent) => assert_eq!(sent, draft),

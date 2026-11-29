@@ -1432,6 +1432,7 @@ mod tests {
                     body: "hi".into(),
                     reply_to: None,
                     attachments: Vec::new(),
+                    reply_ping: None,
                 }),
             },
         };
