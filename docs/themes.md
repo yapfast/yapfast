@@ -409,11 +409,11 @@ colours, not their names for UI parts, so each mapping is Yapfast's:
   background (Nord's nord0, Tokyo Night's bg_dark), the rail, panel and edge
   darken it, and hover and some row grounds are halfway mixes of two palette
   colours.
-- Text, secondary, muted and faint take the palette's text ramp; faint keeps
-  at least 2.5:1 against the sidebar, near Yap's 2.8:1.
-- Content on the accent and on red (on-accent, on-danger) takes the palette's
-  darkest or lightest colour, whichever reads; on pastel accents, as in
-  Catppuccin and Tokyo Night, that's dark.
+- Text, secondary, muted and faint follow the palette's text ramp, with
+  adjusted shades for readability on the surfaces they appear on. Faint
+  keeps at least 2.5:1 against the sidebar, near Yap's 2.8:1.
+- Button labels (on-accent, on-danger) use dark or light ink for contrast
+  against both the normal and hovered button fill.
 - Light themes wash hovers with a dark overlay (black, or the palette's text
   colour) instead of white, sweep skeletons with a white band, and draw the
   tooltip light, since its text is the theme's text colour.
