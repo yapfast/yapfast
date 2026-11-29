@@ -148,6 +148,8 @@ pub struct Listed {
     pub status: PluginStatus,
     /// Its recent log lines, oldest first.
     pub log: Vec<LogRecord>,
+    /// Where it runs: everywhere, unless the person chose otherwise.
+    pub scope: crate::scopes::Scope,
 }
 
 /// Every installed plugin, and the order they run in.
@@ -158,6 +160,9 @@ pub struct Registry {
     /// chain runs in and the order events are delivered in.
     order: Vec<PluginId>,
     summary: Summary,
+    /// Where each plugin runs (`scopes.rs`), read from `scopes.json` with the
+    /// lock file.
+    scopes: crate::scopes::Scopes,
 }
 
 impl Registry {
@@ -167,7 +172,10 @@ impl Registry {
     /// warning: one broken install must not take the plugin system down with it,
     /// and the person can see the problem in the log.
     pub fn load(store: &Store) -> Registry {
-        let mut registry = Registry::default();
+        let mut registry = Registry {
+            scopes: crate::scopes::Scopes::load(store.root()),
+            ..Registry::default()
+        };
         let lock = match store.lock() {
             Ok(lock) => lock,
             Err(error) => {
@@ -405,6 +413,7 @@ impl Registry {
                 enabled: entry.enabled,
                 status: entry.status.clone(),
                 log: entry.log.iter().cloned().collect(),
+                scope: self.scopes.of(&entry.manifest.id),
             })
             .collect()
     }
@@ -483,6 +492,9 @@ impl Registry {
                         && needed
                             .is_none_or(|capability| entry.manifest.permissions.allows(capability))
                         && entry.subscriptions.allows(event)
+                        && event.room.as_deref().is_none_or(|room| {
+                            self.scopes.allows(id, &crate::scopes::Place::of_room(room))
+                        })
                 })
             })
             .cloned()
@@ -505,6 +517,28 @@ impl Registry {
             })
             .cloned()
             .collect()
+    }
+
+    /// [`Self::chain`] for something that happens in `room`: without the
+    /// plugins the person turned off where it is.
+    pub fn chain_in(&self, hook: HookKind, room: &str) -> Vec<PluginId> {
+        let mut chain = self.chain(hook);
+        if self.scopes.any() {
+            let place = crate::scopes::Place::of_room(room);
+            chain.retain(|plugin| self.scopes.allows(plugin, &place));
+        }
+        chain
+    }
+
+    /// Where each plugin runs.
+    pub fn scopes(&self) -> &crate::scopes::Scopes {
+        &self.scopes
+    }
+
+    /// Replaces where one plugin runs; true when it changed. Writing it down
+    /// is the caller's, which holds the store.
+    pub fn set_scope(&mut self, plugin: &PluginId, scope: crate::scopes::Scope) -> bool {
+        self.scopes.set(plugin, scope)
     }
 
     /// The plugins that draw under messages, in the order the chain would run
@@ -816,6 +850,36 @@ mod tests {
             0
         );
         assert!(!registry.summary().intercepts);
+    }
+
+    #[test]
+    fn a_plugin_off_in_a_server_hears_nothing_from_it_and_holds_no_send_there() {
+        let mut registry = registry(&[
+            r#"{"api":1,"id":"com.example.a","name":"A","version":"1.0.0","wasm":"plugin.wasm",
+                "permissions":{"capabilities":["messages.read","messages.intercept"]},
+                "activation":{"on":["event:message_create"]}}"#,
+        ]);
+        let a = id("com.example.a");
+        let mut scope = crate::scopes::Scope::default();
+        scope.set(&crate::scopes::Place::Server("discord:1".into()), false);
+        assert!(registry.set_scope(&a, scope));
+        let there = event(EventKind::MessageCreate, Some("discord:1:10"), false);
+        let elsewhere = event(EventKind::MessageCreate, Some("discord:2:20"), false);
+        assert!(registry.subscribers(&there).is_empty());
+        assert_eq!(registry.subscribers(&elsewhere), vec![a.clone()]);
+        assert!(
+            registry
+                .chain_in(HookKind::MessagePreSend, "discord:1:10")
+                .is_empty()
+        );
+        assert_eq!(
+            registry.chain_in(HookKind::MessagePreSend, "discord:@me:5"),
+            vec![a.clone()]
+        );
+        assert_eq!(
+            registry.listed()[0].scope.summary().as_deref(),
+            Some("Off in 1 server")
+        );
     }
 
     #[test]

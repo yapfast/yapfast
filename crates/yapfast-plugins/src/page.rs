@@ -98,6 +98,9 @@ pub struct Installed {
     /// What its code costs: processor time and calls in the last ten
     /// seconds and since Yapfast started, and its memory.
     pub usage: Usage,
+    /// Where it runs: everywhere, unless the person turned it off in some
+    /// servers or DMs, or chose the few it runs in.
+    pub scope: crate::scopes::Scope,
 }
 
 /// What one plugin's code costs, as its row and page show it.

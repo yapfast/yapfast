@@ -315,6 +315,18 @@ pub enum PluginEvent {
     SetIdleMinutes(u32),
     /// The Installed tab's order, as `layout.json` keeps it.
     SortInstalled(Sort),
+    /// Turns a plugin on or off in one place: a server's id, or `dms`.
+    SetPlaceOn {
+        id: String,
+        place: String,
+        on: bool,
+    },
+    /// What a plugin does in servers its page doesn't list: off with
+    /// `only`.
+    SetScopeOnly {
+        id: String,
+        only: bool,
+    },
     /// What marks a plugin heavy: a share of one core in percent, a memory in
     /// MiB; `u32::MAX` never.
     SetHeavyCpu(u32),
@@ -794,6 +806,28 @@ impl Settings {
                     self.plugins.dropdown = None;
                     sort.key().clone_into(&mut cx.layout.plugin_sort);
                     cx.keep("plugin_sort", sort.key());
+                }
+                PluginEvent::SetPlaceOn { id, place, on } => {
+                    if let Ok(plugin) = yapfast_plugin_api::PluginId::parse(&id) {
+                        cx.dispatch(yapfast_core::application::Action::Plugin(
+                            yapfast_core::application::plugins::Action::SetPlaceOn {
+                                plugin,
+                                place,
+                                on,
+                            },
+                        ));
+                    }
+                }
+                PluginEvent::SetScopeOnly { id, only } => {
+                    self.plugins.dropdown = None;
+                    if let Ok(plugin) = yapfast_plugin_api::PluginId::parse(&id) {
+                        cx.dispatch(yapfast_core::application::Action::Plugin(
+                            yapfast_core::application::plugins::Action::SetScopeOnly {
+                                plugin,
+                                only,
+                            },
+                        ));
+                    }
                 }
                 PluginEvent::SetHeavyCpu(percent) => {
                     self.plugins.dropdown = None;
@@ -1582,6 +1616,7 @@ impl<'a> Page<'a> {
             parts.push(actions);
         }
         parts.push(self.usage_section(theme, plugin));
+        parts.push(self.places_section(theme, plugin));
         if !plugin.capabilities.is_empty() || !plugin.grants.is_empty() {
             // The hosts it declared and those allowed in the popup are here
             // too, each with its Revoke, so "Don't ask again" can be taken back.
@@ -1747,6 +1782,126 @@ impl<'a> Page<'a> {
             ));
         }
         section(theme, "USAGE", body)
+    }
+
+    /// Where a plugin runs: what it does in servers joined later, DMs, and
+    /// each server this account is in, each with its switch. Off somewhere,
+    /// it's off there completely: no events from there, no hooks, nothing it
+    /// draws.
+    #[cfg(feature = "plugins")]
+    fn places_section(self, theme: &Theme, plugin: &Installed) -> Element<'a, Message> {
+        use yapfast_core::plugins::scopes::{DMS, Place};
+        let look = self.cx.look;
+        let scope = &plugin.scope;
+        let id = plugin.id.clone();
+        let switch_row = |icon: Element<'a, Message>, name: String, place: String| {
+            let on = scope.allows(&Place::named(&place));
+            let message = plugin_message(PluginEvent::SetPlaceOn {
+                id: id.clone(),
+                place,
+                on: !on,
+            });
+            row![
+                icon,
+                text(name)
+                    .size(14)
+                    .color(theme.text)
+                    .width(Length::Fill)
+                    .wrapping(text::Wrapping::WordOrGlyph),
+                form::toggle(theme, on, Some(message)),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center)
+            .into()
+        };
+        let chosen = self.s.plugins.dropdown.as_deref() == Some("scope-only");
+        let only = scope.only;
+        let later_id = id.clone();
+        let later = list_row(
+            labelled(
+                theme,
+                "Servers you join later",
+                "Whether it runs in a server that isn't listed here yet.",
+            ),
+            Some(
+                form::dropdown(
+                    vec!["Runs there".to_owned(), "Stays off".to_owned()],
+                    Some(usize::from(only)),
+                    chosen,
+                    plugin_message(PluginEvent::Dropdown(if chosen {
+                        None
+                    } else {
+                        Some("scope-only".to_owned())
+                    })),
+                    move |index| {
+                        plugin_message(PluginEvent::SetScopeOnly {
+                            id: later_id.clone(),
+                            only: index == 1,
+                        })
+                    },
+                )
+                .width(Length::Fixed(ACTIONS))
+                .view(look),
+            ),
+        );
+        let dm_icon: Element<'a, Message> =
+            container(look.glyph(crate::pictures::Icon::Plugins, 16, theme.secondary))
+                .center(24)
+                .into();
+        let mut servers: Vec<Element<'a, Message>> = Vec::new();
+        for server in self.cx.state.servers.iter().filter(|server| server.discord) {
+            let icon: Element<'a, Message> = match server
+                .icon
+                .as_deref()
+                .and_then(|url| self.cx.picture(url, 48, 48, true))
+            {
+                Some(handle) => iced::widget::image(handle)
+                    .width(24)
+                    .height(24)
+                    .border_radius(12.0)
+                    .into(),
+                None => {
+                    let ground = theme.raised;
+                    container(
+                        text(crate::rail::server_initials(&server.name))
+                            .size(10)
+                            .font(BOLD)
+                            .color(theme.secondary),
+                    )
+                    .center(24)
+                    .style(move |_| crate::style::rounded(ground, 12))
+                    .into()
+                }
+            };
+            servers.push(switch_row(icon, server.name.clone(), server.id.clone()));
+        }
+        let count = servers.len();
+        let mut body = vec![list_card(
+            theme,
+            vec![
+                later,
+                switch_row(dm_icon, "Direct messages".to_owned(), DMS.to_owned()),
+            ],
+        )];
+        if count > 0 {
+            let list = list_card(theme, servers);
+            body.push(if count > 8 {
+                scrollable(list).height(Length::Fixed(360.0)).into()
+            } else {
+                list
+            });
+        }
+        let said = scope
+            .summary()
+            .unwrap_or_else(|| "Runs everywhere.".to_owned());
+        body.push(form::note(
+            theme,
+            format!(
+                "{said} Where it's off it gets no events and holds no sends, and \
+                 nothing it draws shows. A server's menu has the same switches under Plugins."
+            ),
+        ));
+        section(theme, "WHERE IT RUNS", body)
     }
 
     /// A plugin page's head: the way back to the list, small, over the
@@ -2870,6 +3025,10 @@ fn installed_row<'a>(
                 .size(12)
                 .color(tone_colour(theme, plugin.status.tone())),
         );
+    }
+    // Where it runs, when it isn't everywhere.
+    if let Some(places) = plugin.scope.summary() {
+        facts = facts.push(text(places).size(12).color(theme.muted));
     }
     if let Some(update) = &plugin.update {
         facts = facts.push(

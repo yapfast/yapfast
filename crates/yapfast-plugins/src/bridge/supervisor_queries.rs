@@ -120,12 +120,24 @@ impl Bridge {
     /// keeps it. A plugin is asked in the chain's order, so which answer wins is
     /// the chain's order too and not the order two answers arrive in.
     pub fn ask_identities(&mut self, people: &[yapfast_plugin_api::identity::IdentityRequest]) {
-        let plugins = self.shared.registry().identities();
+        let (plugins, scopes) = {
+            let registry = self.shared.registry();
+            let scopes = registry.scopes().any().then(|| registry.scopes().clone());
+            (registry.identities(), scopes)
+        };
         if plugins.is_empty() || people.is_empty() {
             return;
         }
         for request in people.iter().take(MAX_IDENTITIES) {
+            // A person shown outside any server is shown in DMs.
+            let place = crate::scopes::Place::of_server(request.server.as_deref());
             for plugin in &plugins {
+                if scopes
+                    .as_ref()
+                    .is_some_and(|scopes| !scopes.allows(plugin, &place))
+                {
+                    continue;
+                }
                 self.send(Request::Identity {
                     plugin: plugin.clone(),
                     request: request.clone(),
@@ -152,8 +164,18 @@ impl Bridge {
     /// application asks about none of the blocks it already has an answer for:
     /// a block is named by its own content hash, so the same snippet twice is
     /// one question.
-    pub fn ask_code_blocks(&mut self, blocks: &[yapfast_plugin_api::code::CodeBlockRequest]) {
-        let plugins = self.shared.registry().code_colourers();
+    pub fn ask_code_blocks(
+        &mut self,
+        blocks: &[yapfast_plugin_api::code::CodeBlockRequest],
+        room: &str,
+    ) {
+        let plugins = {
+            let registry = self.shared.registry();
+            let place = crate::scopes::Place::of_room(room);
+            let mut plugins = registry.code_colourers();
+            plugins.retain(|plugin| registry.scopes().allows(plugin, &place));
+            plugins
+        };
         if plugins.is_empty() || blocks.is_empty() {
             return;
         }

@@ -59,6 +59,17 @@ pub enum Action {
     /// Turns a plugin on, which reads its manifest, grants what it asks for
     /// and starts its instance, or off, which drops it; no restart either way.
     SetEnabled { plugin: PluginId, enabled: bool },
+    /// Turns a plugin on or off in one place: a server's id or `dms`, from
+    /// its page or a server's menu (`crate::plugins::scopes`).
+    SetPlaceOn {
+        plugin: PluginId,
+        place: String,
+        on: bool,
+    },
+    /// What a plugin does in the servers its scope doesn't name, a server
+    /// joined later included: off with `only`. Every server listed now keeps
+    /// what it does.
+    SetScopeOnly { plugin: PluginId, only: bool },
     /// Answers a plugin's request to reach a site nobody has allowed: the
     /// dialog's two buttons and its "Don't ask again".
     AnswerConsent {
@@ -553,6 +564,29 @@ impl Application {
     pub(super) fn plugins_action(&mut self, action: Action) -> Vec<AppEffect> {
         match action {
             Action::SetEnabled { plugin, enabled } => self.plugins_set_enabled(plugin, enabled),
+            Action::SetPlaceOn { plugin, place, on } => {
+                let Some(plugins) = self.state.plugins.as_ref() else {
+                    return Vec::new();
+                };
+                let mut scope = plugins.scope(&plugin);
+                scope.set(&crate::plugins::scopes::Place::named(&place), on);
+                self.plugins_set_scope(plugin, scope)
+            }
+            Action::SetScopeOnly { plugin, only } => {
+                let Some(plugins) = self.state.plugins.as_ref() else {
+                    return Vec::new();
+                };
+                let mut scope = plugins.scope(&plugin);
+                let known: Vec<String> = self
+                    .state
+                    .servers
+                    .iter()
+                    .filter(|server| server.discord)
+                    .map(|server| server.id.clone())
+                    .collect();
+                scope.set_only(only, &known);
+                self.plugins_set_scope(plugin, scope)
+            }
             Action::AnswerConsent {
                 plugin,
                 host,
@@ -892,6 +926,108 @@ impl Application {
 
     /// Turns a plugin on or off. The state it settles in comes back as a
     /// [`Notice::Status`], which the page shows, so nothing is guessed here.
+    /// Changes where a plugin runs. What it drew under rows and the badges it
+    /// gave go, and what it said of how people look and of code blocks, and
+    /// the rows on screen are asked again: a plugin now off here draws nothing
+    /// here, and one now on draws what it would have.
+    fn plugins_set_scope(
+        &mut self,
+        plugin: PluginId,
+        scope: crate::plugins::scopes::Scope,
+    ) -> Vec<AppEffect> {
+        let Some(plugins) = self.state.plugins.as_mut() else {
+            return Vec::new();
+        };
+        match plugins.set_scope(&plugin, scope) {
+            Ok(false) => return Vec::new(),
+            Ok(true) => {}
+            Err(error) => {
+                self.state.notice = Some(format!(
+                    "Where {plugin} runs changed, and couldn't be written down, so it lasts until Yapfast closes: {error:#}"
+                ));
+            }
+        }
+        let mut effects = vec![
+            AppEffect::Plugin(Effect::Page),
+            AppEffect::Plugin(Effect::Slots),
+        ];
+        if let Some(plugins) = self.state.plugins.as_mut() {
+            if plugins.forget_identities() {
+                effects.push(AppEffect::Plugin(Effect::Identity));
+            }
+            if plugins.forget_code_blocks() {
+                effects.push(AppEffect::Plugin(Effect::CodeBlocks));
+            }
+        }
+        if let Some(slots) = &mut self.state.plugin_slots {
+            slots.forget_decorations(plugin.as_str());
+        }
+        // The member list's badges are asked for again too.
+        self.badges_rooms = None;
+        if let Some(room) = self.state.selected.clone()
+            && !self.visible_messages.is_empty()
+        {
+            let items = self.visible_messages.clone();
+            self.plugins_decorate_visible(&room, &items);
+            self.plugins_colour_code_visible(&room, &items);
+        }
+        effects.extend(self.plugins_place_moved());
+        effects
+    }
+
+    /// Follows where the person is: the plugins turned off in the open
+    /// conversation's server, or in DMs, show nothing there, and the window
+    /// builds their changes to it again without them. Called after every
+    /// action and event, so it costs a comparison while nothing moved.
+    pub(in crate::application) fn plugins_place_moved(&mut self) -> Vec<AppEffect> {
+        let (Some(plugins), Some(slots)) = (
+            self.state.plugins.as_ref(),
+            self.state.plugin_slots.as_mut(),
+        ) else {
+            return Vec::new();
+        };
+        let changes = plugins.scope_changes();
+        let room = self.state.selected.as_deref();
+        if self
+            .plugin_place_seen
+            .as_ref()
+            .is_some_and(|(seen, at)| seen.as_deref() == room && *at == changes)
+        {
+            return Vec::new();
+        }
+        self.plugin_place_seen = Some((room.map(str::to_owned), changes));
+        let place = room.map_or(crate::plugins::scopes::Place::Unscoped, |room| {
+            crate::plugins::scopes::Place::of_room(room)
+        });
+        let off = plugins.off_in(&place);
+        let off: Vec<&str> = off.iter().map(PluginId::as_str).collect();
+        if !slots.set_off_here(&off) {
+            return Vec::new();
+        }
+        vec![
+            AppEffect::Plugin(Effect::Slots),
+            AppEffect::Plugin(Effect::Interface),
+        ]
+    }
+
+    /// The plugins that are on, with whether each runs in `place` (a server's
+    /// id or `dms`): what a server's menu lists under Plugins.
+    pub fn plugins_in_place(&self, place: &str) -> Vec<(PluginId, String, bool)> {
+        let Some(plugins) = self.state.plugins.as_ref() else {
+            return Vec::new();
+        };
+        let place = crate::plugins::scopes::Place::named(place);
+        plugins
+            .listed()
+            .into_iter()
+            .filter(|listed| listed.enabled)
+            .map(|listed| {
+                let on = plugins.runs_in(&listed.manifest.id, &place);
+                (listed.manifest.id, listed.manifest.name, on)
+            })
+            .collect()
+    }
+
     fn plugins_set_enabled(&mut self, plugin: PluginId, enabled: bool) -> Vec<AppEffect> {
         let (result, watching) = match self.state.plugins.as_mut() {
             Some(plugins) => (plugins.set_enabled(&plugin, enabled), plugins.enabled()),

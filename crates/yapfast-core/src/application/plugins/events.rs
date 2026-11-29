@@ -1362,7 +1362,7 @@ impl Application {
     /// the text, because a language is what colours it.
     pub(in crate::application) fn plugins_colour_code_visible(
         &mut self,
-        _room: &str,
+        room: &str,
         items: &[String],
     ) {
         let Some(plugins) = self.state.plugins.as_ref() else {
@@ -1397,7 +1397,7 @@ impl Application {
             return;
         }
         if let Some(plugins) = self.state.plugins.as_mut() {
-            plugins.ask_code_blocks(&asked);
+            plugins.ask_code_blocks(&asked, room);
         }
     }
 

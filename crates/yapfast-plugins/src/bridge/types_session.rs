@@ -249,7 +249,7 @@ pub(super) struct Timer {
 /// nothing keeps is the one it was asked about, and none of these hooks has a
 /// draft to hand back.
 pub(super) fn held_hook(shared: &Shared, id: u64, hook: HookKind, room: &str) -> Option<HeldSend> {
-    let chain = shared.registry().chain(hook);
+    let chain = shared.registry().chain_in(hook, room);
     if chain.is_empty() {
         return None;
     }

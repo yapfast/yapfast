@@ -237,6 +237,38 @@ fn place_menu(
         crate::plugins_ui::edit_rows(&overrides, target, &subject, &mut rows);
         rows.extend(crate::plugins_ui::rows(&overrides, target, &subject, id));
     }
+    // A server's menu, and a DM's, end with Plugins: the plugins that are on
+    // fold open under it, each turned on or off there (any DM's turns it for
+    // every DM).
+    #[cfg(feature = "plugins")]
+    if !rows.is_empty()
+        && !header
+        && (server || state.rooms.iter().any(|room| room.id == id && room.direct))
+        && let Some(place) = crate::menus::plugins_place(id)
+    {
+        let here = core.plugins_in_place(&place);
+        if !here.is_empty() {
+            let on = here.iter().filter(|(_, _, on)| *on).count();
+            rows.push(MenuRow {
+                icon: Some(Icon::Plugins),
+                separated: true,
+                subtitle: Some(
+                    if server {
+                        format!("{on} of {} on in this server", here.len())
+                    } else {
+                        format!("{on} of {} on in DMs", here.len())
+                    }
+                    .into(),
+                ),
+                check: Check::Fold(false),
+                ..MenuRow::plain(
+                    MenuAct::PluginsHere,
+                    if server { "Plugins" } else { "Plugins in DMs" },
+                )
+                .key(place)
+            });
+        }
+    }
     if rows.is_empty() {
         return Task::none();
     }

@@ -504,10 +504,21 @@ impl Application {
         #[cfg(feature = "plugins")]
         if let Some(plugins) = self.state.plugins.as_deref() {
             let query = query.to_ascii_lowercase();
+            // A plugin turned off where the composer is offers nothing there.
+            let place = self
+                .state
+                .selected
+                .as_deref()
+                .map_or(crate::plugins::scopes::Place::Unscoped, |room| {
+                    crate::plugins::scopes::Place::of_room(room)
+                });
             return plugins
                 .commands_named()
                 .into_iter()
-                .filter(|(_, _, command)| command.name.to_ascii_lowercase().starts_with(&query))
+                .filter(|(plugin, _, command)| {
+                    command.name.to_ascii_lowercase().starts_with(&query)
+                        && plugins.runs_in(plugin, &place)
+                })
                 .collect();
         }
         let _ = query;

@@ -232,6 +232,46 @@ impl Bridge {
         Ok(())
     }
 
+    /// Changes where a plugin runs (`scopes.rs`), and writes it down in
+    /// `scopes.json` at once. The rows on screen are asked about again, so
+    /// what it draws where it is on now comes; taking away what it drew where
+    /// it is off now is the application's, which holds the slots. True when
+    /// it changed; one that couldn't be written down still applies.
+    pub fn set_scope(
+        &mut self,
+        plugin: &PluginId,
+        scope: crate::scopes::Scope,
+    ) -> anyhow::Result<bool> {
+        let changed = self.shared.registry_mut().set_scope(plugin, scope);
+        if !changed {
+            return Ok(false);
+        }
+        self.decorate_asked.clear();
+        let root = self.shared.store().root().to_owned();
+        self.shared.registry().scopes().save(&root)?;
+        Ok(true)
+    }
+
+    /// Where a plugin runs.
+    pub fn scope(&self, plugin: &PluginId) -> crate::scopes::Scope {
+        self.shared.registry().scopes().of(plugin)
+    }
+
+    /// Whether a plugin runs in `place`.
+    pub fn runs_in(&self, plugin: &PluginId, place: &crate::scopes::Place) -> bool {
+        self.shared.registry().scopes().allows(plugin, place)
+    }
+
+    /// The plugins the person turned off in `place`.
+    pub fn off_in(&self, place: &crate::scopes::Place) -> Vec<PluginId> {
+        self.shared.registry().scopes().off_in(place)
+    }
+
+    /// A number that moves whenever any plugin's scope does.
+    pub fn scope_changes(&self) -> u64 {
+        self.shared.registry().scopes().changes()
+    }
+
     /// Records that the person answered about `host`, and lets go the requests
     /// that were waiting on that answer.
     ///

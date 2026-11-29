@@ -726,11 +726,45 @@ impl PluginState {
 
     /// Asks the plugins about these code blocks, which the caller takes from the
     /// fences of the messages on screen.
-    pub fn ask_code_blocks(&mut self, blocks: &[yapfast_plugin_api::code::CodeBlockRequest]) {
+    pub fn ask_code_blocks(
+        &mut self,
+        blocks: &[yapfast_plugin_api::code::CodeBlockRequest],
+        room: &str,
+    ) {
         if !self.bridge.colours_code() || blocks.is_empty() {
             return;
         }
-        self.bridge.ask_code_blocks(blocks);
+        self.bridge.ask_code_blocks(blocks, room);
+    }
+
+    /// Where a plugin runs (`crate::plugins::scopes`).
+    pub fn scope(&self, plugin: &PluginId) -> crate::plugins::scopes::Scope {
+        self.bridge.scope(plugin)
+    }
+
+    /// Changes where a plugin runs, kept in `scopes.json`; true when it
+    /// changed. An error is a change that applies and couldn't be written down.
+    pub fn set_scope(
+        &mut self,
+        plugin: &PluginId,
+        scope: crate::plugins::scopes::Scope,
+    ) -> anyhow::Result<bool> {
+        self.bridge.set_scope(plugin, scope)
+    }
+
+    /// Whether a plugin runs in `place`.
+    pub fn runs_in(&self, plugin: &PluginId, place: &crate::plugins::scopes::Place) -> bool {
+        self.bridge.runs_in(plugin, place)
+    }
+
+    /// The plugins turned off in `place`.
+    pub fn off_in(&self, place: &crate::plugins::scopes::Place) -> Vec<PluginId> {
+        self.bridge.off_in(place)
+    }
+
+    /// A number that moves whenever where any plugin runs does.
+    pub fn scope_changes(&self) -> u64 {
+        self.bridge.scope_changes()
     }
 
     /// Keeps what a plugin made of one code block, and answers whether what a

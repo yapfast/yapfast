@@ -217,6 +217,7 @@ impl Bridge {
                         .iter()
                         .map(|record| log_line(record, clock))
                         .collect(),
+                    scope: listed.scope.clone(),
                     usage: usage
                         .get(id)
                         .copied()
