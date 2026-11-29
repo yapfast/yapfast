@@ -272,6 +272,33 @@ fn a_wide_banner_keeps_its_dismiss() {
     }
 }
 
+/// A plugin's dialog is drawn as Yapfast's own: its title on the first
+/// line with the close button beside it, no caption over it and no
+/// Dismiss; a dialog without a title takes its plugin's name.
+#[test]
+fn a_plugins_dialog_has_a_title_and_a_close_button_as_yapfasts_own() {
+    let (mut app, _data) = preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    draw(
+        &mut app,
+        Slot::Dialog,
+        r#"{ "rows": [{ "cells": [{ "kind": "title", "text": "Translate message" }] },
+                      { "cells": [{ "text": "Bonjour tout le monde" }] }] }"#,
+    );
+    assert!(shows(&app, "Translate message"), "its title");
+    assert!(shows(&app, "Bonjour tout le monde"), "its body");
+    assert!(!shows(&app, "Window Test plugin"), "no caption");
+    assert!(!shows(&app, "Dismiss"), "closed by its X, as Yapfast's");
+    draw(
+        &mut app,
+        Slot::Dialog,
+        r#"{ "rows": [{ "cells": [{ "text": "Nothing to say" }] }] }"#,
+    );
+    assert!(shows(&app, "Window Test"), "titled by its plugin");
+    assert!(shows(&app, "Nothing to say"));
+}
+
 /// Each place a plugin draws shows what it drew under its name: rows in a
 /// message's and a person's menu, a section on a profile, a tab in the
 /// picker, and buttons in the voice panel and the call.

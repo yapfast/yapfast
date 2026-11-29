@@ -23,6 +23,17 @@ impl<'a> crate::look::Look<'a> {
         title: impl text::IntoFragment<'a>,
         close: M,
     ) -> Element<'a, M> {
+        self.dialog_head_saying(title, close, "Close")
+    }
+
+    /// [`Self::dialog_head`] whose close button says `label` on hover: a
+    /// plugin's dialog names its plugin there.
+    pub fn dialog_head_saying<M: Clone + 'a>(
+        self,
+        title: impl text::IntoFragment<'a>,
+        close: M,
+        label: impl Into<std::borrow::Cow<'a, str>>,
+    ) -> Element<'a, M> {
         row![
             text(title)
                 .size(self.theme.title_size(18.0))
@@ -30,7 +41,7 @@ impl<'a> crate::look::Look<'a> {
                 .color(self.theme.text)
                 .wrapping(text::Wrapping::None)
                 .width(Length::Fill),
-            self.icon_button(crate::icons::Icon::X, "Close", close)
+            self.icon_button(crate::icons::Icon::X, label, close)
                 .below(),
         ]
         .align_y(Alignment::Center)

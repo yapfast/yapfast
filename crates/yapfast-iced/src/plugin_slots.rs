@@ -550,37 +550,53 @@ fn leads_itself(tree: &Tree) -> bool {
     }
 }
 
-/// The dialogs plugins ask, one card each, each naming its plugin, in the
-/// kit's dialog frame. They scroll past a height, so no tree can push
-/// Dismiss off the window, and a click outside or Escape dismisses the first.
+/// The dialog a plugin asks, drawn as Yapfast's own dialogs are
+/// (`theme_art::framed_dialog`): its title on the first line with the close
+/// button beside it, which names the plugin on hover, then the plugin's
+/// drawing, 12 px apart in 20 px of padding, scrolling in the kit's scroller
+/// past the window's height. The title is the drawing's first row when that
+/// is a title or a heading alone, else the plugin's name. Several plugins'
+/// dialogs show one at a time, the first to ask first; a click outside or
+/// Escape dismisses it.
 pub fn dialog<'a>(ctx: Ctx<'a>, subject: &'a str) -> Option<Element<'a, Message>> {
-    let theme = ctx.look.theme;
-    let mut cards = column![].spacing(12).width(Length::Fill);
-    let mut first = None;
-    for (drawn, plugin) in shown(ctx, Slot::Dialog) {
-        first.get_or_insert(plugin.id.as_str());
-        // What the plugin said its dialog is about, else the conversation.
-        let subject = drawn.tree.subject.as_deref().unwrap_or(subject);
-        let body = draw(ctx, drawn, plugin, subject);
-        cards = cards.push(notice_card(theme, plugin, Slot::Dialog, body));
+    let (drawn, plugin) = shown(ctx, Slot::Dialog).into_iter().next()?;
+    // What the plugin said its dialog is about, else the conversation.
+    let subject = drawn.tree.subject.as_deref().unwrap_or(subject);
+    let close = dismissed(&plugin.id, Slot::Dialog);
+    let (title, rest) = match drawn.tree.rows.split_first() {
+        Some((first, rest))
+            if first.cells.len() == 1
+                && matches!(first.cells[0].kind, Kind::Title | Kind::Heading) =>
+        {
+            (first.cells[0].text.as_str(), rest)
+        }
+        _ => (plugin.name.as_str(), drawn.tree.rows.as_slice()),
+    };
+    let head = ctx.look.dialog_head_saying(
+        title,
+        close.clone(),
+        format!("Close \u{b7} {}", credit_line(&plugin.name)),
+    );
+    let mut body = vec![head];
+    if !rest.is_empty() {
+        body.push(
+            container(plugin_tree::draw_rows(
+                ctx.plugin_kept.paint(ctx, &plugin.id, Slot::Dialog),
+                rest,
+                acted(&plugin.id, Slot::Dialog, subject),
+            ))
+            .width(Length::Fill)
+            .clip(true)
+            .into(),
+        );
     }
-    let first = first?;
-    // The scrollbar lies over the dialog's right edge: the cards keep 12 px
-    // of the 16 there clear of it, so nothing at their end touches it.
-    let cards = container(cards).padding(Padding::ZERO.right(12));
-    let body = container(scrollable(cards).height(Length::Shrink))
-        .padding(Padding::from(16).right(4))
-        .max_height(DIALOG_HEIGHT);
-    Some(crate::dialog::dialog(
-        theme,
-        body.into(),
+    Some(crate::theme_art::framed_dialog(
+        ctx,
+        body,
         crate::dialog::CONFIRM_WIDTH,
-        dismissed(first, Slot::Dialog),
+        close,
     ))
 }
-
-/// The tallest a plugin's dialog draws before it scrolls.
-const DIALOG_HEIGHT: f32 = 520.0;
 
 /// What closing a plugin's notice or dialog tells it.
 pub fn dismissed(plugin: &str, slot: Slot) -> Message {
@@ -1366,42 +1382,6 @@ fn named<'a>(
 /// How a plugin's drawing is labelled: its name and id.
 pub fn from(plugin: &PluginName) -> String {
     format!("{} \u{b7} plugin {}", plugin.name, plugin.id)
-}
-
-/// A dialog's card, its plugin named so it can't pass for Yapfast's own, and
-/// the button that closes it.
-fn notice_card<'a>(
-    theme: &'a Theme,
-    plugin: &PluginName,
-    slot: Slot,
-    body: Element<'a, Message>,
-) -> Element<'a, Message> {
-    let ground = theme.raised;
-    let close: Element<'a, Message> = controls::action(
-        theme,
-        "Dismiss",
-        ActionKind::Ghost,
-        Some(dismissed(&plugin.id, slot)),
-    )
-    .small()
-    .into();
-    container(
-        column![
-            // The name takes what Dismiss leaves and wraps, so a narrow
-            // conversation never pushes Dismiss out of the card.
-            row![container(credit(theme, plugin)).width(Length::Fill), close]
-                .spacing(8)
-                .align_y(Alignment::Center),
-            // A drawing wider than the card is cut at its edge rather than
-            // spilling over what is beside it.
-            container(body).width(Length::Fill).clip(true),
-        ]
-        .spacing(6),
-    )
-    .padding(10)
-    .width(Length::Fill)
-    .style(move |_| style::rounded(ground, 8))
-    .into()
 }
 
 /// The strip over the conversation while a plugin sends as an agent, without a

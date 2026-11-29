@@ -665,7 +665,7 @@ count of changes moved, and only the message rows whose decorations changed.
 | Composer | `composer` | Beside the composer's GIF, sticker and emoji buttons | 3 buttons | 4 | 64 |
 | Hover bar | `message.actions` | On a message's hover bar, before More, in the open channel | 2 buttons | 2 | 64 |
 | Message | `message` | Under a message's text, attachments and cards, before its reactions | Any widget | — | 64 |
-| Dialog | `dialog` | Over the window, modal, with Dismiss; one per plugin, so another replaces it | Any widget | 3 | 256 |
+| Dialog | `dialog` | Over the window, modal, drawn as Yapfast's own dialogs: the first row's title (or heading) on the first line with the close button, else the plugin's name; the body's plain words in the secondary ink; the kit's scroller. One per plugin, so another replaces it, and one shown at a time | Any widget | 3 | 256 |
 | Profile badges | `profile.badges` | On the open person's card, under their own details and above its notes | Any widget | 4 | 64 |
 | Message menu | `menu.message` | A message's right-click menu: each button a row, after Yapfast's, one line over the plugin's rows, its icon beside it, its plugin's name under it only where another row has its words | 4 buttons | 4 | 64 |
 | Person menu | `menu.user` | A person's menu, the same way | 4 buttons | 4 | 64 |
