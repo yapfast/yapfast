@@ -242,6 +242,10 @@ pub(super) fn device_menu<'a>(ctx: crate::ctx::Ctx<'a>, input: bool) -> Element<
                 }),
             );
         }
+    } else if crate::settings::discord_linked(ctx.state) {
+        menu = menu
+            .push(separator(theme))
+            .push(container(call_soundboard_slider(ctx)).padding([4, 8]));
     }
     menu.push(separator(theme))
         .push(crate::call::popups::popup_row(
@@ -255,6 +259,31 @@ pub(super) fn device_menu<'a>(ctx: crate::ctx::Ctx<'a>, input: bool) -> Element<
             ))),
         ))
         .into()
+}
+
+pub(super) fn call_soundboard_slider(ctx: crate::ctx::Ctx<'_>) -> Element<'_, Message> {
+    soundboard_slider(ctx, ctx.call.soundboard_volume, |value, done| {
+        Message::Call(Event::SoundboardVolume(value, done))
+    })
+}
+
+pub(crate) fn soundboard_slider<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    draft: Option<u32>,
+    event: impl Fn(u32, bool) -> Message + 'a,
+) -> Element<'a, Message> {
+    let value = draft.unwrap_or_else(|| {
+        yapfast_core::volume::to_slider(ctx.state.soundboard_volume / 100.0)
+            .round()
+            .clamp(0.0, 100.0) as u32
+    });
+    let release = event(value, true);
+    controls::slider("Soundboard volume", value, 100, move |value| {
+        event(value, false)
+    })
+    .mark(false)
+    .on_release(release)
+    .view(ctx.look.theme)
 }
 
 /// The microphone's level as a row of segments: muted, it still shows, in a

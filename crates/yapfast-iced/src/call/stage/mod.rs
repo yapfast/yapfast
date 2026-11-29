@@ -1084,7 +1084,7 @@ fn call_controls(app: &App) -> Element<'_, Message> {
             },
             mic_action,
         ));
-        row_of = row_of.extend(gel(
+        if let Some(button) = gel(
             if voice.deafened {
                 Icon::HeadphoneOff
             } else {
@@ -1097,7 +1097,9 @@ fn call_controls(app: &App) -> Element<'_, Message> {
                 GelTone::Plain
             },
             when(Message::Call(Event::Deafen)),
-        ));
+        ) {
+            row_of = row_of.push(ctx.popup_on_right_click(button, Popup::Output));
+        }
         if voice.soundboard.is_some()
             && let Some(button) = gel(
                 Icon::Soundboard,
@@ -1106,7 +1108,7 @@ fn call_controls(app: &App) -> Element<'_, Message> {
                 when(Message::Call(Event::Open(Popup::Soundboard))),
             )
         {
-            row_of = row_of.push(ctx.spot(button));
+            row_of = row_of.push(ctx.popup_on_right_click(button, Popup::SoundboardVolume));
         }
         if voice.can_film {
             let on = voice.camera_phase != voice::CameraPhase::Off;
@@ -1182,28 +1184,34 @@ fn call_controls(app: &App) -> Element<'_, Message> {
             theme,
             mic_action,
         ),
-        controls::round_button(
-            face(if voice.deafened {
-                Icon::HeadphoneOff
-            } else {
-                Icon::Headphones
-            }),
-            if voice.deafened { "Undeafen" } else { "Deafen" },
-            if voice.deafened { alert } else { theme.raised },
-            theme,
-            when(Message::Call(Event::Deafen)),
+        app.ctx().popup_on_right_click(
+            controls::round_button(
+                face(if voice.deafened {
+                    Icon::HeadphoneOff
+                } else {
+                    Icon::Headphones
+                }),
+                if voice.deafened { "Undeafen" } else { "Deafen" },
+                if voice.deafened { alert } else { theme.raised },
+                theme,
+                when(Message::Call(Event::Deafen)),
+            ),
+            Popup::Output
         ),
     ]
     .spacing(12)
     .align_y(Alignment::Center);
     if voice.soundboard.is_some() {
-        controls = controls.push(app.ctx().spot(controls::round_button(
-            face(Icon::Soundboard),
-            "Open Soundboard",
-            theme.raised,
-            theme,
-            when(Message::Call(Event::Open(Popup::Soundboard))),
-        )));
+        controls = controls.push(app.ctx().popup_on_right_click(
+            controls::round_button(
+                face(Icon::Soundboard),
+                "Open Soundboard",
+                theme.raised,
+                theme,
+                when(Message::Call(Event::Open(Popup::Soundboard))),
+            ),
+            Popup::SoundboardVolume,
+        ));
     }
     if voice.can_film {
         let on = voice.camera_phase != voice::CameraPhase::Off;
@@ -1356,6 +1364,14 @@ impl<'a> crate::ctx::Ctx<'a> {
     /// it's pressed.
     pub fn spot(self, child: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
         Spot::new(child, &self.call.spot).into()
+    }
+
+    pub fn popup_on_right_click(
+        self,
+        child: Element<'a, Message>,
+        popup: Popup,
+    ) -> Element<'a, Message> {
+        self.spot(mouse_area(child).on_right_press(Message::Call(Event::Open(popup))))
     }
 }
 

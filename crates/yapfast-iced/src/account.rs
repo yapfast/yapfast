@@ -486,12 +486,15 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         dimmed(
             account.shown_deafened(join),
             row![
-                device(
-                    ear,
-                    ear_label,
-                    account.shown_deafened(join),
-                    21,
-                    Event::Deafen
+                ctx.popup_on_right_click(
+                    device(
+                        ear,
+                        ear_label,
+                        account.shown_deafened(join),
+                        21,
+                        Event::Deafen
+                    ),
+                    crate::call::Popup::Output
                 ),
                 caret("Output options", crate::call::Popup::Output),
             ]
