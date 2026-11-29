@@ -132,6 +132,9 @@ impl Session {
             call::method::GIFS_FAVOURITES => Ok(AppCall::FavouriteGifs),
             call::method::SERVERS_LIST => Ok(AppCall::Servers),
             call::method::SERVERS_FOLDERS => Ok(AppCall::Folders),
+            call::method::DISCORD_MODERATE => {
+                request.parse::<call::Moderate>().map(AppCall::Moderate)
+            }
             call::method::SERVERS_ARRANGE => request
                 .parse::<call::ArrangeServers>()
                 .map(|asked| AppCall::Arrange(asked.entries)),

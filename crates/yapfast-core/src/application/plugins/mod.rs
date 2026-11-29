@@ -2600,8 +2600,55 @@ mod tests {
         assert!(matches!(answer, HostReturn::Ok(_)));
     }
 
+    /// `discord.moderate` is checked before Discord sees it: an action it
     /// knows, what that action needs, and bare ids; whether the account may is
     /// Discord's to say. `servers.arrange` needs servers to arrange.
+    #[test]
+    fn a_plugins_moderation_and_arrangement_are_checked() {
+        use yapfast_plugin_api::call::Moderate;
+        let ask = |action: &str| Moderate {
+            server: "discord:10".into(),
+            person: "discord:20".into(),
+            action: action.into(),
+            ..Default::default()
+        };
+        let kick = super::account::moderation(ask("kick")).expect("a kick");
+        assert_eq!((kick.server.as_str(), kick.person.as_str()), ("10", "20"));
+        assert!(super::account::moderation(ask("explode")).is_err());
+        assert!(
+            super::account::moderation(ask("timeout")).is_err(),
+            "no minutes"
+        );
+        let timeout = Moderate {
+            minutes: Some(60),
+            ..ask("timeout")
+        };
+        assert!(super::account::moderation(timeout).is_ok());
+        let too_long = Moderate {
+            minutes: Some(Moderate::MAX_MINUTES + 1),
+            ..ask("timeout")
+        };
+        assert!(super::account::moderation(too_long).is_err());
+        assert!(
+            super::account::moderation(ask("add_role")).is_err(),
+            "no role"
+        );
+        let moved = Moderate {
+            channel: Some("discord:10:30".into()),
+            ..ask("move")
+        };
+        assert_eq!(
+            super::account::moderation(moved)
+                .expect("a move")
+                .channel
+                .as_deref(),
+            Some("30")
+        );
+        let app = connected();
+        assert!(app.plugin_arrangement(Vec::new()).is_err(), "no servers");
+        assert!(app.plugin_rail_entries().is_empty());
+    }
+
     /// `discord.invite` asks the session for an invite by its code, read from
     /// a link too, and refuses words with none; `ui.open_invite` opens it as
     /// a click on its link does, once Discord is connected.

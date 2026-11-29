@@ -50,6 +50,7 @@ pub(super) fn answered_later(request: &AppCall) -> bool {
             | AppCall::Relations { .. }
             | AppCall::Invite { .. }
             | AppCall::Arrange(_)
+            | AppCall::Moderate(_)
     )
 }
 
@@ -106,6 +107,13 @@ impl Application {
             AppCall::ServerDetails { server } => Some(PluginAsk::ServerDetails { server }),
             AppCall::FavouriteGifs => Some(PluginAsk::FavouriteGifs),
             AppCall::Servers => Some(PluginAsk::Servers),
+            AppCall::Moderate(asked) => match moderation(asked) {
+                Ok(asked) => Some(PluginAsk::Moderate(asked)),
+                Err(message) => {
+                    self.plugins_reply(&plugin, call, HostReturn::Error { message });
+                    return Vec::new();
+                }
+            },
             AppCall::Arrange(entries) => match self.plugin_arrangement(entries) {
                 Ok(entries) => Some(PluginAsk::Arrange(entries)),
                 Err(message) => {
@@ -498,4 +506,72 @@ impl Application {
         }
         Ok(arranged)
     }
+}
+
+/// A `discord.moderate` request, checked before Discord sees it: an action
+/// it knows, with what that action needs, and ids bare of their `discord:`.
+/// Whether the account may is Discord's to say.
+pub(super) fn moderation(
+    mut asked: yapfast_plugin_api::call::Moderate,
+) -> Result<yapfast_plugin_api::call::Moderate, String> {
+    use yapfast_plugin_api::call::Moderate;
+    if !Moderate::ACTIONS.contains(&asked.action.as_str()) {
+        return Err(format!(
+            "`{}` isn't something discord.moderate does; it does {}",
+            asked.action,
+            Moderate::ACTIONS.join(", ")
+        ));
+    }
+    let bare = |id: &str| -> Option<String> {
+        let id = crate::discord::parse_server(id)
+            .or_else(|| id.strip_prefix("discord:"))
+            .unwrap_or(id);
+        (!id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit())).then(|| id.to_owned())
+    };
+    asked.server = bare(&asked.server).ok_or("`server` isn't a Discord server's id")?;
+    asked.person = bare(&asked.person).ok_or("`person` isn't a Discord member's id")?;
+    match asked.action.as_str() {
+        "timeout" => match asked.minutes {
+            Some(minutes) if (1..=Moderate::MAX_MINUTES).contains(&minutes) => {}
+            _ => {
+                return Err(format!(
+                    "a timeout takes `minutes`, 1 to {}",
+                    Moderate::MAX_MINUTES
+                ));
+            }
+        },
+        "add_role" | "remove_role" => {
+            let role = asked.role.as_deref().and_then(bare);
+            asked.role = Some(role.ok_or("`role` names the role to give or take")?);
+        }
+        "move" => {
+            let channel = asked.channel.as_deref().map(|channel| {
+                crate::discord::parse_room(channel)
+                    .map_or(channel, |(_, channel)| channel)
+                    .to_owned()
+            });
+            asked.channel = Some(
+                channel
+                    .and_then(|channel| bare(&channel))
+                    .ok_or("`channel` names the voice channel to move them to")?,
+            );
+        }
+        _ => {}
+    }
+    if asked
+        .delete_seconds
+        .is_some_and(|seconds| seconds > Moderate::MAX_DELETE_SECONDS)
+    {
+        return Err(format!(
+            "`delete_seconds` is at most {}",
+            Moderate::MAX_DELETE_SECONDS
+        ));
+    }
+    if asked.reason.chars().count() > Moderate::REASON_CHARS {
+        return Err(format!(
+            "a reason is at most {} characters",
+            Moderate::REASON_CHARS
+        ));
+    }
+    Ok(asked)
 }

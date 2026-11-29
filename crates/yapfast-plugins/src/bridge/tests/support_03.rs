@@ -125,6 +125,17 @@ pub(super) fn curated_actions()
             },
         ),
         (
+            call::method::DISCORD_MODERATE,
+            serde_json::json!({ "server": "discord:1", "person": "2", "action": "kick" }),
+            Some(Capability::ServersManage),
+            AppCall::Moderate(call::Moderate {
+                server: "discord:1".into(),
+                person: "2".into(),
+                action: "kick".into(),
+                ..Default::default()
+            }),
+        ),
+        (
             call::method::SERVERS_FOLDERS,
             serde_json::json!({}),
             Some(Capability::ServersRead),

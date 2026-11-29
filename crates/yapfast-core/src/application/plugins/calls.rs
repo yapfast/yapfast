@@ -470,6 +470,7 @@ impl Application {
             | AppCall::Relations { .. }
             | AppCall::Invite { .. }
             | AppCall::Arrange(_)
+            | AppCall::Moderate(_)
             | AppCall::Spotify(_) => (
                 Vec::new(),
                 HostReturn::Error {

@@ -299,6 +299,8 @@ pub enum AppCall {
     },
     /// `servers.folders`.
     Folders,
+    /// `discord.moderate`.
+    Moderate(yapfast_plugin_api::call::Moderate),
     /// `servers.arrange`.
     Arrange(Vec<yapfast_plugin_api::call::RailEntry>),
     StartReply {

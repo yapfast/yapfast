@@ -388,11 +388,44 @@ pub struct WhenClause {
     /// A role id the person the menu is about has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
+    /// A Discord permission the account holds where the menu is (its server,
+    /// or the channel), by its name, such as `kick_members`: one of
+    /// [`PERMISSIONS`]. A row for an action the person can't take doesn't
+    /// show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<String>,
     /// One of the plugin's own settings, tested as a setting's `when` tests
     /// another: the row shows only while it holds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setting: Option<SettingTest>,
 }
+
+/// The Discord permissions a menu row's `when.permission` may name, as
+/// Discord's API names them.
+pub const PERMISSIONS: [&str; 22] = [
+    "create_instant_invite",
+    "kick_members",
+    "ban_members",
+    "moderate_members",
+    "manage_roles",
+    "manage_channels",
+    "manage_guild",
+    "change_nickname",
+    "manage_nicknames",
+    "view_channel",
+    "send_messages",
+    "read_message_history",
+    "manage_messages",
+    "manage_threads",
+    "connect",
+    "mute_members",
+    "deafen_members",
+    "move_members",
+    "view_audit_log",
+    "manage_guild_expressions",
+    "create_events",
+    "administrator",
+];
 
 /// A network as a manifest names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1142,6 +1175,16 @@ impl PluginManifest {
             if !plain_id(&row.action) {
                 return Err(ManifestError::Name {
                     field: "a menu row's action",
+                });
+            }
+            if row
+                .when
+                .as_ref()
+                .and_then(|when| when.permission.as_deref())
+                .is_some_and(|permission| !PERMISSIONS.contains(&permission))
+            {
+                return Err(ManifestError::Name {
+                    field: "a menu row's when.permission, a Discord permission such as kick_members,",
                 });
             }
         }

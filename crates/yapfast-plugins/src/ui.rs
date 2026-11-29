@@ -171,6 +171,10 @@ pub struct When {
     /// The person the menu is about has the role with this id.
     #[serde(default)]
     pub role: Option<String>,
+    /// A Discord permission the account holds where the menu is, by its
+    /// name (`yapfast_plugin_api::manifest::PERMISSIONS`).
+    #[serde(default)]
+    pub permission: Option<String>,
     /// One of the plugin's own settings: the row shows only while it holds.
     /// The window tests it when it builds the plugin's changes, which a
     /// change to the settings makes it do again ([`When::setting_holds`]).
@@ -196,6 +200,9 @@ pub struct Subject<'a> {
     pub has_attachment: bool,
     pub is_bot: bool,
     pub roles: &'a [String],
+    /// The Discord permissions the account holds where the menu is, by
+    /// their names, for `when.permission`.
+    pub granted: &'a [&'static str],
 }
 
 impl When {
@@ -243,6 +250,10 @@ impl When {
                 .role
                 .as_ref()
                 .is_none_or(|role| subject.roles.contains(role))
+            && self
+                .permission
+                .as_deref()
+                .is_none_or(|wanted| subject.granted.contains(&wanted))
     }
 }
 
@@ -1997,6 +2008,24 @@ fn check_cell(cell: &mut Cell, depth: usize, most: usize) -> Result<(), String> 
 mod setting_tests {
     use super::*;
     use serde_json::json;
+
+    /// `when.permission` holds only where the account holds that permission.
+    #[test]
+    fn a_row_follows_a_permission_the_account_holds() {
+        let kick = When {
+            permission: Some("kick_members".into()),
+            ..When::default()
+        };
+        let none = Subject::default();
+        let granted = ["kick_members", "ban_members"];
+        let moderator = Subject {
+            granted: &granted,
+            ..Subject::default()
+        };
+        assert!(!kick.matches(&none));
+        assert!(kick.matches(&moderator));
+        assert!(When::default().matches(&none));
+    }
 
     fn when(test: serde_json::Value) -> When {
         serde_json::from_value(json!({ "setting": test })).expect("a when")

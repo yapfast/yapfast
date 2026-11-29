@@ -301,6 +301,7 @@ fn waits_for_answer(name: &str) -> bool {
             | method::MESSAGES_VOICE
             | method::PEOPLE_BADGES
             | method::DISCORD_INVITE
+            | method::DISCORD_MODERATE
             | method::SERVERS_DETAILS
             | method::SERVERS_LIST
             | method::SERVERS_ARRANGE
@@ -323,7 +324,7 @@ fn waits_for_answer(name: &str) -> bool {
 /// Every name `call::method` has belongs here: a method left out is one no
 /// guest can reach, and a test compares the two lists to keep that from
 /// happening.
-const FORWARDED: [&str; 136] = [
+const FORWARDED: [&str; 137] = [
     method::APP_VERSION,
     method::APP_NOW,
     method::APP_LOCALE,
@@ -420,6 +421,7 @@ const FORWARDED: [&str; 136] = [
     method::DISCORD_ADD_EMOJI,
     method::DISCORD_ADD_STICKER,
     method::DISCORD_INVITE,
+    method::DISCORD_MODERATE,
     method::UI_OPEN_INVITE,
     method::AUDIO_PLAY,
     method::AUDIO_SPEAK,

@@ -1342,6 +1342,7 @@ fn the_replaced_parts_rows_and_the_last_two_sizes_apply() {
         has_attachment: false,
         is_bot: false,
         roles: &[],
+        granted: &[],
     };
     let overrides = app.plugin_ui.clone().expect("the plugin's changes");
     crate::plugins_ui::edit_rows(&overrides, Target::Channel, &subject, &mut rows);

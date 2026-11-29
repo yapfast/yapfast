@@ -146,6 +146,10 @@ pub mod method {
     /// What an invite to a Discord server shows before joining by it, by its
     /// code or its link, answered once Discord has: `servers.read`.
     pub const DISCORD_INVITE: &str = "discord.invite";
+    /// Moderate a server's member as the account: time out, kick, ban,
+    /// unban, give or take a role, mute, deafen, move or disconnect them in
+    /// voice. Discord's own permissions decide: `servers.manage`.
+    pub const DISCORD_MODERATE: &str = "discord.moderate";
     /// Open an invite as a click on its link does: the server for a member,
     /// else Yapfast's Join a Server dialog showing it. Behind a click.
     pub const UI_OPEN_INVITE: &str = "ui.open_invite";
@@ -242,7 +246,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 136] = [
+    pub const ALL: [&str; 137] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -326,6 +330,7 @@ pub mod method {
         DISCORD_ADD_EMOJI,
         DISCORD_ADD_STICKER,
         DISCORD_INVITE,
+        DISCORD_MODERATE,
         UI_OPEN_INVITE,
         AUDIO_PLAY,
         AUDIO_SPEAK,
@@ -2153,6 +2158,54 @@ pub struct ArrangeServers {
 impl ArrangeServers {
     /// The longest folder name Discord keeps.
     pub const NAME_CHARS: usize = 100;
+}
+
+/// `discord.moderate`: what to do to whom, in which server. `action` is one
+/// of [`Moderate::ACTIONS`]; `minutes` is a timeout's length (up to 28 days),
+/// `delete_seconds` how much of a banned member's last messages go (up to
+/// 7 days), `role` the role given or taken, `channel` the voice channel a
+/// member is moved to, and `reason` what the audit log says.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Moderate {
+    pub server: String,
+    pub person: String,
+    pub action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minutes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete_seconds: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+}
+
+impl Moderate {
+    /// What `discord.moderate` can do.
+    pub const ACTIONS: [&str; 13] = [
+        "timeout",
+        "end_timeout",
+        "kick",
+        "ban",
+        "unban",
+        "add_role",
+        "remove_role",
+        "mute",
+        "unmute",
+        "deafen",
+        "undeafen",
+        "move",
+        "disconnect",
+    ];
+    /// The longest timeout Discord gives, in minutes: 28 days.
+    pub const MAX_MINUTES: u64 = 28 * 24 * 60;
+    /// The most of a banned member's messages Discord deletes: 7 days.
+    pub const MAX_DELETE_SECONDS: u32 = 7 * 24 * 60 * 60;
+    /// The longest reason the audit log keeps.
+    pub const REASON_CHARS: usize = 512;
 }
 
 /// `discord.invite` and `ui.open_invite`: an invite's code, or a link or

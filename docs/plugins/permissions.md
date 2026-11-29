@@ -344,6 +344,7 @@ using another plugin's button, is no gesture for this one.
 | `ui.close_beside` | none |
 | `voice.join` | `voice.control`, and a recent user gesture |
 | `discord.invite` | `servers.read` |
+| `discord.moderate` | `servers.manage`, and the account's own Discord permissions in that server |
 | `servers.folders` | `servers.read` |
 | `servers.arrange` | `servers.arrange` |
 | `ui.open_invite` | none, and a recent user gesture |

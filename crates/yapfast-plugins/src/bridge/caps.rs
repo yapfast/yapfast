@@ -34,6 +34,7 @@ pub(super) fn is_app_call(method: &str) -> bool {
             | call::method::DISCORD_ADD_EMOJI
             | call::method::DISCORD_ADD_STICKER
             | call::method::DISCORD_INVITE
+            | call::method::DISCORD_MODERATE
             | call::method::UI_OPEN_INVITE
             | call::method::AUDIO_PLAY
             | call::method::AUDIO_SPEAK
@@ -86,9 +87,10 @@ pub(super) fn app_capability(call: &AppCall) -> Option<Capability> {
         // Who reacted to a message is what people said, read the way the
         // history and the message calls read it.
         AppCall::Reactors { .. } => Some(Capability::MessagesRead),
-        AppCall::PauseInvites { .. } | AppCall::AddEmoji { .. } | AppCall::AddSticker { .. } => {
-            Some(Capability::ServersManage)
-        }
+        AppCall::PauseInvites { .. }
+        | AppCall::AddEmoji { .. }
+        | AppCall::AddSticker { .. }
+        | AppCall::Moderate(_) => Some(Capability::ServersManage),
         AppCall::PlaySound { .. } => Some(Capability::AudioPlay),
         AppCall::Speak { .. } => Some(Capability::AudioSpeak),
         AppCall::SaveFile { .. } => Some(Capability::FilesSave),

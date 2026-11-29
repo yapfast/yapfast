@@ -438,6 +438,7 @@ pub mod method {
     pub const DISCORD_ADD_EMOJI: &str = "discord.add_emoji";
     pub const DISCORD_ADD_STICKER: &str = "discord.add_sticker";
     pub const DISCORD_INVITE: &str = "discord.invite";
+    pub const DISCORD_MODERATE: &str = "discord.moderate";
     pub const SERVERS_FOLDERS: &str = "servers.folders";
     pub const SERVERS_ARRANGE: &str = "servers.arrange";
     pub const UI_OPEN_INVITE: &str = "ui.open_invite";

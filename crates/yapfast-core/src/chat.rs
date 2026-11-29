@@ -2981,6 +2981,8 @@ pub enum PluginAsk {
     Spotify(yapfast_plugin_api::account::SpotifyAction),
     /// `discord.invite`, by the invite's code.
     Invite { code: String },
+    /// `discord.moderate`, checked: the server's and the member's Discord ids.
+    Moderate(yapfast_plugin_api::call::Moderate),
     /// `servers.arrange`, checked: each entry a folder (its Discord id, name
     /// and colour) or one server, by its Discord id.
     Arrange(Vec<ArrangedEntry>),

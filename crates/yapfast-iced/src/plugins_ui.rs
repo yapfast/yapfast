@@ -39,12 +39,60 @@ pub fn overrides(manifests: &[yapfast_core::plugins::Manifest]) -> Option<Arc<Ui
 /// The rows plugins add to a menu about `id` in the open conversation, for a
 /// target whose subject is only where it is: a composer, an attach menu, a
 /// picture, a sticker, an emoji, a role, a profile.
+/// The Discord permissions this account holds at `place` (a server, or a
+/// channel of one), by the names a menu row's `when.permission` uses.
+pub fn granted(app: &crate::app::App, place: &str) -> Vec<&'static str> {
+    use yapfast_core::chat::Permission;
+    let core = &app.client.app;
+    if !place.starts_with("discord:") {
+        return Vec::new();
+    }
+    let named = [
+        ("create_instant_invite", Permission::CreateInvite),
+        ("kick_members", Permission::Kick),
+        ("ban_members", Permission::Ban),
+        ("moderate_members", Permission::Moderate),
+        ("manage_roles", Permission::ManageRoles),
+        ("manage_channels", Permission::ManageChannels),
+        ("manage_guild", Permission::ManageServer),
+        ("change_nickname", Permission::ChangeNickname),
+        ("manage_nicknames", Permission::ManageNicknames),
+        ("view_channel", Permission::ViewChannel),
+        ("send_messages", Permission::SendMessages),
+        ("read_message_history", Permission::ReadHistory),
+        ("manage_messages", Permission::ManageMessages),
+        ("manage_threads", Permission::ManageThreads),
+        ("connect", Permission::Connect),
+        ("mute_members", Permission::MuteMembers),
+        ("deafen_members", Permission::DeafenMembers),
+        ("move_members", Permission::MoveMembers),
+        ("view_audit_log", Permission::ViewAuditLog),
+        ("manage_guild_expressions", Permission::ManageExpressions),
+        ("create_events", Permission::CreateEvents),
+    ];
+    let mut granted: Vec<&'static str> = named
+        .into_iter()
+        .filter(|(_, permission)| core.may(place, *permission))
+        .map(|(name, _)| name)
+        .collect();
+    // Discord's administrator holds every permission, so every bit says so.
+    if granted.len() == 21 {
+        granted.push("administrator");
+    }
+    granted
+}
+
 pub fn rows_here(app: &crate::app::App, target: Target, id: &str) -> Vec<MenuRow> {
     let Some(overrides) = app.plugin_ui.clone() else {
         return Vec::new();
     };
     let state = app.client.state();
     let room = state.selected_room();
+    let granted = state
+        .selected
+        .as_deref()
+        .map(|place| granted(app, place))
+        .unwrap_or_default();
     let subject = Subject {
         network: match room.map(|room| room.network) {
             Some(yapfast_core::network::Network::Discord) => ui::NetworkName::Discord,
@@ -55,6 +103,7 @@ pub fn rows_here(app: &crate::app::App, target: Target, id: &str) -> Vec<MenuRow
         has_attachment: false,
         is_bot: false,
         roles: &[],
+        granted: &granted,
     };
     rows(&overrides, target, &subject, id)
 }

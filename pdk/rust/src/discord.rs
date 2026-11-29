@@ -1,3 +1,8 @@
+//! Discord's own things a plugin asks about or acts on as the person: an
+//! invite, and the person's own moderation and server folders.
+//!
+//! Each is something Yapfast already does for the person, with its own token,
+//! its rate limiter and the person's own Discord permissions: a plugin names
 //! what it wants and never reaches Discord itself.
 
 use serde::{Deserialize, Serialize};
@@ -78,4 +83,58 @@ pub fn arrange(entries: &[RailEntry]) -> Result<Pending> {
         method::SERVERS_ARRANGE,
         serde_json::json!({ "entries": entries }),
     )
+}
+
+/// What `discord.moderate` does to a member, with what each needs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Moderation {
+    Timeout { minutes: u64 },
+    EndTimeout,
+    Kick,
+    Ban { delete_seconds: u32 },
+    Unban,
+    AddRole { role: String },
+    RemoveRole { role: String },
+    Mute(bool),
+    Deafen(bool),
+    Move { channel: String },
+    Disconnect,
+}
+
+/// Moderates a member of `server` as the account: Discord's own permissions
+/// decide whether it happens. `servers.manage`, answered later.
+pub fn moderate(server: &str, person: &str, what: &Moderation, reason: &str) -> Result<Pending> {
+    let mut payload = serde_json::json!({ "server": server, "person": person, "reason": reason });
+    let action = match what {
+        Moderation::Timeout { minutes } => {
+            payload["minutes"] = (*minutes).into();
+            "timeout"
+        }
+        Moderation::EndTimeout => "end_timeout",
+        Moderation::Kick => "kick",
+        Moderation::Ban { delete_seconds } => {
+            payload["delete_seconds"] = (*delete_seconds).into();
+            "ban"
+        }
+        Moderation::Unban => "unban",
+        Moderation::AddRole { role } => {
+            payload["role"] = role.as_str().into();
+            "add_role"
+        }
+        Moderation::RemoveRole { role } => {
+            payload["role"] = role.as_str().into();
+            "remove_role"
+        }
+        Moderation::Mute(true) => "mute",
+        Moderation::Mute(false) => "unmute",
+        Moderation::Deafen(true) => "deafen",
+        Moderation::Deafen(false) => "undeafen",
+        Moderation::Move { channel } => {
+            payload["channel"] = channel.as_str().into();
+            "move"
+        }
+        Moderation::Disconnect => "disconnect",
+    };
+    payload["action"] = action.into();
+    crate::account::ask(method::DISCORD_MODERATE, payload)
 }

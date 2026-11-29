@@ -342,6 +342,7 @@ mod wire {
                     NetworkName::Matrix => ui::NetworkName::Matrix,
                 }),
                 own: clause.own,
+                permission: clause.permission,
                 dm: clause.dm,
                 has_attachment: clause.has_attachment,
                 is_bot: clause.is_bot,
