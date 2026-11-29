@@ -246,6 +246,9 @@ pub struct Piece<'a, M> {
     tip_look: TipLook,
     /// Pictures drawn in a circle, by the span's place.
     rounded: Vec<usize>,
+    /// Round places for pictures that haven't come: a span's place, the
+    /// disc's colour and the letter on it.
+    holders: Vec<(usize, Color, char)>,
 }
 
 impl<'a, M> Piece<'a, M> {
@@ -308,6 +311,7 @@ impl<'a, M> Piece<'a, M> {
                 ink: Color::WHITE,
             },
             rounded: Vec::new(),
+            holders: Vec::new(),
         }
     }
 
@@ -328,6 +332,13 @@ impl<'a, M> Piece<'a, M> {
     /// The pictures over these spans are drawn in a circle.
     pub fn rounded(mut self, rounded: Vec<usize>) -> Self {
         self.rounded = rounded;
+        self
+    }
+
+    /// A disc with a letter on it over each of these spans, for a picture
+    /// that hasn't come.
+    pub fn holders(mut self, holders: Vec<(usize, Color, char)>) -> Self {
+        self.holders = holders;
         self
     }
 
@@ -1094,6 +1105,41 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                     0.0
                 };
                 crate::widgets::draw_picture(renderer, picture, at, [radius; 4], 1.0);
+            }
+        }
+        for (index, tint, letter) in &self.holders {
+            for region in state.paragraph.span_bounds(*index) {
+                if region.x >= bounds.width {
+                    continue;
+                }
+                let at = square_in(bounds, region);
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: at,
+                        border: iced::Border {
+                            radius: (at.width / 2.0).into(),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    },
+                    *tint,
+                );
+                renderer.fill_text(
+                    text::Text {
+                        content: letter.to_string(),
+                        bounds: at.size(),
+                        size: Pixels((at.width * 0.5).round()),
+                        line_height: LineHeight::Relative(1.0),
+                        font: crate::fonts::BOLD,
+                        align_x: text::Alignment::Center,
+                        align_y: iced::alignment::Vertical::Center,
+                        shaping: text::Shaping::Advanced,
+                        wrapping: Wrapping::None,
+                    },
+                    at.center(),
+                    Color::WHITE,
+                    *viewport,
+                );
             }
         }
         for (index, moving) in &self.moving {

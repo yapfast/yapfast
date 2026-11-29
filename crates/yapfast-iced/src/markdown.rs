@@ -67,6 +67,25 @@ pub struct Run {
     pub tip: Option<String>,
     /// A picture of a plugin's drawn in a circle.
     pub round: bool,
+    /// A picture of a plugin's set in a mention's pill: which side of the
+    /// pill it is ([`Tuck`]), and so which corners the pill rounds.
+    pub tuck: Tuck,
+    /// The name and key a round picture shows an initial of while it comes:
+    /// the mention it stands in.
+    pub holder: Option<(String, String)>,
+}
+
+/// A mention's pill drawn in two runs, its picture and its words.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tuck {
+    #[default]
+    Alone,
+    /// The run is the pill's first: its left end.
+    First,
+    /// The run is the pill's last: its right end.
+    Last,
+    /// The run has a picture at each end of the pill.
+    Between,
 }
 
 pub use crate::piece::Motion;
@@ -168,6 +187,8 @@ pub struct Decor {
     pub hide: bool,
     /// A plugin hides the row's pictures and files (`hide_media`).
     pub hide_media: bool,
+    /// The hidden row leaves a muted "blocked message" line (`collapse`).
+    pub collapse: bool,
 }
 
 impl Decor {
@@ -473,6 +494,24 @@ fn set_pictures(body: &mut Body, pictures: &[Picture]) {
         tip: picture.tip.clone(),
         ..Run::default()
     };
+    // A mention's picture sits in its pill: the pill's colour and link,
+    // and the two ends of one pill between the picture and the words; a
+    // round one waits as the person's initial on the tint a member has.
+    let in_pill = |picture: &Picture, run: &Run, tuck: Tuck| {
+        let words = run.text.trim_start_matches('@');
+        let key = run
+            .link
+            .as_deref()
+            .and_then(|link| link.rsplit('/').next())
+            .unwrap_or(words);
+        Run {
+            color: run.color,
+            link: run.link.clone(),
+            tuck,
+            holder: picture.round.then(|| (words.to_owned(), key.to_owned())),
+            ..picture_run(picture)
+        }
+    };
     for part in &mut body.parts {
         if part.shape == Shape::Code {
             continue;
@@ -488,12 +527,35 @@ fn set_pictures(body: &mut Body, pictures: &[Picture]) {
                     .iter()
                     .filter(|picture| picture.beside == Beside::Link(link.to_owned()))
                     .collect();
-                runs.extend(beside.iter().filter(|p| !p.after).map(|p| picture_run(p)));
-                let after: Vec<Run> = beside
+                let pill = run.color.is_some() && pilled(link);
+                let tuck = |tuck: Tuck| if pill { tuck } else { Tuck::Alone };
+                let mut run = run;
+                let (before, after): (Vec<&Picture>, Vec<&Picture>) =
+                    beside.iter().partition(|picture| !picture.after);
+                runs.extend(before.iter().map(|p| {
+                    if pill {
+                        in_pill(p, &run, Tuck::First)
+                    } else {
+                        picture_run(p)
+                    }
+                }));
+                let after: Vec<Run> = after
                     .iter()
-                    .filter(|p| p.after)
-                    .map(|p| picture_run(p))
+                    .map(|p| {
+                        if pill {
+                            in_pill(p, &run, Tuck::Last)
+                        } else {
+                            picture_run(p)
+                        }
+                    })
                     .collect();
+                let (first, last) = (!before.is_empty(), !after.is_empty());
+                run.tuck = match (first, last) {
+                    (true, false) => tuck(Tuck::Last),
+                    (false, true) => tuck(Tuck::First),
+                    (true, true) => tuck(Tuck::Between),
+                    (false, false) => Tuck::Alone,
+                };
                 runs.push(run);
                 runs.extend(after);
                 continue;
@@ -1163,6 +1225,8 @@ fn inline(markdown: &str) -> Vec<Run> {
             motion: None,
             tip: None,
             round: false,
+            tuck: Tuck::Alone,
+            holder: None,
         };
         match runs.last_mut() {
             Some(last) if last.same_style(&run) => last.text.push_str(text),
@@ -1405,14 +1469,32 @@ impl<'c> crate::ctx::Ctx<'c> {
             // pill of its colour; other coloured text (a notice's names,
             // links and time) shows in the colour alone.
             if run.link.as_deref().is_some_and(pilled) {
+                // A pill drawn in several runs (a picture then the words):
+                // each is one piece of it, rounded at the pill's ends only.
+                let chip = theme.surface_radius("mention-chip", 4.0);
+                let (round, left, right) = match run.tuck {
+                    Tuck::Alone => ((chip, chip), 2.0, 2.0),
+                    Tuck::First => ((chip, 0.0), 2.0, 0.0),
+                    Tuck::Last => ((0.0, chip), 0.0, 2.0),
+                    Tuck::Between => ((0.0, 0.0), 0.0, 0.0),
+                };
+                let (start, end) = round;
                 piece = piece
                     .background(theme.token_colour("mention-chip", Color { a: 0.16, ..color }))
-                    .border(crate::style::round(4))
+                    .border(iced::Border {
+                        radius: iced::border::Radius {
+                            top_left: start,
+                            bottom_left: start,
+                            top_right: end,
+                            bottom_right: end,
+                        },
+                        ..iced::Border::default()
+                    })
                     .padding(Padding {
                         top: -1.5,
                         bottom: -1.5,
-                        left: 2.0,
-                        right: 2.0,
+                        left,
+                        right,
                     });
             }
         } else if run.link.is_some() {
@@ -1485,6 +1567,7 @@ impl<'c> crate::ctx::Ctx<'c> {
             let mut motions = Vec::new();
             let mut tips = Vec::new();
             let mut rounded = Vec::new();
+            let mut holders = Vec::new();
             let spans: Vec<_> = part
                 .runs
                 .iter()
@@ -1517,6 +1600,16 @@ impl<'c> crate::ctx::Ctx<'c> {
                             self.picture(url, side as u32, side as u32, false)
                         {
                             pictures.push((index, picture));
+                        } else if let Some((name, key)) = &run.holder {
+                            // Not come yet: the person's initial on their tint.
+                            holders.push((
+                                index,
+                                crate::style::hex(crate::pictures::tint(key)),
+                                crate::pictures::initials(name)
+                                    .chars()
+                                    .next()
+                                    .unwrap_or('?'),
+                            ));
                         }
                         return span.size(side);
                     }
@@ -1546,6 +1639,7 @@ impl<'c> crate::ctx::Ctx<'c> {
                     },
                 )
                 .rounded(rounded)
+                .holders(holders)
                 .size(size, (size * ratio).round())
                 .color(ink)
                 .light(crate::theme_effects::text_light(self, light_role));
@@ -1908,7 +2002,7 @@ let x = 1;
         let mentions = [Mentioned {
             text: "@Ada".to_owned(),
             target: mention::Target::User("7".to_owned()),
-            color: None,
+            color: Some(0x0058_65f2),
             at: vec![0],
         }];
         let mut body = parse("@Ada :kekw: in France \u{2764}", &mentions, 0, "m", |_| {
@@ -1955,6 +2049,17 @@ let x = 1;
             "the avatar before the mention"
         );
         assert_eq!(runs[1].tip.as_deref(), Some("Ada Lovelace"));
+        assert_eq!(
+            (runs[0].tuck, runs[1].tuck),
+            (Tuck::First, Tuck::Last),
+            "the avatar and the words are one pill"
+        );
+        assert_eq!(runs[0].link, runs[1].link);
+        assert_eq!(
+            runs[0].holder,
+            Some(("Ada".to_owned(), "7".to_owned())),
+            "an initial while the avatar comes"
+        );
         let plain = body.plain();
         assert!(
             plain.contains("lol") && !plain.contains('\u{2764}'),
