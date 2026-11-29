@@ -351,6 +351,9 @@ pub struct Decoration {
     /// Cover the row's pictures, blurred, until the person clicks one, as a
     /// spoiler is: what BlurNSFW does. Needs `messages.filter` too.
     pub blur_media: bool,
+    /// Hide the row's link previews and bots' embeds, for the person alone:
+    /// `messages.filter` too.
+    pub hide_embeds: bool,
     /// A line under the text, as the plugin wrote it: checked by the parent
     /// with [`Annotation::check`].
     pub annotation: Option<serde_json::Value>,
@@ -394,6 +397,7 @@ impl Decoration {
             hide: flag("hide").unwrap_or(false),
             hide_media: flag("hide_media").unwrap_or(false),
             blur_media: flag("blur_media").unwrap_or(false),
+            hide_embeds: flag("hide_embeds").unwrap_or(false),
             annotation: present("annotation"),
             marks: present("marks"),
             author: present("author"),
@@ -405,6 +409,7 @@ impl Decoration {
             && !decoration.hide
             && !decoration.hide_media
             && !decoration.blur_media
+            && !decoration.hide_embeds
             && decoration.annotation.is_none()
             && decoration.marks.is_none()
             && decoration.author.is_none()
@@ -1268,6 +1273,9 @@ pub enum FromHelper {
         /// Cover its pictures until clicked: `messages.filter` too.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         blur_media: bool,
+        /// Hide its embeds: `messages.filter` too.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hide_embeds: bool,
         /// A line under the text, unchecked: the parent checks it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         annotation: Option<serde_json::Value>,

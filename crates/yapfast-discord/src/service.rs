@@ -36,6 +36,7 @@ mod live;
 mod marks;
 mod member_lists;
 mod member_search;
+mod plugin_rest;
 mod publisher;
 mod read_acks;
 mod session;

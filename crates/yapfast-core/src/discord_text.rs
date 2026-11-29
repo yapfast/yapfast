@@ -55,6 +55,8 @@ mod ownership;
 mod people;
 #[cfg(feature = "plugins")]
 mod plugin_asks;
+#[cfg(feature = "plugins")]
+mod plugin_more;
 mod render;
 mod roles;
 mod server_settings;

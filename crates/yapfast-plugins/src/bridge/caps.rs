@@ -58,11 +58,13 @@ pub(super) fn is_app_call(method: &str) -> bool {
             | call::method::VOICE_SET
             | call::method::MICROPHONE_PLAY
     ) || call::method::SPOTIFY.contains(&method)
+        || super::more_calls::is_method(method)
 }
 
 /// The capability a call the application carries out needs, when it needs one.
 pub(super) fn app_capability(call: &AppCall) -> Option<Capability> {
     match call {
+        AppCall::More(call) => call.capability(),
         AppCall::Send { .. }
         | AppCall::Edit { .. }
         | AppCall::Delete { .. }
@@ -131,6 +133,9 @@ pub(super) fn app_capability(call: &AppCall) -> Option<Capability> {
 /// which §9.1 gives `clipboard.write` "on a user gesture": a plugin must not
 /// swap what the person copied while they weren't looking.
 pub(super) fn needs_gesture(call: &AppCall) -> bool {
+    if let AppCall::More(call) = call {
+        return call.needs_gesture();
+    }
     matches!(
         call,
         AppCall::OpenRoom { .. }

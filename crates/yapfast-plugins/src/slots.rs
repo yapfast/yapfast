@@ -346,6 +346,8 @@ pub struct Decoration {
     pub hide_media: bool,
     /// The row's pictures are covered until clicked.
     pub blur_media: bool,
+    /// The row's embeds are hidden.
+    pub hide_embeds: bool,
     /// The line it adds under the text, and the styles it lays over its words.
     pub inline: Arc<Inline>,
 }
@@ -387,12 +389,14 @@ pub struct Hidden {
     pub media: bool,
     /// Pictures covered, blurred, until the person clicks one.
     pub blur: bool,
+    /// Link previews and bots' embeds hidden.
+    pub embeds: bool,
 }
 
 impl Hidden {
     /// Nothing hidden, or nothing left to hide.
     pub fn none(self) -> bool {
-        !self.row && !self.media && !self.blur
+        !self.row && !self.media && !self.blur && !self.embeds
     }
 }
 
@@ -813,6 +817,7 @@ impl Slots {
                 old.hide == hide.row
                     && old.hide_media == hide.media
                     && old.blur_media == hide.blur
+                    && old.hide_embeds == hide.embeds
                     && old.tree == tree
                     && *old.inline == inline
             });
@@ -827,6 +832,7 @@ impl Slots {
                 hide: hide.row,
                 hide_media: hide.media,
                 blur_media: hide.blur,
+                hide_embeds: hide.embeds,
                 inline,
             });
             if self.decorations.len() > DECORATIONS {
@@ -925,6 +931,7 @@ impl Slots {
             hidden.row |= kept.hide;
             hidden.media |= kept.hide_media;
             hidden.blur |= kept.blur_media;
+            hidden.embeds |= kept.hide_embeds;
         }
         let was = self.hidden.get(message).copied().unwrap_or_default();
         if hidden == was {
@@ -1347,6 +1354,7 @@ mod tests {
                 row: false,
                 media: true,
                 blur: false,
+                embeds: false,
             },
         );
         assert_eq!(
@@ -1355,6 +1363,7 @@ mod tests {
                 row: false,
                 media: true,
                 blur: false,
+                embeds: false,
             }
         );
         assert!(!slots.hides_rows(), "the row stays and its media goes");
@@ -1371,6 +1380,7 @@ mod tests {
                 row: true,
                 media: false,
                 blur: false,
+                embeds: false,
             },
         );
         assert_eq!(
@@ -1379,6 +1389,7 @@ mod tests {
                 row: true,
                 media: true,
                 blur: false,
+                embeds: false,
             },
             "one plugin's row and another's media"
         );
@@ -1392,6 +1403,7 @@ mod tests {
                 row: false,
                 media: true,
                 blur: false,
+                embeds: false,
             },
             "the other plugin still filters its media"
         );
@@ -1441,6 +1453,7 @@ mod tests {
                 row: true,
                 media: true,
                 blur: false,
+                embeds: false,
             },
         );
         assert!(slots.hides_rows());
@@ -1459,6 +1472,7 @@ mod tests {
                 row: true,
                 media: false,
                 blur: false,
+                embeds: false,
             },
         );
         let badge = tree(r#"{ "rows": [{ "cells": [{ "kind": "badge", "text": "Link" }] }] }"#);

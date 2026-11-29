@@ -690,6 +690,22 @@ fn message_view(message: &ChatMessage, room: &str) -> MessageView {
         pinned: message.pinned,
         webhook: message.webhook,
         stickers: chat_stickers(message),
+        flags: message.flags,
+        embeds: message
+            .embeds
+            .iter()
+            .map(|embed| yapfast_plugin_api::event::EmbedView {
+                url: embed.url.clone(),
+                title: embed.title.clone(),
+                description: embed.description.clone(),
+                provider: embed.provider.clone(),
+                author: embed.author.clone(),
+                footer: embed.footer.clone(),
+                colour: embed.color,
+                video: embed.video,
+                ..Default::default()
+            })
+            .collect(),
     }
 }
 

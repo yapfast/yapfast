@@ -297,9 +297,12 @@ pub fn body_of(
         body
     };
     let laid = |markdown: &str| markdown::parse(markdown, &[], mention, &message.item, |_| true);
+    // A plugin that hides the row's embeds (`hide_embeds`) leaves none to
+    // draw.
     let embeds = message
         .embeds
         .iter()
+        .take(if marks.hide_embeds { 0 } else { usize::MAX })
         .map(|embed| EmbedText {
             description: laid(&embed.description),
             fields: embed
@@ -542,7 +545,7 @@ pub fn row_height(
         .iter()
         .map(crate::components::estimate)
         .sum::<f32>();
-    for place in 0..message.embeds.len() {
+    for place in 0..message.embeds.len().min(look.body.embeds.len()) {
         let gallery = Gallery::of(&message.attachments, Placement::Embed(place), EMBED_ROOM);
         content += EMBED
             + if gallery.is_empty() {

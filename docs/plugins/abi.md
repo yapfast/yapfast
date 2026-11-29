@@ -204,7 +204,7 @@ keeps.
 
 An event with a `room` whose payload is an object also carries `room_name`, the
 conversation's name as the sidebar shows it, unless the payload has its own. A
-message's payload says `pinned`, `webhook` (a Discord webhook sent it, so its
+message's payload says `flags` (Discord's message flags: `4` its embeds are suppressed, `4096` it was sent silently), `embeds` (`[{ url, title, description, provider, author, footer, colour, video }]`, its link previews and bots' embeds as the timeline shows them), `pinned`, `webhook` (a Discord webhook sent it, so its
 author is the name and picture the webhook gave and no account),
 `stickers`, `[{ id, name }]`, when it has any, and `body_raw` beside `body`: the
 text as Discord holds it, each mention `<@id>`, `<@&role>` or `<#channel>` where
@@ -549,6 +549,8 @@ reaches REST.
 | `discord.pause_invites` | `{ server, invites, dms, hours }` | `true` | Pauses or resumes a server's invites and DMs, for one of the lengths Discord offers |
 | `discord.add_emoji` | `{ server, name, image_base64 }` | `true` | Adds an emoji from a PNG, JPEG or GIF |
 | `discord.add_sticker` | `{ server, name, tags?, description?, image_base64 }` | `true` | Adds a sticker from a PNG, JPEG or GIF |
+| `messages.suppress_embeds` | `{ room, message, suppress? }`, with `messages.send` and a click | `true`, later | Hides a message's embeds for everyone (`suppress`, the default) or shows them again, as the X on an embed does: the message's flags with `SUPPRESS_EMBEDS` (4) set or cleared, the rest kept. Discord allows it on the person's own message, or where they may manage messages |
+| `discord.unfurl` | `{ urls }`, one to ten web links, with `messages.read` | `{ links: [{ url, embeds }], other }`, later | The embeds Discord makes for those links, as its client asks before sending them, each embed as a message's `embeds` gives them with `type`, `image` and `thumbnail`; `other` holds embeds Discord gave for a link it rewrote |
 
 A room, server or message the person can't see is an `error`, not a silent
 nothing: Yapfast answers about what it holds. A server action the person has no

@@ -998,6 +998,7 @@ pub fn decor(slots: &Slots, item: &str) -> (u64, crate::markdown::Decor) {
             decoration.hide,
             decoration.hide_media,
             decoration.blur_media,
+            decoration.hide_embeds,
         )
             .hash(&mut hasher);
         let inline = &decoration.inline;
@@ -1065,6 +1066,7 @@ pub fn decor(slots: &Slots, item: &str) -> (u64, crate::markdown::Decor) {
     let hidden = slots.hidden(item);
     decor.hide = hidden.row;
     decor.hide_media = hidden.media;
+    decor.hide_embeds = hidden.embeds;
     (hasher.finish() | 1, decor)
 }
 

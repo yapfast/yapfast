@@ -111,3 +111,22 @@ impl Application {
         self.plugins_observe(event);
     }
 }
+
+impl Application {
+    /// One of round 14b's calls the application answers now; those Discord
+    /// answers go by `plugins_ask`.
+    pub(super) fn plugins_more_call(
+        &self,
+        _plugin: &PluginId,
+        call: crate::plugins::bridge::more_calls::MoreCall,
+    ) -> (Vec<AppEffect>, HostReturn) {
+        let later = call.answered_later();
+        debug_assert!(later, "every round 14b call so far is Discord's");
+        (
+            Vec::new(),
+            HostReturn::Error {
+                message: "this call is answered by Discord, later".to_owned(),
+            },
+        )
+    }
+}

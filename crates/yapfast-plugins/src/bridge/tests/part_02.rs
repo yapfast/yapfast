@@ -182,6 +182,8 @@ fn a_read_is_answered_from_what_the_application_published() {
             pinned: false,
             webhook: false,
             stickers: Vec::new(),
+            flags: 0,
+            embeds: Vec::new(),
         }],
     );
 

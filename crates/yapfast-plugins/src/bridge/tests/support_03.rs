@@ -25,6 +25,7 @@ pub(super) fn answer_decorated(
                         hide,
                         hide_media,
                         blur_media: false,
+                        hide_embeds: false,
                         annotation: None,
                         marks: None,
                         author: None,

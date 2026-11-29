@@ -252,3 +252,87 @@ fn media_options_are_checked_and_need_ui_modify() {
         HostReturn::Denied { .. }
     ));
 }
+
+fn ask_app(
+    shared: &Arc<Shared>,
+    plugin: &PluginId,
+    method: &str,
+    payload: serde_json::Value,
+) -> HostReturn {
+    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let call = HostCall {
+        method: method.to_owned(),
+        payload,
+    };
+    runtime().block_on(async { session.on_call(shared, 9, plugin.clone(), call) });
+    match written.recv_timeout(Duration::from_millis(100)) {
+        Ok(frame) => returned(&frame).1,
+        Err(_) => HostReturn::Pending {
+            tag: "waiting".into(),
+        },
+    }
+}
+
+/// Suppressing a message's embeds is an edit's: `messages.send` and a click,
+/// then the application's; an unfurl needs `messages.read` and takes web
+/// links alone.
+#[test]
+fn embeds_are_suppressed_behind_a_click_and_links_unfurled() {
+    use super::super::more_calls::MoreCall;
+    const EMBEDDER: &str = r#"{"api":1,"id":"com.example.embeds","name":"Embeds",
+        "version":"1.0.0","wasm":"plugin.wasm",
+        "permissions":{"capabilities":["messages.send","messages.read"]}}"#;
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(directory.path(), EMBEDDER, b"not a real module");
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let suppress = serde_json::json!({ "room": "discord:1:2", "message": "d:3" });
+    let answer = ask_app(
+        &shared,
+        &plugin,
+        call::method::MESSAGES_SUPPRESS_EMBEDS,
+        suppress.clone(),
+    );
+    assert!(
+        matches!(answer, HostReturn::Denied { .. }),
+        "no click: {answer:?}"
+    );
+    shared.gesture(&plugin);
+    let answer = ask_app(
+        &shared,
+        &plugin,
+        call::method::MESSAGES_SUPPRESS_EMBEDS,
+        suppress,
+    );
+    assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
+    let unfurl = serde_json::json!({ "urls": ["https://example.com/a"] });
+    let answer = ask_app(&shared, &plugin, call::method::DISCORD_UNFURL, unfurl);
+    assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
+    for wrong in [
+        serde_json::json!({ "urls": [] }),
+        serde_json::json!({ "urls": ["javascript:alert(1)"] }),
+    ] {
+        let answer = ask_app(&shared, &plugin, call::method::DISCORD_UNFURL, wrong);
+        assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
+    }
+    let handed: Vec<AppCall> = notices
+        .try_iter()
+        .filter_map(|notice| match notice {
+            Notice::Call { request, .. } => Some(request),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        handed,
+        [
+            AppCall::More(MoreCall::SuppressEmbeds {
+                room: "discord:1:2".into(),
+                message: "d:3".into(),
+                suppress: true,
+            }),
+            AppCall::More(MoreCall::Unfurl {
+                urls: vec!["https://example.com/a".into()],
+            }),
+        ]
+    );
+}
