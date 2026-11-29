@@ -279,6 +279,44 @@ fn a_wide_banner_keeps_its_dismiss() {
     }
 }
 
+/// A plugin's menu rows stand as Yapfast's own: each has an icon (the
+/// Plugins glyph when it names none), and a toggle is a row with a checkbox
+/// whose choice flips it.
+#[test]
+fn a_plugins_menu_rows_have_icons_and_a_toggle_is_a_checkbox() {
+    use crate::controls::Check;
+    use crate::menus::MenuAct;
+    use crate::plugin_tree::Act;
+
+    let (mut app, _data) = preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    draw(
+        &mut app,
+        Slot::MenuMessage,
+        r#"{ "rows": [{ "cells": [
+            { "kind": "button", "id": "copy", "text": "Copy raw", "icon": "copy" },
+            { "kind": "button", "id": "speak", "text": "Speak" },
+            { "kind": "toggle", "id": "pin", "text": "Keep pinned", "checked": true }
+        ] }] }"#,
+    );
+    let rows = crate::plugin_slots::menu_rows(app.client.state(), Slot::MenuMessage, "m1");
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].icon, Some(crate::pictures::Icon::Copy));
+    assert_eq!(
+        rows[1].icon,
+        Some(crate::pictures::Icon::Plugins),
+        "the Plugins glyph"
+    );
+    assert_eq!(rows[2].check, Check::Box(true));
+    match &rows[2].act {
+        MenuAct::PluginAct(_, Act::Set { id, value }) => {
+            assert_eq!((id.as_str(), value.as_str()), ("pin", "false"), "flips it");
+        }
+        other => panic!("a plugin's act, not {other:?}"),
+    }
+}
+
 /// A plugin's dialog is drawn as Yapfast's own: its title on the first
 /// line with the close button beside it, no caption over it and no
 /// Dismiss; a dialog without a title takes its plugin's name.

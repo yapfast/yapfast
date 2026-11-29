@@ -250,10 +250,12 @@ menu's subject as its `target`:
 
 `stream`, `game` and `forum_tag` are checked, and no menu draws them yet. `icon` names
 one of the kit's icons, the same names a button's `icon` takes, and the row draws it
-beside its label; a picture in the plugin's directory isn't drawn yet.
+beside its label; a row without one draws the Plugins glyph, so every row of the menu
+has an icon and stands as tall as Yapfast's own. A picture in the plugin's directory
+isn't drawn yet.
 
 A plugin's rows sit after the menu's own, one line over each plugin's rows, one line
-high. A row shows its plugin's name under it only where another row of the menu has the
+high; a picture's and a sticker's rows sit there too, after the message's own. A row shows its plugin's name under it only where another row of the menu has the
 same words, so it never passes for Yapfast's own. A row added to both `user` and
 `user_profile` shows once in a profile's menu.
 

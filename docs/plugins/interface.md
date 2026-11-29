@@ -672,8 +672,8 @@ count of changes moved, and only the message rows whose decorations changed.
 | Message | `message` | Under a message's text, attachments and cards, before its reactions | Any widget | — | 64 |
 | Dialog | `dialog` | Over the window, modal, drawn as Yapfast's own dialogs: the first row's title (or heading) on the first line with the close button, else the plugin's name; the body's plain words in the secondary ink; the kit's scroller. One per plugin, so another replaces it, and one shown at a time | Any widget | 3 | 256 |
 | Profile badges | `profile.badges` | On the open person's card, under their own details and above its notes | Any widget | 4 | 64 |
-| Message menu | `menu.message` | A message's right-click menu: each button a row, after Yapfast's, one line over the plugin's rows, its icon beside it, its plugin's name under it only where another row has its words | 4 buttons | 4 | 64 |
-| Person menu | `menu.user` | A person's menu, the same way | 4 buttons | 4 | 64 |
+| Message menu | `menu.message` | A message's right-click menu: each button a row, after Yapfast's, one line over the plugin's rows, its icon beside it (the Plugins glyph when it names none, so it stands as Yapfast's icon rows do), each toggle a row with a checkbox at its end, a danger button a danger row, its plugin's name under it only where another row has its words. A picture's and a sticker's plugin rows go with these, at the menu's end | 4 buttons or toggles | 4 | 64 |
+| Person menu | `menu.user` | A person's menu, the same way | 4 buttons or toggles | 4 | 64 |
 | Profile section | `profile.section` | On a person's card and full profile, under the badges, headed by the plugin's name, in the card's own inks on a person's profile colours | Any widget | 4 | 256 |
 | Voice panel | `voice.panel` | In the voice panel over the account while in a call, on a line under Yapfast's buttons | 3 buttons | 4 | 64 |
 | Account panel | `account.panel` | Over the account at the sidebar's foot, always shown, in or out of a call: 12 px in with a line under it, as Vencord's players there, the plugin named in a tooltip beside it: a small player, a status, buttons | Any widget | 2 | 64 |

@@ -830,8 +830,10 @@ pub fn hover_bar<'a>(ctx: Ctx<'a>, item: &'a str) -> Option<Element<'a, Message>
 }
 
 /// The rows plugins add to a menu from their `menu.message` or `menu.user`
-/// drawing: each button a row under its plugin's name, choosing it what
-/// pressing the button would be, about `subject`.
+/// drawing, as Yapfast's own rows: each button a row with its icon (the
+/// Plugins glyph without one), choosing it what pressing the button would
+/// be, and each toggle a row with a checkbox at its end, choosing it what
+/// flipping the toggle would be, about `subject`.
 pub fn menu_rows(
     state: &yapfast_core::application::AppState,
     slot: Slot,
@@ -846,7 +848,8 @@ pub fn menu_rows(
             continue;
         };
         for cell in drawn.tree.rows.iter().flat_map(|row| &row.cells) {
-            if cell.kind != Kind::Button || !cell.enabled {
+            let toggle = cell.kind == Kind::Toggle;
+            if !(cell.kind == Kind::Button || toggle) || !cell.enabled {
                 continue;
             }
             rows.push(crate::menus::MenuRow {
@@ -858,7 +861,11 @@ pub fn menu_rows(
                     },
                     Act::Set {
                         id: cell.id.clone(),
-                        value: String::new(),
+                        value: if toggle {
+                            (!cell.checked).to_string()
+                        } else {
+                            String::new()
+                        },
                     },
                 ),
                 label: cell
@@ -867,14 +874,21 @@ pub fn menu_rows(
                     .take(ui::LABEL_CHARS)
                     .collect::<String>()
                     .into(),
-                icon: crate::plugin_tree::kit_icon(&cell.icon),
-                danger: false,
+                icon: Some(
+                    crate::plugin_tree::kit_icon(&cell.icon)
+                        .unwrap_or(crate::pictures::Icon::Plugins),
+                ),
+                danger: cell.variant == ui::Variant::Danger,
                 // The first of them under a line, after Yapfast's own.
                 separated: rows.is_empty(),
                 disabled: false,
                 // Whose row it is, so no plugin's row passes for Yapfast's own.
                 subtitle: Some(plugin.name.clone().into()),
-                check: Default::default(),
+                check: if toggle {
+                    crate::controls::Check::Box(cell.checked)
+                } else {
+                    crate::controls::Check::None
+                },
                 key: String::new(),
                 submenu: Vec::new(),
                 side: Vec::new(),

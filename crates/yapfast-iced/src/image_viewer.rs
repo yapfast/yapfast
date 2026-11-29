@@ -424,6 +424,17 @@ pub(crate) fn media_menu(app: &mut App, item: String, index: usize, video: bool)
         return iced::widget::operation::focus(crate::app::NOBODY);
     }
     if let Some(menu) = &mut app.win.menu {
+        // A plugin's rows go with the message's plugins' rows, at the menu's
+        // end, and are tidied as those are (one line over a plugin's run,
+        // its name only where another row has its words).
+        #[cfg(feature = "plugins")]
+        let rows = {
+            let (plugins, own): (Vec<MenuRow>, Vec<MenuRow>) = rows
+                .into_iter()
+                .partition(|row| crate::menus::row_plugin(row).is_some());
+            menu.rows.extend(plugins);
+            own
+        };
         let mut extra = rows.into_iter();
         if let Some(first) = extra.next() {
             // Before Delete and Copy Message ID.
@@ -438,6 +449,10 @@ pub(crate) fn media_menu(app: &mut App, item: String, index: usize, video: bool)
             }];
             inserted.extend(extra);
             menu.rows.splice(at..at, inserted);
+        }
+        #[cfg(feature = "plugins")]
+        {
+            menu.rows = crate::menus::plugin_rows_tidied(std::mem::take(&mut menu.rows));
         }
     }
     task

@@ -1689,7 +1689,7 @@ impl<'a> View<'a> {
 
 /// The plugin whose row this is, for a row a plugin added.
 #[cfg(feature = "plugins")]
-fn row_plugin(row: &MenuRow) -> Option<&str> {
+pub(crate) fn row_plugin(row: &MenuRow) -> Option<&str> {
     match &row.act {
         MenuAct::Plugin(yapfast_core::plugins::Input::Menu { plugin, .. }) => Some(plugin),
         MenuAct::PluginAct(scope, _) => Some(&scope.plugin),
@@ -1704,7 +1704,7 @@ fn row_plugin(row: &MenuRow) -> Option<&str> {
 /// added twice (a plugin targeting both `user` and `user_profile`) shows
 /// once.
 #[cfg(feature = "plugins")]
-fn plugin_rows_tidied(mut rows: Vec<MenuRow>) -> Vec<MenuRow> {
+pub(crate) fn plugin_rows_tidied(mut rows: Vec<MenuRow>) -> Vec<MenuRow> {
     if !rows.iter().any(|row| row_plugin(row).is_some()) {
         return rows;
     }
