@@ -2995,6 +2995,7 @@ function ready(ws: Socket) {
   };
   return {
     v: 9,
+    geo_ordered_rtc_regions: voiceRegions.map((region) => region.id),
     user: {
       ...wireUser(ws.data.bea ? BEA : users.alice),
       email: ws.data.bea ? "bea@example.org" : world?.email ?? "alice@example.org",

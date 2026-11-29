@@ -335,6 +335,7 @@ impl Connection {
         call_media: bool,
     ) -> Result<Self> {
         let url = gateway_url(&identity.endpoint)?;
+        tracing::debug!(host = url.host_str(), "Discord assigned a voice server");
         let (mut ws, _) = timeout(HANDSHAKE, websocket::connect(url.as_str()))
             .await
             .context("the voice server didn't answer")?

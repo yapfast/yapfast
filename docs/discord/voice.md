@@ -27,6 +27,16 @@ on Linux and WASAPI on Windows, and libwebrtc's processing module; see the
 davey's change for Go Live groups is described in
 `vendor/davey/README.yapfast.md`.
 
+After signing in, Yapfast fetches Discord's RTC probe addresses and measures
+UDP round-trip time in parallel. It ranks responding regions by the median
+of up to three probes per region and refreshes the ranking hourly. A join
+uses the latest fresh ranking, followed by unmeasured regions from READY.
+Until there are fresh measurements, it uses Discord's geographic order
+from READY. Joining never waits for measurements. The first region and
+the full order go in the existing voice state request as
+`preferred_region` and `preferred_regions`. Discord assigns the endpoint
+and applies channel overrides or an ongoing call's existing allocation.
+
 Discord may move a call to another voice server, saying so with a new
 `VOICE_SERVER_UPDATE` while the call is connected. Yapfast connects the call
 there and it goes on. The old server may drop the connection before that
