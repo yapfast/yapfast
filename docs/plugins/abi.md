@@ -157,7 +157,7 @@ a log.
 | `yf_member_decorate` | `DecorateMemberRequest { server, room, member, name, own, bot, roles, role_names, owner, permissions }`: `role_names` in `roles`' order, `owner` whether they own the server, `permissions` their server-wide bits from @everyone and their roles as Discord writes them | `MemberBadge { text, tone }`, or `null` for none |
 | `yf_identity` | `IdentityRequest { person, server, name, username, own }` | An `Identity`, or `null` for none |
 | `yf_code_block` | `CodeBlockRequest { block, language, text }` | A list of spans, or `null` for none |
-| `yf_input` | `InputEvent`, one of `menu`, `widget`, `dismissed` or `keybind` | Nothing |
+| `yf_input` | `InputEvent`, one of `menu`, `widget`, `dismissed`, `keybind`, `clicked`, `overlay_frame`, `overlay_click` or `row_click` (`{ room, click }`, a click on a sidebar row the manifest's `row_clicks` takes) | Nothing |
 | `yf_call` | `HostCall { method, payload }` | `HostReturn` |
 | `yf_post` | `HostCall` | Nothing |
 

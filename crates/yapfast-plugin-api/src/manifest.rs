@@ -857,7 +857,16 @@ pub struct PluginManifest {
     /// The services it signs in to with its own app: `oauth.login`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub oauth: Vec<crate::account::OAuthDecl>,
+    /// The clicks on the sidebar's channel and DM rows it takes in place of
+    /// opening the room, each one of [`ROW_CLICKS`]: `channels.decorate`. A
+    /// plain click always opens the room.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub row_clicks: Vec<String>,
 }
+
+/// The clicks on a sidebar row a plugin may take: with Ctrl (Cmd on a Mac),
+/// Shift, Alt, Ctrl and Shift together, or the middle button.
+pub const ROW_CLICKS: [&str; 5] = ["ctrl", "shift", "alt", "ctrl+shift", "middle"];
 
 impl PluginManifest {
     /// Reads a manifest from its JSON text, refusing one newer than this build.
@@ -980,6 +989,16 @@ impl PluginManifest {
         };
         if !self.keybinds.is_empty() && !self.permissions.allows(Capability::Keybinds) {
             return Err(unpaired("keybinds", "keybinds"));
+        }
+        if !self.row_clicks.is_empty() && !self.permissions.allows(Capability::ChannelsDecorate) {
+            return Err(unpaired("row_clicks", "channels.decorate"));
+        }
+        for (at, click) in self.row_clicks.iter().enumerate() {
+            if !ROW_CLICKS.contains(&click.as_str()) || self.row_clicks[..at].contains(click) {
+                return Err(ManifestError::Name {
+                    field: "a row click, one of ctrl, shift, alt, ctrl+shift or middle,",
+                });
+            }
         }
         let mut actions: Vec<&str> = Vec::new();
         for keybind in &self.keybinds {

@@ -317,6 +317,11 @@ pub enum InputEvent {
     /// `id` is the one it was given (empty when it named only a room). The
     /// click is the person's gesture for the plugin.
     Clicked { from: String, id: String },
+    /// The person clicked a channel or DM row of the sidebar in one of the
+    /// ways the manifest's `row_clicks` takes: Yapfast didn't open the room,
+    /// and the plugin does what it means. `click` is `ctrl`, `shift`, `alt`,
+    /// `ctrl+shift` or `middle`. It is the person's gesture.
+    RowClick { room: String, click: String },
 }
 
 /// What `yf_decorate` may answer: what to draw under a message, a line beside

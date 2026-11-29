@@ -829,6 +829,11 @@ impl<'a> super::View<'a> {
             Some(message) => area.on_press(message),
             None => area,
         };
+        // A middle click a plugin may take (`row_clicks`).
+        let area = match &menu {
+            Some(room) => area.on_middle_press(Message::Side(Event::Middle(room.clone()))),
+            None => area,
+        };
         match menu {
             Some(room) => {
                 let spot = self.cx.pressed;
@@ -1470,6 +1475,11 @@ pub(crate) fn listed_row_face<'a>(
         .on_exit(Message::Side(Event::Point(id, false)));
     let area = match message {
         Some(message) => area.on_press(message),
+        None => area,
+    };
+    // A middle click a plugin may take (`row_clicks`).
+    let area = match &menu {
+        Some(room) => area.on_middle_press(Message::Side(Event::Middle(room.clone()))),
         None => area,
     };
     match menu {

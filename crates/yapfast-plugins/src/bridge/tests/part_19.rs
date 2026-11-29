@@ -219,3 +219,41 @@ fn showing_a_room_beside_needs_a_click_and_closing_it_doesnt() {
         "{notice:?}"
     );
 }
+
+/// A click on a sidebar row goes to the plugin whose manifest takes it, and
+/// to no other; a plugin without the capability can't name one at all.
+#[test]
+fn a_row_click_is_taken_only_by_a_plugin_that_names_it() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(
+        directory.path(),
+        r#"{"api":1,"id":"com.example.split","name":"Split","version":"1.0.0",
+            "wasm":"plugin.wasm","row_clicks":["ctrl","middle"],
+            "permissions":{"capabilities":["channels.decorate"]}}"#,
+        b"not a real module",
+    );
+    let (wake, _notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    assert_eq!(shared.row_click_taker("ctrl"), Some(plugin.clone()));
+    assert_eq!(shared.row_click_taker("middle"), Some(plugin));
+    assert_eq!(shared.row_click_taker("shift"), None);
+    assert_eq!(shared.row_click_taker("plain"), None);
+    assert!(
+        yapfast_plugin_api::PluginManifest::parse(
+            r#"{"api":1,"id":"com.example.split","name":"Split","version":"1.0.0",
+                "wasm":"plugin.wasm","row_clicks":["ctrl"],
+                "permissions":{"capabilities":[]}}"#
+        )
+        .is_err(),
+        "row_clicks needs channels.decorate"
+    );
+    assert!(
+        yapfast_plugin_api::PluginManifest::parse(
+            r#"{"api":1,"id":"com.example.split","name":"Split","version":"1.0.0",
+                "wasm":"plugin.wasm","row_clicks":["left"],
+                "permissions":{"capabilities":["channels.decorate"]}}"#
+        )
+        .is_err(),
+        "a plain click is never a plugin's"
+    );
+}

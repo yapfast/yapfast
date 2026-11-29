@@ -321,6 +321,22 @@ person may choose a file of their own (WAV, Ogg or MP3, up to 16 MiB) in place
 of the plugin's, kept in the plugin's data folder, and go back to the plugin's
 sound.
 
+## Clicks on the channel list
+
+```json
+"row_clicks": ["ctrl", "middle"]
+```
+
+`row_clicks`, with `channels.decorate`, names the clicks on the sidebar's
+channel and DM rows the plugin takes in place of the room opening: `ctrl`
+(Cmd on a Mac), `shift`, `alt`, `ctrl+shift` and `middle`. A plain click always
+opens the room, so no plugin can stop the list working. A click it takes
+arrives at `yf_input` as `{ "kind": "row_click", "room": …, "click": "ctrl" }`
+and is the person's gesture, so the plugin may answer it with
+`ui.open_beside`, `discord.open_room` or anything else a click allows. When two
+enabled plugins name the same click, the first in the plugin list takes it; a
+plugin turned off where the person is takes none there.
+
 ## Signing in to a service
 
 ```json

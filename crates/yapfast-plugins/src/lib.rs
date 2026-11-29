@@ -106,6 +106,13 @@ pub enum Input {
         id: String,
         room: Option<String>,
     },
+    /// Clicked a channel or DM row of the sidebar in a way the plugin's
+    /// manifest takes (`row_clicks`), in place of opening it.
+    RowClick {
+        plugin: String,
+        room: String,
+        click: String,
+    },
 }
 
 /// The parts of a plugin's manifest the interface reads. The file is strict

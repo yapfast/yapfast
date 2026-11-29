@@ -241,6 +241,10 @@ pub enum InputEvent {
     /// was clicked: `from` is `toast` or `notification`, `id` the one given
     /// (empty for a room alone). It is the person's gesture.
     Clicked { from: String, id: String },
+    /// A channel or DM row of the sidebar was clicked in one of the ways the
+    /// manifest's `row_clicks` takes (`ctrl`, `shift`, `alt`, `ctrl+shift`,
+    /// `middle`), in place of the room opening. It is the person's gesture.
+    RowClick { room: String, click: String },
 }
 
 /// What `yf_event` is given, in one call.
