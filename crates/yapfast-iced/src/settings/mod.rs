@@ -55,6 +55,8 @@ use crate::{
 
 use appearance::Editor;
 #[cfg(all(test, feature = "plugins"))]
+pub use pages::BringEvent;
+#[cfg(all(test, feature = "plugins"))]
 pub use pages::DevTab;
 #[cfg(all(test, feature = "plugins"))]
 pub use pages::MarketSort;

@@ -36,6 +36,8 @@ mod notifications;
 mod plugins;
 mod streamer;
 #[cfg(all(test, feature = "plugins"))]
+pub use plugins::BringEvent;
+#[cfg(all(test, feature = "plugins"))]
 pub use plugins::DevTab;
 #[cfg(all(test, feature = "plugins"))]
 pub use plugins::MarketSort;

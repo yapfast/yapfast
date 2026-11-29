@@ -59,13 +59,21 @@ mod search;
 #[cfg(feature = "plugins")]
 pub use search::{found_settings, result_row as found_row, reveal};
 
-/// Which of the page's four tabs shows.
+#[cfg(feature = "plugins")]
+mod bring;
+#[cfg(feature = "plugins")]
+pub use bring::{BringEvent, BringPage};
+
+/// Which of the page's tabs shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
     Installed,
     Marketplace,
     FromUrl,
+    /// Bringing plugins over from another client; hidden with Advanced's
+    /// switch.
+    FromClient,
     Advanced,
 }
 
@@ -74,10 +82,11 @@ impl Tab {
         not(feature = "plugins"),
         allow(dead_code, reason = "a build without the plugin system draws no tab")
     )]
-    const ALL: [Tab; 4] = [
+    const ALL: [Tab; 5] = [
         Tab::Installed,
         Tab::Marketplace,
         Tab::FromUrl,
+        Tab::FromClient,
         Tab::Advanced,
     ];
 
@@ -90,6 +99,7 @@ impl Tab {
             Tab::Installed => "Installed",
             Tab::Marketplace => "Marketplace",
             Tab::FromUrl => "From a URL",
+            Tab::FromClient => "From another client",
             Tab::Advanced => "Advanced",
         }
     }
@@ -178,6 +188,9 @@ pub struct PluginPage {
     pub bulk_leave_off: bool,
     /// Uninstalling the ticked plugins is asked first.
     pub bulk_uninstalling: bool,
+    /// From another client's tab, while it is open.
+    #[cfg(feature = "plugins")]
+    pub bring: BringPage,
     /// The red install dialog's box, ticked: a plugin asking for a powerful
     /// permission installs only once the person said they understand.
     pub powerful_confirmed: bool,
@@ -455,6 +468,9 @@ pub enum PluginEvent {
         id: String,
         key: String,
     },
+    /// From another client's tab, its hint and its switch.
+    #[cfg(feature = "plugins")]
+    Bring(BringEvent),
 }
 
 /// The orders the Installed tab lists plugins in, within its on and off
@@ -705,6 +721,19 @@ pub(in crate::settings) fn plugin_dialog(event: &PluginEvent) -> Option<Task<Mes
                 None => Message::Nothing,
             },
         )),
+        PluginEvent::Bring(BringEvent::ChooseFolder) => Some(Task::perform(
+            async {
+                rfd::AsyncFileDialog::new()
+                    .set_title("Choose another client's folder")
+                    .pick_folder()
+                    .await
+                    .map(|folder| folder.path().to_owned())
+            },
+            |path| match path {
+                Some(path) => plugin_message(PluginEvent::Bring(BringEvent::Folder(path))),
+                None => Message::Nothing,
+            },
+        )),
         PluginEvent::CopyToken(token) => Some(iced::clipboard::write(token.clone())),
         PluginEvent::CopySandboxCheck(report) => Some(iced::clipboard::write(report.clone())),
         PluginEvent::PickSound { id, event } => {
@@ -782,8 +811,26 @@ impl Settings {
                 }
                 PluginEvent::Tab(tab) => {
                     self.plugins.leave_picking();
+                    // Leaving the tab forgets what it read from other
+                    // clients, unless plugins are still coming over.
+                    if self.plugins.tab == Tab::FromClient
+                        && tab != Tab::FromClient
+                        && !matches!(
+                            self.plugins.view(&cx.client.app).bring.run,
+                            page::BringRun::Working { .. }
+                        )
+                    {
+                        self.plugins.bring = BringPage::default();
+                        cx.plugin_request(Request::ForgetClients);
+                    }
                     self.plugins.tab = tab;
-                    if tab == Tab::Marketplace && !self.plugins.asked {
+                    // Found once, the hint on Installed has done its job.
+                    if tab == Tab::FromClient && !cx.layout.plugin_bring_hint_closed {
+                        cx.layout.plugin_bring_hint_closed = true;
+                        cx.keep("plugin_bring_hint_closed", true);
+                    }
+                    // Matching their plugins needs the marketplace too.
+                    if matches!(tab, Tab::Marketplace | Tab::FromClient) && !self.plugins.asked {
                         self.plugins.asked = true;
                         cx.plugin_request(Request::LoadCatalog);
                     }
@@ -1212,6 +1259,7 @@ impl Settings {
                     self.plugins.found = Some(key);
                     return;
                 }
+                PluginEvent::Bring(event) => self.bring_event(event, cx),
             }
             // The form borrows from what is kept here, so it is taken again
             // after every change the runtime may have answered.
@@ -1522,10 +1570,18 @@ impl<'a> Page<'a> {
             parts.push(line);
         }
         parts.push(self.tabs());
-        match self.s.plugins.tab {
-            Tab::Installed => parts.extend(self.plugin_installed_tab(theme, &view)),
+        let tab = match self.s.plugins.tab {
+            Tab::FromClient if self.cx.layout.plugin_bring_hidden => Tab::Installed,
+            tab => tab,
+        };
+        match tab {
+            Tab::Installed => {
+                parts.extend(self.bring_hint(theme));
+                parts.extend(self.plugin_installed_tab(theme, &view));
+            }
             Tab::Marketplace => parts.extend(self.marketplace_tab(theme, &view)),
             Tab::FromUrl => parts.extend(self.url_tab(theme, &view.find)),
+            Tab::FromClient => parts.extend(self.bring_tab(theme, &view)),
             Tab::Advanced => parts.extend(self.advanced(theme, &view.advanced)),
         }
         parts
@@ -1536,6 +1592,9 @@ impl<'a> Page<'a> {
         let theme = self.cx.look.theme;
         let mut row = row![].spacing(4).align_y(Alignment::Center);
         for tab in Tab::ALL {
+            if tab == Tab::FromClient && self.cx.layout.plugin_bring_hidden {
+                continue;
+            }
             let chosen = self.s.plugins.tab == tab;
             let ink = if chosen { theme.text } else { theme.muted };
             row = row.push(
@@ -2511,6 +2570,7 @@ impl<'a> Page<'a> {
                 )
                 .view(look)]
             }),
+            self.bring_switch(),
         ]
     }
 

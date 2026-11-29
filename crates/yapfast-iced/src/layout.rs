@@ -127,6 +127,11 @@ pub struct Layout {
     /// under styled words), as well as on hover. Off by default: plugins'
     /// drawings look as Yapfast's own, and say whose they are on hover.
     pub plugin_credits: bool,
+    /// Settings → Plugins' "From another client": its hint on Installed was
+    /// closed, and the whole of it hidden (Advanced). Nothing of another
+    /// client's is kept, only these two choices.
+    pub plugin_bring_hint_closed: bool,
+    pub plugin_bring_hidden: bool,
     /// A marketplace plugin that asks for nothing risky installs without its
     /// review (Settings → Plugins → Advanced); reviewed first until turned on.
     pub plugin_skip_review: bool,
