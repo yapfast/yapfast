@@ -212,7 +212,9 @@ slash command, where one may write, is written in the composer
   many lines as its width asks; after the last one, Discord's add
   button (34 by 30 px, a smiling face with a plus, its edge lit under the
   pointer) opens the reaction picker where a new reaction may be added. A click on one adds this account's
-  reaction or takes it back. What the channel allows comes from the core
+  reaction or takes it back, while hovering it shows who reacted in a
+  tooltip above the chip that stays open as the pointer crosses into it
+  and opens View Reactions on that reaction when clicked. What the channel allows comes from the core
   (`reacts_in`): where it allows none, as while timed out, a chip takes
   no click; where it allows only reactions already there, as without Add
   Reactions, the hover bar, the menu and the `+` key offer no new one.
