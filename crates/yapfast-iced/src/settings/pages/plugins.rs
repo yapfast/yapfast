@@ -344,6 +344,8 @@ pub enum PluginEvent {
     /// The corner's warning when a plugin nears Discord's rate limits.
     SetRateWarnings(bool),
     SetCredits(bool),
+    SetMenuRows(u32),
+    Unpin(String),
 }
 
 /// The orders the Installed tab lists plugins in, within its on and off
@@ -863,6 +865,15 @@ impl Settings {
                 PluginEvent::SetCredits(on) => {
                     cx.layout.plugin_credits = on;
                     cx.keep("plugin_credits", on);
+                }
+                PluginEvent::SetMenuRows(rows) => {
+                    self.plugins.dropdown = None;
+                    cx.layout.plugin_menu_rows = Some(rows);
+                    cx.keep("plugin_menu_rows", rows);
+                }
+                PluginEvent::Unpin(key) => {
+                    cx.layout.plugin_menu_pins.retain(|pinned| *pinned != key);
+                    cx.keep("plugin_menu_pins", &cx.layout.plugin_menu_pins);
                 }
                 PluginEvent::SetHeavyCpu(percent) => {
                     self.plugins.dropdown = None;
@@ -1449,6 +1460,74 @@ impl<'a> Page<'a> {
         parts
     }
 
+    /// How many plugins' rows a menu shows before More from plugins, and the
+    /// rows pinned to show whatever the count (a right click on a plugin's
+    /// row in a menu pins it), each with Unpin.
+    #[cfg(feature = "plugins")]
+    fn menu_rows_settings(self, theme: &Theme) -> Vec<Element<'a, Message>> {
+        const COUNTS: [u32; 6] = [3, 4, 6, 8, 12, 0];
+        let look = self.cx.look;
+        let shown = self
+            .cx
+            .layout
+            .plugin_menu_rows
+            .unwrap_or(crate::menus::PLUGIN_ROWS);
+        let chosen = self.s.plugins.dropdown.as_deref() == Some("menu-rows");
+        let mut parts = vec![list_row(
+            labelled(
+                theme,
+                "Plugin rows in a menu",
+                "Past this many, plugins' rows fold under More from plugins. Right-click a \
+                 plugin's row in a menu to pin it so it always shows.",
+            ),
+            Some(
+                form::dropdown(
+                    COUNTS
+                        .iter()
+                        .map(|count| {
+                            if *count == 0 {
+                                "All".to_owned()
+                            } else {
+                                count.to_string()
+                            }
+                        })
+                        .collect(),
+                    COUNTS.iter().position(|count| *count == shown),
+                    chosen,
+                    plugin_message(PluginEvent::Dropdown(if chosen {
+                        None
+                    } else {
+                        Some("menu-rows".to_owned())
+                    })),
+                    move |index| {
+                        plugin_message(PluginEvent::SetMenuRows(
+                            COUNTS.get(index).copied().unwrap_or(shown),
+                        ))
+                    },
+                )
+                .width(Length::Fixed(ACTIONS))
+                .view(look),
+            ),
+        )];
+        for key in &self.cx.layout.plugin_menu_pins {
+            let (plugin, words) = key.split_once('\u{1f}').unwrap_or(("", key.as_str()));
+            parts.push(list_row(
+                labelled(theme, words, plugin),
+                Some(
+                    controls::action(
+                        theme,
+                        "Unpin",
+                        controls::Kind::Ghost,
+                        Some(plugin_message(PluginEvent::Unpin(key.clone()))),
+                    )
+                    .small()
+                    .into(),
+                ),
+            ));
+        }
+        parts
+    }
+
     #[cfg(feature = "plugins")]
     fn advanced(self, theme: &Theme, advanced: &Advanced) -> Vec<Element<'a, Message>> {
         let look = self.cx.look;
@@ -1650,7 +1729,9 @@ impl<'a> Page<'a> {
                      notices, dialogs and picker tabs, and under words it styled. Off, they \
                      look as Yapfast's own, and pointing at one names its plugin.",
                 )
-                .view(look)],
+                .view(look)]
+                .into_iter()
+                .chain(self.menu_rows_settings(theme)),
             ),
             section(
                 theme,

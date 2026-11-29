@@ -83,14 +83,20 @@ pub struct Menu {
     /// How wide its rows need it, and each row's submenu, measured once
     /// as it first shows: the words don't change while it's open.
     pub fits: std::cell::OnceCell<Vec<f32>>,
+    /// Plugins' rows past the menu's few ([`plugin_rows_shown`]), which its
+    /// More from plugins row opens under itself.
+    #[cfg(feature = "plugins")]
+    pub more_plugins: Vec<MenuRow>,
 }
 
 impl Menu {
     /// A menu of `rows` opening at the pointer at `at`.
     pub fn new(at: Point, rows: Vec<MenuRow>) -> Self {
         #[cfg(feature = "plugins")]
-        let rows = plugin_rows_tidied(rows);
+        let (rows, more_plugins) = plugin_rows_folded(plugin_rows_tidied(rows));
         Self {
+            #[cfg(feature = "plugins")]
+            more_plugins,
             at,
             rows,
             lit: None,
@@ -190,6 +196,10 @@ pub enum MenuAct {
     /// off in the menu's place.
     #[cfg(feature = "plugins")]
     PluginHere,
+    /// The row plugins' rows past a menu's few fold under: it opens them
+    /// under itself, in the same menu, and shuts them.
+    #[cfg(feature = "plugins")]
+    MorePlugins,
     AddReaction,
     ViewReactions,
     Edit,
@@ -349,6 +359,9 @@ pub enum Event {
     Choose(usize),
     /// A menu taller than the window was scrolled this far down.
     Scrolled(f32),
+    /// A right click on a plugin's row: pinned to always show, or unpinned.
+    #[cfg(feature = "plugins")]
+    Pin(usize),
     /// The open submenu's row under the pointer, or chosen.
     SubLight(usize),
     SubChoose(usize),
@@ -413,6 +426,11 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             if let Some(menu) = &mut app.win.menu {
                 menu.scrolled = down;
             }
+            Task::none()
+        }
+        #[cfg(feature = "plugins")]
+        Event::Pin(index) => {
+            toggle_pin(app, index);
             Task::none()
         }
         Event::Act(act, item, at) => self::act(app, act, item, at, None),
@@ -717,6 +735,12 @@ pub fn choose(app: &mut App, index: usize) -> Task<Message> {
         fold_plugins(app, index);
         return Task::none();
     }
+    // So does More from plugins.
+    #[cfg(feature = "plugins")]
+    if matches!(row.act, MenuAct::MorePlugins) {
+        fold_more_plugins(app, index);
+        return Task::none();
+    }
     // One with a submenu opens it, unless clicking it does its own thing.
     if !row.submenu.is_empty() {
         match row.click.clone() {
@@ -907,7 +931,7 @@ fn carry_out(app: &mut App, row: &MenuRow, ticked: Option<bool>, stays: bool) ->
             focus
         }
         #[cfg(feature = "plugins")]
-        MenuAct::PluginsHere => focus,
+        MenuAct::PluginsHere | MenuAct::MorePlugins => focus,
         #[cfg(feature = "plugins")]
         MenuAct::PluginHere => {
             let (Ok(plugin), Some(place)) = (
@@ -1067,7 +1091,7 @@ pub fn act(
     match act {
         // A place's menu carries these out itself (`carry_out`).
         #[cfg(feature = "plugins")]
-        MenuAct::PluginsHere | MenuAct::PluginHere => focus,
+        MenuAct::PluginsHere | MenuAct::PluginHere | MenuAct::MorePlugins => focus,
         #[cfg(feature = "plugins")]
         MenuAct::Plugin(input) => {
             app.client.dispatch(Action::PluginInput(input));
@@ -1428,14 +1452,20 @@ impl<'a> View<'a> {
             let lit =
                 (menu.lit == Some(index) && menu.sub_lit.is_none()) || menu.sub == Some(index);
             let light = Light::Lit(lit && !entry.disabled);
-            rows = rows.push(
-                mouse_area(self.cx.look.context_item(
-                    self.menu_entry(entry, slot),
-                    light,
-                    Message::Menu(Event::Choose(index)),
-                ))
-                .on_enter(Message::Menu(Event::Light(index))),
-            );
+            let shown = mouse_area(self.cx.look.context_item(
+                self.menu_entry(entry, slot),
+                light,
+                Message::Menu(Event::Choose(index)),
+            ))
+            .on_enter(Message::Menu(Event::Light(index)));
+            // A plugin's row pins or unpins with a right click.
+            #[cfg(feature = "plugins")]
+            let shown = if row_plugin(entry).is_some() {
+                shown.on_right_press(Message::Menu(Event::Pin(index)))
+            } else {
+                shown
+            };
+            rows = rows.push(shown);
             if menu.sub == Some(index) {
                 sub_child = Some(children);
             }
@@ -1725,9 +1755,13 @@ pub(crate) fn plugin_rows_tidied(mut rows: Vec<MenuRow>) -> Vec<MenuRow> {
         let Some(plugin) = row_plugin(&rows[at]).map(str::to_owned) else {
             continue;
         };
-        if at > 0 && row_plugin(&rows[at - 1]) == Some(plugin.as_str()) {
+        // All plugins' rows are one section after the menu's own, under one
+        // line, as an app's rows are in Discord's menus: no line between
+        // one plugin's rows and the next's.
+        if at > 0 && row_plugin(&rows[at - 1]).is_some() {
             rows[at].separated = false;
         }
+        let _ = plugin;
         let shared = words
             .iter()
             .enumerate()
@@ -1737,6 +1771,149 @@ pub(crate) fn plugin_rows_tidied(mut rows: Vec<MenuRow>) -> Vec<MenuRow> {
         }
     }
     rows
+}
+
+/// How many plugins' rows a menu shows before the rest fold under More from
+/// plugins, unless Settings says otherwise (`plugin_menu_rows`).
+#[cfg(feature = "plugins")]
+pub const PLUGIN_ROWS: u32 = 6;
+
+#[cfg(feature = "plugins")]
+thread_local! {
+    /// What `layout.json` says of plugins' menu rows, for [`Menu::new`],
+    /// which is built without the window's state at hand: how many show
+    /// (0 for all) and the rows pinned to always show. The window runs on
+    /// one thread.
+    static MENU_PLUGINS: std::cell::RefCell<(u32, Vec<String>)> =
+        const { std::cell::RefCell::new((PLUGIN_ROWS, Vec::new())) };
+}
+
+/// Brings what menus read of the plugins' rows up to `layout`.
+#[cfg(feature = "plugins")]
+pub fn keep_plugin_rows(layout: &crate::layout::Layout) {
+    MENU_PLUGINS.with(|kept| {
+        let shown = layout.plugin_menu_rows.unwrap_or(PLUGIN_ROWS);
+        let mut kept = kept.borrow_mut();
+        if kept.0 != shown || kept.1 != layout.plugin_menu_pins {
+            *kept = (shown, layout.plugin_menu_pins.clone());
+        }
+    });
+}
+
+/// How a plugin's row is named among the pinned: its plugin and its words.
+#[cfg(feature = "plugins")]
+pub fn pin_key(row: &MenuRow) -> Option<String> {
+    Some(format!("{}\u{1f}{}", row_plugin(row)?, row.label))
+}
+
+/// Folds plugins' rows past the menu's few under one More from plugins
+/// row, at the end of their section, which opens them under itself: a
+/// hundred plugins' rows don't run a menu off the window. Rows pinned in
+/// Settings, or with a right click, always show, then the first rows in the
+/// menu's order up to the few; the rest keep their order under the fold.
+#[cfg(feature = "plugins")]
+fn plugin_rows_folded(mut rows: Vec<MenuRow>) -> (Vec<MenuRow>, Vec<MenuRow>) {
+    let (shown, pins) = MENU_PLUGINS.with(|kept| kept.borrow().clone());
+    let plugin_rows = rows.iter().filter(|row| row_plugin(row).is_some()).count();
+    if shown == 0 || plugin_rows <= shown as usize {
+        return (rows, Vec::new());
+    }
+    let pinned = |row: &MenuRow| pin_key(row).is_some_and(|key| pins.contains(&key));
+    let mut room = (shown as usize).saturating_sub(rows.iter().filter(|row| pinned(row)).count());
+    let mut more = Vec::new();
+    let mut kept = Vec::with_capacity(rows.len());
+    let mut last_plugin = None;
+    for row in rows.drain(..) {
+        if row_plugin(&row).is_none() {
+            kept.push(row);
+            continue;
+        }
+        if pinned(&row) {
+            last_plugin = Some(kept.len());
+            kept.push(row);
+        } else if room > 0 {
+            room -= 1;
+            last_plugin = Some(kept.len());
+            kept.push(row);
+        } else {
+            more.push(MenuRow {
+                separated: false,
+                ..row
+            });
+        }
+    }
+    if more.is_empty() {
+        return (kept, more);
+    }
+    let at = last_plugin.map_or(kept.len(), |at| at + 1);
+    kept.insert(
+        at,
+        MenuRow {
+            icon: Some(Icon::Plugins),
+            separated: last_plugin.is_none(),
+            check: crate::controls::Check::Fold(false),
+            ..MenuRow::plain(
+                MenuAct::MorePlugins,
+                format!("{} more from plugins", more.len()),
+            )
+        },
+    );
+    (kept, more)
+}
+
+/// Opens the plugins' rows folded under More from plugins at `index` under
+/// it, or shuts them, in the same menu.
+#[cfg(feature = "plugins")]
+fn fold_more_plugins(app: &mut App, index: usize) {
+    let Some(menu) = app.win.menu.as_mut() else {
+        return;
+    };
+    let Some(row) = menu.rows.get_mut(index) else {
+        return;
+    };
+    let crate::controls::Check::Fold(open) = row.check else {
+        return;
+    };
+    row.check = crate::controls::Check::Fold(!open);
+    let after = index + 1;
+    if open {
+        let end = (after + menu.more_plugins.len()).min(menu.rows.len());
+        menu.rows.drain(after..end);
+    } else {
+        let rows = menu.more_plugins.clone();
+        menu.rows.splice(after..after, rows);
+    }
+    menu.lit = Some(index);
+    menu.fits = Default::default();
+}
+
+/// A right click on a plugin's row pins it to show in every menu before the
+/// fold, or unpins it, kept in `layout.json` (`plugin_menu_pins`).
+#[cfg(feature = "plugins")]
+pub fn toggle_pin(app: &mut App, index: usize) {
+    let Some(key) = app
+        .win
+        .menu
+        .as_ref()
+        .and_then(|menu| menu.rows.get(index))
+        .and_then(pin_key)
+    else {
+        return;
+    };
+    let pins = &mut app.layout.plugin_menu_pins;
+    match pins.iter().position(|pinned| *pinned == key) {
+        Some(at) => {
+            pins.remove(at);
+        }
+        None => pins.push(key),
+    }
+    crate::layout::store(
+        app.client.root(),
+        "plugin_menu_pins",
+        &app.layout.plugin_menu_pins,
+    );
+    keep_plugin_rows(&app.layout);
+    app.dirty = true;
 }
 
 /// A separator's height between rows, as `controls::menu_separator`
