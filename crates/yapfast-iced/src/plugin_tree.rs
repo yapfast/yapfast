@@ -581,7 +581,7 @@ fn cell_body<'a, M: Clone + 'a>(
         Kind::Title => text(cell.text.clone())
             .size(20)
             .font(BOLD)
-            .color(theme.text)
+            .color(ink)
             .into(),
         Kind::Code => {
             let ground = theme.sunken;
@@ -1071,11 +1071,8 @@ fn item<'a, M: Clone + 'a>(
     let mut words = column![
         text(cell.text.clone())
             .size(name_size)
-            .font(if compact {
-                crate::fonts::SEMIBOLD
-            } else {
-                REGULAR
-            })
+            // Semibold, as a list's names are (the friends list's).
+            .font(crate::fonts::SEMIBOLD)
             .color(if cell.enabled {
                 theme.text
             } else {
