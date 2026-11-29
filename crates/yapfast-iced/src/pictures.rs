@@ -1437,23 +1437,35 @@ impl<'a> crate::ctx::Ctx<'a> {
                         let unit = side / 16.0;
                         let x = layout.child.x + at.x;
                         let y = layout.child.y + at.y;
-                        for (left, top, width, height, ink) in [
-                            (0.0, 0.0, 16.0, 16.0, ring),
-                            (3.0, 3.0, 10.0, 10.0, crate::theme::mix(danger, live, dnd)),
-                            (8.0 - 3.0 * dnd, 7.0, 6.0 * dnd, 2.0, ring),
-                        ] {
-                            renderer.fill_quad(
-                                Quad {
-                                    bounds: Rectangle::new(
-                                        Point::new(x + left * unit, y + top * unit),
-                                        Size::new(width * unit, height * unit),
-                                    ),
-                                    border: iced::Border::default().rounded(height * unit / 2.0),
-                                    ..Quad::default()
-                                },
-                                ink,
-                            );
-                        }
+                        // Over the avatar's picture, as the dot's own
+                        // picture is: in one layer, quads go under pictures.
+                        // A layer clips to its own bounds only: to the
+                        // list's viewport too, for a row half out of it.
+                        let Some(dot) = Rectangle::new(Point::new(x, y), Size::new(side, side))
+                            .intersection(&layout.viewport)
+                        else {
+                            return;
+                        };
+                        renderer.with_layer(dot, |renderer| {
+                            for (left, top, width, height, ink) in [
+                                (0.0, 0.0, 16.0, 16.0, ring),
+                                (3.0, 3.0, 10.0, 10.0, crate::theme::mix(danger, live, dnd)),
+                                (8.0 - 3.0 * dnd, 7.0, 6.0 * dnd, 2.0, ring),
+                            ] {
+                                renderer.fill_quad(
+                                    Quad {
+                                        bounds: Rectangle::new(
+                                            Point::new(x + left * unit, y + top * unit),
+                                            Size::new(width * unit, height * unit),
+                                        ),
+                                        border: iced::Border::default()
+                                            .rounded(height * unit / 2.0),
+                                        ..Quad::default()
+                                    },
+                                    ink,
+                                );
+                            }
+                        });
                     },
                 ));
             } else {
