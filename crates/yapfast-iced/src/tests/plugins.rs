@@ -809,6 +809,32 @@ fn message_actions_and_menu_rows_name_the_message_by_its_timeline_id() {
     assert_eq!(subjects, vec![ITEM], "the menu's row names it by d:<id>");
 }
 
+/// A row a plugin's manifest adds to the message menu shows there, under
+/// the menu's own, and choosing it names the plugin and its plain action.
+#[test]
+fn a_manifest_menu_row_shows_in_the_message_menu() {
+    use crate::menus::MenuAct;
+    use yapfast_core::plugins::Input;
+
+    let (mut app, _data) = preview();
+    let source = folder_plugin_with(
+        r#""menus": [{ "target": "message", "label": "Answer with AI", "action": "answer" }],"#,
+    );
+    load(&mut app, source.path());
+    let index = app.timeline.messages.len() - 1;
+    let _ = crate::menus::open_menu(&mut app, index, iced::Point::new(100.0, 100.0));
+    let menu = app.win.menu.as_ref().expect("the message's menu");
+    let row = menu
+        .rows
+        .iter()
+        .find(|row| row.label == "Answer with AI")
+        .expect("the plugin's row");
+    let MenuAct::Plugin(Input::Menu { plugin, action, .. }) = &row.act else {
+        panic!("the plugin's act, not {:?}", row.act);
+    };
+    assert_eq!((plugin.as_str(), action.as_str()), (PLUGIN, "answer"));
+}
+
 /// An image cell on Discord's CDN (an avatar `people.get` gave) is asked of
 /// the core's picture store with the avatars on screen, needing no
 /// `images.web`, and shows once the store holds it.
