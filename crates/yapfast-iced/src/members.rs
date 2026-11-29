@@ -1530,17 +1530,25 @@ impl<'a> View<'a> {
     }
 
     fn active_motion(self) -> Option<&'a RosterMotion> {
-        self.s
-            .motion
-            .as_ref()
-            .filter(|_| !self.cx.layout.reduced_motion())
+        self.s.motion.as_ref().filter(|_| self.fades())
+    }
+
+    /// Whether rows fade, which they do by a cover in the list's solid
+    /// ground: not under Reduce Motion, nor over a theme's art or glass,
+    /// which a cover would hide.
+    fn fades(self) -> bool {
+        !self.cx.layout.reduced_motion()
+            && !self.cx.themes.decorates(
+                &self.cx.look.theme.id,
+                yapfast_core::themes::package::art::ArtSurface::Members,
+            )
     }
 
     fn loading_list(self, list: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
         use crate::widgets::motion;
         let theme = self.cx.look.theme;
         let ready = self.cx.state.members.is_some();
-        let enabled = !self.cx.layout.reduced_motion();
+        let enabled = self.fades();
         let placeholder = move |renderer: &mut iced::Renderer, bounds: Rectangle, opacity| {
             use iced::advanced::Renderer as _;
             renderer.with_layer(bounds, |renderer| {

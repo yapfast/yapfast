@@ -535,7 +535,14 @@ impl App {
             }
             None => Vec::new(),
         };
-        if self.layout.reduced_motion() || members.is_none() || self.roster.room != state.selected {
+        // Rows fade by a cover in the list's solid ground, which would hide
+        // a theme's art or glass under it: there they come and go at once.
+        let fades = !self.layout.reduced_motion()
+            && !self.themes.decorates(
+                &self.theme.id,
+                yapfast_core::themes::package::art::ArtSurface::Members,
+            );
+        if !fades || members.is_none() || self.roster.room != state.selected {
             self.roster.motion = None;
         } else if self
             .roster

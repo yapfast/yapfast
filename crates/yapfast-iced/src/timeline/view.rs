@@ -54,19 +54,28 @@ pub fn unread_label(unread: &[Arc<ChatMessage>], more: bool) -> String {
 pub(crate) fn timeline<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let ready = !ctx.lanes.timeline.messages.is_empty() || ctx.lanes.timeline.edge.ready;
     let list = timeline_content(ctx);
-    reveal_messages(ctx, list, ready)
+    // A theme's art or glass under the chat shows through the list; the
+    // fade's solid cover would hide it, so the messages come in at once.
+    let bare = ctx.themes.decorates(
+        &ctx.look.theme.id,
+        yapfast_core::themes::package::art::ArtSurface::Chat,
+    );
+    reveal_messages(ctx, list, ready, !bare)
 }
 
+/// Messages fading in over their skeleton once `ready`, on the chat's
+/// solid ground; `fades` false (or Reduce Motion) shows them at once.
 pub(crate) fn reveal_messages<'a>(
     ctx: crate::ctx::Ctx<'a>,
     list: Element<'a, Message>,
     ready: bool,
+    fades: bool,
 ) -> Element<'a, Message> {
     crate::widgets::motion::loaded(
         list,
         ready,
         ctx.look.theme.chat,
-        !ctx.layout.reduced_motion(),
+        fades && !ctx.layout.reduced_motion(),
         message_placeholder(ctx.look.theme.raised),
     )
 }

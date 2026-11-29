@@ -890,6 +890,7 @@ pub fn aside_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> 
             ctx,
             aside_list(ctx, aside),
             aside.ready || !aside.messages.is_empty(),
+            true,
         ),
         aside_composer(ctx, aside),
     ];
