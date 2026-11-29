@@ -125,6 +125,21 @@ pub(super) fn curated_actions()
             },
         ),
         (
+            call::method::VOICE_JOIN,
+            serde_json::json!({ "room": "room-1", "video": true }),
+            Some(Capability::VoiceControl),
+            AppCall::VoiceJoin {
+                room: "room-1".into(),
+                video: true,
+            },
+        ),
+        (
+            call::method::VOICE_LEAVE,
+            serde_json::json!({}),
+            Some(Capability::VoiceControl),
+            AppCall::VoiceLeave,
+        ),
+        (
             call::method::UI_CLOSE_BESIDE,
             serde_json::json!({}),
             None,

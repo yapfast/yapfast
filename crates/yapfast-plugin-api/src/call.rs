@@ -146,6 +146,10 @@ pub mod method {
     // under `voice.control`, as the Voice & video page changes them.
     pub const VOICE_SETTINGS: &str = "voice.settings";
     pub const VOICE_SET: &str = "voice.set";
+    // Joining a voice channel's call, or a DM's, as a click on it does, and
+    // leaving the call: `voice.control`, behind a click.
+    pub const VOICE_JOIN: &str = "voice.join";
+    pub const VOICE_LEAVE: &str = "voice.leave";
     pub const FILES_SAVE: &str = "files.save";
     pub const FILES_OPEN: &str = "files.open";
     pub const ASSETS_LIST: &str = "assets.list";
@@ -226,7 +230,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 130] = [
+    pub const ALL: [&str; 132] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -312,6 +316,8 @@ pub mod method {
         VOICE_STATE,
         VOICE_SETTINGS,
         VOICE_SET,
+        VOICE_JOIN,
+        VOICE_LEAVE,
         FILES_SAVE,
         FILES_OPEN,
         ASSETS_LIST,
@@ -2094,6 +2100,16 @@ pub struct OpenProfile {
     pub person: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<String>,
+}
+
+/// `voice.join`: the voice channel or DM whose call to join, and whether the
+/// camera goes on once it connects.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VoiceJoin {
+    pub room: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub video: bool,
 }
 
 /// `ui.open_beside`: the room to show beside the open conversation.

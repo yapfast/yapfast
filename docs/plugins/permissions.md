@@ -42,7 +42,7 @@ audio capabilities, which share one line.
 | `files.save` | Hand the person a file to save, through the system's save dialog | Saves files where you choose |
 | `files.open` | Read a file the person picks in the system's open dialog, up to 64 MB, copied for it | Reads files you pick for it |
 | `voice.read` | The call: who is in it, who speaks, mute, deafen, screens and cameras; the person's microphone, speakers, volumes and noise suppression | Sees your calls |
-| `voice.control` | Change the microphone and speakers, their volumes and noise suppression, as the Voice & video page does | Changes your microphone, speakers and their volumes |
+| `voice.control` | Change the microphone and speakers, their volumes and noise suppression, as the Voice & video page does; join a call (`voice.join`, on a click) and leave it | Changes your microphone, speakers, their volumes and noise suppression, and can join or leave calls for you |
 | `audio.play`, `audio.speak` | Play a sound, speak text through the OS | Plays sounds and speech |
 | `microphone` | Record the microphone as Ogg Opus or PCM, asked about the first time, with a red bar while it does | Records your microphone when it asks: you're asked the first time, and a red bar shows while it does, with Stop |
 | `notifications` | OS notifications | Shows notifications |
@@ -253,7 +253,7 @@ the hosts their `link-hosts` list; `switcher_rank` asks the first plugin with
 | `room_selected`, `server_join`, `server_remove`, `group_dm_remove`, `beside_change` | `servers.read` |
 | `game_start`, `game_stop` | `activity.read` |
 | `composer_change` | `drafts.read` |
-| `voice_state`, `speaking` | `voice.read` |
+| `voice_state`, `speaking`, `voice_join`, `voice_leave` | `voice.read` |
 | `presence`, `member_join`, `member_leave` | `people.read` |
 | `relationship_add`, `relationship_remove`, `relationship_request` | `relationships.read` |
 | `startup_timing` | `app.timing` |
@@ -341,6 +341,8 @@ using another plugin's button, is no gesture for this one.
 | `discord.open_room`, `start_reply`, `start_edit` | none, and a recent user gesture: without one they answer `denied` |
 | `ui.open_beside`, `ui.swap_beside` | none, and a recent user gesture |
 | `ui.close_beside` | none |
+| `voice.join` | `voice.control`, and a recent user gesture |
+| `voice.leave` | `voice.control` |
 | `ui.mark_row`, `ui.clear_rows` | `channels.decorate` |
 
 A curated action wraps something Yapfast already does, so the capability is the

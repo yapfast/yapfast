@@ -282,6 +282,13 @@ pub enum AppCall {
     CloseBeside,
     /// `ui.swap_beside`.
     SwapBeside,
+    /// `voice.join`.
+    VoiceJoin {
+        room: String,
+        video: bool,
+    },
+    /// `voice.leave`.
+    VoiceLeave,
     StartReply {
         room: String,
         message: String,

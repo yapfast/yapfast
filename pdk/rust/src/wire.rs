@@ -336,6 +336,8 @@ pub mod method {
     pub const VOICE_STATE: &str = "voice.state";
     pub const VOICE_SETTINGS: &str = "voice.settings";
     pub const VOICE_SET: &str = "voice.set";
+    pub const VOICE_JOIN: &str = "voice.join";
+    pub const VOICE_LEAVE: &str = "voice.leave";
     pub const FILES_SAVE: &str = "files.save";
     pub const FILES_OPEN: &str = "files.open";
     pub const ASSETS_LIST: &str = "assets.list";

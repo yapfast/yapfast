@@ -379,7 +379,9 @@ impl Capability {
             Capability::FilesSave => "Saves files where you choose",
             Capability::FilesOpen => "Reads files you pick for it",
             Capability::VoiceRead => "Sees your calls",
-            Capability::VoiceControl => "Changes your microphone, speakers and their volumes",
+            Capability::VoiceControl => {
+                "Changes your microphone, speakers and their volumes, and can join or leave calls for you"
+            }
             Capability::AudioPlay => "Plays sounds",
             Capability::AudioSpeak => "Speaks out loud",
             Capability::Microphone => {

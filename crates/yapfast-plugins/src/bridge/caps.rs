@@ -59,6 +59,8 @@ pub(super) fn is_app_call(method: &str) -> bool {
             | call::method::GIFS_FAVOURITES
             | call::method::VOICE_SETTINGS
             | call::method::VOICE_SET
+            | call::method::VOICE_JOIN
+            | call::method::VOICE_LEAVE
             | call::method::MICROPHONE_PLAY
     ) || call::method::SPOTIFY.contains(&method)
 }
@@ -108,7 +110,9 @@ pub(super) fn app_capability(call: &AppCall) -> Option<Capability> {
         AppCall::FavouriteGifs => Some(Capability::MediaRead),
         AppCall::Spotify(_) => Some(Capability::SpotifyControl),
         AppCall::VoiceSettings => Some(Capability::VoiceRead),
-        AppCall::VoiceSet(_) => Some(Capability::VoiceControl),
+        AppCall::VoiceSet(_) | AppCall::VoiceJoin { .. } | AppCall::VoiceLeave => {
+            Some(Capability::VoiceControl)
+        }
         AppCall::PlayRecording { .. } => Some(Capability::Microphone),
         // Navigation and the composer need no capability; the plan gives them
         // a recent gesture instead, and the composer is the person's own text.
@@ -144,6 +148,7 @@ pub(super) fn needs_gesture(call: &AppCall) -> bool {
             | AppCall::OpenRoleSettings { .. }
             | AppCall::OpenBeside { .. }
             | AppCall::SwapBeside
+            | AppCall::VoiceJoin { .. }
             | AppCall::JumpTo { .. }
             | AppCall::StartReply { .. }
             | AppCall::StartEdit { .. }

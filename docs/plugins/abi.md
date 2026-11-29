@@ -232,6 +232,8 @@ one call with several events rather than one call each.
 | `member_join` | `{ "person": …, "name": … }` | The open room's member list, once per person who appeared in it since its last list; the first list of a conversation says nothing |
 | `member_leave` | `{ "person": … }` | The same list, once per person who left it |
 | `spotify_state` | `spotify.now`'s answer, or `{ "playing": false }` | The song the session shares for the linked Spotify, once per change |
+| `voice_join` | `{ "person": …, "name": …, "room": … }` | `voice.read`, opt-in and coalesced. Someone came into a voice channel's or a DM's call the sidebar lists, any of them, not only the one this account is in; compared each time the lists change, and the first lists after the plugin starts say nothing |
+| `voice_leave` | `{ "person": …, "room": … }` | `voice.read`, opt-in and coalesced. Someone left one |
 | `beside_change` | `{ "room": …\|null, "split": …, "open": …\|null }` | `servers.read`. The panel beside the conversation showed a room (`split` when a plugin's `ui.open_beside` put it there, else a thread), or closed (`room` null); `open` is the conversation it is beside. Once a change |
 | `composer_change` | `{ "room": …, "text": … }` | `drafts.read`. A composer's text after each edit the person makes, as the draft Yapfast keeps for that conversation; a burst of keys is one call |
 
@@ -597,6 +599,8 @@ answer says the voice was asked to speak, not that it finished.
 | --- | --- | --- | --- |
 | `voice.state` | none | `VoiceView`, or `null` outside a call | `voice.read` |
 | `voice.settings` | none | `{ input_volume, output_volume, microphone?, speaker?, microphones: [{ id, name }], speakers: [{ id, name }], noise_suppression }`: volumes 0 to 200 as the Voice & video page's sliders, `noise_suppression` one of `deepfilternet`, `rnnoise`, `off` | `voice.read` |
+| `voice.join` | `{ room, video? }` | `true`: the call is joining, as a click on a voice channel or a DM's call button does, with the camera on once connected for `video`; in another call already, the person is asked to switch. An error for a room with no call to join now | `voice.control`, and a recent click |
+| `voice.leave` | none | `true`, or `false` outside a call | `voice.control` |
 | `voice.set` | any of `{ input_volume?, output_volume?, microphone?, speaker?, noise_suppression? }`, a device by an id from `voice.settings` | `true`: changed as the person changing it on the page would, kept for next time, shown on the page | `voice.control` |
 | `files.save` | `{ name, text }` or `{ name, bytes_base64 }` | `pending`, then `{ saved, name? }` | `files.save`, and a recent user gesture |
 | `files.open` | `{ title?, extensions? }` | `pending`, then `{ opened, body?, name?, bytes?, type? }` | `files.open`, and a recent user gesture |

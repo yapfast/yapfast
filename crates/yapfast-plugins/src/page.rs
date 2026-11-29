@@ -616,7 +616,7 @@ pub fn capability(name: &str) -> (String, Tone) {
         "files.open" => ("Reads files you pick for it", Tone::Normal),
         "voice.read" => ("Sees your calls", Tone::Normal),
         "voice.control" => (
-            "Changes your microphone, speakers, their volumes and noise suppression",
+            "Changes your microphone, speakers, their volumes and noise suppression, and can join or leave calls for you",
             Tone::Normal,
         ),
         "audio.play" | "audio.speak" => ("Plays sounds and speech", Tone::Normal),

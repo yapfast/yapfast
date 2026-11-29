@@ -2600,6 +2600,52 @@ mod tests {
         assert!(matches!(answer, HostReturn::Ok(_)));
     }
 
+    /// `voice_join` and `voice_leave` are who came into and left each call
+    /// the sidebar lists; `voice.join` refuses a room with no call to join,
+    /// and `voice.leave` outside a call says it left nothing.
+    #[test]
+    fn a_plugin_hears_who_moves_in_any_call_and_joins_one() {
+        use crate::plugins::state::AppCall;
+        use std::collections::HashMap;
+        let people = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+            list.iter()
+                .map(|(id, name)| ((*id).to_owned(), (*name).to_owned()))
+                .collect()
+        };
+        let before = HashMap::from([
+            ("v1".to_owned(), people(&[("1", "Ann"), ("2", "Bo")])),
+            ("v2".to_owned(), people(&[("3", "Cy")])),
+        ]);
+        let now = HashMap::from([
+            ("v1".to_owned(), people(&[("1", "Ann"), ("4", "Di")])),
+            ("v3".to_owned(), people(&[("3", "Cy")])),
+        ]);
+        let mut moves = super::events::voice_moves(&before, &now);
+        moves.sort();
+        assert_eq!(
+            moves,
+            vec![
+                ("v1".to_owned(), "2".to_owned(), None),
+                ("v1".to_owned(), "4".to_owned(), Some("Di".to_owned())),
+                ("v2".to_owned(), "3".to_owned(), None),
+                ("v3".to_owned(), "3".to_owned(), Some("Cy".to_owned())),
+            ]
+        );
+
+        let mut app = unread_and_a_discord_dm();
+        let (effects, answer) = app.plugins_call(
+            &plugin(),
+            AppCall::VoiceJoin {
+                room: "dm".into(),
+                video: false,
+            },
+        );
+        assert!(effects.is_empty());
+        assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
+        let (_, answer) = app.plugins_call(&plugin(), AppCall::VoiceLeave);
+        assert_eq!(answer, HostReturn::Ok(serde_json::Value::Bool(false)));
+    }
+
     /// `ui.open_beside` shows a Discord DM or channel beside the open room,
     /// where a thread opens, and it stays while other rooms show; it goes
     /// when it opens in the conversation, swaps with the open one, closes, and

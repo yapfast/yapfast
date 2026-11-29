@@ -316,6 +316,15 @@ impl Session {
                 .parse::<call::OpenBeside>()
                 .map(|asked| AppCall::OpenBeside { room: asked.room }),
             call::method::UI_CLOSE_BESIDE => Ok(AppCall::CloseBeside),
+            call::method::VOICE_JOIN => {
+                request
+                    .parse::<call::VoiceJoin>()
+                    .map(|asked| AppCall::VoiceJoin {
+                        room: asked.room,
+                        video: asked.video,
+                    })
+            }
+            call::method::VOICE_LEAVE => Ok(AppCall::VoiceLeave),
             call::method::UI_SWAP_BESIDE => Ok(AppCall::SwapBeside),
             call::method::UI_OPEN_ROLE_SETTINGS => {
                 request

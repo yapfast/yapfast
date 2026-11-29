@@ -75,11 +75,16 @@ pub enum EventKind {
     /// What shows in the panel beside the conversation changed: a room opened
     /// there (a thread, or a room in split view) or it closed: `servers.read`.
     BesideChange,
+    /// Someone came into any voice channel or DM call the sidebar shows, not
+    /// only the one this account is in: `voice.read`. Opt-in and coalesced.
+    VoiceJoin,
+    /// Someone left one: `voice.read`. Opt-in and coalesced.
+    VoiceLeave,
 }
 
 impl EventKind {
     /// Every kind a manifest may name after `event:`.
-    pub const ALL: [EventKind; 27] = [
+    pub const ALL: [EventKind; 29] = [
         EventKind::MessageCreate,
         EventKind::MessageUpdate,
         EventKind::MessageDelete,
@@ -107,6 +112,8 @@ impl EventKind {
         EventKind::ComposerChange,
         EventKind::ProfileOpen,
         EventKind::BesideChange,
+        EventKind::VoiceJoin,
+        EventKind::VoiceLeave,
     ];
 
     /// The name written after `event:` in a manifest.
@@ -139,6 +146,8 @@ impl EventKind {
             EventKind::ComposerChange => "composer_change",
             EventKind::ProfileOpen => "profile_open",
             EventKind::BesideChange => "beside_change",
+            EventKind::VoiceJoin => "voice_join",
+            EventKind::VoiceLeave => "voice_leave",
         }
     }
 
@@ -152,6 +161,8 @@ impl EventKind {
                 | EventKind::MemberJoin
                 | EventKind::MemberLeave
                 | EventKind::ComposerChange
+                | EventKind::VoiceJoin
+                | EventKind::VoiceLeave
         )
     }
 }

@@ -476,6 +476,38 @@ impl Application {
             ),
             AppCall::VoiceSettings => (Vec::new(), HostReturn::Ok(self.plugin_voice_settings())),
             AppCall::VoiceSet(set) => self.plugin_voice_set(set),
+            // As a click on a voice channel's row, or a DM's call button: in
+            // another call already, the person is asked to switch, as they
+            // are for their own click.
+            AppCall::VoiceJoin { room, video } => {
+                if !self.state.can_join_voice(&room) {
+                    return (
+                        Vec::new(),
+                        HostReturn::Error {
+                            message: format!(
+                                "{room} has no call this account can join now: it isn't a \
+                                 voice channel or a DM with calls, it's locked, or Discord \
+                                 isn't connected"
+                            ),
+                        },
+                    );
+                }
+                let effects = if video {
+                    self.request_video_call(room)
+                } else {
+                    self.request_join_voice(room)
+                };
+                (effects, done)
+            }
+            AppCall::VoiceLeave => {
+                if !self.state.voice.active() {
+                    return (Vec::new(), HostReturn::Ok(serde_json::Value::Bool(false)));
+                }
+                (
+                    self.voice_command(crate::voice::Command::Leave),
+                    HostReturn::Ok(serde_json::Value::Bool(true)),
+                )
+            }
             AppCall::PlayRecording { path, volume } => {
                 let played = match path {
                     Some(path) => crate::plugins::audio::play_recording(&path, volume),

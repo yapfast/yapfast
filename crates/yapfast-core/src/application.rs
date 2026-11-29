@@ -2905,6 +2905,13 @@ pub struct Application {
     /// when plugins were last told of it with `beside_change`.
     #[cfg(feature = "plugins")]
     plugin_beside_told: Option<(String, bool)>,
+    /// Who was in each voice channel and DM call the sidebar lists when
+    /// plugins were last told of `voice_join` and `voice_leave`, and the
+    /// lists' count of changes then; `None` until a plugin wants them.
+    #[cfg(feature = "plugins")]
+    plugin_voice_told: std::collections::HashMap<String, Vec<(String, String)>>,
+    #[cfg(feature = "plugins")]
+    plugin_voice_seen: Option<u64>,
     /// The open room and the scopes' count of changes when what shows of the
     /// plugins there was last worked out (`plugins_place_moved`).
     #[cfg(feature = "plugins")]
