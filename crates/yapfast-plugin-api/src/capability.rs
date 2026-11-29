@@ -183,6 +183,10 @@ pub enum Capability {
     /// Draw a free-floating layer of its own pictures over the window.
     #[serde(rename = "overlay")]
     Overlay,
+    /// Mark rows of the channel list and the people under a voice channel:
+    /// badges, a tooltip and buttons, or a row kept out of the list.
+    #[serde(rename = "channels.decorate")]
+    ChannelsDecorate,
 }
 
 impl Capability {
@@ -192,7 +196,7 @@ impl Capability {
     /// older version wrote still parses, and the declared list is filtered where
     /// it is read, so a stored name reads back as itself. See
     /// [`Capability::is_implemented`].
-    pub const ALL: [Capability; 52] = [
+    pub const ALL: [Capability; 53] = [
         Capability::Storage,
         Capability::MessagesRead,
         Capability::MessagesIntercept,
@@ -245,6 +249,7 @@ impl Capability {
         Capability::ActivityRead,
         Capability::OAuthLogin,
         Capability::Overlay,
+        Capability::ChannelsDecorate,
     ];
 
     /// Whether anything in this build looks at this capability.
@@ -341,6 +346,7 @@ impl Capability {
             Capability::ActivityRead => "activity.read",
             Capability::OAuthLogin => "oauth.login",
             Capability::Overlay => "overlay",
+            Capability::ChannelsDecorate => "channels.decorate",
         }
     }
 
@@ -421,6 +427,9 @@ impl Capability {
             Capability::ImagesWeb => "Shows pictures from the sites it lists",
             Capability::ActivityRead => "Sees which game you're playing, even when you hide it",
             Capability::Overlay => "Draws moving pictures over Yapfast's window",
+            Capability::ChannelsDecorate => {
+                "Marks, explains or hides rows in your channel list and the people in voice channels"
+            }
             Capability::OAuthLogin => {
                 "Asks you to sign in to another site in your browser, and uses that account"
             }

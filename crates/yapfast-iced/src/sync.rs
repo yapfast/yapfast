@@ -139,6 +139,13 @@ pub fn lists_key(state: &yapfast_core::application::AppState, theme: &str) -> u6
     (state.people_changes, state.reading, theme).hash(&mut hasher);
     // The DMs someone types in, which their rows show.
     state.typing_dms.hash(&mut hasher);
+    // What plugins mark the rows with, which may keep a row out of the list.
+    #[cfg(feature = "plugins")]
+    state
+        .plugin_slots
+        .as_deref()
+        .map(|slots| slots.changes(yapfast_core::plugins::slots::Slot::ChannelRows))
+        .hash(&mut hasher);
     hasher.finish()
 }
 

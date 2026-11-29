@@ -83,6 +83,12 @@ pub mod method {
     /// Ask again what badge it gives the people the member list shows
     /// (`member.decorate`): its badges are kept and asked for once too.
     pub const UI_REDECORATE_MEMBERS: &str = "ui.redecorate_members";
+    /// Mark a row of the channel list, or someone's row under a voice
+    /// channel: badges after its name, a tooltip, buttons, or hidden.
+    /// `channels.decorate`.
+    pub const UI_MARK_ROW: &str = "ui.mark_row";
+    /// Take back what it marked, on one room's rows or on all of them.
+    pub const UI_CLEAR_ROWS: &str = "ui.clear_rows";
     /// Ask again how a person looks, or everyone: identities are kept too.
     pub const IDENTITY_REFRESH: &str = "identity.refresh";
     pub const MEDIA_GET: &str = "media.get";
@@ -212,7 +218,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 125] = [
+    pub const ALL: [&str; 127] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -257,6 +263,8 @@ pub mod method {
         UI_OPEN_DIALOG,
         UI_REDECORATE,
         UI_REDECORATE_MEMBERS,
+        UI_MARK_ROW,
+        UI_CLEAR_ROWS,
         IDENTITY_REFRESH,
         MEDIA_GET,
         MESSAGES_SEND,
@@ -1624,6 +1632,68 @@ pub struct SetSlot {
 impl SetSlot {
     /// How many people's profile drawings one plugin keeps in a slot.
     pub const PEOPLE: usize = 32;
+}
+
+/// `ui.mark_row`: what a plugin puts on one row of the channel list, or on
+/// someone's row under a voice channel when `person` is given. Each badge is
+/// a member badge's shape (`text`, `tone`, `look`, `icon`, `colour`,
+/// `text_colour`); `tooltip` shows while the pointer rests on the row;
+/// `hidden` keeps the row out of the list; `buttons` are icon buttons shown on
+/// the row while the pointer is on it. A row marked with nothing at all takes
+/// the plugin's mark away.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MarkRow {
+    pub room: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub badges: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tooltip: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buttons: Vec<RowButton>,
+}
+
+impl MarkRow {
+    /// How many badges one plugin puts on one row.
+    pub const BADGES: usize = 3;
+    /// How many buttons one plugin puts on one row: a row is a line, and its
+    /// name keeps the room.
+    pub const BUTTONS: usize = 3;
+    /// The longest tooltip, in characters.
+    pub const TOOLTIP_CHARS: usize = 200;
+    /// The most lines a tooltip runs to.
+    pub const TOOLTIP_LINES: usize = 4;
+    /// The longest button label, in characters (its tooltip).
+    pub const LABEL_CHARS: usize = 40;
+    /// The longest id a button may have.
+    pub const ID_BYTES: usize = 128;
+}
+
+/// A button on a marked row: an icon from the kit's set, and the words its
+/// tooltip says. Pressing it reaches the plugin as a `widget` input from the
+/// `channel.rows` slot with this `id`, the row's room as its `subject` and,
+/// on a voice person's row, the person as its `value`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RowButton {
+    pub id: String,
+    #[serde(default)]
+    pub icon: String,
+    #[serde(default)]
+    pub label: String,
+}
+
+/// `ui.clear_rows`: everything the plugin marked, or what it marked on one
+/// room's row and the people under it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClearRows {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<String>,
 }
 
 /// `ui.set_slot` and `ui.clear_slot`'s answer: whether the interface drew

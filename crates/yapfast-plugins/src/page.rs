@@ -703,6 +703,10 @@ pub fn capability(name: &str) -> (String, Tone) {
             "Sees which game you're playing as you start and stop it, even when you hide it",
             Tone::Normal,
         ),
+        "channels.decorate" => (
+            "Marks, explains or hides rows in your channel list and the people in voice channels",
+            Tone::Normal,
+        ),
         _ => {
             if let Some(port) = name.strip_prefix("network.local:") {
                 return (

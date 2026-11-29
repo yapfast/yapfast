@@ -600,6 +600,41 @@ and a member list whose snapshot changed — a role, a name, someone leaving —
 forgets them all and asks again, because what a plugin said about a person may
 no longer hold.
 
+## Marking the channel list
+
+A plugin that declares `channels.decorate` marks rows of the channel list, and
+the people under a voice channel, with `ui.mark_row`: a mark is pushed when the
+plugin has something to say (a typing event, someone joining a call, a timer)
+rather than asked for row by row, so a plugin that marks nothing costs the list
+one test.
+
+```json
+{ "room": "discord:1:2", "badges": [{ "text": "NEW", "tone": "accent" }],
+  "tooltip": "Busy since noon", "buttons": [{ "id": "peek", "icon": "eye", "label": "Peek" }] }
+```
+
+- **Badges** are a member badge's shape (`text`, `tone`, `look`, `icon`,
+  `colour`, `text_colour`), at most 3 a row from one plugin, drawn after the
+  name as the member list draws its badges, each naming its plugin on hover.
+- **A tooltip** shows while the pointer rests on the row, on the right as the
+  voice channel's card does, its plugin named under each plugin's words.
+- **Buttons** are the row's own icon buttons, as Create invite and Open chat
+  are, shown while the pointer is on the row (or it's open); an icon from the
+  kit's set, its `label` the tooltip. A press reaches the plugin as a `widget`
+  input from the `channel.rows` slot, with the button's `id`, the room as its
+  `subject` and, on a person's row, the person as its `value`; it is a gesture,
+  so the plugin may open or join something then.
+- **`hidden`** keeps the row out of the list, or a person out of a voice
+  channel's people. An open room and the call this account is in always show,
+  so the person never loses where they are.
+
+A plugin's marks are its own, as its slots are: they stay while it is evicted
+for being idle, go when it is turned off, and don't show where it is turned
+off ([where it runs](settings.md)). The window keeps at most 4,096 marks from
+all plugins together; past that a new one waits until one goes.
+[`slots.rs`](../../crates/yapfast-plugins/src/slots.rs) keeps them by room,
+and the sidebar (`plugin_slots::row_marks`) reads them as it draws a row.
+
 ## Keeping a deleted row, and hiding one
 
 A plugin that declares `messages.retain` keeps a deleted row on screen. When a
@@ -703,6 +738,7 @@ count of changes moved, and only the message rows whose decorations changed.
 | Profile section | `profile.section` | On a person's card and full profile, after Yapfast's own sections (Member Since, Roles, the note), each one of the card's own sections (`profile::body::section_box`): its title, as written, in the card's ink (a theme's section frame round it), the drawing's first row when that is a title, heading or caption alone, else the plugin's name; in the card's own inks on a person's profile colours | Any widget | 4 | 256 |
 | Voice panel | `voice.panel` | In the voice panel over the account while in a call, on a line under Yapfast's buttons | 3 buttons | 4 | 64 |
 | Account panel | `account.panel` | Over the account at the sidebar's foot, always shown, in or out of a call: on the voice panel's ground, 12 px in with a line under it, as Vencord's players there, the plugin named in a tooltip beside it: a small player, a status, buttons | Any widget | 2 | 64 |
+| Channel rows | `channel.rows` | Marks on the channel list's rows and the people under a voice channel, from `ui.mark_row` and not a tree ([Marking the channel list](#marking-the-channel-list)); `ui.set_slot` refuses it, and its buttons' presses come from it | Badges, a tooltip, 3 buttons | — | — |
 | Call controls | `call.actions` | In a call's controls, after a line, before Leave, an icon button drawn as Mute is (`controls::round_button`: 52 px round, a 22 px glyph in the text's ink, the live wash while `selected`) | 2 buttons | 2 | 64 |
 | Picker tab | `picker.tab` | A tab of the composer's emoji and sticker picker, named by the plugin, after Yapfast's three, its drawing from the panel's edge | Any widget | 4 | 256 |
 | Settings page | `settings.page` | The plugin's own page under Settings → Plugins ([settings](settings.md#a-plugins-own-page)) | Any widget | its own | 256 |

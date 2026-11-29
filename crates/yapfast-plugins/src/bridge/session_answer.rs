@@ -451,6 +451,28 @@ impl Session {
                 }
                 self.paint_slot(plugin, &entry.manifest.parts, request)
             }
+            call::method::UI_MARK_ROW | call::method::UI_CLEAR_ROWS => {
+                if let Err(denial) =
+                    crate::permissions::check(permissions, Capability::ChannelsDecorate)
+                {
+                    return HostReturn::Denied {
+                        reason: denial.reason().to_owned(),
+                    };
+                }
+                if method == call::method::UI_CLEAR_ROWS {
+                    let request: call::ClearRows = match call.parse() {
+                        Ok(request) => request,
+                        Err(error) => return wrong_payload(method, error),
+                    };
+                    self.clear_rows(plugin, request.room)
+                } else {
+                    let request: call::MarkRow = match call.parse() {
+                        Ok(request) => request,
+                        Err(error) => return wrong_payload(method, error),
+                    };
+                    self.mark_row(plugin, request)
+                }
+            }
             call::method::UI_CLEAR_SLOT => {
                 let request: ClearSlot = match call.parse() {
                     Ok(request) => request,

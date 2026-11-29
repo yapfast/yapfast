@@ -95,7 +95,7 @@ impl<'a> super::View<'a> {
     /// right click opens their voice menu.
     pub(super) fn voice_person(
         self,
-        room: &str,
+        room: &'a str,
         person: &'a VoicePerson,
         live: Option<&yapfast_core::voice::Participant>,
     ) -> Element<'a, Message> {
@@ -164,9 +164,23 @@ impl<'a> super::View<'a> {
                 opacity,
             ));
         }
+        // What plugins mark the person with: badges after the name, their
+        // buttons under the pointer, and the tooltip.
+        #[cfg(feature = "plugins")]
+        let plugged = crate::plugin_slots::row_marks(self.cx, room, Some(&person.id));
+        #[cfg(feature = "plugins")]
+        for badge in plugged.badges {
+            name = name.push(badge);
+        }
         let mut face = row![avatar, container(name).width(Length::Fill)]
             .spacing(8)
             .align_y(Alignment::Center);
+        #[cfg(feature = "plugins")]
+        if pointed {
+            for button in plugged.buttons {
+                face = face.push(button);
+            }
+        }
         if !marks.elsewhere {
             if marks.video {
                 face = face.push(self.cx.look.glyph(Icon::Video, 16, theme.muted));
@@ -251,6 +265,12 @@ impl<'a> super::View<'a> {
             .drag(move |_| {
                 Message::Arrange(crate::arrange::Event::Take(room.clone(), user.clone()))
             });
+        #[cfg(feature = "plugins")]
+        if let Some(tip) = plugged.tip.filter(|_| !marks.elsewhere) {
+            return tooltip(drags, controls::tip(theme, tip), tooltip::Position::Right)
+                .gap(4)
+                .into();
+        }
         if !marks.elsewhere {
             return drags.into();
         }

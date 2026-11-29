@@ -63,6 +63,7 @@ pub mod plugin;
 pub mod settings;
 pub mod storage;
 pub mod timers;
+pub mod ui;
 pub mod uploads;
 pub mod wire;
 
@@ -79,7 +80,7 @@ pub mod prelude {
     pub use crate::yapfast_plugin;
     pub use crate::{
         account, app, call, clipboard, http, image, log, microphone, oauth, overlay, settings,
-        storage, timers, uploads,
+        storage, timers, ui, uploads,
     };
 
     pub use crate::call::{CallResult, HostReturn, Pending};

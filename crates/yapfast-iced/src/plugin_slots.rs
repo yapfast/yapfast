@@ -1086,6 +1086,100 @@ pub fn member_badges<'a>(ctx: Ctx<'a>, member: &'a str) -> Vec<Element<'a, Messa
         .collect()
 }
 
+/// What plugins put on a row of the channel list, or on someone's row under a
+/// voice channel (`ui.mark_row`): their badges, drawn as a member's are, each
+/// naming its plugin on hover; the words for the row's tooltip, each line
+/// naming its plugin; and their buttons, the row's own icon buttons, whose
+/// presses reach the plugin from the `channel.rows` slot.
+pub struct RowMarks<'a> {
+    pub badges: Vec<Element<'a, Message>>,
+    pub tip: Option<String>,
+    pub buttons: Vec<Element<'a, Message>>,
+}
+
+/// [`RowMarks`] for `room`'s row, or for `person`'s under it; empty with no
+/// plugin, so a list nobody marks pays one test a row.
+pub fn row_marks<'a>(ctx: Ctx<'a>, room: &'a str, person: Option<&'a str>) -> RowMarks<'a> {
+    let mut marks = RowMarks {
+        badges: Vec::new(),
+        tip: None,
+        buttons: Vec::new(),
+    };
+    let Some(slots) = ctx
+        .state
+        .plugin_slots
+        .as_deref()
+        .filter(|slots| slots.marks_rows())
+    else {
+        return marks;
+    };
+    let theme = ctx.look.theme;
+    let mut tips = Vec::new();
+    for (plugin, mark) in slots.row_marks(room, person) {
+        for badge in &mark.badges {
+            marks.badges.push(badge_chip(
+                ctx.look,
+                plugin_tree::BadgeFace {
+                    words: &badge.text,
+                    ink: badge
+                        .colour
+                        .map_or_else(|| plugin_tree::tone_colour(theme, badge.tone), style::hex),
+                    words_ink: badge.text_colour.map(style::hex),
+                    look: badge.look,
+                    icon: plugin_tree::kit_icon(&badge.icon),
+                },
+                credit_line(&plugin.name),
+            ));
+        }
+        if !mark.tooltip.is_empty() {
+            tips.push(format!("{}\n{}", mark.tooltip, credit_line(&plugin.name)));
+        }
+        for button in &mark.buttons {
+            let icon =
+                plugin_tree::kit_icon(&button.icon).unwrap_or(crate::pictures::Icon::Plugins);
+            let label = if button.label.is_empty() {
+                credit_line(&plugin.name)
+            } else {
+                format!("{} \u{b7} {}", button.label, credit_line(&plugin.name))
+            };
+            let input = yapfast_core::plugins::Input::Widget {
+                plugin: plugin.id.clone(),
+                slot: Slot::ChannelRows,
+                id: button.id.clone(),
+                // A person's row says whose it is; the room is the subject.
+                value: person.unwrap_or_default().to_owned(),
+                subject: room.to_owned(),
+            };
+            marks.buttons.push(
+                ctx.look
+                    .icon_button(icon, label, Message::Plugin(input))
+                    .size(ROW_BUTTON, 16)
+                    .into(),
+            );
+        }
+    }
+    if !tips.is_empty() {
+        marks.tip = Some(tips.join("\n\n"));
+    }
+    marks
+}
+
+/// A row button's side, as the channel row's own Create invite and Open chat.
+const ROW_BUTTON: f32 = 24.0;
+
+/// Whether a plugin keeps a room's row, or someone's under it, out of the
+/// channel list.
+pub fn row_hidden(
+    state: &yapfast_core::application::AppState,
+    room: &str,
+    person: Option<&str>,
+) -> bool {
+    state
+        .plugin_slots
+        .as_deref()
+        .is_some_and(|slots| slots.marks_rows() && slots.row_hidden(room, person))
+}
+
 /// The badges plugins put on a message's author line, after the name: those
 /// a decoration answered for this message (each saying whose on hover), and
 /// those a plugin's identity of the author names.

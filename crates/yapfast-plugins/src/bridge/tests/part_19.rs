@@ -1,0 +1,174 @@
+//! The host calls of round 14: what the channel list, the panel beside the
+//! conversation, voice, invites, folders and moderation take from a plugin.
+
+use super::*;
+
+use yapfast_plugin_api::call::{HostCall, HostReturn};
+
+/// A plugin that marks rows in the channel list.
+const MARKER: &str = r#"{"api":1,"id":"com.example.marker","name":"Marker","version":"1.0.0",
+    "wasm":"plugin.wasm","permissions":{"capabilities":["channels.decorate"]}}"#;
+
+/// The same plugin, without the capability.
+const UNMARKED: &str = r#"{"api":1,"id":"com.example.marker","name":"Marker","version":"1.0.0",
+    "wasm":"plugin.wasm","permissions":{"capabilities":[]}}"#;
+
+fn mark(payload: serde_json::Value) -> HostCall {
+    HostCall {
+        method: call::method::UI_MARK_ROW.to_owned(),
+        payload,
+    }
+}
+
+/// `ui.mark_row` needs `channels.decorate`, checks what it is given whole, and
+/// reaches the interface as one mark per row, the last one for a row winning;
+/// `ui.clear_rows` takes a mark still waiting out with it.
+#[test]
+fn a_plugin_marks_a_channel_row_and_a_voice_persons_row() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(directory.path(), UNMARKED, b"not a real module");
+    let (wake, _notices) = notice_channel();
+    let bare = shared(directory.path(), wake);
+    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let room = "discord:1:2";
+    let answer = session.answer(
+        &bare,
+        &plugin,
+        mark(serde_json::json!({ "room": room, "tooltip": "hi" })),
+    );
+    assert!(
+        matches!(&answer, HostReturn::Denied { reason } if reason.contains("channels.decorate")),
+        "{answer:?}"
+    );
+
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(directory.path(), MARKER, b"not a real module");
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    for (payload, why) in [
+        (serde_json::json!({ "room": "" }), "room"),
+        (
+            serde_json::json!({ "room": room, "badges": [{ "text": "" }] }),
+            "badge",
+        ),
+        (
+            serde_json::json!({ "room": room, "buttons": [{ "id": "x", "icon": "no-such" }] }),
+            "icon",
+        ),
+        (
+            serde_json::json!({ "room": room, "buttons": [{ "id": "", "icon": "play" }] }),
+            "id",
+        ),
+        (
+            serde_json::json!({ "room": room, "tooltip": "x".repeat(201) }),
+            "tooltip",
+        ),
+    ] {
+        let answer = session.answer(&shared, &plugin, mark(payload));
+        assert!(
+            matches!(&answer, HostReturn::Error { message } if message.contains(why)),
+            "{why}: {answer:?}"
+        );
+    }
+    let drawn = || answered(SlotDrawn::yes());
+    assert_eq!(
+        session.answer(
+            &shared,
+            &plugin,
+            mark(serde_json::json!({ "room": room, "badges": [{ "text": "NEW" }] })),
+        ),
+        drawn()
+    );
+    // The same row again replaces what waited; a person's row is a row of
+    // its own.
+    assert_eq!(
+        session.answer(
+            &shared,
+            &plugin,
+            mark(serde_json::json!({
+                "room": room,
+                "badges": [{ "text": "HOT", "tone": "danger" }],
+                "tooltip": "Busy\nall day",
+                "hidden": true,
+            })),
+        ),
+        drawn()
+    );
+    assert_eq!(
+        session.answer(
+            &shared,
+            &plugin,
+            mark(serde_json::json!({
+                "room": "discord:1:3",
+                "person": "42",
+                "buttons": [{ "id": "join", "icon": "play", "label": "Join them" }],
+            })),
+        ),
+        drawn()
+    );
+    assert_eq!(session.painting.drawn.len(), 2);
+    session.paint(&shared, Instant::now());
+    let marked: Vec<slots::Output> = std::iter::from_fn(|| notices.try_recv().ok())
+        .filter_map(|notice| match notice {
+            Notice::Slot(output @ slots::Output::MarkRow { .. }) => Some(output),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(marked.len(), 2, "{marked:?}");
+    let slots::Output::MarkRow {
+        room: first,
+        person: None,
+        mark: Some(row),
+        ..
+    } = &marked[0]
+    else {
+        panic!("the channel's row: {:?}", marked[0]);
+    };
+    assert_eq!(first, room);
+    assert!(row.hidden);
+    assert_eq!(row.tooltip, "Busy\nall day");
+    assert_eq!(row.badges[0].text, "HOT");
+    let slots::Output::MarkRow {
+        person: Some(person),
+        mark: Some(row),
+        ..
+    } = &marked[1]
+    else {
+        panic!("the person's row: {:?}", marked[1]);
+    };
+    assert_eq!(person, "42");
+    assert_eq!(row.buttons[0].id, "join");
+
+    // A clear takes a mark still waiting out with it.
+    assert_eq!(
+        session.answer(
+            &shared,
+            &plugin,
+            mark(serde_json::json!({ "room": room, "tooltip": "again" })),
+        ),
+        drawn()
+    );
+    assert_eq!(
+        session.answer(
+            &shared,
+            &plugin,
+            HostCall {
+                method: call::method::UI_CLEAR_ROWS.to_owned(),
+                payload: serde_json::json!({}),
+            },
+        ),
+        drawn()
+    );
+    assert!(matches!(
+        session.painting.drawn.as_slice(),
+        [slots::Output::ClearRows { room: None, .. }]
+    ));
+
+    // The rows' slot takes marks, not a tree.
+    let answer = session.answer(&shared, &plugin, slot_call("channel.rows", text_tree("no")));
+    assert!(
+        matches!(&answer, HostReturn::Denied { reason } if reason.contains("ui.mark_row")),
+        "{answer:?}"
+    );
+}

@@ -58,10 +58,15 @@ pub enum Slot {
     /// Over the account, always shown, in or out of a call: a small player,
     /// a status, buttons.
     AccountPanel,
+    /// The channel list's rows and the people under a voice channel, which a
+    /// plugin marks with `ui.mark_row` rather than draws a tree in: badges,
+    /// a tooltip, buttons, or a row kept out of the list. Its buttons' presses
+    /// come from this slot.
+    ChannelRows,
 }
 
 impl Slot {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Banner,
         Self::Toast,
         Self::Composer,
@@ -80,6 +85,7 @@ impl Slot {
         Self::AccountIdentity,
         Self::TimelineIntro,
         Self::AccountPanel,
+        Self::ChannelRows,
     ];
 
     /// Its name, as a plugin and its input name it.
@@ -103,6 +109,7 @@ impl Slot {
             Self::AccountIdentity => "account.identity",
             Self::TimelineIntro => "timeline.intro",
             Self::AccountPanel => "account.panel",
+            Self::ChannelRows => "channel.rows",
         }
     }
 
@@ -219,6 +226,59 @@ pub enum Output {
         member: String,
         badge: Option<Badge>,
     },
+    /// What a plugin puts on a row of the channel list (`person` none) or on
+    /// someone's row under a voice channel; `None` takes it away.
+    MarkRow {
+        plugin: String,
+        room: String,
+        person: Option<String>,
+        mark: Option<RowMark>,
+    },
+    /// Takes away what a plugin marked on one room's rows, or on every row.
+    ClearRows {
+        plugin: String,
+        room: Option<String>,
+    },
+}
+
+/// How many rows plugins may mark at once, all of them together: more rows
+/// than a large server lists with its voice channels full, and a bound on
+/// what a plugin that marks in a loop holds in the window's memory.
+pub const ROW_MARKS: usize = 4096;
+
+/// What a plugin puts on one row of the channel list: badges after the name,
+/// as a member's, words for a tooltip, icon buttons shown under the pointer,
+/// and whether the row is kept out of the list.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RowMark {
+    pub badges: Vec<Badge>,
+    pub tooltip: String,
+    pub hidden: bool,
+    pub buttons: Vec<RowButton>,
+}
+
+impl RowMark {
+    /// A mark that shows nothing, which is a mark taken away.
+    pub fn is_empty(&self) -> bool {
+        self.badges.is_empty() && self.tooltip.is_empty() && !self.hidden && self.buttons.is_empty()
+    }
+}
+
+/// An icon button on a marked row; `icon` is one of `ui::ICONS` or empty, and
+/// `label` is its tooltip, or the button's words without an icon.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RowButton {
+    pub id: String,
+    pub icon: String,
+    pub label: String,
+}
+
+/// One plugin's mark on one row, by the plugin's place in the names.
+#[derive(Clone, Debug, PartialEq)]
+struct Marked {
+    plugin: usize,
+    person: Option<String>,
+    mark: RowMark,
 }
 
 /// How many messages' decorations are kept, the least recently decorated
@@ -411,6 +471,10 @@ pub struct Slots {
     /// The plugins turned off where the person is now, by their place in the
     /// names: nothing they draw shows here but their own settings page.
     off_here: Vec<usize>,
+    /// What plugins mark the channel list's rows with, by the room's id.
+    rows: HashMap<String, Vec<Marked>>,
+    /// How many marks `rows` holds.
+    row_count: usize,
 }
 
 impl Slots {
@@ -662,6 +726,9 @@ impl Slots {
                 changed = true;
             }
         }
+        // What it marked in the channel list is its own, as a slot's tree is,
+        // so it goes with the plugin and not with a change of where it runs.
+        changed |= self.clear_rows(plugin, None);
         self.forget_decorations(plugin) || changed
     }
 
@@ -720,10 +787,12 @@ impl Slots {
         let drawn = !self.drawn.is_empty();
         let decorated = !self.decorations.is_empty();
         let badged = !self.badges.is_empty();
-        if !drawn && !decorated && !badged {
+        if !drawn && !decorated && !badged && self.rows.is_empty() {
             return false;
         }
         self.drawn.clear();
+        self.rows.clear();
+        self.row_count = 0;
         if !self.hidden.is_empty() {
             self.hidden.clear();
             self.hidden_changed = true;
@@ -1026,6 +1095,107 @@ impl Slots {
         true
     }
 
+    /// Puts a plugin's mark on a row of the channel list, or on someone's row
+    /// under a voice channel, in place of its last one there; `None`, or a
+    /// mark of nothing, takes it away. False when nothing changed, or when the
+    /// list holds [`ROW_MARKS`] marks already and this is a new one.
+    pub fn mark_row(
+        &mut self,
+        plugin: &str,
+        room: &str,
+        person: Option<&str>,
+        mark: Option<RowMark>,
+    ) -> bool {
+        let Some(plugin) = self.index(plugin) else {
+            return false;
+        };
+        let mark = mark.filter(|mark| !mark.is_empty());
+        let marks = self.rows.entry(room.to_owned()).or_default();
+        let place = marks
+            .iter()
+            .position(|kept| kept.plugin == plugin && kept.person.as_deref() == person);
+        let changed = match (place, mark) {
+            (Some(place), Some(mark)) if marks[place].mark == mark => false,
+            (Some(place), Some(mark)) => {
+                marks[place].mark = mark;
+                true
+            }
+            (Some(place), None) => {
+                marks.remove(place);
+                self.row_count -= 1;
+                true
+            }
+            (None, Some(mark)) if self.row_count < ROW_MARKS => {
+                marks.push(Marked {
+                    plugin,
+                    person: person.map(str::to_owned),
+                    mark,
+                });
+                self.row_count += 1;
+                true
+            }
+            (None, _) => false,
+        };
+        if self.rows.get(room).is_some_and(Vec::is_empty) {
+            self.rows.remove(room);
+        }
+        if changed {
+            self.changes[Slot::ChannelRows as usize] += 1;
+        }
+        changed
+    }
+
+    /// Takes away what a plugin marked on one room's row and the people under
+    /// it, or on every row with `None`; false when it had marked none.
+    pub fn clear_rows(&mut self, plugin: &str, room: Option<&str>) -> bool {
+        let Some(plugin) = self.index(plugin) else {
+            return false;
+        };
+        let before = self.row_count;
+        for (id, marks) in &mut self.rows {
+            if room.is_none_or(|room| room == id) {
+                let had = marks.len();
+                marks.retain(|kept| kept.plugin != plugin);
+                self.row_count -= had - marks.len();
+            }
+        }
+        self.rows.retain(|_, marks| !marks.is_empty());
+        if self.row_count == before {
+            return false;
+        }
+        self.changes[Slot::ChannelRows as usize] += 1;
+        true
+    }
+
+    /// What plugins put on a room's row (`person` none) or on someone's row
+    /// under it, in the order they first marked it, each with its plugin's
+    /// name; a plugin turned off here marks nothing.
+    pub fn row_marks<'a>(
+        &'a self,
+        room: &str,
+        person: Option<&'a str>,
+    ) -> impl Iterator<Item = (&'a PluginName, &'a RowMark)> {
+        self.rows
+            .get(room)
+            .into_iter()
+            .flatten()
+            .filter(move |kept| {
+                kept.person.as_deref() == person && !self.off_here.contains(&kept.plugin)
+            })
+            .filter_map(|kept| Some((self.names.get(kept.plugin)?, &kept.mark)))
+    }
+
+    /// Whether a plugin keeps a room's row, or someone's row under it, out of
+    /// the channel list.
+    pub fn row_hidden(&self, room: &str, person: Option<&str>) -> bool {
+        self.row_marks(room, person).any(|(_, mark)| mark.hidden)
+    }
+
+    /// Whether any plugin marked any row: a list nobody marks pays one test.
+    pub fn marks_rows(&self) -> bool {
+        self.row_count > 0
+    }
+
     pub fn apply(&mut self, output: Output) -> bool {
         match output {
             Output::SetSlot { plugin, slot, tree } => self.set(&plugin, slot, tree),
@@ -1046,6 +1216,13 @@ impl Slots {
                 member,
                 badge,
             } => self.badge(&plugin, &member, badge),
+            Output::MarkRow {
+                plugin,
+                room,
+                person,
+                mark,
+            } => self.mark_row(&plugin, &room, person.as_deref(), mark),
+            Output::ClearRows { plugin, room } => self.clear_rows(&plugin, room.as_deref()),
         }
     }
 }
@@ -1069,6 +1246,53 @@ mod tests {
                 name: "Two".into(),
             },
         ])
+    }
+
+    fn row(tooltip: &str, hidden: bool) -> RowMark {
+        RowMark {
+            tooltip: tooltip.into(),
+            hidden,
+            ..RowMark::default()
+        }
+    }
+
+    /// A row's marks are each plugin's own, a person's row apart from its
+    /// room's; the same mark again changes nothing, an empty one takes it
+    /// away, and a plugin that goes or is off here marks nothing.
+    #[test]
+    fn plugins_mark_rows_of_the_channel_list() {
+        let mut slots = slots();
+        assert!(!slots.marks_rows());
+        let changes = slots.changes(Slot::ChannelRows);
+        assert!(slots.mark_row("a.one", "r", None, Some(row("one", false))));
+        assert!(!slots.mark_row("a.one", "r", None, Some(row("one", false))));
+        assert!(slots.mark_row("a.two", "r", None, Some(row("two", true))));
+        assert!(slots.mark_row("a.one", "r", Some("p"), Some(row("person", true))));
+        assert!(slots.changes(Slot::ChannelRows) > changes);
+        let tips: Vec<&str> = slots
+            .row_marks("r", None)
+            .map(|(_, mark)| mark.tooltip.as_str())
+            .collect();
+        assert_eq!(tips, ["one", "two"]);
+        assert!(slots.row_hidden("r", None) && slots.row_hidden("r", Some("p")));
+        assert!(!slots.row_hidden("r", Some("q")) && !slots.row_hidden("s", None));
+        assert!(slots.set_off_here(&["a.two"]));
+        assert!(!slots.row_hidden("r", None), "Two is off here");
+        assert!(slots.set_off_here(&[]));
+        assert!(slots.mark_row("a.two", "r", None, Some(RowMark::default())));
+        assert!(!slots.row_hidden("r", None), "an empty mark is none");
+        assert!(slots.clear_rows("a.one", Some("r")));
+        assert!(!slots.marks_rows());
+        assert!(!slots.clear_rows("a.one", None));
+        for room in 0..ROW_MARKS {
+            assert!(slots.mark_row("a.one", &room.to_string(), None, Some(row("x", false))));
+        }
+        assert!(
+            !slots.mark_row("a.two", "past", None, Some(row("x", false))),
+            "past the cap a new mark waits"
+        );
+        assert!(slots.forget("a.one"));
+        assert!(!slots.marks_rows());
     }
 
     #[test]

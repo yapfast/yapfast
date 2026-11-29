@@ -1469,3 +1469,83 @@ fn the_switcher_shows_a_plugins_order_and_says_so() {
     assert_eq!(shown, order, "its order, and only the places it kept");
     assert!(shows(&app, "Sorted by the Extras plugin"));
 }
+
+/// What a plugin marks a channel row with draws on it (`ui.mark_row`): a
+/// badge after the name, and a row it hides leaves the list unless it's open.
+/// A voice channel's person takes a badge of their own.
+#[test]
+fn a_plugin_marks_and_hides_channel_rows() {
+    use yapfast_core::plugins::slots::{Badge, RowMark};
+    let (mut app, _data) = preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    let rooms: Vec<(String, String, Vec<String>)> = app
+        .sidebar
+        .rows
+        .iter()
+        .filter_map(|row| match row {
+            crate::sidebar::SideRow::Room(room) if !room.selected && !room.direct => Some((
+                room.id.clone(),
+                room.name.clone(),
+                room.people.iter().map(|person| person.id.clone()).collect(),
+            )),
+            _ => None,
+        })
+        .collect();
+    let (marked, _, _) = rooms.first().expect("a channel row").clone();
+    let badge = |text: &str| Badge::parse(&serde_json::json!({ "text": text })).expect("a badge");
+    let slots = app.client.app.state.plugin_slots.as_mut().expect("slots");
+    assert!(slots.mark_row(
+        PLUGIN,
+        &marked,
+        None,
+        Some(RowMark {
+            badges: vec![badge("HOT")],
+            ..RowMark::default()
+        }),
+    ));
+    let _ = app.sync();
+    assert!(shows(&app, "HOT"), "the badge after the channel's name");
+
+    let (hidden, name, _) = rooms
+        .iter()
+        .find(|(id, name, _)| {
+            *id != marked && rooms.iter().filter(|(_, n, _)| n == name).count() == 1
+        })
+        .expect("a second channel")
+        .clone();
+    assert!(shows(&app, &name));
+    let slots = app.client.app.state.plugin_slots.as_mut().expect("slots");
+    assert!(slots.mark_row(
+        PLUGIN,
+        &hidden,
+        None,
+        Some(RowMark {
+            hidden: true,
+            ..RowMark::default()
+        }),
+    ));
+    let _ = app.sync();
+    assert!(
+        !app.sidebar
+            .rows
+            .iter()
+            .any(|row| matches!(row, crate::sidebar::SideRow::Room(room) if room.id == hidden)),
+        "the hidden row left the list"
+    );
+
+    if let Some((room, _, people)) = rooms.iter().find(|(_, _, people)| !people.is_empty()) {
+        let slots = app.client.app.state.plugin_slots.as_mut().expect("slots");
+        assert!(slots.mark_row(
+            PLUGIN,
+            room,
+            Some(&people[0]),
+            Some(RowMark {
+                badges: vec![badge("VIP")],
+                ..RowMark::default()
+            }),
+        ));
+        let _ = app.sync();
+        assert!(shows(&app, "VIP"), "the badge after the person's name");
+    }
+}

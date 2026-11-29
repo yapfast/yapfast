@@ -406,6 +406,8 @@ pub mod method {
     pub const UI_NOTICE: &str = "ui.notice";
     pub const UI_TOAST: &str = "ui.toast";
     pub const UI_OPEN_DIALOG: &str = "ui.open_dialog";
+    pub const UI_MARK_ROW: &str = "ui.mark_row";
+    pub const UI_CLEAR_ROWS: &str = "ui.clear_rows";
     pub const MEDIA_GET: &str = "media.get";
 
     // The curated actions, which Yapfast does as itself: its own token, its own

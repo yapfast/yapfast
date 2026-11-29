@@ -42,6 +42,20 @@ pub(super) fn same_place(one: &slots::Output, other: &slots::Output) -> bool {
                 ..
             },
         ) => one == other && one_message == other_message,
+        (
+            slots::Output::MarkRow {
+                plugin: one,
+                room: one_room,
+                person: one_person,
+                ..
+            },
+            slots::Output::MarkRow {
+                plugin: other,
+                room: other_room,
+                person: other_person,
+                ..
+            },
+        ) => one == other && one_room == other_room && one_person == other_person,
         _ => false,
     }
 }
