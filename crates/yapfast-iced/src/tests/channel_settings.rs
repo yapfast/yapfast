@@ -61,6 +61,7 @@ fn channel_settings_cover_the_window_with_overview_and_permissions() {
             topic: "Say hi".into(),
             slowmode: 300,
             nsfw: true,
+            ..Default::default()
         }),
     });
     let _ = app.sync();
