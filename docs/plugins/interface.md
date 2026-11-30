@@ -638,7 +638,7 @@ asked for, so a rail nobody marks pays one test while it draws
 | `server` | the server's id, as `servers.list` names it (`discord:<guild>` is taken too) | A server's tile on the rail, in a folder or not: the first badge's words are the pill at its corner, where Discord counts mentions; `name` is its tooltip and initials; `icon` a Discord CDN picture for its tile; `unread` forces the dot; `colour` tints it inside an open folder; `hidden` takes it off the rail |
 | `folder` | the folder's id | A folder: the same, `colour` is the folder's own, `icon` a picture shown on the closed folder, and `hidden` takes the folder and its servers away |
 | `home` | none | The DM home at the top: `icon` one of the kit's icons in place of the logo, a badge, the dot and tooltip lines |
-| `rail_item` | one of the plugin's own `rail_items` actions | That button: `name` its label, `icon` a kit icon, the first badge's words its pill, `unread` its dot, the tooltip's lines under its label. A manifest's own `icon` is drawn too |
+| `rail_item` | one of the plugin's own `rail_items` actions | That button: `name` its label, `icon` a kit icon, the first badge's words its pill, `unread` its dot, the tooltip's lines under its label, and `hidden` takes it off the rail until a mark without it (as when there is nothing to count). A manifest's own `icon` is drawn too |
 | `friend` | the person's id | Their row on the friends page, in every tab: badges after the name, the tooltip on hover, `name` in place of the name it shows, `hidden` off the list, and `order` where it sorts, lowest first; rows no plugin orders keep Yapfast's order after them |
 
 Badges are member badges' shapes, three a plugin on one place, and a tooltip is

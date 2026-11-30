@@ -189,3 +189,37 @@ fn a_plugin_orders_renames_and_hides_friends() {
     );
     assert!(!shown.iter().any(|friend| friend.id == friends[0]));
 }
+
+/// A plugin's own rail button it marks hidden leaves the rail, and comes
+/// back with a mark without it.
+#[test]
+fn a_plugin_hides_its_own_rail_button() {
+    let (mut app, _data) = preview();
+    let source =
+        folder_plugin_with(r#""rail_items": [{ "label": "Ghosts", "action": "ghosts" }],"#);
+    load(&mut app, source.path());
+    let hidden = |app: &App| {
+        crate::plugin_slots::rail_item_mark(app.client.state(), PLUGIN, "ghosts").hidden
+    };
+    assert!(!hidden(&app));
+    mark(
+        &mut app,
+        PlaceKind::RailItem,
+        "ghosts",
+        PlaceMark {
+            hidden: true,
+            ..PlaceMark::default()
+        },
+    );
+    assert!(hidden(&app));
+    mark(
+        &mut app,
+        PlaceKind::RailItem,
+        "ghosts",
+        PlaceMark {
+            tooltip: "No Ghosted Users".into(),
+            ..PlaceMark::default()
+        },
+    );
+    assert!(!hidden(&app));
+}
