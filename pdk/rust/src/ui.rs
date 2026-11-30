@@ -100,6 +100,10 @@ impl RowMark {
     }
 }
 
+/// The friends list's Add Friend page's slot: a section under the
+/// username's box, which `ui.set_slot` draws in.
+pub const FRIENDS_ADD: &str = "friends.add";
+
 /// Marks a row, in place of what this plugin marked it with before; a mark
 /// of nothing takes it away.
 pub fn mark_row(mark: &RowMark) -> Result<()> {

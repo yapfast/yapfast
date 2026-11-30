@@ -1821,6 +1821,39 @@ pub fn profile_sections<'a>(
         .collect()
 }
 
+/// The sections plugins add to the friends list's Add Friend page
+/// (`friends.add`), under the username's box as Discord's own sections there
+/// are: a line over each, its title (the drawing's first row when that is a
+/// title, a heading or a caption alone, else the plugin's name) in the page's
+/// heading ink, over its drawing. Their widgets' subject is empty.
+pub fn friends_add_sections<'a>(ctx: Ctx<'a>) -> Vec<Element<'a, Message>> {
+    let theme = ctx.look.theme;
+    shown(ctx, Slot::FriendsAdd)
+        .into_iter()
+        .map(|(drawn, plugin)| {
+            let (title, rest) = titled(&drawn.tree, &plugin.name, true);
+            let line = theme.line;
+            column![
+                container(iced::widget::Space::new())
+                    .width(Length::Fill)
+                    .height(1)
+                    .style(move |_| style::fill(line)),
+                container(text(title.to_owned()).size(16).font(BOLD).color(theme.text))
+                    .height(20)
+                    .align_y(Alignment::Center),
+                container(plugin_tree::draw_rows(
+                    ctx.plugin_kept.paint(ctx, plugin, Slot::FriendsAdd),
+                    rest,
+                    acted(&plugin.id, Slot::FriendsAdd, ""),
+                ))
+                .width(Length::Fill),
+            ]
+            .spacing(16)
+            .into()
+        })
+        .collect()
+}
+
 /// A drawing's first row when it is the dialog's whole heading: titles and
 /// headings, with pictures or icons among them (a role's icon before its
 /// name, a name in its colour), and nothing to press or type in. A lone

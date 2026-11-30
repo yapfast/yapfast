@@ -67,10 +67,13 @@ pub enum Slot {
     /// a tooltip, buttons, or a row kept out of the list. Its buttons' presses
     /// come from this slot.
     ChannelRows,
+    /// A section of its own on the friends list's Add Friend page, under
+    /// the username's box.
+    FriendsAdd,
 }
 
 impl Slot {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Banner,
         Self::Toast,
         Self::Composer,
@@ -91,6 +94,7 @@ impl Slot {
         Self::AccountPanel,
         Self::Aside,
         Self::ChannelRows,
+        Self::FriendsAdd,
     ];
 
     /// Its name, as a plugin and its input name it.
@@ -116,6 +120,7 @@ impl Slot {
             Self::AccountPanel => "account.panel",
             Self::Aside => "aside",
             Self::ChannelRows => "channel.rows",
+            Self::FriendsAdd => "friends.add",
         }
     }
 
@@ -182,6 +187,7 @@ impl Slot {
             | Self::ProfileSection
             | Self::PickerTab
             | Self::Aside
+            | Self::FriendsAdd
             | Self::SettingsPage => Limits::PAGE,
             _ => Limits::SMALL,
         }
@@ -205,7 +211,7 @@ impl Slot {
             // chose and counts the rest.
             Self::Toast => usize::MAX,
             Self::Dialog => 3,
-            Self::Banner | Self::ProfileBadges | Self::ProfileSection => 4,
+            Self::Banner | Self::ProfileBadges | Self::ProfileSection | Self::FriendsAdd => 4,
             Self::HoverBar | Self::CallActions | Self::AccountPanel => 2,
             Self::PickerTab => 4,
             // One page per plugin, which only its own page shows.
