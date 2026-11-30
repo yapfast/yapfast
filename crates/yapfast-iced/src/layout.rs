@@ -102,6 +102,9 @@ pub struct Layout {
     /// The Installed tab's order: `name` (or nothing), `cpu` (the last ten
     /// seconds), `memory` or `total` (processor time since Yapfast started).
     pub plugin_sort: String,
+    /// The marketplace lists plugins as tiles (cards) rather than as rows;
+    /// rows until turned on.
+    pub plugin_market_cards: bool,
     /// What marks a plugin heavy on its row: more than this share of one core
     /// over the last ten seconds, in percent, or more than this much memory,
     /// in MiB. Nothing chosen is the default; `u32::MAX` never marks one.

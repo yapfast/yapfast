@@ -5,6 +5,9 @@
 
 use std::path::Path;
 
+use iced::Settings;
+use iced_test::{Simulator, selector::Candidate};
+
 use yapfast_core::application::{Effect, plugins::ConsentAsk};
 use yapfast_core::plugins::{page::Request, slots::Slot, ui::Tree};
 
@@ -1855,4 +1858,133 @@ fn a_plugin_page_opens_at_its_top() {
         None,
     ))));
     assert_eq!(task.units(), 0, "a click on the page keeps its place");
+}
+
+/// The middle of each text in view that reads `text`, top to bottom.
+fn each(app: &App, text: &str) -> Vec<iced::Point> {
+    let mut ui = Simulator::with_size(Settings::default(), app.shell.frame, app.view());
+    let mut found = Vec::new();
+    let _ = ui.find(|candidate: Candidate<'_>| {
+        if let Candidate::Text {
+            content,
+            visible_bounds: Some(bounds),
+            ..
+        } = candidate
+            && content == text
+        {
+            found.push(bounds.center());
+        }
+        None::<()>
+    });
+    found
+}
+
+/// A description of several lines, which a marketplace row cuts to one.
+const LONG: &str = "Shows people's pronouns beside their names, in the message list, the \
+                    member list and on their profile card. It asks PronounDB for each \
+                    person it hasn't seen yet and keeps the answer for a day, so a \
+                    busy server costs a few requests, and people who set none show \
+                    nothing. A long description such as this one has room in its \
+                    review, and a line of it in the marketplace's list.";
+
+/// A marketplace of `count` plugins, as if its registry was just read: the
+/// helper that reads one isn't here. The third has a long description.
+fn marketplace_of(app: &mut App, count: usize) {
+    use yapfast_core::plugins::{marketplace::Catalog, page};
+
+    let ids: Vec<String> = (0..count)
+        .map(|at| format!("org.example.sample-{at}"))
+        .collect();
+    let entries: Vec<(String, String)> = ids
+        .iter()
+        .enumerate()
+        .map(|(at, id)| {
+            let written = serde_json::json!({
+                "api": 1,
+                "id": id,
+                "name": format!("Sample {at}"),
+                "version": "1.0.0",
+                "description": if at == 2 { LONG } else { "A sample plugin." },
+                "authors": ["Ada"],
+                "tags": ["chat", "fun"],
+                "category": "Chat",
+                "repo": "https://codeberg.org/ada/sample",
+                "path": "",
+                "rev": "a".repeat(40),
+                "sha256": "0".repeat(64),
+                "source": "https://codeberg.org/ada/sample",
+                "license": "MIT"
+            });
+            (format!("plugins/{id}.json"), written.to_string())
+        })
+        .collect();
+    let index = serde_json::json!({ "api": 1, "plugins": ids, "delisted": [] });
+    let catalog = Catalog::read(
+        "https://codeberg.org/yapfast/plugin-registry",
+        &"a".repeat(40),
+        &index.to_string(),
+        &entries,
+        &[],
+    )
+    .expect("a registry");
+    let page = &mut app.client.app.plugin_page;
+    page.catalog = page::Catalog::Ready(std::sync::Arc::clone(&catalog.listings));
+    page.registry = Some(std::sync::Arc::new(catalog));
+    page.open = true;
+    if let Some(settings) = app.win.settings.get() {
+        settings.plugins.forget();
+    }
+}
+
+/// The marketplace lists one compact row a plugin, with a line of its
+/// description; its switch lays the same plugins out as
+/// cards, two or more across; and the choice is kept for the next start.
+#[test]
+fn the_marketplace_lists_rows_or_cards_and_keeps_the_choice() {
+    use crate::settings::{Event, PluginEvent, PluginTab, Section};
+
+    let (mut app, data) = super::preview();
+    let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
+        PluginTab::Marketplace,
+    ))));
+    marketplace_of(&mut app, 30);
+    assert!(
+        !app.layout.plugin_market_cards,
+        "rows until the switch says"
+    );
+
+    // Rows: one column of buttons, at about the same distance down.
+    let rows = each(&app, "Install");
+    assert!(rows.len() >= 6, "rows are compact: {} in view", rows.len());
+    assert!(
+        rows.windows(2)
+            .all(|pair| (pair[0].x - pair[1].x).abs() < 1.0 && pair[1].y - pair[0].y < 64.0),
+        "{rows:?}"
+    );
+    // The long description shows a line of itself, never all of it.
+    assert!(!present(&app, LONG));
+
+    let _ = app.update(crate::app::settings(Event::Plugin(
+        PluginEvent::MarketView(true),
+    )));
+    let cards = each(&app, "Install");
+    let columns: std::collections::BTreeSet<i32> = cards.iter().map(|at| at.x as i32).collect();
+    assert!(columns.len() >= 2, "cards go across: {cards:?}");
+    assert!(!present(&app, LONG));
+
+    // Kept in the layout, and read again by the next start.
+    assert!(app.layout.plugin_market_cards);
+    crate::layout::flush(data.path());
+    let kept: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(data.path().join("layout.json")).expect("layout"))
+            .expect("JSON");
+    assert_eq!(kept["plugin_market_cards"], true);
+    let again = super::start(&data, true);
+    assert!(again.layout.plugin_market_cards);
+
+    let _ = app.update(crate::app::settings(Event::Plugin(
+        PluginEvent::MarketView(false),
+    )));
+    assert_eq!(each(&app, "Install").len(), rows.len());
 }

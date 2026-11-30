@@ -14,13 +14,18 @@ conversations and the plugins a person installed aren't part of them.
 
 It has four tabs at the top:
 
-- **Marketplace**: a search field, a category filter and a list of the
-  registry's plugins (its themes, `kind: "theme"`, aren't listed here), each with its icon, *Reviewed* when a maintainer read
-  its source, what it reaches (`messages, 1 host`) and Install, or Open for one
-  already installed, which goes to its page under Installed. The list is
-  a `ListView` in a `SettingsFrame` with `fill`, so only the rows in sight
-  exist, and a row's icon goes through `PictureStore` only while the row
-  does.
+- **Marketplace**: a search field with the list/cards switch beside it (the
+  switch the Themes page has, kept in `layout.json` as `plugin_market_cards`),
+  a category filter and the registry's plugins (its themes, `kind: "theme"`,
+  aren't listed here). Rows are the default, one line of the page each: the
+  plugin's icon, its name with who made it and its tags beside it, one line of
+  its description cut with "…", and Install (or Installed, which goes to its page
+  under Installed) at the end. Cards are the Themes marketplace's card, two
+  across in a wide window and one in a narrow one: icon, name and author, two
+  lines of the description, Install. The whole description is in the review
+  Install opens. A row's icon is the registry's `icons/<id>.webp`, which the
+  page asks for once the catalog is read, for the plugins the search shows, and
+  which the page lets go of when it closes.
 - **Installed**: a search field over the list, which filters it as it's
   typed by each plugin's name, description and id (ignoring case), with how
   many show of how many are installed ("12 of 120"), a button in the field

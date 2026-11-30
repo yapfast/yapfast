@@ -32,6 +32,8 @@ use yapfast_core::plugins::page::{
 use yapfast_core::plugins::settings::{
     self, Edit, Form, Input, Kind as SettingKind, Refused, Value, address,
 };
+#[cfg(feature = "plugins")]
+use yapfast_iced_kit::theme_page as theme_kit;
 
 #[cfg(feature = "plugins")]
 use super::Event;
@@ -230,6 +232,9 @@ pub enum PluginEvent {
     SearchInstalled(String),
     /// The marketplace's category chip chosen, 0 being every one.
     Category(usize),
+    /// The marketplace's list or cards switch: cards when true. It is kept
+    /// in the layout.
+    MarketView(bool),
     Url(String),
     /// Opens an installed plugin's own page.
     Open(String),
@@ -486,6 +491,30 @@ fn installed_matches(plugin: &Installed, query: &str) -> bool {
             .any(|text| text.to_lowercase().contains(&query))
 }
 
+/// The icons the marketplace's rows and cards show, while its tab is open
+/// and its catalog is read: the matches of the chip and the search, so a
+/// search that narrows the list lets go of the rest's.
+#[cfg(feature = "plugins")]
+pub fn marketplace_pictures(app: &crate::app::App) -> Vec<String> {
+    let Some(settings) = app.win.settings.get() else {
+        return Vec::new();
+    };
+    if settings.section() != crate::settings::Section::Plugins
+        || settings.plugins.tab != Tab::Marketplace
+        || settings.plugins.open.is_some()
+    {
+        return Vec::new();
+    }
+    let view = settings.plugins.view(&app.client.app);
+    let Catalog::Ready(listings) = &view.catalog else {
+        return Vec::new();
+    };
+    matching_listings(listings, settings.plugins.category, &settings.plugins.query)
+        .into_iter()
+        .filter_map(|listing| listing.icon.clone())
+        .collect()
+}
+
 /// Whether Ctrl+F belongs to the Installed tab's search: Settings is open on
 /// Plugins, on that tab, with no plugin's own page open.
 #[cfg(feature = "plugins")]
@@ -614,6 +643,10 @@ impl Settings {
                 }
                 PluginEvent::SearchInstalled(text) => self.plugins.installed_search = text,
                 PluginEvent::Category(index) => self.plugins.category = index,
+                PluginEvent::MarketView(cards) => {
+                    cx.layout.plugin_market_cards = cards;
+                    cx.keep("plugin_market_cards", cards);
+                }
                 PluginEvent::Url(text) => self.plugins.url = text,
                 PluginEvent::Open(id) => {
                     self.plugins.custom = false;
@@ -1403,14 +1436,27 @@ impl<'a> Page<'a> {
 
     #[cfg(feature = "plugins")]
     fn marketplace_tab(self, theme: &'a Theme, view: &page::View) -> Vec<Element<'a, Message>> {
+        let cards = self.cx.layout.plugin_market_cards;
+        let search = form::field(
+            theme,
+            "plugin-market-search",
+            "Search the marketplace",
+            &self.s.plugins.search,
+        )
+        .on_input(|text| plugin_message(PluginEvent::Search(text)))
+        .width(Length::Fill);
         let mut parts = vec![
-            form::field(
-                theme,
-                "plugin-market-search",
-                "Search the marketplace",
-                &self.s.plugins.search,
-            )
-            .on_input(|text| plugin_message(PluginEvent::Search(text)))
+            row![
+                search,
+                theme_kit::view_toggle(
+                    theme,
+                    cards,
+                    plugin_message(PluginEvent::MarketView(false)),
+                    plugin_message(PluginEvent::MarketView(true)),
+                ),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
             .into(),
         ];
         match &view.catalog {
@@ -1428,34 +1474,67 @@ impl<'a> Page<'a> {
                 if !names.is_empty() {
                     parts.push(category_chips(theme, &names, self.s.plugins.category));
                 }
-                // The chip chosen is a place in the same list, so a catalog
-                // read again can't point past it: a category the marketplace
-                // no longer lists shows every one.
-                let wanted = self
-                    .s
-                    .plugins
-                    .category
-                    .checked_sub(1)
-                    .and_then(|index| names.get(index).copied());
-                let query = &self.s.plugins.query;
-                let matching: Vec<&Listing> = listings
-                    .iter()
-                    .filter(|listing| listing.kind == page::Kind::Plugin)
-                    .filter(|listing| wanted.is_none_or(|name| listing.category == name))
-                    .filter(|listing| listing.matches(query))
-                    .collect();
+                let matching =
+                    matching_listings(listings, self.s.plugins.category, &self.s.plugins.query);
                 if matching.is_empty() {
                     parts.push(form::note(theme, "No plugin in the marketplace matches."));
+                } else if cards {
+                    let tiles = self.tiles(&matching, view);
+                    parts.push(
+                        iced::widget::responsive(move |size| {
+                            let at = card_columns(size.width);
+                            let words = card_words(size.width);
+                            let mut grid = column![].spacing(CARD_GAP);
+                            for line in tiles.chunks(at) {
+                                let mut across = row![].spacing(CARD_GAP);
+                                for tile in line {
+                                    across = across.push(
+                                        container(tile.card(theme, words))
+                                            .width(Length::FillPortion(1)),
+                                    );
+                                }
+                                for _ in line.len()..at {
+                                    across =
+                                        across.push(Space::new().width(Length::FillPortion(1)));
+                                }
+                                grid = grid.push(across);
+                            }
+                            grid.into()
+                        })
+                        .height(Length::Shrink)
+                        .into(),
+                    );
                 } else {
-                    let rows: Vec<Element<'a, Message>> = matching
-                        .into_iter()
-                        .map(|listing| listing_row(theme, listing, view))
+                    let rows: Vec<Element<'a, Message>> = self
+                        .tiles(&matching, view)
+                        .iter()
+                        .map(|tile| tile.row(theme))
                         .collect();
-                    parts.push(list_card(theme, rows));
+                    parts.push(list_card_padded(theme, rows, ROW_PAD));
                 }
             }
         }
         parts
+    }
+
+    /// The listings shown, each with what its row or card draws: its icon
+    /// decoded where the window has it.
+    #[cfg(feature = "plugins")]
+    fn tiles(self, listings: &[&Listing], view: &page::View) -> Vec<Tile> {
+        listings
+            .iter()
+            .map(|listing| Tile {
+                id: listing.id.clone(),
+                name: listing.name.clone(),
+                byline: byline(listing),
+                description: listing.description.trim().to_owned(),
+                icon: listing
+                    .icon
+                    .as_deref()
+                    .and_then(|url| self.cx.picture(url, ICON, ICON, true)),
+                installed: view.plugin(&listing.id).is_some(),
+            })
+            .collect()
     }
 
     #[cfg(feature = "plugins")]
@@ -3880,49 +3959,222 @@ fn category_chips<'a>(theme: &'a Theme, names: &[&str], chosen: usize) -> Elemen
     chips.into()
 }
 
-/// A marketplace entry: what it is and what it reaches.
+/// How far the marketplace's rows and cards are apart, and the least a card
+/// is wide: as many fit across as the page has room for, up to three.
 #[cfg(feature = "plugins")]
-fn listing_row<'a>(theme: &Theme, listing: &Listing, view: &page::View) -> Element<'a, Message> {
-    let installed = view.plugin(&listing.id).is_some();
-    let mut lines = column![
-        text(listing.name.clone())
+const CARD_GAP: f32 = 12.0;
+#[cfg(feature = "plugins")]
+const CARD_MIN: f32 = 240.0;
+#[cfg(feature = "plugins")]
+const CARD_MOST: usize = 3;
+/// A row's icon and a card's, in the view's units.
+#[cfg(feature = "plugins")]
+const ICON: u32 = 36;
+/// The room above and below a marketplace row, so about nine fit on a page.
+#[cfg(feature = "plugins")]
+const ROW_PAD: u16 = 8;
+
+/// How many cards go across `width`.
+#[cfg(feature = "plugins")]
+fn card_columns(width: f32) -> usize {
+    (((width + CARD_GAP) / (CARD_MIN + CARD_GAP)).floor() as usize).clamp(1, CARD_MOST)
+}
+
+/// The width a card's description has in a grid `width` wide: the card's,
+/// inside its edge and padding.
+#[cfg(feature = "plugins")]
+fn card_words(width: f32) -> f32 {
+    let across = card_columns(width) as f32;
+    let card = (width - CARD_GAP * (across - 1.0)) / across;
+    (card - 2.0 - 24.0).max(0.0)
+}
+
+/// The plugin listings the marketplace shows for a chip and a search, in
+/// the order it lists them. A chip chosen is a place in the same list, so a
+/// catalog read again can't point past it: a category the marketplace no
+/// longer lists shows every one.
+#[cfg(feature = "plugins")]
+fn matching_listings<'l>(
+    listings: &'l [Listing],
+    category: usize,
+    query: &str,
+) -> Vec<&'l Listing> {
+    let names = categories(listings);
+    let wanted = category
+        .checked_sub(1)
+        .and_then(|index| names.get(index).copied());
+    listings
+        .iter()
+        .filter(|listing| listing.kind == page::Kind::Plugin)
+        .filter(|listing| wanted.is_none_or(|name| listing.category == name))
+        .filter(|listing| listing.matches(query))
+        .collect()
+}
+
+/// A listing's small line: who made it and what it's tagged.
+#[cfg(feature = "plugins")]
+fn byline(listing: &Listing) -> String {
+    let mut line = String::new();
+    if !listing.author.trim().is_empty() {
+        line.push_str("by ");
+        line.push_str(listing.author.trim());
+    }
+    let tags: Vec<&str> = listing
+        .tags
+        .iter()
+        .map(|tag| tag.trim())
+        .filter(|tag| !tag.is_empty())
+        .collect();
+    if !tags.is_empty() {
+        if !line.is_empty() {
+            line.push_str(" \u{b7} ");
+        }
+        line.push_str(&tags.join(", "));
+    }
+    line
+}
+
+/// A marketplace entry as the window draws it: what a row or a card says,
+/// owned so a card grid can be drawn again at each width it is given.
+#[cfg(feature = "plugins")]
+#[derive(Clone)]
+struct Tile {
+    id: String,
+    name: String,
+    byline: String,
+    description: String,
+    icon: Option<iced::widget::image::Handle>,
+    installed: bool,
+}
+
+#[cfg(feature = "plugins")]
+impl Tile {
+    /// Its icon, or its first letter on the raised ground while the picture
+    /// isn't here (or it has none).
+    fn face<'a>(&self, theme: &Theme) -> Element<'a, Message> {
+        let radius = theme.surface_radius("tile", 8.0);
+        match &self.icon {
+            Some(handle) => iced::widget::image(handle.clone())
+                .width(ICON)
+                .height(ICON)
+                .border_radius(radius)
+                .into(),
+            None => {
+                let ground = theme.raised;
+                container(
+                    text(
+                        self.name
+                            .chars()
+                            .next()
+                            .map(|first| first.to_uppercase().collect::<String>())
+                            .unwrap_or_default(),
+                    )
+                    .size(16)
+                    .font(BOLD)
+                    .color(theme.secondary),
+                )
+                .center(ICON as f32)
+                .style(move |_| crate::style::rounded(ground, radius))
+                .into()
+            }
+        }
+    }
+
+    /// Install, or Installed, which opens the plugin's own page.
+    fn action<'a>(&self, theme: &Theme) -> Element<'a, Message> {
+        if self.installed {
+            controls::action(
+                theme,
+                "Installed",
+                ActionKind::Plain,
+                Some(plugin_message(PluginEvent::Open(self.id.clone()))),
+            )
+            .small()
+            .into()
+        } else {
+            controls::action(
+                theme,
+                "Install",
+                ActionKind::Primary,
+                Some(plugin_message(PluginEvent::Install(self.id.clone()))),
+            )
+            .small()
+            .into()
+        }
+    }
+
+    /// A row: its icon, its name with who made it and its tags beside it,
+    /// one line of what it is cut with an ellipsis, and its button at the
+    /// end. The whole description is in the review the button opens.
+    fn row<'a>(&self, theme: &Theme) -> Element<'a, Message> {
+        let name = text(self.name.clone())
             .size(15)
             .font(BOLD)
-            .color(theme.text),
-        text(format!("{} \u{b7} by {}", listing.version, listing.author))
-            .size(12)
-            .color(theme.muted),
-    ]
-    .spacing(4)
-    .width(Length::Fill);
-    if !listing.description.is_empty() {
-        lines = lines.push(
-            text(listing.description.clone())
-                .size(14)
-                .color(theme.secondary),
-        );
+            .color(theme.text)
+            .wrapping(text::Wrapping::None);
+        let mut head = row![name].spacing(8).align_y(Alignment::Center);
+        if !self.byline.is_empty() {
+            head = head.push(
+                crate::elide::elide(self.byline.clone())
+                    .size(12)
+                    .color(theme.muted),
+            );
+        }
+        let mut words = column![head].spacing(2).width(Length::Fill);
+        if !self.description.is_empty() {
+            words = words.push(
+                crate::elide::elide(self.description.clone())
+                    .size(13)
+                    .color(theme.secondary),
+            );
+        }
+        list_row(
+            row![self.face(theme), words]
+                .spacing(12)
+                .align_y(Alignment::Center),
+            Some(self.action(theme)),
+        )
     }
-    lines = lines.push(text(listing.reach()).size(12).color(theme.muted));
-    let action = if installed {
-        // An installed listing opens the plugin's own page, where it is
-        // updated, rolled back or removed.
-        controls::action(
-            theme,
-            "Installed",
-            ActionKind::Plain,
-            Some(plugin_message(PluginEvent::Open(listing.id.clone()))),
+
+    /// A card, as the themes marketplace's: its icon and name with who made
+    /// it, two lines of what it is, and its button, on the sidebar's ground.
+    /// `words` is the room the description has.
+    fn card<'a>(&self, theme: &Theme, words: f32) -> Element<'a, Message> {
+        let head = row![
+            self.face(theme),
+            column![
+                crate::elide::elide(self.name.clone())
+                    .size(15)
+                    .font(BOLD)
+                    .color(theme.text),
+                crate::elide::elide(self.byline.clone())
+                    .size(12)
+                    .color(theme.muted),
+            ]
+            .spacing(2)
+            .width(Length::Fill),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center);
+        let description = container(
+            text(super::super::theme_page::two_lines(
+                &self.description,
+                words,
+            ))
+            .size(13)
+            .line_height(iced::widget::text::LineHeight::Absolute(18.0.into()))
+            .color(theme.secondary),
         )
-        .small()
-    } else {
-        controls::action(
+        .height(36)
+        .clip(true);
+        super::super::theme_page::card(
             theme,
-            "Install",
-            ActionKind::Primary,
-            Some(plugin_message(PluginEvent::Install(listing.id.clone()))),
+            false,
+            container(column![head, description, self.action(theme)].spacing(8))
+                .padding(12)
+                .into(),
         )
-        .small()
-    };
-    list_row(lines, Some(action.into()))
+    }
 }
 
 /// What an install is doing, from fetching to its review.
@@ -3940,6 +4192,16 @@ fn find_status<'a>(theme: &Theme, find: &Find, confirmed: bool) -> Vec<Element<'
         Find::Installing { name } => vec![form::note(theme, format!("Installing {name}..."))],
         Find::Review(review) => {
             let mut parts = vec![form::heading(theme, review.name.clone())];
+            // The whole of what it is: a marketplace row shows one line.
+            if !review.description.trim().is_empty() {
+                parts.push(
+                    text(review.description.trim().to_owned())
+                        .size(14)
+                        .color(theme.secondary)
+                        .width(Length::Fill)
+                        .into(),
+                );
+            }
             parts.push(form::note(
                 theme,
                 if review.reviewed {
@@ -4140,13 +4402,23 @@ const ACTIONS: f32 = 120.0;
 /// between rows, and the same room above and below every row.
 #[cfg(feature = "plugins")]
 fn list_card<'a>(theme: &Theme, rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+    list_card_padded(theme, rows, 12)
+}
+
+/// A [`list_card`] with `pad` above and below each row.
+#[cfg(feature = "plugins")]
+fn list_card_padded<'a>(
+    theme: &Theme,
+    rows: Vec<Element<'a, Message>>,
+    pad: u16,
+) -> Element<'a, Message> {
     let ground = theme.sidebar;
     let mut list = column![].width(Length::Fill);
     for (at, each) in rows.into_iter().enumerate() {
         if at > 0 {
             list = list.push(form::rule(theme));
         }
-        list = list.push(container(each).padding([12, 0]).width(Length::Fill));
+        list = list.push(container(each).padding([pad, 0]).width(Length::Fill));
     }
     container(list)
         .padding([2, 16])
@@ -4338,6 +4610,81 @@ mod tests {
             listing(page::Kind::Plugin, " Chat "),
         ];
         assert_eq!(categories(&listings), ["Chat", "Tools"]);
+    }
+
+    /// A listing's small line says who made it and what it's tagged, and
+    /// leaves out what it hasn't.
+    #[test]
+    fn a_listings_small_line_has_its_author_and_tags() {
+        let mut listing = Listing {
+            author: " Ada ".into(),
+            tags: vec!["chat".into(), " ".into(), "filtering".into()],
+            ..Listing::default()
+        };
+        assert_eq!(byline(&listing), "by Ada \u{b7} chat, filtering");
+        listing.tags.clear();
+        assert_eq!(byline(&listing), "by Ada");
+        listing.author.clear();
+        listing.tags = vec!["fun".into()];
+        assert_eq!(byline(&listing), "fun");
+        listing.tags.clear();
+        assert_eq!(byline(&listing), "");
+    }
+
+    /// Cards go as many across as the page has room for, from one in a narrow
+    /// window to three, and each card's description has the room of the
+    /// card's width.
+    #[test]
+    fn the_marketplaces_cards_go_across_as_far_as_the_room_goes() {
+        assert_eq!(card_columns(0.0), 1);
+        assert_eq!(card_columns(CARD_MIN - 1.0), 1);
+        assert_eq!(card_columns(2.0 * CARD_MIN + CARD_GAP - 1.0), 1);
+        assert_eq!(card_columns(2.0 * CARD_MIN + CARD_GAP), 2);
+        assert_eq!(card_columns(3.0 * CARD_MIN + 2.0 * CARD_GAP), 3);
+        assert_eq!(card_columns(4000.0), CARD_MOST);
+        // Two cards in 500: 244 each, less the edge and the padding.
+        assert_eq!(card_words(500.0), 244.0 - 26.0);
+        assert!(card_words(0.0) >= 0.0);
+    }
+
+    /// The list and the cards show the same plugins: those of the chip and
+    /// the search, never a theme.
+    #[test]
+    fn the_marketplace_lists_the_plugins_of_the_chip_and_the_search() {
+        let named = |kind, category: &str, name: &str, tags: &[&str]| Listing {
+            name: name.into(),
+            tags: tags.iter().map(|tag| (*tag).to_owned()).collect(),
+            ..listing(kind, category)
+        };
+        let listings = [
+            named(page::Kind::Plugin, "Chat", "Word Filter", &["filtering"]),
+            named(page::Kind::Theme, "Chat", "Dusk", &[]),
+            named(page::Kind::Plugin, "Tools", "Timer", &[]),
+            named(page::Kind::Plugin, "Chat", "Pronouns", &["people"]),
+        ];
+        let names = |found: Vec<&Listing>| -> Vec<String> {
+            found
+                .into_iter()
+                .map(|listing| listing.name.clone())
+                .collect()
+        };
+        assert_eq!(
+            names(matching_listings(&listings, 0, "")),
+            ["Word Filter", "Timer", "Pronouns"]
+        );
+        // Chip 1 is Chat, the first category the plugins name.
+        assert_eq!(
+            names(matching_listings(&listings, 1, "")),
+            ["Word Filter", "Pronouns"]
+        );
+        assert_eq!(
+            names(matching_listings(&listings, 1, "PEOPLE")),
+            ["Pronouns"]
+        );
+        assert_eq!(names(matching_listings(&listings, 2, "")), ["Timer"]);
+        // A chip past the categories shows every one.
+        assert_eq!(matching_listings(&listings, 9, "").len(), 3);
+        assert!(matching_listings(&listings, 0, "dusk").is_empty());
     }
 
     /// A plugin's row has the kit's switch under its name, Details, its own

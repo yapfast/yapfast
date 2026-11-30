@@ -140,11 +140,11 @@ and it is held only while the page is open. `Request::Close` drops it —
 so a closed page holds nothing of a marketplace it once showed. A registry that
 arrives after the page closed is dropped unread for the same reason, since the
 fetch runs on a thread of its own and the page can close first. Each icon is
-decoded only when its row is on screen: the row carries an address of
-`plugin-icon://<id>`, the picture store asks for it like any other picture, and
-the application decodes it from the catalog's own bytes at that moment. A listing
-that is scrolled away keeps its picture only as long as the picture cache keeps
-any other.
+decoded once the catalog is read, for the plugins the tab lists (so a search that
+narrows the list lets go of none, and the page's closing lets go of all): the row
+carries an address of `plugin-icon://<id>`, the picture store asks for it like any
+other picture, and the application decodes it from the catalog's own bytes at that
+moment.
 
 **Installing.** *Install* on a row fetches the entry's pinned commit through the
 same helper a URL install uses, then compares what came back with the entry: the

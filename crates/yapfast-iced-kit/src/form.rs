@@ -31,6 +31,9 @@ use crate::{
 pub const COLUMN: f32 = 696.0;
 pub const PAGE_SIDE: f32 = 24.0;
 pub const PAGE_TOP: f32 = 64.0;
+/// The room above the title of a page that is mostly a long list to browse
+/// (Plugins): the list gets the height a roomy top would take.
+pub const PAGE_TOP_LIST: f32 = 24.0;
 pub const PAGE_BOTTOM: f32 = 56.0;
 /// Between a page's groups, and between the parts of a group.
 pub const GAP: f32 = 16.0;

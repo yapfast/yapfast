@@ -61,7 +61,7 @@ pub use pages::PluginEvent;
 #[cfg(feature = "plugins")]
 pub use pages::Tab as PluginTab;
 #[cfg(feature = "plugins")]
-pub use pages::{PLUGIN_SEARCH, searches_installed};
+pub use pages::{PLUGIN_SEARCH, marketplace_pictures, searches_installed};
 
 #[cfg(test)]
 pub(crate) use appearance::{COLOUR_CODE as THEME_COLOUR_CODE, Event as ThemeEvent};
@@ -698,7 +698,11 @@ impl<'a> Page<'a> {
             scroll_view(
                 container(container(page).max_width(form::COLUMN))
                     .padding(iced::Padding {
-                        top: form::PAGE_TOP,
+                        top: if section == Section::Plugins {
+                            form::PAGE_TOP_LIST
+                        } else {
+                            form::PAGE_TOP
+                        },
                         right: form::PAGE_SIDE,
                         bottom: form::PAGE_BOTTOM,
                         left: form::PAGE_SIDE,

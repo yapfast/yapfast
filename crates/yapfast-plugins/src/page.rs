@@ -373,6 +373,9 @@ pub struct Review {
     pub id: String,
     pub name: String,
     pub version: String,
+    /// What it is, in the manifest's own words and whole: the marketplace's
+    /// rows show only a line of it.
+    pub description: String,
     pub icon: Option<String>,
     pub source: String,
     /// The folder in that repository, empty when the manifest is at its root:
@@ -1253,6 +1256,7 @@ impl Fixture {
             id: listing.id.clone(),
             name: listing.name.clone(),
             version: listing.version.clone(),
+            description: listing.description.clone(),
             icon: listing.icon.clone(),
             source: format!("https://codeberg.org/{}", listing.author.to_lowercase()),
             path: String::new(),
@@ -1310,6 +1314,7 @@ impl Fixture {
                 title
             },
             version: "0.3.0".into(),
+            description: String::new(),
             icon: None,
             source: url.to_owned(),
             path: url
