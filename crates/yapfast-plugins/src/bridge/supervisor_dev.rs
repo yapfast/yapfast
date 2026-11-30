@@ -19,6 +19,10 @@ impl Bridge {
         }
         self.shared.clear_off();
         self.refresh(&plugin);
+        // On, so its manifest's hosts are the gate's to check, as turning a plugin
+        // on declares them: without this every request it made was refused as
+        // coming from a plugin that isn't enabled, until it was turned off and on.
+        self.shared.declare(&plugin);
         self.send(Request::Watch {
             plugin: plugin.clone(),
             folder: folder.to_owned(),
