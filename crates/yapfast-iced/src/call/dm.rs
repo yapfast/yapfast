@@ -28,7 +28,6 @@ use crate::{
 /// call, and its height while offering to join.
 const CALL_LEAST: f32 = 260.0;
 const INVITE: f32 = 210.0;
-pub(super) const REGION_ROW_HEIGHT: f32 = 40.0;
 /// How much of the room it takes beside the messages', more while a tile
 /// shows large.
 const SHARE: f32 = 0.8;
@@ -72,7 +71,7 @@ pub fn dm_panel_height(app: &App, below_header: f32) -> f32 {
 pub fn dm_call_view(app: &App) -> Option<Element<'_, Message>> {
     let room = dm_call_shown(app)?;
     let below_header = app.window.height - crate::header::HEIGHT - 1.0;
-    let mut height = dm_panel_height(app, below_header);
+    let height = dm_panel_height(app, below_header);
     let body = if crate::call::stage::voice_here(app) {
         crate::call::stage::call_panel(app)
     } else {
@@ -80,73 +79,16 @@ pub fn dm_call_view(app: &App) -> Option<Element<'_, Message>> {
     };
     let theme = &app.theme;
     let stage = theme.stage;
-    let mut panel = column![];
-    if crate::call::stage::voice_here(app) && app.client.state().discord_online {
-        panel = panel.push(call_region_picker(app, room));
-        height -= REGION_ROW_HEIGHT;
-    }
     Some(
-        panel
-            .push(
-                container(body)
-                    .width(Length::Fill)
-                    .height(height - 1.0)
-                    .style(move |_| fill(stage)),
-            )
-            .push(controls::bar(theme.edge, Length::Fill, 1))
-            .into(),
+        column![
+            container(body)
+                .width(Length::Fill)
+                .height(height - 1.0)
+                .style(move |_| fill(stage)),
+            controls::bar(theme.edge, Length::Fill, 1),
+        ]
+        .into(),
     )
-}
-
-fn call_region_picker<'a>(app: &'a App, room: &'a ChatRoom) -> Element<'a, Message> {
-    let state = app.client.state();
-    let open = app.call.region_picker.as_ref() == Some(&room.id);
-    let region = room.call_region.as_deref();
-    let regions = state
-        .call_regions
-        .as_ref()
-        .and_then(|result| result.as_ref().ok())
-        .map_or(&[][..], Vec::as_slice);
-    let selected = region.and_then(|id| regions.iter().position(|region| region.id == id));
-    let mut names: Vec<_> = regions.iter().map(|region| region.name.clone()).collect();
-    let selected = selected.unwrap_or_else(|| {
-        names.push(region.unwrap_or("Automatic").to_owned());
-        names.len() - 1
-    });
-    let toggle = Message::Call(Event::ToggleRegionPicker(room.id.clone()));
-    let picker = crate::form::dropdown(
-        names,
-        Some(selected),
-        open && !regions.is_empty(),
-        toggle,
-        |index| {
-            regions.get(index).map_or_else(
-                || Message::Call(Event::ToggleRegionPicker(room.id.clone())),
-                |region| Message::Call(Event::SetRegion(room.id.clone(), region.id.clone())),
-            )
-        },
-    )
-    .height(REGION_ROW_HEIGHT - 8.0)
-    .width(180)
-    .enabled(state.voice.phase == yapfast_core::voice::Phase::Connected)
-    .view(app.look());
-    let mut controls = row![text("Region").size(14), picker]
-        .spacing(8)
-        .align_y(Alignment::Center);
-    if open && regions.is_empty() {
-        let status = match &state.call_regions {
-            None => "Loading…",
-            Some(Ok(_)) => "No regions available",
-            Some(Err(_)) => "Couldn’t load regions",
-        };
-        controls = controls.push(text(status).size(13).color(app.theme.secondary));
-    }
-    container(controls)
-        .padding([4, 12])
-        .width(Length::Fill)
-        .align_x(Alignment::End)
-        .style(move |_| fill(app.theme.stage))
-        .into()
 }
 
 /// A DM's call this account isn't in: who is, and a way to join it, or to

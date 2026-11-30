@@ -72,7 +72,7 @@ pub struct Call {
     pub listing: bool,
     /// The soundboard slider's position while it is being adjusted.
     pub soundboard_volume: Option<u32>,
-    /// The DM with its voice region menu open.
+    /// The DM call whose region menu is open in the call's details.
     pub region_picker: Option<String>,
     /// The share menu's choices, once its sources are listed; while
     /// they're being listed, which listing the menu waits for, by its
@@ -512,7 +512,7 @@ pub fn call_sync(app: &mut App) {
     if app.call.region_picker.is_some()
         && (!voice.active()
             || app.call.region_picker != voice.room
-            || app.call.region_picker != app.client.state().selected)
+            || app.call.popup != Some(Popup::Link))
     {
         app.call.region_picker = None;
     }

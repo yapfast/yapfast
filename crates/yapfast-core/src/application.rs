@@ -3928,7 +3928,7 @@ impl Application {
                 let eligible = self.state.discord_online
                     && self.state.voice.phase == voice::Phase::Connected
                     && self.state.voice.room.as_ref() == Some(&room)
-                    && self.state.selected_room().is_some_and(|known| {
+                    && self.state.rooms.iter().any(|known| {
                         known.id == room
                             && known.direct
                             && known.call_region.as_deref() != Some(&region)

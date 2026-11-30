@@ -261,9 +261,11 @@ A connection that stays up for a minute resets the retry limit.
 
 ### Playing what others say
 
-The Region menu in an active Discord DM or group DM call shows Automatic
-until someone changes the call's region, then that region, and lets
-participants choose another region for the entire call.
+In an active Discord DM or group DM call, the call's details (the signal)
+show its Region on the Connection tab: Automatic until someone changes the
+call's region, then that region, with a menu that lets participants choose
+another region for the entire call. Copy diagnostics includes it. Discord's
+client keeps this in the call's More menu, which Yapfast doesn't have.
 
 On Windows and Linux, Voice & Video settings can request network priority for
 outgoing Discord call packets. Voice and camera share this socket. Go Live

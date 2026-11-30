@@ -113,7 +113,9 @@ The call's views and what they do are in `call/`.
   as its tooltip, and a click on it or the dock's status opens the details
   under it, or above without room: Connection, a graph of the last five
   minutes of pings with its top and middle marked, the average and last
-  ping and the packets lost; Privacy, while the call is end-to-end
+  ping, the packets lost and, in a Discord DM or group call, its Region:
+  the region someone chose, else Automatic, with a menu that changes it
+  for everyone in the call; Privacy, while the call is end-to-end
   encrypted with someone else in it, the voice privacy code in groups of
   five with Copy; Stream, while this account's screen is live, its
   encoder, codec, what's captured, size, bitrate sent and aimed for,
@@ -125,9 +127,7 @@ The call's views and what they do are in `call/`.
   Their words and graph are the core's `call_details`.
 - A DM's call (`call/dm.rs`) shows above its messages, taking more room
   while a tile is large: the stage and controls while in it, else who is
-  in it with Join the call, or Accept and Decline while it rings. The
-  Region menu above an active Discord DM or group call shows the region
-  someone chose, else Automatic, and can change it for everyone in the call. A call
+  in it with Join the call, or Accept and Decline while it rings. A call
   ringing in a DM that isn't open shows a card at the window's top, its
   ring round the caller pulsing once a second (`call::dm::Pulse`, drawn
   anew 30 times a second only while it rings), and
