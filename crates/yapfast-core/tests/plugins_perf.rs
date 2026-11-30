@@ -420,6 +420,7 @@ fn a_row(at: usize) -> DecorateRequest {
         own: false,
         pinned: false,
         stickers: Vec::new(),
+        ..Default::default()
     }
 }
 

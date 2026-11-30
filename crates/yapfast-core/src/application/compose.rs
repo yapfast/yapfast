@@ -237,7 +237,7 @@ impl Application {
     /// without tracking, mentions and custom emoji written as Discord has them.
     /// `kept` are mentioned too, after the room's own candidates, so a name
     /// both know goes to the room's.
-    fn outgoing_body(&self, room: &str, text: &str, kept: Vec<Candidate>) -> String {
+    pub(super) fn outgoing_body(&self, room: &str, text: &str, kept: Vec<Candidate>) -> String {
         let text = if self.state.strip_tracking {
             crate::links::without_tracking(text)
         } else {

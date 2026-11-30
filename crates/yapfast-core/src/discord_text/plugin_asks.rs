@@ -614,9 +614,14 @@ async fn search(
     discord: &Discord,
     request: yapfast_plugin_api::account::SearchRequest,
 ) -> HostReturn {
+    // A server by the bare guild every surface sends, or as `discord:<guild>`.
     let scope = discord::parse_room(&request.place)
         .map(|(guild, channel)| (guild.to_owned(), Some(channel.to_owned())))
-        .or_else(|| discord::parse_server(&request.place).map(|guild| (guild.to_owned(), None)));
+        .or_else(|| discord::parse_server(&request.place).map(|guild| (guild.to_owned(), None)))
+        .or_else(|| {
+            yapfast_plugin_api::shapes::snowflake(&request.place)
+                .then(|| (request.place.clone(), None))
+        });
     let Some((guild, channel)) = scope else {
         return HostReturn::Error {
             message: format!(

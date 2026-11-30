@@ -258,6 +258,7 @@ pub(super) fn decorate_ask(
                 own: false,
                 pinned: false,
                 stickers: Vec::new(),
+                ..Default::default()
             },
         },
     ));

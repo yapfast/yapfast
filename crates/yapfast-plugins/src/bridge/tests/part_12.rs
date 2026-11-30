@@ -308,7 +308,7 @@ fn a_package_s_assets_are_listed_read_played_and_made_emoji_by_name() {
     assert_eq!(
         request,
         AppCall::AddEmoji {
-            server: "discord:1".into(),
+            server: "1".into(),
             name: "logo".into(),
             image: LOGO.to_vec(),
         },
@@ -332,6 +332,7 @@ fn decorated_with(capabilities: &[&str], annotation: serde_json::Value) -> Optio
         own: false,
         pinned: false,
         stickers: Vec::new(),
+        ..Default::default()
     };
     let version = decorate_cache::version_key("1.0.0", None);
     assert_eq!(

@@ -567,6 +567,12 @@ impl Application {
             self.forget_activity_links();
         }
         self.state.discord_user.clone_from(&snapshot.user_id);
+        #[cfg(feature = "plugins")]
+        if let Some(user) = self.state.discord_user.clone()
+            && let Some(trusted) = self.plugin_account_waiting.take()
+        {
+            self.plugins_account_ready(&user, trusted);
+        }
         self.state.discord_presence =
             Some(snapshot.presence.clone()).filter(|presence| !presence.is_empty());
         if !Arc::ptr_eq(&self.state.discord_friends, &snapshot.friends) {

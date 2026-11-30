@@ -4,6 +4,20 @@
 use super::*;
 use crate::places::{PlaceKind, PlaceMark};
 
+/// A place's id as the rail and the friends page hold it, from the id every
+/// surface sends a plugin: a server's bare guild is the rail's
+/// `discord:<guild>`, a folder's bare number its `discord-folder:<n>`, and a
+/// friend is the bare snowflake whatever shape the plugin kept.
+fn place_id(kind: PlaceKind, id: &str) -> String {
+    use yapfast_plugin_api::shapes;
+    match kind {
+        PlaceKind::Server if shapes::snowflake(id) => format!("discord:{id}"),
+        PlaceKind::Folder if shapes::snowflake(id) => format!("discord-folder:{id}"),
+        PlaceKind::Friend => shapes::person(id).to_owned(),
+        _ => id.to_owned(),
+    }
+}
+
 /// What `ui.mark_place` asked, checked, or the sentence saying why not.
 pub(super) fn place_mark(
     permissions: &yapfast_plugin_api::capability::Permissions,
@@ -18,7 +32,7 @@ pub(super) fn place_mark(
             named.join(", ")
         ));
     };
-    let id = request.id.trim().to_owned();
+    let id = place_id(kind, request.id.trim());
     match kind {
         PlaceKind::Home if !id.is_empty() => {
             return Err("the DM home is one place: `home` takes no `id`".to_owned());
@@ -175,8 +189,11 @@ impl Session {
             Instant::now(),
             slots::Output::ClearPlaces {
                 plugin: plugin.to_string(),
+                id: request
+                    .id
+                    .as_deref()
+                    .map(|id| kind.map_or_else(|| id.to_owned(), |kind| place_id(kind, id))),
                 kind,
-                id: request.id,
             },
         );
         HostReturn::Ok(serde_json::Value::Bool(true))

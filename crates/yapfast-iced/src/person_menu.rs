@@ -130,16 +130,19 @@ pub fn open_person_menu(
             .as_deref()
             .map(|place| crate::plugins_ui::granted(app, place))
             .unwrap_or_default();
+        let member = state.person(user);
         let subject = Subject {
             network: match state.selected_room().map(|room| room.network) {
                 Some(yapfast_core::network::Network::Discord) => NetworkName::Discord,
                 _ => NetworkName::Matrix,
             },
-            own: state.account.as_deref() == Some(user),
+            // The account by its Discord id, as the menu's person is named.
+            own: state.discord_user.as_deref() == Some(user)
+                || state.account.as_deref() == Some(user),
             dm: state.selected_room().is_some_and(|room| room.direct),
             has_attachment: false,
-            is_bot: state.person(user).is_some_and(|person| person.bot),
-            roles: &[],
+            is_bot: member.as_ref().is_some_and(|person| person.bot),
+            roles: member.as_ref().map_or(&[][..], |person| &person.roles[..]),
             granted: &granted,
         };
         crate::plugins_ui::edit_rows(&overrides, Target::User, &subject, &mut rows);

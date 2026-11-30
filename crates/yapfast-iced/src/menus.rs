@@ -605,16 +605,21 @@ pub fn open_menu(app: &mut App, index: usize, at: Point) -> Task<Message> {
             .as_deref()
             .map(|place| crate::plugins_ui::granted(app, place))
             .unwrap_or_default();
+        // The author's roles where the member list knows them, for `when.role`.
+        let author_roles =
+            yapfast_core::discord::sender_user(&message.sender).and_then(|user| state.person(user));
         let subject = Subject {
             network: match state.selected_room().map(|room| room.network) {
                 Some(yapfast_core::network::Network::Discord) => NetworkName::Discord,
                 _ => NetworkName::Matrix,
             },
-            own: state.account.as_deref() == Some(message.author.as_str()),
+            own: message.own,
             dm: state.selected_room().is_some_and(|room| room.direct),
             has_attachment: !message.attachments.is_empty(),
             is_bot: message.bot,
-            roles: &[],
+            roles: author_roles
+                .as_ref()
+                .map_or(&[][..], |member| &member.roles[..]),
             granted: &granted,
         };
         crate::plugins_ui::edit_rows(&overrides, Target::Message, &subject, &mut rows);

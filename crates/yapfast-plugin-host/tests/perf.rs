@@ -411,6 +411,7 @@ fn a_row(id: u64) -> DecorateRequest {
         own: false,
         pinned: false,
         stickers: Vec::new(),
+        ..Default::default()
     }
 }
 

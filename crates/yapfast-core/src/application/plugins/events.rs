@@ -521,7 +521,7 @@ impl Application {
             plugins.subscribes(EventKind::GameStart) || plugins.subscribes(EventKind::GameStop);
         let state = &self.state;
         world.publish_account(
-            state.account.as_deref(),
+            plugin_account(state).as_deref(),
             state.account_name.as_deref(),
             state.account_username.as_deref(),
             state.account_avatar.as_deref(),
@@ -625,7 +625,7 @@ impl Application {
             .and_then(|members| members.as_ref().ok())
             .cloned();
         let room = self.state.selected.clone();
-        let account = self.state.account.clone();
+        let account = plugin_account(&self.state);
         if wants_roster {
             self.plugins_roster(room.clone(), members.clone(), account.clone());
         }
@@ -734,15 +734,22 @@ impl Application {
         let network = yapfast_plugin_api::event::Network::Discord;
         for change in before.changes(&now) {
             let (kind, room, payload) = match change {
+                // The server as `servers.list` and `room_selected` name it.
                 PlaceChange::ServerJoined { id, name } => (
                     EventKind::ServerJoin,
                     None,
-                    serde_json::json!({ "server": id, "name": name }),
+                    serde_json::json!({
+                        "server": yapfast_plugin_api::shapes::server(&id),
+                        "name": name,
+                    }),
                 ),
                 PlaceChange::ServerRemoved { id, name } => (
                     EventKind::ServerRemove,
                     None,
-                    serde_json::json!({ "server": id, "name": name }),
+                    serde_json::json!({
+                        "server": yapfast_plugin_api::shapes::server(&id),
+                        "name": name,
+                    }),
                 ),
                 PlaceChange::GroupRemoved { id, name } => (
                     EventKind::GroupDmRemove,
@@ -1262,18 +1269,7 @@ impl Application {
             .iter()
             .filter_map(|item| {
                 let message = timeline.iter().find(|message| &message.item == item)?;
-                Some(yapfast_plugin_api::message::DecorateRequest {
-                    room: room.to_owned(),
-                    message: message.item.clone(),
-                    author: message.author.clone(),
-                    body: message.body.clone(),
-                    own: message.own,
-                    pinned: message.pinned,
-                    stickers: crate::plugins::world::chat_stickers(message)
-                        .into_iter()
-                        .map(|sticker| sticker.id)
-                        .collect(),
-                })
+                Some(decorate_request(room, message))
             })
             .collect();
         if rows.is_empty() {
@@ -1304,6 +1300,10 @@ impl Application {
         }
         let server = plugin_server(room);
         let person = profile.id.clone();
+        let own = plugin_account(&self.state).as_deref() == Some(profile.id.as_str());
+        let Some(plugins) = self.state.plugins.as_mut() else {
+            return;
+        };
         if let Some(identity) = plugins.identity(&person, server.as_deref()) {
             decorate_profile(profile, &identity);
             return;
@@ -1313,7 +1313,7 @@ impl Application {
             server,
             name: profile.name.clone(),
             username: Some(profile.handle.clone()).filter(|handle| !handle.is_empty()),
-            own: self.state.account.as_deref() == Some(profile.id.as_str()),
+            own,
         });
     }
 
@@ -1944,6 +1944,17 @@ impl Application {
     /// The account signed in and its lists are here, so the calls that read
     /// them can answer.
     pub(in crate::application) fn plugins_account_ready(&mut self, account: &str, trusted: bool) {
+        // A Discord sign-in says `Discord` before Discord has said whose
+        // account it is: the event waits for the account's own id.
+        let account = match self.state.discord_user.clone() {
+            Some(user) if account == OLD_ACCOUNT => user,
+            None if account == OLD_ACCOUNT => {
+                self.plugin_account_waiting = Some(trusted);
+                return;
+            }
+            _ => account.to_owned(),
+        };
+        let account = account.as_str();
         if !self.plugins_want(EventKind::AccountReady) {
             return;
         }
@@ -2001,4 +2012,46 @@ pub(in crate::application) fn voice_moves(
         }
     }
     moves
+}
+
+/// The word a Discord sign-in gives as its account before Discord says whose
+/// it is, which plugins were once handed as the account's id.
+const OLD_ACCOUNT: &str = "Discord";
+
+/// The account as plugins name it: the Discord account's own id, as every
+/// message, member and menu names people, or the Matrix account's.
+pub(in crate::application) fn plugin_account(
+    state: &crate::application::AppState,
+) -> Option<String> {
+    state.discord_user.clone().or_else(|| {
+        state
+            .account
+            .clone()
+            .filter(|account| account != OLD_ACCOUNT)
+    })
+}
+
+/// What a decorator is asked about one row: the author by the person id every
+/// surface sends, with the name the row shows, and the text as the row shows
+/// it and as Discord holds it.
+pub(in crate::application) fn decorate_request(
+    room: &str,
+    message: &crate::chat::ChatMessage,
+) -> yapfast_plugin_api::message::DecorateRequest {
+    yapfast_plugin_api::message::DecorateRequest {
+        room: room.to_owned(),
+        message: message.item.clone(),
+        author: crate::discord::sender_user(&message.sender)
+            .unwrap_or(&message.sender)
+            .to_owned(),
+        author_name: message.author.clone(),
+        body: message.body.clone(),
+        body_raw: crate::plugins::world::raw_body(message, room),
+        own: message.own,
+        pinned: message.pinned,
+        stickers: crate::plugins::world::chat_stickers(message)
+            .into_iter()
+            .map(|sticker| sticker.id)
+            .collect(),
+    }
 }

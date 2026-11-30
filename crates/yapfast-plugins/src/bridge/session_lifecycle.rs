@@ -84,6 +84,7 @@ impl Session {
             dev: BTreeMap::new(),
             asked: false,
             bye: None,
+            starting_for_room: false,
         })
     }
 

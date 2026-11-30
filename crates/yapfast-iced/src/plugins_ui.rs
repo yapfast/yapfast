@@ -141,9 +141,22 @@ pub fn rows(
         }
         // An added row keeps its plain action and its plugin's place, as a
         // rail item does; the two together are its id.
-        let Some((plugin, input)) = chosen(overrides, *index, &added.action, target_id) else {
+        let Some((plugin, mut input)) = chosen(overrides, *index, &added.action, target_id) else {
             continue;
         };
+        // An emoji by its one id, `name:id` (or the character), with what it
+        // is: the chip names it by its markup, which says if it moves.
+        if target == Target::Emoji
+            && let Input::Menu {
+                target: named,
+                emoji,
+                ..
+            } = &mut input
+            && let Some(view) = yapfast_plugin_api::shapes::emoji(named)
+        {
+            named.clone_from(&view.key);
+            *emoji = Some(view);
+        }
         rows.push(MenuRow {
             act: MenuAct::Plugin(input),
             label: added.label.clone().into(),
@@ -304,6 +317,7 @@ pub fn chosen<'o>(
             plugin: plugin.id.clone(),
             action: action.to_owned(),
             target: target.to_owned(),
+            emoji: None,
         },
     ))
 }

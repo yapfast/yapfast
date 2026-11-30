@@ -292,6 +292,7 @@ mod tests {
             own: false,
             pinned: false,
             stickers: Vec::new(),
+            ..Default::default()
         }
     }
 

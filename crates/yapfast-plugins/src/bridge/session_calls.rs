@@ -224,6 +224,7 @@ impl Session {
                     room: react.room,
                     message: react.message,
                     emoji: react.emoji,
+                    add: react.add,
                 })
             }
             call::method::MESSAGES_JUMP_TO => {
@@ -687,7 +688,7 @@ impl Session {
         shared: &Arc<Shared>,
         call: u64,
         plugin: PluginId,
-        request: HostCall,
+        mut request: HostCall,
     ) {
         if crate::devtools::on() {
             let sent = serde_json::to_vec(&request.payload).map_or(0, |bytes| bytes.len());
@@ -697,6 +698,11 @@ impl Session {
             self.call_plugin(shared, call, plugin, request);
             return;
         }
+        // One shape of each id from here on: a plugin that kept a person as
+        // `discord:<id>` or a server as `discord:<guild>` reaches the same
+        // one every surface sends ("Ids" in docs/plugins/abi.md). A call to
+        // another plugin is that plugin's payload and goes as written.
+        yapfast_plugin_api::shapes::accept(&mut request.payload);
         // A powerful ability's first use waits for the person's answer and
         // then goes on, rather than being refused and left to be tried again.
         if let Some(capability) = self.powerful_unasked(shared, &plugin, &request) {

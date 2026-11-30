@@ -477,11 +477,13 @@ impl World {
         let timeline = held.timeline.as_ref().filter(|held| held.room == room)?;
         // As the timeline names it, or by the bare Discord id an older build
         // gave.
+        // By the id every surface sends (`d:<id>`), a bare Discord id an older
+        // build gave, or the `n:` row id an own message sent this session kept.
         let item = crate::application::plugins::calls::message_item(room, id);
         timeline
             .items
             .iter()
-            .find(|message| message.id == id || message.id == item)
+            .find(|message| message.item == item || message.id == id || message.id == item)
             .map(|message| message_view(message, room))
     }
 
@@ -500,11 +502,16 @@ impl World {
         let held = self.read();
         let timeline = held.timeline.as_ref().filter(|held| held.room == room)?;
         let end = match before {
-            Some(before) => timeline
-                .items
-                .iter()
-                .position(|message| message.id == before)
-                .unwrap_or(timeline.items.len()),
+            Some(before) => {
+                let item = crate::application::plugins::calls::message_item(room, before);
+                timeline
+                    .items
+                    .iter()
+                    .position(|message| {
+                        message.item == item || message.id == before || message.id == item
+                    })
+                    .unwrap_or(timeline.items.len())
+            }
             None => timeline.items.len(),
         };
         let most = limit.unwrap_or(MAX_MESSAGES).min(MAX_MESSAGES);
@@ -524,10 +531,17 @@ impl World {
     }
 
     /// `people.get`: the account itself, one of the open room's members, a
-    /// friend, or nobody.
+    /// friend, or nobody. A person by any shape a plugin kept of their id
+    /// (`discord:<id>`, `<@id>`), and the account by the word `Discord` an
+    /// older build gave as its id.
     pub fn person(&self, id: &str) -> Option<PersonView> {
+        let id = yapfast_plugin_api::shapes::person(id);
         let held = self.read();
-        if let Some(me) = held.me.as_ref().filter(|me| me.id == id) {
+        if let Some(me) = held
+            .me
+            .as_ref()
+            .filter(|me| me.id == id || id == OLD_ACCOUNT)
+        {
             return Some(PersonView {
                 id: me.id.clone(),
                 name: me.name.clone(),
@@ -556,6 +570,10 @@ impl World {
     /// about any other server is [`Members::NotOpen`]: the caller can say which
     /// one it would have to be.
     pub fn member(&self, server: &str, id: &str) -> MemberAnswer {
+        let (server, id) = (
+            yapfast_plugin_api::shapes::server(server),
+            yapfast_plugin_api::shapes::person(id),
+        );
         let held = self.read();
         let Some(members) = held.members.as_ref() else {
             return MemberAnswer::NotOpen;
@@ -582,6 +600,10 @@ impl World {
         )
     }
 }
+
+/// What builds before one id per kind gave as the account's id on Discord:
+/// `people.get` of it is still the account.
+const OLD_ACCOUNT: &str = "Discord";
 
 /// The server a room id belongs to, for Discord's channel ids; nothing for a
 /// DM or a Matrix room, which no server holds.
@@ -657,11 +679,21 @@ pub fn web_avatar(avatar: Option<&str>) -> Option<String> {
 /// address `media.get` reads them by: a plugin gets no token, and the address
 /// is the one the message carries.
 fn message_view(message: &ChatMessage, room: &str) -> MessageView {
+    // A Discord message by its own id, `d:<id>`, as live events, decorations
+    // and menus name it: the row id of a message this client sent this
+    // session is its nonce (`n:<nonce>`), which names nothing on Discord.
+    let id = if crate::discord::parse_room(room).is_some() && message.item.starts_with("d:") {
+        message.item.clone()
+    } else {
+        message.id.clone()
+    };
     MessageView {
-        id: message.id.clone(),
         room: room.to_owned(),
         author: PersonView {
-            id: message.sender.clone(),
+            // The person as every surface names them: the bare snowflake.
+            id: crate::discord::sender_user(&message.sender)
+                .unwrap_or(&message.sender)
+                .to_owned(),
             name: message.author.clone(),
             display_name: None,
             own: message.own,
@@ -678,7 +710,7 @@ fn message_view(message: &ChatMessage, room: &str) -> MessageView {
             .iter()
             .enumerate()
             .map(|(index, file)| yapfast_plugin_api::event::AttachmentView {
-                id: format!("{}:{index}", message.id),
+                id: format!("{id}:{index}"),
                 name: file.name.clone(),
                 bytes: file.size.unwrap_or_default(),
                 media: file.url.as_deref().unwrap_or_default().to_owned(),
@@ -706,20 +738,43 @@ fn message_view(message: &ChatMessage, room: &str) -> MessageView {
                 ..Default::default()
             })
             .collect(),
+        id,
     }
 }
 
 /// A timeline message's body as Discord holds it: each mention the timeline
 /// shows by name (`@Bob`, `@Mods`, `#general`) put back as `<@id>`,
 /// `<@&role>` or `<#channel>`, where the body says that name at the places
-/// its mention notes. `@everyone` and `@here` read the same either way, and a
-/// Matrix room's body is what it is.
+/// its mention notes, and each custom emoji it shows as `:name:` as
+/// `<:name:id>` or `<a:name:id>`. `@everyone` and `@here` read the same
+/// either way, and a Matrix room's body is what it is. A `<t:…>` time is the
+/// date the timeline shows: Yapfast keeps no other.
 pub fn raw_body(message: &ChatMessage, room: &str) -> String {
     use crate::mention::Target;
-    if crate::discord::parse_room(room).is_none() || message.mentions.is_empty() {
+    if crate::discord::parse_room(room).is_none()
+        || (message.mentions.is_empty() && message.emoji.is_empty())
+    {
         return message.body.clone();
     }
     let mut spans: Vec<(usize, usize, String)> = Vec::new();
+    // The message's own emoji come first in its list, then those of its
+    // reactions: the first of a name is the one its text shows.
+    let mut named: Vec<&str> = Vec::new();
+    for emoji in &message.emoji {
+        if emoji.text.len() < 3 || named.contains(&emoji.text.as_str()) {
+            continue;
+        }
+        named.push(&emoji.text);
+        let name = emoji.text.trim_matches(':');
+        let token = if emoji.animated {
+            format!("<a:{name}:{}>", emoji.id)
+        } else {
+            format!("<:{name}:{}>", emoji.id)
+        };
+        for (at, text) in message.body.match_indices(emoji.text.as_str()) {
+            spans.push((at, at + text.len(), token.clone()));
+        }
+    }
     for mention in &message.mentions {
         let token = match &mention.target {
             Target::User(id) => format!("<@{id}>"),
@@ -1114,6 +1169,131 @@ mod tests {
         // An offset that no longer reads the name changes nothing.
         said.mentions[0].at = vec![0];
         assert!(raw_body(&said, "discord:1:2").starts_with("hi @Bob and <@&20>"));
+    }
+
+    /// One id per kind, whichever read hands it out: the person, the message
+    /// and its files from the timeline as a live event names them, the
+    /// account by its own id, and the older shapes still found.
+    #[test]
+    fn the_timeline_names_people_messages_and_files_as_every_surface_does() {
+        let world = World::new("0.3.0");
+        world.publish_account(Some("1111"), Some("Me"), None, None, None, true);
+        world.publish_lists(1, vec![room("discord:1:2", "general")]);
+        world.publish_selected(Some("discord:1:2"));
+        let mut sent = (*message("n:9999", "mine")).clone();
+        sent.item = "d:5555".to_owned();
+        sent.sender = "discord:7777".to_owned();
+        sent.attachments = vec![crate::chat::Attachment {
+            name: "a.png".into(),
+            size: None,
+            image: true,
+            dimensions: None,
+            preview: None,
+            preview_failed: false,
+            placement: crate::chat::Placement::Message,
+            gif: None,
+            spoiler: false,
+            video: false,
+            audio: false,
+            url: None,
+            description: None,
+        }];
+        let timeline = Arc::new(vec![message("d:4444", "before"), Arc::new(sent)]);
+        world.publish_timeline("discord:1:2", &timeline);
+
+        let view = world
+            .message("discord:1:2", "d:5555")
+            .expect("by its Discord id");
+        assert_eq!(view.id, "d:5555", "never the row's nonce");
+        assert_eq!(
+            view.author.id, "7777",
+            "the person as a live event names them"
+        );
+        assert_eq!(view.attachments[0].id, "d:5555:0");
+        assert_eq!(
+            world.message("discord:1:2", "5555").map(|view| view.id),
+            Some("d:5555".to_owned()),
+            "a bare id is the same message"
+        );
+        assert_eq!(
+            world.message("discord:1:2", "n:9999").map(|view| view.id),
+            Some("d:5555".to_owned()),
+            "the nonce an older build gave still finds it"
+        );
+        let page = world
+            .history("discord:1:2", Some("d:5555"), None)
+            .expect("the open room");
+        assert_eq!(page.len(), 1, "`before` by its Discord id");
+
+        for shape in ["1111", "Discord"] {
+            assert_eq!(
+                world.person(shape).map(|me| (me.id, me.own)),
+                Some(("1111".to_owned(), true)),
+                "{shape}"
+            );
+        }
+        assert_eq!(world.me().map(|me| me.id).as_deref(), Some("1111"));
+    }
+
+    #[test]
+    fn people_and_servers_are_found_by_the_shapes_plugins_kept() {
+        let world = world();
+        let member = ChatMember {
+            id: "2222".to_owned(),
+            bot: false,
+            name: "Bo".to_owned(),
+            username: None,
+            role: crate::chat::Role::Member,
+            avatar: None,
+            decoration: None,
+            nameplate: None,
+            style: None,
+            group: None,
+            group_icon: None,
+            role_icon: None,
+            presence: None,
+            color_end: None,
+            color: None,
+            activity: None,
+            activities: crate::chat::Activities::default(),
+            roles: Arc::from(Vec::new()),
+            timed_out_until: None,
+            tag: None,
+            boosting_since: None,
+        };
+        world.publish_members("discord:1:2", &Arc::new(vec![member]));
+        for shape in ["2222", "discord:2222", "<@2222>", "<@!2222>"] {
+            assert_eq!(
+                world.person(shape).map(|person| person.id).as_deref(),
+                Some("2222"),
+                "{shape}"
+            );
+            assert!(
+                world
+                    .member("discord:1", shape)
+                    .open()
+                    .expect("the server is open")
+                    .is_some(),
+                "{shape} in discord:1"
+            );
+        }
+    }
+
+    #[test]
+    fn a_body_raw_puts_custom_emoji_back_as_discord_holds_them() {
+        let emoji = |text: &str, id: &str, animated: bool| crate::chat::CustomEmoji {
+            text: text.to_owned(),
+            id: id.to_owned(),
+            animated,
+            usable: true,
+            picture: String::new(),
+        };
+        let mut said = (*message("1", "gg :pog: :dance: :pog:")).clone();
+        said.emoji = vec![emoji(":pog:", "10", false), emoji(":dance:", "20", true)];
+        assert_eq!(
+            raw_body(&said, "discord:1:2"),
+            "gg <:pog:10> <a:dance:20> <:pog:10>"
+        );
     }
 
     #[test]

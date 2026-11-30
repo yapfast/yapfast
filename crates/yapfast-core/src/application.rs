@@ -2912,6 +2912,11 @@ pub struct Application {
     plugin_voice_told: std::collections::HashMap<String, Vec<(String, String)>>,
     #[cfg(feature = "plugins")]
     plugin_voice_seen: Option<u64>,
+    /// `account_ready` held until the Discord account's own id is known, as
+    /// whether the device is trusted: a plugin is told the id it compares
+    /// people with, never the word the sign-in gave first.
+    #[cfg(feature = "plugins")]
+    plugin_account_waiting: Option<bool>,
     /// The rail's server list when plugins were last told of it with
     /// `folders_change`, and the lists' count of changes then.
     #[cfg(feature = "plugins")]
@@ -5035,8 +5040,10 @@ impl Application {
                 storage,
             } => {
                 #[cfg(feature = "plugins")]
-                self.plugins_account_ready(&user, trusted);
+                let told = user.clone();
                 self.state.account = Some(user);
+                #[cfg(feature = "plugins")]
+                self.plugins_account_ready(&told, trusted);
                 self.state.trusted = trusted;
                 self.state.storage = Some(storage);
                 self.state.busy = false;

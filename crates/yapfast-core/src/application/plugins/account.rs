@@ -385,11 +385,13 @@ impl Application {
     pub(super) fn plugin_rail_entries(&self) -> Vec<yapfast_plugin_api::call::RailEntry> {
         let mut entries: Vec<(Option<&crate::chat::ServerFolder>, Vec<String>)> = Vec::new();
         for server in self.state.servers.iter().filter(|server| server.discord) {
+            // The server as `servers.list` names it, the bare guild.
+            let id = yapfast_plugin_api::shapes::server(&server.id).to_owned();
             match (&server.folder, entries.last_mut()) {
                 (Some(folder), Some((Some(last), servers))) if last.id == folder.id => {
-                    servers.push(server.id.clone());
+                    servers.push(id);
                 }
-                (folder, _) => entries.push((folder.as_ref(), vec![server.id.clone()])),
+                (folder, _) => entries.push((folder.as_ref(), vec![id])),
             }
         }
         entries

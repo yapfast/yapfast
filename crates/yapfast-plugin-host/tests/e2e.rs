@@ -492,6 +492,7 @@ fn the_showcase_decorates_and_its_new_calls_reach_the_parent() {
                 own: false,
                 pinned: false,
                 stickers: Vec::new(),
+                ..Default::default()
             },
         },
     );

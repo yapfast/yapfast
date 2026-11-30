@@ -4,6 +4,12 @@
 //! Each is something Yapfast already does for the person, with its own token,
 //! its rate limiter and the person's own Discord permissions: a plugin names
 //! what it wants and never reaches Discord itself.
+//!
+//! And Discord's own text, from the ids Yapfast hands a plugin: mentions,
+//! message links, emoji markup and timestamps ([`user_mention`],
+//! [`message_link`], [`Emoji`], [`timestamp`]), so a plugin never writes an
+//! internal id where Discord wants its own. Every surface sends one shape of
+//! each id (`docs/plugins/abi.md`, "Ids"); these take the older shapes too.
 
 use serde::{Deserialize, Serialize};
 
@@ -137,4 +143,329 @@ pub fn moderate(server: &str, person: &str, what: &Moderation, reason: &str) -> 
     };
     payload["action"] = action.into();
     crate::account::ask(method::DISCORD_MODERATE, payload)
+}
+
+/// Whether text is a Discord snowflake: digits only.
+pub fn is_snowflake(text: &str) -> bool {
+    !text.is_empty() && text.len() <= 20 && text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// A person by the id every surface sends, the bare snowflake: from
+/// `discord:<id>`, `<@id>` or `<@!id>` as an older build or a mention gives
+/// one. A Matrix id, or anything else, comes back as it is.
+pub fn person_id(id: &str) -> &str {
+    let id = id.trim();
+    if let Some(inner) = id
+        .strip_prefix("<@")
+        .and_then(|rest| rest.strip_suffix('>'))
+    {
+        let inner = inner.strip_prefix('!').unwrap_or(inner);
+        if is_snowflake(inner) {
+            return inner;
+        }
+    }
+    match id.strip_prefix("discord:") {
+        Some(bare) if is_snowflake(bare) => bare,
+        _ => id,
+    }
+}
+
+/// A server by the id every surface sends, the bare guild, from
+/// `discord:<guild>` too.
+pub fn server_id(id: &str) -> &str {
+    let id = id.trim();
+    match id.strip_prefix("discord:") {
+        Some(bare) if is_snowflake(bare) => bare,
+        _ => id,
+    }
+}
+
+/// A Discord room id, `discord:<server>:<channel>`, as its server and
+/// channel; a DM's server is `@me`.
+pub fn room_parts(room: &str) -> Option<(&str, &str)> {
+    let (server, channel) = room.strip_prefix("discord:")?.split_once(':')?;
+    (!server.is_empty() && is_snowflake(channel)).then_some((server, channel))
+}
+
+/// Whether a room is a DM or a group DM.
+pub fn is_dm(room: &str) -> bool {
+    room_parts(room).is_some_and(|(server, _)| server == "@me")
+}
+
+/// A message's own Discord id, from `d:<id>` or a bare one; none for an own
+/// message's `n:<nonce>`, which Discord hasn't named.
+pub fn message_id(message: &str) -> Option<&str> {
+    let message = message.trim();
+    let id = message.strip_prefix("d:").unwrap_or(message);
+    is_snowflake(id).then_some(id)
+}
+
+/// A person's mention as Discord writes it, `<@id>`, from any id Yapfast
+/// hands a plugin (`1234`, `discord:1234`, `<@!1234>`). A Matrix id is its own
+/// mention. `None` for anything else, so a caller falls back to the plain
+/// name instead of sending an internal id.
+pub fn user_mention(person: &str) -> Option<String> {
+    let id = person_id(person);
+    if id.starts_with('@') && id.contains(':') {
+        return Some(id.to_owned());
+    }
+    is_snowflake(id).then(|| format!("<@{id}>"))
+}
+
+/// A channel's mention, `<#channel>`, from a room id or a bare channel id.
+pub fn channel_mention(room: &str) -> Option<String> {
+    let channel = room_parts(room).map_or(room.trim(), |(_, channel)| channel);
+    is_snowflake(channel).then(|| format!("<#{channel}>"))
+}
+
+/// A role's mention, `<@&role>`, from a role's id or a role menu's target,
+/// `<server>:<role>`.
+pub fn role_mention(role: &str) -> Option<String> {
+    let role = role_target(role).1;
+    let role = role.strip_prefix("discord:").unwrap_or(role);
+    is_snowflake(role).then(|| format!("<@&{role}>"))
+}
+
+/// A role menu's target, `<server>:<role>` while a server is open, the
+/// role's id alone otherwise: the server (when it says one) and the role.
+pub fn role_target(target: &str) -> (Option<&str>, &str) {
+    match target.split_once(':') {
+        Some((server, role)) if is_snowflake(server) && is_snowflake(role) => (Some(server), role),
+        _ => (None, target),
+    }
+}
+
+/// A message's link as Discord writes it,
+/// `https://discord.com/channels/<server or @me>/<channel>/<message>`, from
+/// a room id and a message id (`d:<id>` or bare). `None` for an own message's
+/// `n:<nonce>`, which names no message on Discord.
+pub fn message_link(room: &str, message: &str) -> Option<String> {
+    let (server, channel) = room_parts(room)?;
+    let message = message_id(message)?;
+    Some(format!(
+        "https://discord.com/channels/{server}/{channel}/{message}"
+    ))
+}
+
+/// A channel's link, `https://discord.com/channels/<server or @me>/<channel>`.
+pub fn channel_link(room: &str) -> Option<String> {
+    let (server, channel) = room_parts(room)?;
+    Some(format!("https://discord.com/channels/{server}/{channel}"))
+}
+
+/// One of Discord's timestamp styles: `t` 16:20, `T` 16:20:30, `d`
+/// 20/04/2021, `D` 20 April 2021, `f` both (Discord's default), `F` with the
+/// weekday, `R` "2 months ago".
+pub const TIMESTAMP_STYLES: &[char] = &['t', 'T', 'd', 'D', 'f', 'F', 'R'];
+
+/// Discord's timestamp markup, `<t:unix:style>`, which every client shows in
+/// its reader's own time zone; `None` style is Discord's default, `f`.
+pub fn timestamp(unix_seconds: i64, style: Option<char>) -> String {
+    match style.filter(|style| TIMESTAMP_STYLES.contains(style)) {
+        Some(style) => format!("<t:{unix_seconds}:{style}>"),
+        None => format!("<t:{unix_seconds}>"),
+    }
+}
+
+/// When a snowflake was made, in Unix milliseconds: a message's id says
+/// when it was sent, a person's when the account was made.
+pub fn snowflake_ms(id: &str) -> Option<u64> {
+    const DISCORD_EPOCH_MS: u64 = 1_420_070_400_000;
+    let id: u64 = message_id(id).unwrap_or(person_id(id)).parse().ok()?;
+    Some((id >> 22) + DISCORD_EPOCH_MS)
+}
+
+/// An emoji as Yapfast names one: `key` is its one id, `name:id` for a
+/// custom emoji and the character for a unicode one, which `react` and
+/// every event use.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Emoji {
+    pub key: String,
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub animated: bool,
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+impl Emoji {
+    /// An emoji from any of the shapes Yapfast or Discord write one in:
+    /// `name:id`, `a:name:id`, `<:name:id>`, `<a:name:id>`, or the
+    /// character. `None` for `:name:`, which says no id, and for nothing.
+    pub fn parse(text: &str) -> Option<Emoji> {
+        let text = text.trim();
+        if text.is_empty() {
+            return None;
+        }
+        let inner = text
+            .strip_prefix('<')
+            .and_then(|rest| rest.strip_suffix('>'))
+            .unwrap_or(text);
+        let (animated, inner) = match inner.strip_prefix("a:") {
+            Some(rest) => (true, rest),
+            None => (false, inner.strip_prefix(':').unwrap_or(inner)),
+        };
+        if let Some((name, id)) = inner.rsplit_once(':')
+            && !name.is_empty()
+            && is_snowflake(id)
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'~')
+        {
+            return Some(Emoji::custom(name, id, animated));
+        }
+        if text.len() > 2 && text.starts_with(':') && text.ends_with(':') {
+            return None;
+        }
+        Some(Emoji {
+            key: text.to_owned(),
+            name: text.to_owned(),
+            ..Emoji::default()
+        })
+    }
+
+    /// A custom emoji by its name and id.
+    pub fn custom(name: &str, id: &str, animated: bool) -> Emoji {
+        Emoji {
+            key: format!("{name}:{id}"),
+            id: Some(id.to_owned()),
+            name: name.to_owned(),
+            animated,
+            url: Some(emoji_url(id, animated)),
+        }
+    }
+
+    /// Its markup in a message: `<:name:id>`, `<a:name:id>`, or the
+    /// character.
+    pub fn markup(&self) -> String {
+        match &self.id {
+            Some(id) if self.animated => format!("<a:{}:{id}>", self.name),
+            Some(id) => format!("<:{}:{id}>", self.name),
+            None => self.key.clone(),
+        }
+    }
+}
+
+/// A custom emoji's picture on Discord's CDN: a GIF when it moves.
+pub fn emoji_url(id: &str, animated: bool) -> String {
+    let kind = if animated { "gif" } else { "png" };
+    format!("https://cdn.discordapp.com/emojis/{id}.{kind}")
+}
+
+/// Every custom emoji Discord's markup in `text` names, in order:
+/// `<:name:id>` and `<a:name:id>`.
+pub fn emoji_in(text: &str) -> Vec<Emoji> {
+    let mut found = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('<') {
+        rest = &rest[start..];
+        let Some(end) = rest.find('>') else {
+            break;
+        };
+        let tag = &rest[..=end];
+        if (tag.starts_with("<:") || tag.starts_with("<a:"))
+            && let Some(emoji) = Emoji::parse(tag).filter(|emoji| emoji.id.is_some())
+        {
+            found.push(emoji);
+            rest = &rest[end + 1..];
+        } else {
+            rest = &rest[1..];
+        }
+    }
+    found
+}
+
+/// Reacts to a message with an emoji in any shape [`Emoji::parse`] takes,
+/// or `:name:` for one the message or the account has. `add` `Some(true)`
+/// only adds (a reaction already given stays), `Some(false)` only takes away,
+/// `None` toggles as a click does. `messages.send`.
+pub fn react(room: &str, message: &str, emoji: &str, add: Option<bool>) -> Result<()> {
+    let mut payload = serde_json::json!({ "room": room, "message": message, "emoji": emoji });
+    if let Some(add) = add {
+        payload["add"] = add.into();
+    }
+    call::ok(method::MESSAGES_REACT, payload)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ME: &str = "1206166457415639041";
+
+    #[test]
+    fn a_mention_is_never_an_internal_id() {
+        for shape in [ME, "discord:1206166457415639041", "<@!1206166457415639041>"] {
+            assert_eq!(
+                user_mention(shape).as_deref(),
+                Some("<@1206166457415639041>")
+            );
+            assert_eq!(person_id(shape), ME);
+        }
+        assert_eq!(
+            user_mention("@ada:matrix.org").as_deref(),
+            Some("@ada:matrix.org")
+        );
+        assert_eq!(user_mention("Ada"), None);
+        assert_eq!(channel_mention("discord:1:22").as_deref(), Some("<#22>"));
+        assert_eq!(channel_mention("discord:@me:22").as_deref(), Some("<#22>"));
+        assert_eq!(role_mention("1:33").as_deref(), Some("<@&33>"));
+        assert_eq!(role_mention("33").as_deref(), Some("<@&33>"));
+        assert_eq!(server_id("discord:44"), "44");
+    }
+
+    #[test]
+    fn a_link_names_discords_own_message() {
+        assert_eq!(
+            message_link("discord:1:22", "d:55").as_deref(),
+            Some("https://discord.com/channels/1/22/55")
+        );
+        assert_eq!(
+            message_link("discord:@me:22", "55").as_deref(),
+            Some("https://discord.com/channels/@me/22/55")
+        );
+        assert_eq!(
+            message_link("discord:1:22", "n:55"),
+            None,
+            "a nonce names no message"
+        );
+        assert_eq!(
+            channel_link("discord:1:22").as_deref(),
+            Some("https://discord.com/channels/1/22")
+        );
+    }
+
+    #[test]
+    fn emoji_and_times_are_discords_markup() {
+        let pog = Emoji::parse("<a:pog:77>").expect("markup");
+        assert_eq!((pog.key.as_str(), pog.animated), ("pog:77", true));
+        assert_eq!(pog.markup(), "<a:pog:77>");
+        assert_eq!(
+            pog.url.as_deref(),
+            Some("https://cdn.discordapp.com/emojis/77.gif")
+        );
+        assert_eq!(
+            Emoji::parse("pog:77")
+                .map(|emoji| emoji.markup())
+                .as_deref(),
+            Some("<:pog:77>")
+        );
+        assert_eq!(Emoji::parse(":pog:"), None);
+        assert_eq!(
+            Emoji::parse("😀").map(|emoji| emoji.key).as_deref(),
+            Some("😀")
+        );
+        let found = emoji_in("hi <:a1:1> <@2> <a:b2:3>");
+        assert_eq!(
+            found.iter().map(|e| e.key.as_str()).collect::<Vec<_>>(),
+            ["a1:1", "b2:3"]
+        );
+        assert_eq!(timestamp(1_700_000_000, Some('R')), "<t:1700000000:R>");
+        assert_eq!(timestamp(1_700_000_000, None), "<t:1700000000>");
+        assert_eq!(timestamp(1_700_000_000, Some('x')), "<t:1700000000>");
+        assert_eq!(snowflake_ms("175928847299117063"), Some(1_462_015_105_796));
+    }
 }

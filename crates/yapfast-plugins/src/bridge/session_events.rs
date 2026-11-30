@@ -6,7 +6,10 @@ impl Session {
         if !event.kind.is_coalesced() {
             // An event is only worth sending to an instance that exists: a
             // plugin whose module doesn't check out hears about nothing.
-            if self.activate(shared, &plugin).runs() {
+            self.starting_for_room = event.kind == EventKind::RoomSelected;
+            let runs = self.activate(shared, &plugin).runs();
+            self.starting_for_room = false;
+            if runs {
                 let payload = event_payload(&plugin, std::slice::from_ref(&event));
                 self.write(FrameKind::Event, 0, payload);
             }

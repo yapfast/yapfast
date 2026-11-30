@@ -144,6 +144,9 @@ pub(super) struct Session {
     pub(super) asked: bool,
     /// What the helper said as it left, if it said anything.
     pub(super) bye: Option<String>,
+    /// A `room_selected` is the trigger now starting a plugin, so the start
+    /// says nothing of the room the event is about to change.
+    pub(super) starting_for_room: bool,
 }
 
 /// One frame from the helper, or the end of the pipe.
