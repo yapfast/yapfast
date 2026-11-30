@@ -56,10 +56,10 @@ use crate::{
 use appearance::Editor;
 #[cfg(all(test, feature = "plugins"))]
 pub use pages::DevTab;
-#[cfg(feature = "plugins")]
-pub use pages::PluginEvent;
 #[cfg(all(test, feature = "plugins"))]
 pub use pages::MarketSort;
+#[cfg(feature = "plugins")]
+pub use pages::PluginEvent;
 #[cfg(feature = "plugins")]
 pub use pages::Tab as PluginTab;
 #[cfg(feature = "plugins")]
