@@ -12,6 +12,9 @@ pub struct KeybindAction {
     pub name: String,
     pub action: String,
     pub label: String,
+    /// The keys its manifest suggests, as [`yapfast_plugin_api::keys::parse`]
+    /// names them; empty for none.
+    pub default: Vec<&'static str>,
 }
 
 impl Bridge {
@@ -140,6 +143,11 @@ impl Shared {
                     name: entry.manifest.name.clone(),
                     action: keybind.action.clone(),
                     label: keybind.label.trim().to_owned(),
+                    default: keybind
+                        .default
+                        .as_deref()
+                        .and_then(yapfast_plugin_api::keys::parse)
+                        .unwrap_or_default(),
                 })
             })
             .collect()

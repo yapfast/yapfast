@@ -23,6 +23,7 @@ pub mod guest;
 pub mod hook;
 pub mod identity;
 pub mod ids;
+pub mod keys;
 pub mod limits;
 pub mod manifest;
 pub mod message;

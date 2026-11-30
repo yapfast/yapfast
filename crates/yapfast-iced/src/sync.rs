@@ -480,6 +480,8 @@ impl App {
         #[cfg(feature = "plugins")]
         crate::plugin_slots::follow(self);
         #[cfg(feature = "plugins")]
+        tasks.push(crate::keybinds::plugin_defaults(self));
+        #[cfg(feature = "plugins")]
         crate::dialogs::follow_consent(self);
         tasks.push(crate::timeline::clocks::arm_clocks(self));
         Task::batch(tasks)

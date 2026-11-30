@@ -1053,6 +1053,18 @@ impl PluginManifest {
                     field: "a keybind's label",
                 });
             }
+            if keybind
+                .default
+                .as_deref()
+                .is_some_and(|keys| crate::keys::parse(keys).is_none())
+            {
+                return Err(ManifestError::Text {
+                    field: "keybinds[].default",
+                    why: "names keys as Ctrl+Shift+X does: Ctrl, Shift, Alt or Super, then \
+                          one key, and a key that types needs Ctrl, Alt or Super"
+                        .to_owned(),
+                });
+            }
         }
         if !self.oauth.is_empty() && !self.permissions.allows(Capability::OAuthLogin) {
             return Err(unpaired("oauth", "oauth.login"));
@@ -2084,6 +2096,22 @@ mod tests {
             )
             .is_err(),
             "two actions with one name"
+        );
+        let suggested = with(
+            r#"{"capabilities":["keybinds"]}"#,
+            r#""keybinds":[{"action":"up","label":"Reply up","default":"Ctrl+Up"}]"#,
+        )
+        .expect("a keybind with keys suggested");
+        assert_eq!(suggested.keybinds[0].default.as_deref(), Some("Ctrl+Up"));
+        assert!(
+            matches!(
+                with(
+                    r#"{"capabilities":["keybinds"]}"#,
+                    r#""keybinds":[{"action":"x","label":"X","default":"X"}]"#
+                ),
+                Err(ManifestError::Text { .. })
+            ),
+            "a key that types, alone"
         );
         let sounds = r#""sounds":{"message":"ding"}"#;
         assert!(matches!(
