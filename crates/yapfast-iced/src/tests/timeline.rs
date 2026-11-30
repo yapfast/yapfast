@@ -1383,7 +1383,7 @@ fn apps_are_left_out_of_the_menu_of_an_answer_only_this_account_sees_or_still_to
 }
 
 #[test]
-fn the_hover_bar_stays_while_the_menu_it_opened_is_open() {
+fn the_hover_bar_and_tint_stay_while_the_menu_it_opened_is_open() {
     let (mut app, _folder) = preview();
     let row = |app: &crate::app::App, body: &str| {
         app.timeline
@@ -1405,9 +1405,14 @@ fn the_hover_bar_stays_while_the_menu_it_opened_is_open() {
         iced::Point::new(list.x + list.width - 16.0 - 120.0, name.y - 12.0),
         iced::Size::new(110.0, 24.0),
     );
+    // The row's left edge, left of its avatar and of the menu: its tint.
+    let edge = iced::Rectangle::new(
+        iced::Point::new(list.x + 2.0, name.y),
+        iced::Size::new(10.0, 12.0),
+    );
     // A menu opened in the same place, of our message or the other's, with
     // the pointer off both.
-    let corner_drawn = |app: &mut crate::app::App, index| {
+    let drawn_at = |app: &mut crate::app::App, index, corner: iced::Rectangle| {
         let _ = crate::menus::open_menu(app, index, iced::Point::new(list.x + 20.0, 60.0));
         assert!(app.pointed.message.is_none());
         let (width, _, pixels) = drawn(&mut iced_test::Simulator::with_size(
@@ -1423,11 +1428,17 @@ fn the_hover_bar_stays_while_the_menu_it_opened_is_open() {
             .flat_map(|at| pixels[at..at + 4].to_vec())
             .collect::<Vec<u8>>()
     };
-    let kept = corner_drawn(&mut app, ours);
-    let elsewhere = corner_drawn(&mut app, other);
+    let kept = drawn_at(&mut app, ours, corner);
+    let elsewhere = drawn_at(&mut app, other, corner);
     assert_ne!(
         kept, elsewhere,
         "our message's bar shows with its menu open"
+    );
+    let kept = drawn_at(&mut app, ours, edge);
+    let elsewhere = drawn_at(&mut app, other, edge);
+    assert_ne!(
+        kept, elsewhere,
+        "our message keeps its tint with its menu open"
     );
 }
 

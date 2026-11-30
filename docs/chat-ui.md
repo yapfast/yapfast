@@ -199,8 +199,9 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   setting turns it off.
 - Hover or click a message for its toolbar: your three most used reactions, Add
   reaction, Edit on your own message or Reply on someone else's, Forward on a
-  message that can be forwarded, and More. The toolbar stays while the menu,
-  picker or delete question it opened is open. An author's name is underlined
+  message that can be forwarded, and More. The toolbar and the message's hover
+  tint stay while the menu, picker or delete question it opened is open, so a
+  right click's menu shows which message it's for. An author's name is underlined
   under the pointer; a click on it or the avatar opens their card.
   More, or a right click on the message, opens a menu with your four most used
   reactions, Add reaction, View Reactions, Edit, Reply, Forward, Create Thread
