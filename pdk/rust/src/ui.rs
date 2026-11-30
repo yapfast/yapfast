@@ -83,6 +83,14 @@ pub struct RowMark {
     /// no plugin orders: `ui.modify`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<i32>,
+    /// Shown in place of the room's name in the list, or a category's by
+    /// the category's id: `ui.modify`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The plugin's words under a DM's name, in place of what the person is
+    /// up to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<String>,
 }
 
 impl RowMark {

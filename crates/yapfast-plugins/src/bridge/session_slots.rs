@@ -447,5 +447,24 @@ pub(super) fn row_mark(request: &call::MarkRow) -> Result<slots::RowMark, String
         hidden: request.hidden,
         buttons,
         order: request.order,
+        name: words(request.name.as_deref(), "name", call::MarkRow::NAME_CHARS)?,
+        line: words(request.line.as_deref(), "line", call::MarkRow::LINE_CHARS)?,
     })
+}
+
+/// A row's name or line: one line of words, trimmed, refused past `most`
+/// characters or with a character that hides or turns text around; empty is
+/// none.
+fn words(text: Option<&str>, what: &str, most: usize) -> Result<Option<String>, String> {
+    let Some(text) = text.map(str::trim).filter(|text| !text.is_empty()) else {
+        return Ok(None);
+    };
+    if text.chars().count() > most {
+        return Err(format!("its {what} is longer than {most} characters"));
+    }
+    if text.contains('\n') {
+        return Err(format!("its {what} is one line"));
+    }
+    yapfast_plugin_api::text::check(text).map_err(|why| format!("its {what}: {why}"))?;
+    Ok(Some(text.to_owned()))
 }

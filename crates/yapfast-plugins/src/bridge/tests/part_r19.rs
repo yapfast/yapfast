@@ -87,3 +87,54 @@ fn a_rows_order_needs_ui_modify() {
     });
     assert_eq!(order, Some(-2));
 }
+
+/// A row's `name` needs `ui.modify` as its order does; a `line` is the
+/// plugin's own words and needs only `channels.decorate`, one line of at
+/// most 128 characters.
+#[test]
+fn a_rows_name_needs_ui_modify_and_its_line_is_one_line() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(directory.path(), ROWS, b"not a real module");
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let answer = session.answer(
+        &shared,
+        &plugin,
+        mark_row(serde_json::json!({ "room": "discord:1:2", "name": "general-chat" })),
+    );
+    assert!(
+        matches!(&answer, HostReturn::Denied { reason } if reason.contains("ui.modify")),
+        "{answer:?}"
+    );
+    for (line, why) in [
+        ("x".repeat(129), "longer"),
+        ("two\nlines".to_owned(), "one line"),
+    ] {
+        let answer = session.answer(
+            &shared,
+            &plugin,
+            mark_row(serde_json::json!({ "room": "discord:@me:5", "line": line })),
+        );
+        assert!(
+            matches!(&answer, HostReturn::Error { message } if message.contains(why)),
+            "{why}: {answer:?}"
+        );
+    }
+    assert_eq!(
+        session.answer(
+            &shared,
+            &plugin,
+            mark_row(serde_json::json!({ "room": "discord:@me:5", "line": "  see you at 5  " })),
+        ),
+        answered(SlotDrawn::yes())
+    );
+    session.paint(&shared, Instant::now());
+    let line = std::iter::from_fn(|| notices.try_recv().ok()).find_map(|notice| match notice {
+        Notice::Slot(slots::Output::MarkRow {
+            mark: Some(mark), ..
+        }) => mark.line,
+        _ => None,
+    });
+    assert_eq!(line.as_deref(), Some("see you at 5"));
+}

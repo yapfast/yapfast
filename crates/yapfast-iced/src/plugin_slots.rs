@@ -1377,6 +1377,25 @@ pub fn order_dms(
     listed.sort_by_key(|room| slots.row_order(&room.id).map_or((1, 0), |order| (0, order)));
 }
 
+/// The name a plugin shows for a room's or a category's row
+/// (`ui.mark_row` `name`).
+pub fn row_name(state: &yapfast_core::application::AppState, room: &str) -> Option<String> {
+    let slots = state.plugin_slots.as_deref()?;
+    slots
+        .marks_rows()
+        .then(|| slots.row_name(room).map(str::to_owned))
+        .flatten()
+}
+
+/// The words a plugin puts under a DM's name (`ui.mark_row` `line`).
+pub fn row_line(state: &yapfast_core::application::AppState, room: &str) -> Option<String> {
+    let slots = state.plugin_slots.as_deref()?;
+    slots
+        .marks_rows()
+        .then(|| slots.row_line(room).map(str::to_owned))
+        .flatten()
+}
+
 /// Whether a plugin keeps a room's row, or someone's under it, out of the
 /// channel list.
 pub fn row_hidden(

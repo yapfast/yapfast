@@ -1781,8 +1781,10 @@ impl SetSlot {
 /// `hidden` keeps the row out of the list; `buttons` are icon buttons shown on
 /// the row while the pointer is on it. A DM's row on the DM home is a room's
 /// row too, and `order` sorts it there, lowest first, before the DMs no plugin
-/// orders (it needs `ui.modify`). A row marked with nothing at all takes the
-/// plugin's mark away.
+/// orders (it needs `ui.modify`). `name` shows in place of the room's or a
+/// category's name in the list (`ui.modify`), and `line` is the plugin's own
+/// words under a DM's name, in place of what the person is up to. A row
+/// marked with nothing at all takes the plugin's mark away.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MarkRow {
@@ -1799,9 +1801,17 @@ pub struct MarkRow {
     pub buttons: Vec<RowButton>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<String>,
 }
 
 impl MarkRow {
+    /// The longest name, in characters, as Discord's channel names.
+    pub const NAME_CHARS: usize = 100;
+    /// The longest line under a DM's name, in characters.
+    pub const LINE_CHARS: usize = 128;
     /// How many badges one plugin puts on one row.
     pub const BADGES: usize = 3;
     /// How many buttons one plugin puts on one row: a row is a line, and its

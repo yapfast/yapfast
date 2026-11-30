@@ -81,3 +81,68 @@ fn a_plugin_marks_and_orders_dm_rows() {
     );
     assert!(shows(&app, "PINNED"), "the badge after the DM's name");
 }
+
+/// A plugin's `name` shows in place of a channel's and a category's in the
+/// list, and its `line` under a DM's name in place of what they're up to.
+#[test]
+fn a_plugin_renames_rows_and_says_a_line_under_a_dm() {
+    let (mut app, _data) = preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    let channel = app
+        .sidebar
+        .rows
+        .iter()
+        .find_map(|row| match row {
+            crate::sidebar::SideRow::Room(room) if !room.direct && !room.selected => {
+                Some(room.id.clone())
+            }
+            _ => None,
+        })
+        .expect("a channel row");
+    // A category the list heads by its id.
+    let category = app.sidebar.rows.iter().find_map(|row| match row {
+        crate::sidebar::SideRow::Heading { fold, .. } if fold.contains(':') => Some(fold.clone()),
+        _ => None,
+    });
+    mark_row(
+        &mut app,
+        &channel,
+        RowMark {
+            name: Some("renamed-by-plugin".into()),
+            ..RowMark::default()
+        },
+    );
+    assert!(shows(&app, "renamed-by-plugin"), "the channel's new name");
+    if let Some(category) = category {
+        mark_row(
+            &mut app,
+            &category,
+            RowMark {
+                name: Some("Plugin Category".into()),
+                ..RowMark::default()
+            },
+        );
+        assert!(
+            app.sidebar.rows.iter().any(|row| matches!(row,
+                crate::sidebar::SideRow::Heading { name, .. } if name == "Plugin Category")),
+            "the category's new name"
+        );
+    }
+    app.client
+        .dispatch(Action::Navigate(Navigation::DirectMessages));
+    let _ = app.sync();
+    let dm = dm_rows(&app).first().expect("a DM").clone();
+    mark_row(
+        &mut app,
+        &dm,
+        RowMark {
+            line: Some("peeked: see you at 5".into()),
+            ..RowMark::default()
+        },
+    );
+    assert!(
+        shows(&app, "peeked: see you at 5"),
+        "the line under the DM's name"
+    );
+}

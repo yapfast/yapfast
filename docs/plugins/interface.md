@@ -730,6 +730,16 @@ one test.
   plugin orders come first, lowest first, after Discord's own pinned DMs
   are sorted, and the DMs no plugin orders keep their place after them, as
   PinDMs pins conversations. The first plugin that orders a row wins.
+- **`name`**, with `ui.modify`, shows in place of the room's name in the
+  list, or a category's when the row is the category's id (as the
+  `category` menu target names it), up to 100 characters on one line, as
+  EditChannels and CleanChannelName rename them. The room keeps its name
+  everywhere else (its header, mentions, the switcher), and the first
+  plugin that renames a row wins.
+- **`line`** is the plugin's own words under a DM's name, in place of what
+  the person is up to, up to 128 characters on one line, as MessagePeek
+  shows a DM's last message there. A channel's row is one line high, so it
+  takes no line.
 - **`hidden`** keeps the row out of the list, or a person out of a voice
   channel's people. An open room and the call this account is in always show,
   so the person never loses where they are.

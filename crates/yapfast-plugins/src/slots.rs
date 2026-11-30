@@ -315,6 +315,10 @@ pub struct RowMark {
     /// Where a DM's row sorts on the DM home, lowest first; DMs no plugin
     /// orders keep Yapfast's order after them.
     pub order: Option<i32>,
+    /// The name shown in place of the room's, or a category's.
+    pub name: Option<String>,
+    /// Words under a DM's name, in place of what the person is up to.
+    pub line: Option<String>,
 }
 
 impl RowMark {
@@ -325,6 +329,8 @@ impl RowMark {
             && !self.hidden
             && self.buttons.is_empty()
             && self.order.is_none()
+            && self.name.is_none()
+            && self.line.is_none()
     }
 }
 
@@ -1418,6 +1424,19 @@ impl Slots {
     /// Where a plugin sorts a room's row, the first plugin's that orders it.
     pub fn row_order(&self, room: &str) -> Option<i32> {
         self.row_marks(room, None).find_map(|(_, mark)| mark.order)
+    }
+
+    /// The name a plugin shows for a room's or a category's row, the first
+    /// plugin's that renames it.
+    pub fn row_name(&self, room: &str) -> Option<&str> {
+        self.row_marks(room, None)
+            .find_map(|(_, mark)| mark.name.as_deref())
+    }
+
+    /// The words a plugin puts under a DM's name, the first plugin's.
+    pub fn row_line(&self, room: &str) -> Option<&str> {
+        self.row_marks(room, None)
+            .find_map(|(_, mark)| mark.line.as_deref())
     }
 
     /// Whether any plugin marked any row: a list nobody marks pays one test.
