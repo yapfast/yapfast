@@ -216,9 +216,7 @@ impl Session {
                     Err(error) => return wrong_payload(method, error),
                 };
                 let path = shared.store().settings_path(plugin);
-                let saved = std::fs::read_to_string(&path)
-                    .ok()
-                    .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+                let saved = crate::settings::read_with_pending(&path);
                 HostReturn::Ok(
                     saved
                         .as_ref()

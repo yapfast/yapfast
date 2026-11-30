@@ -104,9 +104,12 @@ impl DiskCache {
                 self.plugins.get_mut(plugin).expect("just inserted")
             }
         };
-        let modified = modified(&store.settings_path(plugin));
+        let path = store.settings_path(plugin);
+        let modified = modified(&path);
+        // A save the file doesn't hold yet leaves its time as it was: read again.
+        let held = crate::settings::pending(&path).is_some();
         let values = match &disk.settings {
-            Some((seen, values)) if *seen == modified => values.clone(),
+            Some((seen, values)) if *seen == modified && !held => values.clone(),
             _ => {
                 let stored = store.settings(plugin, manifest);
                 let (values, _refused) = disk.schema.read(&stored);
