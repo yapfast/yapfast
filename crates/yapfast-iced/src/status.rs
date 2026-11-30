@@ -154,6 +154,25 @@ impl Status {
     /// What's done in the popover and the dialog; User Settings and the
     /// emoji's button are the root's (`App::status_event`).
     pub fn update(&mut self, event: Event, cx: &mut Cx<'_>) -> Task<Message> {
+        let before = self.popover_shape();
+        let task = self.update_inner(event, cx);
+        if self.popover_shape() != before {
+            // The popover opened, closed, or grew or shrank in place over
+            // the account card: a few frames redraw the window whole, so
+            // none of where it was drawn before stays on screen.
+            iced_tiny_skia::redraw_whole(3);
+        }
+        task
+    }
+
+    /// Whether the popover is open, its statuses listed and its accounts.
+    fn popover_shape(&self) -> Option<(bool, bool)> {
+        self.popover
+            .as_ref()
+            .map(|popover| (popover.expanded, popover.switching))
+    }
+
+    fn update_inner(&mut self, event: Event, cx: &mut Cx<'_>) -> Task<Message> {
         match event {
             Event::Toggle => {
                 if self.popover.take().is_none() {

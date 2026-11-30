@@ -188,6 +188,11 @@ pub fn present(
         surface.scale_factor = viewport.scale_factor();
         surface.layer_stack.clear();
     }
+    // A frame asked to redraw whole (`redraw_whole`) has no past frame to
+    // diff against: it draws and presents everything.
+    if crate::take_redraw_whole() {
+        surface.layer_stack.clear();
+    }
 
     let last_layers = {
         let age = buffer.age();
