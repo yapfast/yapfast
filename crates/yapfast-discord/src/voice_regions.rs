@@ -2,6 +2,7 @@
 
 use std::{
     net::{Ipv4Addr, SocketAddr, SocketAddrV4},
+    sync::{Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
 
@@ -9,7 +10,6 @@ use futures_util::{StreamExt, stream::FuturesUnordered};
 use serde::Deserialize;
 use tokio::{
     net::UdpSocket,
-    sync::watch,
     task::JoinHandle,
     time::{Instant, sleep, timeout},
 };
@@ -17,8 +17,13 @@ use tokio::{
 const ENDPOINT: &str = "https://latency.discord.media/rtc?v=2";
 const FETCH_TIMEOUT: Duration = Duration::from_secs(4);
 const PROBE_TIMEOUT: Duration = Duration::from_millis(750);
-const REFRESH: Duration = Duration::from_secs(60 * 60);
-const RETRY: Duration = Duration::from_secs(60);
+/// Discord's client fetches the probe addresses 1 to 31 seconds after
+/// connecting, then every 6 hours.
+const FIRST_FETCH_MS: std::ops::Range<u64> = 1_000..31_000;
+const REFETCH: Duration = Duration::from_secs(6 * 60 * 60);
+/// It measures again only when its ranking is older than this, or the
+/// regions offered changed, or it has none.
+const RETEST: Duration = Duration::from_secs(60 * 60);
 const MAX_RESPONSE: usize = 16 * 1024;
 const MAX_REGIONS: usize = 8;
 const SAMPLES: usize = 3;
@@ -31,14 +36,32 @@ struct Region {
     ips: Vec<String>,
 }
 
+/// The last measurement, kept for the whole run as Discord's client keeps
+/// its `RTCRegionStore`, so a new gateway connection doesn't measure again.
+struct Tested {
+    at: Option<Instant>,
+    /// The regions offered when the ranking was made.
+    offered: Vec<String>,
+    ranked: Option<Vec<String>>,
+}
+
+static TESTED: Mutex<Tested> = Mutex::new(Tested {
+    at: None,
+    offered: Vec::new(),
+    ranked: None,
+});
+
+fn tested() -> MutexGuard<'static, Tested> {
+    TESTED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Measures in the background while a gateway connection lasts.
 pub(crate) struct Ranking {
-    ranks: watch::Receiver<Option<(Instant, Vec<String>)>>,
     task: JoinHandle<()>,
 }
 
 impl Ranking {
     pub(crate) fn start() -> Self {
-        let (send, ranks) = watch::channel(None);
         let task = tokio::spawn(async move {
             let Ok(http) = reqwest::Client::builder()
                 .no_proxy()
@@ -48,26 +71,13 @@ impl Ranking {
             else {
                 return;
             };
+            sleep(Duration::from_millis(rand::random_range(FIRST_FETCH_MS))).await;
             loop {
-                let ranked = measure(&http).await;
-                let delay = if ranked.is_empty() {
-                    RETRY
-                } else {
-                    send.send_replace(Some((Instant::now(), ranked)));
-                    REFRESH
-                };
-                sleep(delay).await;
+                refresh(&http).await;
+                sleep(REFETCH).await;
             }
         });
-        Self { ranks, task }
-    }
-
-    pub(crate) fn with_regions<T>(&self, use_regions: impl FnOnce(Option<&[String]>) -> T) -> T {
-        let ranks = self.ranks.borrow();
-        let fresh = ranks
-            .as_ref()
-            .filter(|(at, _)| at.elapsed() < REFRESH + RETRY);
-        use_regions(fresh.map(|(_, regions)| regions.as_slice()))
+        Self { task }
     }
 }
 
@@ -75,6 +85,38 @@ impl Drop for Ranking {
     fn drop(&mut self) {
         self.task.abort();
     }
+}
+
+/// Hands `use_regions` the measured ranking, if there is one yet.
+pub(crate) fn with_regions<T>(use_regions: impl FnOnce(Option<&[String]>) -> T) -> T {
+    use_regions(tested().ranked.as_deref())
+}
+
+async fn refresh(http: &reqwest::Client) {
+    let regions = match candidates(http).await {
+        Ok(regions) => regions,
+        Err(error) => {
+            tracing::debug!(%error, "could not fetch Discord RTC probe addresses");
+            return;
+        }
+    };
+    let offered: Vec<_> = regions.iter().map(|region| region.region.clone()).collect();
+    let due = {
+        let tested = tested();
+        tested.ranked.is_none()
+            || tested.offered != offered
+            || tested.at.is_none_or(|at| at.elapsed() >= RETEST)
+    };
+    if !due {
+        return;
+    }
+    let ranked = measure(regions).await;
+    let mut tested = tested();
+    if !ranked.is_empty() {
+        tested.offered = offered;
+        tested.ranked = Some(ranked);
+    }
+    tested.at = Some(Instant::now());
 }
 
 async fn candidates(http: &reqwest::Client) -> anyhow::Result<Vec<Region>> {
@@ -90,14 +132,7 @@ async fn candidates(http: &reqwest::Client) -> anyhow::Result<Vec<Region>> {
     Ok(serde_json::from_slice(&body)?)
 }
 
-async fn measure(http: &reqwest::Client) -> Vec<String> {
-    let regions = match candidates(http).await {
-        Ok(regions) => regions,
-        Err(error) => {
-            tracing::debug!(%error, "could not fetch Discord RTC probe addresses");
-            return Vec::new();
-        }
-    };
+async fn measure(regions: Vec<Region>) -> Vec<String> {
     let mut probes = FuturesUnordered::new();
     let mut measured: Vec<_> = regions
         .into_iter()
