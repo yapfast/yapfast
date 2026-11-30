@@ -178,7 +178,7 @@ impl Session {
             {
                 shared.announce(Notice::More(super::more_calls::MoreNotice::Notification {
                     id: held.id,
-                    shown: super::more_calls::Shown::Changed(shown),
+                    shown: super::more_calls::Shown::Changed(Box::new(shown)),
                 }));
             }
             HookOutcome::Changed(HookSubject::Typing(_)) => {

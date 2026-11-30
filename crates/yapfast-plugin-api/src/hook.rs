@@ -188,8 +188,9 @@ pub enum HookSubject {
 /// Yapfast would title and say, and whether Do Not Disturb holds it back.
 ///
 /// A plugin answers `changed` with the same notification and its own `title`,
-/// `body` and `show` (`true` shows it through Do Not Disturb, `false` keeps it
-/// from showing), or `block` to keep it from showing.
+/// `body`, `show` (`true` shows it through Do Not Disturb, `false` keeps it
+/// from showing) and `quiet` (it shows without its sound), or `block` to keep
+/// it from showing.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotificationPending {
     pub room: String,
@@ -215,9 +216,25 @@ pub struct NotificationPending {
     /// Do Not Disturb is on, so Yapfast wouldn't show it.
     #[serde(default)]
     pub dnd: bool,
+    /// The account's status on Discord: `online`, `idle`, `dnd` or
+    /// `invisible`; empty when Yapfast doesn't know it.
+    #[serde(default)]
+    pub status: String,
+    /// It was sent @silent: Discord's client tells of it without a sound.
+    #[serde(default)]
+    pub silent: bool,
+    /// The author of the message it replies to, by id and by their name
+    /// where it was sent; empty when it is no reply, or the original is gone.
+    #[serde(default)]
+    pub reply_author: String,
+    #[serde(default)]
+    pub reply_author_name: String,
     /// Whether it shows; a plugin's answer may turn it either way.
     #[serde(default)]
     pub show: bool,
+    /// It shows without its sound; a plugin's answer may turn it either way.
+    #[serde(default)]
+    pub quiet: bool,
 }
 
 impl NotificationPending {

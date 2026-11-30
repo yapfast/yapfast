@@ -904,7 +904,7 @@ impl App {
     fn alert(&mut self, mut alert: Alert) -> Task<Message> {
         let focused = self.shell.focused;
         let reading = focused && self.client.state().selected.as_ref() == Some(&alert.room);
-        if !alert.call && !reading {
+        if !alert.call && !reading && !alert.quiet {
             crate::call::play(
                 self,
                 if alert.mention {

@@ -105,3 +105,39 @@ fn hidden_video_reads_together_across_plugins() {
     assert!(prefs.forget(0));
     assert!(prefs.hidden_video(&[1]).is_empty());
 }
+
+/// `voice.go_live` takes what to share and its sound, checked: a kind it
+/// knows, a sound it knows, and a window's sound only with a window.
+#[test]
+fn a_share_names_its_source_and_its_sound() {
+    use super::super::more_calls::{self, MoreCall};
+    let go = |payload: serde_json::Value| {
+        let request = HostCall::new(call::method::VOICE_GO_LIVE, payload).expect("a call");
+        more_calls::parse(call::method::VOICE_GO_LIVE, &request)
+    };
+    let parsed = go(serde_json::json!({
+        "source": { "kind": "window", "name": "Firefox" }, "audio": "window"
+    }))
+    .expect("it parses");
+    assert!(matches!(
+        parsed,
+        MoreCall::GoLive { source: Some(ref source), audio: Some(ref audio), .. }
+            if source.kind == "window" && source.name.as_deref() == Some("Firefox") && audio == "window"
+    ));
+    assert!(matches!(
+        go(serde_json::json!({})).expect("the last picked"),
+        MoreCall::GoLive {
+            source: None,
+            audio: None,
+            ..
+        }
+    ));
+    for wrong in [
+        serde_json::json!({ "source": { "kind": "tab" } }),
+        serde_json::json!({ "audio": "loud" }),
+        serde_json::json!({ "source": { "kind": "screen" }, "audio": "window" }),
+        serde_json::json!({ "source": { "kind": "camera", "colour": "red" } }),
+    ] {
+        assert!(go(wrong).is_err());
+    }
+}

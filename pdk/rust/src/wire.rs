@@ -693,7 +693,8 @@ pub enum HookSubject {
     /// The quick switcher's search and what it found, in Yapfast's order.
     Switcher(SwitcherPending),
     /// A notification about to show: answer `changed` with its `title`,
-    /// `body` and `show` (true shows it through Do Not Disturb), or `block`.
+    /// `body`, `show` (true shows it through Do Not Disturb) and `quiet`
+    /// (no sound), or `block`.
     Notification(NotificationPending),
 }
 
@@ -720,8 +721,22 @@ pub struct NotificationPending {
     /// Do Not Disturb is on.
     #[serde(default)]
     pub dnd: bool,
+    /// The account's status: `online`, `idle`, `dnd`, `invisible`, or empty.
+    #[serde(default)]
+    pub status: String,
+    /// Sent @silent.
+    #[serde(default)]
+    pub silent: bool,
+    /// Who the message it replies to is by: their id and name, or empty.
+    #[serde(default)]
+    pub reply_author: String,
+    #[serde(default)]
+    pub reply_author_name: String,
     #[serde(default)]
     pub show: bool,
+    /// Shown without its sound.
+    #[serde(default)]
+    pub quiet: bool,
 }
 
 /// A link on its way to the leaving dialog. Answer with the same `url` and an

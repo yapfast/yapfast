@@ -629,6 +629,16 @@ pub fn open_menu(app: &mut App, index: usize, at: Point) -> Task<Message> {
             &subject,
             &message.item,
         ));
+        // A voice message's rows are about its recording, its first
+        // attachment, named as a picture is (`<message>:0`).
+        if message.voice.is_some() {
+            rows.extend(crate::plugins_ui::rows(
+                &overrides,
+                Target::VoiceMessage,
+                &subject,
+                &format!("{}:0", message.item),
+            ));
+        }
     }
     // The rows a running plugin draws for a message's menu.
     #[cfg(feature = "plugins")]

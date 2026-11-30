@@ -38,13 +38,37 @@ pub fn set_camera(on: bool) -> Result<()> {
     call::ok(method::VOICE_SET_CAMERA, json!({ "on": on })).map(|_| ())
 }
 
-/// Shares the screen or window picked last (`voice.go_live`): `resolution`
+/// Shares the screen or window picked last (`voice.go_live`), with its sound
+/// chosen last: `resolution`
 /// `480`, `720`, `1080`, `1440` or `source`, `fps` 1 to 120, each `None` the
 /// person's last.
 pub fn go_live(resolution: Option<&str>, fps: Option<u32>) -> Result<()> {
+    go_live_with(resolution, fps, None, None)
+}
+
+/// What [`go_live_with`] shares: a `kind` (`screen`, `window`, `camera`)
+/// and which, by the id Go Live's menu lists it with or a name its title or
+/// program holds.
+#[derive(Clone, Debug, Default, serde::Serialize)]
+pub struct ShareSource<'a> {
+    pub kind: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<&'a str>,
+}
+
+/// [`go_live`] with what to share and its sound (`all`, `off`, or `window`
+/// with a window source); `None` keeps the person's last.
+pub fn go_live_with(
+    resolution: Option<&str>,
+    fps: Option<u32>,
+    source: Option<&ShareSource<'_>>,
+    audio: Option<&str>,
+) -> Result<()> {
     call::ok(
         method::VOICE_GO_LIVE,
-        json!({ "resolution": resolution, "fps": fps }),
+        json!({ "resolution": resolution, "fps": fps, "source": source, "audio": audio }),
     )
     .map(|_| ())
 }

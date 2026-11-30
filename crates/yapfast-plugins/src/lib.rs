@@ -390,6 +390,7 @@ mod wire {
                 MenuTarget::Attach => ui::Target::Attach,
                 MenuTarget::Folder => ui::Target::Folder,
                 MenuTarget::Category => ui::Target::Category,
+                MenuTarget::VoiceMessage => ui::Target::VoiceMessage,
             }
         }
     }

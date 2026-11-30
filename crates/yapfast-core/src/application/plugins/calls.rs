@@ -231,6 +231,7 @@ impl Application {
                         picture: None,
                         call: false,
                         mention: false,
+                        quiet: false,
                         plugin: Some(crate::chat::PluginAlert {
                             plugin: plugin.to_string(),
                             click: click.is_some(),

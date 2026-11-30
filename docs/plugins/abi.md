@@ -374,14 +374,21 @@ and in Do Not Disturb too:
 { "hook": "notification_pre_show",
   "subject": { "notification": { "room": "d:1/2", "message": "d:3", "author": "4",
       "author_name": "Ann", "title": "Ann in #general (Friends)", "body": "hi",
-      "mention": false, "direct": false, "dnd": false, "show": true } } }
+      "mention": false, "direct": false, "dnd": false, "status": "online",
+      "silent": false, "reply_author": "5", "reply_author_name": "Bob",
+      "show": true, "quiet": false } } }
 ```
 
-The answer is `unchanged` (it shows as Yapfast would, and not in Do Not
-Disturb), `changed` with the notification as it should be (its `title` and
-`body`, and `show`: `false` keeps it from showing, `true` shows it through Do
-Not Disturb), or `block` to keep it from showing. A chain that runs late shows
-it as Yapfast would.
+`status` is the account's status on Discord (`online`, `idle`, `dnd`,
+`invisible`, or empty when Yapfast doesn't know it), `silent` says the message
+was sent @silent, and `reply_author` and `reply_author_name` name who the
+message it replies to is by, by their name where it was sent (empty for no
+reply, or one whose original Discord didn't send). The answer is `unchanged`
+(it shows as Yapfast would, and not in Do Not Disturb), `changed` with the
+notification as it should be (its `title` and `body`, `show`: `false` keeps it
+from showing, `true` shows it through Do Not Disturb, and `quiet`: `true`
+shows it without its sound), or `block` to keep it from showing. A chain that
+runs late shows it as Yapfast would.
 
 A reply's draft says `reply_ping`, whether it pings the person it replies to
 as the reply bar's switch has it, and a `changed` draft sets it either way,
@@ -690,7 +697,7 @@ answer says the voice was asked to speak, not that it finished.
 | `voice.set_person_volume` | `{ person, stream?, percent }`, with `voice.control` | `true`: how loud a person sounds in calls, or their stream's sound with `stream`, on Yapfast's own slider's scale, 0 to 400 percent and 100 as they come; their slider in the call shows it, and it lasts until Yapfast closes, a plugin keeping its own choices to set again |
 | `voice.person_volume` | `{ person, stream? }`, with `voice.read` | `{ percent, muted }`: how loud they sound now, and whether this account muted them |
 | `voice.set_camera` | `{ on }`, with `voice.control` | `true`: this account's camera on or off in the call it is in; an error out of one |
-| `voice.go_live` | `{ resolution?, fps? }`, with `voice.control` | `true`: shares the screen or window picked last (in a Wayland session, what the system's dialog picks) in the call, `resolution` `480`, `720`, `1080`, `1440` or `source` and `fps` 1 to 120, as the encoder takes them, each left out the person's last; the share's own sound is the one chosen last |
+| `voice.go_live` | `{ resolution?, fps?, source?: { kind, id?, name? }, audio? }`, with `voice.control` | `true`: shares in the call, `resolution` `480`, `720`, `1080`, `1440` or `source` and `fps` 1 to 120, as the encoder takes them, each left out the person's last. `source` is what: `kind` `screen`, `window` or `camera`, and which by the `id` Go Live's menu lists it with or a `name` its title (a window's, or its program's) or a camera's name holds, any case; a screen with neither is the whole screen, a camera the first. Left out, the screen or window picked last; in a Wayland session the system's dialog picks a screen or window whatever is named. `audio` is the share's sound, `all`, `off` or `window` (the shared window's program's, only with a window source), remembered as Go Live's menu remembers it; left out, the one chosen last. An error, and nothing starts, for a source that isn't there |
 | `voice.stop_live` | `{}`, with `voice.control` | `true`: stops sharing |
 | `voice.hide_video` | `{ all?, people? }`, with `voice.control` | `true`: other people's cameras in the call stop showing and stop coming while the plugin runs, everyone's with `all`, else those of the `people` listed by id (bare or `discord:`, at most 256); they show as with their camera off. Each call takes the place of the plugin's last; `{}` shows them again, as turning the plugin off does. This account's own camera and screen shares stay |
 | `files.save` | `{ name, text }` or `{ name, bytes_base64 }` | `pending`, then `{ saved, name? }` | `files.save`, and a recent user gesture |
@@ -1023,7 +1030,7 @@ The `ui` calls take a widget tree, the rows of cells
 | `ui.picker_options` | `{ gif_pick?, sticker_pick?, hide_unavailable?, hide_servers?, suggest?, favourites_first?, gif_tab? }`, with `ui.modify` | `true`: how the expression picker and the `:` suggestions behave while it runs, in place of its last; `{}` takes them back ([the picker](interface.md#the-expression-picker-and-the-suggestions)) |
 | `ui.set_suggestions` | `{ items: [{ name, insert, detail? }] }` | `true`: its own suggestions after `:`, among the emoji, in place of its last list; at most 512 |
 | `ui.time_options` | `{ same_day?, last_day?, last_week?, other? }`, with `ui.modify` | `true`: a message's time on its author line in the plugin's own pattern, by its day (the same day, the one before, the six before that, any other), in moment.js's tokens: `YYYY`, `YY`, `MMMM`, `MMM`, `MM`, `M`, `DD`, `D`, `Do`, `dddd`, `ddd`, `HH`, `H`, `hh`, `h`, `mm`, `m`, `ss`, `s`, `A`, `a`, and words in `[brackets]` as written; a day left out keeps Yapfast's words, `{}` takes them back, and the first plugin to give patterns wins. The reply line's time and Discord's `<t:…>` stamps aren't these yet |
-| `ui.media_options` | `{ viewer_zoom?, zoom_speed?, max_zoom?, invert_scroll?, video_loop?, voice_speed? }`, with `ui.modify` | `true`: how the picture viewer and the players behave while it runs, in place of its last; `{}` takes them back ([the viewer and the players](interface.md#the-picture-viewer-and-the-players)) |
+| `ui.media_options` | `{ viewer_zoom?, zoom_speed?, max_zoom?, invert_scroll?, video_loop?, voice_loop?, voice_speed? }`, with `ui.modify` | `true`: how the picture viewer and the players behave while it runs, in place of its last; `{}` takes them back ([the viewer and the players](interface.md#the-picture-viewer-and-the-players)) |
 
 A drawing doesn't wait for the interface: the call is answered as soon as the
 tree is checked, and what reaches the screen is coalesced to a frame and capped

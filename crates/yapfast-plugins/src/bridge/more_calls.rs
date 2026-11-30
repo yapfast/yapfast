@@ -91,10 +91,12 @@ pub enum MoreCall {
         on: bool,
     },
     /// `voice.go_live`: a resolution's name and frames a second, or the
-    /// person's last.
+    /// person's last; what to share and its sound, or the last picked.
     GoLive {
         resolution: Option<String>,
         fps: Option<u32>,
+        source: Option<call::ShareSource>,
+        audio: Option<String>,
     },
     /// `voice.stop_live`.
     StopLive,
@@ -313,9 +315,36 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
                     message: "a stream's fps is 1 to 120, as the encoder takes it".to_owned(),
                 });
             }
+            if let Some(source) = &asked.source
+                && !call::ShareSource::KINDS.contains(&source.kind.as_str())
+            {
+                return Err(HostReturn::Error {
+                    message: format!("`{}` isn't a source: screen, window or camera", source.kind),
+                });
+            }
+            if let Some(audio) = &asked.audio
+                && !call::ShareSource::AUDIO.contains(&audio.as_str())
+            {
+                return Err(HostReturn::Error {
+                    message: format!("`{audio}` isn't a share's sound: all, off or window"),
+                });
+            }
+            if asked.audio.as_deref() == Some("window")
+                && asked
+                    .source
+                    .as_ref()
+                    .is_none_or(|source| source.kind != "window")
+            {
+                return Err(HostReturn::Error {
+                    message: "a window's sound goes with a window's share: give a window source"
+                        .to_owned(),
+                });
+            }
             Ok(MoreCall::GoLive {
                 resolution: asked.resolution,
                 fps: asked.fps,
+                source: asked.source,
+                audio: asked.audio,
             })
         }
         call::method::VOICE_STOP_LIVE => Ok(MoreCall::StopLive),
@@ -510,7 +539,7 @@ pub enum Shown {
     /// As Yapfast would show it, or not in Do Not Disturb.
     AsIs,
     /// As a plugin rewrote it, shown when its `show` says.
-    Changed(yapfast_plugin_api::hook::NotificationPending),
+    Changed(Box<yapfast_plugin_api::hook::NotificationPending>),
     /// Not at all.
     Dropped,
 }
