@@ -1395,6 +1395,27 @@ pub struct Tree {
     /// set by the bridge, never by the tree's JSON.
     #[serde(skip)]
     pub click: Option<Box<Click>>,
+    /// A toast's card, when `ui.toast` made the tree (its words are the
+    /// tree's one text cell, its picture an image cell before it): set by
+    /// the bridge, never by the tree's JSON. A tree a plugin draws in the
+    /// toast slot itself has none and is drawn as it is, in a card.
+    #[serde(skip)]
+    pub toast: Option<Box<ToastCard>>,
+}
+
+/// What `ui.toast` gave a toast besides its words: the bold title, the muted
+/// line saying where it came from, the picture's source (as an image cell's
+/// `src`), the name its initial falls back to, and how long it shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ToastCard {
+    pub title: String,
+    pub from: String,
+    pub avatar: String,
+    /// One of Yapfast's icons by name, which leads a toast with no picture.
+    pub icon: String,
+    /// The person's own time in milliseconds, `Some(0)` until it's closed,
+    /// or `None` for the time the person chose.
+    pub timeout_ms: Option<u64>,
 }
 
 /// A click a plugin asked for on its own toast or notification: the room it
@@ -1403,6 +1424,8 @@ pub struct Tree {
 pub struct Click {
     pub room: Option<String>,
     pub id: String,
+    /// The message in `room` the click jumps to.
+    pub message: Option<String>,
 }
 
 impl Click {
@@ -1416,6 +1439,7 @@ impl Click {
         Some(Self {
             room,
             id: id.unwrap_or_default(),
+            message: None,
         })
     }
 }

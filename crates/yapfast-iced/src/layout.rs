@@ -121,6 +121,14 @@ pub struct Layout {
     /// and the rows pinned to show whatever the count, by plugin and words
     /// (`menus::pin_key`).
     pub plugin_menu_rows: Option<u32>,
+    /// Where plugins' toasts stack (`plugin_toasts::Corner::id`; bottom
+    /// right when nothing's chosen), whether the newest is on top (else
+    /// nearest the corner's edge), how many show at once and for how many
+    /// seconds each (0 until closed).
+    pub plugin_toast_corner: Option<String>,
+    pub plugin_toast_newest_on_top: Option<bool>,
+    pub plugin_toast_most: Option<u32>,
+    pub plugin_toast_seconds: Option<u32>,
     pub plugin_menu_pins: Vec<String>,
     /// How calls are joined: unmuted unless turned off, and deafened.
     pub unmute_on_join: Option<bool>,

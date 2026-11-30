@@ -565,31 +565,41 @@ impl Session {
                 };
                 self.clear_paint(plugin, &request.slot, request.person)
             }
-            call::method::UI_NOTICE | call::method::UI_TOAST => {
+            call::method::UI_NOTICE => {
                 let request: Line = match call.parse() {
                     Ok(request) => request,
                     Err(error) => return wrong_payload(method, error),
                 };
-                let slot = if method == call::method::UI_NOTICE {
-                    if request.room.is_some() || request.id.is_some() {
-                        return HostReturn::Error {
-                            message: "a notice takes no room or id; a toast or notify.send does"
-                                .to_owned(),
-                        };
-                    }
-                    Slot::Banner
-                } else {
-                    Slot::Toast
-                };
-                let click = crate::ui::Click::asked(request.room, request.id).map(Box::new);
+                if request.room.is_some() || request.id.is_some() || request.toast_only() {
+                    return HostReturn::Error {
+                        message: "a notice takes only text and icon; room, id, title, from, \
+                                  avatar, person, message, timeout_ms, sticky and key are a \
+                                  toast's (ui.toast)"
+                            .to_owned(),
+                    };
+                }
                 self.paint_line(
                     plugin,
                     &entry.manifest.parts,
-                    slot,
+                    Slot::Banner,
                     &request.text,
                     request.icon.as_deref().unwrap_or_default(),
-                    click,
+                    None,
                 )
+            }
+            call::method::UI_TOAST => {
+                let request: Line = match call.parse() {
+                    Ok(request) => request,
+                    Err(error) => return wrong_payload(method, error),
+                };
+                // A person named is shown as Yapfast knows them: what a
+                // plugin is told of them is unchanged.
+                let person = request
+                    .person
+                    .as_deref()
+                    .filter(|person| !person.is_empty())
+                    .and_then(|person| shared.world.person(person));
+                self.paint_toast(plugin, &entry.manifest.parts, request, person)
             }
             call::method::UI_OPEN_DIALOG => {
                 let request: OpenDialog = match call.parse() {

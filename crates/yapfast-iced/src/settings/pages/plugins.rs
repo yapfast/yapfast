@@ -346,6 +346,10 @@ pub enum PluginEvent {
     SetCredits(bool),
     SetMenuRows(u32),
     Unpin(String),
+    /// Where plugins' toasts stack, their order, how many show and for how
+    /// long.
+    #[cfg(feature = "plugins")]
+    SetToasts(crate::plugin_toasts::Setting),
 }
 
 /// The orders the Installed tab lists plugins in, within its on and off
@@ -870,6 +874,28 @@ impl Settings {
                     self.plugins.dropdown = None;
                     cx.layout.plugin_menu_rows = Some(rows);
                     cx.keep("plugin_menu_rows", rows);
+                }
+                PluginEvent::SetToasts(setting) => {
+                    use crate::plugin_toasts::Setting;
+                    self.plugins.dropdown = None;
+                    match setting {
+                        Setting::Corner(corner) => {
+                            cx.layout.plugin_toast_corner = Some(corner.id().to_owned());
+                            cx.keep("plugin_toast_corner", corner.id());
+                        }
+                        Setting::NewestOnTop(on_top) => {
+                            cx.layout.plugin_toast_newest_on_top = on_top;
+                            cx.keep("plugin_toast_newest_on_top", on_top);
+                        }
+                        Setting::Most(most) => {
+                            cx.layout.plugin_toast_most = Some(most);
+                            cx.keep("plugin_toast_most", most);
+                        }
+                        Setting::Seconds(seconds) => {
+                            cx.layout.plugin_toast_seconds = Some(seconds);
+                            cx.keep("plugin_toast_seconds", seconds);
+                        }
+                    }
                 }
                 PluginEvent::Unpin(key) => {
                     cx.layout.plugin_menu_pins.retain(|pinned| *pinned != key);
@@ -1528,6 +1554,108 @@ impl<'a> Page<'a> {
         parts
     }
 
+    /// Where plugins' toasts stack, which is on top, how many show at once
+    /// and how long each stays.
+    #[cfg(feature = "plugins")]
+    fn toast_settings(self, theme: &Theme) -> Vec<Element<'a, Message>> {
+        use crate::plugin_toasts::{Corner, MOST, MOST_CHOICES, SECONDS, SECONDS_CHOICES, Setting};
+        let look = self.cx.look;
+        let layout = self.cx.layout;
+        let open = self.s.plugins.dropdown.as_deref();
+        let pick = |id: &'static str,
+                    title: &'static str,
+                    about: &'static str,
+                    labels: Vec<String>,
+                    chosen: Option<usize>,
+                    choose: Box<dyn Fn(usize) -> Setting>| {
+            let shown = open == Some(id);
+            list_row(
+                labelled(theme, title, about),
+                Some(
+                    form::dropdown(
+                        labels,
+                        chosen,
+                        shown,
+                        plugin_message(PluginEvent::Dropdown(if shown {
+                            None
+                        } else {
+                            Some(id.to_owned())
+                        })),
+                        move |index| plugin_message(PluginEvent::SetToasts(choose(index))),
+                    )
+                    .width(Length::Fixed(ACTIONS))
+                    .view(look),
+                ),
+            )
+        };
+        let corner = layout
+            .plugin_toast_corner
+            .as_deref()
+            .map(Corner::from_id)
+            .unwrap_or_default();
+        const ORDERS: [Option<bool>; 3] = [None, Some(true), Some(false)];
+        let most = layout.plugin_toast_most.unwrap_or(MOST);
+        let seconds = layout.plugin_toast_seconds.unwrap_or(SECONDS);
+        vec![
+            pick(
+                "toast-corner",
+                "Where toasts show",
+                "Plugins' toasts float in this corner of the window, over it.",
+                Corner::ALL
+                    .iter()
+                    .map(|corner| corner.label().to_owned())
+                    .collect(),
+                Corner::ALL.iter().position(|one| *one == corner),
+                Box::new(|index| {
+                    Setting::Corner(Corner::ALL.get(index).copied().unwrap_or_default())
+                }),
+            ),
+            pick(
+                "toast-order",
+                "Newest toast",
+                "Where a new toast joins the stack.",
+                vec![
+                    "Nearest the edge".to_owned(),
+                    "On top".to_owned(),
+                    "At the bottom".to_owned(),
+                ],
+                ORDERS
+                    .iter()
+                    .position(|order| *order == layout.plugin_toast_newest_on_top),
+                Box::new(|index| Setting::NewestOnTop(ORDERS.get(index).copied().flatten())),
+            ),
+            pick(
+                "toast-most",
+                "Toasts at once",
+                "Past this many, the rest wait under a \"+N more\" chip.",
+                MOST_CHOICES.iter().map(u32::to_string).collect(),
+                MOST_CHOICES.iter().position(|count| *count == most),
+                Box::new(move |index| {
+                    Setting::Most(MOST_CHOICES.get(index).copied().unwrap_or(most))
+                }),
+            ),
+            pick(
+                "toast-time",
+                "Each toast stays",
+                "Pointing at the toasts holds them. A plugin may ask for its own time.",
+                SECONDS_CHOICES
+                    .iter()
+                    .map(|seconds| {
+                        if *seconds == 0 {
+                            "Until closed".to_owned()
+                        } else {
+                            format!("{seconds} seconds")
+                        }
+                    })
+                    .collect(),
+                SECONDS_CHOICES.iter().position(|one| *one == seconds),
+                Box::new(move |index| {
+                    Setting::Seconds(SECONDS_CHOICES.get(index).copied().unwrap_or(seconds))
+                }),
+            ),
+        ]
+    }
+
     #[cfg(feature = "plugins")]
     fn advanced(self, theme: &Theme, advanced: &Advanced) -> Vec<Element<'a, Message>> {
         let look = self.cx.look;
@@ -1733,6 +1861,7 @@ impl<'a> Page<'a> {
                 .into_iter()
                 .chain(self.menu_rows_settings(theme)),
             ),
+            section(theme, "TOASTS", self.toast_settings(theme)),
             section(
                 theme,
                 "DEVELOPER",

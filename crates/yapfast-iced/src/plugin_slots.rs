@@ -74,9 +74,9 @@ pub struct Kept {
     /// The theme shown, as it paints on a person's own profile colours: on
     /// a dark card and on a light one ([`Kept::keep_cards`]).
     cards: Option<Box<[Theme; 2]>>,
-    /// When each plugin's toast, as it is drawn now, first showed: it goes
-    /// [`TOAST_SHOWN`] after ([`expire_toasts`]).
-    pub toasts: BTreeMap<String, std::time::Instant>,
+    /// The toasts showing, their clocks and those going
+    /// (`plugin_toasts`).
+    pub toasts: crate::plugin_toasts::Toasts,
 }
 
 impl Kept {
@@ -213,16 +213,18 @@ impl Kept {
             let Some(plugin) = names.get(drawn.plugin) else {
                 continue;
             };
-            let at = key(&plugin.id, drawn.slot);
+            // Each toast is kept by its own name; a tree a plugin drew in the
+            // toast slot itself, as the slot's.
+            let at = match (drawn.slot, drawn.tree.subject.as_deref()) {
+                (Slot::Toast, Some(subject)) => {
+                    crate::plugin_toasts::key(&plugin.id, Some(subject))
+                }
+                _ => key(&plugin.id, drawn.slot),
+            };
             live.push(at.clone());
             let before = self.seen.get(&at);
             if before.is_some_and(|before| Arc::ptr_eq(before, &drawn.tree)) {
                 continue;
-            }
-            // A toast drawn anew shows for its whole time again.
-            if drawn.slot == Slot::Toast {
-                self.toasts
-                    .insert(plugin.id.clone(), std::time::Instant::now());
             }
             let local = self.locals.entry(at.clone()).or_default();
             redrawn(local, before.map(Arc::as_ref), &drawn.tree);
@@ -240,8 +242,7 @@ impl Kept {
         }
         self.locals.retain(|at, _| live.contains(at));
         self.seen.retain(|at, _| live.contains(at));
-        self.toasts
-            .retain(|plugin, _| live.contains(&key(plugin, Slot::Toast)));
+        self.toasts.follow(slots, std::time::Instant::now());
     }
 }
 
@@ -570,9 +571,8 @@ fn shown<'a>(ctx: Ctx<'a>, slot: Slot) -> Vec<(&'a Drawn, &'a PluginName)> {
 /// What plugins say over the conversation, as the strips Yapfast's own
 /// notices are (`banners::strip`): Yapfast's warning about a plugin and
 /// Discord's limits first, then each plugin's notice (`ui.notice`, about the
-/// open conversation) and toast. A toast stays until it's dismissed or its
-/// plugin takes it back, as a notice does; one that named a room or an id
-/// takes a click.
+/// open conversation), which stays until it's dismissed or its plugin takes
+/// it back. Their toasts float in a corner instead (`plugin_toasts`).
 pub fn strips<'a>(ctx: Ctx<'a>) -> Vec<Element<'a, Message>> {
     let mut lines = Vec::new();
     if let Some(rate) = rate_strip(ctx) {
@@ -582,16 +582,13 @@ pub fn strips<'a>(ctx: Ctx<'a>) -> Vec<Element<'a, Message>> {
         .state
         .selected_room()
         .map_or("", |room| room.id.as_str());
-    for slot in [Slot::Banner, Slot::Toast] {
-        let subject = if slot == Slot::Banner { room } else { "" };
-        for (drawn, plugin) in shown(ctx, slot) {
-            lines.push(plugin_strip(ctx, drawn, plugin, subject));
-        }
+    for (drawn, plugin) in shown(ctx, Slot::Banner) {
+        lines.push(plugin_strip(ctx, drawn, plugin, room));
     }
     lines
 }
 
-/// One plugin's notice or toast as a strip: the notice's mark before it
+/// One plugin's notice as a strip: the notice's mark before it
 /// unless its drawing starts with an icon or a picture of its own, its
 /// drawing, and Dismiss, which names the plugin on hover.
 fn plugin_strip<'a>(
@@ -764,6 +761,7 @@ pub fn dismissed(plugin: &str, slot: Slot) -> Message {
     Message::Plugin(yapfast_core::plugins::Input::Dismissed {
         plugin: plugin.to_owned(),
         slot,
+        toast: None,
     })
 }
 
@@ -816,33 +814,6 @@ pub fn rate_act(app: &mut App, act: RateAct) -> iced::Task<Message> {
             )));
             iced::Task::batch([open, page])
         }
-    }
-}
-
-/// How long a plugin's toast shows before it goes on its own, as Discord's
-/// toasts do; a notice (`ui.notice`) stays until it's dismissed.
-pub const TOAST_SHOWN: std::time::Duration = std::time::Duration::from_secs(6);
-
-/// Takes away each plugin toast shown for [`TOAST_SHOWN`], telling its plugin
-/// as Dismiss does.
-pub fn expire_toasts(app: &mut App) {
-    let due: Vec<String> = app
-        .plugin_kept
-        .toasts
-        .iter()
-        .filter(|(_, at)| at.elapsed() >= TOAST_SHOWN)
-        .map(|(plugin, _)| plugin.clone())
-        .collect();
-    for plugin in due {
-        app.plugin_kept.toasts.remove(&plugin);
-        app.client
-            .dispatch(yapfast_core::application::Action::PluginInput(
-                yapfast_core::plugins::Input::Dismissed {
-                    plugin,
-                    slot: Slot::Toast,
-                },
-            ));
-        app.dirty = true;
     }
 }
 

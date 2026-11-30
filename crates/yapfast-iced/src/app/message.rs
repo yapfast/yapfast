@@ -68,10 +68,11 @@ pub enum Message {
     /// page opened, or a second passed, which closes it after a while.
     #[cfg(feature = "plugins")]
     PluginRate(crate::plugin_slots::RateAct),
-    /// A second passed while a plugin's toast shows: one shown for its time
-    /// goes, as a notification does.
+    /// What happened to plugins' toasts: the pointer on one, its X, a
+    /// click, the "+N more" chip, a tick of their clocks or a frame of their
+    /// motion (`plugin_toasts`).
     #[cfg(feature = "plugins")]
-    PluginToastsTick,
+    PluginToast(crate::plugin_toasts::Act),
     /// The save dialog a plugin's `files.save` opened closed: the file name
     /// saved under, nothing for a cancel, or why the write failed.
     /// The open dialog a plugin's `files.open` opened closed: the copied
