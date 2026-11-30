@@ -1499,6 +1499,7 @@ pub struct Cell {
     pub enabled: bool,
     /// An icon's or image's picture: the plugin's own asset, or a URL
     /// through the network gate. Not drawn until the runtime fetches them.
+    /// A button's `src` is a logo before its words (a service's, on a link).
     #[serde(default)]
     pub src: String,
     #[serde(default)]
@@ -1599,7 +1600,7 @@ impl Cell {
     pub fn pictures(&self) -> impl Iterator<Item = &str> {
         let own = matches!(
             self.kind,
-            Kind::Image | Kind::Icon | Kind::Tile | Kind::Item
+            Kind::Image | Kind::Icon | Kind::Tile | Kind::Item | Kind::Button
         );
         let options = self.kind == Kind::Dropdown;
         [self.src.as_str(), self.hover_src.as_str()]
@@ -1916,7 +1917,9 @@ fn check_cell(cell: &mut Cell, depth: usize, most: usize) -> Result<(), String> 
         Kind::Number if !cell.value.is_empty() && cell.value.trim().parse::<f64>().is_err() => {
             cell.value.clear();
         }
-        Kind::Icon | Kind::Image | Kind::Tile | Kind::Item if source(&cell.src).is_none() => {
+        Kind::Icon | Kind::Image | Kind::Tile | Kind::Item | Kind::Button
+            if source(&cell.src).is_none() =>
+        {
             cell.src.clear();
         }
         _ => {}

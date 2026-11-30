@@ -122,6 +122,11 @@ pub(crate) struct Shared {
     /// The overlay frames sent and not yet answered with `overlay.set`, by
     /// plugin, so a slow plugin is paced by its own answers.
     pub(super) overlay_waiting: Mutex<BTreeMap<PluginId, Instant>>,
+    /// Plugins that stopped (turned off, uninstalled, suspended): what one
+    /// still has in flight (an overlay frame, a tree, a toast) is dropped
+    /// instead of drawn after the interface cleared it, until it is turned on
+    /// or started again.
+    pub(super) silenced: Mutex<std::collections::BTreeSet<PluginId>>,
     /// Pictures a plugin handed over with `overlay.picture`, by plugin, each
     /// under the name its sprites use, oldest first.
     pub(super) overlay_pictures: Mutex<HeldPictures>,
@@ -439,10 +444,50 @@ impl Shared {
         self.registry().statuses()
     }
 
+    /// Whether `plugin` stopped and has not started again.
+    fn is_silenced(&self, plugin: &str) -> bool {
+        self.silenced
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .any(|silenced| silenced.as_str() == plugin)
+    }
+
+    /// `plugin` runs again: what it draws shows.
+    pub(super) fn unsilence(&self, plugin: &PluginId) {
+        self.silenced
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(plugin);
+    }
+
     pub(super) fn announce(&self, notice: Notice) {
+        // What a plugin that stopped still had in flight is not drawn: the
+        // interface cleared it already, and drawing it again would leave a
+        // dead overlay or tree on the screen with nothing to take it away.
+        let stale = match &notice {
+            Notice::Overlay {
+                plugin,
+                layer: Some(_),
+            } => self.is_silenced(plugin.as_str()),
+            Notice::Slot(output) => self.is_silenced(match output {
+                crate::slots::Output::SetSlot { plugin, .. }
+                | crate::slots::Output::ClearSlot { plugin, .. }
+                | crate::slots::Output::Decorate { plugin, .. }
+                | crate::slots::Output::MemberBadge { plugin, .. } => plugin,
+            }),
+            _ => false,
+        };
+        if stale {
+            return;
+        }
         // A plugin that stops can't finish the files it held: they go as the
         // person picked them.
         if let Notice::SlotsGone(plugin) = &notice {
+            self.silenced
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(plugin.clone());
             for id in self.uploads().let_go(plugin) {
                 (self.wake)(Notice::Attachment {
                     id,

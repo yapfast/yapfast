@@ -239,7 +239,12 @@ pub(super) fn profile_body<'a>(
     // What a plugin adds to the open person's card: under their own
     // details, above its notes, as the `profile.badges` slot says.
     #[cfg(feature = "plugins")]
-    if let Some(badges) = crate::plugin_slots::badges(ctx, &profile.id, &inks) {
+    if let Some(badges) = crate::plugin_slots::badges(
+        ctx,
+        &profile.id,
+        &inks,
+        badges && !profile.badges.is_empty(),
+    ) {
         body = body.push(badges);
     }
     // Discord's card shows the first activity on its own tile, with the
@@ -1025,34 +1030,44 @@ fn profile_actions<'a>(
 /// shows over it, and a click opens its page when it has one.
 pub(crate) fn badge_rows<'a>(ctx: crate::ctx::Ctx<'a>, shown: &'a Shown) -> Element<'a, Message> {
     let profile = shown.look.profile();
+    let mut faces: Vec<Element<'a, Message>> = Vec::new();
+    for badge in &profile.badges {
+        let picture: Element<'a, Message> =
+            match crate::profile::profile_picture(ctx, shown, &badge.icon, 20, 20, false) {
+                Some(picture) => Pic::square(picture, 20.0).into(),
+                None => Space::new().width(20).height(20).into(),
+            };
+        let face: Element<'a, Message> = match &badge.link {
+            Some(link) => button(picture)
+                .padding(0)
+                .on_press(Message::Link(link.clone(), Point::ORIGIN))
+                .style(|_, _| iced::widget::button::Style::default())
+                .into(),
+            None => picture,
+        };
+        // A badge that levels up has Discord's card for a tooltip,
+        // after the pointer rests on it, as Discord's waits.
+        let tip = match &badge.level {
+            Some(level) => badge_level_tip(ctx, shown, level),
+            None => controls::tip(ctx.look.theme, badge.description.as_str()),
+        };
+        faces.push(
+            tooltip(face, tip, tooltip::Position::Top)
+                .gap(6)
+                .delay(BADGE_TIP_DELAY)
+                .into(),
+        );
+    }
+    // A plugin's picture badges stand in the same row after the person's
+    // own, as Discord's badges do, not in a pill of their own below it.
+    #[cfg(feature = "plugins")]
+    faces.extend(crate::plugin_slots::badge_faces(ctx, &profile.id));
     let mut rows = column![].spacing(4);
-    for chunk in profile.badges.chunks(12) {
+    let mut faces = faces.into_iter().peekable();
+    while faces.peek().is_some() {
         let mut pill = row![].spacing(2);
-        for badge in chunk {
-            let picture: Element<'a, Message> =
-                match crate::profile::profile_picture(ctx, shown, &badge.icon, 20, 20, false) {
-                    Some(picture) => Pic::square(picture, 20.0).into(),
-                    None => Space::new().width(20).height(20).into(),
-                };
-            let face: Element<'a, Message> = match &badge.link {
-                Some(link) => button(picture)
-                    .padding(0)
-                    .on_press(Message::Link(link.clone(), Point::ORIGIN))
-                    .style(|_, _| iced::widget::button::Style::default())
-                    .into(),
-                None => picture,
-            };
-            // A badge that levels up has Discord's card for a tooltip,
-            // after the pointer rests on it, as Discord's waits.
-            let tip = match &badge.level {
-                Some(level) => badge_level_tip(ctx, shown, level),
-                None => controls::tip(ctx.look.theme, badge.description.as_str()),
-            };
-            pill = pill.push(
-                tooltip(face, tip, tooltip::Position::Top)
-                    .gap(6)
-                    .delay(BADGE_TIP_DELAY),
-            );
+        for face in faces.by_ref().take(12) {
+            pill = pill.push(face);
         }
         rows = rows.push(badge_pill(pill));
     }

@@ -198,6 +198,17 @@ pub fn draw_row<'a, M: Clone + 'a>(
     row_cells(paint, line, &message)
 }
 
+/// One cell as [`draw`] draws it in its row, with nothing around it: a
+/// picture before a dialog's title.
+pub fn draw_cell<'a, M: Clone + 'a>(
+    paint: Paint<'a>,
+    cell: &'a Cell,
+    message: impl Fn(Act) -> M + 'a,
+) -> Element<'a, M> {
+    let message: Sender<'a, M> = std::rc::Rc::new(message);
+    cell_view(paint, cell, &message)
+}
+
 fn rows_view<'a, M: Clone + 'a>(
     paint: Paint<'a>,
     lines: &'a [Row],
@@ -256,6 +267,15 @@ fn row_cells<'a, M: Clone + 'a>(
         // width, so a narrow card stacks a row rather than crushing its text
         // into a column a letter wide. A container takes the row's width.
         let wide = line.cells.iter().any(|cell| wide(cell.kind) || cell.fill);
+        // A field in a row with a drop-down wears the drop-down's face.
+        let with_drop = line.cells.iter().any(|cell| cell.kind == Kind::Dropdown);
+        let cell_of = |cell: &'a Cell| {
+            if with_drop && cell.kind == Kind::Input {
+                input(paint, cell, message, true)
+            } else {
+                cell_view(paint, cell, message)
+            }
+        };
         let drawn: Element<'a, M> = if let Some(stretched) = beside_small(line) {
             // One cell that takes the room (a search field, a grid of lines,
             // a list) among small ones (a picture, a button, a select): side
@@ -267,7 +287,7 @@ fn row_cells<'a, M: Clone + 'a>(
                 .align_y(Alignment::Center)
                 .width(Length::Fill);
             for (index, cell) in line.cells.iter().enumerate() {
-                let drawn = cell_view(paint, cell, message);
+                let drawn = cell_of(cell);
                 cells = cells.push(if index == stretched {
                     container(drawn).width(Length::Fill).into()
                 } else {
@@ -292,17 +312,17 @@ fn row_cells<'a, M: Clone + 'a>(
             let mut any_end = false;
             for cell in &line.cells {
                 if cell.end {
-                    ends = ends.push(cell_view(paint, cell, message));
+                    ends = ends.push(cell_of(cell));
                     any_end = true;
                 } else {
-                    cells = cells.push(cell_view(paint, cell, message));
+                    cells = cells.push(cell_of(cell));
                 }
             }
             let start: Element<'a, M> = if line.center {
                 // Centred: the cells' own widths, in the middle of the row.
                 let mut centred = row![].spacing(8).align_y(Alignment::Center);
                 for cell in line.cells.iter().filter(|cell| !cell.end) {
-                    centred = centred.push(cell_view(paint, cell, message));
+                    centred = centred.push(cell_of(cell));
                 }
                 container(centred).center_x(Length::Fill).into()
             } else {
@@ -549,11 +569,11 @@ fn cell_body<'a, M: Clone + 'a>(
     };
     // A notice's words are 15 px, as Yapfast's own notices' are.
     let strip = matches!(paint.slot, Slot::Toast | Slot::Banner);
-    // A dialog's plain words are in the secondary ink under its title, as
-    // the body of Yapfast's own dialogs is.
+    // A dialog's plain words are in the muted ink under its title, as
+    // the body of Yapfast's own dialogs is (`form::note`).
     let words_ink =
         if paint.slot == Slot::Dialog && cell.tone == Tone::Normal && cell.colour.is_empty() {
-            theme.secondary
+            theme.muted
         } else {
             ink
         };
@@ -666,14 +686,18 @@ fn cell_body<'a, M: Clone + 'a>(
                 .into(),
                 // Under a message, a bot card's button: the kit's small
                 // button in the theme's `card-button` dress.
-                Slot::Message if cell.variant != Variant::Link => {
-                    card_button(theme, cell, cell.enabled.then(|| set(cell.id.clone())))
-                }
+                Slot::Message if cell.variant != Variant::Link => card_button(
+                    theme,
+                    cell,
+                    cell.enabled.then(|| set(cell.id.clone())),
+                    logo(paint, cell),
+                ),
                 _ => action_button(
                     theme,
                     cell,
                     cell.small,
                     cell.enabled.then(|| set(cell.id.clone())),
+                    logo(paint, cell),
                 ),
             },
         },
@@ -785,32 +809,7 @@ fn cell_body<'a, M: Clone + 'a>(
                 .view(paint.look);
             labelled_above(theme, &cell.text, list)
         }
-        Kind::Input => {
-            let id = cell.id.clone();
-            let value = paint.local.value(cell);
-            let message = message.clone();
-            let pressed = id.clone();
-            let submitted = set(value.to_owned());
-            // Yapfast's own field (`form::field`): on its sunken ground with
-            // no edge at rest, as a dialog's and a page's are; only on the
-            // plugin's settings page, whose cards can be the field's own
-            // colour, a 1 px edge shows where it is.
-            let field = if paint.slot == Slot::SettingsPage {
-                boxed_field(theme, format!("plugin-cell-{id}"), &cell.text, value)
-            } else {
-                form::field(theme, format!("plugin-cell-{id}"), &cell.text, value)
-            };
-            field
-                .on_input(move |text| {
-                    message(Act::Edit {
-                        id: pressed.clone(),
-                        value: text,
-                    })
-                })
-                .on_submit(submitted)
-                .width(Length::Fill)
-                .into()
-        }
+        Kind::Input => input(paint, cell, message, false),
         Kind::Number => number(paint, cell, message),
         Kind::Textarea => {
             let Some(draft) = paint.local.areas.get(&cell.id) else {
@@ -1189,7 +1188,48 @@ fn initial<'a, M: Clone + 'a>(theme: &Theme, cell: &'a Cell, side: f32) -> Eleme
     } else {
         (side * 0.3).round()
     };
-    crate::pictures::initial_face(theme, name, &cell.text, side, radius, 1.0)
+    crate::pictures::initial_face(theme, name, &person_key(cell, name), side, radius, 1.0)
+}
+
+/// What a placeholder's tint is keyed on, so one person is one colour in
+/// every row and plugin, as a member is in Yapfast's own lists: the id in
+/// the picture's address (an avatar's, a server icon's), else one in the
+/// cell's own id (`open.123`), else the name's first word, never the whole
+/// of a row's words ("bo left", "bo changed status").
+fn person_key(cell: &Cell, name: &str) -> String {
+    let snowflake = |text: &str| {
+        text.split(|character: char| !character.is_ascii_digit())
+            .find(|run| (15..=21).contains(&run.len()))
+            .map(str::to_owned)
+    };
+    let path = cell.src.split(['?', '#']).next().unwrap_or_default();
+    let segments: Vec<&str> = path.split('/').collect();
+    // `/guilds/<server>/users/<person>/avatars/`: the person, not the server.
+    let after = |word: &str| {
+        segments
+            .iter()
+            .position(|segment| *segment == word)
+            .and_then(|at| segments.get(at + 1))
+            .and_then(|next| snowflake(next))
+    };
+    [
+        "users",
+        "avatars",
+        "icons",
+        "role-icons",
+        "banners",
+        "emojis",
+    ]
+    .iter()
+    .find_map(|word| after(word))
+    .or_else(|| snowflake(&cell.id))
+    .unwrap_or_else(|| {
+        name.split_whitespace()
+            .next()
+            .unwrap_or(name)
+            .trim_matches(|character: char| !character.is_alphanumeric())
+            .to_owned()
+    })
 }
 
 /// What a list shows with nothing in it, centred: its icon (40 px, faint),
@@ -1320,7 +1360,7 @@ fn trailing<'a, M: Clone + 'a>(
                 value: id,
             })
         });
-        let drawn = action_button(paint.look.theme, cell, true, press);
+        let drawn = action_button(paint.look.theme, cell, true, press, logo(paint, cell));
         if cell.tooltip.is_empty() {
             return drawn;
         }
@@ -1448,6 +1488,7 @@ fn action_button<'a, M: Clone + 'a>(
     cell: &'a Cell,
     small: bool,
     press: Option<M>,
+    logo: Option<image::Handle>,
 ) -> Element<'a, M> {
     let kind = match cell.variant {
         Variant::Link => return link_words(theme, cell, press),
@@ -1457,7 +1498,10 @@ fn action_button<'a, M: Clone + 'a>(
         Variant::Ghost => ActionKind::Ghost,
         Variant::Success => ActionKind::Success,
     };
-    let action = controls::action(theme, cell.text.clone(), kind, press);
+    let mut action = controls::action(theme, cell.text.clone(), kind, press);
+    if let Some(logo) = logo {
+        action = action.icon(logo);
+    }
     if small {
         action.small().into()
     } else {
@@ -1471,6 +1515,7 @@ fn card_button<'a, M: Clone + 'a>(
     theme: &Theme,
     cell: &'a Cell,
     press: Option<M>,
+    logo: Option<image::Handle>,
 ) -> Element<'a, M> {
     let kind = match cell.variant {
         Variant::Primary => ActionKind::Primary,
@@ -1479,10 +1524,24 @@ fn card_button<'a, M: Clone + 'a>(
         Variant::Success => ActionKind::Success,
         Variant::Secondary | Variant::Link => ActionKind::Plain,
     };
-    controls::action(theme, cell.text.clone(), kind, press)
-        .surface(theme, "card-button")
-        .small()
-        .into()
+    let mut action = controls::action(theme, cell.text.clone(), kind, press);
+    if let Some(logo) = logo {
+        action = action.icon(logo);
+    }
+    action.surface(theme, "card-button").small().into()
+}
+
+/// The picture a button wears before its words, once it has come: a
+/// service's logo on a link.
+fn logo(paint: Paint<'_>, cell: &Cell) -> Option<image::Handle> {
+    if cell.src.is_empty() {
+        return None;
+    }
+    paint
+        .images
+        .get(&image_key(paint.plugin, &cell.src))
+        .cloned()
+        .flatten()
 }
 
 /// A link's words, or a button drawn as one: the accent's ink, lit under
@@ -1624,6 +1683,83 @@ pub fn on(ground: Color) -> Color {
 
 /// A control with its label before it, the label taking what the control
 /// leaves and wrapping, so the control keeps its size however long it is.
+/// A text field, on its sunken ground with no edge at rest as a dialog's and
+/// a page's are, or, `beside_drop` a drop-down in its row, with the
+/// drop-down's own face and 32 px, so the two read as one pair.
+fn input<'a, M: Clone + 'a>(
+    paint: Paint<'a>,
+    cell: &'a Cell,
+    message: &Sender<'a, M>,
+    beside_drop: bool,
+) -> Element<'a, M> {
+    let theme = paint.look.theme;
+    let set = {
+        let message = message.clone();
+        let id = cell.id.clone();
+        move |value: String| {
+            message(Act::Set {
+                id: id.clone(),
+                value,
+            })
+        }
+    };
+    let id = cell.id.clone();
+    let value = paint.local.value(cell);
+    let message = message.clone();
+    let pressed = id.clone();
+    let submitted = set(value.to_owned());
+    // Yapfast's own field (`form::field`): on its sunken ground with
+    // no edge at rest, as a dialog's and a page's are; only on the
+    // plugin's settings page, whose cards can be the field's own
+    // colour, a 1 px edge shows where it is.
+    let field = if beside_drop {
+        // The drop-down's face, from the theme's own tokens: its ground and
+        // edge, the field's radius and focus ring, selection and hint.
+        let (ground, edge) = (theme.active, theme.wash(0.06));
+        let ring = theme.token_colour("focus-ring", theme.accent);
+        let (ink, hint, selection) = (
+            theme.text,
+            theme.token_colour("placeholder", theme.muted),
+            theme.token_colour("selection", theme.selection),
+        );
+        let radius = theme.surface_radius("field", 4.0);
+        form::field(theme, format!("plugin-cell-{id}"), &cell.text, value)
+            .size(theme.type_size("body", 14.0))
+            .line_height(text::LineHeight::Absolute(20.0.into()))
+            .padding([6.0, 12.0])
+            .style(move |_, status| iced::widget::text_input::Style {
+                background: ground.into(),
+                border: iced::Border {
+                    color: if matches!(status, iced::widget::text_input::Status::Focused { .. }) {
+                        style::faded(ring, 0.8)
+                    } else {
+                        edge
+                    },
+                    width: 1.0,
+                    radius: radius.into(),
+                },
+                icon: ink,
+                placeholder: hint,
+                value: ink,
+                selection,
+            })
+    } else if paint.slot == Slot::SettingsPage {
+        boxed_field(theme, format!("plugin-cell-{id}"), &cell.text, value)
+    } else {
+        form::field(theme, format!("plugin-cell-{id}"), &cell.text, value)
+    };
+    field
+        .on_input(move |text| {
+            message(Act::Edit {
+                id: pressed.clone(),
+                value: text,
+            })
+        })
+        .on_submit(submitted)
+        .width(Length::Fill)
+        .into()
+}
+
 fn labelled<'a, M: Clone + 'a>(
     theme: &Theme,
     label: &str,
@@ -1733,6 +1869,12 @@ fn picture_at<'a, M: Clone + 'a>(
     if cell.round && !cell.text.trim().is_empty() {
         return initial(theme, cell, width.min(height));
     }
+    // A small picture that hasn't come (a role's icon beside its name, an
+    // emoji in a line) leaves its room and draws nothing, as Yapfast's own
+    // do, not a grey square with no meaning.
+    if cell.kind != Kind::Tile && width.max(height) <= 48.0 {
+        return Space::new().width(width).height(height).into();
+    }
     // A wash that shows on whatever is under it: a card's ground, the
     // chat's, a dialog's.
     let ground = theme.wash(0.08);
@@ -1779,6 +1921,25 @@ fn drawn<'a, M: 'a>(
     (width, height): (f32, f32),
 ) -> Option<Element<'a, M>> {
     let handle = paint.images.get(&image_key(paint.plugin, src))?.as_ref()?;
+    // A picture of another shape than its box sits at the box's left, at the
+    // size it fits to, as a picture in an embed does (not centred in a box
+    // wider than it): the box only limits it.
+    if cell.kind == Kind::Image
+        && !cell.round
+        && crop.is_none()
+        && cell.hover_src.is_empty()
+        && cell.hover_crop.is_none()
+    {
+        let mut shown = image(handle.clone())
+            .width(Length::Shrink)
+            .height(Length::Shrink)
+            .expand(true)
+            .content_fit(iced::ContentFit::Contain);
+        if cell.pixelated {
+            shown = shown.filter_method(image::FilterMethod::Nearest);
+        }
+        return Some(container(shown).max_width(width).max_height(height).into());
+    }
     let mut shown = image(handle.clone())
         .width(width)
         .height(height)
@@ -1896,12 +2057,30 @@ fn tile<'a, M: Clone + 'a>(paint: Paint<'a>, cell: &'a Cell, press: Option<M>) -
         .into(),
         _ => picture_at(paint, cell, (width - 16.0, side), false),
     };
+    // A round picture chosen is ringed in the accent, as Yapfast's own
+    // avatar choices are, with no ground behind it; any other tile's
+    // choice is its lighter ground, as a picker tab's.
+    let ringed = cell.round && cell.selected;
+    let face: Element<'a, M> = if ringed {
+        let accent = theme.accent;
+        let ring = container(face).padding(2).style(move |_| container::Style {
+            border: iced::Border {
+                color: accent,
+                width: 2.0,
+                radius: ((width - 16.0).min(side) / 2.0 + 2.0).into(),
+            },
+            ..container::Style::default()
+        });
+        container(ring).center_x(width - 16.0).into()
+    } else {
+        face
+    };
     let card = column![face, label]
         .spacing(6)
         .width(width - 8.0)
         .align_x(Alignment::Center);
     let (active, hover) = (theme.active, theme.row_hover);
-    let selected = cell.selected;
+    let selected = cell.selected && !ringed;
     let card = button(card)
         .padding(4)
         .width(width)
@@ -2700,4 +2879,44 @@ pub fn boxed_field<'a, M: Clone + 'a>(
         }
         style
     })
+}
+
+#[cfg(test)]
+mod person_key_tests {
+    use super::*;
+
+    fn cell(text: &str, src: &str, id: &str) -> Cell {
+        serde_json::from_value(serde_json::json!({ "text": text, "src": src, "id": id }))
+            .expect("a cell")
+    }
+
+    #[test]
+    fn one_person_is_one_key_whatever_the_row_says() {
+        let src = "https://cdn.discordapp.com/avatars/123456789012345678/abc.png?size=64";
+        let said = person_key(&cell("bo left", src, ""), "bo left");
+        let again = person_key(&cell("bo changed status to offline", src, ""), "bo changed");
+        assert_eq!(said, "123456789012345678");
+        assert_eq!(said, again);
+    }
+
+    #[test]
+    fn a_servers_user_avatar_is_the_person_not_the_server() {
+        let src = "https://cdn.discordapp.com/guilds/111111111111111111/users/222222222222222222/avatars/h.png";
+        assert_eq!(
+            person_key(&cell("Ada", src, ""), "Ada"),
+            "222222222222222222"
+        );
+    }
+
+    #[test]
+    fn without_a_picture_address_the_id_then_the_first_word_is_the_key() {
+        assert_eq!(
+            person_key(&cell("Ada", "", "open.333333333333333333"), "Ada"),
+            "333333333333333333"
+        );
+        assert_eq!(
+            person_key(&cell("Bo (offline)", "", "row"), "Bo (offline)"),
+            "Bo"
+        );
+    }
 }

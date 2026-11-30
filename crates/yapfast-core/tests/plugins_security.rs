@@ -209,6 +209,87 @@ fn disabling_a_plugin_takes_away_every_part_it_changed() {
     assert!(!asked_to_redraw(&quiet), "and neither does a quiet plugin");
 }
 
+/// Turning a plugin off takes everything it floated or drew off the screen at
+/// once, whatever surface it was on: its overlay (the cat that follows the
+/// pointer), a toast, rows in the message and person menus, its composer and
+/// hover-bar buttons, a profile section, a dialog. The window is told the
+/// overlay moved, or the last frame would stay until something else redrew
+/// it. Another plugin's overlay and trees stay.
+#[test]
+fn turning_a_plugin_off_clears_its_overlay_toasts_menu_rows_and_buttons() {
+    let mut app = Application::default();
+    app.enable_plugins(names());
+    let tree = |words: &str| {
+        Tree::parse(&format!(
+            r#"{{ "rows": [{{ "cells": [{{ "kind": "button", "id": "a", "text": "{words}" }}] }}] }}"#
+        ))
+        .expect("a tree")
+    };
+    let cat = |fps: u8| -> yapfast_plugin_api::call::OverlaySet {
+        serde_json::from_value(serde_json::json!({
+            "fps": fps,
+            "sprites": [{ "id": "neko", "image": "cat", "x": 10.0, "y": 20.0 }]
+        }))
+        .expect("an overlay")
+    };
+    let surfaces = [
+        Slot::Toast,
+        Slot::MenuMessage,
+        Slot::MenuUser,
+        Slot::Composer,
+        Slot::HoverBar,
+        Slot::ProfileSection,
+        Slot::Dialog,
+    ];
+    for plugin in [ONE, TWO] {
+        for slot in surfaces {
+            app.apply(Event::Plugin(News::Notice(Notice::Slot(Output::SetSlot {
+                plugin: plugin.to_owned(),
+                slot,
+                tree: tree(plugin),
+            }))));
+        }
+        app.apply(Event::Plugin(News::Notice(Notice::Overlay {
+            plugin: PluginId::parse(plugin).expect("a plugin id"),
+            layer: Some(cat(12)),
+        })));
+    }
+    assert_eq!(app.state.plugin_overlays.len(), 2, "both floated a cat");
+
+    let effects = app.apply(Event::Plugin(News::Notice(Notice::SlotsGone(
+        PluginId::parse(ONE).expect("a plugin id"),
+    ))));
+    assert!(
+        effects
+            .iter()
+            .any(|effect| matches!(effect, AppEffect::Plugin(PluginEffect::Overlay))),
+        "the window is told the overlay moved"
+    );
+    let overlays: Vec<&String> = app.state.plugin_overlays.keys().collect();
+    assert_eq!(overlays, [TWO], "its cat is gone and the other's stays");
+    let slots = app
+        .state
+        .plugin_slots
+        .as_ref()
+        .expect("the plugins are known");
+    for slot in surfaces {
+        let by: Vec<&str> = slots
+            .drawn(slot)
+            .map(|drawn| slots.names()[drawn.plugin].id.as_str())
+            .collect();
+        assert_eq!(by, [TWO], "{slot:?}: only the other plugin's drawing stays");
+    }
+
+    // A reset takes the last cat too, and says so.
+    let effects = app.apply(Event::Plugin(News::Notice(Notice::SlotsReset)));
+    assert!(
+        effects
+            .iter()
+            .any(|effect| matches!(effect, AppEffect::Plugin(PluginEffect::Overlay)))
+    );
+    assert!(app.state.plugin_overlays.is_empty());
+}
+
 /// A symbolic link in a fetched repository is refused, not followed: a plugin's
 /// files are real ones, so nothing in a repository can point the helper at a file
 /// outside it — which is what a link whose bytes are a path is for.

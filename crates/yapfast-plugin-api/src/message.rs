@@ -354,6 +354,9 @@ pub enum InputEvent {
 /// own badges: an annotation is a line of its own under the text, a mark only
 /// styles words the message already says, and a card is drawn below the
 /// message with the plugin's name on it.
+/// The most characters a cover's words can have.
+pub const BLUR_LABEL_CHARS: usize = 24;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Decoration {
     /// The widget tree to draw under the row, when the plugin drew one.
@@ -365,6 +368,12 @@ pub struct Decoration {
     /// Cover the row's pictures, blurred, until the person clicks one, as a
     /// spoiler is: what BlurNSFW does. Needs `messages.filter` too.
     pub blur_media: bool,
+    /// What the cover says, in place of a spoiler's "SPOILER" ("NSFW",
+    /// "Sensitive"): 24 characters at most, with `blur_media`.
+    pub blur_label: String,
+    /// With `hide`: leave a muted "blocked message" line in the row's place,
+    /// with Show Message, as Discord does for a blocked person's message.
+    pub collapse: bool,
     /// Hide the row's link previews and bots' embeds, for the person alone:
     /// `messages.filter` too.
     pub hide_embeds: bool,
@@ -414,6 +423,20 @@ impl Decoration {
             hide: flag("hide").unwrap_or(false),
             hide_media: flag("hide_media").unwrap_or(false),
             blur_media: flag("blur_media").unwrap_or(false),
+            collapse: flag("collapse").unwrap_or(false),
+            blur_label: object
+                .get("blur_label")
+                .and_then(serde_json::Value::as_str)
+                .map(|words| {
+                    words
+                        .chars()
+                        .filter(|character| !character.is_control())
+                        .take(BLUR_LABEL_CHARS)
+                        .collect::<String>()
+                        .trim()
+                        .to_owned()
+                })
+                .unwrap_or_default(),
             hide_embeds: flag("hide_embeds").unwrap_or(false),
             annotation: present("annotation"),
             marks: present("marks"),
@@ -1113,6 +1136,16 @@ mod decoration_tests {
         assert!(parsed.hide_media);
         let blurred = Decoration::parse(serde_json::json!({ "blur_media": true })).unwrap();
         assert!(blurred.blur_media && !blurred.hide_media);
+        assert!(blurred.blur_label.is_empty(), "the spoiler's own word");
+        let collapsed =
+            Decoration::parse(serde_json::json!({ "hide": true, "collapse": true })).unwrap();
+        assert!(collapsed.hide && collapsed.collapse && !blurred.collapse);
+        let worded = Decoration::parse(serde_json::json!({
+            "blur_media": true,
+            "blur_label": "  NSFW\n content that goes on past twenty four characters ",
+        }))
+        .unwrap();
+        assert_eq!(worded.blur_label, "NSFW content that goes");
         assert_eq!(parsed.tree, None);
         assert!(
             !Decoration::parse(serde_json::json!({ "hide": true }))
@@ -1372,6 +1405,12 @@ pub enum FromHelper {
         /// Cover its pictures until clicked: `messages.filter` too.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         blur_media: bool,
+        /// What that cover says, instead of "SPOILER".
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        blur_label: String,
+        /// A hidden row leaves a placeholder.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        collapse: bool,
         /// Hide its embeds: `messages.filter` too.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         hide_embeds: bool,

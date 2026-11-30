@@ -126,6 +126,7 @@ impl Session {
         said: Said,
     ) {
         let Said {
+            blur_label,
             annotation,
             marks,
             author,
@@ -263,6 +264,12 @@ impl Session {
                     .ok()
             })
             .unwrap_or_default();
+        // The cover's words ride with the decoration, and only with a cover.
+        if hide.blur {
+            inline.cover = blur_label;
+        }
+        // A placeholder is for a hidden row.
+        hide.collapse &= hide.row;
         let output = (tree.is_some() || !hide.none() || !inline.is_empty()).then(|| {
             crate::slots::Output::Decorate {
                 plugin: plugin.to_string(),
@@ -369,6 +376,8 @@ impl Session {
 /// What a plugin said about a message's text and author, each part as it
 /// wrote it: checked one by one where it arrives.
 pub(super) struct Said {
+    /// What a blurring plugin's cover says.
+    pub blur_label: String,
     pub annotation: Option<serde_json::Value>,
     pub marks: Option<serde_json::Value>,
     pub author: Option<serde_json::Value>,
