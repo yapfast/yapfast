@@ -347,6 +347,8 @@ pub enum MenuTarget {
     Folder,
     /// A Discord channel category in the sidebar.
     Category,
+    /// A voice message's menu: its recording.
+    VoiceMessage,
 }
 
 /// A menu row the manifest contributes.

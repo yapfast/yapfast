@@ -1696,3 +1696,62 @@ fn toasts_are_cards_of_their_own() {
         assert!(present(&app, words), "{words}");
     }
 }
+
+/// A voice message's menu takes the `voice_message` target's rows after the
+/// message's, about its recording (`<message>:0`); another message's doesn't.
+#[test]
+fn a_voice_messages_menu_takes_the_voice_message_rows() {
+    use crate::menus::MenuAct;
+    use yapfast_core::plugins::Input;
+
+    let (mut app, _data) = preview();
+    let source = folder_plugin_with(
+        r#""menus": [{ "target": "voice_message", "label": "Download audio", "action": "download" }],"#,
+    );
+    load(&mut app, source.path());
+    let index = app.timeline.messages.len() - 1;
+    let labels = |app: &App| -> Vec<String> {
+        app.win
+            .menu
+            .as_ref()
+            .map(|menu| menu.rows.iter().map(|row| row.label.to_string()).collect())
+            .unwrap_or_default()
+    };
+    let _ = crate::menus::open_menu(&mut app, index, iced::Point::new(100.0, 100.0));
+    assert!(!labels(&app).contains(&"Download audio".to_owned()));
+    app.win.menu = None;
+
+    super::change(&mut app, |state| {
+        let mut messages: Vec<_> = state.messages.iter().cloned().collect();
+        let last = messages.last_mut().expect("a message");
+        *last = std::sync::Arc::new(yapfast_core::chat::ChatMessage {
+            voice: Some(yapfast_core::chat::VoiceMessage {
+                duration_ms: 5_000,
+                waveform: std::sync::Arc::from(vec![128; 32]),
+            }),
+            ..(**last).clone()
+        });
+        state.messages = std::sync::Arc::new(messages);
+    });
+    let item = app
+        .client
+        .state()
+        .messages
+        .last()
+        .expect("a message")
+        .item
+        .clone();
+    let index = app.timeline.messages.len() - 1;
+    let _ = crate::menus::open_menu(&mut app, index, iced::Point::new(100.0, 100.0));
+    let menu = app.win.menu.as_ref().expect("the voice message's menu");
+    let row = menu
+        .rows
+        .iter()
+        .find(|row| row.label == "Download audio")
+        .expect("the plugin's row");
+    let MenuAct::Plugin(Input::Menu { target, action, .. }) = &row.act else {
+        panic!("the plugin's act, not {:?}", row.act);
+    };
+    assert_eq!(action, "download");
+    assert_eq!(*target, format!("{item}:0"));
+}

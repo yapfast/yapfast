@@ -150,6 +150,7 @@ pub enum Target {
     Attach,
     Folder,
     Category,
+    VoiceMessage,
 }
 
 /// When a menu row applies: each field given must match, and an empty one

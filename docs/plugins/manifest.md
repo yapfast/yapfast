@@ -229,7 +229,7 @@ value of its declared type and not a string it has to parse.
 Menus are data, so a row appears without loading any WebAssembly: the row's
 label and `when` are all the interface needs. `target` is one of `message`,
 `user`, `user_profile`, `channel`, `thread`, `group_dm`, `server`,
-`server_header`, `folder`, `category`, `role`, `emoji`, `sticker`, `image`, `stream`, `game`,
+`server_header`, `folder`, `category`, `role`, `emoji`, `sticker`, `image`, `voice_message`, `stream`, `game`,
 `forum_tag`, `composer` and `attach`, and Yapfast draws the rows of the menus it
 has. `action` names what the plugin receives when the row is chosen, with the
 menu's subject as its `target`:
@@ -245,6 +245,7 @@ menu's subject as its `target`:
 | `category` | A Discord channel category's menu in the sidebar (its rows were the `channel` target's before) | The category, `discord:<server>:<id>`, which `rooms.get` answers with its name and channels name in `category_id` |
 | `image` | A picture's menu in a message | Its attachment, `<message>:<index>` |
 | `sticker` | A sticker's menu in a message | The sticker's id |
+| `voice_message` | A voice message's menu, after the `message` rows | Its recording, `<message>:0`, whose address and name `messages.get` gives in the message's attachments |
 | `emoji` | A reaction's right-click | The reaction's key, as `messages.react` takes it |
 | `role` | A role's right-click on a profile | `<server>:<role>`, the server the profile shows (the open conversation's) and the role's id; the role's id alone outside a server |
 | `composer` | The composer's menu | The room |
