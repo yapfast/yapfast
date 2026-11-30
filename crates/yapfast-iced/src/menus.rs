@@ -13,6 +13,7 @@ use iced::{
     keyboard::{self, key},
     widget::{
         Space, column, container, mouse_area, opaque, operation, row, scrollable::AbsoluteOffset,
+        stack, text,
     },
 };
 use yapfast_core::application::{Action, MenuChoice, ThreadFrom};
@@ -1088,6 +1089,25 @@ pub fn act(
     }
 }
 
+/// Which of a message menu's quick reactions a key picks, from 0: the
+/// digits 1 to 4 as typed, or the keys in their place where the layout
+/// types something else there (Czech's ě, š, č, ř).
+fn quick_pick(key: &keyboard::Key, physical: Option<key::Physical>) -> Option<usize> {
+    use key::Code::{Digit1, Digit2, Digit3, Digit4, Numpad1, Numpad2, Numpad3, Numpad4};
+    if let keyboard::Key::Character(text) = key.as_ref()
+        && let Ok(digit @ 1..=4) = text.parse::<usize>()
+    {
+        return Some(digit - 1);
+    }
+    match physical? {
+        key::Physical::Code(Digit1 | Numpad1) => Some(0),
+        key::Physical::Code(Digit2 | Numpad2) => Some(1),
+        key::Physical::Code(Digit3 | Numpad3) => Some(2),
+        key::Physical::Code(Digit4 | Numpad4) => Some(3),
+        _ => None,
+    }
+}
+
 /// The open menu's keys: the arrows, Tab, Home and End light a row
 /// (Shift+Tab the one before, as Up), Enter or Space chooses it, Right
 /// opens its submenu and Left leaves it, Escape closes the submenu, then
@@ -1102,6 +1122,15 @@ pub fn menu_key(app: &mut App, key: &keyboard::Key, named: Option<key::Named>) -
         return Task::none();
     };
     let plain = !app.modifiers.command() && !app.modifiers.alt();
+    if plain
+        && menu.side.is_none()
+        && menu.sub_lit.is_none()
+        && let Some(item) = menu.item.clone()
+        && let Some(pick) = quick_pick(key, app.pressed_physical)
+        && let Some(reaction) = menu.reactions.get(pick).cloned()
+    {
+        return update(app, Event::React(item, reaction));
+    }
     if plain
         && menu.side.is_none()
         && menu.sub_lit.is_none()
@@ -1287,15 +1316,26 @@ impl<'a> View<'a> {
             // The quick reactions: the field's ground, lifted under the
             // pointer.
             let (ground, lifted) = (theme.field, blend(theme.field, theme.wash(0.12)));
-            for key in &menu.reactions {
-                quick = quick.push(crate::suggest::emoji_button(
+            // Each with its key, 1 to 4, small in its corner.
+            for (place, key) in menu.reactions.iter().enumerate() {
+                let button = crate::suggest::emoji_button(
                     self.cx,
                     key,
                     24,
                     44.0,
                     (Some(ground), lifted),
                     Message::Menu(Event::React(item.clone(), key.clone())),
-                ));
+                );
+                let digit = container(
+                    text((place + 1).to_string())
+                        .size(10.0)
+                        .font(crate::fonts::MEDIUM)
+                        .color(theme.muted),
+                )
+                .padding(Padding::ZERO.right(4).bottom(1))
+                .align_right(44.0)
+                .align_bottom(44.0);
+                quick = quick.push(stack![button, digit]);
             }
             rows = rows.push(quick);
         }

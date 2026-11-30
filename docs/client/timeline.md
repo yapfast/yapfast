@@ -249,7 +249,9 @@ slash command, where one may write, is written in the composer
   these keys at its rows' ends (`MenuRow::shortcut`, drawn muted by the
   kit's `context_item_keyed`, as Slack's message menu shows its keys), and
   `menus::menu_key` chooses the row whose key is pressed while no submenu
-  has the keys. A press anywhere but on the list takes the keys from the
+  has the keys. 1 to 4 add its quick reactions, numbered in their
+  corners; where the layout types something else on the digits (Czech's
+  ě, š, č, ř), the keys in their place do (`App::pressed_physical`). A press anywhere but on the list takes the keys from the
   messages too (`follow_press`, before each update, against the list's
   place as it last said it; while stepping, the window's press spot sends
   a message with each press, so one that sends nothing else is heard).

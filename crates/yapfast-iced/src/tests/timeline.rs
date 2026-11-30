@@ -375,6 +375,53 @@ fn a_messages_menu_shows_its_rows_keys_and_takes_them() {
 }
 
 #[test]
+fn the_digits_pick_a_messages_menus_quick_reactions() {
+    let (mut app, _folder) = preview();
+    let text = "Yep. I should be free after dinner.";
+    let mine = |app: &crate::app::App| -> Vec<String> {
+        let item = app
+            .timeline
+            .messages
+            .iter()
+            .find(|message| message.body == text)
+            .expect("the message")
+            .item
+            .clone();
+        app.client
+            .state()
+            .message(&item)
+            .expect("the message")
+            .reactions
+            .iter()
+            .filter(|reaction| reaction.mine)
+            .map(|reaction| reaction.key.clone())
+            .collect()
+    };
+    let quick = |app: &crate::app::App| app.win.menu.as_ref().expect("a menu").reactions.clone();
+    interact(&mut app, |ui| right_click(ui, text));
+    assert!(shows(&app, "2"), "the second's key shows in its corner");
+    let second = quick(&app)[1].clone();
+    let _ = app.update(Message::Key(
+        keyboard::Key::Character("2".into()),
+        Default::default(),
+    ));
+    assert!(app.win.menu.is_none());
+    assert_eq!(mine(&app), std::slice::from_ref(&second));
+
+    // On a Czech layout the 3 key types š; it picks the third all the same.
+    interact(&mut app, |ui| right_click(ui, text));
+    let third = quick(&app)[2].clone();
+    let _ = app.update(Message::Pressed(
+        keyboard::Key::Character("š".into()),
+        Default::default(),
+        key::Physical::Code(key::Code::Digit3),
+        None,
+    ));
+    assert!(app.win.menu.is_none());
+    assert_eq!(mine(&app), [second, third]);
+}
+
+#[test]
 fn shift_and_a_click_on_the_menus_delete_deletes_without_asking() {
     let (mut app, _folder) = preview();
     let text = "Nice, let's get a game going.";
