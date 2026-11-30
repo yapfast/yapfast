@@ -1431,11 +1431,15 @@ fn inbox_line<'a>(app: &'a App, entry: &'a InboxRow) -> Element<'a, Message> {
             None,
         ));
     }
-    button(line)
-        .padding(8)
-        .width(Length::Fill)
-        .height(INBOX_ROW)
-        .on_press(Message::Bar(Event::InboxOpen(entry.id.clone())))
-        .style(lit_style(None, theme.wash(0.06), 4.0))
-        .into()
+    button(
+        container(line)
+            .height(Length::Fill)
+            .align_y(Alignment::Center),
+    )
+    .padding(8)
+    .width(Length::Fill)
+    .height(INBOX_ROW)
+    .on_press(Message::Bar(Event::InboxOpen(entry.id.clone())))
+    .style(lit_style(None, theme.wash(0.06), 4.0))
+    .into()
 }
