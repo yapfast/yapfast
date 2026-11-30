@@ -4301,6 +4301,12 @@ impl Discord {
         self.read_names().name(guild, user).map(str::to_owned)
     }
 
+    /// Where a user is signed in, as the last presence Discord sent about
+    /// them said.
+    pub fn platforms(&self, user: &str) -> Option<crate::message::Platforms> {
+        self.read_names().platforms(user)
+    }
+
     /// A user's username, such as `ann`.
     pub fn username(&self, user: &str) -> Option<String> {
         self.read_names().username(user).map(str::to_owned)

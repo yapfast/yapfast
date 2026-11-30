@@ -196,6 +196,14 @@ pub fn badges(person: &str, server: Option<&str>) -> Result<Pending> {
     )
 }
 
+/// Where each person is signed in (`desktop`, `mobile`, `web`, `embedded`,
+/// each with their status there), as the last presence said: `people.read`,
+/// answered later as `[{ id, platforms: { desktop?: "online", ... } }]`; at
+/// most 200 people.
+pub fn platforms(people: &[&str]) -> Result<Pending> {
+    ask(method::PEOPLE_PLATFORMS, json!({ "people": people }))
+}
+
 /// The linked Spotify: `spotify.control`. Yapfast makes the requests with the
 /// token Discord lends and the plugin never sees it. Control needs Spotify
 /// Premium; a free account's calls fail with a sentence saying so.

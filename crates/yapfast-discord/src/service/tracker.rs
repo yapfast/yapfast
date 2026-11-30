@@ -716,6 +716,9 @@ impl Tracker {
             Event::PresenceUpdate => {
                 let user = data["user"]["id"].as_str();
                 if !data["guild_id"].is_null() && !user.is_some_and(|user| self.in_private(user)) {
+                    if let Some(user) = user {
+                        self.platforms(user, data);
+                    }
                     return false;
                 }
                 self.presence(user, data) && self.shows_presence(user)
@@ -732,6 +735,9 @@ impl Tracker {
                         .map(|item| &item["member"])
                     {
                         let user = member["user"]["id"].as_str();
+                        if let (Some(user), true) = (user, member["presence"].is_object()) {
+                            self.platforms(user, &member["presence"]);
+                        }
                         if member["presence"].is_object()
                             && user.is_some_and(|user| self.in_private(user))
                         {
@@ -1260,12 +1266,23 @@ impl Tracker {
         let Some(user) = user else {
             return false;
         };
+        self.platforms(user, data);
         let presence = Known {
             presence: Presence::parse(data),
             activity: member_list::activity(&data["activities"]),
             activities: activity::activities(&data["activities"]),
         };
         self.presences.insert(user.to_owned(), presence.clone()) != Some(presence)
+    }
+
+    /// Learns where someone is signed in from a presence, writing the names
+    /// only when it moved: a big server sends presences all the time.
+    fn platforms(&self, user: &str, presence: &Value) {
+        let platforms = crate::message::Platforms::parse(&presence["client_status"]);
+        if self.read_names().platforms(user).unwrap_or_default() != platforms {
+            self.write_names()
+                .learn_platforms(user, &presence["client_status"]);
+        }
     }
 
     /// A group DM's members by name, as Discord lists them.

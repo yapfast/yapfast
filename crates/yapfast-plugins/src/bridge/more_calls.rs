@@ -108,6 +108,8 @@ pub enum MoreCall {
     },
     /// `composer.reply_ping`: the reply bar's @ in a room.
     ComposerReplyPing(call::ComposerReplyPing),
+    /// `people.platforms`: where people are signed in, the ids bare.
+    PeoplePlatforms(call::PeoplePlatforms),
 }
 
 /// The methods [`MoreCall`] carries.
@@ -134,6 +136,7 @@ const METHODS: &[&str] = &[
     call::method::VOICE_GO_LIVE,
     call::method::VOICE_STOP_LIVE,
     call::method::COMPOSER_REPLY_PING,
+    call::method::PEOPLE_PLATFORMS,
 ];
 
 /// Whether `method` is one of them.
@@ -363,6 +366,23 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             .parse::<call::ComposerReplyPing>()
             .map(MoreCall::ComposerReplyPing)
             .map_err(|error| wrong(method, error)),
+        call::method::PEOPLE_PLATFORMS => {
+            let mut asked = request
+                .parse::<call::PeoplePlatforms>()
+                .map_err(|error| wrong(method, error))?;
+            if asked.people.len() > call::PeoplePlatforms::MOST {
+                return Err(HostReturn::Error {
+                    message: format!(
+                        "`people.platforms` takes at most {} people at once",
+                        call::PeoplePlatforms::MOST
+                    ),
+                });
+            }
+            for person in &mut asked.people {
+                *person = person.strip_prefix("discord:").unwrap_or(person).to_owned();
+            }
+            Ok(MoreCall::PeoplePlatforms(asked))
+        }
         _ => Err(HostReturn::Unsupported),
     }
 }
@@ -428,6 +448,7 @@ impl MoreCall {
     /// The capability it needs.
     pub fn capability(&self) -> Option<Capability> {
         match self {
+            MoreCall::PeoplePlatforms(_) => Some(Capability::PeopleRead),
             MoreCall::ComposerReplyPing(_) => Some(Capability::MessagesIntercept),
             // As an edit is: the person's own message, or one they may
             // manage, which Discord's permissions decide.
@@ -480,7 +501,8 @@ impl MoreCall {
     pub fn answered_later(&self) -> bool {
         matches!(
             self,
-            MoreCall::SuppressEmbeds { .. }
+            MoreCall::PeoplePlatforms(_)
+                | MoreCall::SuppressEmbeds { .. }
                 | MoreCall::Unfurl { .. }
                 | MoreCall::Pin { .. }
                 | MoreCall::ReactionUsers { .. }
@@ -502,6 +524,7 @@ impl MoreCall {
     /// The message it is about, for the timeline's form of its id.
     pub fn message_mut(&mut self) -> Option<(&str, &mut String)> {
         match self {
+            MoreCall::PeoplePlatforms(_) => None,
             MoreCall::ComposerReplyPing(_) => None,
             MoreCall::SuppressEmbeds { room, message, .. }
             | MoreCall::Pin { room, message, .. }
