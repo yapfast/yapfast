@@ -167,12 +167,27 @@ impl Application {
             }
             // A plugin said its decorations changed: the rows on screen are
             // asked again.
-            News::Notice(Notice::Redecorate { .. }) => {
+            News::Notice(Notice::Redecorate { plugin }) => {
                 if let Some(plugins) = self.state.plugins.as_mut() {
                     plugins.decorate_again();
                 }
                 if let Some(room) = self.state.selected.clone() {
-                    let items = self.visible_messages.clone();
+                    let mut items = self.visible_messages.clone();
+                    // A row the plugin hid isn't on the screen to be asked
+                    // about: it is asked too, or the hide could never be
+                    // taken back (Hide Messages' /unhide).
+                    if let Some(slots) = self.state.plugin_slots.as_deref()
+                        && let Some(index) = slots
+                            .names()
+                            .iter()
+                            .position(|name| name.id == plugin.as_str())
+                    {
+                        for kept in slots.all_decorations().filter(|kept| kept.plugin == index) {
+                            if !items.contains(&kept.message) {
+                                items.push(kept.message.clone());
+                            }
+                        }
+                    }
                     self.plugins_decorate_visible(&room, &items);
                 }
                 vec![]
