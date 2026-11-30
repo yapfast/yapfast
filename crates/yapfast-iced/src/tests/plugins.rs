@@ -1571,6 +1571,8 @@ fn a_plugins_side_panel_shows_beside_the_conversation() {
     }
     let _ = app.sync();
     assert!(!crate::plugin_slots::aside_shown(&app), "closed");
+}
+
 /// A toast `ui.toast` made, as the bridge hands it over: its own card with
 /// the title, where it's from and its words, one per toast.
 fn toast_tree(name: &str, title: &str, words: &str, room: Option<&str>) -> Tree {
