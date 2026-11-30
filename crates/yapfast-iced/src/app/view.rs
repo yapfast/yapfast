@@ -594,10 +594,15 @@ impl App {
         if let Some(forward) = crate::forward::view(&self.forward, self.ctx()) {
             layers = layers.push(self.popup(L(Layer::Forwarding), forward));
         }
+        // Plugins' toasts float in a corner over the window, under the
+        // dialogs plugins ask and Yapfast's own questions.
+        #[cfg(feature = "plugins")]
+        if let Some(toasts) = crate::plugin_toasts::layer(self.ctx()) {
+            layers = layers.push(toasts);
+        }
         // The dialogs plugins ask, over the window, under Yapfast's own
         // questions (the leaving dialog, MFA, a plugin's site question), so
-        // a plugin's drawing can never cover one. Their toasts are strips
-        // over the conversation (`banners::view`).
+        // a plugin's drawing can never cover one.
         #[cfg(feature = "plugins")]
         if self.client.state().plugin_slots.is_some() {
             let subject = self

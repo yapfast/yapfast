@@ -521,6 +521,8 @@ impl App {
                         notification: true,
                         id: alert.id,
                         room: alert.room,
+                        message: None,
+                        toast: None,
                     }));
                 #[cfg(not(feature = "plugins"))]
                 let _ = alert;

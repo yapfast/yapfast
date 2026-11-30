@@ -94,7 +94,7 @@ impl Bridge {
                     subject: subject.clone(),
                 },
             ),
-            crate::Input::Dismissed { plugin, slot } => (
+            crate::Input::Dismissed { plugin, slot, .. } => (
                 plugin.clone(),
                 yapfast_plugin_api::message::InputEvent::Dismissed {
                     slot: slot.id().to_owned(),

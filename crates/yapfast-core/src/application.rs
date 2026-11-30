@@ -3491,37 +3491,58 @@ impl Application {
         // here rather than handed back to the interface to deliver: the runtime
         // that would take it is the one this application owns.
         // A click on the plugin's own toast or notification opens the room it
-        // named, as a click in the sidebar would, while that room is still one
-        // this account sees; the toast leaves the screen as a notification does.
+        // named (at its message, when it named one), as a click in the
+        // sidebar would, while that room is still one this account sees; the
+        // toast leaves the screen as a notification does.
         if let crate::plugins::Input::Clicked {
             plugin,
             notification,
             room,
+            message,
+            toast,
             ..
         } = &input
         {
             if let Some(room) = room
                 && self.listed_place(room)
             {
-                effects.extend(self.dispatch(Action::Open(room.clone())));
+                effects.extend(match message {
+                    Some(message) => self.dispatch(Action::JumpInRoom {
+                        room: room.clone(),
+                        item: message.clone(),
+                    }),
+                    None => self.dispatch(Action::Open(room.clone())),
+                });
             }
             if !notification
                 && let Some(slots) = &mut self.state.plugin_slots
-                && slots.clear(plugin, crate::plugins::slots::Slot::Toast)
+                && slots.clear_for(plugin, crate::plugins::slots::Slot::Toast, toast.as_deref())
             {
                 effects.push(Effect::Plugin(crate::application::plugins::Effect::Slots));
             }
         }
+        // A closed toast of several leaves the screen at once; the plugin
+        // hears `dismissed` once the last of its toasts has gone, which is
+        // what its slot being empty always told it.
+        if let crate::plugins::Input::Dismissed {
+            plugin,
+            slot,
+            toast,
+        } = &input
+            && let Some(slots) = &mut self.state.plugin_slots
+        {
+            if slots.clear_for(plugin, *slot, toast.as_deref()) {
+                // It leaves the screen now rather than when the plugin next
+                // draws: the person closed it, and the plugin hears about it
+                // afterwards.
+                effects.push(Effect::Plugin(crate::application::plugins::Effect::Slots));
+            }
+            if toast.is_some() && slots.drawn_by(plugin, *slot).is_some() {
+                return effects;
+            }
+        }
         if let Some(plugins) = self.state.plugins.as_mut() {
             plugins.deliver(&input);
-        }
-        if let crate::plugins::Input::Dismissed { plugin, slot } = &input
-            && let Some(slots) = &mut self.state.plugin_slots
-            && slots.clear(plugin, *slot)
-        {
-            // It leaves the screen now rather than when the plugin next draws:
-            // the person closed it, and the plugin hears about it afterwards.
-            effects.push(Effect::Plugin(crate::application::plugins::Effect::Slots));
         }
         effects
     }

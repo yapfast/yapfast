@@ -14,9 +14,7 @@ fn a_line_is_drawn_in_the_banner_or_the_toast_and_an_empty_one_is_an_error() {
         call::method::UI_NOTICE,
         Line {
             text: "  ".into(),
-            icon: None,
-            room: None,
-            id: None,
+            ..Line::default()
         },
     )
     .expect("a call");
@@ -29,9 +27,7 @@ fn a_line_is_drawn_in_the_banner_or_the_toast_and_an_empty_one_is_an_error() {
         call::method::UI_NOTICE,
         Line {
             text: "**hi** there".into(),
-            icon: None,
-            room: None,
-            id: None,
+            ..Line::default()
         },
     )
     .expect("a call");
@@ -43,9 +39,8 @@ fn a_line_is_drawn_in_the_banner_or_the_toast_and_an_empty_one_is_an_error() {
         call::method::UI_NOTICE,
         Line {
             text: "hi".into(),
-            icon: None,
             room: Some("dm".into()),
-            id: None,
+            ..Line::default()
         },
     )
     .expect("a call");
@@ -56,42 +51,82 @@ fn a_line_is_drawn_in_the_banner_or_the_toast_and_an_empty_one_is_an_error() {
         ),
         "a notice takes no room"
     );
-    let toast = HostCall::new(
-        call::method::UI_TOAST,
+    let toast = |text: &str, key: Option<&str>| {
+        HostCall::new(
+            call::method::UI_TOAST,
+            Line {
+                text: text.into(),
+                icon: Some("check".into()),
+                id: Some("t1".into()),
+                title: Some("Ann".into()),
+                key: key.map(str::to_owned),
+                timeout_ms: Some(10_000_000),
+                ..Line::default()
+            },
+        )
+        .expect("a call")
+    };
+    for (text, key) in [
+        ("done", None),
+        ("again", None),
+        ("one", Some("k")),
+        ("two", Some("k")),
+    ] {
+        assert_eq!(
+            session.answer(&shared, &plugin, toast(text, key)),
+            answered(SlotDrawn::yes())
+        );
+    }
+    let titled = HostCall::new(
+        call::method::UI_NOTICE,
         Line {
-            text: "done".into(),
-            icon: Some("check".into()),
-            room: None,
-            id: Some("t1".into()),
+            text: "hi".into(),
+            title: Some("a toast's".into()),
+            ..Line::default()
         },
     )
     .expect("a call");
-    assert_eq!(
-        session.answer(&shared, &plugin, toast),
-        answered(SlotDrawn::yes())
+    assert!(
+        matches!(
+            session.answer(&shared, &plugin, titled),
+            HostReturn::Error { .. }
+        ),
+        "a notice takes none of a toast's fields"
     );
     session.paint(&shared, Instant::now());
-    let mut icons = Vec::new();
-    let slots: Vec<(Slot, Option<Box<crate::ui::Click>>)> =
-        std::iter::from_fn(|| notices.try_recv().ok())
-            .filter_map(|notice| match notice {
-                Notice::Slot(slots::Output::SetSlot { slot, tree, .. }) => {
-                    icons.push(tree.rows[0].cells[0].icon.clone());
-                    Some((slot, tree.click.clone()))
-                }
-                _ => None,
-            })
-            .collect();
-    // The toast's icon leads its line; a notice without one has none.
-    assert_eq!(icons, ["", "check"]);
+    let drawn: Vec<(Slot, crate::ui::Tree)> = std::iter::from_fn(|| notices.try_recv().ok())
+        .filter_map(|notice| match notice {
+            Notice::Slot(slots::Output::SetSlot { slot, tree, .. }) => Some((slot, tree)),
+            _ => None,
+        })
+        .collect();
+    // The notice, then a toast each, the keyed one once, as it was last.
+    let toasts: Vec<(&str, &str)> = drawn
+        .iter()
+        .filter(|(slot, _)| *slot == Slot::Toast)
+        .map(|(_, tree)| {
+            (
+                tree.subject.as_deref().unwrap_or_default(),
+                tree.rows[0].cells[0].text.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        toasts,
+        [("n:1", "done"), ("n:2", "again"), ("key:k", "two")]
+    );
+    let (slot, tree) = &drawn[1];
+    assert_eq!(*slot, Slot::Toast);
+    let card = tree.toast.as_deref().expect("a toast's card");
+    assert_eq!((card.title.as_str(), card.icon.as_str()), ("Ann", "check"));
+    assert_eq!(card.timeout_ms, Some(Line::LONGEST_MS), "a minute at most");
     let click = crate::ui::Click {
         room: None,
         id: "t1".into(),
+        message: None,
     };
-    assert_eq!(
-        slots,
-        [(Slot::Banner, None), (Slot::Toast, Some(Box::new(click)))]
-    );
+    assert_eq!(tree.click.as_deref(), Some(&click));
+    assert!(drawn[0].1.click.is_none(), "a notice takes no click");
 }
 
 #[test]
@@ -181,9 +216,7 @@ fn a_tree_is_drawn_as_a_part_its_manifest_names() {
         call::method::UI_TOAST,
         Line {
             text: "done".into(),
-            icon: None,
-            room: None,
-            id: None,
+            ..Line::default()
         },
     )
     .expect("a call");

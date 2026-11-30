@@ -98,6 +98,8 @@ mod plugin_overlay;
 #[cfg(feature = "plugins")]
 mod plugin_slots;
 #[cfg(feature = "plugins")]
+mod plugin_toasts;
+#[cfg(feature = "plugins")]
 mod plugin_tree;
 #[cfg(feature = "plugins")]
 mod plugins_ui;

@@ -91,32 +91,20 @@ fn an_enabled_plugin_draws_its_buttons_and_slots() {
     let toast =
         Tree::parse(r#"{ "rows": [{ "cells": [{ "text": "Toasted" }] }] }"#).expect("a tree");
     assert!(slots.set("local.window-test", Slot::Toast, toast));
+    let _ = app.sync();
     assert!(shows(&app, "Toasted"), "the toast draws");
-    // As Yapfast's own notices: a strip with Dismiss, its plugin named in
-    // Dismiss's tooltip rather than over it.
-    assert!(shows(&app, "Dismiss"), "the toast can be dismissed");
+    // A card floating in a corner (`toasts_are_cards_of_their_own`), and no
+    // caption naming its plugin.
     assert!(
         !shows(&app, "Window Test plugin"),
         "no caption over the toast"
     );
-    // Settings' switch puts the plugin's name over what it draws.
-    app.layout.plugin_credits = true;
-    assert!(
-        shows(&app, "Window Test plugin"),
-        "the toast names its plugin with the credits on"
-    );
-    app.layout.plugin_credits = false;
-    // A toast goes on its own once it has shown its time, as Dismiss does.
-    let _ = app.sync();
-    let shown = app
-        .plugin_kept
+    // A toast goes on its own once it has shown its time.
+    app.plugin_kept
         .toasts
-        .get_mut("local.window-test")
-        .expect("the toast's clock");
-    *shown = std::time::Instant::now()
-        .checked_sub(crate::plugin_slots::TOAST_SHOWN + std::time::Duration::from_secs(1))
-        .expect("a moment ago");
-    crate::plugin_slots::expire_toasts(&mut app);
+        .age(std::time::Duration::from_secs(60));
+    crate::plugin_toasts::act(&mut app, crate::plugin_toasts::Act::Tick);
+    app.plugin_kept.toasts.finish();
     let _ = app.sync();
     assert!(!shows(&app, "Toasted"), "the toast went after its time");
 
@@ -1468,4 +1456,128 @@ fn the_switcher_shows_a_plugins_order_and_says_so() {
         .collect();
     assert_eq!(shown, order, "its order, and only the places it kept");
     assert!(shows(&app, "Sorted by the Extras plugin"));
+}
+
+/// A toast `ui.toast` made, as the bridge hands it over: its own card with
+/// the title, where it's from and its words, one per toast.
+fn toast_tree(name: &str, title: &str, words: &str, room: Option<&str>) -> Tree {
+    let mut tree = Tree::parse(
+        &serde_json::json!({ "rows": [{ "cells": [{ "kind": "text", "text": words }] }] })
+            .to_string(),
+    )
+    .expect("a tree");
+    tree.subject = Some(format!("n:{name}"));
+    tree.click =
+        yapfast_core::plugins::ui::Click::asked(room.map(str::to_owned), Some(name.into()))
+            .map(Box::new);
+    tree.toast = Some(Box::new(yapfast_core::plugins::ui::ToastCard {
+        title: title.to_owned(),
+        from: if room.is_some() {
+            String::new()
+        } else {
+            "Somewhere".to_owned()
+        },
+        ..Default::default()
+    }));
+    tree
+}
+
+/// Toasts stack as cards of their own, the newest few shown and the rest
+/// counted; each closes alone, its clock held while the pointer is on one.
+#[test]
+fn toasts_are_cards_of_their_own() {
+    let (mut app, _data) = preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    // A server's channel, which a toast naming it says it came from.
+    let (room, place) = {
+        let state = app.client.state();
+        let server = state
+            .servers
+            .iter()
+            .find(|server| !server.channels.is_empty())
+            .expect("a server");
+        let channel = &server.channels[0];
+        let listed = state
+            .rooms
+            .iter()
+            .find(|room| &room.id == channel)
+            .expect("its channel");
+        (
+            channel.clone(),
+            format!("{} \u{203a} #{}", server.name, listed.name),
+        )
+    };
+    for (name, title) in [
+        ("1", "Marcus"),
+        ("2", "Priya"),
+        ("3", "Bartholomew"),
+        ("4", "Dana"),
+    ] {
+        let slots = app.client.app.state.plugin_slots.as_mut().expect("slots");
+        let room = (name == "4").then_some(room.as_str());
+        assert!(slots.set(
+            PLUGIN,
+            Slot::Toast,
+            toast_tree(name, title, "hello there", room)
+        ));
+    }
+    let _ = app.sync();
+    // Three show (the newest), the oldest is counted.
+    assert!(!shows(&app, "Marcus"), "the oldest waits");
+    for title in ["Priya", "Bartholomew", "Dana"] {
+        assert!(shows(&app, title), "{title}'s toast shows");
+    }
+    assert!(shows(&app, "+1 more"), "the rest are counted");
+    assert!(shows(&app, "Somewhere"), "where it came from");
+    // A toast naming a room says where that is, as the sidebar names it.
+    assert!(shows(&app, &place), "the room's place shows: {place}");
+    // Held while the pointer is on one: its time doesn't run out.
+    let key = crate::plugin_toasts::key(PLUGIN, Some("n:2"));
+    crate::plugin_toasts::act(
+        &mut app,
+        crate::plugin_toasts::Act::Hover(Some(key.clone())),
+    );
+    app.plugin_kept
+        .toasts
+        .age(std::time::Duration::from_secs(60));
+    crate::plugin_toasts::act(&mut app, crate::plugin_toasts::Act::Tick);
+    let _ = app.sync();
+    assert!(shows(&app, "Priya"), "held while pointed at");
+    // Its X closes it alone.
+    crate::plugin_toasts::act(&mut app, crate::plugin_toasts::Act::Close(key));
+    app.plugin_kept.toasts.finish();
+    let _ = app.sync();
+    assert!(!shows(&app, "Priya"), "closed");
+    assert!(shows(&app, "Dana"), "the others stay");
+    assert!(shows(&app, "Marcus"), "the waiting one moves up");
+    // Clear all.
+    crate::plugin_toasts::act(&mut app, crate::plugin_toasts::Act::CloseAll);
+    app.plugin_kept.toasts.finish();
+    let _ = app.sync();
+    assert!(!shows(&app, "Dana") && !shows(&app, "Marcus"), "all closed");
+    assert!(
+        app.client
+            .state()
+            .plugin_slots
+            .as_deref()
+            .is_some_and(|slots| !slots.any(Slot::Toast)),
+        "the core let them go"
+    );
+    // Where they show, which is on top, how many and how long: Settings ›
+    // Plugins › Advanced › Toasts.
+    let _ = app.update(crate::app::settings(crate::settings::Event::Open(
+        crate::settings::Section::Plugins,
+    )));
+    let _ = app.update(crate::app::settings(crate::settings::Event::Plugin(
+        crate::settings::PluginEvent::Tab(crate::settings::PluginTab::Advanced),
+    )));
+    for words in [
+        "Where toasts show",
+        "Newest toast",
+        "Toasts at once",
+        "Each toast stays",
+    ] {
+        assert!(present(&app, words), "{words}");
+    }
 }

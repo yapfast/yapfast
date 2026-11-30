@@ -127,6 +127,25 @@ impl Slot {
         matches!(self, Self::ProfileBadges | Self::ProfileSection)
     }
 
+    /// A plugin keeps several drawings in it, each by its `Tree::subject`:
+    /// one per person in a profile slot, one per toast in the toast slot
+    /// (and one with no subject, a profile's for everyone or a toast tree the
+    /// plugin drew itself).
+    pub const fn keyed(self) -> bool {
+        self.per_person() || matches!(self, Self::Toast)
+    }
+
+    /// The most drawings with a subject one plugin keeps in a [`keyed`]
+    /// slot: the oldest goes past it.
+    ///
+    /// [`keyed`]: Self::keyed
+    pub const fn most_keyed(self) -> usize {
+        match self {
+            Self::Toast => TOASTS_EACH,
+            _ => yapfast_plugin_api::call::SetSlot::PEOPLE,
+        }
+    }
+
     /// It draws only a plugin's buttons, in a row (or a menu) of Yapfast's
     /// own.
     pub const fn buttons_only(self) -> bool {
@@ -168,7 +187,10 @@ impl Slot {
     /// others' trees wait until one of those goes.
     pub const fn most_plugins(self) -> usize {
         match self {
-            Self::Toast | Self::Dialog => 3,
+            // Every toast is listed; the window shows as many as the person
+            // chose and counts the rest.
+            Self::Toast => usize::MAX,
+            Self::Dialog => 3,
             Self::Banner | Self::ProfileBadges | Self::ProfileSection => 4,
             Self::HoverBar | Self::CallActions | Self::AccountPanel => 2,
             Self::PickerTab => 4,
@@ -377,6 +399,9 @@ impl Hidden {
     }
 }
 
+/// How many toasts one plugin keeps at once: past it, its oldest goes.
+pub const TOASTS_EACH: usize = 16;
+
 /// One plugin's tree in one slot; `plugin` is its index in the names.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drawn {
@@ -502,7 +527,7 @@ impl Slots {
         let place = self.drawn.iter().position(|drawn| {
             drawn.plugin == plugin
                 && drawn.slot == slot
-                && (!slot.per_person() || drawn.tree.subject == tree.subject)
+                && (!slot.keyed() || drawn.tree.subject == tree.subject)
         });
         match place {
             Some(place) if *self.drawn[place].tree == tree => return false,
@@ -513,14 +538,14 @@ impl Slots {
                     slot,
                     tree: Arc::new(tree),
                 });
-                // A plugin keeps the people it drew for last; the one with
-                // no person, its drawing for everyone else, always stays.
-                if slot.per_person() {
+                // A plugin keeps the people it drew for last (its last
+                // toasts); the one with no person, its drawing for everyone
+                // else, always stays.
+                if slot.keyed() {
                     let mine = |drawn: &Drawn| {
                         drawn.plugin == plugin && drawn.slot == slot && drawn.tree.subject.is_some()
                     };
-                    if self.drawn.iter().filter(|drawn| mine(drawn)).count()
-                        > yapfast_plugin_api::call::SetSlot::PEOPLE
+                    if self.drawn.iter().filter(|drawn| mine(drawn)).count() > slot.most_keyed()
                         && let Some(oldest) = self.drawn.iter().position(mine)
                     {
                         self.drawn.remove(oldest);
@@ -532,9 +557,10 @@ impl Slots {
         true
     }
 
-    /// [`Self::clear`], or for a profile slot one person's drawing alone.
+    /// [`Self::clear`], or for a profile slot one person's drawing alone (in
+    /// the toast slot, one toast).
     pub fn clear_for(&mut self, plugin: &str, slot: Slot, subject: Option<&str>) -> bool {
-        let Some(subject) = subject.filter(|_| slot.per_person()) else {
+        let Some(subject) = subject.filter(|_| slot.keyed()) else {
             return self.clear(plugin, slot);
         };
         let Some(plugin) = self.index(plugin) else {
@@ -1446,6 +1472,49 @@ mod tests {
         // One that shows goes, and the next waiting one shows.
         assert!(slots.clear("a.p0", Slot::HoverBar));
         assert!(slots.drawn(Slot::HoverBar).any(|drawn| drawn.plugin == 2));
+    }
+
+    #[test]
+    fn each_toast_is_a_drawing_of_its_own() {
+        let mut slots = slots();
+        let toast = |text: &str, name: Option<&str>| {
+            let mut drawn = tree(&format!(
+                r#"{{ "rows": [{{ "cells": [{{ "text": "{text}" }}] }}] }}"#
+            ));
+            drawn.subject = name.map(str::to_owned);
+            drawn
+        };
+        let words = |slots: &Slots| -> Vec<String> {
+            slots
+                .drawn(Slot::Toast)
+                .map(|drawn| drawn.tree.rows[0].cells[0].text.clone())
+                .collect()
+        };
+        assert!(slots.set("a.one", Slot::Toast, toast("first", Some("n:1"))));
+        assert!(slots.set("a.one", Slot::Toast, toast("second", Some("n:2"))));
+        assert!(slots.set("a.one", Slot::Toast, toast("drawn", None)));
+        // A toast of the same name changes in place.
+        assert!(slots.set("a.one", Slot::Toast, toast("first again", Some("n:1"))));
+        assert_eq!(words(&slots), ["first again", "second", "drawn"]);
+        // One goes alone; none named, all of them.
+        assert!(slots.clear_for("a.one", Slot::Toast, Some("n:2")));
+        assert_eq!(words(&slots), ["first again", "drawn"]);
+        assert!(slots.clear_for("a.one", Slot::Toast, None));
+        assert!(!slots.any(Slot::Toast));
+        // A plugin keeps its last few.
+        for index in 0..TOASTS_EACH + 4 {
+            let name = format!("n:{index}");
+            assert!(slots.set("a.one", Slot::Toast, toast("x", Some(&name))));
+        }
+        assert_eq!(slots.drawn(Slot::Toast).count(), TOASTS_EACH);
+        assert_eq!(
+            slots
+                .drawn(Slot::Toast)
+                .next()
+                .and_then(|drawn| drawn.tree.subject.as_deref()),
+            Some("n:4"),
+            "the oldest went"
+        );
     }
 
     #[test]

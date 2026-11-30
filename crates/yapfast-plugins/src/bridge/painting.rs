@@ -21,6 +21,9 @@ pub(super) struct Painting {
     /// The queued drawings, the last one for a place replacing the one before
     /// it.
     pub(super) drawn: Vec<slots::Output>,
+    /// How many toasts plugins asked for in this session: each `ui.toast`
+    /// with no key of its own is named by the count.
+    pub(super) toasts: u64,
 }
 
 /// Whether two drawings go in the same place: one plugin's tree in one slot,
@@ -47,7 +50,7 @@ pub(super) fn same_place(one: &slots::Output, other: &slots::Output) -> bool {
 }
 
 /// The plugin, the slot and, in a profile slot, the person a slot drawing
-/// is for; none for a decoration.
+/// is for (in the toast slot, the toast); none for a decoration.
 fn slot_place(output: &slots::Output) -> Option<(&str, slots::Slot, Option<&str>)> {
     let (plugin, slot, subject) = match output {
         slots::Output::SetSlot { plugin, slot, tree } => (plugin, *slot, tree.subject.as_deref()),
@@ -58,7 +61,7 @@ fn slot_place(output: &slots::Output) -> Option<(&str, slots::Slot, Option<&str>
         } => (plugin, *slot, subject.as_deref()),
         _ => return None,
     };
-    Some((plugin, slot, subject.filter(|_| slot.per_person())))
+    Some((plugin, slot, subject.filter(|_| slot.keyed())))
 }
 
 impl Painting {

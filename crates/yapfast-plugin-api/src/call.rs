@@ -1663,24 +1663,84 @@ pub struct ClearSlot {
     pub person: Option<String>,
 }
 
-/// `ui.notice` and `ui.toast`: a line for the person, drawn as Yapfast's own
-/// notices are, a strip over the conversation, its plugin named on hover.
-/// `text` is markdown for a notice and plain text for a toast.
+/// `ui.notice` and `ui.toast`.
 ///
-/// A toast also takes `room` and `id`, as `notify.send` does: a click on it
-/// opens `room`, counts as the person's gesture for the plugin and hands it a
-/// `clicked` input with `id`. A notice takes neither.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// A notice is a line for the person, drawn as Yapfast's own notices are, a
+/// strip over the conversation, its plugin named on hover; `text` is markdown.
+///
+/// A toast is a small card of its own floating in a corner of the window,
+/// over it, never pushing anything: each `ui.toast` adds one (or, with a
+/// `key` already showing, changes that one in place), several stack, and
+/// each goes on its own after the time the person chose (in Settings,
+/// Plugins, Advanced, Toasts), the clock held while the pointer is on them. `text`
+/// is plain text, its first lines shown. `title` (a person's name, say) is
+/// bold over it, `from` small and muted between, `avatar` or `person` the
+/// picture beside it. Without a `from`, a toast that names a `room` says
+/// where that is (the server and `#channel`, or the DM).
+///
+/// A toast also takes `room`, `message` and `id`, as `notify.send` does: a
+/// click on it opens `room` (at `message`, when given), closes the toast,
+/// counts as the person's gesture for the plugin and hands it a `clicked`
+/// input with `id`. A notice takes none of the toast's fields.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Line {
     pub text: String,
     /// One of Yapfast's icons by name (`ui::ICONS`), which leads the line
-    /// in the notice mark's place; an unknown name is left out.
+    /// in the notice mark's place; an unknown name is left out. A toast with
+    /// an `avatar` or a `person` shows the picture instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// A toast's bold first line: who or what it is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// A toast's small muted line under the title: where it came from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// A toast's picture, round: an `https://` address (a Discord avatar
+    /// `people.get` gave, say) or one of the plugin's own assets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
+    /// A person a toast is about, by id: their avatar, and their name as the
+    /// title, when the toast gives none, as Yapfast knows them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person: Option<String>,
+    /// The message in `room` a click on a toast jumps to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// How long a toast shows, in milliseconds, in place of the person's
+    /// choice; at most [`Line::LONGEST_MS`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
+    /// A toast that stays until the person closes it (or the plugin takes
+    /// it back with `ui.clear_slot("toast")`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sticky: bool,
+    /// A toast's own name: a `ui.toast` with the key of one still showing
+    /// changes that one rather than adding another.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+impl Line {
+    /// The longest a toast's own `timeout_ms` may keep it: a minute.
+    pub const LONGEST_MS: u64 = 60_000;
+
+    /// Whether it asks for any of a toast's own fields, which a notice
+    /// doesn't take.
+    pub fn toast_only(&self) -> bool {
+        self.title.is_some()
+            || self.from.is_some()
+            || self.avatar.is_some()
+            || self.person.is_some()
+            || self.message.is_some()
+            || self.timeout_ms.is_some()
+            || self.sticky
+            || self.key.is_some()
+    }
 }
 
 /// `ui.open_dialog`: a widget tree to ask the person something with; the

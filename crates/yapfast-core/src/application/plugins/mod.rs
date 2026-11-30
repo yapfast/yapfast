@@ -2647,6 +2647,8 @@ mod tests {
             notification: true,
             id: "r1".into(),
             room: Some("discord:@me:7".into()),
+            message: None,
+            toast: None,
         }));
         assert_eq!(app.state.selected.as_deref(), Some("discord:@me:7"));
     }
