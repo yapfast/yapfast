@@ -25,7 +25,8 @@ glyphs such as check, x and chevrons.
   icon of the same name with a slash, and a gap cut around it; screen-share is
   Solar's monitor with an arrow cut out of its screen, and screen-share-off
   that monitor with the slash; search is the
-  Linear magnifier with a 2-unit stroke.
+  Linear magnifier with a 2-unit stroke, and zoom-in and zoom-out that
+  magnifier with a plus or a minus in its glass.
 - Drawn for Yapfast in Solar's manner: user-circle (a filled disc with a
   person cut out, for Switch Accounts), gif, hash, mic and mic-off, the
   signal-high, signal-medium and signal-low bars, soundboard (the speaker of

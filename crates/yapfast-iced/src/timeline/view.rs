@@ -254,16 +254,16 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
     // A theme's row inset (Slint's `row-inset-x`/`-y`): the band and its
     // edges sit that far in from the row, clear of a pane's rim
     // (Bubblegum's), over the message rather than its gap above.
-    let inset = theme.surface_inset("row");
+    let inset = theme.surface_inset("row").map(|(across, down)| Padding {
+        top: if head { 0.0 } else { top_space(look, spacing) } + down,
+        bottom: message_gap + down,
+        left: across,
+        right: across,
+    });
     let band = |child: Element<'a, Message>| -> Element<'a, Message> {
         match inset {
-            Some((across, down)) => container(child)
-                .padding(Padding {
-                    top: if head { 0.0 } else { top_space(look, spacing) } + down,
-                    bottom: message_gap + down,
-                    left: across,
-                    right: across,
-                })
+            Some(inset) => container(child)
+                .padding(inset)
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .into(),
@@ -360,8 +360,15 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
         content.into()
     } else {
         // As Slint's: a theme's row highlighter marks a plain row, not a
-        // bubble's (Bubblegum's band ran the row's width under its pill).
-        crate::theme_effects::message_row(content, ctx, pointed && !bubbled(ctx, message))
+        // bubble's (Bubblegum's band ran the row's width under its pill),
+        // and lies on the row's tint, clear of the gap above a group.
+        let mark_inset = inset.unwrap_or(Padding::ZERO.top(gap));
+        crate::theme_effects::message_row(
+            content,
+            ctx,
+            pointed && !bubbled(ctx, message),
+            mark_inset,
+        )
     };
     whole = whole.push(
         mouse_area(content)

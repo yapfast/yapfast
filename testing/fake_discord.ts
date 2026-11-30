@@ -80,7 +80,9 @@
 // /_control/voice-move moves Alice's call in the server to another voice
 // server, or with ?channel=ID moves her to that channel on another voice
 // server, as a member who drags her there does; POST /_control/voice-kick
-// disconnects her from voice. GET /_control/voice-identifies lists the tokens voice
+// disconnects her from voice. GET /_control/voice-primes lists the short
+// packets that came before each address discovery, as Drover-style priming
+// sends them. GET /_control/voice-identifies lists the tokens voice
 // connections identified with. POST /_control/elsewhere has Alice join the
 // Lounge on another client, whose session her voice state then names, and
 // ends her calls here; ?leave leaves it there. Op 4 with no channel takes
@@ -1072,11 +1074,11 @@ function sunset(width: number, height: number): Uint8Array {
 
 /** An avatar or server icon: two tones split diagonally, picked from its path. */
 // Banners are wide, as Discord's are, and so are a quest's hero and a shop banner.
-function picture(path: string): Uint8Array {
+function picture(path: string, side = 128): Uint8Array {
   const hue = crc32(new TextEncoder().encode(path));
   const light = [(hue >>> 16) & 255, (hue >>> 8) & 255, hue & 255].map((c) => 96 + (c % 160));
   const dark = light.map((c) => c >> 1);
-  const [width, height] = /\/(banners|splashes)\/|\/(hero|bar)\.png$|\/shop-assets\/banner/.test(path) ? [600, 240] : [128, 128];
+  const [width, height] = /\/(banners|splashes)\/|\/(hero|bar)\.png$|\/shop-assets\/banner/.test(path) ? [600, 240] : [side, side];
   return png(width, height, (x, y) => [...(x / width + y / height < 1 ? light : dark), 255]);
 }
 
@@ -3911,6 +3913,11 @@ const MOVED_VOICE_TOKEN = "fake-voice-token-moved";
 /** The token each voice connection identified with, in order, for GET
  *  /_control/voice-identifies. */
 const voiceIdentifies: string[] = [];
+/** The packets under 8 bytes, shorter than any RTP or RTCP, that reached the voice server
+ *  before each address discovery from that port, as Discord Drover's
+ *  priming sends them, for GET /_control/voice-primes: their bytes, in hex,
+ *  then "discovery" as the 74-byte ask arrives. */
+const voicePrimes: string[] = [];
 /** Voice connections, open until they close. */
 const voiceSockets = new Set<Socket>();
 /** The token Alice's voice session holds now: a connection identifying
@@ -4996,6 +5003,8 @@ const udp = await Bun.udpSocket({
       if (failure.code !== "ECONNREFUSED" || failure.syscall !== "recv") throw failure;
     },
     data(socket, data, port, address) {
+      if (data.length < 8) voicePrimes.push(data.toString("hex"));
+      if (data.length === 74 && data.readUInt16BE(0) === 1) voicePrimes.push("discovery");
       // IP discovery: type 1, length 70, SSRC, then the answer fills in the address.
       if (discoveryOff && data.length === 74 && data.readUInt16BE(0) === 1) return;
       if (data.length !== 74 || data.readUInt16BE(0) !== 1) {
@@ -8819,7 +8828,7 @@ const ENV_IDS = 1_450_000_000_000_000_000n;
  *  and channels. */
 const GENERIC_CONTROLS = new Set([
   "media-requests", "history", "forwards", "gif-selects", "nitro", "profile", "profile-reset", "server-profile", "health", "presence", "logouts",
-  "voice-identifies", "voice-changes", "call-audio", "call-video", "voice-link", "voice-drop", "voice-move", "voice-kick",
+  "voice-identifies", "voice-primes", "voice-changes", "call-audio", "call-video", "voice-link", "voice-drop", "voice-move", "voice-kick",
   "stream-move", "sessions", "other-session", "cookies", "list-requests", "audit-log", "slow", "gateway-reconnect", "qr-scan",
   "qr-confirm", "qr-captcha", "qr-cancel", "qr-expire", "voice-audio", "video", "stream-codec", "reactor-pages",
   "reactor-removals", "thread-searches", "thread-creates", "thread-members", "typed", "acks", "invites",
@@ -9374,8 +9383,9 @@ const server = Bun.serve<SocketData>({
         : png(460, 200, (x) => x < 14 || x >= 446 ? brass : [0, 0, 0, 0]);
       return new Response(picture, { headers: { "content-type": "image/png" } });
     }
-    const movingBanner = req.method === "GET" ? path.match(/^\/banners\/\d+\/a_[a-z]+\.gif$/) : null;
-    if (movingBanner) {
+    const movingProfileImage = req.method === "GET"
+      && /^\/(banners\/\d+|icons\/\d+|avatars\/\d+|guilds\/\d+\/users\/\d+\/(avatars|banners))\/a_[a-z0-9]+\.gif$/.test(path);
+    if (movingProfileImage) {
       return new Response(Bun.file(new URL("gifs/hello.gif", fixtures)), { headers: { "content-type": "image/gif" } });
     }
     // Quests' and the Shop's pictures: a gradient of a colour of their own.
@@ -9393,7 +9403,8 @@ const server = Bun.serve<SocketData>({
     if (req.method === "GET" && /^\/(icons\/\d+|avatars\/\d+|banners\/\d+|splashes\/\d+|role-icons\/\d+|clan-badges\/\d+|badge-icons|embed\/avatars|guilds\/\d+\/users\/\d+\/(avatars|banners))\/[^/]+\.png$/.test(path)) {
       const uploaded = uploadedPictures.get(path.slice(path.lastIndexOf("/") + 1, -".png".length));
       if (uploaded) return new Response(uploaded.data, { headers: { "content-type": uploaded.type } });
-      return new Response(picture(path), { headers: { "content-type": "image/png" } });
+      const side = url.searchParams.get("size") === "512" ? 512 : 128;
+      return new Response(picture(path, side), { headers: { "content-type": "image/png" } });
     }
     if (req.method === "POST" && path === "/_control/nitro") {
       nitro = !url.searchParams.has("off");
@@ -9496,6 +9507,7 @@ const server = Bun.serve<SocketData>({
     }
     if (path === "/_control/logouts") return Response.json(logouts);
     if (path === "/_control/voice-identifies") return Response.json(voiceIdentifies);
+    if (path === "/_control/voice-primes") return Response.json(voicePrimes);
     if (path === "/_control/voice-changes") return Response.json(voiceChanges);
     if (path === "/_control/channel-info") return Response.json(channelInfoRequests);
     if (req.method === "POST" && path === "/_control/hidden-voice") {

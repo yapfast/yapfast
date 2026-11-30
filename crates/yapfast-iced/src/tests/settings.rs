@@ -169,26 +169,69 @@ fn settings_opened_again_as_they_close_open_anew() {
 }
 
 #[test]
-fn a_theme_chosen_in_appearance_shows_at_once_and_is_kept() {
+fn a_theme_chosen_with_reduced_motion_shows_at_once_and_is_kept() {
     let (mut app, folder) = preview();
     open(&mut app, Section::Account);
     assert!(shows(&app, "My account"));
     interact(&mut app, |ui| {
         ui.click("Appearance").expect("the section");
     });
-    assert!(shows(&app, "Catppuccin Latte"), "the themes' tiles");
+    assert!(shows(&app, "Yapfast"), "the first theme family");
+    let _ = app.update(crate::settings::appearance_event(
+        crate::settings::ThemeEvent::ReduceMotion(true),
+    ));
     interact(&mut app, |ui| {
-        ui.click("Nord").expect("its tile");
+        ui.click("Sakura").expect("its tile");
     });
-    assert_eq!(app.theme.id, "nord", "at once");
-    assert_eq!(stored(&folder)["theme"], "nord");
+    assert_eq!(app.theme.id, "sakura", "at once");
+    assert_eq!(stored(&folder)["theme"], "sakura");
+    assert!(shows(&app, "Current: Sakura"));
     // Escape closes Settings and lets go of what it held.
     let _ = app.update(Message::Key(
         Key::Named(key::Named::Escape),
         Default::default(),
     ));
     assert!(!app.win.settings.is_open());
-    assert_eq!(start(&folder, true).theme.id, "nord", "the next start too");
+    assert_eq!(
+        start(&folder, true).theme.id,
+        "sakura",
+        "the next start too"
+    );
+}
+
+#[test]
+fn appearance_filters_the_tiles_and_opens_the_import_menu() {
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::Appearance);
+    interact(&mut app, |ui| {
+        ui.click("Yap").expect("a dark theme");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Light").expect("the light filter");
+    });
+    assert!(shows(&app, "Catppuccin"));
+    assert!(shows(&app, "Latte"));
+    assert!(!shows(&app, "Macchiato"));
+    assert!(shows(&app, "Current: Yap"), "selection survives the filter");
+
+    interact(&mut app, |ui| {
+        ui.click("Dark").expect("the dark filter");
+    });
+    assert!(shows(&app, "Macchiato"));
+    assert!(!shows(&app, "Latte"));
+    assert!(!shows(&app, "Custom themes"));
+
+    interact(&mut app, |ui| {
+        ui.click("Import").expect("the import menu");
+    });
+    assert!(shows(&app, "From file"));
+    assert!(shows(&app, "From clipboard"));
+    let _ = app.update(Message::Key(
+        Key::Named(key::Named::Escape),
+        Default::default(),
+    ));
+    assert!(app.win.settings.is_open());
+    assert!(!shows(&app, "From clipboard"));
 }
 
 fn ctrl_shift_t(app: &mut App) {
@@ -321,7 +364,7 @@ fn ctrl_shift_t_lets_go_of_the_creators_preview() {
 fn themes_is_its_own_settings_section_while_appearance_keeps_shortcuts() {
     let (mut app, _folder) = preview();
     open(&mut app, Section::Appearance);
-    assert!(shows(&app, "Catppuccin Latte"), "Appearance's shortcuts");
+    assert!(shows(&app, "Sakura"), "Appearance's shortcuts");
     assert!(!shows(&app, "Marketplace"));
     assert!(!shows(&app, "PERFORMANCE"));
     interact(&mut app, |ui| {
@@ -339,14 +382,23 @@ fn showing_connections_on_cards_is_kept() {
     let (mut app, folder) = preview();
     assert!(!app.layout.prefs.card_connections, "off by default");
     open(&mut app, Section::Appearance);
-    interact(&mut app, |ui| {
-        ui.click("Show connections on profile cards")
-            .expect("the switch");
-    });
+    click_appearance_profile_switch(&mut app, "Show connections on profile cards");
     assert!(app.layout.prefs.card_connections);
     assert_eq!(stored(&folder)["card_connections"], true);
     let again = start(&folder, true);
     assert!(again.layout.prefs.card_connections);
+}
+
+fn click_appearance_profile_switch(app: &mut App, label: &str) {
+    use iced::mouse::{Event, ScrollDelta};
+
+    interact(app, |ui| {
+        ui.point_at(iced::Point::new(500.0, 400.0));
+        ui.simulate([iced::Event::Mouse(Event::WheelScrolled {
+            delta: ScrollDelta::Pixels { x: 0.0, y: -1200.0 },
+        })]);
+        ui.click(label).expect("the switch below the theme grid");
+    });
 }
 
 #[test]
@@ -1239,6 +1291,7 @@ fn a_custom_theme_is_exported_from_the_editor_and_imported_by_another_install() 
     // Nothing to export outside the editor, or while a field holds no colour.
     assert!(file(&app).is_none());
     let _ = app.update(theme(ThemeEvent::Choose("tokyo-night".into())));
+    app.finish_headless_theme_capture();
     interact(&mut app, |ui| {
         ui.click("New theme").expect("New theme");
     });
@@ -1285,6 +1338,7 @@ fn a_custom_theme_is_exported_from_the_editor_and_imported_by_another_install() 
     let (mut other, other_folder) = preview();
     open(&mut other, Section::Appearance);
     let _ = other.update(theme(ThemeEvent::Imported(path.clone())));
+    other.finish_headless_theme_capture();
     assert_eq!(other.theme.id, "custom:1");
     assert_eq!(other.theme.chat, crate::style::hex(0x102030));
     assert!(!other.theme.dark);
@@ -1302,6 +1356,7 @@ fn a_custom_theme_is_exported_from_the_editor_and_imported_by_another_install() 
 
     // Importing it again adds another with its own id.
     let _ = other.update(theme(ThemeEvent::Imported(path.clone())));
+    other.finish_headless_theme_capture();
     assert_eq!(other.theme.id, "custom:2");
     assert_eq!(other.themes.custom.len(), 2);
 
@@ -1310,6 +1365,7 @@ fn a_custom_theme_is_exported_from_the_editor_and_imported_by_another_install() 
     // note.
     let pasted = std::fs::read_to_string(&path).expect("the file");
     let _ = other.update(theme(ThemeEvent::Pasted(Some(pasted))));
+    other.finish_headless_theme_capture();
     assert_eq!(other.theme.id, "custom:3");
     assert_eq!(other.themes.custom[2].theme, made);
     let _ = other.update(theme(ThemeEvent::Pasted(None)));
@@ -1602,9 +1658,7 @@ fn show_activity_cards_follows_the_member_lists_eye() {
     let _ = app.update(Message::Members(crate::members::Event::HideActivity));
     assert!(app.client.state().activity_cards_hidden, "the eye hid them");
     open(&mut app, Section::Appearance);
-    interact(&mut app, |ui| {
-        ui.click("Show activity cards").expect("the switch");
-    });
+    click_appearance_profile_switch(&mut app, "Show activity cards");
     assert!(!app.client.state().activity_cards_hidden, "shown again");
     assert_eq!(stored(&folder)["activity_cards_hidden"], false);
 }

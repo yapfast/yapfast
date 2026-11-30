@@ -681,6 +681,9 @@ impl App {
         if let Some(edges) = crate::window_bar::resize_edges(self) {
             layers = layers.push(edges);
         }
+        if let Some(fade) = self.theme_fade.view() {
+            layers = layers.push(fade);
+        }
         let frame =
             crate::widgets::CtrlWheel::new(layers, zoom_turn, yapfast_core::zoom::Wheel::reset);
         // A display change can alter the logical layout independently of
@@ -853,6 +856,7 @@ impl App {
     /// Shows the window in `theme` without keeping it, as the theme
     /// editor shows what's edited.
     pub fn show_theme(&mut self, theme: Theme) {
+        self.theme_fade = Default::default();
         self.win.icons.replace(self.themes.icons(&theme.id));
         self.themes.apply_sounds(&theme.id);
         // The CPU renderer keeps what lies under a changing layer only under art or glass (patch 32).

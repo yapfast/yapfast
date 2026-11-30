@@ -286,6 +286,51 @@ fn opening_an_unread_channel_clears_its_mark() {
 }
 
 #[test]
+fn an_unread_channel_past_the_lists_bottom_shows_discords_pill_which_goes_to_it() {
+    use crate::sidebar::{Event, SideRow};
+    let (mut app, _folder) = preview();
+    let last = app
+        .sidebar
+        .rows
+        .iter()
+        .rev()
+        .find_map(|row| match row {
+            SideRow::Room(room) if !room.voice && !room.muted => Some(room.id.clone()),
+            _ => None,
+        })
+        .expect("a text channel");
+    assert!(!shows(&app, "NEW UNREADS"));
+    unread(&mut app, &last, 0);
+    // In view, it needs no pill.
+    app.sidebar.scroll.offset = 0.0;
+    app.sidebar.scroll.height = 5000.0;
+    assert!(!shows(&app, "NEW UNREADS"));
+    // The list scrolled so only its first rows are in view.
+    app.sidebar.scroll.height = 40.0;
+    assert!(shows(&app, "NEW UNREADS"));
+    let messages: Vec<Message> = {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        ui.click("NEW UNREADS").expect("the pill");
+        ui.into_messages().collect()
+    };
+    assert!(
+        messages
+            .iter()
+            .any(|message| matches!(message, Message::Side(Event::JumpUnread { below: true }))),
+        "the pill's click goes to the channel below"
+    );
+    // A mention past it says so instead.
+    unread(&mut app, &last, 2);
+    assert!(!shows(&app, "NEW UNREADS"));
+    assert!(shows(&app, "NEW MENTIONS") || shows(&app, "2 NEW MENTIONS"));
+    // The DMs have none.
+    let _ = app.update(Message::Rail(crate::rail::Event::Home));
+    app.sidebar.scroll.height = 40.0;
+    assert!(!shows(&app, "NEW MENTIONS") && !shows(&app, "2 NEW MENTIONS"));
+}
+
+#[test]
 fn the_dm_search_keeps_the_dms_whose_names_hold_it() {
     let (mut app, _folder) = preview();
     let _ = app.update(Message::Rail(crate::rail::Event::Home));
@@ -311,14 +356,32 @@ fn a_short_dm_list_recovers_after_a_scrolled_sidebar() {
     // into the first frame of a shorter DM list.
     app.sidebar.scroll.offset = 2000.0;
     let _ = app.update(Message::Rail(crate::rail::Event::Home));
-    assert!(!shows(&app, "Friday crew"));
+    assert!(
+        shows(&app, "Friday crew"),
+        "visible before the scroll report"
+    );
     interact(&mut app, |ui| {
         ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
             std::time::Instant::now(),
         ))]);
     });
     assert_eq!(app.sidebar.scroll.offset, 0.0);
-    assert!(shows(&app, "Friday crew"));
+}
+
+#[test]
+fn a_short_channel_list_starts_at_the_top_after_a_scrolled_sidebar() {
+    let (mut app, _folder) = preview();
+    let _ = app.update(Message::Rail(crate::rail::Event::Home));
+    app.sidebar.scroll.offset = 2000.0;
+    let _ = app.update(Message::Rail(crate::rail::Event::Server("coop".into())));
+    interact(&mut app, |ui| {
+        ui.click("looking-for-group")
+            .expect("a channel in the new list before its first scroll report");
+    });
+    assert_eq!(
+        app.client.state().selected.as_deref(),
+        Some("looking-for-group")
+    );
 }
 
 #[test]
@@ -653,6 +716,31 @@ fn the_account_cards_avatar_opens_the_status_popover_only_with_discord_linked() 
     );
     change(&mut app, |state| state.discord_linked = true);
     assert!(opens(&click_avatar(&app)));
+}
+
+#[test]
+fn right_clicking_the_dock_avatar_opens_the_accounts_image() {
+    use iced::mouse;
+    let (mut app, _folder) = preview();
+    let url = "https://cdn.discordapp.com/avatars/42/own.png?size=128";
+    change(&mut app, |state| {
+        state.account_avatar = Some(url.into());
+        state.discord_linked = true;
+    });
+    let messages: Vec<_> = {
+        let mut ui = account_card(&app);
+        ui.point_at(iced::Point::new(36.0, crate::account::HEIGHT / 2.0));
+        ui.simulate([iced::Event::Mouse(mouse::Event::ButtonPressed(
+            mouse::Button::Right,
+        ))]);
+        ui.into_messages().collect()
+    };
+    for message in messages {
+        let _ = app.update(message);
+    }
+    assert!(app.viewer.is_open(app.client.state()));
+    assert!(app.viewer.avatar_urls().any(|source| source == url));
+    assert!(app.status.popover.is_none());
 }
 
 #[test]

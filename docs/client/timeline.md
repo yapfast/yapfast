@@ -127,12 +127,17 @@ slash command, where one may write, is written in the composer
   the core's full picture once it
   comes, the preview until then at the size it opened at, fitted beside
   its bars in the current window layout; its name and place among the
-  message's pictures, Save and Close above, round buttons and the arrow
-  keys stepping through them, a note while the full one loads or why it
-  can't; Escape, Close or a click outside closes it, and the core lets go
-  of it. A right click on a picture or video, there or in the timeline,
-  offers Copy Image, Save
-  Image or Video, Copy Link and Open Link, after the message's own rows
+  message's pictures, Zoom In, Save and Close above, round buttons
+  and the arrow keys stepping through them, and a note while the full one
+  loads or why it can't. Escape, Close or a click outside closes it, and
+  the core lets go of it. Zoom is Discord's one toggle (`media_zoom`): Zoom In, or a click on the
+  picture, grows it to 2.5 times its fitted size (about the point clicked),
+  over as much of the room as it then covers; a drag or the wheel moves it
+  there, and a click without a drag or Zoom Out fits it back. Stepping to
+  another picture fits it too. Reduce Motion zooms without the move.
+  A right click on a picture or
+  video, there or in the timeline, offers Copy Image, Save Image or Video,
+  Copy Link and Open Link, after the message's own rows
   (alone when the message has none).
   Saving, from there or a file's card, asks where with the system's
   dialog, offering only the file's own name.
@@ -218,7 +223,9 @@ slash command, where one may write, is written in the composer
   many lines as its width asks; after the last one, Discord's add
   button (34 by 30 px, a smiling face with a plus, its edge lit under the
   pointer) opens the reaction picker where a new reaction may be added. A click on one adds this account's
-  reaction or takes it back. What the channel allows comes from the core
+  reaction or takes it back, while hovering it shows who reacted in a
+  tooltip above the chip that stays open as the pointer crosses into it
+  and opens View Reactions on that reaction when clicked. What the channel allows comes from the core
   (`reacts_in`): where it allows none, as while timed out, a chip takes
   no click; where it allows only reactions already there, as without Add
   Reactions, the hover bar, the menu and the `+` key offer no new one.

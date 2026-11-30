@@ -220,9 +220,9 @@ fn account_workflow_buttons_have_honest_labels_and_safe_destinations() {
         (Tab::Billing, Workflow::Nitro),
         (Tab::Billing, Workflow::BillingHelp),
     ] {
-        let _ = app.update(crate::app::settings(Event::AccountPage(AccountEvent::Show(
-            tab,
-        ))));
+        let _ = app.update(crate::app::settings(Event::AccountPage(
+            AccountEvent::Show(tab),
+        )));
         let messages = {
             let mut ui =
                 Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
@@ -264,9 +264,9 @@ fn external_settings_explain_the_manual_navigation() {
         (Tab::Devices, "User Settings > Devices"),
         (Tab::Billing, "User Settings > Subscriptions"),
     ] {
-        let _ = app.update(crate::app::settings(Event::AccountPage(AccountEvent::Show(
-            tab,
-        ))));
+        let _ = app.update(crate::app::settings(Event::AccountPage(
+            AccountEvent::Show(tab),
+        )));
         assert!(shows(&app, path));
         assert!(shows(
             &app,

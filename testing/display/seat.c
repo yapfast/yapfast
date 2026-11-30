@@ -15,12 +15,12 @@ extern void weston_seat_init(struct weston_seat *, struct weston_compositor *, c
 extern int weston_seat_init_keyboard(struct weston_seat *, struct xkb_keymap *);
 extern int weston_seat_init_pointer(struct weston_seat *);
 extern void weston_seat_release(struct weston_seat *);
-extern void notify_motion_absolute(struct weston_seat *, const struct timespec *, struct weston_coord_global);
-extern void notify_button(struct weston_seat *, const struct timespec *, int32_t, enum wl_pointer_button_state);
+extern void notify_motion(const struct weston_pointer_motion_event *);
+extern void notify_button(const struct weston_pointer_button_event *);
 extern void notify_pointer_frame(struct weston_seat *);
-extern void notify_axis(struct weston_seat *, const struct timespec *, struct weston_pointer_axis_event *);
+extern void notify_axis(const struct weston_pointer_axis_event *);
 extern void notify_axis_source(struct weston_seat *, uint32_t);
-extern void notify_key(struct weston_seat *, const struct timespec *, uint32_t, enum wl_keyboard_key_state, enum weston_key_state_update);
+extern void notify_key(const struct weston_key_event *);
 
 static struct weston_seat seat;
 static struct wl_listener cleanup;
@@ -58,8 +58,8 @@ static void log_surface_commit(void *data, enum wl_protocol_logger_type directio
         return;
     uint64_t nanoseconds = (uint64_t)now.tv_sec * UINT64_C(1000000000) + (uint64_t)now.tv_nsec;
     bool attached = (surface->pending.status & WESTON_SURFACE_DIRTY_BUFFER) != 0;
-    bool new_buffer = attached && surface->pending.buffer != NULL;
-    bool has_buffer = attached ? surface->pending.buffer != NULL : surface->buffer_ref.buffer != NULL;
+    bool new_buffer = attached && surface->pending.buffer_ref.buffer != NULL;
+    bool has_buffer = attached ? surface->pending.buffer_ref.buffer != NULL : surface->buffer_ref.buffer != NULL;
     bool damaged = pixman_region32_not_empty(&surface->pending.damage_surface) ||
                    pixman_region32_not_empty(&surface->pending.damage_buffer);
     struct weston_surface *main = weston_surface_get_main_surface(surface);
@@ -85,36 +85,46 @@ static int input_event(int fd, uint32_t mask, void *data) {
     unsigned int code, down;
     int notches;
     if (sscanf(message, "move %lf %lf", &x, &y) == 2) {
-        notify_motion_absolute(&seat, &now, (struct weston_coord_global){.c = {x, y}});
+        struct weston_pointer_motion_event motion = {
+            .base = {.ts = now, .seat = &seat}, .mask = WESTON_POINTER_MOTION_ABS,
+            .abs = {.c = {x, y}}};
+        notify_motion(&motion);
         notify_pointer_frame(&seat);
     } else if (sscanf(message, "button %u %u", &code, &down) == 2) {
-        notify_button(&seat, &now, code, down ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED);
+        struct weston_pointer_button_event button = {
+            .base = {.ts = now, .seat = &seat}, .button = code,
+            .button_state = down ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED};
+        notify_button(&button);
         notify_pointer_frame(&seat);
     } else if (sscanf(message, "scroll %lf", &y) == 1) {
         /* Touchpad-style vertical scroll in surface pixels; negative scrolls up.
          * winit 0.30 turns only discrete steps from a wheel source into scrolling. */
         notify_axis_source(&seat, WL_POINTER_AXIS_SOURCE_FINGER);
-        struct weston_pointer_axis_event axis = {.axis = WL_POINTER_AXIS_VERTICAL_SCROLL, .value = y};
-        notify_axis(&seat, &now, &axis);
+        struct weston_pointer_axis_event axis = {.base = {.ts = now, .seat = &seat}, .axis = WL_POINTER_AXIS_VERTICAL_SCROLL, .value = y};
+        notify_axis(&axis);
         notify_pointer_frame(&seat);
     } else if (sscanf(message, "wheel %d", &notches) == 1) {
         /* A mouse wheel's notches, discrete steps from a wheel source;
          * negative scrolls up. */
         notify_axis_source(&seat, WL_POINTER_AXIS_SOURCE_WHEEL);
         struct weston_pointer_axis_event axis = {
-            .axis = WL_POINTER_AXIS_VERTICAL_SCROLL, .value = 15.0 * notches,
+            .base = {.ts = now, .seat = &seat}, .axis = WL_POINTER_AXIS_VERTICAL_SCROLL, .value = 15.0 * notches,
             .has_discrete = true, .discrete = notches};
-        notify_axis(&seat, &now, &axis);
+        notify_axis(&axis);
         notify_pointer_frame(&seat);
     } else if (strncmp(message, "lift", 4) == 0) {
         /* The touchpad's fingers lift: an axis of nothing, which Weston
          * sends as axis_stop, ending the scroll (winit's Ended phase). */
         notify_axis_source(&seat, WL_POINTER_AXIS_SOURCE_FINGER);
-        struct weston_pointer_axis_event axis = {.axis = WL_POINTER_AXIS_VERTICAL_SCROLL, .value = 0};
-        notify_axis(&seat, &now, &axis);
+        struct weston_pointer_axis_event axis = {.base = {.ts = now, .seat = &seat}, .axis = WL_POINTER_AXIS_VERTICAL_SCROLL, .value = 0};
+        notify_axis(&axis);
         notify_pointer_frame(&seat);
     } else if (sscanf(message, "key %u %u", &code, &down) == 2) {
-        notify_key(&seat, &now, code, down ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED, STATE_UPDATE_AUTOMATIC);
+        struct weston_key_event key = {
+            .base = {.ts = now, .seat = &seat}, .key = code,
+            .key_state = down ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED,
+            .key_update_state = STATE_UPDATE_AUTOMATIC};
+        notify_key(&key);
     }
     return 0;
 }

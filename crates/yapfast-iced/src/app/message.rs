@@ -109,6 +109,8 @@ pub enum Message {
     ThemeDevTick,
     /// Frame tick for declared `Slot::Accent` colour animations.
     ThemeAccentTick(std::time::Instant),
+    ThemeCaptured(std::time::Instant, Option<iced::window::Screenshot>),
+    ThemeFadeFinished(std::time::Instant),
     /// A retained conversation reached the end of its theme transition.
     ThemeTransitionDone(std::time::Instant),
     /// Nothing to do: a click a backdrop takes.

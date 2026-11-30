@@ -333,6 +333,16 @@ voice server didn't answer address discovery". At the default log level, an
 answer to a later ask logs at info ("address discovery answered on attempt 3
 of 5"), and giving up logs a warning with the number of asks.
 
+Where Settings → Advanced → Network says to send packets before joining a
+call (`net::Prime`, off by default), the socket sends them to the voice server
+first, the person's own packet if they set one and then `00` and `01` by
+default, and waits 50 ms before the first ask, as Discord Drover does: a
+filter that blocks flows opening with the discovery ask sees another flow.
+The fake lists the short packets and each ask at `GET /_control/voice-primes`.
+Where the same section names a proxy (`net::Proxy`), the voice gateway's
+WebSocket opens through it, as the main gateway's, linking's and every HTTPS
+request do (`websocket.rs`); the call's UDP doesn't.
+
 ## Camera video
 
 Turning the camera on in a call does what Discord's clients do: the main
@@ -505,9 +515,11 @@ so does Yapfast, in its layout.
 
 ### Soundboard volume and entrance sounds
 
-Settings, Voice & video, has Discord's soundboard volume, a slider from 0%
-to 100%, and the account's entrance sounds, both kept by Discord for every
-client in the first settings, `PreloadedUserSettings`. The volume is
+Discord's soundboard volume is a slider from 0% to 100%. It is in Settings
+under Voice & video and in the menu that opens when you right-click Open
+Soundboard, as in Discord's client (its output device menu has no such
+slider). Voice & video also has the account's entrance sounds. Discord
+keeps both settings for every client in `PreloadedUserSettings`. The volume is
 `voice_and_video.soundboard_settings.volume` (fields 5, 9, 1), a float
 Discord stores on its slider's curve, (slider / 100)^2.8 × 100, the same
 curve as the volume sliders; sounds play at that over 100. Letting go of

@@ -2284,7 +2284,10 @@ impl<'a> View<'a> {
                 && (matches!(item.kind, Kind::Folder { .. })
                     || (matches!(item.kind, Kind::Server | Kind::Nested { .. })
                         && discord::parse_server(&item.id).is_some())),
-            read: !matches!(item.kind, Kind::Add | Kind::Discover | Kind::Dm | Kind::Divider),
+            read: !matches!(
+                item.kind,
+                Kind::Add | Kind::Discover | Kind::Dm | Kind::Divider
+            ),
         };
         // A server out of reach in a Discord outage says so, besides
         // fading.
