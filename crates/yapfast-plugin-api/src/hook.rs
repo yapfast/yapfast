@@ -189,7 +189,8 @@ pub enum HookSubject {
 ///
 /// A plugin answers `changed` with the same notification and its own `title`,
 /// `body`, `show` (`true` shows it through Do Not Disturb, `false` keeps it
-/// from showing) and `quiet` (it shows without its sound), or `block` to keep
+/// from showing), `quiet` (it shows without its sound) and `volume` (its
+/// sound, as a share of how loud it would be), or `block` to keep
 /// it from showing.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotificationPending {
@@ -235,6 +236,10 @@ pub struct NotificationPending {
     /// It shows without its sound; a plugin's answer may turn it either way.
     #[serde(default)]
     pub quiet: bool,
+    /// How loud its sound plays, in percent of how loud Yapfast's settings
+    /// would play it, 0 to 100; none is as loud as they say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume: Option<u8>,
 }
 
 impl NotificationPending {

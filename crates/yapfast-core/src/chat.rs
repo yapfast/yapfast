@@ -2949,6 +2949,8 @@ pub enum PluginAsk {
         room: String,
         message: Option<String>,
         before: Option<String>,
+        /// A page from after this message, going forward in time.
+        after: Option<String>,
         limit: Option<usize>,
     },
     /// `servers.details`.
@@ -5725,6 +5727,9 @@ pub struct Alert {
     pub mention: bool,
     /// It shows without its sound, as a plugin gating it asked.
     pub quiet: bool,
+    /// Its sound at this share of its loudness, in percent, as a plugin
+    /// gating it asked; none plays it as loud as the settings say.
+    pub volume: Option<u8>,
     /// The plugin that sent it with `notify.send`, which a click on it may
     /// be for.
     pub plugin: Option<PluginAlert>,

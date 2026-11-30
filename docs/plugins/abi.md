@@ -387,8 +387,10 @@ message it replies to is by, by their name where it was sent (empty for no
 reply, or one whose original Discord didn't send). The answer is `unchanged`
 (it shows as Yapfast would, and not in Do Not Disturb), `changed` with the
 notification as it should be (its `title` and `body`, `show`: `false` keeps it
-from showing, `true` shows it through Do Not Disturb, and `quiet`: `true`
-shows it without its sound), or `block` to keep it from showing. A chain that
+from showing, `true` shows it through Do Not Disturb, `quiet`: `true`
+shows it without its sound, and `volume`, 0 to 100, plays its sound at that
+percent of how loud the settings would, as NotificationVolume does), or
+`block` to keep it from showing. A chain that
 runs late shows it as Yapfast would.
 
 A reply's draft says `reply_ping`, whether it pings the person it replies to
@@ -1008,7 +1010,10 @@ answers the category itself, `category: true` with its name and server (the id
 the `category` menu target names it with); `messages.get` and `messages.history` the
 conversation on screen from the timeline Yapfast keeps, and any other Discord
 conversation the account can read by asking Discord as its client asks (a page
-of at most 100, `before` a message's id), answered later; and
+of at most 100, `before` a message's id), answered later; `messages.history`
+with `after` a message's id (not with `before`) pages forward from it, oldest
+first, always asked of Discord, and `after: "0"` reads a conversation's first
+messages, as Jump to Top does; and
 `people.get` and `people.member` the account, the open room's members and, for `people.get`, the friends. A person (`PersonView`, in these answers, `people.members` and a message's `author`) carries `avatar`, their avatar's Discord CDN `https` address when Yapfast has one, which an image cell shows as it is. `rooms.selected` names the conversation that is open. Each read needs the capability
 [`permissions.md`](permissions.md) gives it, and one answer is one frame: a page
 stops at 1 MiB rather than being cut.
@@ -1038,6 +1043,7 @@ The `ui` calls take a widget tree, the rows of cells
 | `ui.set_suggestions` | `{ items: [{ name, insert, detail? }] }` | `true`: its own suggestions after `:`, among the emoji, in place of its last list; at most 512 |
 | `ui.time_options` | `{ same_day?, last_day?, last_week?, other? }`, with `ui.modify` | `true`: a message's time on its author line in the plugin's own pattern, by its day (the same day, the one before, the six before that, any other), in moment.js's tokens: `YYYY`, `YY`, `MMMM`, `MMM`, `MM`, `M`, `DD`, `D`, `Do`, `dddd`, `ddd`, `HH`, `H`, `hh`, `h`, `mm`, `m`, `ss`, `s`, `A`, `a`, and words in `[brackets]` as written; a day left out keeps Yapfast's words, `{}` takes them back, and the first plugin to give patterns wins. The reply line's time and Discord's `<t:…>` stamps aren't these yet |
 | `ui.media_options` | `{ viewer_zoom?, zoom_speed?, max_zoom?, invert_scroll?, video_loop?, voice_loop?, voice_speed? }`, with `ui.modify` | `true`: how the picture viewer and the players behave while it runs, in place of its last; `{}` takes them back ([the viewer and the players](interface.md#the-picture-viewer-and-the-players)) |
+| `ui.link_options` | `{ ask_masked? }`, with `ui.modify` | `true`: with `ask_masked: false` a masked link opens at once instead of asking first, while the plugin runs ([how links open](interface.md#how-links-open)); `{}` takes it back |
 
 A drawing doesn't wait for the interface: the call is answered as soon as the
 tree is checked, and what reaches the screen is coalesced to a frame and capped

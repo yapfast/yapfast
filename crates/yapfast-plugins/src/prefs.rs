@@ -67,6 +67,14 @@ pub struct MediaOptions {
     pub voice_speed: Option<f32>,
 }
 
+/// How links open (`ui.link_options`); `None` leaves a thing as Yapfast has
+/// it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LinkOptions {
+    /// A masked link asks before it leaves (`Some(false)`: it opens at once).
+    pub ask_masked: Option<bool>,
+}
+
 /// Whose cameras a plugin keeps from showing in the call (`voice.hide_video`):
 /// everyone's, or these people's, by their bare ids.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -124,6 +132,7 @@ struct Asked {
     media: Option<MediaOptions>,
     time: Option<TimeOptions>,
     hidden_video: Option<HiddenVideo>,
+    links: Option<LinkOptions>,
 }
 
 /// Every plugin's asks.
@@ -144,6 +153,8 @@ pub enum Pref {
     Time(Option<TimeOptions>),
     /// Cameras kept from showing in the call; `None` shows them again.
     HideVideo(Option<HiddenVideo>),
+    /// How links open; `None` takes the ask back.
+    Links(Option<LinkOptions>),
     /// Show a message's spoilers, or every message's in a room: an act, not
     /// a setting, which the window takes once.
     Reveal {
@@ -195,6 +206,10 @@ impl Prefs {
                 asked.hidden_video = hidden;
                 true
             }
+            Pref::Links(links) if asked.links != links => {
+                asked.links = links;
+                true
+            }
             _ => false,
         };
         self.asked.retain(|asked| {
@@ -203,6 +218,7 @@ impl Prefs {
                 || asked.media.is_some()
                 || asked.time.is_some()
                 || asked.hidden_video.is_some()
+                || asked.links.is_some()
         });
         if changed {
             self.changes += 1;
@@ -278,6 +294,21 @@ impl Prefs {
 
     /// Whose cameras plugins not in `off` keep from showing: everyone's if
     /// one hides all, else everyone any of them names.
+    /// How links open, from every plugin not in `off`, the first to set each
+    /// thing winning.
+    pub fn links(&self, off: &[usize]) -> LinkOptions {
+        let mut options = LinkOptions::default();
+        for links in self
+            .asked
+            .iter()
+            .filter(|asked| !off.contains(&asked.plugin))
+            .filter_map(|asked| asked.links.as_ref())
+        {
+            options.ask_masked = options.ask_masked.or(links.ask_masked);
+        }
+        options
+    }
+
     pub fn hidden_video(&self, off: &[usize]) -> HiddenVideo {
         let mut hidden = HiddenVideo::default();
         for asked in self

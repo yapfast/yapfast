@@ -5011,6 +5011,7 @@ impl Application {
             call: false,
             mention,
             quiet: false,
+            volume: None,
             plugin: None,
         }
     }

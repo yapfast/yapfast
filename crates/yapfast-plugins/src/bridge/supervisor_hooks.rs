@@ -132,7 +132,10 @@ impl Bridge {
                     offer: None,
                 }),
             };
-            if self.send(Request::Hook { held, request }) {
+            if self.send(Request::Hook {
+                held,
+                request: Box::new(request),
+            }) {
                 ids.push(id);
             }
         }
@@ -186,7 +189,10 @@ impl Bridge {
             hook: HookKind::SwitcherRank,
             subject: HookSubject::Switcher(pending),
         };
-        self.send(Request::Hook { held, request })
+        self.send(Request::Hook {
+            held,
+            request: Box::new(request),
+        })
     }
 
     /// Asks for a picture from the web that `plugin` draws, which comes back
@@ -221,7 +227,10 @@ impl Bridge {
         let id = self.next_send;
         let held = held_hook(&self.shared, id, hook, room)?;
         let request = HookRequest { hook, subject };
-        if !self.send(Request::Hook { held, request }) {
+        if !self.send(Request::Hook {
+            held,
+            request: Box::new(request),
+        }) {
             return None;
         }
         Some(id)
@@ -262,7 +271,10 @@ impl Bridge {
             hook,
             subject: HookSubject::Draft(draft.clone()),
         };
-        if !self.send(Request::Hook { held, request }) {
+        if !self.send(Request::Hook {
+            held,
+            request: Box::new(request),
+        }) {
             // Nothing can run the chain, so the send goes as it was: the same
             // answer a plugin that traps gets, and the person isn't left with a
             // message that will never leave. Unless a plugin in it says a

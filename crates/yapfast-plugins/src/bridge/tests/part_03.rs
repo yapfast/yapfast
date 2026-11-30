@@ -132,6 +132,7 @@ fn a_read_without_its_capability_is_denied_by_the_name_of_what_it_needs() {
                 MessageHistory {
                     room: "discord:1:2".to_owned(),
                     before: None,
+                    after: None,
                     limit: None,
                 },
             )

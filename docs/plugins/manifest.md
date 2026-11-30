@@ -276,6 +276,8 @@ same words, so it never passes for Yapfast's own. A row added to both `user` and
 | `own` | Whether the message or person is the account's own |
 | `dm` | Whether it is a DM |
 | `has_attachment` | Whether the message carries a file |
+| `has_embeds` | Whether the message shows link previews or bots' embeds, as a Suppress Embeds row wants |
+| `voice` | Whether the conversation the menu is about is a voice channel (a `channel` row, or a message in a voice channel's chat) |
 | `is_bot` | Whether the person is a bot |
 | `role` | A role id the person the menu is about has |
 | `permission` | A Discord permission the account holds where the menu is (its server, or the channel with its overwrites), by Discord's name: `create_instant_invite`, `kick_members`, `ban_members`, `moderate_members`, `manage_roles`, `manage_channels`, `manage_guild`, `change_nickname`, `manage_nicknames`, `view_channel`, `send_messages`, `read_message_history`, `manage_messages`, `manage_threads`, `connect`, `mute_members`, `deafen_members`, `move_members`, `view_audit_log`, `manage_guild_expressions`, `create_events` or `administrator`. A Kick row with `{ "permission": "kick_members" }` shows only to someone who may kick there; outside a Discord server no permission holds |

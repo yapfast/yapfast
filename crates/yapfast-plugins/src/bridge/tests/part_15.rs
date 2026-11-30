@@ -46,7 +46,7 @@ fn answer_hook(
         &shared,
         Request::Hook {
             held,
-            request: HookRequest { hook, subject },
+            request: Box::new(HookRequest { hook, subject }),
         },
     ));
     let _activate = next_frame(&written);

@@ -62,6 +62,15 @@ impl Application {
             .unwrap_or_default()
     }
 
+    /// How links open, as plugins asked (`ui.link_options`).
+    pub fn plugin_links(&self) -> crate::plugins::prefs::LinkOptions {
+        self.state
+            .plugin_slots
+            .as_deref()
+            .map(crate::plugins::slots::Slots::link_options)
+            .unwrap_or_default()
+    }
+
     /// A message's picture opened in the viewer, or its video, sound file or
     /// voice message (`kind`) started: the plugins subscribed to
     /// `media_open` are told which, with its address and size.
@@ -266,7 +275,7 @@ impl Application {
     /// answers go by `plugins_ask`.
     pub(super) fn plugins_more_call(
         &mut self,
-        _plugin: &PluginId,
+        plugin: &PluginId,
         call: crate::plugins::bridge::more_calls::MoreCall,
     ) -> (Vec<AppEffect>, HostReturn) {
         use crate::plugins::bridge::more_calls::MoreCall;
@@ -387,6 +396,21 @@ impl Application {
                 };
                 (Vec::new(), HostReturn::Ok(Value::Bool(set)))
             }
+            MoreCall::UiLinkOptions(asked) => {
+                // Kept with the plugin's other asks of Yapfast's surfaces,
+                // which go when it stops.
+                let links =
+                    (asked.ask_masked.is_some()).then_some(crate::plugins::prefs::LinkOptions {
+                        ask_masked: asked.ask_masked,
+                    });
+                if let Some(slots) = self.state.plugin_slots.as_mut() {
+                    slots.apply(crate::plugins::slots::Output::Pref {
+                        plugin: plugin.to_string(),
+                        pref: crate::plugins::prefs::Pref::Links(links),
+                    });
+                }
+                (Vec::new(), HostReturn::Ok(Value::Bool(true)))
+            }
             _ => (
                 Vec::new(),
                 HostReturn::Error {
@@ -437,6 +461,7 @@ impl Application {
             reply_author_name: notification.reply_author.clone(),
             show: !dnd,
             quiet: false,
+            volume: None,
         };
         let alert = self.alert(notification);
         let pending = yapfast_plugin_api::hook::NotificationPending {
@@ -505,6 +530,7 @@ impl Application {
                             alert.body = body;
                         }
                         alert.quiet = changed.quiet;
+                        alert.volume = changed.volume.map(|volume| volume.min(100));
                         vec![AppEffect::Notify(alert)]
                     }
                 }

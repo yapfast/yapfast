@@ -502,6 +502,7 @@ pub mod method {
     pub const VOICE_HIDE_VIDEO: &str = "voice.hide_video";
     pub const COMPOSER_REPLY_PING: &str = "composer.reply_ping";
     pub const PEOPLE_PLATFORMS: &str = "people.platforms";
+    pub const UI_LINK_OPTIONS: &str = "ui.link_options";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.
@@ -739,6 +740,10 @@ pub struct NotificationPending {
     /// Shown without its sound.
     #[serde(default)]
     pub quiet: bool,
+    /// Its sound's loudness, in percent of what the settings say (0 to 100);
+    /// none is as loud as they say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume: Option<u8>,
 }
 
 /// A link on its way to the leaving dialog. Answer with the same `url` and an

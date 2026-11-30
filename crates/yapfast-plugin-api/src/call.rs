@@ -278,6 +278,8 @@ pub mod method {
     pub const COMPOSER_REPLY_PING: &str = "composer.reply_ping";
     /// Where people are signed in: `people.read`.
     pub const PEOPLE_PLATFORMS: &str = "people.platforms";
+    /// How links open: `ui.modify`.
+    pub const UI_LINK_OPTIONS: &str = "ui.link_options";
 
     /// Every name above, in the order they are declared.
     ///
@@ -286,7 +288,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 168] = [
+    pub const ALL: [&str; 169] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -455,6 +457,7 @@ pub mod method {
         VOICE_HIDE_VIDEO,
         COMPOSER_REPLY_PING,
         PEOPLE_PLATFORMS,
+        UI_LINK_OPTIONS,
     ];
 
     /// The Spotify calls, which share one capability.
@@ -2053,6 +2056,11 @@ pub struct MessageHistory {
     /// The message to stop before; the newest page when it is absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<String>,
+    /// The message to start after, for a page going forward in time from
+    /// it: `"0"` reads the conversation's first messages. Asked of Discord,
+    /// never of the timeline on screen; not with `before`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<usize>,
 }

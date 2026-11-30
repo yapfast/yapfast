@@ -101,6 +101,8 @@ pub fn rows_here(app: &crate::app::App, target: Target, id: &str) -> Vec<MenuRow
         own: false,
         dm: room.is_some_and(|room| room.direct),
         has_attachment: false,
+        has_embeds: false,
+        voice: false,
         is_bot: false,
         roles: &[],
         granted: &granted,

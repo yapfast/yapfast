@@ -616,6 +616,8 @@ pub fn open_menu(app: &mut App, index: usize, at: Point) -> Task<Message> {
             own: message.own,
             dm: state.selected_room().is_some_and(|room| room.direct),
             has_attachment: !message.attachments.is_empty(),
+            has_embeds: !message.embeds.is_empty(),
+            voice: state.selected_room().is_some_and(|room| room.voice),
             is_bot: message.bot,
             roles: author_roles
                 .as_ref()

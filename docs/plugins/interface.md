@@ -117,7 +117,8 @@ rest, in words a plugin's page can show:
   characters.
 - **`when`** is a closed set of fields, all of which must match: `network`
   (`discord` or `matrix`), `own` (the account's own message, or the account
-  itself), `dm`, `has_attachment`, `is_bot` and
+  itself), `dm`, `has_attachment`, `has_embeds`, `voice` (a voice channel's
+  menu), `is_bot` and
   `role`, a role id the person the menu is about has where the open member
   list knows their roles, and `setting`, a test
   over one of the plugin's own settings (as a setting's `when` has), which the
@@ -829,6 +830,18 @@ shows what the plugins answer is a question it can answer: a block coloured
 since the row was drawn, one coloured differently and one whose colours went are
 all laid out again, which `Effect::CodeBlocks` asks the interface for. A set of
 spans that doesn't spell its block is dropped here as the helper drops it.
+
+## How links open
+
+`ui.link_options`, with `ui.modify`, changes how links open while the plugin
+runs; a field left out stays as Yapfast has it and the first plugin to set
+one wins. `ask_masked: false` opens a masked link (a link whose words aren't
+its address) at once, as Vencord's AlwaysTrust does, instead of showing where
+it goes with Go back and Visit site; a plugin that offers to open the link
+(the `link_open` hook) still makes the dialog show, so its offer is there.
+`{}` takes the ask back, and it goes with the plugin. The review names the
+plugin as one that changes Yapfast's interface, since it removes a question
+Yapfast asks to keep a person from being misled.
 
 ## Slots
 

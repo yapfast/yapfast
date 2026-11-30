@@ -110,6 +110,8 @@ pub enum MoreCall {
     ComposerReplyPing(call::ComposerReplyPing),
     /// `people.platforms`: where people are signed in, the ids bare.
     PeoplePlatforms(call::PeoplePlatforms),
+    /// `ui.link_options`: how links open while the plugin runs.
+    UiLinkOptions(call::UiLinkOptions),
 }
 
 /// The methods [`MoreCall`] carries.
@@ -137,6 +139,7 @@ const METHODS: &[&str] = &[
     call::method::VOICE_STOP_LIVE,
     call::method::COMPOSER_REPLY_PING,
     call::method::PEOPLE_PLATFORMS,
+    call::method::UI_LINK_OPTIONS,
 ];
 
 /// Whether `method` is one of them.
@@ -383,6 +386,10 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             }
             Ok(MoreCall::PeoplePlatforms(asked))
         }
+        call::method::UI_LINK_OPTIONS => request
+            .parse::<call::UiLinkOptions>()
+            .map(MoreCall::UiLinkOptions)
+            .map_err(|error| wrong(method, error)),
         _ => Err(HostReturn::Unsupported),
     }
 }
@@ -448,6 +455,7 @@ impl MoreCall {
     /// The capability it needs.
     pub fn capability(&self) -> Option<Capability> {
         match self {
+            MoreCall::UiLinkOptions(_) => Some(Capability::UiModify),
             MoreCall::PeoplePlatforms(_) => Some(Capability::PeopleRead),
             MoreCall::ComposerReplyPing(_) => Some(Capability::MessagesIntercept),
             // As an edit is: the person's own message, or one they may
@@ -524,6 +532,7 @@ impl MoreCall {
     /// The message it is about, for the timeline's form of its id.
     pub fn message_mut(&mut self) -> Option<(&str, &mut String)> {
         match self {
+            MoreCall::UiLinkOptions(_) => None,
             MoreCall::PeoplePlatforms(_) => None,
             MoreCall::ComposerReplyPing(_) => None,
             MoreCall::SuppressEmbeds { room, message, .. }

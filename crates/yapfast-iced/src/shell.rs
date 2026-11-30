@@ -905,13 +905,14 @@ impl App {
         let focused = self.shell.focused;
         let reading = focused && self.client.state().selected.as_ref() == Some(&alert.room);
         if !alert.call && !reading && !alert.quiet {
-            crate::call::play(
+            crate::call::play_at(
                 self,
                 if alert.mention {
                     Sound::Mention
                 } else {
                     Sound::Message
                 },
+                alert.volume.map_or(1.0, |volume| f32::from(volume) / 100.0),
             );
         }
         let prefs = &self.layout.prefs;

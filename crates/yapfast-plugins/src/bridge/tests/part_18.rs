@@ -145,6 +145,7 @@ fn history_of_another_conversation_is_asked_of_discord() {
             room: "discord:1:9".into(),
             message: None,
             before: Some("d:55".into()),
+            after: None,
             limit: Some(20),
         }
     );

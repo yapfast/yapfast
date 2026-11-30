@@ -194,3 +194,14 @@ mod tests {
         );
     }
 }
+
+/// How links open while the plugin runs, with `ui.modify`: `ask_masked`
+/// `Some(false)` opens a masked link at once instead of asking first; `None`
+/// takes the ask back.
+pub fn link_options(ask_masked: Option<bool>) -> Result<()> {
+    call::ok(
+        method::UI_LINK_OPTIONS,
+        serde_json::json!({ "ask_masked": ask_masked }),
+    )?;
+    Ok(())
+}

@@ -909,16 +909,22 @@ fn elsewhere(shared: &Shared, request: &HostCall) -> Option<AppCall> {
                 room: asked.room,
                 message: Some(asked.message),
                 before: None,
+                after: None,
                 limit: None,
             })
         }
         call::method::MESSAGES_HISTORY => {
             let asked: call::MessageHistory = request.parse().ok()?;
-            let wanted = discord(&asked.room) && !held(&asked.room);
+            // A page going forward is Discord's: the timeline on screen holds
+            // the newest messages, not those after an old one.
+            let wanted = discord(&asked.room)
+                && (!held(&asked.room) || asked.after.is_some())
+                && !(asked.before.is_some() && asked.after.is_some());
             wanted.then_some(AppCall::Messages {
                 room: asked.room,
                 message: None,
                 before: asked.before,
+                after: asked.after,
                 limit: asked.limit,
             })
         }

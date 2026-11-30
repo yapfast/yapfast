@@ -48,7 +48,7 @@ impl Session {
                 None
             }
             Request::Hook { held, request } => {
-                self.hold(shared, held, request);
+                self.hold(shared, held, *request);
                 None
             }
             Request::SettingsNews { plugin, news } => {
