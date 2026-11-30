@@ -17,8 +17,8 @@ use crate::{
 };
 
 use super::{
-    BANNER, BOOST_GOAL, BOOST_PILL, BOOST_PINK, BOOST_ROW, Event, FILTER, HEADER, INSET, INVITE,
-    LINKS_GAP, LINKS_PAD,
+    BANNER, BOOST_BAR, BOOST_BAR_GAP, BOOST_GOAL, BOOST_PILL, BOOST_PINK, BOOST_ROW, Event, FILTER,
+    HEADER, INSET, INVITE, LINKS_GAP, LINKS_PAD,
 };
 
 /// The boost goal's words: 8 px in from the pill's ends, 6 px apart.
@@ -158,62 +158,44 @@ impl<'a> super::View<'a> {
     pub(super) fn boost_goal(self, boosts: u32) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let share = (boosts as f32 / BOOST_GOAL as f32).min(1.0);
-        // Discord's pink, faint where the fill starts and strong at its
-        // end, so it reads as how far the boosts have come.
+        // The goal's progress as a bar of its own under the pill, so the
+        // fill reads as how far the boosts have come, not as a highlight
+        // behind the words: the field's track, filled in Discord's pink,
+        // faint where it starts and strong at its end.
         let fill = Background::Gradient(
             iced::gradient::Linear::new(iced::Degrees(270.0))
-                .add_stop(
-                    0.0,
-                    Color {
-                        a: 0.55,
-                        ..BOOST_PINK
-                    },
-                )
+                .add_stop(0.0, BOOST_PINK)
                 .add_stop(
                     1.0,
                     Color {
-                        a: 0.12,
+                        a: 0.35,
                         ..BOOST_PINK
                     },
                 )
                 .into(),
         );
-        let inner = BOOST_PILL - 4.0;
-        // The fill takes its share of the pill's inside, 2 px in, round
-        // at its start and ending in a 2 px edge of the full pink.
         let filled = (share * 1000.0).round() as u16;
-        let mut track = row![];
+        let mut progress = row![];
         if filled > 0 {
-            let radius = inner / 2.0;
-            track = track.push(
-                row![
-                    container(Space::new())
-                        .width(Length::Fill)
-                        .height(inner)
-                        .style(move |_| container::Style {
-                            background: Some(fill),
-                            border: iced::Border {
-                                radius: iced::border::left(radius),
-                                ..Default::default()
-                            },
-                            ..Default::default()
-                        }),
-                    container(Space::new())
-                        .width(2)
-                        .height(inner)
-                        .style(move |_| crate::style::fill(BOOST_PINK)),
-                ]
-                .width(Length::FillPortion(filled)),
+            progress = progress.push(
+                container(Space::new())
+                    .width(Length::FillPortion(filled))
+                    .height(BOOST_BAR)
+                    .style(move |_| container::Style {
+                        background: Some(fill),
+                        border: crate::style::round(BOOST_BAR / 2.0),
+                        ..Default::default()
+                    }),
             );
         }
         if filled < 1000 {
-            track = track.push(Space::new().width(Length::FillPortion(1000 - filled)));
+            progress = progress.push(Space::new().width(Length::FillPortion(1000 - filled)));
         }
-        // The stack's first layer sets its size: the whole pill.
-        let pill = container(track)
-            .padding(2)
+        let track_ground = theme.field;
+        let progress = container(progress)
             .width(Length::Fill)
-            .height(Length::Fill);
+            .height(BOOST_BAR)
+            .style(move |_| rounded(track_ground, BOOST_BAR / 2.0));
         let goal_font = SEMIBOLD;
         let count_font = theme.font("small", MEDIUM);
         let count_size = theme.type_size("small", 14.0);
@@ -231,7 +213,8 @@ impl<'a> super::View<'a> {
             let long = format!("{boosts}/{BOOST_GOAL} Boosts");
             let short = format!("{boosts}/{BOOST_GOAL}");
             let fits = |count: &str, chevron: bool| {
-                goal + BOOST_GAP + measure(count, count_font, count_size)
+                goal + BOOST_GAP
+                    + measure(count, count_font, count_size)
                     + if chevron { BOOST_GAP + 16.0 } else { 0.0 }
                     <= room
             };
@@ -263,12 +246,12 @@ impl<'a> super::View<'a> {
         // Discord's (32,32,36) on its dark theme: the field colour, a step
         // above the sheet.
         let ground = theme.field;
-        let pill = container(stack![pill, words])
+        let pill = container(words)
             .width(Length::Fill)
             .height(BOOST_PILL)
             .style(move |_| rounded(ground, BOOST_PILL / 2.0));
         column![
-            container(pill)
+            container(column![pill, progress].spacing(BOOST_BAR_GAP))
                 .padding(Padding {
                     top: 16.0,
                     right: 13.0,

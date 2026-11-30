@@ -307,8 +307,9 @@ Level"); Yapfast doesn't.
 
 When the owner shows the boost progress bar (`premium_progress_bar_enabled`),
 a 26px pill under the header reads "Boost Goal" and "N/33 Boosts", then a
-chevron, in a row from its start as Discord's, with a pink fill for the share
-of the goal reached, faint at its start and ending in a line of full pink. In
+chevron, in a row from its start as Discord's, and under the pill a 4px bar
+filled in pink for the share of the goal reached, faint at its start and full
+at its end. In
 a narrow sidebar "Boost Goal" stays whole: the count drops "Boosts" first
 ("7/33"), then the chevron goes, and only then is "Boost Goal" cut with "…". `N` is `premium_subscription_count`
 from GUILD_CREATE and GUILD_UPDATE. The 33 is what Discord's own client
