@@ -5115,8 +5115,35 @@ impl Application {
                 self.state.video = video.filter(|video| self.state.shows_room(&video.room));
             }
             Event::VoiceMessage(playback) => {
+                // One that played to its end, for a plugin's loop: it was
+                // playing, and comes back stopped at its start.
+                #[cfg(feature = "plugins")]
+                let ended = match (&self.state.voice_message, &playback) {
+                    (Some(was), Some(now)) => {
+                        was.playing
+                            && was.item == now.item
+                            && !now.playing
+                            && !now.loading
+                            && now.position_ms == 0
+                            && now.error.is_none()
+                    }
+                    _ => false,
+                };
                 self.state.voice_message =
                     playback.filter(|playback| self.state.shows_room(&playback.room));
+                // A plugin's loop starts it again (`ui.media_options`
+                // `voice_loop`).
+                #[cfg(feature = "plugins")]
+                if ended
+                    && self.plugin_media().voice_loop == Some(true)
+                    && let Some(item) = self
+                        .state
+                        .voice_message
+                        .as_ref()
+                        .map(|playback| playback.item.clone())
+                {
+                    return self.toggle_voice_message(item);
+                }
             }
             // Do Not Disturb holds back message notifications, as in Discord.
             // A plugin that gates notifications hears of it first, even in

@@ -693,6 +693,7 @@ first plugin to set one wins:
 | `max_zoom` | 1 to 50, 10 by default | The most it zooms in |
 | `invert_scroll` | `true`, `false` | The wheel the other way |
 | `video_loop` | `true`, `false` | A video or a sound file in the timeline starts again when it ends |
+| `voice_loop` | `true`, `false` | A voice message starts again when it plays to its end, until it is paused |
 | `voice_speed` | 0.5 to 2 | How fast voice messages play, over the range Yapfast's player keeps their pitch |
 
 The viewer zooms the picture it has, the full one once it came. A video's

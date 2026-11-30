@@ -60,6 +60,8 @@ pub struct MediaOptions {
     pub invert_scroll: Option<bool>,
     /// A video or a sound file starts again when it ends.
     pub video_loop: Option<bool>,
+    /// A voice message starts again when it ends.
+    pub voice_loop: Option<bool>,
     /// How fast a voice message plays, as Yapfast's own speed button
     /// offers: 0.5 to 2 times.
     pub voice_speed: Option<f32>,
@@ -268,6 +270,7 @@ impl Prefs {
             options.max_zoom = options.max_zoom.or(media.max_zoom);
             options.invert_scroll = options.invert_scroll.or(media.invert_scroll);
             options.video_loop = options.video_loop.or(media.video_loop);
+            options.voice_loop = options.voice_loop.or(media.voice_loop);
             options.voice_speed = options.voice_speed.or(media.voice_speed);
         }
         options

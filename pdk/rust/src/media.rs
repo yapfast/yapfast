@@ -23,6 +23,9 @@ pub struct Options {
     pub invert_scroll: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub video_loop: Option<bool>,
+    /// A voice message starts again when it plays to its end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voice_loop: Option<bool>,
     /// 0.5 to 2.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub voice_speed: Option<f32>,

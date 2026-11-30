@@ -157,6 +157,9 @@ pub struct MediaOptions {
     /// A video or a sound file in the timeline starts again when it ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub video_loop: Option<bool>,
+    /// A voice message starts again when it ends, until it is paused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_loop: Option<bool>,
     /// How fast voice messages play: 0.5 to 2 times, the range Yapfast's
     /// player keeps its pitch over.
     #[serde(default, skip_serializing_if = "Option::is_none")]

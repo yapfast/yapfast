@@ -387,6 +387,7 @@ pub(super) fn media_options(
         max_zoom: within("max_zoom", request.max_zoom, 1.0, 50.0)?,
         invert_scroll: request.invert_scroll,
         video_loop: request.video_loop,
+        voice_loop: request.voice_loop,
         voice_speed: within("voice_speed", request.voice_speed, 0.5, 2.0)?,
     })
 }

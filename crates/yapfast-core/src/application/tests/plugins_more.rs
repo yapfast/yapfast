@@ -238,3 +238,65 @@ fn a_gating_plugin_may_show_a_notification_without_its_sound() {
         assert_eq!(shown.quiet, quiet);
     }
 }
+
+/// A plugin's `voice_loop` starts a voice message again when it plays to
+/// its end; without it, it stays stopped, and a pause is no end.
+#[test]
+fn a_plugins_voice_loop_plays_a_voice_message_again() {
+    use crate::plugins::prefs::{MediaOptions, Pref};
+    let mut app = discord_channel();
+    app.apply(Event::Timeline {
+        room: "discord:10:21".into(),
+        messages: vec![Arc::new(ChatMessage {
+            id: "1".into(),
+            item: "d:1".into(),
+            voice: Some(chat::VoiceMessage {
+                duration_ms: 5000,
+                waveform: [0, 128, 255].into(),
+            }),
+            ..Default::default()
+        })],
+    });
+    let play_to_the_end = |app: &mut Application| {
+        app.dispatch(Action::ToggleVoiceMessage("d:1".into()));
+        let playing = app.state.voice_message.clone().expect("playing");
+        app.apply(Event::VoiceMessage(Some(chat::VoicePlayback {
+            loading: false,
+            position_ms: 4900,
+            ..playing.clone()
+        })));
+        app.apply(Event::VoiceMessage(Some(chat::VoicePlayback {
+            loading: false,
+            playing: false,
+            position_ms: 0,
+            ..playing
+        })))
+    };
+    let again = |effects: &[Effect]| {
+        effects.iter().any(|effect| {
+            matches!(effect, Effect::Backend(Command::PlayVoiceMessage { item, .. }) if item == "d:1")
+        })
+    };
+    assert!(
+        !again(&play_to_the_end(&mut app)),
+        "no loop of Yapfast's own"
+    );
+    ask(
+        &mut app,
+        Pref::Media(Some(MediaOptions {
+            voice_loop: Some(true),
+            ..MediaOptions::default()
+        })),
+    );
+    assert!(again(&play_to_the_end(&mut app)), "the plugin's loop");
+    // Paused part way: no end.
+    let playing = app.state.voice_message.clone().expect("playing again");
+    app.dispatch(Action::ToggleVoiceMessage("d:1".into()));
+    let effects = app.apply(Event::VoiceMessage(Some(chat::VoicePlayback {
+        loading: false,
+        playing: false,
+        position_ms: 1200,
+        ..playing
+    })));
+    assert!(!again(&effects));
+}
