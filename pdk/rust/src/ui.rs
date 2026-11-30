@@ -91,6 +91,16 @@ pub struct RowMark {
     /// up to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<String>,
+    /// The colour the row's or a category's name is drawn in, `#rrggbb`:
+    /// `ui.modify`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+    /// Drawn as a muted channel's row, faded.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
+    /// The heading a DM's row is grouped under on the DM home: `ui.modify`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
 }
 
 impl RowMark {

@@ -744,6 +744,17 @@ one test.
 - **`hidden`** keeps the row out of the list, or a person out of a voice
   channel's people. An open room and the call this account is in always show,
   so the person never loses where they are.
+- **`colour`**, with `ui.modify`, is the colour (`#rrggbb`) the row's name
+  is drawn in, or a category's heading when the row is the category's id, as
+  EditChannels colours them; the open row keeps the selection's ink. The
+  first plugin that colours a row wins.
+- **`muted`** draws the row as a muted channel's: faded, in the muted ink a
+  theme gives such rows, as ShowHiddenChannels draws the channels it lists.
+- **`section`**, with `ui.modify`, groups a DM's row on the DM home under a
+  heading of that name (up to 32 characters), as PinDMs' categories: the
+  DMs of one section sit together, in the order they had, sections first in
+  the order they first appear, and the heading folds as a category's does,
+  keeping only the open DM and unread ones.
 
 A plugin's marks are its own, as its slots are: they stay while it is evicted
 for being idle, go when it is turned off, and don't show where it is turned

@@ -319,6 +319,12 @@ pub struct RowMark {
     pub name: Option<String>,
     /// Words under a DM's name, in place of what the person is up to.
     pub line: Option<String>,
+    /// The colour the row's or a category's name is drawn in, `0xRRGGBB`.
+    pub colour: Option<u32>,
+    /// Drawn as a muted channel's row is.
+    pub muted: bool,
+    /// The heading a DM's row is grouped under on the DM home.
+    pub section: Option<String>,
 }
 
 impl RowMark {
@@ -331,6 +337,9 @@ impl RowMark {
             && self.order.is_none()
             && self.name.is_none()
             && self.line.is_none()
+            && self.colour.is_none()
+            && !self.muted
+            && self.section.is_none()
     }
 }
 
@@ -1442,6 +1451,31 @@ impl Slots {
     pub fn row_line(&self, room: &str) -> Option<&str> {
         self.row_marks(room, None)
             .find_map(|(_, mark)| mark.line.as_deref())
+    }
+
+    /// The colour a plugin draws a row's or a category's name in, the first
+    /// plugin's that colours it.
+    pub fn row_colour(&self, room: &str) -> Option<u32> {
+        self.row_marks(room, None).find_map(|(_, mark)| mark.colour)
+    }
+
+    /// Whether a plugin draws a room's row as a muted channel's.
+    pub fn row_muted(&self, room: &str) -> bool {
+        self.row_marks(room, None).any(|(_, mark)| mark.muted)
+    }
+
+    /// The heading a plugin groups a DM's row under, the first plugin's.
+    pub fn row_section(&self, room: &str) -> Option<&str> {
+        self.row_marks(room, None)
+            .find_map(|(_, mark)| mark.section.as_deref())
+    }
+
+    /// Whether any plugin groups DMs under headings of its own.
+    pub fn sections_rows(&self) -> bool {
+        self.rows
+            .values()
+            .flatten()
+            .any(|kept| kept.mark.section.is_some() && !self.off_here.contains(&kept.plugin))
     }
 
     /// Whether any plugin marked any row: a list nobody marks pays one test.

@@ -1396,6 +1396,39 @@ pub fn row_line(state: &yapfast_core::application::AppState, room: &str) -> Opti
         .flatten()
 }
 
+/// The colour a plugin draws a row's or a category's name in (`ui.mark_row`
+/// `colour`).
+pub fn row_colour(state: &yapfast_core::application::AppState, room: &str) -> Option<u32> {
+    let slots = state.plugin_slots.as_deref()?;
+    slots.marks_rows().then(|| slots.row_colour(room)).flatten()
+}
+
+/// Whether a plugin draws a room's row as a muted channel's (`ui.mark_row`
+/// `muted`).
+pub fn row_muted(state: &yapfast_core::application::AppState, room: &str) -> bool {
+    state
+        .plugin_slots
+        .as_deref()
+        .is_some_and(|slots| slots.marks_rows() && slots.row_muted(room))
+}
+
+/// The heading a plugin groups a DM's row under on the DM home (`ui.mark_row`
+/// `section`), and whether any plugin groups DMs at all.
+pub fn row_section(state: &yapfast_core::application::AppState, room: &str) -> Option<String> {
+    let slots = state.plugin_slots.as_deref()?;
+    slots
+        .marks_rows()
+        .then(|| slots.row_section(room).map(str::to_owned))
+        .flatten()
+}
+
+pub fn sections_rows(state: &yapfast_core::application::AppState) -> bool {
+    state
+        .plugin_slots
+        .as_deref()
+        .is_some_and(|slots| slots.marks_rows() && slots.sections_rows())
+}
+
 /// Whether a plugin keeps a room's row, or someone's under it, out of the
 /// channel list.
 pub fn row_hidden(

@@ -1786,8 +1786,12 @@ impl SetSlot {
 /// row too, and `order` sorts it there, lowest first, before the DMs no plugin
 /// orders (it needs `ui.modify`). `name` shows in place of the room's or a
 /// category's name in the list (`ui.modify`), and `line` is the plugin's own
-/// words under a DM's name, in place of what the person is up to. A row
-/// marked with nothing at all takes the plugin's mark away.
+/// words under a DM's name, in place of what the person is up to. `colour`
+/// (`#rrggbb`, `ui.modify`) is the colour the row's or a category's name is
+/// drawn in; `muted` draws the row as a muted channel's, faded; `section`
+/// (`ui.modify`) groups a DM's row under a heading of that name on the DM
+/// home, as PinDMs' categories. A row marked with nothing at all takes the
+/// plugin's mark away.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MarkRow {
@@ -1808,11 +1812,19 @@ pub struct MarkRow {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
 }
 
 impl MarkRow {
     /// The longest name, in characters, as Discord's channel names.
     pub const NAME_CHARS: usize = 100;
+    /// The longest section heading on the DM home, in characters.
+    pub const SECTION_CHARS: usize = 32;
     /// The longest line under a DM's name, in characters.
     pub const LINE_CHARS: usize = 128;
     /// How many badges one plugin puts on one row.

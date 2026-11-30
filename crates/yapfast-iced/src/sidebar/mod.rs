@@ -393,10 +393,13 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::Toggle(fold) => {
             app.lists_shown = None;
             let navigation = app.client.state().navigation.clone();
-            let navigation = if navigation == Navigation::Favorites {
-                Navigation::Server("@favorites".into())
-            } else {
-                navigation
+            let navigation = match navigation {
+                Navigation::Favorites => Navigation::Server("@favorites".into()),
+                // A plugin's section heading on the DM home folds too.
+                Navigation::DirectMessages => {
+                    Navigation::Server(yapfast_core::discord::DM_GUILD.into())
+                }
+                navigation => navigation,
             };
             let Navigation::Server(server) = navigation else {
                 return Task::none();
