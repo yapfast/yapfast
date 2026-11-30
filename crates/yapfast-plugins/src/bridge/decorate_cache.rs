@@ -68,7 +68,15 @@ pub(crate) struct DecorateCache {
     order: VecDeque<Key>,
     /// How many plugin calls the cache saved, for the measurements.
     pub(crate) hits: u64,
+    /// The rows each plugin's last answer drew something on, which an empty
+    /// answer has to take back. Kept apart from the answers: a setting change
+    /// forgets those, and the interface still shows what they drew.
+    drawn: std::collections::HashSet<Key>,
 }
+
+/// How many drawn rows are remembered; past it, the oldest are not told
+/// apart (they keep what they drew until they are asked about again).
+const DRAWN: usize = 4096;
 
 /// A plugin's version key: its manifest version and the module that runs.
 pub(crate) fn version_key(version: &str, module: Option<&str>) -> u64 {
@@ -142,6 +150,23 @@ impl DecorateCache {
         };
         if let Some(kept) = self.kept.get_mut(&key) {
             kept.answer = Some(answer);
+        }
+    }
+
+    /// Notes whether `plugin`'s answer for `message` drew anything, and says
+    /// whether it drew there before: an empty answer then takes that back.
+    pub(crate) fn drew(&mut self, plugin: &PluginId, message: &str, drawn: bool) -> bool {
+        let key = Key {
+            plugin: plugin.clone(),
+            message: message.to_owned(),
+        };
+        if drawn {
+            if self.drawn.len() >= DRAWN {
+                self.drawn.clear();
+            }
+            !self.drawn.insert(key)
+        } else {
+            self.drawn.remove(&key)
         }
     }
 

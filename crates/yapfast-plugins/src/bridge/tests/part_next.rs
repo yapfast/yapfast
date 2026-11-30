@@ -98,3 +98,80 @@ fn an_edit_within_the_save_delay_reads_the_edit_before_it() {
         "the last edit is the one on disk"
     );
 }
+
+/// Asked again (a setting changed, `ui.redecorate`), a plugin that now draws
+/// nothing on a row takes back what it drew there: the empty answer reaches
+/// the interface, and the row's decoration goes.
+#[test]
+fn a_decoration_the_plugin_takes_back_leaves_the_row() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    // A plugin that may hide rows (`messages.filter`).
+    let plugin = installed(directory.path(), FILTER_MANIFEST, b"not a real module");
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let (_session_directory, mut session, _written, _inbound) = session_stub();
+    let said = || crate::bridge::session_decorate::Said {
+        blur_label: String::new(),
+        annotation: None,
+        marks: None,
+        author: None,
+        pictures: None,
+        tooltips: None,
+        emoji: None,
+        replace: None,
+    };
+    let hidden = slots::Hidden {
+        row: true,
+        ..slots::Hidden::default()
+    };
+    session.on_decorated(&shared, &plugin, "message-1", None, hidden, said());
+    session.on_decorated(
+        &shared,
+        &plugin,
+        "message-1",
+        None,
+        slots::Hidden::default(),
+        said(),
+    );
+    session.paint(&shared, Instant::now());
+    let outputs: Vec<slots::Output> = std::iter::from_fn(|| notices.try_recv().ok())
+        .filter_map(|notice| match notice {
+            Notice::Slot(output @ slots::Output::Decorate { .. }) => Some(output),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        outputs.len(),
+        2,
+        "the hide, then the empty answer: {outputs:?}"
+    );
+
+    // As the interface applies them: hidden, then shown again.
+    let mut drawn = slots::Slots::new(vec![crate::ui::PluginName {
+        id: plugin.to_string(),
+        name: "Filter".into(),
+    }]);
+    let mut applied = outputs.into_iter();
+    drawn.apply(applied.next().expect("the hide"));
+    assert!(drawn.hidden("message-1").row, "hidden at first");
+    drawn.apply(applied.next().expect("the empty answer"));
+    assert!(
+        drawn.hidden("message-1").none(),
+        "shown again once taken back"
+    );
+    assert_eq!(drawn.all_decorations().count(), 0);
+
+    // A row it never drew on stays quiet when it answers nothing.
+    session.on_decorated(
+        &shared,
+        &plugin,
+        "message-2",
+        None,
+        slots::Hidden::default(),
+        said(),
+    );
+    assert!(
+        notices.try_recv().is_err(),
+        "nothing to take back, nothing announced"
+    );
+}

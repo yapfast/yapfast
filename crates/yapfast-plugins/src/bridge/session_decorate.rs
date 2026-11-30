@@ -281,9 +281,25 @@ impl Session {
         });
         // Kept under the version and the text it was asked about, so the row
         // coming back into view is answered without the guest.
-        shared.decorated().answered(plugin, message, output.clone());
-        if let Some(output) = output {
-            shared.announce(Notice::Slot(output));
+        let took_back = {
+            let mut decorated = shared.decorated();
+            decorated.answered(plugin, message, output.clone());
+            let drew_before = decorated.drew(plugin, message, output.is_some());
+            output.is_none() && drew_before
+        };
+        match output {
+            Some(output) => shared.announce(Notice::Slot(output)),
+            // Asked again (after a setting, `ui.redecorate`), a plugin that now
+            // draws nothing on a row it drew on takes that back: the empty
+            // answer is what clears the row.
+            None if took_back => shared.announce(Notice::Slot(crate::slots::Output::Decorate {
+                plugin: plugin.to_string(),
+                message: message.to_owned(),
+                tree: None,
+                hide: crate::slots::Hidden::default(),
+                inline: crate::slots::Inline::default(),
+            })),
+            None => {}
         }
     }
 
