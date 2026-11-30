@@ -26,6 +26,7 @@ pub mod ids;
 pub mod limits;
 pub mod manifest;
 pub mod message;
+pub mod shapes;
 pub mod text;
 
 /// The version of the guest ABI and the wire protocol.
