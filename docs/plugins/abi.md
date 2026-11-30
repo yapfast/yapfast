@@ -1041,6 +1041,7 @@ The `ui` calls take a widget tree, the rows of cells
 | `ui.set_suggestions` | `{ items: [{ name, insert, detail? }] }` | `true`: its own suggestions after `:`, among the emoji, in place of its last list; at most 512 |
 | `ui.time_options` | `{ same_day?, last_day?, last_week?, other? }`, with `ui.modify` | `true`: a message's time on its author line in the plugin's own pattern, by its day (the same day, the one before, the six before that, any other), in moment.js's tokens: `YYYY`, `YY`, `MMMM`, `MMM`, `MM`, `M`, `DD`, `D`, `Do`, `dddd`, `ddd`, `HH`, `H`, `hh`, `h`, `mm`, `m`, `ss`, `s`, `A`, `a`, and words in `[brackets]` as written; a day left out keeps Yapfast's words, `{}` takes them back, and the first plugin to give patterns wins. The reply line's time and Discord's `<t:…>` stamps aren't these yet |
 | `ui.media_options` | `{ viewer_zoom?, zoom_speed?, max_zoom?, invert_scroll?, video_loop?, voice_loop?, voice_speed? }`, with `ui.modify` | `true`: how the picture viewer and the players behave while it runs, in place of its last; `{}` takes them back ([the viewer and the players](interface.md#the-picture-viewer-and-the-players)) |
+| `ui.link_options` | `{ ask_masked? }`, with `ui.modify` | `true`: with `ask_masked: false` a masked link opens at once instead of asking first, while the plugin runs ([how links open](interface.md#how-links-open)); `{}` takes it back |
 
 A drawing doesn't wait for the interface: the call is answered as soon as the
 tree is checked, and what reaches the screen is coalesced to a frame and capped

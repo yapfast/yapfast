@@ -278,6 +278,8 @@ pub mod method {
     pub const COMPOSER_REPLY_PING: &str = "composer.reply_ping";
     /// Where people are signed in: `people.read`.
     pub const PEOPLE_PLATFORMS: &str = "people.platforms";
+    /// How links open: `ui.modify`.
+    pub const UI_LINK_OPTIONS: &str = "ui.link_options";
 
     /// Every name above, in the order they are declared.
     ///
@@ -286,7 +288,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 168] = [
+    pub const ALL: [&str; 169] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -455,6 +457,7 @@ pub mod method {
         VOICE_HIDE_VIDEO,
         COMPOSER_REPLY_PING,
         PEOPLE_PLATFORMS,
+        UI_LINK_OPTIONS,
     ];
 
     /// The Spotify calls, which share one capability.

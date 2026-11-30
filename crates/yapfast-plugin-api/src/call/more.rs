@@ -561,6 +561,17 @@ impl PeoplePlatforms {
     pub const MOST: usize = 200;
 }
 
+/// `ui.link_options`, with `ui.modify`: how links open while the plugin
+/// runs. `ask_masked: false` opens a masked link (words that aren't its
+/// address) at once rather than asking first, as Vencord's AlwaysTrust does;
+/// `{}` takes the plugin's ask back. Answers `true`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiLinkOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask_masked: Option<bool>,
+}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;

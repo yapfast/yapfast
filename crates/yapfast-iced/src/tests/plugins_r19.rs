@@ -146,3 +146,42 @@ fn a_plugin_renames_rows_and_says_a_line_under_a_dm() {
         "the line under the DM's name"
     );
 }
+
+/// A masked link asks before it leaves, unless a plugin asked that it open
+/// at once (`ui.link_options` `ask_masked: false`); the ask goes with the
+/// plugin.
+#[test]
+fn a_plugin_may_open_masked_links_at_once() {
+    use yapfast_core::plugins::prefs::{LinkOptions, Pref};
+    use yapfast_core::plugins::slots::Output;
+    let (mut app, _data) = preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    let link = format!("{}https://example.com/x", yapfast_core::links::LEAVE);
+    let _ = crate::links::follow_link(&mut app, &link, iced::Point::ORIGIN);
+    assert_eq!(
+        app.leaving.as_deref(),
+        Some("https://example.com/x"),
+        "it asks"
+    );
+    app.leaving = None;
+    let slots = app.client.app.state.plugin_slots.as_mut().expect("slots");
+    assert!(slots.apply(Output::Pref {
+        plugin: PLUGIN.into(),
+        pref: Pref::Links(Some(LinkOptions {
+            ask_masked: Some(false),
+        })),
+    }));
+    let _ = crate::links::follow_link(&mut app, &link, iced::Point::ORIGIN);
+    assert_eq!(app.leaving, None, "it opened at once");
+    let slots = app.client.app.state.plugin_slots.as_mut().expect("slots");
+    assert!(slots.apply(Output::Pref {
+        plugin: PLUGIN.into(),
+        pref: Pref::Links(None),
+    }));
+    let _ = crate::links::follow_link(&mut app, &link, iced::Point::ORIGIN);
+    assert!(
+        app.leaving.is_some(),
+        "it asks again once the plugin takes it back"
+    );
+}

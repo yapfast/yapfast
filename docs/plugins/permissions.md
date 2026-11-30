@@ -359,6 +359,7 @@ using another plugin's button, is no gesture for this one.
 | `voice.hide_video` | `voice.control` |
 | `composer.reply_ping` | `messages.intercept` |
 | `people.platforms` | `people.read` |
+| `ui.link_options` | `ui.modify` |
 
 A curated action wraps something Yapfast already does, so the capability is the
 first of two gates and the person's own permissions are the second: a plugin may

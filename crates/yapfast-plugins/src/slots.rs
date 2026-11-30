@@ -1273,6 +1273,11 @@ impl Slots {
         self.prefs.media(&self.off_here)
     }
 
+    /// How links open, as plugins asked (`ui.link_options`).
+    pub fn link_options(&self) -> crate::prefs::LinkOptions {
+        self.prefs.links(&self.off_here)
+    }
+
     /// Whose cameras plugins keep from showing in the call
     /// (`voice.hide_video`).
     pub fn hidden_video(&self) -> crate::prefs::HiddenVideo {

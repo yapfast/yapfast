@@ -203,3 +203,22 @@ fn history_after_a_message_is_asked_of_discord() {
         assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
     }
 }
+
+/// `ui.link_options` needs `ui.modify`, and the application answers it.
+#[test]
+fn link_options_need_ui_modify() {
+    let request = HostCall::new(
+        call::method::UI_LINK_OPTIONS,
+        serde_json::json!({ "ask_masked": false }),
+    )
+    .expect("a call");
+    let parsed = more_calls::parse(call::method::UI_LINK_OPTIONS, &request).expect("it parses");
+    assert_eq!(
+        parsed,
+        MoreCall::UiLinkOptions(call::UiLinkOptions {
+            ask_masked: Some(false),
+        })
+    );
+    assert_eq!(parsed.capability(), Some(Capability::UiModify));
+    assert!(!parsed.answered_later());
+}
