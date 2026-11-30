@@ -34,13 +34,35 @@ impl<'a> crate::look::Look<'a> {
         close: M,
         label: impl Into<std::borrow::Cow<'a, str>>,
     ) -> Element<'a, M> {
+        self.dialog_head_of(self.dialog_title(title, None), close, label)
+    }
+
+    /// A dialog's title words as its head sets them: 18 px bold in the
+    /// theme's headings face, in `ink` or the theme's text.
+    pub fn dialog_title<M: 'a>(
+        self,
+        title: impl text::IntoFragment<'a>,
+        ink: Option<iced::Color>,
+    ) -> Element<'a, M> {
+        text(title)
+            .size(self.theme.title_size(18.0))
+            .font(self.theme.font("headings", BOLD))
+            .color(ink.unwrap_or(self.theme.text))
+            .wrapping(text::Wrapping::None)
+            .into()
+    }
+
+    /// A dialog's head made of `title` (words from [`Self::dialog_title`],
+    /// perhaps with a picture before them) and the close button, which says
+    /// `label` on hover.
+    pub fn dialog_head_of<M: Clone + 'a>(
+        self,
+        title: Element<'a, M>,
+        close: M,
+        label: impl Into<std::borrow::Cow<'a, str>>,
+    ) -> Element<'a, M> {
         row![
-            text(title)
-                .size(self.theme.title_size(18.0))
-                .font(self.theme.font("headings", BOLD))
-                .color(self.theme.text)
-                .wrapping(text::Wrapping::None)
-                .width(Length::Fill),
+            container(title).width(Length::Fill).clip(true),
             self.icon_button(crate::icons::Icon::X, label, close)
                 .below(),
         ]

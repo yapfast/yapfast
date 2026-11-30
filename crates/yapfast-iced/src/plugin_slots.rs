@@ -612,13 +612,34 @@ fn plugin_strip<'a>(
     });
     // A drawing wider than the strip is cut at its edge rather than
     // pushing Dismiss out of the window.
-    let body = container(credited_over(
-        ctx,
-        plugin,
-        draw(ctx, drawn, plugin, subject),
-    ))
-    .width(Length::Fill)
-    .clip(true);
+    // Several lines (a stack of toasts) are one strip: Dismiss sits with
+    // the first line, as a notice's does, not in the middle of the block.
+    let (first, below) = match drawn.tree.rows.split_first() {
+        Some((first, rest)) if !rest.is_empty() => {
+            let paint = ctx.plugin_kept.paint(ctx, plugin, drawn.slot);
+            (
+                plugin_tree::draw_rows(
+                    paint,
+                    std::slice::from_ref(first),
+                    acted(&plugin.id, drawn.slot, subject),
+                ),
+                Some(
+                    container(plugin_tree::draw_rows(
+                        paint,
+                        rest,
+                        acted(&plugin.id, drawn.slot, subject),
+                    ))
+                    .width(Length::Fill)
+                    .clip(true)
+                    .into(),
+                ),
+            )
+        }
+        _ => (draw(ctx, drawn, plugin, subject), None),
+    };
+    let body = container(credited_over(ctx, plugin, first))
+        .width(Length::Fill)
+        .clip(true);
     let dismiss = tooltip(
         controls::action(
             theme,
@@ -631,7 +652,7 @@ fn plugin_strip<'a>(
         tooltip::Position::Bottom,
     )
     .gap(6);
-    let strip = crate::banners::strip(ctx, lead, body.into(), [dismiss.into()]);
+    let strip = crate::banners::stack(ctx, lead, body.into(), below, [dismiss.into()]);
     // A toast that named a room or an id takes a click anywhere a widget of
     // its own or Dismiss doesn't, which those capture first.
     match &drawn.tree.click {
@@ -679,12 +700,41 @@ pub fn dialog<'a>(ctx: Ctx<'a>, subject: &'a str) -> Option<Element<'a, Message>
     // What the plugin said its dialog is about, else the conversation.
     let subject = drawn.tree.subject.as_deref().unwrap_or(subject);
     let close = dismissed(&plugin.id, Slot::Dialog);
-    let (title, rest) = titled(&drawn.tree, &plugin.name, false);
-    let head = ctx.look.dialog_head_saying(
-        title,
-        close.clone(),
-        format!("Close \u{b7} {}", credit_line(&plugin.name)),
-    );
+    let paint = ctx.plugin_kept.paint(ctx, plugin, Slot::Dialog);
+    let label = format!("Close \u{b7} {}", credit_line(&plugin.name));
+    let (head, rest) = match heading_row(&drawn.tree) {
+        // The drawing's own heading is the dialog's title: its words in
+        // their own colours, a picture before them, nothing said twice.
+        Some((line, rest)) => {
+            let mut title = row![].spacing(8).align_y(Alignment::Center);
+            for cell in &line.cells {
+                title = title.push(match cell.kind {
+                    Kind::Title | Kind::Heading => ctx.look.dialog_title(
+                        cell.text.as_str(),
+                        yapfast_plugin_api::text::colour(&cell.colour).map(|colour| {
+                            plugin_tree::readable(ctx.look.theme, crate::style::hex(colour))
+                        }),
+                    ),
+                    _ => plugin_tree::draw_cell(
+                        paint,
+                        cell,
+                        acted(&plugin.id, Slot::Dialog, subject),
+                    ),
+                });
+            }
+            (
+                ctx.look.dialog_head_of(title.into(), close.clone(), label),
+                rest,
+            )
+        }
+        None => {
+            let (title, rest) = titled(&drawn.tree, &plugin.name, false);
+            (
+                ctx.look.dialog_head_saying(title, close.clone(), label),
+                rest,
+            )
+        }
+    };
     let mut body = vec![head];
     if ctx.layout.plugin_credits {
         body.push(credit(ctx.look.theme, plugin));
@@ -1134,6 +1184,10 @@ pub fn decor(slots: &Slots, item: &str) -> (u64, crate::markdown::Decor) {
     let hidden = slots.hidden(item);
     decor.hide = hidden.row;
     decor.hide_media = hidden.media;
+    decor.collapse = hidden.collapse;
+    // Showing a placeholder's message changes the row without any
+    // decoration changing.
+    (hidden.row, hidden.collapse).hash(&mut hasher);
     decor.hide_embeds = hidden.embeds;
     (hasher.finish() | 1, decor)
 }
@@ -1673,17 +1727,27 @@ pub fn badges<'a>(
     ctx: Ctx<'a>,
     person: &'a str,
     inks: &crate::profile::look::Inks,
+    in_row: bool,
 ) -> Option<Element<'a, Message>> {
     let ctx = on_card(ctx, inks);
     let theme = ctx.look.theme;
     let mut cards = column![].spacing(4).width(Length::Fill);
     let mut any = false;
     for (drawn, plugin) in shown_for(ctx, Slot::ProfileBadges, person) {
-        any = true;
-        if let Some(pill) = badge_pictures(ctx, drawn, plugin) {
-            cards = cards.push(pill);
+        if let Some(faces) = badge_pictures(ctx, drawn, plugin) {
+            // With the person's own badges showing, these are in their row.
+            if !in_row {
+                any = true;
+                cards = cards.push(crate::profile::body::badge_pill(
+                    faces
+                        .into_iter()
+                        .fold(row![].spacing(2), |pill, face| pill.push(face))
+                        .align_y(Alignment::Center),
+                ));
+            }
             continue;
         }
+        any = true;
         let drawing = credited_over(ctx, plugin, draw(ctx, drawn, plugin, person));
         cards = cards.push(if ctx.layout.plugin_credits {
             drawing
@@ -1694,12 +1758,22 @@ pub fn badges<'a>(
     any.then(|| cards.into())
 }
 
-/// A drawing of pictures alone as a badge pill, or `None` for any other.
+/// The picture badges plugins draw for a person, to stand in the row of
+/// the person's own: each 20 px with its words and plugin on hover.
+pub fn badge_faces<'a>(ctx: Ctx<'a>, person: &'a str) -> Vec<Element<'a, Message>> {
+    shown_for(ctx, Slot::ProfileBadges, person)
+        .into_iter()
+        .filter_map(|(drawn, plugin)| badge_pictures(ctx, drawn, plugin))
+        .flatten()
+        .collect()
+}
+
+/// A drawing of pictures alone as badge faces, or `None` for any other.
 fn badge_pictures<'a>(
     ctx: Ctx<'a>,
     drawn: &'a Drawn,
     plugin: &'a PluginName,
-) -> Option<Element<'a, Message>> {
+) -> Option<Vec<Element<'a, Message>>> {
     let cells: Vec<&Cell> = drawn.tree.rows.iter().flat_map(|row| &row.cells).collect();
     let picture = |cell: &&Cell| {
         matches!(cell.kind, Kind::Image | Kind::Icon)
@@ -1710,7 +1784,7 @@ fn badge_pictures<'a>(
     }
     let theme = ctx.look.theme;
     let paint = ctx.plugin_kept.paint(ctx, plugin, Slot::ProfileBadges);
-    let mut pill = row![].spacing(2).align_y(Alignment::Center);
+    let mut faces = Vec::new();
     for cell in cells.into_iter().take(12) {
         let face = plugin_tree::badge_picture(paint, cell, 20.0);
         let said = if cell.tooltip.is_empty() {
@@ -1723,9 +1797,13 @@ fn badge_pictures<'a>(
         } else {
             format!("{said} \u{b7} {}", credit_line(&plugin.name))
         };
-        pill = pill.push(tooltip(face, controls::tip(theme, tip), tooltip::Position::Top).gap(6));
+        faces.push(
+            tooltip(face, controls::tip(theme, tip), tooltip::Position::Top)
+                .gap(6)
+                .into(),
+        );
     }
-    Some(crate::profile::body::badge_pill(pill))
+    Some(faces)
 }
 
 /// `ctx` painting on a profile card in `inks`: on a person's own colours
@@ -1767,6 +1845,19 @@ pub fn profile_sections<'a>(
             crate::profile::body::section_box(theme, title, body.into(), inks.ink, true)
         })
         .collect()
+}
+
+/// A drawing's first row when it is the dialog's whole heading: titles and
+/// headings, with pictures or icons among them (a role's icon before its
+/// name, a name in its colour), and nothing to press or type in. A lone
+/// title is [`titled`]'s.
+fn heading_row(tree: &Tree) -> Option<(&ui::Row, &[ui::Row])> {
+    let (first, rest) = tree.rows.split_first()?;
+    let words = |cell: &ui::Cell| matches!(cell.kind, Kind::Title | Kind::Heading);
+    let fits = first.cells.iter().all(|cell| {
+        words(cell) || (matches!(cell.kind, Kind::Icon | Kind::Image) && !cell.pressable())
+    });
+    (first.cells.len() > 1 && fits && first.cells.iter().any(words)).then_some((first, rest))
 }
 
 /// A drawing's title and the rows under it: its first row when that is a

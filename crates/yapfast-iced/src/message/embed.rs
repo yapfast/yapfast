@@ -186,7 +186,8 @@ pub(super) fn embed<'a>(
             Shot::new(attachment.preview.as_ref(), size)
                 .fit(Fit::Contain)
                 .radius(PICTURE_RADIUS)
-                .covered(crate::message::attachments::covered(ctx, message, at)),
+                .covered(crate::message::attachments::covered(ctx, message, at))
+                .worded(crate::message::attachments::cover_words(ctx, message)),
         );
         beside = beside.push(crate::message::attachments::pressed(
             ctx, index, message, at, shot,

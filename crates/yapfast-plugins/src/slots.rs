@@ -417,6 +417,8 @@ pub struct Decoration {
     pub blur_media: bool,
     /// The row's embeds are hidden.
     pub hide_embeds: bool,
+    /// The hidden row leaves a placeholder (see [`Hidden::collapse`]).
+    pub collapse: bool,
     /// The line it adds under the text, and the styles it lays over its words.
     pub inline: Arc<Inline>,
 }
@@ -439,6 +441,9 @@ pub struct Inline {
     pub emoji: Vec<yapfast_plugin_api::message::EmojiSwap>,
     /// Words of its text shown as other words.
     pub replace: Vec<yapfast_plugin_api::message::TextReplace>,
+    /// What the cover over the row's pictures says, in place of "SPOILER";
+    /// empty for the spoiler's own word.
+    pub cover: String,
 }
 
 impl Inline {
@@ -451,6 +456,7 @@ impl Inline {
             && self.tooltips.is_empty()
             && self.emoji.is_empty()
             && self.replace.is_empty()
+            && self.cover.is_empty()
     }
 }
 
@@ -463,6 +469,9 @@ pub struct Hidden {
     pub blur: bool,
     /// Link previews and bots' embeds hidden.
     pub embeds: bool,
+    /// With `row`: the row leaves a muted "blocked message" line in its
+    /// place, with Show Message, instead of vanishing.
+    pub collapse: bool,
 }
 
 impl Hidden {
@@ -493,6 +502,8 @@ pub struct Slots {
     /// and does not walk the decorations kept. A message nothing is hidden for
     /// isn't here, so a timeline no plugin filters holds none of it.
     hidden: HashMap<String, Hidden>,
+    /// Messages whose placeholder the person clicked to show.
+    revealed: std::collections::HashSet<String>,
     /// What plugins hide changed since the timeline built its rows, which it
     /// takes when it builds them again; see [`Slots::take_hidden_changed`].
     hidden_changed: bool,
@@ -899,6 +910,7 @@ impl Slots {
                     && old.hide_media == hide.media
                     && old.blur_media == hide.blur
                     && old.hide_embeds == hide.embeds
+                    && old.collapse == hide.collapse
                     && old.tree == tree
                     && *old.inline == inline
             });
@@ -914,6 +926,7 @@ impl Slots {
                 hide_media: hide.media,
                 blur_media: hide.blur,
                 hide_embeds: hide.embeds,
+                collapse: hide.collapse,
                 inline,
             });
             if self.decorations.len() > DECORATIONS {
@@ -979,6 +992,26 @@ impl Slots {
         self.hidden.get(message).copied().unwrap_or_default()
     }
 
+    /// The words on the cover a plugin puts over a message's pictures, when
+    /// it gave some.
+    pub fn cover_words(&self, message: &str) -> Option<&str> {
+        self.decorations
+            .iter()
+            .filter(|kept| kept.message == message && kept.blur_media)
+            .map(|kept| kept.inline.cover.as_str())
+            .find(|words| !words.is_empty())
+    }
+
+    /// The person showed a message a plugin hid behind a placeholder
+    /// (Show Message): it draws as a message again.
+    pub fn reveal(&mut self, message: &str) {
+        if self.revealed.len() >= 512 {
+            self.revealed.clear();
+        }
+        self.revealed.insert(message.to_owned());
+        self.note_hidden(message);
+    }
+
     /// Whether any plugin hides a row: while none does, the timeline builds
     /// its rows as they are and copies nothing.
     pub fn hides_rows(&self) -> bool {
@@ -1004,6 +1037,7 @@ impl Slots {
     /// comparison and says nothing changed.
     fn note_hidden(&mut self, message: &str) {
         let mut hidden = Hidden::default();
+        let (mut hiding, mut collapsing) = (0, 0);
         for kept in self
             .decorations
             .iter()
@@ -1013,6 +1047,17 @@ impl Slots {
             hidden.media |= kept.hide_media;
             hidden.blur |= kept.blur_media;
             hidden.embeds |= kept.hide_embeds;
+            if kept.hide {
+                hiding += 1;
+                collapsing += usize::from(kept.collapse);
+            }
+        }
+        // A placeholder only when every plugin that hides the row asked for
+        // one; a row the person showed is the row again.
+        hidden.collapse = hidden.row && hiding == collapsing;
+        if hidden.collapse && self.revealed.contains(message) {
+            hidden.row = false;
+            hidden.collapse = false;
         }
         let was = self.hidden.get(message).copied().unwrap_or_default();
         if hidden == was {
@@ -1602,6 +1647,7 @@ mod tests {
                 media: true,
                 blur: false,
                 embeds: false,
+                collapse: false,
             },
         );
         assert_eq!(
@@ -1611,6 +1657,7 @@ mod tests {
                 media: true,
                 blur: false,
                 embeds: false,
+                collapse: false,
             }
         );
         assert!(!slots.hides_rows(), "the row stays and its media goes");
@@ -1628,6 +1675,7 @@ mod tests {
                 media: false,
                 blur: false,
                 embeds: false,
+                collapse: false,
             },
         );
         assert_eq!(
@@ -1637,6 +1685,7 @@ mod tests {
                 media: true,
                 blur: false,
                 embeds: false,
+                collapse: false,
             },
             "one plugin's row and another's media"
         );
@@ -1651,6 +1700,7 @@ mod tests {
                 media: true,
                 blur: false,
                 embeds: false,
+                collapse: false,
             },
             "the other plugin still filters its media"
         );
@@ -1701,6 +1751,7 @@ mod tests {
                 media: true,
                 blur: false,
                 embeds: false,
+                collapse: false,
             },
         );
         assert!(slots.hides_rows());
@@ -1720,6 +1771,7 @@ mod tests {
                 media: false,
                 blur: false,
                 embeds: false,
+                collapse: false,
             },
         );
         let badge = tree(r#"{ "rows": [{ "cells": [{ "kind": "badge", "text": "Link" }] }] }"#);
@@ -1916,5 +1968,26 @@ mod tests {
         assert_eq!(slots.badges("p1").count(), 1, "and its badge still shows");
         assert!(!slots.badge("a.one", "p1", Some(badge)), "the same answer");
         assert_eq!(slots.members_asked("p1"), 2);
+    }
+
+    #[test]
+    fn a_hidden_row_leaves_a_placeholder_when_every_hider_asks_and_shows_once_clicked() {
+        let hide = |collapse| Hidden {
+            row: true,
+            collapse,
+            ..Hidden::default()
+        };
+        let mut slots = slots();
+        assert!(slots.decorate_with("a.one", "m1", None, hide(true), Inline::default()));
+        let hidden = slots.hidden("m1");
+        assert!(hidden.row && hidden.collapse, "a placeholder");
+        // Another plugin hides it for good: nothing is left in its place.
+        assert!(slots.decorate_with("a.two", "m1", None, hide(false), Inline::default()));
+        assert!(slots.hidden("m1").row && !slots.hidden("m1").collapse);
+        // Only the placeholder's message can be shown.
+        assert!(slots.decorate_with("a.two", "m1", None, hide(true), Inline::default()));
+        slots.reveal("m1");
+        assert_eq!(slots.hidden("m1"), Hidden::default(), "the message again");
+        assert!(slots.hidden_changed());
     }
 }

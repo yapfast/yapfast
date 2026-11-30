@@ -108,6 +108,8 @@ impl Session {
                 hide,
                 hide_media,
                 blur_media,
+                blur_label,
+                collapse,
                 hide_embeds,
                 annotation,
                 marks,
@@ -127,9 +129,11 @@ impl Session {
                         row: hide,
                         media: hide_media,
                         blur: blur_media,
+                        collapse,
                         embeds: hide_embeds,
                     },
                     super::session_decorate::Said {
+                        blur_label,
                         annotation,
                         marks,
                         author,
@@ -240,6 +244,9 @@ impl Session {
             memory_pages: 0,
         };
         shared.registry_mut().set_status(&plugin, status.clone());
+        // What a plugin that faulted drew goes with its instance: nothing is
+        // left to move or take it away, and it draws afresh when it runs again.
+        shared.announce(Notice::SlotsGone(plugin.clone()));
         shared.announce(Notice::Status { plugin, status });
     }
 }

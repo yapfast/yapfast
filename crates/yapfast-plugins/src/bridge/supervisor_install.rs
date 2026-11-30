@@ -167,6 +167,11 @@ impl Bridge {
             tracing::warn!(%error, %plugin, "could not forget a removed plugin's powerful answers");
         }
         self.shared.stop_serving(plugin);
+        // What it drew goes with it, and nothing it still had in flight draws
+        // again; the plugin and each one that needed it.
+        for gone in std::iter::once(plugin).chain(&stopping) {
+            self.shared.announce(Notice::SlotsGone(gone.clone()));
+        }
         for dependent in &stopping {
             self.announce(dependent);
         }
