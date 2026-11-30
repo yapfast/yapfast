@@ -79,6 +79,10 @@ pub struct RowMark {
     pub hidden: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub buttons: Vec<RowButton>,
+    /// Where a DM's row sorts on the DM home, lowest first, before the DMs
+    /// no plugin orders: `ui.modify`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<i32>,
 }
 
 impl RowMark {

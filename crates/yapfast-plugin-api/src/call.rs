@@ -1779,8 +1779,10 @@ impl SetSlot {
 /// a member badge's shape (`text`, `tone`, `look`, `icon`, `colour`,
 /// `text_colour`); `tooltip` shows while the pointer rests on the row;
 /// `hidden` keeps the row out of the list; `buttons` are icon buttons shown on
-/// the row while the pointer is on it. A row marked with nothing at all takes
-/// the plugin's mark away.
+/// the row while the pointer is on it. A DM's row on the DM home is a room's
+/// row too, and `order` sorts it there, lowest first, before the DMs no plugin
+/// orders (it needs `ui.modify`). A row marked with nothing at all takes the
+/// plugin's mark away.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MarkRow {
@@ -1795,6 +1797,8 @@ pub struct MarkRow {
     pub hidden: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub buttons: Vec<RowButton>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<i32>,
 }
 
 impl MarkRow {

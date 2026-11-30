@@ -446,5 +446,6 @@ pub(super) fn row_mark(request: &call::MarkRow) -> Result<slots::RowMark, String
         tooltip: tooltip.to_owned(),
         hidden: request.hidden,
         buttons,
+        order: request.order,
     })
 }

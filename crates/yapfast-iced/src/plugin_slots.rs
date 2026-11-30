@@ -1361,6 +1361,22 @@ pub fn row_marks<'a>(ctx: Ctx<'a>, room: &'a str, person: Option<&'a str>) -> Ro
 /// A row button's side, as the channel row's own Create invite and Open chat.
 const ROW_BUTTON: f32 = 24.0;
 
+/// The DMs a list shows in the order plugins give (`ui.mark_row` `order`),
+/// lowest first, the rest after them in the order they had.
+pub fn order_dms(
+    state: &yapfast_core::application::AppState,
+    listed: &mut [&yapfast_core::chat::ChatRoom],
+) {
+    let Some(slots) = state
+        .plugin_slots
+        .as_deref()
+        .filter(|slots| slots.marks_rows())
+    else {
+        return;
+    };
+    listed.sort_by_key(|room| slots.row_order(&room.id).map_or((1, 0), |order| (0, order)));
+}
+
 /// Whether a plugin keeps a room's row, or someone's under it, out of the
 /// channel list.
 pub fn row_hidden(

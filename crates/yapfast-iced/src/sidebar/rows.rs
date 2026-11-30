@@ -346,6 +346,10 @@ pub fn sidebar_in(
                 .position(|id| *id == room.id)
                 .unwrap_or(usize::MAX)
         });
+        // Then a plugin's order (`ui.mark_row` `order`), lowest first, over
+        // Discord's pins: the DMs no plugin orders keep their place after.
+        #[cfg(feature = "plugins")]
+        crate::plugin_slots::order_dms(state, &mut listed);
     }
     let server = match navigation {
         Navigation::Server(id) => state.servers.iter().find(|server| &server.id == id),
