@@ -200,6 +200,9 @@ impl Application {
                         None => plugins.forget_identities(),
                     };
                 }
+                // What was forgotten is asked for again, or the names on screen
+                // stay plain until the room's messages or members change.
+                self.plugin_identity_reask = true;
                 let room = self.state.selected.clone().unwrap_or_default();
                 for panel in [false, true] {
                     let shown = if panel {
@@ -918,8 +921,9 @@ impl Application {
         };
         let server = self.state.selected.as_deref().and_then(plugin_server);
         // The people on screen are asked about: a person with a fresh answer
-        // costs a lookup.
-        if messages_new || members_new {
+        // costs a lookup. After a refresh, all of them again.
+        let reask = std::mem::take(&mut self.plugin_identity_reask);
+        if messages_new || members_new || reask {
             let me = self.state.discord_user.clone();
             let mut asked: std::collections::HashSet<String> = std::collections::HashSet::new();
             let mut requests = Vec::new();
