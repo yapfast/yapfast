@@ -474,7 +474,12 @@ impl Shared {
                 crate::slots::Output::SetSlot { plugin, .. }
                 | crate::slots::Output::ClearSlot { plugin, .. }
                 | crate::slots::Output::Decorate { plugin, .. }
-                | crate::slots::Output::MemberBadge { plugin, .. } => plugin,
+                | crate::slots::Output::MemberBadge { plugin, .. }
+                | crate::slots::Output::MarkPlace { plugin, .. }
+                | crate::slots::Output::ClearPlaces { plugin, .. }
+                | crate::slots::Output::Pref { plugin, .. }
+                | crate::slots::Output::MarkRow { plugin, .. }
+                | crate::slots::Output::ClearRows { plugin, .. } => plugin,
             }),
             _ => false,
         };
