@@ -127,9 +127,11 @@ pub fn emoji(text: &str) -> Option<EmojiView> {
         .strip_prefix('<')
         .and_then(|rest| rest.strip_suffix('>'))
         .unwrap_or(text);
+    // `a:` says it moves only before a name and an id: `a:<id>` alone is the
+    // emoji named `a`.
     let (animated, inner) = match inner.strip_prefix("a:") {
-        Some(rest) => (true, rest),
-        None => (false, inner.strip_prefix(':').unwrap_or(inner)),
+        Some(rest) if rest.contains(':') => (true, rest),
+        _ => (false, inner.strip_prefix(':').unwrap_or(inner)),
     };
     if let Some((name, id)) = inner.rsplit_once(':')
         && !name.is_empty()
@@ -232,6 +234,22 @@ mod tests {
             assert!(!still.animated);
         }
         assert_eq!(emoji("a:pog:123").map(|view| view.animated), Some(true));
+        // An emoji named `a`: one colon is a name and an id, never the prefix.
+        for shape in [
+            "a:1500000000000000444",
+            "<:a:1500000000000000444>",
+            ":a:1500000000000000444",
+        ] {
+            let named = emoji(shape).expect(shape);
+            assert_eq!(
+                (named.name.as_str(), named.animated),
+                ("a", false),
+                "{shape}"
+            );
+            assert_eq!(named.key, "a:1500000000000000444", "{shape}");
+        }
+        let moving = emoji("<a:a:1500000000000000444>").expect("an animated `a`");
+        assert_eq!((moving.name.as_str(), moving.animated), ("a", true));
         assert_eq!(emoji(":pog:"), None, "a name alone says no id");
         assert_eq!(emoji("😀").map(|view| view.key), Some("😀".to_owned()));
         assert_eq!(emoji(""), None);

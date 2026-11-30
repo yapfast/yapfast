@@ -2021,7 +2021,9 @@ pub struct MessageGet {
     pub message: String,
 }
 
-/// `messages.history`: a page of a room's timeline, newest first.
+/// `messages.history`: a page of a room's timeline, oldest first, as the
+/// timeline orders it: the newest message of the page is its last. The page
+/// is the newest `limit` messages before `before` (or the newest of all).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MessageHistory {
     pub room: String,

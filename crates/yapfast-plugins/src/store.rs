@@ -674,7 +674,13 @@ impl Store {
             settings.insert(setting.key.clone(), setting.default.clone());
         }
         let path = self.data_dir(plugin).join(SETTINGS);
-        match fs::read_to_string(&path) {
+        // What was saved and isn't written yet is the setting already.
+        let held = crate::settings::pending(&path);
+        let read = match &held {
+            Some(held) => Ok(held.to_string()),
+            None => fs::read_to_string(&path),
+        };
+        match read {
             Ok(text) => match serde_json::from_str::<Value>(&text) {
                 Ok(Value::Object(set)) => {
                     for (key, value) in set {

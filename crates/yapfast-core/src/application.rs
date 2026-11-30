@@ -2851,6 +2851,10 @@ pub struct Application {
     /// [`crate::plugins::dress`].
     #[cfg(feature = "plugins")]
     plugin_dress: Option<crate::application::plugins::Dressed>,
+    /// A plugin asked for its names and pictures to be asked for again
+    /// (`identity.refresh`): the people on screen are, at the next dressing.
+    #[cfg(feature = "plugins")]
+    plugin_identity_reask: bool,
     /// The open conversation's composer caret and selection, as the window
     /// last said them.
     #[cfg(feature = "plugins")]

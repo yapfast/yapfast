@@ -1647,8 +1647,11 @@ impl Store {
         &self.folder
     }
 
-    /// Keeps `values` as `plugin`'s, soon.
+    /// Keeps `values` as `plugin`'s, soon. Until the file holds them, every
+    /// reader of it sees them already ([`pending`]): the next edit, the plugin's
+    /// `settings.get`, the menus that follow a setting.
     pub fn save(&self, plugin: &str, values: &Values) {
+        hold(&path(&self.folder, plugin), values.to_json());
         self.send(Message::Save(plugin.to_owned(), values.clone()));
     }
 
@@ -1758,9 +1761,60 @@ fn write_all(folder: &Path, waiting: &mut BTreeMap<String, Values>) {
     }
 }
 
+/// Values saved but not written yet, by settings file. The write waits
+/// [`DEBOUNCE`] so a slider's drag is one write, and in that time the file is
+/// out of date: an edit read from it lost the one before it.
+static PENDING: std::sync::LazyLock<Mutex<BTreeMap<PathBuf, Json>>> =
+    std::sync::LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+fn hold(path: &Path, json: Json) {
+    PENDING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(path.to_owned(), json);
+}
+
+/// What was saved for the settings file at `path` and isn't in it yet: the
+/// values that win over the file's.
+pub fn pending(path: &Path) -> Option<Json> {
+    PENDING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(path)
+        .cloned()
+}
+
+/// The file at `path` as JSON, with what is saved and not written over it.
+pub fn read_with_pending(path: &Path) -> Option<Json> {
+    let file = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Json>(&text).ok());
+    match (file, pending(path)) {
+        (Some(Json::Object(mut file)), Some(Json::Object(held))) => {
+            file.extend(held);
+            Some(Json::Object(file))
+        }
+        (file, None) => file,
+        (_, held) => held,
+    }
+}
+
 /// Writes one plugin's values, unless the file holds them already.
 pub fn write(folder: &Path, plugin: &str, values: &Values) -> std::io::Result<()> {
     let path = path(folder, plugin);
+    let written = write_at(&path, values);
+    // On disk now: readers go back to the file, unless a newer save came.
+    let json = values.to_json();
+    let mut held = PENDING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if written.is_ok() && held.get(&path) == Some(&json) {
+        held.remove(&path);
+    }
+    written
+}
+
+fn write_at(path: &Path, values: &Values) -> std::io::Result<()> {
     // A key the manifest no longer declares stays in the file, so a plugin
     // that renamed a setting still reads the old value with `settings.saved`.
     let mut json = values.to_json();

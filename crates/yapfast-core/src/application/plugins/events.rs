@@ -167,12 +167,27 @@ impl Application {
             }
             // A plugin said its decorations changed: the rows on screen are
             // asked again.
-            News::Notice(Notice::Redecorate { .. }) => {
+            News::Notice(Notice::Redecorate { plugin }) => {
                 if let Some(plugins) = self.state.plugins.as_mut() {
                     plugins.decorate_again();
                 }
                 if let Some(room) = self.state.selected.clone() {
-                    let items = self.visible_messages.clone();
+                    let mut items = self.visible_messages.clone();
+                    // A row the plugin hid isn't on the screen to be asked
+                    // about: it is asked too, or the hide could never be
+                    // taken back (Hide Messages' /unhide).
+                    if let Some(slots) = self.state.plugin_slots.as_deref()
+                        && let Some(index) = slots
+                            .names()
+                            .iter()
+                            .position(|name| name.id == plugin.as_str())
+                    {
+                        for kept in slots.all_decorations().filter(|kept| kept.plugin == index) {
+                            if !items.contains(&kept.message) {
+                                items.push(kept.message.clone());
+                            }
+                        }
+                    }
                     self.plugins_decorate_visible(&room, &items);
                 }
                 vec![]
@@ -200,6 +215,9 @@ impl Application {
                         None => plugins.forget_identities(),
                     };
                 }
+                // What was forgotten is asked for again, or the names on screen
+                // stay plain until the room's messages or members change.
+                self.plugin_identity_reask = true;
                 let room = self.state.selected.clone().unwrap_or_default();
                 for panel in [false, true] {
                     let shown = if panel {
@@ -918,8 +936,9 @@ impl Application {
         };
         let server = self.state.selected.as_deref().and_then(plugin_server);
         // The people on screen are asked about: a person with a fresh answer
-        // costs a lookup.
-        if messages_new || members_new {
+        // costs a lookup. After a refresh, all of them again.
+        let reask = std::mem::take(&mut self.plugin_identity_reask);
+        if messages_new || members_new || reask {
             let me = self.state.discord_user.clone();
             let mut asked: std::collections::HashSet<String> = std::collections::HashSet::new();
             let mut requests = Vec::new();

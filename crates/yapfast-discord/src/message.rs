@@ -553,6 +553,10 @@ pub struct Reaction {
     pub emoji: String,
     pub count: usize,
     pub me: bool,
+    /// A custom emoji that moves, as the message's reactions say. A new one a
+    /// live event adds says nothing of it, and is taken as still.
+    #[serde(default)]
+    pub animated: bool,
 }
 
 impl Message {
@@ -640,6 +644,7 @@ impl Message {
                 emoji: emoji.to_owned(),
                 count: 1,
                 me,
+                animated: false,
             }),
             None => {}
         }
@@ -914,6 +919,7 @@ pub fn parse(value: &Value) -> Option<Message> {
                 emoji,
                 count: reaction["count"].as_u64().unwrap_or(1) as usize,
                 me: reaction["me"].as_bool().unwrap_or(false),
+                animated: reaction["emoji"]["animated"].as_bool().unwrap_or(false),
             })
         })
         .collect();
@@ -2794,6 +2800,7 @@ mod tests {
             "reactions": [
                 {"emoji": {"id": null, "name": "👍"}, "count": 2, "me": true},
                 {"emoji": {"id": "5", "name": "pog"}, "count": 1, "me": false},
+                {"emoji": {"id": "6", "name": "party", "animated": true}, "count": 2, "me": false},
             ],
         }))
         .unwrap();
@@ -2830,6 +2837,8 @@ mod tests {
         assert_eq!(message.attachments[0].video_url, None);
         assert_eq!(message.reactions[1].key, ":pog:");
         assert_eq!(message.reactions[1].emoji, "pog:5");
+        assert!(!message.reactions[1].animated, "a still emoji is still");
+        assert!(message.reactions[2].animated, "a moving one says so");
         assert_eq!(message.timestamp(), 1_730_014_552);
 
         let mut message = message;
@@ -2840,7 +2849,7 @@ mod tests {
         );
         message.react("pog", "pog:5", false, false);
         message.react(":pog:", "pog:5", false, false);
-        assert_eq!(message.reactions.len(), 1);
+        assert_eq!(message.reactions.len(), 2, "pog went; party stays");
 
         // This account's reaction counts once, however often the gateway
         // says it was added or removed.

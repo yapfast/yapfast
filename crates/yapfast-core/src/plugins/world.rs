@@ -1045,6 +1045,14 @@ mod tests {
             .history("discord:1:2", Some("3"), Some(10))
             .expect("the open room");
         assert_eq!(page.len(), 2, "`before` stops at the message it names");
+        // As call.rs says: the newest `limit`, still oldest first.
+        let newest: Vec<String> = world
+            .history("discord:1:2", None, Some(2))
+            .expect("the open room")
+            .into_iter()
+            .map(|view| view.body)
+            .collect();
+        assert_eq!(newest, ["two", "three"], "the newest two, the newest last");
         assert_eq!(
             world.history("discord:1:3", None, None),
             None,
