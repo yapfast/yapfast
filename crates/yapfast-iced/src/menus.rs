@@ -1123,6 +1123,7 @@ pub fn menu_key(app: &mut App, key: &keyboard::Key, named: Option<key::Named>) -
     };
     let plain = !app.modifiers.command() && !app.modifiers.alt();
     if plain
+        && app.layout.reaction_digits
         && menu.side.is_none()
         && menu.sub_lit.is_none()
         && let Some(item) = menu.item.clone()
@@ -1316,7 +1317,9 @@ impl<'a> View<'a> {
             // The quick reactions: the field's ground, lifted under the
             // pointer.
             let (ground, lifted) = (theme.field, blend(theme.field, theme.wash(0.12)));
-            // Each with its key, 1 to 4, small in its corner.
+            // Each with its key, 1 to 4, small in its corner, where
+            // Settings → Messages turned the keys on.
+            let digits = self.cx.layout.reaction_digits;
             for (place, key) in menu.reactions.iter().enumerate() {
                 let button = crate::suggest::emoji_button(
                     self.cx,
@@ -1335,7 +1338,11 @@ impl<'a> View<'a> {
                 .padding(Padding::ZERO.right(4).bottom(1))
                 .align_right(44.0)
                 .align_bottom(44.0);
-                quick = quick.push(stack![button, digit]);
+                quick = quick.push(if digits {
+                    stack![button, digit].into()
+                } else {
+                    button
+                });
             }
             rows = rows.push(quick);
         }

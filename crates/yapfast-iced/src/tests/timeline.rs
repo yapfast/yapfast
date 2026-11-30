@@ -375,7 +375,7 @@ fn a_messages_menu_shows_its_rows_keys_and_takes_them() {
 }
 
 #[test]
-fn the_digits_pick_a_messages_menus_quick_reactions() {
+fn the_digits_pick_a_messages_menus_quick_reactions_when_turned_on() {
     let (mut app, _folder) = preview();
     let text = "Yep. I should be free after dinner.";
     let mine = |app: &crate::app::App| -> Vec<String> {
@@ -398,13 +398,25 @@ fn the_digits_pick_a_messages_menus_quick_reactions() {
             .collect()
     };
     let quick = |app: &crate::app::App| app.win.menu.as_ref().expect("a menu").reactions.clone();
+    let two = |app: &mut crate::app::App| {
+        let _ = app.update(Message::Key(
+            keyboard::Key::Character("2".into()),
+            Default::default(),
+        ));
+    };
+    // Off unless Settings → Messages turns them on.
+    interact(&mut app, |ui| right_click(ui, text));
+    assert!(!shows(&app, "2"), "no digits while off");
+    two(&mut app);
+    assert!(app.win.menu.is_some(), "2 does nothing while off");
+    assert!(mine(&app).is_empty());
+    let _ = app.update(Message::Menu(crate::menus::Event::Close));
+
+    app.layout.reaction_digits = true;
     interact(&mut app, |ui| right_click(ui, text));
     assert!(shows(&app, "2"), "the second's key shows in its corner");
     let second = quick(&app)[1].clone();
-    let _ = app.update(Message::Key(
-        keyboard::Key::Character("2".into()),
-        Default::default(),
-    ));
+    two(&mut app);
     assert!(app.win.menu.is_none());
     assert_eq!(mine(&app), std::slice::from_ref(&second));
 

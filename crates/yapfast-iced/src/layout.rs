@@ -103,6 +103,9 @@ pub struct Layout {
     /// Holding Alt over a channel or DM in the sidebar peeks at its newest
     /// messages; off unless turned on.
     pub peek_channels: bool,
+    /// With a message's menu open, 1 to 4 add its quick reactions, each
+    /// numbered in its corner; off unless turned on.
+    pub reaction_digits: bool,
     /// The DM list's search is Discord's "Find or start a conversation"
     /// button, which opens the quick switcher, instead of a filter; off
     /// unless turned on.

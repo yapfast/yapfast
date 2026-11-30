@@ -164,8 +164,9 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   its link, F forwards, T opens or starts its thread, U or Alt+Enter marks a
   Discord message unread and Escape returns to the composer. A message's right-click menu shows the
   same keys at its rows' right ends, as Slack's does, and pressing one while
-  it's open chooses that row; 1 to 4 add its four quick reactions, each
-  numbered in its corner.
+  it's open chooses that row. With "Number keys for quick reactions" on in
+  Settings > Messages (off by default), 1 to 4 add its four quick reactions,
+  each numbered in its corner.
 - Type where no field takes it, as after a menu closes, and the key goes to the
   end of the composer used last, the channel's or the thread's beside it, which
   takes the focus, as in Discord; Backspace and Delete too, and Tab with nothing
