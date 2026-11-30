@@ -240,8 +240,8 @@ slash command, where one may write, is written in the composer
   composer lands on the newest, lit with its hover bar and a 3 px
   marigold edge down its left (`Lanes::keyed`); the arrows, Page
   Up and Down, Home and End step; Enter (or the Menu key, or Shift+F10)
-  opens its menu, + reacts, R replies, E edits, P pins or unpins,
-  Delete or Backspace deletes, C copies,
+  opens its menu, A or + reacts, R replies, E edits, P pins or unpins,
+  Delete or Backspace deletes, C copies, L copies its link,
   F forwards, T opens or starts its thread, U or Alt+Enter marks it
   unread, and Escape goes back to the composer. The message's menu shows
   these keys at its rows' ends (`MenuRow::shortcut`, drawn muted by the

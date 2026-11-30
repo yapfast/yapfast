@@ -279,7 +279,7 @@ pub struct MenuRow {
 /// message stepped on with the keyboard (`timeline/keys.rs`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Shortcut {
-    /// A character, lowercase; `+` takes `=` too, as its unshifted key.
+    /// A letter, lowercase.
     Char(char),
     /// Delete, or Backspace.
     Delete,
@@ -300,7 +300,6 @@ impl Shortcut {
             (Self::Delete, keyboard::Key::Named(named)) => {
                 matches!(named, key::Named::Delete | key::Named::Backspace)
             }
-            (Self::Char('+'), keyboard::Key::Character(text)) => text == "+" || text == "=",
             (Self::Char(c), keyboard::Key::Character(text)) => text.to_lowercase().chars().eq([c]),
             _ => false,
         }
@@ -480,7 +479,7 @@ pub fn open_menu(app: &mut App, index: usize, at: Point) -> Task<Message> {
     if reacts {
         rows.push(
             row(MenuAct::AddReaction, "Add reaction", Icon::SmilePlus)
-                .shortcut(Shortcut::Char('+')),
+                .shortcut(Shortcut::Char('a')),
         );
     }
     if !message.reactions.is_empty() {
@@ -549,7 +548,9 @@ pub fn open_menu(app: &mut App, index: usize, at: Point) -> Task<Message> {
     }
     let link = state.message_link(&message.item);
     if link.is_some() {
-        rows.push(row(MenuAct::CopyLink, "Copy Message Link", Icon::Chain));
+        rows.push(
+            row(MenuAct::CopyLink, "Copy Message Link", Icon::Chain).shortcut(Shortcut::Char('l')),
+        );
     }
     if message.can_delete && writes {
         rows.push(MenuRow {
