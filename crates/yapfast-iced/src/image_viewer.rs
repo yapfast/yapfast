@@ -509,8 +509,13 @@ pub(crate) fn media_menu(app: &mut App, item: String, index: usize, video: bool)
     // as its attachment (`<message>:<index>`), a sticker by its id.
     #[cfg(feature = "plugins")]
     {
+        // The picture as `<message>:<index>`, the message by the id every
+        // surface names it with (`d:<id>`), not an own message's row nonce.
         let attachment = app.client.state().message(&item).and_then(|message| {
-            Some((message.id.clone(), message.attachments.get(index)?.clone()))
+            Some((
+                message.item.clone(),
+                message.attachments.get(index)?.clone(),
+            ))
         });
         if let Some((message, attachment)) = attachment {
             let sticker = (attachment.placement == yapfast_core::chat::Placement::Sticker)

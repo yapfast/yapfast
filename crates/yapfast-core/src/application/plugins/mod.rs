@@ -1398,7 +1398,10 @@ pub(crate) fn message_view(
         display_name: None,
         own,
         bot: message.bot,
-        avatar: None,
+        avatar: crate::plugins::world::web_avatar(Some(&discord.avatar(
+            (guild != yapfast_discord::ready::PRIVATE).then_some(guild),
+            &message.author_id,
+        ))),
     };
     // The message as the timeline names it, `d:<id>`, which is what
     // `messages.get`, a decoration, a menu row and every call about a message
@@ -1407,9 +1410,9 @@ pub(crate) fn message_view(
         id: format!("d:{}", message.id),
         room: room.to_owned(),
         author,
-        // As Discord wrote it, its mentions still as `<@id>`: a plugin that
-        // wants names calls `people.get`, rather than guessing at Markdown.
-        body: message.content.clone(),
+        // The text as the timeline shows it, names for its mentions, and as
+        // Discord wrote it: the same two a message of the open room has.
+        body: discord.render(server.map(|held| &*held.server), &message.content),
         body_raw: message.content.clone(),
         at: message.timestamp() * 1000,
         edited: message.edited,
@@ -1422,7 +1425,8 @@ pub(crate) fn message_view(
             .iter()
             .enumerate()
             .map(|(index, file)| yapfast_plugin_api::event::AttachmentView {
-                id: format!("{}:{index}", message.id),
+                // `<message>:<index>`, the message as every surface names it.
+                id: format!("d:{}:{index}", message.id),
                 name: file.name.clone(),
                 bytes: file.size.unwrap_or_default(),
                 media: file.url.to_string(),
@@ -2964,7 +2968,7 @@ mod tests {
         assert_eq!(
             answer,
             HostReturn::Ok(serde_json::json!([
-                { "emoji": "👍", "count": 2, "me": true }
+                { "emoji": "👍", "key": "👍", "count": 2, "me": true }
             ]))
         );
 
@@ -3019,6 +3023,140 @@ mod tests {
                 "no permission there, so no change"
             );
         }
+    }
+
+    /// One id per kind: a decorator is told who wrote a row by the person id
+    /// every other surface sends, beside the name the row shows, and the text
+    /// as Discord holds it.
+    #[test]
+    fn a_decorator_is_told_the_author_by_id() {
+        let mut message = a_message("d:5");
+        message.sender = "discord:2222".into();
+        message.author = "Bob".into();
+        message.body = "hi :pog:".into();
+        message.emoji = vec![crate::chat::CustomEmoji {
+            text: ":pog:".into(),
+            id: "10".into(),
+            animated: false,
+            usable: true,
+            picture: String::new(),
+        }];
+        let request = super::events::decorate_request("discord:1:2", &message);
+        assert_eq!(request.author, "2222", "never the name");
+        assert_eq!(request.author_name, "Bob");
+        assert_eq!(request.body, "hi :pog:");
+        assert_eq!(request.body_raw, "hi <:pog:10>");
+        assert_eq!(request.message, "d:5");
+    }
+
+    /// The account is named by its Discord id, as its messages name it, and
+    /// `account_ready` waits for that id rather than saying `Discord`.
+    #[test]
+    fn a_plugin_is_given_the_accounts_own_id() {
+        let mut app = Application::default();
+        app.apply(Event::Connected {
+            user: "Discord".into(),
+            trusted: true,
+            storage: "test",
+        });
+        assert_eq!(super::events::plugin_account(&app.state), None);
+        assert_eq!(
+            app.plugin_account_waiting,
+            Some(true),
+            "account_ready waits for Discord to say whose account it is"
+        );
+        app.state.discord_user = Some("1111".into());
+        assert_eq!(
+            super::events::plugin_account(&app.state).as_deref(),
+            Some("1111")
+        );
+        let matrix = unread_and_a_discord_dm();
+        assert_eq!(
+            super::events::plugin_account(&matrix.state).as_deref(),
+            Some("1"),
+            "the Discord account's id, when there is one"
+        );
+    }
+
+    /// `messages.react` takes an emoji in every shape a plugin is handed one,
+    /// and adds or takes away only when asked to.
+    #[test]
+    fn a_reaction_takes_every_shape_and_adds_only_when_asked() {
+        let mut message = a_message("m1");
+        message.reactions = vec![crate::chat::Reaction {
+            key: "👍".into(),
+            count: 2,
+            mine: true,
+        }];
+        message.emoji = vec![crate::chat::CustomEmoji {
+            text: ":pog:".into(),
+            id: "10".into(),
+            animated: true,
+            usable: true,
+            picture: String::new(),
+        }];
+        let mut app = with_message(message);
+        let react = |emoji: &str, add: Option<bool>| crate::plugins::state::AppCall::React {
+            room: "dm".into(),
+            message: "m1".into(),
+            emoji: emoji.into(),
+            add,
+        };
+        let sent = |effects: &[AppEffect]| match effects {
+            [AppEffect::Backend(Command::React { key, .. })] => Some(key.clone()),
+            _ => None,
+        };
+        for shape in ["pog:10", "<a:pog:10>", "a:pog:10", ":pog:"] {
+            let (effects, answer) = app.plugins_call(&plugin(), react(shape, Some(true)));
+            assert!(matches!(answer, HostReturn::Ok(_)), "{shape}");
+            assert_eq!(sent(&effects).as_deref(), Some("pog:10"), "{shape}");
+        }
+        let (effects, answer) = app.plugins_call(&plugin(), react("👍", Some(true)));
+        assert!(matches!(answer, HostReturn::Ok(_)));
+        assert!(effects.is_empty(), "given already, so adding leaves it");
+        let (effects, _) = app.plugins_call(&plugin(), react("👍", Some(false)));
+        assert_eq!(sent(&effects).as_deref(), Some("👍"), "taken away");
+        let (effects, _) = app.plugins_call(&plugin(), react("👍", None));
+        assert_eq!(sent(&effects).as_deref(), Some("👍"), "a toggle as before");
+        let (effects, answer) = app.plugins_call(&plugin(), react(":nope:", None));
+        assert!(effects.is_empty());
+        assert!(
+            matches!(answer, HostReturn::Error { .. }),
+            "no emoji of that name"
+        );
+    }
+
+    /// A server by the bare guild `servers.list` hands out is the one its
+    /// calls reach, as `discord:<guild>` still is.
+    #[test]
+    fn a_server_is_reached_by_its_bare_id() {
+        let mut app = connected();
+        app.apply(Event::Rooms(crate::chat::RoomIndex {
+            rooms: vec![preview_room("dm", "DM", true, 2)],
+            servers: vec![crate::chat::ChatServer {
+                id: "discord:10".into(),
+                name: "Friends".into(),
+                discord: true,
+                ..Default::default()
+            }],
+        }));
+        for place in ["10", "discord:10"] {
+            let (_, answer) = app.plugins_call(
+                &plugin(),
+                crate::plugins::state::AppCall::MarkRead { room: place.into() },
+            );
+            assert!(matches!(answer, HostReturn::Ok(_)), "{place} is the server");
+        }
+        let (_, answer) = app.plugins_call(
+            &plugin(),
+            crate::plugins::state::AppCall::MarkRead { room: "99".into() },
+        );
+        assert!(
+            matches!(answer, HostReturn::Error { .. }),
+            "a guild the account isn't in is refused"
+        );
+        assert_eq!(app.plugin_place("10"), "discord:10");
+        assert_eq!(app.plugin_place("99"), "99", "a guild the account isn't in");
     }
 
     /// Audio: what isn't a sound, and words that aren't any, are refused here

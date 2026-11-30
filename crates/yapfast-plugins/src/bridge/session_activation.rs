@@ -61,7 +61,44 @@ impl Session {
                 budget: ACTIVATE_TIMEOUT,
             },
         );
+        if !self.starting_for_room {
+            self.tell_the_room(shared, plugin);
+        }
         Started::Asked(id)
+    }
+
+    /// Tells a plugin starting now which conversation is open, as the
+    /// `room_selected` it would have heard had it been running when the person
+    /// opened it, with `start: true`: a plugin started by a menu click, a
+    /// keybind or a restart otherwise has no room until the person moves.
+    /// Only a plugin that listens for `room_selected` (and may, with
+    /// `servers.read`) is told; the frame follows the activation's, so the
+    /// instance is up when it comes, and goes before whatever woke it.
+    pub(super) fn tell_the_room(&mut self, shared: &Shared, plugin: &PluginId) {
+        let Some(room) = shared.world.selected() else {
+            return;
+        };
+        let mut payload = serde_json::to_value(&room).unwrap_or_default();
+        if let serde_json::Value::Object(fields) = &mut payload {
+            fields.insert("room_name".to_owned(), room.name.clone().into());
+            fields.insert("start".to_owned(), true.into());
+        }
+        let event = yapfast_plugin_api::event::EventEnvelope {
+            kind: EventKind::RoomSelected,
+            network: room.network,
+            at: super::supervisor_state::now_ms(),
+            room: Some(room.id.clone()),
+            author: None,
+            own: false,
+            payload,
+        };
+        if !shared.registry().subscribers(&event).contains(plugin) {
+            return;
+        }
+        if let Some(event) = SharedEvent::new(event) {
+            let payload = event_payload(plugin, std::slice::from_ref(&event));
+            self.write(FrameKind::Event, 0, payload);
+        }
     }
 
     /// Hands the helper a plugin's settings and, when it may keep things and

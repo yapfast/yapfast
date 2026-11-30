@@ -239,7 +239,15 @@ fn place_menu(
             granted: &granted,
         };
         crate::plugins_ui::edit_rows(&overrides, target, &subject, &mut rows);
-        rows.extend(crate::plugins_ui::rows(&overrides, target, &subject, id));
+        // A server as `servers.list` and `room_selected` name it, the bare
+        // guild, rather than the rail's own `discord:<guild>`.
+        let target_id = match target {
+            Target::Server | Target::ServerHeader => yapfast_plugin_api::shapes::server(id),
+            _ => id,
+        };
+        rows.extend(crate::plugins_ui::rows(
+            &overrides, target, &subject, target_id,
+        ));
     }
     // A server's menu, and a DM's, end with Plugins: the plugins that are on
     // fold open under it, each turned on or off there (any DM's turns it for

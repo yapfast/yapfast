@@ -18,6 +18,7 @@ fn a_decorator_is_asked_about_the_rows_on_screen_and_answers_with_a_tree() {
         own: false,
         pinned: false,
         stickers: Vec::new(),
+        ..Default::default()
     };
     runtime().block_on(session.on_command(
         &shared,
@@ -114,6 +115,7 @@ fn a_decoration_that_doesnt_check_out_draws_nothing() {
                 own: false,
                 pinned: false,
                 stickers: Vec::new(),
+                ..Default::default()
             },
         },
     ));
@@ -299,6 +301,8 @@ fn a_click_reaches_the_plugin_that_drew_the_row() {
             input: yapfast_plugin_api::message::InputEvent::Menu {
                 action: "wave".to_owned(),
                 target: "person-1".to_owned(),
+                room: None,
+                emoji: None,
             },
         },
     ));
@@ -319,6 +323,8 @@ fn a_click_reaches_the_plugin_that_drew_the_row() {
         yapfast_plugin_api::message::InputEvent::Menu {
             action: "wave".to_owned(),
             target: "person-1".to_owned(),
+            room: None,
+            emoji: None,
         }
     );
     assert_eq!(handed.kind, FrameKind::Request);

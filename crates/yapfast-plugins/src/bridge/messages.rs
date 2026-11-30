@@ -213,6 +213,8 @@ pub enum AppCall {
         room: String,
         message: String,
         emoji: String,
+        /// Only add (`true`) or only take away (`false`); none toggles.
+        add: Option<bool>,
     },
     JumpTo {
         room: String,

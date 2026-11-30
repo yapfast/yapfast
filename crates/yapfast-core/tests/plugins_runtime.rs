@@ -206,6 +206,7 @@ fn a_decorator_is_asked_and_drawing_nothing_leaves_the_row_plain() {
         own: false,
         pinned: false,
         stickers: Vec::new(),
+        ..Default::default()
     }]);
 
     // The ask starts the instance, which is the proof the request reached the

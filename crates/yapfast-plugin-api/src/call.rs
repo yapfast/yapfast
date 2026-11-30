@@ -1191,7 +1191,13 @@ pub struct MessageRef {
 pub struct ReactMessage {
     pub room: String,
     pub message: String,
+    /// `name:id` or the unicode character; `<:name:id>`, `<a:name:id>` and
+    /// `:name:` (a custom emoji the message or the room has) are taken too.
     pub emoji: String,
+    /// `true` adds the reaction and leaves one already given, `false` takes
+    /// it away and leaves none; without it the call toggles, as a click does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add: Option<bool>,
 }
 
 /// `composer.get_draft` and `composer.set_draft`'s room.
@@ -1363,8 +1369,13 @@ pub struct AddSticker {
 /// Yapfast holds has it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReactionCount {
-    /// The emoji as Discord writes it in the message's `reactions`.
+    /// The emoji's one id: `name:id` for a custom emoji, the character for
+    /// a unicode one, as `reaction_add` and `messages.react` name it.
     pub emoji: String,
+    /// The reaction as the message's chips name it, `:name:` for a custom
+    /// emoji, which earlier builds sent as `emoji`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub key: String,
     pub count: u64,
     /// Whether this account gave it.
     #[serde(default)]

@@ -77,14 +77,19 @@ impl Application {
                 room,
                 message,
                 body,
-            } => (
-                vec![AppEffect::Backend(Command::Edit {
-                    room,
-                    item: message,
-                    body,
-                })],
-                done,
-            ),
+            } => {
+                // Wired as a send is: `@Name` and `:emoji:` become Discord's
+                // `<@id>` and `<:name:id>`, and raw tags go as they are.
+                let body = self.outgoing_body(&room, &body, Vec::new());
+                (
+                    vec![AppEffect::Backend(Command::Edit {
+                        room,
+                        item: message,
+                        body,
+                    })],
+                    done,
+                )
+            }
             AppCall::Delete { room, message } => (
                 vec![AppEffect::Backend(Command::Delete {
                     room,
@@ -96,14 +101,32 @@ impl Application {
                 room,
                 message,
                 emoji,
-            } => (
-                vec![AppEffect::Backend(Command::React {
-                    room,
-                    item: message,
-                    key: emoji,
-                })],
-                done,
-            ),
+                add,
+            } => {
+                // One emoji whatever shape it came in, and a reaction that is
+                // there already (or isn't) left as asked.
+                let Some((key, mine)) = self.plugin_reaction(&message, &emoji) else {
+                    return (
+                        Vec::new(),
+                        HostReturn::Error {
+                            message: format!(
+                                "`{emoji}` isn't an emoji this message or this account has"
+                            ),
+                        },
+                    );
+                };
+                if add.is_some_and(|add| add == mine) {
+                    return (Vec::new(), done);
+                }
+                (
+                    vec![AppEffect::Backend(Command::React {
+                        room,
+                        item: message,
+                        key,
+                    })],
+                    done,
+                )
+            }
             AppCall::JumpTo { room, message } => (
                 self.dispatch(AppAction::JumpInRoom {
                     room,
@@ -255,13 +278,17 @@ impl Application {
                 Err(message) => (Vec::new(), HostReturn::Error { message }),
             },
             AppCall::MarkRead { room } => match self.listed_place(&room) {
-                true => (self.dispatch(AppAction::MarkRead(room)), done),
+                true => (
+                    self.dispatch(AppAction::MarkRead(self.plugin_place(&room))),
+                    done,
+                ),
                 false => (Vec::new(), not_listed(&room)),
             },
             AppCall::SetMute { room, muting } => {
                 if !self.listed_place(&room) {
                     return (Vec::new(), not_listed(&room));
                 }
+                let room = self.plugin_place(&room);
                 // A conversation is muted through its own menu, and a channel
                 // or a server through its notifications, as each does when a
                 // person picks Mute.
@@ -278,7 +305,10 @@ impl Application {
                 (effects, done)
             }
             AppCall::OpenRoom { room } => match self.listed_place(&room) {
-                true => (self.dispatch(AppAction::Open(room)), done),
+                true => (
+                    self.dispatch(AppAction::Open(self.plugin_place(&room))),
+                    done,
+                ),
                 false => (Vec::new(), not_listed(&room)),
             },
             AppCall::OpenProfile { person, server } => {
@@ -369,7 +399,20 @@ impl Application {
                         held.reactions
                             .iter()
                             .map(|reaction| ReactionCount {
-                                emoji: reaction.key.clone(),
+                                // `name:id` for a custom emoji, from the
+                                // message's own emoji, as every other call
+                                // and event names one.
+                                emoji: held
+                                    .emoji
+                                    .iter()
+                                    .find(|known| known.text == reaction.key)
+                                    .map_or_else(
+                                        || reaction.key.clone(),
+                                        |known| {
+                                            format!("{}:{}", known.text.trim_matches(':'), known.id)
+                                        },
+                                    ),
+                                key: reaction.key.clone(),
                                 count: reaction.count as u64,
                                 me: reaction.mine,
                             })
@@ -391,19 +434,30 @@ impl Application {
                 invites,
                 dms,
                 hours,
-            } => answered(self.plugin_pause_invites(&server, invites, dms, hours)),
+            } => answered(self.plugin_pause_invites(
+                &self.plugin_place(&server),
+                invites,
+                dms,
+                hours,
+            )),
             AppCall::AddEmoji {
                 server,
                 name,
                 image,
-            } => answered(self.plugin_add_emoji(&server, &name, &image)),
+            } => answered(self.plugin_add_emoji(&self.plugin_place(&server), &name, &image)),
             AppCall::AddSticker {
                 server,
                 name,
                 tags,
                 description,
                 image,
-            } => answered(self.plugin_add_sticker(&server, &name, &tags, &description, &image)),
+            } => answered(self.plugin_add_sticker(
+                &self.plugin_place(&server),
+                &name,
+                &tags,
+                &description,
+                &image,
+            )),
             AppCall::PlaySound { sound, volume } => {
                 match crate::plugins::audio::play(sound, volume) {
                     // Whose sound it is shows while it plays, so a noise from
@@ -678,10 +732,67 @@ impl Application {
     }
 
     pub(crate) fn listed_place(&self, place: &str) -> bool {
+        let place = self.plugin_place(place);
+        let place = place.as_str();
         self.state.rooms.iter().any(|room| room.id == place)
             || self.state.servers.iter().any(|server| server.id == place)
             || self.state.is_folder(place)
             || self.state.is_category(place)
+    }
+
+    /// A place a plugin names as Yapfast's own lists hold it: a server by the
+    /// bare guild every surface sends is `discord:<guild>` there; a room, a
+    /// folder or a category is already that.
+    pub(crate) fn plugin_place(&self, place: &str) -> String {
+        if yapfast_plugin_api::shapes::snowflake(place) {
+            let server = crate::discord::server_id(place);
+            if self.state.servers.iter().any(|known| known.id == server) {
+                return server;
+            }
+        }
+        place.to_owned()
+    }
+
+    /// The emoji `messages.react` sends for a plugin, in whichever shape it
+    /// named one (`name:id`, `<:name:id>`, `<a:name:id>`, `:name:`, the
+    /// character), and whether this account's reaction with it is on the
+    /// message already. A `:name:` is the message's own emoji of that name, or
+    /// one this account may use; none when neither has it.
+    pub(super) fn plugin_reaction(&self, message: &str, emoji: &str) -> Option<(String, bool)> {
+        let held = self.state.message(message);
+        let mine = |key: &str| {
+            held.is_some_and(|held| {
+                held.reactions
+                    .iter()
+                    .any(|reaction| reaction.key == key && reaction.mine)
+            })
+        };
+        if let Some(view) = yapfast_plugin_api::shapes::emoji(emoji) {
+            let shown = match &view.id {
+                Some(_) => format!(":{}:", view.name),
+                None => view.key.clone(),
+            };
+            return Some((view.key, mine(&shown)));
+        }
+        let named = emoji.trim();
+        let found = held
+            .and_then(|held| held.emoji.iter().find(|known| known.text == named))
+            .map(|known| (known.text.clone(), known.id.clone()))
+            .or_else(|| {
+                self.usable_emoji()
+                    .into_iter()
+                    .flat_map(|set| set.emoji)
+                    .find(|known| known.text == named)
+                    .map(|known| (known.text, known.id))
+            });
+        match found {
+            Some((text, id)) => Some((format!("{}:{id}", text.trim_matches(':')), mine(&text))),
+            // A reaction the message shows by that name is one Discord knows.
+            None if held.is_some_and(|held| held.reactions.iter().any(|r| r.key == named)) => {
+                Some((named.to_owned(), mine(named)))
+            }
+            None => None,
+        }
     }
 
     /// Whether this Yapfast can change a Discord account at all: it is linked,
@@ -1022,10 +1133,12 @@ fn with_items(request: crate::plugins::state::AppCall) -> crate::plugins::state:
             room,
             message,
             emoji,
+            add,
         } => AppCall::React {
             message: message_item(&room, &message),
             room,
             emoji,
+            add,
         },
         AppCall::JumpTo { room, message } => AppCall::JumpTo {
             message: message_item(&room, &message),

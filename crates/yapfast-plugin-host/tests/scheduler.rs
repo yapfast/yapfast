@@ -2123,6 +2123,8 @@ fn what_a_person_clicked_reaches_the_plugin_that_drew_it() {
         input: yapfast_plugin_api::message::InputEvent::Menu {
             action: "wave".to_owned(),
             target: "person-1".to_owned(),
+            room: None,
+            emoji: None,
         },
     });
 

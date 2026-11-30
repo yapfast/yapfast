@@ -271,8 +271,17 @@ pub enum InputEvent {
     Menu {
         /// The row's `action`, as the manifest declares it.
         action: String,
-        /// What the menu was about: a person's, conversation's or server's id.
+        /// What the menu was about, by the id every surface sends of it
+        /// (`docs/plugins/abi.md`, "Ids"): a person's, a conversation's, a
+        /// server's, a message's, an emoji's `name:id`.
         target: String,
+        /// The conversation open when the row was chosen, so a plugin started
+        /// by the click knows where the person is.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        room: Option<String>,
+        /// For an emoji's menu: the emoji the target names, with its picture.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        emoji: Option<crate::shapes::EmojiView>,
     },
     /// A widget the plugin drew was clicked or changed.
     Widget {
@@ -1183,14 +1192,23 @@ mod decoration_tests {
 ///
 /// It is the row's own summary and no more: a plugin that wants the whole
 /// message reads it with `messages.get`, which is what `messages.read` is for.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DecorateRequest {
     pub room: String,
     pub message: String,
-    /// Who wrote it, by id.
+    /// Who wrote it, by id: the person id every surface sends (a bare
+    /// Discord snowflake), never their name.
     pub author: String,
-    /// What it says, before any plugin changed the display.
+    /// The name the row shows for them, which two people may share.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub author_name: String,
+    /// What it says, before any plugin changed the display: names for its
+    /// mentions, `:name:` for its custom emoji, as the row shows it.
     pub body: String,
+    /// What it says as Discord holds it: `<@id>`, `<@&role>`, `<#channel>`,
+    /// `<:name:id>` and `<a:name:id>`, as `MessageView::body_raw` has it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub body_raw: String,
     /// Whether this account wrote it.
     pub own: bool,
     /// Among its conversation's pinned messages.

@@ -72,11 +72,16 @@ impl Bridge {
                 plugin,
                 action,
                 target,
+                emoji,
             } => (
                 plugin.clone(),
                 yapfast_plugin_api::message::InputEvent::Menu {
                     action: action.clone(),
                     target: target.clone(),
+                    // Where the person is: a plugin a menu row starts has
+                    // heard of no room change yet.
+                    room: self.shared.world.selected().map(|room| room.id),
+                    emoji: emoji.clone(),
                 },
             ),
             crate::Input::Widget {

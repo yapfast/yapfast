@@ -652,9 +652,7 @@ fn overwrites_and_hidden_channels_need_servers_read() {
             AppCall::More(MoreCall::Overwrites {
                 room: "discord:1:2".into()
             }),
-            AppCall::More(MoreCall::HiddenRooms {
-                server: "discord:1".into()
-            }),
+            AppCall::More(MoreCall::HiddenRooms { server: "1".into() }),
         ]
     );
 }
@@ -753,7 +751,7 @@ fn a_channel_is_made_with_discords_body() {
         handed,
         [
             AppCall::More(MoreCall::ChannelCreate {
-                server: "discord:1".into(),
+                server: "1".into(),
                 body: serde_json::json!({
                     "name": "Copy", "type": 4,
                     "permission_overwrites": [{ "id": "1", "type": 0, "allow": "0", "deny": "1024" }]

@@ -131,7 +131,7 @@ pub(super) fn curated_actions()
             serde_json::json!({ "server": "discord:1", "person": "2", "action": "kick" }),
             Some(Capability::ServersManage),
             AppCall::Moderate(call::Moderate {
-                server: "discord:1".into(),
+                server: "1".into(),
                 person: "2".into(),
                 action: "kick".into(),
                 ..Default::default()
@@ -225,7 +225,7 @@ pub(super) fn curated_actions()
             serde_json::json!({ "server": "discord:1", "invites": true, "hours": 1 }),
             Some(Capability::ServersManage),
             AppCall::PauseInvites {
-                server: "discord:1".into(),
+                server: "1".into(),
                 invites: true,
                 dms: false,
                 hours: 1,
@@ -236,7 +236,7 @@ pub(super) fn curated_actions()
             serde_json::json!({ "server": "discord:1", "name": "bug", "image_base64": picture }),
             Some(Capability::ServersManage),
             AppCall::AddEmoji {
-                server: "discord:1".into(),
+                server: "1".into(),
                 name: "bug".into(),
                 image: vec![0x89, b'P', b'N', b'G'],
             },
@@ -246,7 +246,7 @@ pub(super) fn curated_actions()
             serde_json::json!({ "server": "discord:1", "name": "bug", "image_base64": picture }),
             Some(Capability::ServersManage),
             AppCall::AddSticker {
-                server: "discord:1".into(),
+                server: "1".into(),
                 name: "bug".into(),
                 tags: String::new(),
                 description: String::new(),

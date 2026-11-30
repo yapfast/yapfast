@@ -167,12 +167,24 @@ pub(super) fn reactions<'a>(
                 )))
                 .interaction(iced::mouse::Interaction::Pointer);
         }
-        // What plugins add about the emoji, by its key (`<:name:id>` or the
-        // character).
+        // What plugins add about the emoji: a custom one by its markup
+        // (`<:name:id>`, `<a:name:id>`), from the message's own emoji, which
+        // the menu hands on as `name:id`; a unicode one by its character.
         #[cfg(feature = "plugins")]
         let chip = chip.on_right_press(Message::PluginRows(
             yapfast_core::plugins::ui::Target::Emoji,
-            reaction.key.clone(),
+            message
+                .emoji
+                .iter()
+                .find(|known| known.text == reaction.key)
+                .map_or_else(
+                    || reaction.key.clone(),
+                    |known| {
+                        let name = known.text.trim_matches(':');
+                        let kind = if known.animated { "a" } else { "" };
+                        format!("<{kind}:{name}:{}>", known.id)
+                    },
+                ),
         ));
         let chip = chip
             .on_enter(Message::Timeline(crate::timeline::Event::PointReaction(
