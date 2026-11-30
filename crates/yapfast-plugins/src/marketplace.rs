@@ -57,8 +57,10 @@ pub const ICON_BYTES: usize = 24 << 10;
 /// The scheme a listing's icon is asked for under: `plugin-icon://<id>`.
 pub const ICON_SCHEME: &str = "plugin-icon://";
 
-/// The Yapfast organization's registry.
-pub const REGISTRY: &str = "https://codeberg.org/yapfast/plugin-registry";
+/// The registry this test build browses: the public catalog of the plugin ports,
+/// which holds 180 of them. (The Yapfast organization's own is
+/// <https://codeberg.org/yapfast/plugin-registry>.)
+pub const REGISTRY: &str = "https://github.com/6gah/yapfast-plugins-catalog";
 
 /// The variable that points browsing at another registry, which is how a
 /// registry is tried before it is published and how the tests reach a
