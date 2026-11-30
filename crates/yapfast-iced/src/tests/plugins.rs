@@ -1328,6 +1328,8 @@ fn the_replaced_parts_rows_and_the_last_two_sizes_apply() {
         own: false,
         dm: false,
         has_attachment: false,
+        has_embeds: false,
+        voice: false,
         is_bot: false,
         roles: &[],
         granted: &[],

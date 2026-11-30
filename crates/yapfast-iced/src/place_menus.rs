@@ -236,6 +236,8 @@ fn place_menu(
             own: false,
             dm: room.is_some_and(|room| room.direct),
             has_attachment: false,
+            has_embeds: false,
+            voice: room.is_some_and(|room| room.voice),
             is_bot: false,
             roles: &[],
             granted: &granted,

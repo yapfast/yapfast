@@ -117,7 +117,8 @@ rest, in words a plugin's page can show:
   characters.
 - **`when`** is a closed set of fields, all of which must match: `network`
   (`discord` or `matrix`), `own` (the account's own message, or the account
-  itself), `dm`, `has_attachment`, `is_bot` and
+  itself), `dm`, `has_attachment`, `has_embeds`, `voice` (a voice channel's
+  menu), `is_bot` and
   `role`, a role id the person the menu is about has where the open member
   list knows their roles, and `setting`, a test
   over one of the plugin's own settings (as a setting's `when` has), which the

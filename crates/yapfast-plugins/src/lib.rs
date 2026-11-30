@@ -361,6 +361,8 @@ mod wire {
                 permission: clause.permission,
                 dm: clause.dm,
                 has_attachment: clause.has_attachment,
+                has_embeds: clause.has_embeds,
+                voice: clause.voice,
                 is_bot: clause.is_bot,
                 role: clause.role,
                 setting: clause.setting.map(Box::new),

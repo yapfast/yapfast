@@ -387,6 +387,12 @@ pub struct WhenClause {
     pub dm: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub has_attachment: Option<bool>,
+    /// Whether the message shows link previews or bots' embeds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub has_embeds: Option<bool>,
+    /// Whether the conversation the menu is about is a voice channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is_bot: Option<bool>,
     /// A role id the person the menu is about has.

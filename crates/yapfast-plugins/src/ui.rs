@@ -168,6 +168,12 @@ pub struct When {
     pub dm: Option<bool>,
     #[serde(default)]
     pub has_attachment: Option<bool>,
+    /// The message shows link previews or bots' embeds.
+    #[serde(default)]
+    pub has_embeds: Option<bool>,
+    /// The conversation the menu is about is a voice channel.
+    #[serde(default)]
+    pub voice: Option<bool>,
     #[serde(default)]
     pub is_bot: Option<bool>,
     /// The person the menu is about has the role with this id.
@@ -200,6 +206,8 @@ pub struct Subject<'a> {
     pub own: bool,
     pub dm: bool,
     pub has_attachment: bool,
+    pub has_embeds: bool,
+    pub voice: bool,
     pub is_bot: bool,
     pub roles: &'a [String],
     /// The Discord permissions the account holds where the menu is, by
@@ -247,6 +255,8 @@ impl When {
             && self
                 .has_attachment
                 .is_none_or(|has| has == subject.has_attachment)
+            && self.has_embeds.is_none_or(|has| has == subject.has_embeds)
+            && self.voice.is_none_or(|voice| voice == subject.voice)
             && self.is_bot.is_none_or(|bot| bot == subject.is_bot)
             && self
                 .role
@@ -2391,6 +2401,30 @@ mod tests {
         assert!(!when(r#"{ "is_bot": true }"#).matches(&subject));
         assert!(!when(r#"{ "role": "8" }"#).matches(&subject));
         assert!(!when(r#"{ "has_attachment": true }"#).matches(&subject));
+    }
+
+    /// `has_embeds` tests a message's previews and `voice` the conversation
+    /// being a voice channel, as a manifest writes them.
+    #[test]
+    fn when_tests_embeds_and_voice() {
+        let embeds = Subject {
+            has_embeds: true,
+            ..Subject::default()
+        };
+        let voice = Subject {
+            voice: true,
+            ..Subject::default()
+        };
+        let clause = |json: &str| -> When {
+            serde_json::from_str::<yapfast_plugin_api::manifest::WhenClause>(json)
+                .expect("a clause")
+                .into()
+        };
+        assert!(clause(r#"{ "has_embeds": true }"#).matches(&embeds));
+        assert!(!clause(r#"{ "has_embeds": true }"#).matches(&voice));
+        assert!(clause(r#"{ "has_embeds": false }"#).matches(&voice));
+        assert!(clause(r#"{ "voice": true }"#).matches(&voice));
+        assert!(!clause(r#"{ "voice": true }"#).matches(&embeds));
     }
 
     fn plugin(id: &str, ui: &str) -> Checked {
