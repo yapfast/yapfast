@@ -44,6 +44,10 @@ pub struct PageState {
     /// that arrives after it closed is dropped rather than held: nothing of
     /// the marketplace outlives the page.
     pub open: bool,
+    /// The plugins Update all has yet to update, in the order it goes: each
+    /// starts when the one before was installed, and a plugin whose update
+    /// needs the person's review, or fails, ends the rest.
+    pub updating: Vec<String>,
 }
 
 /// What a fetch the page started is for.
@@ -136,6 +140,7 @@ impl Application {
             Request::LoadCatalog => self.plugins_catalog_ask(true),
             Request::Install { plugin } => self.plugins_install_listed(&plugin),
             Request::Update { plugin } => self.plugins_update(&plugin),
+            Request::UpdateAll => self.plugins_update_all(),
             Request::Find { url } => {
                 self.plugins_find(url, None);
                 vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
@@ -150,6 +155,7 @@ impl Application {
                 vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
             }
             Request::Cancel => {
+                self.plugin_page.updating.clear();
                 self.plugin_page.find = Find::Idle;
                 self.plugin_page.fetched = None;
                 vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
@@ -378,6 +384,7 @@ impl Application {
                 if let (Some(registry), Some(entry)) = (registry.as_deref(), entry)
                     && let Err(error) = registry.verify(entry, &fetched)
                 {
+                    self.plugin_page.updating.clear();
                     self.plugin_page.find = Find::Failed {
                         url,
                         error: FetchError::Mismatch(error),
@@ -416,13 +423,24 @@ impl Application {
                     if ask.is_update() && !adds {
                         self.plugin_page.fetched = Some(fetched);
                         self.plugins_install();
+                        // Update all goes on to the next, if this one went in.
+                        if matches!(self.plugin_page.find, Find::Idle) {
+                            self.plugins_update_next();
+                        } else {
+                            self.plugin_page.updating.clear();
+                        }
                         return;
                     }
                 }
+                if ask.is_update() {
+                    review.changes = entry.map(|entry| entry.changes.clone()).unwrap_or_default();
+                }
+                self.stop_updating_all(&review.name);
                 self.plugin_page.find = Find::Review(Box::new(review));
                 self.plugin_page.fetched = Some(fetched);
             }
             Err(error) => {
+                self.plugin_page.updating.clear();
                 self.plugin_page.find = Find::Failed {
                     url,
                     error: FetchError::Unreachable(error),
@@ -430,6 +448,53 @@ impl Application {
                 self.plugin_page.fetched = None;
             }
         }
+    }
+
+    /// Update all: starts the plugins that have an update and ask for nothing
+    /// new (their capabilities, as the row says, and the review of one that
+    /// turns out to ask for a host or memory shows when its turn comes).
+    fn plugins_update_all(&mut self) -> Vec<AppEffect> {
+        self.plugin_page.updating = self
+            .plugins_page()
+            .installed
+            .into_iter()
+            .filter(|installed| {
+                installed
+                    .update
+                    .as_ref()
+                    .is_some_and(|update| update.adds.is_empty())
+            })
+            .map(|installed| installed.id)
+            .collect();
+        self.plugin_page.updating.reverse();
+        self.plugins_update_next();
+        vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
+    }
+
+    /// Starts the next plugin Update all has, if any.
+    fn plugins_update_next(&mut self) {
+        while let Some(next) = self.plugin_page.updating.pop() {
+            let _ = self.plugins_update(&next);
+            // A plugin that couldn't start (nothing to update from) is
+            // passed over; one that did is on its way.
+            if matches!(self.plugin_page.find, Find::Fetching { .. }) {
+                return;
+            }
+        }
+    }
+
+    /// An update that needs the person's review ends Update all: what is left
+    /// of it is theirs to update from the rows, and it says so.
+    fn stop_updating_all(&mut self, name: &str) {
+        let left = std::mem::take(&mut self.plugin_page.updating);
+        if left.is_empty() {
+            return;
+        }
+        self.state.notice = Some(format!(
+            "{name} asks for more than it had, so Update all stopped there. {} more can be \
+             updated from their rows.",
+            left.len()
+        ));
     }
 
     /// The marketplace was read, or it couldn't be: its listings take the
@@ -504,6 +569,7 @@ impl Application {
         self.plugin_page.catalog = Catalog::Unloaded;
         self.plugin_page.registry = None;
         self.plugin_page.ask = None;
+        self.plugin_page.updating.clear();
         self.plugin_page.asked = false;
         self.plugin_page.open = false;
         let forgot = self.forget_plugin_icons();

@@ -59,6 +59,7 @@ browsing reads one repository:
 | `sha256` | The SHA-256 of the module at that commit, in lowercase hex; for a theme, of its `theme.json`. |
 | `source` | The public link a maintainer read. It must name `repo`, or the folder or ref in it: review read the code that is installed. |
 | `license` | An OSI-approved license, as SPDX writes it: `MIT`, `Apache-2.0`, `GPL-3.0-or-later`, `MIT OR Apache-2.0`. The manifest's `license` must be the same. |
+| `changes` | Optional: one line on what this version changed, at most 200 characters (the first line is kept, and a longer one is cut with an ellipsis). A plugin installed from an older commit shows it on its row and in the update's review as *What changed*; without it they say only the two versions, `1.0.0 to 1.1.0`. |
 | `icon` | `icons/<id>.webp`, a 128×128 WebP of at most 24 KiB, in the registry itself. Pointing at an image host is refused: browsing contacts one repository, and no plugin author learns who is looking. |
 | `permissions.capabilities`, `permissions.network` | What the plugin reaches, which is what the row sums up as `messages, 1 host`. A bare `*` host is refused; a wildcard is `*.example.com`. A theme has no code, and a theme entry that asks for either is refused. |
 
@@ -173,6 +174,14 @@ nothing checks a remote ref behind their back.
   problem, but it is a fetch.
 - URL installs have no daily remote-ref check, so an update there is asked for
   rather than offered: the row has no *Update* until the person asks for one.
+- **Updates.** A plugin installed from the marketplace whose entry now pins another
+  commit has an update, on its Installed row and on its marketplace row or card
+  (*Update*, with both versions and the entry's `changes`). *Update all* on the
+  Installed tab updates, one after another, those that ask for nothing the person
+  hasn't already given (no new capability, host or memory); a plugin that asks
+  for more shows its review, which ends Update all, and the rest are updated from
+  their rows. An update keeps the plugin's switch and its settings, which sit
+  outside the version it replaces.
 - Auto-update for marketplace plugins is not implemented, and nothing offers it
 today: every update is a click, and an install that follows a registry's pin on
 its own would be a new setting rather than something the page already carries.

@@ -320,6 +320,8 @@ pub enum PluginEvent {
     /// its data; `None` cancels.
     AskUninstall(Option<String>),
     Update(String),
+    /// Updates every plugin that has an update and asks for nothing new.
+    UpdateAll,
     RollBack(String),
     #[cfg(feature = "plugins")]
     Revoke {
@@ -858,6 +860,7 @@ impl Settings {
                     });
                 }
                 PluginEvent::Update(id) => cx.plugin_request(Request::Update { plugin: id }),
+                PluginEvent::UpdateAll => cx.plugin_request(Request::UpdateAll),
                 PluginEvent::RollBack(id) => cx.plugin_request(Request::RollBack { plugin: id }),
                 PluginEvent::Revoke { id, permission } => {
                     cx.plugin_request(Request::Revoke {
@@ -1278,6 +1281,9 @@ impl<'a> Page<'a> {
             0 => counted,
             heavy => format!("{counted} \u{b7} {heavy} heavy"),
         };
+        if let Some(banner) = updates_banner(theme, &view.installed) {
+            parts.push(banner);
+        }
         let sort = Sort::of(&self.cx.layout.plugin_sort);
         let sorting = self.s.plugins.dropdown.as_deref() == Some("sort");
         parts.push(
@@ -1533,6 +1539,10 @@ impl<'a> Page<'a> {
                     .as_deref()
                     .and_then(|url| self.cx.picture(url, ICON, ICON, true)),
                 installed: view.plugin(&listing.id).is_some(),
+                update: view
+                    .plugin(&listing.id)
+                    .and_then(|plugin| plugin.update.as_ref())
+                    .map(|update| update.version.clone()),
             })
             .collect()
     }
@@ -3822,12 +3832,39 @@ fn installed_row<'a>(
     }
     if let Some(update) = &plugin.update {
         facts = facts.push(
-            text(format!("Version {} is available.", update.version))
-                .size(12)
-                .color(theme.accent),
+            row![
+                text("UPDATE").size(11).font(BOLD).color(theme.accent),
+                text(update_words(&plugin.version, update))
+                    .size(12)
+                    .color(theme.accent),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
         );
+        if !update.changes.is_empty() {
+            facts = facts.push(text(update.changes.clone()).size(12).color(theme.muted));
+        }
+        if !update.adds.is_empty() {
+            facts = facts.push(
+                text("It asks for more than it had, so you review it first.")
+                    .size(12)
+                    .color(theme.loud),
+            );
+        }
     }
     let mut buttons: Vec<Element<'a, Message>> = Vec::new();
+    if plugin.update.is_some() {
+        buttons.push(
+            controls::action(
+                theme,
+                "Update",
+                ActionKind::Primary,
+                Some(plugin_message(PluginEvent::Update(plugin.id.clone()))),
+            )
+            .small()
+            .into(),
+        );
+    }
     if suspended(plugin) {
         buttons.push(
             controls::action(
@@ -3905,6 +3942,66 @@ fn refused_settings<'a>(theme: &Theme, plugin: &Installed) -> Option<Element<'a,
 
 /// Whether a plugin is stopped for this session after its failures, which
 /// Restart undoes.
+#[cfg(feature = "plugins")]
+/// "1.0.0 to 1.1.0": the two versions an update goes between.
+#[cfg(feature = "plugins")]
+fn update_words(version: &str, update: &page::Update) -> String {
+    if version.is_empty() {
+        format!("Version {}", update.version)
+    } else {
+        format!("{version} to {}", update.version)
+    }
+}
+
+/// How many plugins have an update, and how many of those Update all does:
+/// the rest ask for more than they had and are updated from their rows.
+#[cfg(feature = "plugins")]
+fn updates_counted(installed: &[Installed]) -> (usize, usize) {
+    let all = installed
+        .iter()
+        .filter(|plugin| plugin.update.is_some())
+        .count();
+    let easy = installed
+        .iter()
+        .filter(|plugin| {
+            plugin
+                .update
+                .as_ref()
+                .is_some_and(|update| update.adds.is_empty())
+        })
+        .count();
+    (all, easy)
+}
+
+/// The Installed tab's line over its list when plugins have updates: how many,
+/// and Update all for those that ask for nothing new.
+#[cfg(feature = "plugins")]
+fn updates_banner<'a>(theme: &Theme, installed: &[Installed]) -> Option<Element<'a, Message>> {
+    let (all, easy) = updates_counted(installed);
+    if all == 0 {
+        return None;
+    }
+    let mut says = format!("{all} update{} available", if all == 1 { "" } else { "s" });
+    if easy < all {
+        says.push_str(&format!(" \u{b7} {} to review", all - easy));
+    }
+    let mut line = row![container(text(says).size(14).color(theme.text)).width(Length::Fill)]
+        .spacing(8)
+        .align_y(Alignment::Center);
+    if easy > 0 {
+        line = line.push(
+            controls::action(
+                theme,
+                format!("Update all ({easy})"),
+                ActionKind::Primary,
+                Some(plugin_message(PluginEvent::UpdateAll)),
+            )
+            .small(),
+        );
+    }
+    Some(list_card(theme, vec![line.into()]))
+}
+
 #[cfg(feature = "plugins")]
 fn suspended(plugin: &Installed) -> bool {
     matches!(plugin.status, page::Status::Suspended(_))
@@ -4045,6 +4142,9 @@ struct Tile {
     description: String,
     icon: Option<iced::widget::image::Handle>,
     installed: bool,
+    /// The version it would update to, when it's installed and the registry
+    /// lists a newer one.
+    update: Option<String>,
 }
 
 #[cfg(feature = "plugins")]
@@ -4080,9 +4180,18 @@ impl Tile {
         }
     }
 
-    /// Install, or Installed, which opens the plugin's own page.
+    /// Update, Installed (which opens the plugin's own page) or Install.
     fn action<'a>(&self, theme: &Theme) -> Element<'a, Message> {
-        if self.installed {
+        if self.update.is_some() {
+            controls::action(
+                theme,
+                "Update",
+                ActionKind::Primary,
+                Some(plugin_message(PluginEvent::Update(self.id.clone()))),
+            )
+            .small()
+            .into()
+        } else if self.installed {
             controls::action(
                 theme,
                 "Installed",
@@ -4113,6 +4222,15 @@ impl Tile {
             .color(theme.text)
             .wrapping(text::Wrapping::None);
         let mut head = row![name].spacing(8).align_y(Alignment::Center);
+        if let Some(version) = &self.update {
+            head = head.push(
+                text(format!("UPDATE {version}"))
+                    .size(11)
+                    .font(BOLD)
+                    .color(theme.accent)
+                    .wrapping(text::Wrapping::None),
+            );
+        }
         if !self.byline.is_empty() {
             head = head.push(
                 crate::elide::elide(self.byline.clone())
@@ -4147,9 +4265,15 @@ impl Tile {
                     .size(15)
                     .font(BOLD)
                     .color(theme.text),
-                crate::elide::elide(self.byline.clone())
-                    .size(12)
-                    .color(theme.muted),
+                match &self.update {
+                    Some(version) => crate::elide::elide(format!("Update to {version}"))
+                        .size(12)
+                        .font(BOLD)
+                        .color(theme.accent),
+                    None => crate::elide::elide(self.byline.clone())
+                        .size(12)
+                        .color(theme.muted),
+                },
             ]
             .spacing(2)
             .width(Length::Fill),
@@ -4192,6 +4316,24 @@ fn find_status<'a>(theme: &Theme, find: &Find, confirmed: bool) -> Vec<Element<'
         Find::Installing { name } => vec![form::note(theme, format!("Installing {name}..."))],
         Find::Review(review) => {
             let mut parts = vec![form::heading(theme, review.name.clone())];
+            if let Some(replaces) = &review.replaces {
+                parts.push(
+                    text(format!("Update from {replaces} to {}", review.version))
+                        .size(14)
+                        .font(BOLD)
+                        .color(theme.accent)
+                        .into(),
+                );
+                if !review.changes.is_empty() {
+                    parts.push(
+                        text(format!("What changed: {}", review.changes))
+                            .size(14)
+                            .color(theme.secondary)
+                            .width(Length::Fill)
+                            .into(),
+                    );
+                }
+            }
             // The whole of what it is: a marketplace row shows one line.
             if !review.description.trim().is_empty() {
                 parts.push(
@@ -4685,6 +4827,148 @@ mod tests {
         // A chip past the categories shows every one.
         assert_eq!(matching_listings(&listings, 9, "").len(), 3);
         assert!(matching_listings(&listings, 0, "dusk").is_empty());
+    }
+
+    /// What an element draws, found by its words.
+    fn finds(element: Element<'_, Message>, words: &str) -> bool {
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(700.0, 400.0),
+            element,
+        );
+        ui.find(words).is_ok()
+    }
+
+    fn with_update(adds: &[&str], changes: &str) -> Installed {
+        Installed {
+            id: "com.example.word-filter".into(),
+            name: "Word Filter".into(),
+            version: "1.0.0".into(),
+            enabled: true,
+            update: Some(page::Update {
+                version: "1.1.0".into(),
+                changes: changes.into(),
+                adds: adds.iter().map(|add| (*add).to_owned()).collect(),
+            }),
+            ..Installed::default()
+        }
+    }
+
+    /// A plugin with an update says so on its row, from which version to which
+    /// and what changed, offers Update, and says when it will ask first.
+    #[test]
+    fn a_plugin_with_an_update_says_so_and_offers_it() {
+        let (app, _data) = crate::tests::preview();
+        let row = |plugin: &Installed| installed_row(app.look(), plugin, false, None);
+        let plugin = with_update(&[], "Hides whole phrases.");
+        for words in ["UPDATE", "1.0.0 to 1.1.0", "Hides whole phrases.", "Update"] {
+            assert!(finds(row(&plugin), words), "{words}");
+        }
+        assert!(
+            !finds(
+                row(&plugin),
+                "It asks for more than it had, so you review it first."
+            ),
+            "nothing new asked"
+        );
+        let more = with_update(&["net.any"], "");
+        assert!(finds(
+            row(&more),
+            "It asks for more than it had, so you review it first."
+        ));
+        let current = Installed {
+            update: None,
+            ..plugin
+        };
+        assert!(!finds(row(&current), "Update"));
+        assert!(!finds(row(&current), "UPDATE"));
+    }
+
+    /// Update all is offered for the updates that ask for nothing new, counts
+    /// them, and says how many the rows have to do.
+    #[test]
+    fn update_all_counts_the_updates_that_ask_for_nothing_new() {
+        let (app, _data) = crate::tests::preview();
+        let theme = app.look().theme;
+        let plugins = vec![
+            with_update(&[], ""),
+            with_update(&["net.any"], ""),
+            with_update(&[], ""),
+            Installed::default(),
+        ];
+        assert_eq!(updates_counted(&plugins), (3, 2));
+        assert_eq!(updates_counted(&plugins[3..]), (0, 0));
+        assert!(updates_banner(theme, &plugins[3..]).is_none());
+        let banner = |plugins: &[Installed]| updates_banner(theme, plugins).expect("a banner");
+        assert!(finds(banner(&plugins), "Update all (2)"));
+        assert!(finds(
+            banner(&plugins),
+            "3 updates available \u{b7} 1 to review"
+        ));
+        let one = [with_update(&[], "")];
+        assert!(finds(banner(&one), "1 update available"));
+        // With every update asking for more there is nothing for it to do.
+        let asking = [with_update(&["net.any"], "")];
+        assert!(!finds(banner(&asking), "Update all (0)"));
+    }
+
+    /// The marketplace's row and card for a plugin with an update offer
+    /// Update, not Installed, and name the version.
+    #[test]
+    fn a_marketplace_entry_with_an_update_offers_update() {
+        let (app, _data) = crate::tests::preview();
+        let theme = app.look().theme;
+        let tile = |installed: bool, update: Option<&str>| Tile {
+            id: "com.example.word-filter".into(),
+            name: "Word Filter".into(),
+            byline: "by Ada".into(),
+            description: "Hides words.".into(),
+            icon: None,
+            installed,
+            update: update.map(str::to_owned),
+        };
+        let newer = tile(true, Some("1.1.0"));
+        assert!(finds(newer.row(theme), "Update"));
+        assert!(finds(newer.row(theme), "UPDATE 1.1.0"));
+        assert!(!finds(newer.row(theme), "Installed"));
+        assert!(finds(newer.card(theme, 200.0), "Update"));
+        assert!(finds(newer.card(theme, 200.0), "Update to 1.1.0"));
+        assert!(finds(tile(true, None).row(theme), "Installed"));
+        assert!(finds(tile(false, None).row(theme), "Install"));
+    }
+
+    /// An update's review says from which version to which, and what the
+    /// registry says changed when it says.
+    #[test]
+    fn an_updates_review_says_what_changed() {
+        let (app, _data) = crate::tests::preview();
+        let theme = app.look().theme;
+        let review = |changes: &str, replaces: Option<&str>| {
+            let find = Find::Review(Box::new(page::Review {
+                name: "Word Filter".into(),
+                version: "1.1.0".into(),
+                changes: changes.into(),
+                replaces: replaces.map(str::to_owned),
+                ..page::Review::default()
+            }));
+            column(find_status(theme, &find, false)).into()
+        };
+        let shown = |changes: &str| review(changes, Some("1.0.0"));
+        assert!(finds(
+            shown("Hides whole phrases."),
+            "Update from 1.0.0 to 1.1.0"
+        ));
+        assert!(finds(
+            shown("Hides whole phrases."),
+            "What changed: Hides whole phrases."
+        ));
+        assert!(finds(shown(""), "Update from 1.0.0 to 1.1.0"));
+        assert!(!finds(shown(""), "What changed: "));
+        // A new install has no earlier version to go from.
+        assert!(!finds(
+            review("Hides whole phrases.", None),
+            "What changed: Hides whole phrases."
+        ));
     }
 
     /// A plugin's row has the kit's switch under its name, Details, its own

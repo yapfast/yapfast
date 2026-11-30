@@ -23,7 +23,8 @@ It has four tabs at the top:
   under Installed) at the end. Cards are the Themes marketplace's card, two
   across in a wide window and one in a narrow one: icon, name and author, two
   lines of the description, Install. The whole description is in the review
-  Install opens. A row's icon is the registry's `icons/<id>.webp`, which the
+  Install opens. A plugin that has an update shows *Update* instead of
+  Installed. A row's icon is the registry's `icons/<id>.webp`, which the
   page asks for once the catalog is read, for the plugins the search shows, and
   which the page lets go of when it closes.
 - **Installed**: a search field over the list, which filters it as it's
@@ -33,8 +34,10 @@ It has four tabs at the top:
   does; Ctrl+F on the tab puts the keys in it. Then a row per plugin: the
   kit's `form::switch` under its name and
   description, which takes effect at once, its version and status (*Idle*,
-  *Running*, *Suspended: ran out of memory*), *Version 1.2 is available* when
-  there is one, and its buttons: **Restart** while it is suspended, which
+  *Running*, *Suspended: ran out of memory*), *UPDATE 1.0 to 1.2* with what
+  the registry says changed when there is one, and its buttons: **Update** then
+  (above a list with updates, a line says how many, with **Update all (N)** for
+  those that ask for nothing new), **Restart** while it is suspended, which
   starts it again (`Request::Restart`: a development folder is read again,
   anything else is turned off and on, which clears the suspension); **Settings**
   when it declares settings or draws a page of its own

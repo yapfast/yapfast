@@ -181,6 +181,9 @@ impl Status {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Update {
     pub version: String,
+    /// What the registry says this version changed, in a line; empty when it
+    /// says nothing.
+    pub changes: String,
     /// Capabilities it adds, which need the user's consent again: updating
     /// then shows the review, and is otherwise one click.
     pub adds: Vec<String>,
@@ -376,6 +379,8 @@ pub struct Review {
     /// What it is, in the manifest's own words and whole: the marketplace's
     /// rows show only a line of it.
     pub description: String,
+    /// What the registry says this version changed, for an update's review.
+    pub changes: String,
     pub icon: Option<String>,
     pub source: String,
     /// The folder in that repository, empty when the manifest is at its root:
@@ -495,6 +500,10 @@ pub enum Request {
     Update {
         plugin: String,
     },
+    /// Update every plugin that has an update, one after another, those that
+    /// ask for nothing new. One that asks for more shows its review, and the
+    /// rest wait for the person to update them from their rows.
+    UpdateAll,
     /// Go back to [`Installed::previous`].
     RollBack {
         plugin: String,
@@ -1021,6 +1030,7 @@ impl Fixture {
                 status: Status::Running,
                 update: Some(Update {
                     version: "1.5.0".into(),
+                    changes: "Hides whole phrases, and no longer misses words in bold.".into(),
                     adds: Vec::new(),
                 }),
                 previous: Some("1.3.2".into()),
@@ -1257,6 +1267,7 @@ impl Fixture {
             name: listing.name.clone(),
             version: listing.version.clone(),
             description: listing.description.clone(),
+            changes: String::new(),
             icon: listing.icon.clone(),
             source: format!("https://codeberg.org/{}", listing.author.to_lowercase()),
             path: String::new(),
@@ -1315,6 +1326,7 @@ impl Fixture {
             },
             version: "0.3.0".into(),
             description: String::new(),
+            changes: String::new(),
             icon: None,
             source: url.to_owned(),
             path: url
@@ -1438,6 +1450,14 @@ impl Source for Fixture {
                     plugin.capabilities.extend(update.adds);
                 }
             }
+            Request::UpdateAll => {
+                for plugin in &mut self.view.installed {
+                    if let Some(update) = plugin.update.take_if(|update| update.adds.is_empty()) {
+                        plugin.previous =
+                            Some(std::mem::replace(&mut plugin.version, update.version));
+                    }
+                }
+            }
             Request::RollBack { plugin } => {
                 if let Some(plugin) = self.plugin_mut(&plugin)
                     && let Some(previous) = plugin.previous.take()
@@ -1445,6 +1465,7 @@ impl Source for Fixture {
                     let newer = std::mem::replace(&mut plugin.version, previous);
                     plugin.update = Some(Update {
                         version: newer,
+                        changes: String::new(),
                         adds: Vec::new(),
                     });
                 }
@@ -1684,6 +1705,66 @@ mod tests {
             ("Uses up to 16 MiB of memory".into(), Tone::Normal)
         );
         assert_eq!(memory(512).1, Tone::Warning);
+    }
+
+    /// Update all brings every plugin with an update to it, except one that
+    /// would ask for more than it had, which stays for its own review; the
+    /// plugin's switch is as it was.
+    #[test]
+    fn update_all_updates_those_that_ask_for_nothing_new() {
+        let mut fixture = Fixture::new();
+        let asking = Installed {
+            id: "com.example.asks".into(),
+            version: "1.0.0".into(),
+            update: Some(Update {
+                version: "2.0.0".into(),
+                changes: String::new(),
+                adds: vec!["net.any".into()],
+            }),
+            ..Installed::default()
+        };
+        fixture.view.installed.push(asking);
+        let before: Vec<(String, bool)> = fixture
+            .view
+            .installed
+            .iter()
+            .map(|plugin| (plugin.id.clone(), plugin.enabled))
+            .collect();
+        assert!(
+            fixture
+                .view
+                .installed
+                .iter()
+                .filter(|plugin| plugin.update.is_some())
+                .count()
+                >= 2
+        );
+        fixture.request(Request::UpdateAll);
+        let waiting: Vec<&str> = fixture
+            .view
+            .installed
+            .iter()
+            .filter(|plugin| plugin.update.is_some())
+            .map(|plugin| plugin.id.as_str())
+            .collect();
+        assert_eq!(
+            waiting,
+            ["com.example.asks"],
+            "only the one that asks is left"
+        );
+        let word_filter = fixture
+            .view
+            .plugin("com.example.word-filter")
+            .expect("installed");
+        assert_eq!(word_filter.version, "1.5.0");
+        assert_eq!(word_filter.previous.as_deref(), Some("1.4.0"));
+        let after: Vec<(String, bool)> = fixture
+            .view
+            .installed
+            .iter()
+            .map(|plugin| (plugin.id.clone(), plugin.enabled))
+            .collect();
+        assert_eq!(before, after, "no switch moved");
     }
 
     #[test]
