@@ -149,6 +149,7 @@ pub enum Target {
     Composer,
     Attach,
     Folder,
+    Category,
 }
 
 /// When a menu row applies: each field given must match, and an empty one

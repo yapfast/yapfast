@@ -389,6 +389,7 @@ mod wire {
                 MenuTarget::Composer => ui::Target::Composer,
                 MenuTarget::Attach => ui::Target::Attach,
                 MenuTarget::Folder => ui::Target::Folder,
+                MenuTarget::Category => ui::Target::Category,
             }
         }
     }

@@ -997,3 +997,28 @@ fn a_folders_menu_changes_its_servers_together_and_lists_them() {
         Navigation::Server(SERVER.into())
     );
 }
+
+/// A plugin's row for the `category` target shows on a category's menu,
+/// and its `channel` row on a channel's, each about its own place.
+#[cfg(feature = "plugins")]
+#[test]
+fn a_categorys_menu_takes_the_category_targets_rows() {
+    let (mut app, _folder) = discord_server(0, |_, _| {});
+    let manifest = yapfast_core::plugins::Manifest::parse(
+        r#"{ "api": 1, "id": "local.categories", "name": "Categories", "version": "1.0.0",
+            "menus": [
+                { "target": "category", "label": "Duplicate category", "action": "duplicate" },
+                { "target": "channel", "label": "Channel thing", "action": "channel" }
+            ] }"#,
+    )
+    .expect("a manifest");
+    app.plugin_ui = crate::plugins_ui::overrides(&[manifest]);
+    let _ = crate::place_menus::open_place_menu(&mut app, TALK, Point::new(100.0, 100.0), false);
+    let category = labels(&app);
+    assert!(category.contains(&"Duplicate category".to_owned()));
+    assert!(!category.contains(&"Channel thing".to_owned()));
+    let _ = crate::place_menus::open_place_menu(&mut app, GENERAL, Point::new(100.0, 100.0), false);
+    let channel = labels(&app);
+    assert!(channel.contains(&"Channel thing".to_owned()));
+    assert!(!channel.contains(&"Duplicate category".to_owned()));
+}

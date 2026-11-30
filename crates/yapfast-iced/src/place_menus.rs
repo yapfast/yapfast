@@ -213,6 +213,8 @@ fn place_menu(
         let granted = crate::plugins_ui::granted(app, id);
         let target = if folder {
             Target::Folder
+        } else if category {
+            Target::Category
         } else if server {
             if header {
                 Target::ServerHeader
