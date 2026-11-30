@@ -355,6 +355,7 @@ using another plugin's button, is no gesture for this one.
 | `ui.open_invite` | none, and a recent user gesture |
 | `voice.leave` | `voice.control` |
 | `ui.mark_row`, `ui.clear_rows` | `channels.decorate` |
+| `voice.hide_video` | `voice.control` |
 
 A curated action wraps something Yapfast already does, so the capability is the
 first of two gates and the person's own permissions are the second: a plugin may

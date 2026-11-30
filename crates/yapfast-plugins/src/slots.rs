@@ -1253,6 +1253,12 @@ impl Slots {
         self.prefs.media(&self.off_here)
     }
 
+    /// Whose cameras plugins keep from showing in the call
+    /// (`voice.hide_video`).
+    pub fn hidden_video(&self) -> crate::prefs::HiddenVideo {
+        self.prefs.hidden_video(&self.off_here)
+    }
+
     /// The patterns plugins give message times in (`ui.time_options`).
     pub fn time_options(&self) -> Option<crate::prefs::TimeOptions> {
         self.prefs.time(&self.off_here)

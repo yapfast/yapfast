@@ -112,6 +112,59 @@ impl Application {
     }
 }
 
+impl Application {
+    /// Keeps the cameras plugins hide (`voice.hide_video`) out of the call:
+    /// a hidden participant's feed is told it shows nowhere, so its video
+    /// stops coming, and is taken out of the call's state, so every surface
+    /// draws them as with their camera off; one shown again gets it back.
+    /// `fresh` after the call's state came anew, with every camera in it;
+    /// otherwise only a change of what plugins hide does anything.
+    pub(in crate::application) fn plugins_hide_video(&mut self, fresh: bool) {
+        let wanted = self
+            .state
+            .plugin_slots
+            .as_deref()
+            .map(crate::plugins::slots::Slots::hidden_video)
+            .unwrap_or_default();
+        if fresh {
+            self.plugin_hidden_feeds.clear();
+        } else if wanted == self.plugin_hidden_video {
+            return;
+        }
+        if wanted.is_empty() && self.plugin_hidden_feeds.is_empty() {
+            self.plugin_hidden_video = wanted;
+            return;
+        }
+        let mut kept = std::mem::take(&mut self.plugin_hidden_feeds);
+        for person in &mut self.state.voice.participants {
+            if person.local {
+                continue;
+            }
+            let ids = [
+                person.id.as_str(),
+                person.user.as_str(),
+                person.person.as_str(),
+            ];
+            if wanted.hides(&ids) {
+                if let Some(feed) = person.video.take() {
+                    feed.show_at(None);
+                    kept.retain(|(id, _)| *id != person.id);
+                    kept.push((person.id.clone(), feed));
+                }
+            } else if person.video.is_none()
+                && let Some(at) = kept.iter().position(|(id, _)| *id == person.id)
+            {
+                person.video = Some(kept.remove(at).1);
+            }
+        }
+        // Only the feeds of people still in the call, and still hidden.
+        let participants = &self.state.voice.participants;
+        kept.retain(|(id, _)| participants.iter().any(|person| person.id == *id));
+        self.plugin_hidden_feeds = kept;
+        self.plugin_hidden_video = wanted;
+    }
+}
+
 fn not_in_a_call() -> HostReturn {
     HostReturn::Error {
         message: "this account isn't in a call".to_owned(),

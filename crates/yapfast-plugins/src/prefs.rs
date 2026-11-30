@@ -65,6 +65,31 @@ pub struct MediaOptions {
     pub voice_speed: Option<f32>,
 }
 
+/// Whose cameras a plugin keeps from showing in the call (`voice.hide_video`):
+/// everyone's, or these people's, by their bare ids.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HiddenVideo {
+    pub all: bool,
+    pub people: Vec<String>,
+}
+
+impl HiddenVideo {
+    /// Whether the person any of `ids` names is hidden: a participant goes by
+    /// more than one id (the call's, their user's), each bare or `discord:`.
+    pub fn hides(&self, ids: &[&str]) -> bool {
+        self.all
+            || ids.iter().any(|id| {
+                let bare = id.strip_prefix("discord:").unwrap_or(id);
+                !bare.is_empty() && self.people.iter().any(|person| person == bare)
+            })
+    }
+
+    /// Nobody is hidden.
+    pub fn is_empty(&self) -> bool {
+        !self.all && self.people.is_empty()
+    }
+}
+
 /// The patterns a plugin gives a message's time in, by its day
 /// (`ui.time_options`), moment.js's tokens; one left out keeps Yapfast's.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -96,6 +121,7 @@ struct Asked {
     suggestions: Vec<Suggestion>,
     media: Option<MediaOptions>,
     time: Option<TimeOptions>,
+    hidden_video: Option<HiddenVideo>,
 }
 
 /// Every plugin's asks.
@@ -114,6 +140,8 @@ pub enum Pref {
     Suggestions(Vec<Suggestion>),
     Media(Option<MediaOptions>),
     Time(Option<TimeOptions>),
+    /// Cameras kept from showing in the call; `None` shows them again.
+    HideVideo(Option<HiddenVideo>),
     /// Show a message's spoilers, or every message's in a room: an act, not
     /// a setting, which the window takes once.
     Reveal {
@@ -161,6 +189,10 @@ impl Prefs {
                 asked.time = time;
                 true
             }
+            Pref::HideVideo(hidden) if asked.hidden_video != hidden => {
+                asked.hidden_video = hidden;
+                true
+            }
             _ => false,
         };
         self.asked.retain(|asked| {
@@ -168,6 +200,7 @@ impl Prefs {
                 || !asked.suggestions.is_empty()
                 || asked.media.is_some()
                 || asked.time.is_some()
+                || asked.hidden_video.is_some()
         });
         if changed {
             self.changes += 1;
@@ -238,6 +271,26 @@ impl Prefs {
             options.voice_speed = options.voice_speed.or(media.voice_speed);
         }
         options
+    }
+
+    /// Whose cameras plugins not in `off` keep from showing: everyone's if
+    /// one hides all, else everyone any of them names.
+    pub fn hidden_video(&self, off: &[usize]) -> HiddenVideo {
+        let mut hidden = HiddenVideo::default();
+        for asked in self
+            .asked
+            .iter()
+            .filter(|asked| !off.contains(&asked.plugin))
+            .filter_map(|asked| asked.hidden_video.as_ref())
+        {
+            hidden.all |= asked.all;
+            for person in &asked.people {
+                if !hidden.people.contains(person) {
+                    hidden.people.push(person.clone());
+                }
+            }
+        }
+        hidden
     }
 
     /// The time patterns of the first plugin not in `off` that gave some.

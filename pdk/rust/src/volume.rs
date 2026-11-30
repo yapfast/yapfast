@@ -53,3 +53,14 @@ pub fn go_live(resolution: Option<&str>, fps: Option<u32>) -> Result<()> {
 pub fn stop_live() -> Result<()> {
     call::ok(method::VOICE_STOP_LIVE, json!({})).map(|_| ())
 }
+
+/// `voice.hide_video`, with `voice.control`: other people's cameras stop
+/// showing in the call, everyone's with `all`, else those of `people` by id;
+/// `hide_video(false, &[])` shows them again.
+pub fn hide_video(all: bool, people: &[&str]) -> Result<()> {
+    call::ok(
+        method::VOICE_HIDE_VIDEO,
+        json!({ "all": all, "people": people }),
+    )
+    .map(|_| ())
+}
