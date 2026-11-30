@@ -76,6 +76,10 @@ Choosing one and recording keys binds them; keys another keybind or push to
 talk already uses are refused, with a note saying so, so a plugin never takes a
 key Yapfast uses. A press tells the plugin that its action ran and nothing
 about the keys; a binding whose plugin is off or gone does nothing and says so.
+Keys a manifest suggests (`keybinds[].default`) are bound once, when the plugin
+is first on, as a keybind of the page's own; `plugin_keybind_defaults` in
+`layout.json` lists the actions offered so, so one removed isn't bound again,
+and suggested keys another keybind has are skipped.
 
 ## Kept in layout.json
 

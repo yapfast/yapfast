@@ -94,11 +94,15 @@ pub enum EventKind {
     /// renamed, recoloured or taken apart, here or on another client:
     /// `servers.read`.
     FoldersChange,
+    /// The person started a reply, with Reply or a plugin's
+    /// `discord.start_reply`: the room, the message and its author, and the
+    /// reply bar's @ as it starts. `messages.read`.
+    ReplyStart,
 }
 
 impl EventKind {
     /// Every kind a manifest may name after `event:`.
-    pub const ALL: [EventKind; 33] = [
+    pub const ALL: [EventKind; 34] = [
         EventKind::MessageCreate,
         EventKind::MessageUpdate,
         EventKind::MessageDelete,
@@ -132,6 +136,7 @@ impl EventKind {
         EventKind::VoiceJoin,
         EventKind::VoiceLeave,
         EventKind::FoldersChange,
+        EventKind::ReplyStart,
     ];
 
     /// The name written after `event:` in a manifest.
@@ -170,6 +175,7 @@ impl EventKind {
             EventKind::VoiceJoin => "voice_join",
             EventKind::VoiceLeave => "voice_leave",
             EventKind::FoldersChange => "folders_change",
+            EventKind::ReplyStart => "reply_start",
         }
     }
 

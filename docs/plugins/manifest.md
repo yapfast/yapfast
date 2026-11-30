@@ -172,7 +172,7 @@ kinds of trigger are read:
 
 The event kinds are `message_create`, `message_update`, `message_delete`,
 `reaction_add`, `reaction_remove`, `room_selected`, `voice_state`, `app_focus`,
-`account_ready`, `spotify_state`, and the opt-in coalesced ones, `typing`,
+`account_ready`, `spotify_state`, `reply_start`, and the opt-in coalesced ones, `typing`,
 `presence`, `speaking`, `member_join`, `member_leave` and `profile_open`. A plugin that holds `messages.intercept` is activated at startup
 whether or not it says so, because the first message must not go out before it
 is ready.
@@ -308,7 +308,7 @@ about them waits for the plugin to run.
 ## Keybinds and sounds
 
 ```json
-"keybinds": [{ "action": "next", "label": "Next song" }],
+"keybinds": [{ "action": "next", "label": "Next song", "default": "Ctrl+Shift+N" }],
 "sounds": { "message": "beep", "mention": "beep" }
 ```
 
@@ -316,7 +316,16 @@ about them waits for the plugin to run.
 keys to in Settings → Keybinds, where each is listed as *Plugin name: label*.
 An action is a plain name, one of a kind per manifest; the plugin is told the
 action ran, through `yf_input`, and never which keys
-([the ABI](abi.md#the-accounts-own-calls)). `sounds`, with `sounds.replace`,
+([the ABI](abi.md#the-accounts-own-calls)). `default` suggests its keys, such
+as `Ctrl+Shift+N`: the modifiers `Ctrl`, `Shift`, `Alt` and `Super`, then one
+key (`A` to `Z`, `0` to `9`, `F1` to `F24`, `Up`, `Down`, `Left`, `Right`,
+`Enter`, `Escape`, `Space`, `Tab`, `Backspace`, `Delete`, `Insert`, `Home`,
+`End`, `PageUp`, `PageDown`, or a mark such as `/` or `Slash`), any case; a
+key that types needs `Ctrl`, `Alt` or `Super` with it, since keybinds work in
+every app. When the plugin is first on, Yapfast binds the action to them as a
+keybind of the page's own, which the person changes, turns off or removes as
+any other; it isn't bound again once removed, and keys another keybind or push
+to talk has are left for the person to choose. `sounds`, with `sounds.replace`,
 names one of the manifest's sound `assets` for each of Yapfast's sound events
 it replaces: `join`, `leave`, `mute`, `unmute`, `deafen`, `undeafen`,
 `message`, `mention`, `viewer_join`, `viewer_leave`, `stream_start` and

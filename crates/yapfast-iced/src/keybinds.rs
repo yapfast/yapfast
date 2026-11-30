@@ -28,6 +28,10 @@ pub struct Keybinds {
     pub watched: Vec<Watched>,
     pub status: Option<Status>,
     pub count: u64,
+    /// The enabled plugins (their `interface_key`) when the keys their
+    /// manifests suggest were last looked at ([`plugin_defaults`]).
+    #[cfg(feature = "plugins")]
+    pub plugins_seen: Option<u64>,
     /// They rest while one is recorded.
     pub paused: bool,
 }
@@ -298,4 +302,221 @@ pub(crate) fn known_scancode(physical: key::Physical) -> Option<u32> {
     let code = scancode(physical);
     *last = Some((physical, code));
     code
+}
+
+/// The keys a plugin's manifest suggests for one of its keybind actions
+/// (`keybinds[].default`, as `yapfast_plugin_api::keys::parse` names them),
+/// as Settings would record them: each key's scan code, its name as the
+/// Keybinds page shows it, and on Linux its keysym. A modifier is its left
+/// side, which holds it as either does. `None` for a key with no scan code
+/// here.
+pub fn suggested(names: &[&str]) -> Option<yapfast_core::keybinds::Shortcut> {
+    use winit::keyboard::{KeyCode, PhysicalKey};
+    use winit::platform::scancode::PhysicalKeyExtScancode;
+    let key = |name: &str| -> Option<yapfast_core::keybinds::Key> {
+        let letter = |code, upper: &str| (code, upper.to_owned(), upper.to_lowercase());
+        let (code, shown, keysym): (KeyCode, String, String) = match name {
+            "Ctrl" => (KeyCode::ControlLeft, "Left Ctrl".into(), "Control_L".into()),
+            "Shift" => (KeyCode::ShiftLeft, "Left Shift".into(), "Shift_L".into()),
+            "Alt" => (KeyCode::AltLeft, "Left Alt".into(), "Alt_L".into()),
+            "Super" => (KeyCode::SuperLeft, "Left Super".into(), "Super_L".into()),
+            "Up" => (KeyCode::ArrowUp, "Up".into(), "Up".into()),
+            "Down" => (KeyCode::ArrowDown, "Down".into(), "Down".into()),
+            "Left" => (KeyCode::ArrowLeft, "Left".into(), "Left".into()),
+            "Right" => (KeyCode::ArrowRight, "Right".into(), "Right".into()),
+            "Enter" => (KeyCode::Enter, "Enter".into(), "Return".into()),
+            "Escape" => (KeyCode::Escape, "Escape".into(), "Escape".into()),
+            "Space" => (KeyCode::Space, "Space".into(), "space".into()),
+            "Tab" => (KeyCode::Tab, "Tab".into(), "Tab".into()),
+            "Backspace" => (KeyCode::Backspace, "Backspace".into(), "BackSpace".into()),
+            "Delete" => (KeyCode::Delete, "Delete".into(), "Delete".into()),
+            "Insert" => (KeyCode::Insert, "Insert".into(), "Insert".into()),
+            "Home" => (KeyCode::Home, "Home".into(), "Home".into()),
+            "End" => (KeyCode::End, "End".into(), "End".into()),
+            "PageUp" => (KeyCode::PageUp, "PageUp".into(), "Prior".into()),
+            "PageDown" => (KeyCode::PageDown, "PageDown".into(), "Next".into()),
+            "Minus" => (KeyCode::Minus, "-".into(), "minus".into()),
+            "Equal" => (KeyCode::Equal, "=".into(), "equal".into()),
+            "Comma" => (KeyCode::Comma, ",".into(), "comma".into()),
+            "Period" => (KeyCode::Period, ".".into(), "period".into()),
+            "Slash" => (KeyCode::Slash, "/".into(), "slash".into()),
+            "Backslash" => (KeyCode::Backslash, "\\".into(), "backslash".into()),
+            "Semicolon" => (KeyCode::Semicolon, ";".into(), "semicolon".into()),
+            "Quote" => (KeyCode::Quote, "'".into(), "apostrophe".into()),
+            "Backquote" => (KeyCode::Backquote, "`".into(), "grave".into()),
+            "BracketLeft" => (KeyCode::BracketLeft, "[".into(), "bracketleft".into()),
+            "BracketRight" => (KeyCode::BracketRight, "]".into(), "bracketright".into()),
+            other => {
+                const LETTERS: [KeyCode; 26] = [
+                    KeyCode::KeyA,
+                    KeyCode::KeyB,
+                    KeyCode::KeyC,
+                    KeyCode::KeyD,
+                    KeyCode::KeyE,
+                    KeyCode::KeyF,
+                    KeyCode::KeyG,
+                    KeyCode::KeyH,
+                    KeyCode::KeyI,
+                    KeyCode::KeyJ,
+                    KeyCode::KeyK,
+                    KeyCode::KeyL,
+                    KeyCode::KeyM,
+                    KeyCode::KeyN,
+                    KeyCode::KeyO,
+                    KeyCode::KeyP,
+                    KeyCode::KeyQ,
+                    KeyCode::KeyR,
+                    KeyCode::KeyS,
+                    KeyCode::KeyT,
+                    KeyCode::KeyU,
+                    KeyCode::KeyV,
+                    KeyCode::KeyW,
+                    KeyCode::KeyX,
+                    KeyCode::KeyY,
+                    KeyCode::KeyZ,
+                ];
+                const DIGITS: [KeyCode; 10] = [
+                    KeyCode::Digit0,
+                    KeyCode::Digit1,
+                    KeyCode::Digit2,
+                    KeyCode::Digit3,
+                    KeyCode::Digit4,
+                    KeyCode::Digit5,
+                    KeyCode::Digit6,
+                    KeyCode::Digit7,
+                    KeyCode::Digit8,
+                    KeyCode::Digit9,
+                ];
+                const FUNCTIONS: [KeyCode; 24] = [
+                    KeyCode::F1,
+                    KeyCode::F2,
+                    KeyCode::F3,
+                    KeyCode::F4,
+                    KeyCode::F5,
+                    KeyCode::F6,
+                    KeyCode::F7,
+                    KeyCode::F8,
+                    KeyCode::F9,
+                    KeyCode::F10,
+                    KeyCode::F11,
+                    KeyCode::F12,
+                    KeyCode::F13,
+                    KeyCode::F14,
+                    KeyCode::F15,
+                    KeyCode::F16,
+                    KeyCode::F17,
+                    KeyCode::F18,
+                    KeyCode::F19,
+                    KeyCode::F20,
+                    KeyCode::F21,
+                    KeyCode::F22,
+                    KeyCode::F23,
+                    KeyCode::F24,
+                ];
+                let mut chars = other.chars();
+                match (chars.next(), chars.next()) {
+                    (Some(char @ 'A'..='Z'), None) => {
+                        letter(LETTERS[usize::from(char as u8 - b'A')], other)
+                    }
+                    (Some(char @ '0'..='9'), None) => {
+                        letter(DIGITS[usize::from(char as u8 - b'0')], other)
+                    }
+                    _ => {
+                        let number: usize = other.strip_prefix('F')?.parse().ok()?;
+                        let code = *FUNCTIONS.get(number.checked_sub(1)?)?;
+                        (code, other.to_owned(), other.to_owned())
+                    }
+                }
+            }
+        };
+        Some(yapfast_core::keybinds::Key {
+            scancode: PhysicalKey::Code(code).to_scancode()?,
+            name: shown,
+            trigger: cfg!(target_os = "linux").then_some(keysym),
+        })
+    };
+    let keys: Option<Vec<_>> = names.iter().map(|name| key(name)).collect();
+    yapfast_core::keybinds::Shortcut::new(keys?)
+}
+
+/// Binds the keys the enabled plugins' manifests suggest for their keybind
+/// actions (`keybinds[].default`), once for each action: a keybind of the
+/// Keybinds page's own, which the person changes, turns off or removes as
+/// any other, and which isn't made again once it was. Keys another keybind
+/// or push to talk has are left for the person to choose; the action is
+/// counted as offered all the same. Looked at again only when the enabled
+/// plugins change.
+#[cfg(feature = "plugins")]
+pub fn plugin_defaults(app: &mut App) -> Task<Message> {
+    use yapfast_core::keybinds::{Binding, PluginAction};
+    let Some(plugins) = app.client.state().plugins.as_ref() else {
+        return Task::none();
+    };
+    let key = plugins.interface_key();
+    if app.keybinds.plugins_seen == Some(key) {
+        return Task::none();
+    }
+    app.keybinds.plugins_seen = Some(key);
+    let offered = plugins.keybind_actions();
+    let mut changed = false;
+    for action in offered
+        .into_iter()
+        .filter(|action| !action.default.is_empty())
+    {
+        let named = PluginAction {
+            plugin: action.plugin.to_string(),
+            action: action.action,
+        };
+        if app.layout.plugin_keybind_defaults.contains(&named) {
+            continue;
+        }
+        app.layout.plugin_keybind_defaults.push(named.clone());
+        changed = true;
+        let Some(keys) = suggested(&action.default) else {
+            continue;
+        };
+        let layout = &app.layout;
+        let others = layout
+            .keybinds
+            .iter()
+            .filter_map(|binding| binding.keys.as_ref())
+            .chain(layout.voice.push_to_talk_key.as_ref());
+        let bound = layout
+            .keybinds
+            .iter()
+            .any(|binding| binding.plugin.as_ref() == Some(&named));
+        if bound || yapfast_core::keybinds::taken(&keys, others) {
+            tracing::info!(
+                plugin = %named.plugin,
+                action = %named.action,
+                "a plugin's suggested keys are taken or it is bound already"
+            );
+            continue;
+        }
+        let id = layout
+            .keybinds
+            .iter()
+            .map(|binding| binding.id)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        app.layout.keybinds.push(Binding {
+            id,
+            action: Action::Plugin,
+            enabled: true,
+            keys: Some(keys),
+            plugin: Some(named),
+        });
+    }
+    if !changed {
+        return Task::none();
+    }
+    let root = app.client.root();
+    crate::layout::store(root, "keybinds", &app.layout.keybinds);
+    crate::layout::store(
+        root,
+        "plugin_keybind_defaults",
+        &app.layout.plugin_keybind_defaults,
+    );
+    watch_keybinds(app)
 }

@@ -1781,3 +1781,72 @@ fn a_plugins_section_shows_on_the_add_friend_page() {
     assert!(shows(&app, "Your Friend Codes"));
     assert!(shows(&app, "abc123, 3 uses left"));
 }
+
+/// The keys a plugin's manifest suggests for a keybind action are bound
+/// once it is on, as a keybind of the page's own; one the person removes
+/// isn't bound again, and keys another keybind has are left alone.
+#[test]
+fn a_plugins_suggested_keys_are_bound_once() {
+    use yapfast_core::keybinds::Action;
+    let (mut app, _data) = preview();
+    let source = folder_plugin_with(
+        r#""permissions": { "capabilities": ["keybinds"] },
+           "keybinds": [{ "action": "up", "label": "Reply up", "default": "Ctrl+Shift+Up" },
+                        { "action": "down", "label": "Reply down", "default": "ctrl+shift+up" },
+                        { "action": "plain", "label": "Nothing suggested" }],"#,
+    );
+    load(&mut app, source.path());
+    let _ = app.sync();
+    let bound = |app: &App| -> Vec<(String, String)> {
+        app.layout
+            .keybinds
+            .iter()
+            .filter(|binding| binding.action == Action::Plugin)
+            .filter_map(|binding| {
+                Some((
+                    binding.plugin.as_ref()?.action.clone(),
+                    binding.keys.as_ref()?.name(),
+                ))
+            })
+            .collect()
+    };
+    assert_eq!(
+        bound(&app),
+        [("up".to_owned(), "Ctrl + Shift + Up".to_owned())],
+        "the second asks for keys the first has"
+    );
+    assert_eq!(app.layout.plugin_keybind_defaults.len(), 2);
+    // Removed by the person: not bound again, even when looked at anew.
+    app.layout
+        .keybinds
+        .retain(|binding| binding.action != Action::Plugin);
+    app.keybinds.plugins_seen = None;
+    let _ = app.sync();
+    assert!(bound(&app).is_empty());
+}
+
+/// A plugin's page, the list after it, and another tab each start at the
+/// top of the page, not where the last one was scrolled to.
+#[test]
+fn a_plugin_page_opens_at_its_top() {
+    use crate::settings::{Event, PluginEvent, PluginTab, Section};
+
+    let (mut app, _data) = super::preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
+    for event in [
+        PluginEvent::Open(PLUGIN.into()),
+        PluginEvent::Back,
+        PluginEvent::OpenSettings(PLUGIN.into()),
+        PluginEvent::Tab(PluginTab::Marketplace),
+    ] {
+        let label = format!("{event:?}");
+        let task = app.update(crate::app::settings(Event::Plugin(event)));
+        assert!(task.units() > 0, "{label} scrolls the page to the top");
+    }
+    let task = app.update(crate::app::settings(Event::Plugin(PluginEvent::Dropdown(
+        None,
+    ))));
+    assert_eq!(task.units(), 0, "a click on the page keeps its place");
+}

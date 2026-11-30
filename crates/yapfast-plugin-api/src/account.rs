@@ -724,6 +724,11 @@ pub struct SpotifyNow {
 pub struct KeybindDecl {
     pub action: String,
     pub label: String,
+    /// The keys it is bound to when the plugin is first turned on, such as
+    /// `Ctrl+Shift+X` ([`crate::keys::parse`]), unless Yapfast or another
+    /// keybind has them; the person changes or removes them as any keybind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<String>,
 }
 
 #[cfg(test)]

@@ -106,6 +106,8 @@ pub enum MoreCall {
         message: String,
         pinned: bool,
     },
+    /// `composer.reply_ping`: the reply bar's @ in a room.
+    ComposerReplyPing(call::ComposerReplyPing),
 }
 
 /// The methods [`MoreCall`] carries.
@@ -131,6 +133,7 @@ const METHODS: &[&str] = &[
     call::method::VOICE_SET_CAMERA,
     call::method::VOICE_GO_LIVE,
     call::method::VOICE_STOP_LIVE,
+    call::method::COMPOSER_REPLY_PING,
 ];
 
 /// Whether `method` is one of them.
@@ -356,6 +359,10 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
                 pinned: asked.pinned,
             })
             .map_err(|error| wrong(method, error)),
+        call::method::COMPOSER_REPLY_PING => request
+            .parse::<call::ComposerReplyPing>()
+            .map(MoreCall::ComposerReplyPing)
+            .map_err(|error| wrong(method, error)),
         _ => Err(HostReturn::Unsupported),
     }
 }
@@ -421,6 +428,7 @@ impl MoreCall {
     /// The capability it needs.
     pub fn capability(&self) -> Option<Capability> {
         match self {
+            MoreCall::ComposerReplyPing(_) => Some(Capability::MessagesIntercept),
             // As an edit is: the person's own message, or one they may
             // manage, which Discord's permissions decide.
             MoreCall::SuppressEmbeds { .. } | MoreCall::Pin { .. } => {
@@ -494,6 +502,7 @@ impl MoreCall {
     /// The message it is about, for the timeline's form of its id.
     pub fn message_mut(&mut self) -> Option<(&str, &mut String)> {
         match self {
+            MoreCall::ComposerReplyPing(_) => None,
             MoreCall::SuppressEmbeds { room, message, .. }
             | MoreCall::Pin { room, message, .. }
             | MoreCall::ReactionUsers { room, message, .. } => Some((room.as_str(), message)),

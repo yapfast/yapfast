@@ -534,6 +534,17 @@ impl VoiceHideVideo {
     pub const MAX_PEOPLE: usize = 256;
 }
 
+/// `composer.reply_ping`, with `messages.intercept`: the reply bar's @ in
+/// `room` on (`ping`, the reply pings the person it answers) or off, as a
+/// click on it sets it, for the reply being written there. Answers `true`,
+/// or `false` when no reply is being written there.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ComposerReplyPing {
+    pub room: String,
+    pub ping: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;

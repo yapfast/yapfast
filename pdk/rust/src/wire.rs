@@ -500,6 +500,7 @@ pub mod method {
     pub const VOICE_GO_LIVE: &str = "voice.go_live";
     pub const VOICE_STOP_LIVE: &str = "voice.stop_live";
     pub const VOICE_HIDE_VIDEO: &str = "voice.hide_video";
+    pub const COMPOSER_REPLY_PING: &str = "composer.reply_ping";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.

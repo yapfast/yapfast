@@ -263,6 +263,7 @@ the hosts their `link-hosts` list; `switcher_rank` asks the first plugin with
 | `relationship_add`, `relationship_remove`, `relationship_request` | `relationships.read` |
 | `startup_timing` | `app.timing` |
 | `media_open` | `media.read` |
+| `reply_start` | `messages.read` |
 | `app_focus`, `account_ready` | Nothing, since they say nothing about a person |
 
 A read is the same: what it answers is what the capability names.
@@ -356,6 +357,7 @@ using another plugin's button, is no gesture for this one.
 | `voice.leave` | `voice.control` |
 | `ui.mark_row`, `ui.clear_rows` | `channels.decorate` |
 | `voice.hide_video` | `voice.control` |
+| `composer.reply_ping` | `messages.intercept` |
 
 A curated action wraps something Yapfast already does, so the capability is the
 first of two gates and the person's own permissions are the second: a plugin may
