@@ -165,6 +165,54 @@ impl Application {
     }
 }
 
+/// The source `voice.go_live` names, from what Go Live's menu would list:
+/// a screen, a window or a camera by its id or a name its title contains.
+/// Where the system's dialog picks (a Wayland session), a screen or a window
+/// is whatever it picks.
+fn share_source(
+    asked: &yapfast_plugin_api::call::ShareSource,
+) -> Result<crate::stream_worker::Source, String> {
+    use crate::stream_worker::Source;
+    let name = asked.name.as_deref().map(str::to_lowercase);
+    let named = |title: &str, program: Option<&str>| {
+        name.as_deref().is_none_or(|name| {
+            title.to_lowercase().contains(name)
+                || program.is_some_and(|program| program.to_lowercase().contains(name))
+        })
+    };
+    let id_is = |id: &str| asked.id.as_deref().is_none_or(|wanted| wanted == id);
+    if asked.kind == "camera" {
+        return crate::camera::list()
+            .into_iter()
+            .find(|device| id_is(&device.id) && named(&device.name, None))
+            .map(|device| Source::Camera(device.id))
+            .ok_or_else(|| "no camera like that is here".to_owned());
+    }
+    if crate::stream_worker::portal_picks() {
+        return Ok(Source::Screen);
+    }
+    let window = asked.kind == "window";
+    crate::stream_worker::shareable()
+        .into_iter()
+        .find(|listed| match listed.source {
+            Source::Display(id) if !window => id_is(&id.to_string()) && named(&listed.title, None),
+            Source::Window(id) if window => {
+                (asked.id.is_some() || asked.name.is_some())
+                    && id_is(&id.to_string())
+                    && named(&listed.title, listed.program.as_deref())
+            }
+            _ => false,
+        })
+        .map(|listed| listed.source)
+        .ok_or_else(|| {
+            if window {
+                "no window like that is open: give its id or a name its title holds".to_owned()
+            } else {
+                "no screen like that is here".to_owned()
+            }
+        })
+}
+
 fn not_in_a_call() -> HostReturn {
     HostReturn::Error {
         message: "this account isn't in a call".to_owned(),
@@ -226,9 +274,37 @@ impl Application {
                 ));
                 (effects, HostReturn::Ok(Value::Bool(true)))
             }
-            MoreCall::GoLive { resolution, fps } => {
+            MoreCall::GoLive {
+                resolution,
+                fps,
+                source,
+                audio,
+            } => {
                 if !self.state.voice.active() {
                     return (Vec::new(), not_in_a_call());
+                }
+                // What to share, found before anything starts, so a source
+                // that isn't there changes nothing.
+                let mut effects = Vec::new();
+                let picked = match source.as_ref().map(share_source).transpose() {
+                    Ok(picked) => picked,
+                    Err(message) => return (Vec::new(), HostReturn::Error { message }),
+                };
+                if let Some(audio) = audio.as_deref() {
+                    use crate::voice::StreamAudio;
+                    let audio = match (audio, &picked) {
+                        ("off", _) => StreamAudio::Off,
+                        ("window", Some(crate::stream_worker::Source::Window(window))) => {
+                            StreamAudio::Window(*window)
+                        }
+                        _ => StreamAudio::All,
+                    };
+                    effects.extend(self.dispatch(super::super::Action::Voice(
+                        crate::voice::Command::StreamAudio(audio),
+                    )));
+                }
+                if let Some(picked) = picked {
+                    crate::stream_worker::pick(picked);
                 }
                 use crate::voice::{Resolution, StreamQuality};
                 let last = self.state.voice.quality;
@@ -245,11 +321,12 @@ impl Application {
                     fps: fps.unwrap_or(last.fps),
                     ..last
                 };
-                let effects =
-                    self.dispatch(super::super::Action::Voice(crate::voice::Command::GoLive {
+                effects.extend(self.dispatch(super::super::Action::Voice(
+                    crate::voice::Command::GoLive {
                         quality,
                         effective_resolution: resolution,
-                    }));
+                    },
+                )));
                 (effects, HostReturn::Ok(Value::Bool(true)))
             }
             MoreCall::StopLive => {
@@ -575,11 +652,40 @@ mod tests {
             MoreCall::GoLive {
                 resolution: Some("720".into()),
                 fps: Some(120),
+                source: None,
+                audio: None,
             },
         ] {
             let (effects, answer) = app.plugins_call(&plugin, AppCall::More(call));
             assert!(effects.is_empty());
             assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
         }
+    }
+
+    /// A share of a source that isn't there starts nothing and says so,
+    /// and changes no sound: what to share is found first.
+    #[test]
+    fn a_share_of_a_source_that_isnt_there_starts_nothing() {
+        let mut app = Application::default();
+        app.state.voice.phase = crate::voice::Phase::Connected;
+        app.state.voice.room = Some("discord:1:2".into());
+        assert!(app.state.voice.active());
+        let plugin = PluginId::parse("dev.local.camera").expect("an id");
+        let call = MoreCall::GoLive {
+            resolution: None,
+            fps: None,
+            source: Some(yapfast_plugin_api::call::ShareSource {
+                kind: "camera".into(),
+                id: None,
+                name: Some("no camera is ever called this".into()),
+            }),
+            audio: Some("off".into()),
+        };
+        let (effects, answer) = app.plugins_call(&plugin, AppCall::More(call));
+        assert!(effects.is_empty());
+        assert!(
+            matches!(&answer, HostReturn::Error { message } if message.contains("camera")),
+            "{answer:?}"
+        );
     }
 }

@@ -470,11 +470,12 @@ pub struct SetCamera {
     pub on: bool,
 }
 
-/// `voice.go_live`: shares the screen or window picked last (in a Wayland
-/// session, what the system's dialog picks) in the call, with
+/// `voice.go_live`: shares a screen, a window or a camera in the call, with
 /// `voice.control`: `resolution` `480`, `720`, `1080`, `1440` or `source`,
-/// `fps` from 1 to 120, as the encoder takes them. Left out, what the
-/// person chose last.
+/// `fps` from 1 to 120, as the encoder takes them; `source` what to share
+/// and `audio` the share's sound, `all`, `off` or `window` (the shared
+/// window's program's). Left out, what the person chose last: the screen or
+/// window picked last, in a Wayland session what the system's dialog picks.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GoLive {
@@ -482,6 +483,33 @@ pub struct GoLive {
     pub resolution: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fps: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<ShareSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<String>,
+}
+
+/// What `voice.go_live` shares: a `kind`, `screen`, `window` or `camera`,
+/// and which one, by the `id` Go Live's menu lists it with or a `name` its
+/// title (a window's, or its program's) or a camera's name contains, any
+/// case. A screen with neither is the whole screen; a camera with neither
+/// the first. In a Wayland session the system's dialog picks a screen or
+/// window, whatever is named.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShareSource {
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+impl ShareSource {
+    /// The kinds a source is.
+    pub const KINDS: [&'static str; 3] = ["screen", "window", "camera"];
+    /// The audio a share may carry.
+    pub const AUDIO: [&'static str; 3] = ["all", "off", "window"];
 }
 
 /// `voice.hide_video`, with `voice.control`: other people's cameras in the
