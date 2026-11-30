@@ -94,8 +94,14 @@ pub enum Input {
         value: String,
         subject: String,
     },
-    /// Closed the plugin's notice or toast, which leaves the interface.
-    Dismissed { plugin: String, slot: slots::Slot },
+    /// Closed the plugin's notice or toast, which leaves the interface:
+    /// `toast` is which of its toasts (its `Tree::subject`), none for the
+    /// whole slot.
+    Dismissed {
+        plugin: String,
+        slot: slots::Slot,
+        toast: Option<String>,
+    },
     /// Pressed the keys bound to the plugin's keybind `action` in Settings →
     /// Keybinds. The keys themselves never reach a plugin.
     Keybind { plugin: String, action: String },
@@ -109,6 +115,12 @@ pub enum Input {
         notification: bool,
         id: String,
         room: Option<String>,
+        /// The message in `room` the click jumps to.
+        message: Option<String>,
+        /// Which of the plugin's toasts was clicked (its `Tree::subject`),
+        /// which goes; none for a notification, or a toast tree the plugin
+        /// drew itself, whose whole slot goes.
+        toast: Option<String>,
     },
     /// Clicked a channel or DM row of the sidebar in a way the plugin's
     /// manifest takes (`row_clicks`), in place of opening it.

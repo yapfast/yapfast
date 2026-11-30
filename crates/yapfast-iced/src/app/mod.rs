@@ -712,8 +712,8 @@ impl App {
             #[cfg(feature = "plugins")]
             Message::PluginRate(act) => crate::plugin_slots::rate_act(self, act),
             #[cfg(feature = "plugins")]
-            Message::PluginToastsTick => {
-                crate::plugin_slots::expire_toasts(self);
+            Message::PluginToast(act) => {
+                crate::plugin_toasts::act(self, act);
                 Task::none()
             }
             #[cfg(feature = "plugins")]

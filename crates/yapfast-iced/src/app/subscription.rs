@@ -216,12 +216,10 @@ impl App {
                     .map(|_| Message::PluginRate(crate::plugin_slots::RateAct::Tick)),
             );
         }
-        // A plugin's toast goes on its own after a while.
+        // A plugin's toast goes on its own after a while, and comes and goes
+        // in the theme's motion.
         #[cfg(feature = "plugins")]
-        if !self.plugin_kept.toasts.is_empty() {
-            subscriptions
-                .push(iced::time::every(Duration::from_secs(1)).map(|_| Message::PluginToastsTick));
-        }
+        subscriptions.extend(crate::plugin_toasts::subscriptions(self));
         // The Installed tab and a plugin's page show what each plugin costs
         // now, which moves every second.
         #[cfg(feature = "plugins")]
