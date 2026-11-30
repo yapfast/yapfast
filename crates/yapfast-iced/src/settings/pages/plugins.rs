@@ -4154,7 +4154,7 @@ fn updates_banner<'a>(theme: &Theme, installed: &[Installed]) -> Option<Element<
     }
     let mut says = format!("{all} update{} available", if all == 1 { "" } else { "s" });
     if easy < all {
-        says.push_str(&format!(" \u{b7} {} to review", all - easy));
+        says = format!("{says} \u{b7} {} to review", all - easy);
     }
     let mut line = row![container(text(says).size(14).color(theme.text)).width(Length::Fill)]
         .spacing(8)
@@ -5381,7 +5381,6 @@ mod tests {
     #[test]
     fn a_marketplace_entry_with_an_update_offers_update() {
         let (app, _data) = crate::tests::preview();
-        let theme = app.look().theme;
         let tile = |installed: bool, update: Option<&str>| Tile {
             id: "com.example.word-filter".into(),
             name: "Word Filter".into(),
