@@ -1462,6 +1462,10 @@ fn the_switcher_shows_a_plugins_order_and_says_so() {
 // Round 14b's window tests, in a file of their own.
 #[path = "plugins_more.rs"]
 mod more;
+
+// Round 19's window tests, in a file of their own.
+#[path = "plugins_r19.rs"]
+mod r19;
 /// What a plugin marks a channel row with draws on it (`ui.mark_row`): a
 /// badge after the name, and a row it hides leaves the list unless it's open.
 /// A voice channel's person takes a badge of their own.

@@ -501,6 +501,7 @@ pub mod method {
     pub const VOICE_STOP_LIVE: &str = "voice.stop_live";
     pub const VOICE_HIDE_VIDEO: &str = "voice.hide_video";
     pub const COMPOSER_REPLY_PING: &str = "composer.reply_ping";
+    pub const PEOPLE_PLATFORMS: &str = "people.platforms";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.
@@ -930,6 +931,14 @@ pub struct RoomView {
     pub category_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category_name: Option<String>,
+    /// Messages this account hasn't read there (a Discord room says 1 for
+    /// any), those that mention it, and whether it is muted.
+    #[serde(default)]
+    pub unread: u64,
+    #[serde(default)]
+    pub mentions: u64,
+    #[serde(default)]
+    pub muted: bool,
 }
 
 /// Base64, standard alphabet with padding.

@@ -569,6 +569,17 @@ impl Session {
                         Ok(request) => request,
                         Err(error) => return wrong_payload(method, error),
                     };
+                    // Sorting the DM list or renaming a row changes Yapfast's
+                    // own list, which the review names as an interface change.
+                    if (request.order.is_some() || request.name.is_some())
+                        && crate::permissions::check(permissions, Capability::UiModify).is_err()
+                    {
+                        return HostReturn::Denied {
+                            reason: "an order or a name changes Yapfast's own list, which needs \
+                                     `ui.modify`"
+                                .to_owned(),
+                        };
+                    }
                     self.mark_row(plugin, request)
                 }
             }

@@ -276,6 +276,8 @@ pub mod method {
     pub const VOICE_HIDE_VIDEO: &str = "voice.hide_video";
     /// The reply bar's @, on or off: `messages.intercept`.
     pub const COMPOSER_REPLY_PING: &str = "composer.reply_ping";
+    /// Where people are signed in: `people.read`.
+    pub const PEOPLE_PLATFORMS: &str = "people.platforms";
 
     /// Every name above, in the order they are declared.
     ///
@@ -284,7 +286,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 167] = [
+    pub const ALL: [&str; 168] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -452,6 +454,7 @@ pub mod method {
         VOICE_STOP_LIVE,
         VOICE_HIDE_VIDEO,
         COMPOSER_REPLY_PING,
+        PEOPLE_PLATFORMS,
     ];
 
     /// The Spotify calls, which share one capability.
@@ -1776,8 +1779,12 @@ impl SetSlot {
 /// a member badge's shape (`text`, `tone`, `look`, `icon`, `colour`,
 /// `text_colour`); `tooltip` shows while the pointer rests on the row;
 /// `hidden` keeps the row out of the list; `buttons` are icon buttons shown on
-/// the row while the pointer is on it. A row marked with nothing at all takes
-/// the plugin's mark away.
+/// the row while the pointer is on it. A DM's row on the DM home is a room's
+/// row too, and `order` sorts it there, lowest first, before the DMs no plugin
+/// orders (it needs `ui.modify`). `name` shows in place of the room's or a
+/// category's name in the list (`ui.modify`), and `line` is the plugin's own
+/// words under a DM's name, in place of what the person is up to. A row
+/// marked with nothing at all takes the plugin's mark away.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MarkRow {
@@ -1792,9 +1799,19 @@ pub struct MarkRow {
     pub hidden: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub buttons: Vec<RowButton>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<String>,
 }
 
 impl MarkRow {
+    /// The longest name, in characters, as Discord's channel names.
+    pub const NAME_CHARS: usize = 100;
+    /// The longest line under a DM's name, in characters.
+    pub const LINE_CHARS: usize = 128;
     /// How many badges one plugin puts on one row.
     pub const BADGES: usize = 3;
     /// How many buttons one plugin puts on one row: a row is a line, and its

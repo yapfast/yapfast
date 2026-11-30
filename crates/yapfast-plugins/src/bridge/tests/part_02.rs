@@ -159,6 +159,9 @@ fn a_read_is_answered_from_what_the_application_published() {
             category_id: None,
             category_name: None,
             voice: Vec::new(),
+            unread: 0,
+            mentions: 0,
+            muted: false,
         }],
     );
     world.publish_selected(Some("discord:1:2"));

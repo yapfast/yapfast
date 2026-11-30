@@ -703,8 +703,9 @@ video, a sound file or a voice message started.
 
 ## Marking the channel list
 
-A plugin that declares `channels.decorate` marks rows of the channel list, and
-the people under a voice channel, with `ui.mark_row`: a mark is pushed when the
+A plugin that declares `channels.decorate` marks rows of the channel list, the
+DM list's rows on the DM home (a DM is a room), and the people under a voice
+channel, with `ui.mark_row`: a mark is pushed when the
 plugin has something to say (a typing event, someone joining a call, a timer)
 rather than asked for row by row, so a plugin that marks nothing costs the list
 one test.
@@ -725,6 +726,20 @@ one test.
   input from the `channel.rows` slot, with the button's `id`, the room as its
   `subject` and, on a person's row, the person as its `value`; it is a gesture,
   so the plugin may open or join something then.
+- **`order`**, with `ui.modify`, sorts a DM's row on the DM home: rows a
+  plugin orders come first, lowest first, after Discord's own pinned DMs
+  are sorted, and the DMs no plugin orders keep their place after them, as
+  PinDMs pins conversations. The first plugin that orders a row wins.
+- **`name`**, with `ui.modify`, shows in place of the room's name in the
+  list, or a category's when the row is the category's id (as the
+  `category` menu target names it), up to 100 characters on one line, as
+  EditChannels and CleanChannelName rename them. The room keeps its name
+  everywhere else (its header, mentions, the switcher), and the first
+  plugin that renames a row wins.
+- **`line`** is the plugin's own words under a DM's name, in place of what
+  the person is up to, up to 128 characters on one line, as MessagePeek
+  shows a DM's last message there. A channel's row is one line high, so it
+  takes no line.
 - **`hidden`** keeps the row out of the list, or a person out of a voice
   channel's people. An open room and the call this account is in always show,
   so the person never loses where they are.

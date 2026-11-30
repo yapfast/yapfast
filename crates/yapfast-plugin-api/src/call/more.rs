@@ -545,6 +545,22 @@ pub struct ComposerReplyPing {
     pub ping: bool,
 }
 
+/// `people.platforms`, with `people.read`: where each person is signed in
+/// (desktop, mobile, web or a console), as the last presence Discord sent
+/// about them said, answered later as `[{ id, platforms: { desktop?: status,
+/// mobile?, web?, embedded? } }]`; someone no presence named answers `{}`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PeoplePlatforms {
+    /// Person ids, bare or `discord:<id>`, at most [`PeoplePlatforms::MOST`].
+    pub people: Vec<String>,
+}
+
+impl PeoplePlatforms {
+    /// People asked about at once: a member list's screenful and more.
+    pub const MOST: usize = 200;
+}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;

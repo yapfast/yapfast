@@ -32,6 +32,9 @@ fn world_with_a_room() -> Arc<StubWorld> {
             category_id: None,
             category_name: None,
             voice: Vec::new(),
+            unread: 0,
+            mentions: 0,
+            muted: false,
         }],
     );
     world.publish_selected(Some("discord:1:2"));

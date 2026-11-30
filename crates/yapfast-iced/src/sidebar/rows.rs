@@ -346,6 +346,10 @@ pub fn sidebar_in(
                 .position(|id| *id == room.id)
                 .unwrap_or(usize::MAX)
         });
+        // Then a plugin's order (`ui.mark_row` `order`), lowest first, over
+        // Discord's pins: the DMs no plugin orders keep their place after.
+        #[cfg(feature = "plugins")]
+        crate::plugin_slots::order_dms(state, &mut listed);
     }
     let server = match navigation {
         Navigation::Server(id) => state.servers.iter().find(|server| &server.id == id),
@@ -436,6 +440,9 @@ pub fn sidebar_in(
                     next_category += at + 1;
                 }
                 under_fold = is_folded(&by);
+                // A plugin's name for the category (`ui.mark_row` `name`).
+                #[cfg(feature = "plugins")]
+                let name = crate::plugin_slots::row_name(state, &by).unwrap_or(name);
                 rows.push(SideRow::Heading {
                     name,
                     fold: by,
@@ -512,9 +519,20 @@ fn room_row(
     } else {
         Status::default()
     };
+    // A plugin's name for the row, and its words under a DM's name
+    // (`ui.mark_row` `name`, `line`).
+    #[cfg(feature = "plugins")]
+    let status = match crate::plugin_slots::row_line(state, &room.id) {
+        Some(line) if room.direct => Status::words(line),
+        _ => status,
+    };
+    #[cfg(feature = "plugins")]
+    let name = crate::plugin_slots::row_name(state, &room.id).unwrap_or_else(|| room.name.clone());
+    #[cfg(not(feature = "plugins"))]
+    let name = room.name.clone();
     Room {
         id: room.id.clone(),
-        name: room.name.clone(),
+        name,
         icon: room_icon(room),
         selected,
         unread,
