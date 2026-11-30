@@ -627,11 +627,11 @@ impl<'a> Page<'a> {
             let qos = voice.discord_voice_qos;
             parts.push(
                 switch(
-                    "Prioritize Discord call packets",
+                    "Enable Quality of Service High Packet Priority",
                     qos,
                     Some(voice_message(Event::DiscordVoiceQos(!qos))),
                 )
-                .description("Requests priority for outgoing voice and camera packets when the network supports it. Takes effect when you rejoin the call.")
+                .description("Hints to your router that the packets Discord is transmitting are high priority. Some routers or internet service providers may misbehave when this is set. Takes effect when you rejoin the call.")
                 .view(self.cx.look),
             );
         }
