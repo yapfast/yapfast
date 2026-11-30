@@ -397,6 +397,22 @@ impl Session {
                     Err(error) => wrong_payload(method, error),
                 }
             }
+            call::method::VOICE_HIDE_VIDEO => {
+                if let Err(denial) =
+                    crate::permissions::check(permissions, Capability::VoiceControl)
+                {
+                    return HostReturn::Denied {
+                        reason: denial.reason().to_owned(),
+                    };
+                }
+                match call.parse::<call::VoiceHideVideo>() {
+                    Ok(request) => match super::session_more::hidden_video(request) {
+                        Ok(hidden) => self.ask_pref(plugin, crate::prefs::Pref::HideVideo(hidden)),
+                        Err(message) => HostReturn::Error { message },
+                    },
+                    Err(error) => wrong_payload(method, error),
+                }
+            }
             call::method::UI_TIME_OPTIONS => {
                 if let Err(denial) = crate::permissions::check(permissions, Capability::UiModify) {
                     return HostReturn::Denied {

@@ -103,3 +103,67 @@ fn a_plugins_media_options_are_read_back_together() {
     assert_eq!(media.viewer_zoom, Some(true));
     assert_eq!(media.video_loop, None);
 }
+
+/// A plugin that hides cameras (`voice.hide_video`) takes the hidden
+/// people's video out of the call, never this account's own, and gives it
+/// back when it shows them again; a fresh call state is hidden again.
+#[test]
+fn a_plugin_hides_other_peoples_cameras() {
+    use crate::plugins::prefs::{HiddenVideo, Pref};
+    let mut app = discord_channel();
+    let person = |id: &str, local: bool| crate::voice::Participant {
+        id: id.into(),
+        user: id.into(),
+        person: id.into(),
+        local,
+        muted: false,
+        deafened: false,
+        server_muted: false,
+        speaking_blocked: false,
+        server_deafened: false,
+        speaking: false,
+        connected: true,
+        problem: None,
+        streaming: false,
+        video: Some(crate::picture::Feed::new()),
+        avatar: None,
+    };
+    let call = crate::voice::State {
+        participants: vec![person("1", true), person("2", false), person("3", false)],
+        ..crate::voice::State::default()
+    };
+    app.apply(Event::Voice(call.clone()));
+    let cameras = |app: &Application| -> Vec<bool> {
+        app.state
+            .voice
+            .participants
+            .iter()
+            .map(|person| person.video.is_some())
+            .collect()
+    };
+    assert_eq!(cameras(&app), [true, true, true]);
+    ask(
+        &mut app,
+        Pref::HideVideo(Some(HiddenVideo {
+            all: false,
+            people: vec!["3".into()],
+        })),
+    );
+    app.dispatch(Action::DismissVoiceError);
+    assert_eq!(cameras(&app), [true, true, false]);
+    ask(
+        &mut app,
+        Pref::HideVideo(Some(HiddenVideo {
+            all: true,
+            people: Vec::new(),
+        })),
+    );
+    app.dispatch(Action::DismissVoiceError);
+    assert_eq!(cameras(&app), [true, false, false]);
+    // The call's state comes again: still hidden.
+    app.apply(Event::Voice(call));
+    assert_eq!(cameras(&app), [true, false, false]);
+    ask(&mut app, Pref::HideVideo(None));
+    app.dispatch(Action::DismissVoiceError);
+    assert_eq!(cameras(&app), [true, true, true]);
+}

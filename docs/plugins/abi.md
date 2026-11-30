@@ -692,6 +692,7 @@ answer says the voice was asked to speak, not that it finished.
 | `voice.set_camera` | `{ on }`, with `voice.control` | `true`: this account's camera on or off in the call it is in; an error out of one |
 | `voice.go_live` | `{ resolution?, fps? }`, with `voice.control` | `true`: shares the screen or window picked last (in a Wayland session, what the system's dialog picks) in the call, `resolution` `480`, `720`, `1080`, `1440` or `source` and `fps` 1 to 120, as the encoder takes them, each left out the person's last; the share's own sound is the one chosen last |
 | `voice.stop_live` | `{}`, with `voice.control` | `true`: stops sharing |
+| `voice.hide_video` | `{ all?, people? }`, with `voice.control` | `true`: other people's cameras in the call stop showing and stop coming while the plugin runs, everyone's with `all`, else those of the `people` listed by id (bare or `discord:`, at most 256); they show as with their camera off. Each call takes the place of the plugin's last; `{}` shows them again, as turning the plugin off does. This account's own camera and screen shares stay |
 | `files.save` | `{ name, text }` or `{ name, bytes_base64 }` | `pending`, then `{ saved, name? }` | `files.save`, and a recent user gesture |
 | `files.open` | `{ title?, extensions? }` | `pending`, then `{ opened, body?, name?, bytes?, type? }` | `files.open`, and a recent user gesture |
 | `window.set_title` | `{ suffix }`, or `{}` to take it away | `true` | `window.title` |

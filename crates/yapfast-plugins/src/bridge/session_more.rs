@@ -342,6 +342,35 @@ pub(super) fn time_options(
     Ok((options != crate::prefs::TimeOptions::default()).then_some(options))
 }
 
+/// `voice.hide_video`, checked: a person by their id, bare or `discord:`,
+/// at most [`call::VoiceHideVideo::MAX_PEOPLE`]; nothing hidden is `None`.
+pub(super) fn hidden_video(
+    request: call::VoiceHideVideo,
+) -> Result<Option<crate::prefs::HiddenVideo>, String> {
+    if request.people.len() > call::VoiceHideVideo::MAX_PEOPLE {
+        return Err(format!(
+            "`people` names at most {} people",
+            call::VoiceHideVideo::MAX_PEOPLE
+        ));
+    }
+    let mut people: Vec<String> = Vec::with_capacity(request.people.len());
+    for person in request.people {
+        let bare = person.strip_prefix("discord:").unwrap_or(&person).trim();
+        if bare.is_empty() || bare.len() > 128 || bare.contains(char::is_whitespace) {
+            return Err(format!("`{person}` isn't a person's id"));
+        }
+        if !people.iter().any(|kept| kept == bare) {
+            people.push(bare.to_owned());
+        }
+    }
+    Ok(
+        (request.all || !people.is_empty()).then_some(crate::prefs::HiddenVideo {
+            all: request.all,
+            people,
+        }),
+    )
+}
+
 /// `ui.media_options`, checked.
 pub(super) fn media_options(
     request: call::MediaOptions,

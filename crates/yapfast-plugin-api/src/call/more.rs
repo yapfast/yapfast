@@ -484,6 +484,25 @@ pub struct GoLive {
     pub fps: Option<u32>,
 }
 
+/// `voice.hide_video`, with `voice.control`: other people's cameras in the
+/// call stop showing, and stop coming, while the plugin runs: everyone's with
+/// `all`, or those of the `people` listed by their ids. Each call takes the
+/// place of the plugin's last; `{}` shows them again. This account's own
+/// camera and screen shares stay as they are.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VoiceHideVideo {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub people: Vec<String>,
+}
+
+impl VoiceHideVideo {
+    /// The most people one plugin hides by name.
+    pub const MAX_PEOPLE: usize = 256;
+}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;

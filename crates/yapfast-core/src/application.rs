@@ -2931,6 +2931,13 @@ pub struct Application {
     /// plugins there was last worked out (`plugins_place_moved`).
     #[cfg(feature = "plugins")]
     plugin_place_seen: Option<(Option<String>, u64)>,
+    /// Whose cameras plugins keep from showing (`voice.hide_video`) as last
+    /// applied to the call, and the feeds taken out of it for that, by the
+    /// participant's id, to put back when a plugin shows them again.
+    #[cfg(feature = "plugins")]
+    plugin_hidden_video: crate::plugins::prefs::HiddenVideo,
+    #[cfg(feature = "plugins")]
+    plugin_hidden_feeds: Vec<(String, crate::picture::Feed)>,
     /// The enabled plugins' [`crate::plugins::PluginState::interface_key`]
     /// when the interface last built their changes, so a status that changes
     /// nothing it draws rebuilds nothing.
@@ -3584,6 +3591,8 @@ impl Application {
         self.plugins_sync_world();
         #[cfg(feature = "plugins")]
         effects.extend(self.plugins_place_moved());
+        #[cfg(feature = "plugins")]
+        self.plugins_hide_video(false);
         effects.extend(self.send_pending_message());
         effects.extend(self.show_panel_profile());
         if !composing {
@@ -3600,6 +3609,8 @@ impl Application {
         self.plugins_sync_world();
         #[cfg(feature = "plugins")]
         effects.extend(self.plugins_place_moved());
+        #[cfg(feature = "plugins")]
+        self.plugins_hide_video(false);
         // A DM just started, or a thread asked for, opens once the lists
         // have it.
         if let Some(room) = self
@@ -5054,6 +5065,9 @@ impl Application {
                 #[cfg(feature = "plugins")]
                 self.plugins_voice(&before, &state);
                 self.state.voice = state;
+                // The call's own cameras, then those plugins hide taken out.
+                #[cfg(feature = "plugins")]
+                self.plugins_hide_video(true);
                 let mut effects = sounds;
                 effects.extend(self.watch_when_connected());
                 effects.extend(self.film_when_connected());
