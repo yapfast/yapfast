@@ -242,8 +242,12 @@ slash command, where one may write, is written in the composer
   Up and Down, Home and End step; Enter (or the Menu key, or Shift+F10)
   opens its menu, + reacts, R replies, E edits, P pins or unpins,
   Delete or Backspace deletes, C copies,
-  F forwards, Alt+Enter marks it unread, and Escape goes back to the
-  composer. A press anywhere but on the list takes the keys from the
+  F forwards, T opens or starts its thread, U or Alt+Enter marks it
+  unread, and Escape goes back to the composer. The message's menu shows
+  these keys at its rows' ends (`MenuRow::shortcut`, drawn muted by the
+  kit's `context_item_keyed`, as Slack's message menu shows its keys), and
+  `menus::menu_key` chooses the row whose key is pressed while no submenu
+  has the keys. A press anywhere but on the list takes the keys from the
   messages too (`follow_press`, before each update, against the list's
   place as it last said it; while stepping, the window's press spot sends
   a message with each press, so one that sends nothing else is heard).

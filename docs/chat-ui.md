@@ -161,7 +161,10 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   message; Alt+Up moves into the messages, where arrows step (the message
   the keys are on has a marigold edge down its left), Enter opens the
   menu, + reacts, R replies, E edits, Delete deletes, C copies, F forwards,
-  Alt+Enter marks a Discord message unread and Escape returns to the composer.
+  T opens or starts its thread, U or Alt+Enter marks a Discord message unread
+  and Escape returns to the composer. A message's right-click menu shows the
+  same keys at its rows' right ends, as Slack's does, and pressing one while
+  it's open chooses that row.
 - Type where no field takes it, as after a menu closes, and the key goes to the
   end of the composer used last, the channel's or the thread's beside it, which
   takes the focus, as in Discord; Backspace and Delete too, and Tab with nothing

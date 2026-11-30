@@ -3,8 +3,9 @@
 //! as the pointer would; the arrows, Page Up and Down, Home and End step;
 //! Enter (or the Menu key, or Shift+F10) opens its menu, + reacts, R
 //! replies, E edits one's own, P pins or unpins, Delete deletes, C copies its text, F
-//! forwards, Alt+Enter marks a Discord message unread, and Escape goes back
-//! to the composer. While it steps the window's focus is on nobody, so the
+//! forwards, T opens or starts its thread, U or Alt+Enter marks a Discord
+//! message unread, and Escape goes back to the composer. The message's menu
+//! shows the same keys at its rows' ends and takes them while it's open. While it steps the window's focus is on nobody, so the
 //! keys come here.
 
 use iced::{
@@ -134,6 +135,23 @@ pub fn browse_key(
         }
         (Some(Named::Delete | Named::Backspace), _) if message.can_delete && writes => {
             act(app, MenuAct::Delete)
+        }
+        // Slack's keys for a thread and for marking unread.
+        (_, "t") if message.can_reply && !modifiers.command() && !modifiers.alt() => {
+            let act_on = if message.thread.is_some() {
+                MenuAct::ViewThread
+            } else if app.client.app.can_start_threads() {
+                MenuAct::NewThread
+            } else {
+                return None;
+            };
+            leave_messages(app);
+            act(app, act_on)
+        }
+        (_, "u")
+            if !modifiers.command() && !modifiers.alt() && app.client.app.marks_unread(&item) =>
+        {
+            act(app, MenuAct::MarkUnread)
         }
         // Copying leaves the keys where they are.
         (_, "c") if !message.body.is_empty() => Some(iced::clipboard::write(message.body.clone())),
