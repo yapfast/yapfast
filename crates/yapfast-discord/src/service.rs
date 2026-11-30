@@ -861,6 +861,8 @@ pub struct VoiceRegion {
     pub name: String,
     #[serde(default)]
     deprecated: bool,
+    #[serde(default)]
+    hidden: bool,
 }
 
 /// What a channel's dialog edits; see [`Discord::channel_settings`].
@@ -3542,11 +3544,15 @@ impl Discord {
             .ok_or_else(|| anyhow!("Discord made no channel."))
     }
 
-    /// Available voice regions, excluding deprecated ones from the picker.
+    /// The voice regions on offer, by name: a server's for its channels'
+    /// Region Override, which leaves out deprecated and hidden ones, or all
+    /// for a call's Region, as Discord's client lists them.
     pub async fn voice_regions(&self, guild: Option<&str>) -> Result<Vec<VoiceRegion>> {
         let mut regions: Vec<VoiceRegion> =
             serde_json::from_value(self.api.voice_regions(guild).await?)?;
-        regions.retain(|region| !region.deprecated);
+        if guild.is_some() {
+            regions.retain(|region| !region.deprecated && !region.hidden);
+        }
         regions.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(regions)
     }

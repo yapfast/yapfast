@@ -358,7 +358,7 @@ impl<'a> View<'a> {
                     .into(),
             ]),
         ];
-        if core.kind == ChannelKind::Voice {
+        if core.region_override {
             let regions = draft.voice_regions.clone();
             let mut names = vec!["Automatic".to_owned()];
             names.extend(regions.iter().map(|region| region.name.clone()));
@@ -395,6 +395,10 @@ impl<'a> View<'a> {
                 )
                 .enabled(ready)
                 .view(self.cx.look),
+                form::note(
+                    theme,
+                    "Anyone in this channel will attempt to connect to the region you set, regardless of where they live. Regions affect voice and video quality. Leave it on Automatic and Discord will figure out what works best.",
+                ),
             ]));
             if draft.voice_regions_unavailable {
                 parts.push(form::note(theme, "Couldn’t load available voice regions."));

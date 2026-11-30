@@ -456,7 +456,8 @@ Alice's; its comment says how.
 ## Channel settings
 
 A voice channel's Overview has a Region Override for members who can manage
-the channel. It lists the server's available regions. Automatic lets Discord
+the channel; a stage channel's has none, as in Discord's client. It lists
+the server's regions that are neither deprecated nor hidden. Automatic lets Discord
 choose a region for the channel. Saving applies the selection to the channel
 for everyone.
 
