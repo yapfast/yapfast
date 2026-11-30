@@ -9,7 +9,7 @@ use std::{
 
 use yapfast_core::{
     application::{AppState, Application, DmScreen, ListedCategory, MenuChoice, Navigation},
-    chat::{ChatRoom, MarkKind, Permission, Presence, VoicePerson},
+    chat::{ChatRoom, MarkKind, Presence, VoicePerson},
     discord,
     network::Network,
 };
@@ -181,9 +181,13 @@ pub struct SideHeader {
     pub invite: bool,
     /// How many boosts it has, while its owner shows the progress bar.
     pub boosts: Option<u32>,
-    /// How many scheduled events it has, while the events row shows: while
-    /// it has some, or this account may schedule one, as Discord's.
+    /// How many scheduled events it has, while its Events and Server
+    /// Boosts rows show: in every Discord server, as Discord's.
     pub events: Option<usize>,
+    /// Its boost level, 0 to 3, and its boosts, which the Server Boosts
+    /// row's dialog shows.
+    pub boost_level: u8,
+    pub boost_count: u32,
     /// The name opens the server's menu, as Discord's does: a Discord
     /// server's, outside the preview (as Slint decides). Otherwise it's
     /// a plain title.
@@ -207,8 +211,13 @@ pub fn side_header(app: &Application) -> SideHeader {
                 banner: server.banner.clone(),
                 invite: app.header_choices(id).contains(&MenuChoice::Invite),
                 boosts: server.boosts,
-                events: (!server.events.is_empty() || app.may(id, Permission::CreateEvents))
-                    .then_some(server.events.len()),
+                // Discord's channel list heads every server's channels
+                // with its Events and Server Boosts rows.
+                events: server.discord.then_some(server.events.len()),
+                boost_level: server.premium_tier.unwrap_or(0),
+                // The goal's count where only it is known, as in the
+                // preview.
+                boost_count: server.boost_count.max(server.boosts.unwrap_or(0)),
                 menu: server.discord && !state.preview,
             }),
         Navigation::Favorites => SideHeader {

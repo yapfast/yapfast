@@ -195,6 +195,10 @@ impl App {
         let state = self.client.state();
         let head = crate::sidebar::side_header(&self.client.app);
         if self.sidebar.header != head {
+            // The boosts dialog is the server's it was opened for.
+            if self.sidebar.header.server != head.server {
+                self.sidebar.boosts_open = false;
+            }
             self.sidebar.header = head;
         }
         let header = crate::header::header(state, &self.header, rgb(self.theme.mention));

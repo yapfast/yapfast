@@ -135,6 +135,9 @@ pub enum MenuChoice {
     /// Open a Discord server's settings, to the pages this account may
     /// change.
     ServerSettings,
+    /// Show a Discord server's boosts, as its Server Boosts row does; first
+    /// in its header's dropdown, as in Discord's client.
+    ServerBoost,
 }
 
 /// How long [`MenuChoice::Mute`] mutes for, as Discord's client offers.

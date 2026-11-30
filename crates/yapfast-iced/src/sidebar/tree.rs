@@ -846,7 +846,7 @@ impl<'a> super::View<'a> {
             .events
             .filter(|_| self.s.header.server.is_some())
         {
-            top = top.push(self.events_row(events));
+            top = top.push(self.guild_links(events));
         }
         container(column![top, list])
             .width(super::width(self.cx.layout, theme))

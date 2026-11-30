@@ -1,5 +1,5 @@
-//! The sidebar's top: a server's banner and name, its boost goal and
-//! events, or the DMs' search.
+//! The sidebar's top: a server's banner and name, its boost goal and its
+//! Events and Server Boosts rows, or the DMs' search.
 
 use iced::{
     Alignment, Background, Color, Element, Length, Padding,
@@ -17,8 +17,8 @@ use crate::{
 };
 
 use super::{
-    BANNER, BOOST_GOAL, BOOST_PILL, BOOST_PINK, BOOST_ROW, EVENTS_ROW, Event, FILTER, HEADER,
-    INSET, INVITE,
+    BANNER, BOOST_GOAL, BOOST_PILL, BOOST_PINK, BOOST_ROW, Event, FILTER, HEADER, INSET, INVITE,
+    LINKS_GAP, LINKS_PAD,
 };
 
 /// The boost goal's words: 8 px in from the pill's ends, 6 px apart.
@@ -285,45 +285,37 @@ impl<'a> super::View<'a> {
         .into()
     }
 
-    /// Discord's "N Events" row under the server's name, which opens the
-    /// server's scheduled events under it.
-    pub(super) fn events_row(self, events: usize) -> Element<'a, Message> {
+    /// Discord's Events and Server Boosts rows under the server's name,
+    /// drawn as its channel rows are, then a line: Events opens the
+    /// server's scheduled events under it, Server Boosts its boosts.
+    pub(super) fn guild_links(self, events: usize) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let label = match events {
             0 => "Events".to_owned(),
             1 => "1 Event".to_owned(),
             count => format!("{count} Events"),
         };
-        let (hover, ink) = (theme.hover, theme.channel_read);
-        let face = button(
-            row![
-                self.cx.look.glyph(Icon::CalendarFilled, 20, ink),
-                text(label)
-                    .size(theme.type_size("body", 14.0))
-                    .font(theme.font("body", MEDIUM))
-                    .color(ink)
-                    .wrapping(text::Wrapping::None)
-            ]
-            .spacing(8)
-            .height(Length::Fill)
-            .align_y(Alignment::Center),
-        )
-        .padding(Padding {
-            left: INSET,
-            right: INSET,
-            ..Padding::ZERO
-        })
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .on_press(Message::Side(Event::Events))
-        .style(lit_style(None, hover, 6.0));
         column![
-            container(face)
-                .padding(INSET)
-                .height(EVENTS_ROW - 1.0)
-                .width(Length::Fill),
+            container(self.link_row(
+                ("screen:events", Icon::CalendarFilled, label),
+                false,
+                "",
+                Message::Side(Event::Events),
+                false,
+            ))
+            .padding([0.0, INSET]),
+            container(self.link_row(
+                ("screen:boosts", Icon::Gem, "Server Boosts"),
+                self.s.boosts_open,
+                "",
+                Message::Side(Event::Boosts(true)),
+                false,
+            ))
+            .padding([0.0, INSET]),
             container(bar(theme.outline, Length::Fill, 1)).padding([0.0, 16.0])
         ]
+        .spacing(LINKS_GAP)
+        .padding([LINKS_PAD, 0.0])
         .into()
     }
 

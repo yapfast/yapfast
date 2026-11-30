@@ -581,6 +581,9 @@ pub struct ChatServer {
     /// Its boost level, 1 to 3, which its header shows as a badge; none
     /// below level 1.
     pub premium_tier: Option<u8>,
+    /// How many boosts it has, whether or not its progress bar shows,
+    /// which the Server Boosts row's dialog counts.
+    pub boost_count: u32,
 }
 
 /// A Discord server's scheduled event, as its events list shows it.
