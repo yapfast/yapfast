@@ -503,6 +503,8 @@ pub mod method {
     pub const COMPOSER_REPLY_PING: &str = "composer.reply_ping";
     pub const PEOPLE_PLATFORMS: &str = "people.platforms";
     pub const UI_LINK_OPTIONS: &str = "ui.link_options";
+    pub const PRIVACY_REQUEST: &str = "privacy.request";
+    pub const PRIVACY_STATE: &str = "privacy.state";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.

@@ -280,6 +280,12 @@ pub mod method {
     pub const PEOPLE_PLATFORMS: &str = "people.platforms";
     /// How links open: `ui.modify`.
     pub const UI_LINK_OPTIONS: &str = "ui.link_options";
+    /// Streamer mode held on (`ui.modify`) or kept off
+    /// (`privacy.override`).
+    pub const PRIVACY_REQUEST: &str = "privacy.request";
+    /// Whether streamer mode is on, why, and what it covers how: no
+    /// capability.
+    pub const PRIVACY_STATE: &str = "privacy.state";
 
     /// Every name above, in the order they are declared.
     ///
@@ -288,7 +294,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 169] = [
+    pub const ALL: [&str; 171] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -458,6 +464,8 @@ pub mod method {
         COMPOSER_REPLY_PING,
         PEOPLE_PLATFORMS,
         UI_LINK_OPTIONS,
+        PRIVACY_REQUEST,
+        PRIVACY_STATE,
     ];
 
     /// The Spotify calls, which share one capability.

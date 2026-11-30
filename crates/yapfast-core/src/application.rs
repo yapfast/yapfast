@@ -2938,6 +2938,10 @@ pub struct Application {
     plugin_hidden_video: crate::plugins::prefs::HiddenVideo,
     #[cfg(feature = "plugins")]
     plugin_hidden_feeds: Vec<(String, crate::picture::Feed)>,
+    /// Streamer mode as the window last told it (`privacy.state`'s answer
+    /// and `privacy_change`'s payload); none until it has.
+    #[cfg(feature = "plugins")]
+    plugin_privacy: Option<serde_json::Value>,
     /// The enabled plugins' [`crate::plugins::PluginState::interface_key`]
     /// when the interface last built their changes, so a status that changes
     /// nothing it draws rebuilds nothing.

@@ -572,6 +572,38 @@ pub struct UiLinkOptions {
     pub ask_masked: Option<bool>,
 }
 
+/// `privacy.request`: the plugin's say in streamer mode while it runs.
+/// `on: true` holds it on (as a capture app running does), with
+/// `ui.modify`; `on: false` keeps it off even while the screen is shared or
+/// other plugins hold it on, with `privacy.override` (the person's own
+/// switch still wins); `{}` or `on: null` takes the plugin's say back. A
+/// stopped plugin's say goes with it. `reason` is what Settings shows as
+/// why (at most [`PrivacyRequest::REASON`] characters). Answers `true`;
+/// the window takes the say up as it next draws, and `privacy_change`
+/// tells what came of it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrivacyRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+impl PrivacyRequest {
+    /// The longest reason kept, in characters; longer is cut.
+    pub const REASON: usize = 120;
+}
+
+/// `privacy.state`, no capability: whether streamer mode is on, why
+/// (`hand`, `sharing`, `capture_app`, `plugin`), the level each covered
+/// surface has (1 Soft, 2 Strong, 3 Hidden, 4 Redacted; a surface it
+/// leaves alone is absent), and whether sounds and notifications are
+/// silenced. The same object `privacy_change` carries. Takes `{}`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrivacyState {}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;

@@ -98,11 +98,14 @@ pub enum EventKind {
     /// `discord.start_reply`: the room, the message and its author, and the
     /// reply bar's @ as it starts. `messages.read`.
     ReplyStart,
+    /// Streamer mode came on or went off, or its level or what it covers
+    /// changed: the object `privacy.state` answers. No capability.
+    PrivacyChange,
 }
 
 impl EventKind {
     /// Every kind a manifest may name after `event:`.
-    pub const ALL: [EventKind; 34] = [
+    pub const ALL: [EventKind; 35] = [
         EventKind::MessageCreate,
         EventKind::MessageUpdate,
         EventKind::MessageDelete,
@@ -137,6 +140,7 @@ impl EventKind {
         EventKind::VoiceLeave,
         EventKind::FoldersChange,
         EventKind::ReplyStart,
+        EventKind::PrivacyChange,
     ];
 
     /// The name written after `event:` in a manifest.
@@ -176,6 +180,7 @@ impl EventKind {
             EventKind::VoiceLeave => "voice_leave",
             EventKind::FoldersChange => "folders_change",
             EventKind::ReplyStart => "reply_start",
+            EventKind::PrivacyChange => "privacy_change",
         }
     }
 

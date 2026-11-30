@@ -1625,6 +1625,50 @@ pub struct Cell {
     pub hover_src: String,
     #[serde(default)]
     pub hover_crop: Option<[u32; 4]>,
+    /// Streamer mode covers it: `true` as what plugins mark private, or a
+    /// surface's name ([`PRIVATE_SURFACES`]) to follow that surface's
+    /// switch and level; `false` or none leaves it as it is.
+    #[serde(default, deserialize_with = "private_cover")]
+    pub private: Option<String>,
+}
+
+/// The surfaces a cell's `private` may name, as streamer mode's settings
+/// and `privacy.state` name them; `true` is `plugins`.
+pub const PRIVATE_SURFACES: [&str; 9] = [
+    "dms",
+    "dm_messages",
+    "members",
+    "account",
+    "notifications",
+    "servers",
+    "invites",
+    "connections",
+    "plugins",
+];
+
+/// A cell's `private`: `true` is `plugins`, `false` none, a name one of
+/// [`PRIVATE_SURFACES`]; any other name is `plugins` too, so a name from a
+/// later version still covers.
+fn private_cover<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Private {
+        Flag(bool),
+        Name(String),
+    }
+    Ok(match Option::<Private>::deserialize(deserializer)? {
+        None | Some(Private::Flag(false)) => None,
+        Some(Private::Flag(true)) => Some("plugins".to_owned()),
+        Some(Private::Name(name)) => Some(
+            PRIVATE_SURFACES
+                .iter()
+                .find(|surface| **surface == name.trim())
+                .map_or("plugins", |surface| surface)
+                .to_owned(),
+        ),
+    })
 }
 
 /// The largest an image's or a tile's picture is drawn, either way.
@@ -1773,6 +1817,7 @@ impl Default for Cell {
             round: false,
             hover_src: String::new(),
             hover_crop: None,
+            private: None,
         }
     }
 }

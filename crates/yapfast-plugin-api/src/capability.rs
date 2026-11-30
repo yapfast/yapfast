@@ -201,6 +201,11 @@ pub enum Capability {
     /// without the person's click: `discord.open_room` and `ui.open_beside`.
     #[serde(rename = "startup.open")]
     StartupOpen,
+    /// Keep streamer mode off (`privacy.request` with `on: false`), even
+    /// while the screen is shared or a capture app runs: what streamer mode
+    /// covers then shows on stream. Holding it on needs only `ui.modify`.
+    #[serde(rename = "privacy.override")]
+    PrivacyOverride,
 }
 
 impl Capability {
@@ -210,7 +215,7 @@ impl Capability {
     /// older version wrote still parses, and the declared list is filtered where
     /// it is read, so a stored name reads back as itself. See
     /// [`Capability::is_implemented`].
-    pub const ALL: [Capability; 57] = [
+    pub const ALL: [Capability; 58] = [
         Capability::Storage,
         Capability::MessagesRead,
         Capability::MessagesIntercept,
@@ -268,6 +273,7 @@ impl Capability {
         Capability::ChannelsDecorate,
         Capability::ServersArrange,
         Capability::StartupOpen,
+        Capability::PrivacyOverride,
     ];
 
     /// Whether anything in this build looks at this capability.
@@ -369,6 +375,7 @@ impl Capability {
             Capability::ChannelsDecorate => "channels.decorate",
             Capability::ServersArrange => "servers.arrange",
             Capability::StartupOpen => "startup.open",
+            Capability::PrivacyOverride => "privacy.override",
         }
     }
 
@@ -460,6 +467,9 @@ impl Capability {
                 "Sees your notifications about messages and can change them, keep them back or show them through Do Not Disturb"
             }
             Capability::StartupOpen => "Opens a conversation of its choice when Yapfast starts",
+            Capability::PrivacyOverride => {
+                "Can keep streamer mode off, even while you share your screen"
+            }
             Capability::ServersArrange => {
                 "Can rearrange your server list and its folders, on every device you use"
             }
