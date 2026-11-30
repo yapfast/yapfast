@@ -461,6 +461,7 @@ impl Application {
             reply_author_name: notification.reply_author.clone(),
             show: !dnd,
             quiet: false,
+            volume: None,
         };
         let alert = self.alert(notification);
         let pending = yapfast_plugin_api::hook::NotificationPending {
@@ -529,6 +530,7 @@ impl Application {
                             alert.body = body;
                         }
                         alert.quiet = changed.quiet;
+                        alert.volume = changed.volume.map(|volume| volume.min(100));
                         vec![AppEffect::Notify(alert)]
                     }
                 }

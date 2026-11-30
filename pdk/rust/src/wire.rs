@@ -740,6 +740,10 @@ pub struct NotificationPending {
     /// Shown without its sound.
     #[serde(default)]
     pub quiet: bool,
+    /// Its sound's loudness, in percent of what the settings say (0 to 100);
+    /// none is as loud as they say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume: Option<u8>,
 }
 
 /// A link on its way to the leaving dialog. Answer with the same `url` and an

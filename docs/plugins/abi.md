@@ -387,8 +387,10 @@ message it replies to is by, by their name where it was sent (empty for no
 reply, or one whose original Discord didn't send). The answer is `unchanged`
 (it shows as Yapfast would, and not in Do Not Disturb), `changed` with the
 notification as it should be (its `title` and `body`, `show`: `false` keeps it
-from showing, `true` shows it through Do Not Disturb, and `quiet`: `true`
-shows it without its sound), or `block` to keep it from showing. A chain that
+from showing, `true` shows it through Do Not Disturb, `quiet`: `true`
+shows it without its sound, and `volume`, 0 to 100, plays its sound at that
+percent of how loud the settings would, as NotificationVolume does), or
+`block` to keep it from showing. A chain that
 runs late shows it as Yapfast would.
 
 A reply's draft says `reply_ping`, whether it pings the person it replies to

@@ -124,7 +124,13 @@ fn a_held_send_loads_the_chain_and_goes_out_with_its_answer() {
         hook: HookKind::MessagePreSend,
         subject: HookSubject::Draft(draft("hi")),
     };
-    runtime().block_on(session.on_command(&shared, Request::Hook { held, request }));
+    runtime().block_on(session.on_command(
+        &shared,
+        Request::Hook {
+            held,
+            request: Box::new(request),
+        },
+    ));
 
     // The module travels with the activation — one request for the phase —
     // and only then does the chain see the draft: frames are handled in order.
@@ -187,7 +193,13 @@ fn a_blocked_send_says_why_and_a_failed_chain_lets_it_through() {
         hook: HookKind::MessagePreSend,
         subject: HookSubject::Draft(draft("hi")),
     };
-    runtime().block_on(session.on_command(&shared, Request::Hook { held, request }));
+    runtime().block_on(session.on_command(
+        &shared,
+        Request::Hook {
+            held,
+            request: Box::new(request),
+        },
+    ));
     let activate = next_frame(&written);
     assert!(matches!(
         message(&activate),
@@ -245,7 +257,13 @@ fn a_blocking_plugin_that_fails_holds_the_message_back() {
         hook: HookKind::MessagePreSend,
         subject: HookSubject::Draft(draft("secret")),
     };
-    runtime().block_on(session.on_command(&shared, Request::Hook { held, request }));
+    runtime().block_on(session.on_command(
+        &shared,
+        Request::Hook {
+            held,
+            request: Box::new(request),
+        },
+    ));
     let _activate = next_frame(&written);
     let hook = next_frame(&written);
     let failed = Frame::new(
@@ -299,7 +317,13 @@ fn a_block_from_a_plugin_that_did_not_ask_to_block_fails_open() {
         hook: HookKind::MessagePreSend,
         subject: HookSubject::Draft(draft("hi")),
     };
-    runtime().block_on(session.on_command(&shared, Request::Hook { held, request }));
+    runtime().block_on(session.on_command(
+        &shared,
+        Request::Hook {
+            held,
+            request: Box::new(request),
+        },
+    ));
     let _activate = next_frame(&written);
     let hook = next_frame(&written);
 

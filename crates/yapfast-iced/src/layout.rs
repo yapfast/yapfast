@@ -708,8 +708,18 @@ impl Voice {
 
     /// Plays the user's file for `sound`, else the theme's sound or the set's.
     pub fn play_sound(&self, sound: yapfast_core::sounds::Sound, speaker: Option<&str>) {
+        self.play_sound_at(sound, speaker, 1.0);
+    }
+
+    /// [`Self::play_sound`] at `share` of its loudness.
+    pub fn play_sound_at(
+        &self,
+        sound: yapfast_core::sounds::Sound,
+        speaker: Option<&str>,
+        share: f32,
+    ) {
         use yapfast_core::sounds;
-        let gain = self.sound_gain(sound);
+        let gain = self.sound_gain(sound) * share.clamp(0.0, 1.0);
         if self.uses_custom_sounds() {
             let slot = SoundSlot::of_sound(sound);
             if self.sound_choice(slot) == Choice::File

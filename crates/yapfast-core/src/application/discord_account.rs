@@ -194,6 +194,7 @@ impl Application {
                         call: true,
                         mention: false,
                         quiet: false,
+                        volume: None,
                     }));
                 }
             }

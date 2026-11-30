@@ -107,7 +107,13 @@ fn a_send_goes_out_unchanged_when_the_process_ends() {
         hook: HookKind::MessagePreSend,
         subject: HookSubject::Draft(draft("hi")),
     };
-    runtime().block_on(session.on_command(&shared, Request::Hook { held, request }));
+    runtime().block_on(session.on_command(
+        &shared,
+        Request::Hook {
+            held,
+            request: Box::new(request),
+        },
+    ));
     let activate = next_frame(&written);
     assert!(matches!(
         message(&activate),

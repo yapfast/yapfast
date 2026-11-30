@@ -314,7 +314,7 @@ pub(super) fn hold(
         shared,
         Request::Hook {
             held,
-            request: HookRequest { hook, subject },
+            request: Box::new(HookRequest { hook, subject }),
         },
     ));
     Some(id)
