@@ -12,7 +12,7 @@
 //! because the widgets the form is drawn from borrow from it and a drawing
 //! outlives the copy the runtime handed over.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 #[cfg(feature = "plugins")]
 use std::sync::Arc;
 
@@ -115,8 +115,6 @@ pub struct PluginPage {
     /// installed plugins by name, description and id as it's typed.
     pub installed_search: String,
     pub query: String,
-    /// The chosen category, 0 being every one.
-    pub category: usize,
     /// The URL being installed from.
     pub url: String,
     /// The installed plugin whose page is open, by id.
@@ -230,8 +228,12 @@ pub enum PluginEvent {
     Search(String),
     /// The Installed tab's search field took a keystroke, or was cleared.
     SearchInstalled(String),
-    /// The marketplace's category chip chosen, 0 being every one.
-    Category(usize),
+    /// A tag of the marketplace's switched on or off, by its lowercase name.
+    Tag(String),
+    /// Every tag of the marketplace's switched off.
+    ClearTags,
+    /// The marketplace's order.
+    SortMarket(MarketSort),
     /// The marketplace's list or cards switch: cards when true. It is kept
     /// in the layout.
     MarketView(bool),
@@ -403,6 +405,45 @@ impl Sort {
     }
 }
 
+/// The orders the marketplace lists plugins in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MarketSort {
+    #[default]
+    Name,
+    Author,
+    /// The fewest permissions first.
+    Reach,
+}
+
+#[cfg(feature = "plugins")]
+impl MarketSort {
+    const ALL: [MarketSort; 3] = [MarketSort::Name, MarketSort::Author, MarketSort::Reach];
+
+    /// What `layout.json` keeps.
+    fn key(self) -> &'static str {
+        match self {
+            MarketSort::Name => "name",
+            MarketSort::Author => "author",
+            MarketSort::Reach => "reach",
+        }
+    }
+
+    fn of(key: &str) -> MarketSort {
+        MarketSort::ALL
+            .into_iter()
+            .find(|sort| sort.key() == key)
+            .unwrap_or_default()
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            MarketSort::Name => "Name",
+            MarketSort::Author => "Author",
+            MarketSort::Reach => "Fewest permissions",
+        }
+    }
+}
+
 /// The steps a plugin's heavy marks are chosen from: a share of one core over
 /// the last ten seconds, in percent, and a memory, in MiB. `u32::MAX` is never.
 #[cfg(feature = "plugins")]
@@ -511,10 +552,15 @@ pub fn marketplace_pictures(app: &crate::app::App) -> Vec<String> {
     let Catalog::Ready(listings) = &view.catalog else {
         return Vec::new();
     };
-    matching_listings(listings, settings.plugins.category, &settings.plugins.query)
-        .into_iter()
-        .filter_map(|listing| listing.icon.clone())
-        .collect()
+    matching_listings(
+        listings,
+        &app.layout.plugin_market_tags,
+        &settings.plugins.query,
+        MarketSort::of(&app.layout.plugin_market_sort),
+    )
+    .into_iter()
+    .filter_map(|listing| listing.icon.clone())
+    .collect()
 }
 
 /// Whether Ctrl+F belongs to the Installed tab's search: Settings is open on
@@ -644,7 +690,22 @@ impl Settings {
                     self.plugins.query = text;
                 }
                 PluginEvent::SearchInstalled(text) => self.plugins.installed_search = text,
-                PluginEvent::Category(index) => self.plugins.category = index,
+                PluginEvent::Tag(tag) => {
+                    if !cx.layout.plugin_market_tags.remove(&tag) {
+                        cx.layout.plugin_market_tags.insert(tag);
+                    }
+                    cx.keep("plugin_market_tags", &cx.layout.plugin_market_tags);
+                }
+                PluginEvent::ClearTags => {
+                    cx.layout.plugin_market_tags.clear();
+                    cx.keep("plugin_market_tags", &cx.layout.plugin_market_tags);
+                    self.plugins.dropdown = None;
+                }
+                PluginEvent::SortMarket(sort) => {
+                    self.plugins.dropdown = None;
+                    sort.key().clone_into(&mut cx.layout.plugin_market_sort);
+                    cx.keep("plugin_market_sort", sort.key());
+                }
                 PluginEvent::MarketView(cards) => {
                     cx.layout.plugin_market_cards = cards;
                     cx.keep("plugin_market_cards", cards);
@@ -1400,15 +1461,21 @@ impl<'a> Page<'a> {
         parts
     }
 
-    /// The Installed tab's search field: a magnifier at its right while
-    /// it's empty, a button that clears it once something is typed. Ctrl+F
-    /// on the tab puts the keys in it.
+    /// The Installed tab's search field, and the Marketplace's: a magnifier
+    /// at its right while it's empty, a button that clears it once something
+    /// is typed. Ctrl+F on the Installed tab puts the keys in its field.
     #[cfg(feature = "plugins")]
-    fn installed_search(self, theme: &Theme) -> Element<'a, Message> {
+    fn search_box(
+        self,
+        theme: &Theme,
+        id: &'static str,
+        placeholder: &'a str,
+        typed: &'a str,
+        changed: fn(String) -> PluginEvent,
+    ) -> Element<'a, Message> {
         let look = self.cx.look;
-        let typed = &self.s.plugins.installed_search;
-        let field = form::field(theme, INSTALLED_SEARCH, "Search installed plugins", typed)
-            .on_input(|text| plugin_message(PluginEvent::SearchInstalled(text)))
+        let field = form::field(theme, id, placeholder, typed)
+            .on_input(move |text| plugin_message(changed(text)))
             .padding(iced::Padding {
                 top: 9.0,
                 right: 40.0,
@@ -1422,7 +1489,7 @@ impl<'a> Page<'a> {
             look.icon_button(
                 crate::pictures::Icon::X,
                 "Clear search",
-                plugin_message(PluginEvent::SearchInstalled(String::new())),
+                plugin_message(changed(String::new())),
             )
             .size(28.0, 16)
             .into()
@@ -1440,20 +1507,32 @@ impl<'a> Page<'a> {
         .into()
     }
 
+    /// The Installed tab's search field.
+    #[cfg(feature = "plugins")]
+    fn installed_search(self, theme: &Theme) -> Element<'a, Message> {
+        self.search_box(
+            theme,
+            INSTALLED_SEARCH,
+            "Search installed plugins",
+            &self.s.plugins.installed_search,
+            PluginEvent::SearchInstalled,
+        )
+    }
+
     #[cfg(feature = "plugins")]
     fn marketplace_tab(self, theme: &'a Theme, view: &page::View) -> Vec<Element<'a, Message>> {
         let cards = self.cx.layout.plugin_market_cards;
-        let search = form::field(
+        let look = self.cx.look;
+        let search = self.search_box(
             theme,
             "plugin-market-search",
             "Search the marketplace",
             &self.s.plugins.search,
-        )
-        .on_input(|text| plugin_message(PluginEvent::Search(text)))
-        .width(Length::Fill);
+            PluginEvent::Search,
+        );
         let mut parts = vec![
             row![
-                search,
+                container(search).width(Length::Fill),
                 theme_kit::view_toggle(
                     theme,
                     cards,
@@ -1476,12 +1555,15 @@ impl<'a> Page<'a> {
                 ));
             }
             Catalog::Ready(listings) => {
-                let names = categories(listings);
-                if !names.is_empty() {
-                    parts.push(category_chips(theme, &names, self.s.plugins.category));
-                }
-                let matching =
-                    matching_listings(listings, self.s.plugins.category, &self.s.plugins.query);
+                let layout = self.cx.layout;
+                let sort = MarketSort::of(&layout.plugin_market_sort);
+                let matching = matching_listings(
+                    listings,
+                    &layout.plugin_market_tags,
+                    &self.s.plugins.query,
+                    sort,
+                );
+                parts.push(self.market_bar(theme, listings, matching.len()));
                 if matching.is_empty() {
                     parts.push(form::note(theme, "No plugin in the marketplace matches."));
                 } else if cards {
@@ -1495,7 +1577,7 @@ impl<'a> Page<'a> {
                                 let mut across = row![].spacing(CARD_GAP);
                                 for tile in line {
                                     across = across.push(
-                                        container(tile.card(theme, words))
+                                        container(tile.card(look, words))
                                             .width(Length::FillPortion(1)),
                                     );
                                 }
@@ -1514,13 +1596,100 @@ impl<'a> Page<'a> {
                     let rows: Vec<Element<'a, Message>> = self
                         .tiles(&matching, view)
                         .iter()
-                        .map(|tile| tile.row(theme))
+                        .map(|tile| tile.row(look))
                         .collect();
                     parts.push(list_card_padded(theme, rows, ROW_PAD));
                 }
             }
         }
         parts
+    }
+
+    /// The line over the marketplace's list, as the Installed tab's: how many
+    /// show, then what narrows and orders them in the same dropdowns.
+    #[cfg(feature = "plugins")]
+    fn market_bar(self, theme: &Theme, listings: &[Listing], shown: usize) -> Element<'a, Message> {
+        let look = self.cx.look;
+        let layout = self.cx.layout;
+        let total = listings
+            .iter()
+            .filter(|listing| listing.kind == page::Kind::Plugin)
+            .count();
+        let counted = if shown == total {
+            format!("{total} plugins")
+        } else {
+            format!("{shown} of {total}")
+        };
+        let tags = tags_of(listings);
+        let on = &layout.plugin_market_tags;
+        let ordered = tags_in_order(&tags, on);
+        let mut options: Vec<String> = Vec::new();
+        let mut ticks: Vec<Option<bool>> = Vec::new();
+        let mut keys: Vec<Option<String>> = Vec::new();
+        let lit = ordered.iter().filter(|tag| on.contains(&tag.key)).count();
+        if lit > 0 {
+            options.push("Clear".to_owned());
+            ticks.push(None);
+            keys.push(None);
+        }
+        for tag in &ordered {
+            options.push(format!("{} ({})", tag.label, tag.count));
+            ticks.push(Some(on.contains(&tag.key)));
+            keys.push(Some(tag.key.clone()));
+        }
+        let tagging = self.s.plugins.dropdown.as_deref() == Some("tags");
+        let tag_toggle = plugin_message(PluginEvent::Dropdown(if tagging {
+            None
+        } else {
+            Some("tags".to_owned())
+        }));
+        let tags_button =
+            form::dropdown(options, None, tagging, tag_toggle, move |index| match keys
+                .get(index)
+                .cloned()
+                .flatten()
+            {
+                Some(key) => plugin_message(PluginEvent::Tag(key)),
+                None => plugin_message(PluginEvent::ClearTags),
+            })
+            .ticks(ticks)
+            .label(if lit > 0 {
+                format!("Tags \u{b7} {lit}")
+            } else {
+                "Tags".to_owned()
+            })
+            .width(Length::Fixed(TAGS_WIDTH))
+            .view(look);
+        let sort = MarketSort::of(&layout.plugin_market_sort);
+        let sorting = self.s.plugins.dropdown.as_deref() == Some("market-sort");
+        row![
+            container(form::note(theme, counted)).width(Length::Fill),
+            tags_button,
+            text("Sort by").size(13).color(theme.muted),
+            form::dropdown(
+                MarketSort::ALL
+                    .iter()
+                    .map(|sort| sort.label().to_owned())
+                    .collect(),
+                MarketSort::ALL.iter().position(|each| *each == sort),
+                sorting,
+                plugin_message(PluginEvent::Dropdown(if sorting {
+                    None
+                } else {
+                    Some("market-sort".to_owned())
+                })),
+                |index| {
+                    plugin_message(PluginEvent::SortMarket(
+                        MarketSort::ALL.get(index).copied().unwrap_or_default(),
+                    ))
+                },
+            )
+            .width(Length::Fixed(SORT_WIDTH))
+            .view(look),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .into()
     }
 
     /// The listings shown, each with what its row or card draws: its icon
@@ -1543,6 +1712,8 @@ impl<'a> Page<'a> {
                     .plugin(&listing.id)
                     .and_then(|plugin| plugin.update.as_ref())
                     .map(|update| update.version.clone()),
+                capabilities: listing.capabilities.clone(),
+                network: listing.network.clone(),
             })
             .collect()
     }
@@ -4007,53 +4178,63 @@ fn suspended(plugin: &Installed) -> bool {
     matches!(plugin.status, page::Status::Suspended(_))
 }
 
-/// The marketplace's categories, as its chips list them: those its plugin
-/// listings name, in the order they first appear, so a chip's index keeps the
-/// rows it stands for. A listing that names none shows under All.
+/// A tag the marketplace's dropdown lists: its lowercase name, the name as
+/// it first appears, and how many plugins carry it.
 #[cfg(feature = "plugins")]
-fn categories(listings: &[Listing]) -> Vec<&str> {
-    let mut names: Vec<&str> = Vec::new();
-    for name in listings
-        .iter()
-        .filter(|listing| listing.kind == page::Kind::Plugin)
-        .map(|listing| listing.category.trim())
-        .filter(|name| !name.is_empty())
-    {
-        if !names.iter().any(|seen| seen.eq_ignore_ascii_case(name)) {
-            names.push(name);
-        }
-    }
-    names
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct TagCount {
+    key: String,
+    label: String,
+    count: usize,
 }
 
-/// The marketplace's chips: All first, then a category each, the chosen one
-/// lit. A choice past the categories shows All, as the list does.
+/// The tags a plugin has, lowercase and once each: its tags and its category.
 #[cfg(feature = "plugins")]
-fn category_chips<'a>(theme: &'a Theme, names: &[&str], chosen: usize) -> Element<'a, Message> {
-    let chosen = if chosen > names.len() { 0 } else { chosen };
-    let mut chips = row![].spacing(6).align_y(Alignment::Center);
-    for index in 0..names.len() + 1 {
-        let lit = index == chosen;
-        let ink = if lit { theme.text } else { theme.muted };
-        let label = index.checked_sub(1).map_or("All", |at| names[at]);
-        chips = chips.push(
-            button(
-                container(text(label.to_owned()).size(13).color(ink))
-                    .padding([4, 8])
-                    .style(move |_| {
-                        if lit {
-                            crate::style::rounded(theme.raised, 6)
-                        } else {
-                            container::Style::default()
-                        }
-                    }),
-            )
-            .padding(0)
-            .on_press(plugin_message(PluginEvent::Category(index)))
-            .style(controls::ink_style(Color::TRANSPARENT, Color::TRANSPARENT)),
-        );
+fn tags_of_listing(listing: &Listing) -> Vec<(String, &str)> {
+    let mut found: Vec<(String, &str)> = Vec::new();
+    for name in
+        std::iter::once(listing.category.as_str()).chain(listing.tags.iter().map(String::as_str))
+    {
+        let name = name.trim();
+        let key = name.to_lowercase();
+        if !key.is_empty() && !found.iter().any(|(seen, _)| *seen == key) {
+            found.push((key, name));
+        }
     }
-    chips.into()
+    found
+}
+
+/// Every tag the plugin listings carry, most carried first and then by name:
+/// the tags and the categories are one list.
+#[cfg(feature = "plugins")]
+fn tags_of(listings: &[Listing]) -> Vec<TagCount> {
+    let mut counts: Vec<TagCount> = Vec::new();
+    for listing in listings
+        .iter()
+        .filter(|listing| listing.kind == page::Kind::Plugin)
+    {
+        for (key, label) in tags_of_listing(listing) {
+            match counts.iter_mut().find(|tag| tag.key == key) {
+                Some(tag) => tag.count += 1,
+                None => counts.push(TagCount {
+                    key,
+                    label: label.to_owned(),
+                    count: 1,
+                }),
+            }
+        }
+    }
+    counts.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.key.cmp(&b.key)));
+    counts
+}
+
+/// The dropdown's order: the tags switched on first, then the rest, each in
+/// the order [`tags_of`] gives.
+#[cfg(feature = "plugins")]
+fn tags_in_order<'t>(tags: &'t [TagCount], on: &BTreeSet<String>) -> Vec<&'t TagCount> {
+    let (lit, rest): (Vec<&TagCount>, Vec<&TagCount>) =
+        tags.iter().partition(|tag| on.contains(&tag.key));
+    lit.into_iter().chain(rest).collect()
 }
 
 /// How far the marketplace's rows and cards are apart, and the least a card
@@ -4086,26 +4267,46 @@ fn card_words(width: f32) -> f32 {
     (card - 2.0 - 24.0).max(0.0)
 }
 
-/// The plugin listings the marketplace shows for a chip and a search, in
-/// the order it lists them. A chip chosen is a place in the same list, so a
-/// catalog read again can't point past it: a category the marketplace no
-/// longer lists shows every one.
+/// The plugin listings the marketplace shows for the tags switched on and a
+/// search, in `sort`'s order: one that has any tag on, or every one when none
+/// is on (or none that is on is in this catalog, as one read again can leave).
 #[cfg(feature = "plugins")]
 fn matching_listings<'l>(
     listings: &'l [Listing],
-    category: usize,
+    on: &BTreeSet<String>,
     query: &str,
+    sort: MarketSort,
 ) -> Vec<&'l Listing> {
-    let names = categories(listings);
-    let wanted = category
-        .checked_sub(1)
-        .and_then(|index| names.get(index).copied());
-    listings
+    let known = tags_of(listings);
+    let wanted: BTreeSet<&str> = known
+        .iter()
+        .map(|tag| tag.key.as_str())
+        .filter(|key| on.contains(*key))
+        .collect();
+    let mut found: Vec<&Listing> = listings
         .iter()
         .filter(|listing| listing.kind == page::Kind::Plugin)
-        .filter(|listing| wanted.is_none_or(|name| listing.category == name))
+        .filter(|listing| {
+            wanted.is_empty()
+                || tags_of_listing(listing)
+                    .iter()
+                    .any(|(key, _)| wanted.contains(key.as_str()))
+        })
         .filter(|listing| listing.matches(query))
-        .collect()
+        .collect();
+    match sort {
+        MarketSort::Name => found.sort_by_cached_key(|listing| listing.name.to_lowercase()),
+        MarketSort::Author => found.sort_by_cached_key(|listing| {
+            (listing.author.to_lowercase(), listing.name.to_lowercase())
+        }),
+        MarketSort::Reach => found.sort_by_cached_key(|listing| {
+            (
+                listing.capabilities.len() + listing.network.len(),
+                listing.name.to_lowercase(),
+            )
+        }),
+    }
+    found
 }
 
 /// A listing's small line: who made it and what it's tagged.
@@ -4131,6 +4332,151 @@ fn byline(listing: &Listing) -> String {
     line
 }
 
+/// What a plugin can do, in the few kinds a row has an icon for.
+#[cfg(feature = "plugins")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reach {
+    Reads,
+    Sends,
+    Network,
+    Sound,
+    Files,
+}
+
+#[cfg(feature = "plugins")]
+impl Reach {
+    const ALL: [Reach; 5] = [
+        Reach::Reads,
+        Reach::Sends,
+        Reach::Network,
+        Reach::Sound,
+        Reach::Files,
+    ];
+
+    /// The kind a capability is, if it is one of these.
+    fn of(capability: &str) -> Option<Reach> {
+        Some(match capability {
+            "messages.read" | "messages.search" | "messages.retain" | "drafts.read"
+            | "media.read" => Reach::Reads,
+            "messages.send"
+            | "messages.send.background"
+            | "messages.send.agent"
+            | "messages.attach"
+            | "messages.intercept"
+            | "uploads.intercept" => Reach::Sends,
+            "net.any" | "net.socket" | "net.listen" | "images.web" | "oauth.login" => {
+                Reach::Network
+            }
+            "audio.play" | "audio.speak" | "microphone" | "voice.control" | "sounds.replace" => {
+                Reach::Sound
+            }
+            "files.save" | "files.open" | "fs.folder" | "fs.full" => Reach::Files,
+            other if other.starts_with("network.local:") => Reach::Network,
+            _ => return None,
+        })
+    }
+
+    fn icon(self) -> crate::pictures::Icon {
+        use crate::pictures::Icon;
+        match self {
+            Reach::Reads => Icon::Eye,
+            Reach::Sends => Icon::Send,
+            Reach::Network => Icon::Globe,
+            Reach::Sound => Icon::Volume,
+            Reach::Files => Icon::File,
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Reach::Reads => "Reads your messages",
+            Reach::Sends => "Sends or changes what you send",
+            Reach::Network => "Uses the network",
+            Reach::Sound => "Plays or records sound",
+            Reach::Files => "Reads or saves files",
+        }
+    }
+}
+
+/// One kind of what a plugin can do: its words, one line each as the review
+/// says them, and whether any is in the danger tone.
+#[cfg(feature = "plugins")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Reaches {
+    reach: Reach,
+    lines: Vec<String>,
+    danger: bool,
+}
+
+/// The kinds a plugin's permissions fall in, in a fixed order, with the
+/// review's own sentence for each permission (`page::capability`) and a line
+/// for each host it connects to.
+#[cfg(feature = "plugins")]
+fn reaches_of(capabilities: &[String], network: &[String]) -> Vec<Reaches> {
+    let mut found = Vec::new();
+    for reach in Reach::ALL {
+        let mut lines: Vec<String> = Vec::new();
+        let mut danger = false;
+        for name in capabilities {
+            if Reach::of(name) != Some(reach) {
+                continue;
+            }
+            let (words, tone) = page::capability(name);
+            danger |= tone == Tone::Danger;
+            if !lines.contains(&words) {
+                lines.push(words);
+            }
+        }
+        if reach == Reach::Network {
+            lines.extend(network.iter().map(|host| format!("Connects to {host}")));
+        }
+        if !lines.is_empty() {
+            found.push(Reaches {
+                reach,
+                lines,
+                danger,
+            });
+        }
+    }
+    found
+}
+
+/// The review's sentence for each powerful permission, which are marked in
+/// red with a box to tick at install: here, a warning chip's tooltip.
+#[cfg(feature = "plugins")]
+fn powerful_lines(capabilities: &[String]) -> Vec<String> {
+    powerful_of(capabilities)
+        .into_iter()
+        .filter(|capability| capability.is_powerful())
+        .map(|capability| page::capability(capability.as_str()).0)
+        .collect()
+}
+
+/// `content` with a tooltip of `lines` under it, in the window's tooltip look.
+#[cfg(feature = "plugins")]
+fn with_tip<'a>(
+    theme: &Theme,
+    content: impl Into<Element<'a, Message>>,
+    title: &'a str,
+    lines: &[String],
+) -> Element<'a, Message> {
+    let mut words = column![text(title).size(13).font(BOLD).color(theme.text)].spacing(2);
+    for line in lines {
+        words = words.push(text(line.clone()).size(13).color(theme.text));
+    }
+    let tip = container(words)
+        .padding([8, 10])
+        .max_width(300)
+        .style(controls::tip_style(theme));
+    iced::widget::tooltip(
+        content.into(),
+        controls::tip_wrap(theme, tip),
+        iced::widget::tooltip::Position::Bottom,
+    )
+    .gap(6)
+    .into()
+}
+
 /// A marketplace entry as the window draws it: what a row or a card says,
 /// owned so a card grid can be drawn again at each width it is given.
 #[cfg(feature = "plugins")]
@@ -4145,6 +4491,9 @@ struct Tile {
     /// The version it would update to, when it's installed and the registry
     /// lists a newer one.
     update: Option<String>,
+    /// What it asks for, which its row or card shows as small icons.
+    capabilities: Vec<String>,
+    network: Vec<String>,
 }
 
 #[cfg(feature = "plugins")]
@@ -4178,6 +4527,45 @@ impl Tile {
                 .into()
             }
         }
+    }
+
+    /// What it can do as small icons, each with its words in a tooltip, and a
+    /// chip in the danger tone when a permission is a powerful one.
+    fn icons<'a>(&self, look: crate::look::Look<'a>) -> Option<Element<'a, Message>> {
+        let theme = look.theme;
+        let mut strip = row![].spacing(6).align_y(Alignment::Center);
+        let mut any = false;
+        for kind in reaches_of(&self.capabilities, &self.network) {
+            let ink = if kind.danger {
+                theme.danger
+            } else {
+                theme.muted
+            };
+            strip = strip.push(with_tip(
+                theme,
+                container(look.glyph(kind.reach.icon(), 16, ink)),
+                kind.reach.title(),
+                &kind.lines,
+            ));
+            any = true;
+        }
+        let powerful = powerful_lines(&self.capabilities);
+        if !powerful.is_empty() {
+            let chip = row![
+                look.glyph(crate::pictures::Icon::TriangleAlert, 12, theme.danger),
+                text("Powerful").size(11).font(BOLD).color(theme.danger),
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center);
+            strip = strip.push(with_tip(
+                theme,
+                chip,
+                "Asks for a powerful permission",
+                &powerful,
+            ));
+            any = true;
+        }
+        any.then(|| strip.into())
     }
 
     /// Update, Installed (which opens the plugin's own page) or Install.
@@ -4215,7 +4603,8 @@ impl Tile {
     /// A row: its icon, its name with who made it and its tags beside it,
     /// one line of what it is cut with an ellipsis, and its button at the
     /// end. The whole description is in the review the button opens.
-    fn row<'a>(&self, theme: &Theme) -> Element<'a, Message> {
+    fn row<'a>(&self, look: crate::look::Look<'a>) -> Element<'a, Message> {
+        let theme = look.theme;
         let name = text(self.name.clone())
             .size(15)
             .font(BOLD)
@@ -4238,6 +4627,9 @@ impl Tile {
                     .color(theme.muted),
             );
         }
+        if let Some(icons) = self.icons(look) {
+            head = head.push(icons);
+        }
         let mut words = column![head].spacing(2).width(Length::Fill);
         if !self.description.is_empty() {
             words = words.push(
@@ -4257,7 +4649,8 @@ impl Tile {
     /// A card, as the themes marketplace's: its icon and name with who made
     /// it, two lines of what it is, and its button, on the sidebar's ground.
     /// `words` is the room the description has.
-    fn card<'a>(&self, theme: &Theme, words: f32) -> Element<'a, Message> {
+    fn card<'a>(&self, look: crate::look::Look<'a>, words: f32) -> Element<'a, Message> {
+        let theme = look.theme;
         let head = row![
             self.face(theme),
             column![
@@ -4294,9 +4687,20 @@ impl Tile {
         super::super::theme_page::card(
             theme,
             false,
-            container(column![head, description, self.action(theme)].spacing(8))
-                .padding(12)
-                .into(),
+            container(
+                column![
+                    head,
+                    description,
+                    row![
+                        container(self.action(theme)).width(Length::Fill),
+                        self.icons(look).unwrap_or_else(|| Space::new().into()),
+                    ]
+                    .align_y(Alignment::Center),
+                ]
+                .spacing(8),
+            )
+            .padding(12)
+            .into(),
         )
     }
 }
@@ -4591,6 +4995,12 @@ fn list_row<'a>(
     }
 }
 
+/// How wide the marketplace's Tags and Sort drop-downs are.
+#[cfg(feature = "plugins")]
+const TAGS_WIDTH: f32 = 150.0;
+#[cfg(feature = "plugins")]
+const SORT_WIDTH: f32 = 180.0;
+
 /// How wide a setting's drop-down is, at its row's end.
 #[cfg(feature = "plugins")]
 const SELECT_WIDTH: f32 = 220.0;
@@ -4739,21 +5149,6 @@ mod tests {
         }
     }
 
-    /// A chip stands for a category, so the marketplace's list is one entry
-    /// per category named, in the order they first appear, and none for a
-    /// listing that names none or is a theme.
-    #[test]
-    fn the_marketplaces_chips_are_the_plugins_categories_once_each_as_they_first_appear() {
-        let listings = [
-            listing(page::Kind::Plugin, "Chat"),
-            listing(page::Kind::Plugin, ""),
-            listing(page::Kind::Theme, "Appearance"),
-            listing(page::Kind::Plugin, "Tools"),
-            listing(page::Kind::Plugin, " Chat "),
-        ];
-        assert_eq!(categories(&listings), ["Chat", "Tools"]);
-    }
-
     /// A listing's small line says who made it and what it's tagged, and
     /// leaves out what it hasn't.
     #[test]
@@ -4789,44 +5184,113 @@ mod tests {
         assert!(card_words(0.0) >= 0.0);
     }
 
-    /// The list and the cards show the same plugins: those of the chip and
-    /// the search, never a theme.
-    #[test]
-    fn the_marketplace_lists_the_plugins_of_the_chip_and_the_search() {
-        let named = |kind, category: &str, name: &str, tags: &[&str]| Listing {
+    fn tagged(
+        kind: page::Kind,
+        category: &str,
+        name: &str,
+        author: &str,
+        tags: &[&str],
+    ) -> Listing {
+        Listing {
             name: name.into(),
+            author: author.into(),
             tags: tags.iter().map(|tag| (*tag).to_owned()).collect(),
             ..listing(kind, category)
-        };
+        }
+    }
+
+    fn named(found: Vec<&Listing>) -> Vec<String> {
+        found
+            .into_iter()
+            .map(|listing| listing.name.clone())
+            .collect()
+    }
+
+    /// The tags are the plugins' tags and categories as one list, once each
+    /// whatever the case, the most carried first, and a theme carries none.
+    #[test]
+    fn the_marketplaces_tags_are_the_plugins_tags_and_categories_once_each() {
         let listings = [
-            named(page::Kind::Plugin, "Chat", "Word Filter", &["filtering"]),
-            named(page::Kind::Theme, "Chat", "Dusk", &[]),
-            named(page::Kind::Plugin, "Tools", "Timer", &[]),
-            named(page::Kind::Plugin, "Chat", "Pronouns", &["people"]),
+            tagged(page::Kind::Plugin, "Chat", "A", "x", &["fun", "chat"]),
+            tagged(page::Kind::Plugin, "Tools", "B", "x", &["Fun", " "]),
+            tagged(page::Kind::Theme, "Dark", "C", "x", &["fun", "dark"]),
+            tagged(page::Kind::Plugin, "chat", "D", "x", &[]),
         ];
-        let names = |found: Vec<&Listing>| -> Vec<String> {
-            found
-                .into_iter()
-                .map(|listing| listing.name.clone())
-                .collect()
+        let tags = tags_of(&listings);
+        let said: Vec<(&str, usize)> = tags
+            .iter()
+            .map(|tag| (tag.key.as_str(), tag.count))
+            .collect();
+        assert_eq!(said, [("chat", 2), ("fun", 2), ("tools", 1)]);
+        assert_eq!(tags[0].label, "Chat", "as it first appears");
+        // Those on come first, the rest as they were.
+        let on: BTreeSet<String> = ["tools".to_owned()].into();
+        let order: Vec<&str> = tags_in_order(&tags, &on)
+            .into_iter()
+            .map(|tag| tag.key.as_str())
+            .collect();
+        assert_eq!(order, ["tools", "chat", "fun"]);
+        let none = BTreeSet::new();
+        let order: Vec<&str> = tags_in_order(&tags, &none)
+            .into_iter()
+            .map(|tag| tag.key.as_str())
+            .collect();
+        assert_eq!(order, ["chat", "fun", "tools"]);
+    }
+
+    /// The list and the cards show the same plugins: those with any tag on
+    /// (or every one with none on) that the search finds, in the order chosen,
+    /// never a theme.
+    #[test]
+    fn the_marketplace_lists_the_plugins_with_any_tag_on_and_the_search() {
+        let listings = [
+            tagged(
+                page::Kind::Plugin,
+                "Chat",
+                "Word Filter",
+                "Zed",
+                &["filtering"],
+            ),
+            tagged(page::Kind::Theme, "Chat", "Dusk", "Ada", &[]),
+            tagged(page::Kind::Plugin, "Tools", "Timer", "Ada", &[]),
+            tagged(page::Kind::Plugin, "Chat", "Pronouns", "Bea", &["people"]),
+        ];
+        let on = |tags: &[&str]| -> BTreeSet<String> {
+            tags.iter().map(|tag| (*tag).to_owned()).collect()
         };
+        let find = |tags: &[&str], query: &str, sort| {
+            named(matching_listings(&listings, &on(tags), query, sort))
+        };
+        let by_name = MarketSort::Name;
+        assert_eq!(find(&[], "", by_name), ["Pronouns", "Timer", "Word Filter"]);
+        assert_eq!(find(&["chat"], "", by_name), ["Pronouns", "Word Filter"]);
+        // Any of them, not all.
         assert_eq!(
-            names(matching_listings(&listings, 0, "")),
-            ["Word Filter", "Timer", "Pronouns"]
+            find(&["people", "tools"], "", by_name),
+            ["Pronouns", "Timer"]
         );
-        // Chip 1 is Chat, the first category the plugins name.
+        assert_eq!(find(&["chat"], "PEOPLE", by_name), ["Pronouns"]);
+        // A tag no plugin has leaves every one.
+        assert_eq!(find(&["gone"], "", by_name).len(), 3);
+        assert!(find(&[], "dusk", by_name).is_empty());
         assert_eq!(
-            names(matching_listings(&listings, 1, "")),
-            ["Word Filter", "Pronouns"]
+            find(&[], "", MarketSort::Author),
+            ["Timer", "Pronouns", "Word Filter"]
         );
+        let mut reaching = listings.clone();
+        reaching[0].capabilities = vec!["messages.read".into()];
+        reaching[3].network = vec!["a.example".into(), "b.example".into()];
         assert_eq!(
-            names(matching_listings(&listings, 1, "PEOPLE")),
-            ["Pronouns"]
+            named(matching_listings(
+                &reaching,
+                &on(&[]),
+                "",
+                MarketSort::Reach
+            )),
+            ["Timer", "Word Filter", "Pronouns"]
         );
-        assert_eq!(names(matching_listings(&listings, 2, "")), ["Timer"]);
-        // A chip past the categories shows every one.
-        assert_eq!(matching_listings(&listings, 9, "").len(), 3);
-        assert!(matching_listings(&listings, 0, "dusk").is_empty());
+        assert_eq!(MarketSort::of("author"), MarketSort::Author);
+        assert_eq!(MarketSort::of("nonsense"), MarketSort::Name);
     }
 
     /// What an element draws, found by its words.
@@ -4926,15 +5390,93 @@ mod tests {
             icon: None,
             installed,
             update: update.map(str::to_owned),
+            capabilities: Vec::new(),
+            network: Vec::new(),
         };
         let newer = tile(true, Some("1.1.0"));
-        assert!(finds(newer.row(theme), "Update"));
-        assert!(finds(newer.row(theme), "UPDATE 1.1.0"));
-        assert!(!finds(newer.row(theme), "Installed"));
-        assert!(finds(newer.card(theme, 200.0), "Update"));
-        assert!(finds(newer.card(theme, 200.0), "Update to 1.1.0"));
-        assert!(finds(tile(true, None).row(theme), "Installed"));
-        assert!(finds(tile(false, None).row(theme), "Install"));
+        assert!(finds(newer.row(app.look()), "Update"));
+        assert!(finds(newer.row(app.look()), "UPDATE 1.1.0"));
+        assert!(!finds(newer.row(app.look()), "Installed"));
+        assert!(finds(newer.card(app.look(), 200.0), "Update"));
+        assert!(finds(newer.card(app.look(), 200.0), "Update to 1.1.0"));
+        assert!(finds(tile(true, None).row(app.look()), "Installed"));
+        assert!(finds(tile(false, None).row(app.look()), "Install"));
+    }
+
+    /// A row's icons are the kinds of what a plugin can do, each with the
+    /// review's own sentences, and a plugin with a powerful permission has a
+    /// chip that says so.
+    #[test]
+    fn a_plugins_permissions_fall_in_a_few_kinds_with_the_reviews_words() {
+        let caps = |names: &[&str]| -> Vec<String> {
+            names.iter().map(|name| (*name).to_owned()).collect()
+        };
+        assert!(reaches_of(&caps(&["storage", "servers.read"]), &[]).is_empty());
+        let kinds = reaches_of(
+            &caps(&[
+                "messages.read",
+                "messages.send",
+                "files.save",
+                "audio.play",
+                "net.any",
+            ]),
+            &["api.example.com".to_owned()],
+        );
+        let said: Vec<Reach> = kinds.iter().map(|kind| kind.reach).collect();
+        assert_eq!(
+            said,
+            [
+                Reach::Reads,
+                Reach::Sends,
+                Reach::Network,
+                Reach::Sound,
+                Reach::Files
+            ]
+        );
+        assert_eq!(kinds[0].lines, ["Reads your messages"]);
+        assert_eq!(
+            kinds[2].lines,
+            [
+                "Can send your data to any website".to_owned(),
+                "Connects to api.example.com".to_owned()
+            ]
+        );
+        assert!(
+            kinds[2].danger && !kinds[0].danger,
+            "net.any is in the danger tone"
+        );
+        // Only the powerful tier gets the chip, and with the review's sentence.
+        assert!(powerful_lines(&caps(&["messages.read", "profile.write"])).is_empty());
+        assert_eq!(
+            powerful_lines(&caps(&["messages.read", "fs.full"])),
+            ["Reads every file in your home folder or disk"]
+        );
+    }
+
+    /// The row and the card show a plugin's kinds, as a tooltip each, and the
+    /// chip for a powerful one; a plugin that asks for none shows none.
+    #[test]
+    fn a_row_and_a_card_show_what_a_plugin_can_do() {
+        let (app, _data) = crate::tests::preview();
+        let tile = |capabilities: &[&str]| Tile {
+            id: "com.example.word-filter".into(),
+            name: "Word Filter".into(),
+            byline: "by Ada".into(),
+            description: "Hides words.".into(),
+            icon: None,
+            installed: false,
+            update: None,
+            capabilities: capabilities.iter().map(|name| (*name).to_owned()).collect(),
+            network: Vec::new(),
+        };
+        let plain = tile(&["storage"]);
+        assert!(plain.icons(app.look()).is_none());
+        assert!(!finds(plain.row(app.look()), "Powerful"));
+        let risky = tile(&["messages.read", "fs.full"]);
+        assert!(risky.icons(app.look()).is_some());
+        assert!(finds(risky.row(app.look()), "Powerful"));
+        assert!(finds(risky.card(app.look(), 200.0), "Powerful"));
+        assert!(!finds(tile(&["messages.read"]).row(app.look()), "Powerful"));
     }
 
     /// An update's review says from which version to which, and what the

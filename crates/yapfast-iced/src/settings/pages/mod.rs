@@ -37,6 +37,8 @@ mod plugins;
 #[cfg(all(test, feature = "plugins"))]
 pub use plugins::DevTab;
 pub use plugins::PluginEvent;
+#[cfg(all(test, feature = "plugins"))]
+pub use plugins::MarketSort;
 pub(super) use plugins::PluginPage;
 #[cfg(feature = "plugins")]
 pub use plugins::Tab;

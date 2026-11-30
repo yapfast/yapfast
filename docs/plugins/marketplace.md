@@ -52,7 +52,7 @@ browsing reads one repository:
 | `api` | The plugin API version. Names another one and the entry isn't read. |
 | `id` | Reverse-DNS, the plugin's own id. It is the entry's file name: `plugins/<id>.json`. |
 | `name`, `version` | What the row shows. They are the manifest's, and CI compares them. |
-| `description`, `authors`, `category`, `tags` | What the row shows and the tab filters on. |
+| `description`, `authors`, `category`, `tags` | What the row shows and the tab filters on: the Tags dropdown lists the categories and tags together. |
 | `repo` | The repository the plugin installs from: `https`. `file` is for development only. |
 | `path` | The folder inside it holding `yapfast-plugin.json`, empty for the root. It can't be absolute or climb out with `..`. |
 | `rev` | The pin: the full 40-character commit. A branch or a short id leaves nothing to check an install against. |

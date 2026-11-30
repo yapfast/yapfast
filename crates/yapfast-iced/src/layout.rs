@@ -105,6 +105,11 @@ pub struct Layout {
     /// The marketplace lists plugins as tiles (cards) rather than as rows;
     /// rows until turned on.
     pub plugin_market_cards: bool,
+    /// The marketplace's tags switched on, lowercase: a plugin shows when it
+    /// has any of them (its tags, or its category); none shows every one.
+    pub plugin_market_tags: BTreeSet<String>,
+    /// The marketplace's order: `name` (or nothing), `author` or `reach`.
+    pub plugin_market_sort: String,
     /// What marks a plugin heavy on its row: more than this share of one core
     /// over the last ten seconds, in percent, or more than this much memory,
     /// in MiB. Nothing chosen is the default; `u32::MAX` never marks one.

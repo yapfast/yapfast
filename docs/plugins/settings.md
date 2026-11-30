@@ -16,11 +16,20 @@ It has four tabs at the top:
 
 - **Marketplace**: a search field with the list/cards switch beside it (the
   switch the Themes page has, kept in `layout.json` as `plugin_market_cards`),
-  a category filter and the registry's plugins (its themes, `kind: "theme"`,
-  aren't listed here). Rows are the default, one line of the page each: the
+  the count with a **Tags** dropdown and a **Sort by** dropdown, as the Installed
+  tab has them, and the registry's plugins (its themes, `kind: "theme"`,
+  aren't listed here). Tags is the plugins' tags and categories as one list,
+  each with how many carry it and a checkbox: several can be on at once, a plugin
+  shows when it has any of them, those on lead the list under a Clear row, and
+  the button says how many are on (`Tags · 2`); they are kept in `layout.json`
+  (`plugin_market_tags`). Sort by is Name, Author or Fewest permissions
+  (`plugin_market_sort`). Rows are the default, one line of the page each: the
   plugin's icon, its name with who made it and its tags beside it, one line of
   its description cut with "…", and Install (or Installed, which goes to its page
-  under Installed) at the end. Cards are the Themes marketplace's card, two
+  under Installed) at the end. Small icons say what it can do (reads your
+  messages, sends or changes what you send, uses the network, sound, files), each
+  with the review's own sentences in a tooltip, in the danger tone when one is;
+  a plugin with a powerful permission also has a *Powerful* chip. Cards are the Themes marketplace's card, two
   across in a wide window and one in a narrow one: icon, name and author, two
   lines of the description, Install. The whole description is in the review
   Install opens. A plugin that has an update shows *Update* instead of

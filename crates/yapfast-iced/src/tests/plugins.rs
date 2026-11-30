@@ -1906,7 +1906,7 @@ fn marketplace_of(app: &mut App, count: usize) {
                 "version": "1.0.0",
                 "description": if at == 2 { LONG } else { "A sample plugin." },
                 "authors": ["Ada"],
-                "tags": ["chat", "fun"],
+                "tags": [if at % 2 == 0 { "even" } else { "odd" }, "sample"],
                 "category": "Chat",
                 "repo": "https://codeberg.org/ada/sample",
                 "path": "",
@@ -1987,4 +1987,78 @@ fn the_marketplace_lists_rows_or_cards_and_keeps_the_choice() {
         PluginEvent::MarketView(false),
     )));
     assert_eq!(each(&app, "Install").len(), rows.len());
+}
+
+/// The marketplace's Tags dropdown: each tag switches on or off and stays on
+/// with the others (a plugin shows with any), the button counts those on, the
+/// ones on lead the list under a Clear row, and the choice is kept.
+#[test]
+fn the_marketplaces_tags_stack_float_to_the_top_and_are_kept() {
+    use crate::settings::{Event, PluginEvent, PluginTab, Section};
+
+    let (mut app, data) = super::preview();
+    let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
+        PluginTab::Marketplace,
+    ))));
+    marketplace_of(&mut app, 30);
+    let go = |app: &mut App, event| {
+        let _ = app.update(crate::app::settings(Event::Plugin(event)));
+    };
+    assert!(present(&app, "Tags") && !present(&app, "Clear"));
+    assert!(present(&app, "30 plugins"));
+
+    // One tag on narrows the list; a second adds its plugins to it.
+    go(&mut app, PluginEvent::Tag("even".into()));
+    assert!(present(&app, "Tags \u{b7} 1") && present(&app, "15 of 30"));
+    assert!(app.layout.plugin_market_tags.contains("even"));
+    go(&mut app, PluginEvent::Tag("sample".into()));
+    assert!(present(&app, "Tags \u{b7} 2") && present(&app, "30 plugins"));
+    go(&mut app, PluginEvent::Tag("sample".into()));
+    assert!(
+        present(&app, "Tags \u{b7} 1"),
+        "a second press switches it off"
+    );
+
+    // Open: Clear first, then what is on, then the rest.
+    go(&mut app, PluginEvent::Dropdown(Some("tags".into())));
+    let at = |app: &App, text: &str| each(app, text).first().map(|point| point.y);
+    let (clear, even, sample, odd) = (
+        at(&app, "Clear"),
+        at(&app, "even (15)"),
+        at(&app, "sample (30)"),
+        at(&app, "odd (15)"),
+    );
+    assert!(clear.is_some() && even.is_some() && sample.is_some() && odd.is_some());
+    assert!(
+        clear < even && even < sample,
+        "{clear:?} {even:?} {sample:?}"
+    );
+    assert!(
+        sample < odd,
+        "the rest by how many carry them, then by name"
+    );
+
+    // Kept for the next start, and cleared by Clear.
+    crate::layout::flush(data.path());
+    let kept: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(data.path().join("layout.json")).expect("layout"))
+            .expect("JSON");
+    assert_eq!(kept["plugin_market_tags"], serde_json::json!(["even"]));
+    assert!(
+        super::start(&data, true)
+            .layout
+            .plugin_market_tags
+            .contains("even")
+    );
+    go(&mut app, PluginEvent::ClearTags);
+    assert!(app.layout.plugin_market_tags.is_empty());
+    assert!(present(&app, "30 plugins") && !present(&app, "Clear"));
+
+    // The order is kept too.
+    go(
+        &mut app,
+        PluginEvent::SortMarket(crate::settings::MarketSort::Author),
+    );
+    assert_eq!(app.layout.plugin_market_sort, "author");
 }
