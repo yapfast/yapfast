@@ -223,7 +223,16 @@ fn premium_type(user: &Value) -> u8 {
 #[derive(Default)]
 struct PrivateCall {
     region: Option<Arc<str>>,
+    /// The region changed since the call began.
+    region_updated: bool,
     ringing: Vec<String>,
+}
+
+impl PrivateCall {
+    /// The call's region once someone chose one, as Discord's client shows it.
+    fn chosen_region(&self) -> Option<&Arc<str>> {
+        self.region.as_ref().filter(|_| self.region_updated)
+    }
 }
 
 impl Tracker {
@@ -444,12 +453,18 @@ impl Tracker {
                 let Some(channel) = data["channel_id"].as_str() else {
                     return false;
                 };
+                let known = self.calls.contains_key(channel);
                 let call = self.calls.entry(channel.to_owned()).or_default();
-                if let Some(region) = data.get("region")
-                    && region.as_str() != call.region.as_deref()
-                {
-                    call.region = region.as_str().map(Arc::from);
-                }
+                // Discord's client names the region only once someone has
+                // changed it during the call; until then it is Automatic.
+                let region = match data.get("region") {
+                    Some(region) => region.as_str().map(Arc::from),
+                    None => call.region.clone(),
+                };
+                call.region_updated = matches!(event, Event::CallUpdate)
+                    && known
+                    && (call.region_updated || call.region != region);
+                call.region = region;
                 call.ringing = data["ringing"]
                     .as_array()
                     .into_iter()
@@ -1822,7 +1837,7 @@ impl Tracker {
         }
         let call = self.calls.get(&private.id);
         call.is_some().hash(&mut hasher);
-        call.and_then(|call| call.region.as_ref()).hash(&mut hasher);
+        call.and_then(PrivateCall::chosen_region).hash(&mut hasher);
         (self.unreads.last_message(&private.id) == 0).hash(&mut hasher);
         for user in call.into_iter().flat_map(|call| &call.ringing) {
             (user, names.user_name(user), names.avatar_hash(user)).hash(&mut hasher);
@@ -1938,7 +1953,7 @@ impl Tracker {
             last_read,
             muted,
             call: call.is_some(),
-            call_region: call.and_then(|call| call.region.clone()),
+            call_region: call.and_then(PrivateCall::chosen_region).cloned(),
             ringing,
             presence: if private.group {
                 self.group_online(private).then_some(Presence::Online)
@@ -2568,10 +2583,8 @@ mod tests {
             .map(|person| (person.user_id.as_str(), person.name.as_str()))
             .collect();
         assert_eq!(ringing, [("1", "me")]);
-        assert_eq!(
-            snapshot.conversations[0].call_region.as_deref(),
-            Some("rotterdam")
-        );
+        // Automatic until someone changes the region, as Discord's client shows it.
+        assert!(snapshot.conversations[0].call_region.is_none());
 
         // Answering: this account joins, without a server, and stops ringing.
         tracker.apply(
@@ -2587,9 +2600,15 @@ mod tests {
         let snapshot = tracker.snapshot();
         assert_eq!(snapshot.voice["20"].len(), 2);
         assert!(snapshot.conversations[0].ringing.is_empty());
+        assert!(snapshot.conversations[0].call_region.is_none());
+
+        tracker.apply(
+            &Event::CallUpdate,
+            &json!({"channel_id": "20", "message_id": "30", "region": "us-east", "ringing": []}),
+        );
         assert_eq!(
-            snapshot.conversations[0].call_region.as_deref(),
-            Some("rotterdam")
+            tracker.snapshot().conversations[0].call_region.as_deref(),
+            Some("us-east")
         );
 
         tracker.apply(&Event::CallDelete, &json!({"channel_id": "20"}));

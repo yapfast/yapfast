@@ -110,7 +110,7 @@ fn call_region_picker<'a>(app: &'a App, room: &'a ChatRoom) -> Element<'a, Messa
     let selected = region.and_then(|id| regions.iter().position(|region| region.id == id));
     let mut names: Vec<_> = regions.iter().map(|region| region.name.clone()).collect();
     let selected = selected.unwrap_or_else(|| {
-        names.push(region.unwrap_or("Region").to_owned());
+        names.push(region.unwrap_or("Automatic").to_owned());
         names.len() - 1
     });
     let toggle = Message::Call(Event::ToggleRegionPicker(room.id.clone()));
@@ -130,7 +130,7 @@ fn call_region_picker<'a>(app: &'a App, room: &'a ChatRoom) -> Element<'a, Messa
     .width(180)
     .enabled(state.voice.phase == yapfast_core::voice::Phase::Connected)
     .view(app.look());
-    let mut controls = row![text("Voice region").size(14), picker]
+    let mut controls = row![text("Region").size(14), picker]
         .spacing(8)
         .align_y(Alignment::Center);
     if open && regions.is_empty() {

@@ -261,9 +261,9 @@ A connection that stays up for a minute resets the retry limit.
 
 ### Playing what others say
 
-The Voice region menu in an active Discord DM or group DM call shows its
-current region and lets participants choose another available region for
-the entire call.
+The Region menu in an active Discord DM or group DM call shows Automatic
+until someone changes the call's region, then that region, and lets
+participants choose another region for the entire call.
 
 On Windows and Linux, Voice & Video settings can request network priority for
 outgoing Discord call packets. Voice and camera share this socket. Go Live
