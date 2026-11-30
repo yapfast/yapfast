@@ -49,11 +49,30 @@ pub enum Call {
 pub struct Context<'a> {
     call: Call,
     results: &'a [CallResult],
+    room: Option<String>,
+    emoji: Option<crate::discord::Emoji>,
 }
 
 impl<'a> Context<'a> {
     pub(crate) fn for_call(call: Call, results: &'a [CallResult]) -> Self {
-        Context { call, results }
+        Context {
+            call,
+            results,
+            room: None,
+            emoji: None,
+        }
+    }
+
+    /// For a menu row's input: the conversation open when it was chosen,
+    /// which a plugin the click started has heard of no other way.
+    pub fn room(&self) -> Option<&str> {
+        self.room.as_deref()
+    }
+
+    /// For a row of an emoji's menu: the emoji its target names, with its
+    /// picture's address and whether it moves.
+    pub fn emoji(&self) -> Option<&crate::discord::Emoji> {
+        self.emoji.as_ref()
     }
 
     /// Which export this is.
@@ -341,8 +360,19 @@ pub mod __private {
     /// rather than raised, because the interface has already changed and there
     /// is nobody left to tell.
     pub fn input<P: Plugin>(plugin: &mut P, input: &str) -> Result<String> {
-        let event: Input = json::from_str(input)?;
-        let context = Context::for_call(Call::Input, &[]);
+        let value: json::Value = json::from_str(input)?;
+        let mut context = Context::for_call(Call::Input, &[]);
+        // What a menu's input carries beside its target, which `Input` keeps
+        // to its two fields so a plugin's `Input::Menu { action, target }`
+        // still matches.
+        context.room = value
+            .get("room")
+            .and_then(json::Value::as_str)
+            .map(str::to_owned);
+        context.emoji = value
+            .get("emoji")
+            .and_then(|emoji| json::from_value(emoji.clone()).ok());
+        let event: Input = json::from_value(value)?;
         plugin.input(&context, event);
         Ok(String::new())
     }
