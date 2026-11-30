@@ -27,7 +27,8 @@ fn a_short_server_rail_recovers_from_a_stale_viewport() {
     let (mut app, _folder) = preview();
     // A newly laid out rail can still carry the old window's scroll offset.
     app.rail.scroll.offset = 2000.0;
-    assert!(!shows(&app, "CC"));
+    // The rail clamps that offset to what can scroll, so its rows stay built.
+    assert!(shows(&app, "CC"), "the Co-op crew server tile");
     interact(&mut app, |ui| {
         ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
             std::time::Instant::now(),
