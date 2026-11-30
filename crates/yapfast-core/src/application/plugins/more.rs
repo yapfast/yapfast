@@ -213,6 +213,48 @@ fn share_source(
         })
 }
 
+impl Application {
+    /// The person started a reply in `room`: the plugins subscribed to
+    /// `reply_start` hear the message it answers, its author, and the reply
+    /// bar's @ as it starts, which `composer.reply_ping` may set.
+    pub(in crate::application) fn plugins_reply_start(&mut self, room: &str, reply: &Compose) {
+        let Compose::Reply { item, ping, .. } = reply;
+        if !self.plugins_on()
+            || !self
+                .state
+                .plugins
+                .as_ref()
+                .is_some_and(|plugins| plugins.subscribes(EventKind::ReplyStart))
+        {
+            return;
+        }
+        let Some(message) = self.state.message(item) else {
+            return;
+        };
+        let author = crate::discord::sender_user(&message.sender).unwrap_or(&message.sender);
+        let payload = serde_json::json!({
+            "room": room,
+            "message": item,
+            "author": author,
+            "author_name": message.author,
+            "own": message.own,
+            "ping": ping,
+        });
+        let network = self.on_screen_network();
+        // Told to every subscriber, one that leaves out the account's own
+        // messages too: the payload says whose message it answers.
+        let event = envelope(
+            EventKind::ReplyStart,
+            network,
+            Some(room.to_owned()),
+            None,
+            false,
+            payload,
+        );
+        self.plugins_observe(event);
+    }
+}
+
 fn not_in_a_call() -> HostReturn {
     HostReturn::Error {
         message: "this account isn't in a call".to_owned(),
@@ -333,6 +375,17 @@ impl Application {
                 let effects =
                     self.dispatch(super::super::Action::Voice(crate::voice::Command::StopLive));
                 (effects, HostReturn::Ok(Value::Bool(true)))
+            }
+            MoreCall::ComposerReplyPing(asked) => {
+                // The reply being written there, in the room's composer.
+                let set = match self.state.compose.get_mut(&asked.room) {
+                    Some(Compose::Reply { ping, .. }) => {
+                        *ping = asked.ping;
+                        true
+                    }
+                    _ => false,
+                };
+                (Vec::new(), HostReturn::Ok(Value::Bool(set)))
             }
             _ => (
                 Vec::new(),
@@ -617,6 +670,42 @@ mod tests {
             HostReturn::Ok(serde_json::json!({ "percent": 250, "muted": false }))
         );
         crate::volume::set(crate::volume::Kind::Voice, "r14b-volume", 1.0);
+    }
+
+    /// `composer.reply_ping` sets the reply bar's @ of the reply being
+    /// written in a room, and says so; with no reply there, it says not.
+    #[test]
+    fn a_plugin_sets_the_reply_bars_at() {
+        let mut app = Application::default();
+        let plugin = PluginId::parse("dev.local.replies").expect("an id");
+        let ask = |app: &mut Application, ping: bool| {
+            app.plugins_call(
+                &plugin,
+                AppCall::More(MoreCall::ComposerReplyPing(
+                    yapfast_plugin_api::call::ComposerReplyPing {
+                        room: "room".into(),
+                        ping,
+                    },
+                )),
+            )
+            .1
+        };
+        assert_eq!(ask(&mut app, false), HostReturn::Ok(Value::Bool(false)));
+        app.state.compose.insert(
+            "room".into(),
+            Compose::Reply {
+                item: "d:1".into(),
+                author: "Ann".into(),
+                body: "hi".into(),
+                emoji: Vec::new(),
+                ping: true,
+            },
+        );
+        assert_eq!(ask(&mut app, false), HostReturn::Ok(Value::Bool(true)));
+        assert!(matches!(
+            app.state.compose.get("room"),
+            Some(Compose::Reply { ping: false, .. })
+        ));
     }
 
     /// A reply's draft says whether it pings, and the chain's answer turns

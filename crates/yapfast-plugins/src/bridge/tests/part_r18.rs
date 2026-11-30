@@ -141,3 +141,32 @@ fn a_share_names_its_source_and_its_sound() {
         assert!(go(wrong).is_err());
     }
 }
+
+/// `composer.reply_ping` takes a room and the @'s state, needs
+/// `messages.intercept`, and no click: `reply_start` is no gesture.
+#[test]
+fn the_reply_bars_at_is_set_with_messages_intercept() {
+    use super::super::more_calls::{self, MoreCall};
+    let request = HostCall::new(
+        call::method::COMPOSER_REPLY_PING,
+        serde_json::json!({ "room": "discord:1:2", "ping": false }),
+    )
+    .expect("a call");
+    let parsed = more_calls::parse(call::method::COMPOSER_REPLY_PING, &request).expect("it parses");
+    assert!(matches!(
+        &parsed,
+        MoreCall::ComposerReplyPing(asked) if asked.room == "discord:1:2" && !asked.ping
+    ));
+    assert_eq!(
+        parsed.capability(),
+        Some(yapfast_plugin_api::capability::Capability::MessagesIntercept)
+    );
+    assert!(!parsed.needs_gesture());
+    let wrong =
+        HostCall::new(call::method::COMPOSER_REPLY_PING, serde_json::json!({})).expect("a call");
+    assert!(more_calls::parse(call::method::COMPOSER_REPLY_PING, &wrong).is_err());
+    assert_eq!(
+        crate::permissions::event_capability(yapfast_plugin_api::event::EventKind::ReplyStart),
+        Some(yapfast_plugin_api::capability::Capability::MessagesRead)
+    );
+}

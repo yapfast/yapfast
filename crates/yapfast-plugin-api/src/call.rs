@@ -274,6 +274,8 @@ pub mod method {
     pub const VOICE_STOP_LIVE: &str = "voice.stop_live";
     /// Keep other people's cameras from showing in the call: `voice.control`.
     pub const VOICE_HIDE_VIDEO: &str = "voice.hide_video";
+    /// The reply bar's @, on or off: `messages.intercept`.
+    pub const COMPOSER_REPLY_PING: &str = "composer.reply_ping";
 
     /// Every name above, in the order they are declared.
     ///
@@ -282,7 +284,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 166] = [
+    pub const ALL: [&str; 167] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -449,6 +451,7 @@ pub mod method {
         VOICE_GO_LIVE,
         VOICE_STOP_LIVE,
         VOICE_HIDE_VIDEO,
+        COMPOSER_REPLY_PING,
     ];
 
     /// The Spotify calls, which share one capability.

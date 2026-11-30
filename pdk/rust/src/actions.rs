@@ -57,3 +57,14 @@ pub fn reaction_users(
         }),
     }
 }
+
+/// The reply bar's @ in `room` on or off, for the reply being written there
+/// (`composer.reply_ping`, with `messages.intercept`): what `reply_start`
+/// hears of. `false` when no reply is being written there.
+pub fn reply_ping(room: &str, ping: bool) -> Result<bool> {
+    let answer = call::ok(
+        method::COMPOSER_REPLY_PING,
+        serde_json::json!({ "room": room, "ping": ping }),
+    )?;
+    Ok(answer.as_bool().unwrap_or(false))
+}

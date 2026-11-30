@@ -120,7 +120,12 @@ impl Application {
             emoji,
             ping: self.state.reply_ping,
         };
+        #[cfg(feature = "plugins")]
+        let started = (id.clone(), reply.clone());
         self.state.compose.insert(id, reply);
+        // The plugins listening hear of it, and may set its @.
+        #[cfg(feature = "plugins")]
+        self.plugins_reply_start(&started.0, &started.1);
         vec![]
     }
 

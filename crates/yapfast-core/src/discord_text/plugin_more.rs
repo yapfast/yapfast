@@ -199,7 +199,8 @@ pub(super) async fn run(discord: &Discord, call: MoreCall) -> HostReturn {
         MoreCall::Overwrites { room } => overwrites(discord, &room),
         MoreCall::HiddenRooms { server } => hidden_rooms(discord, &server),
         // The application answers these itself, at once.
-        MoreCall::SetPersonVolume { .. }
+        MoreCall::ComposerReplyPing(_)
+        | MoreCall::SetPersonVolume { .. }
         | MoreCall::PersonVolume { .. }
         | MoreCall::Camera { .. }
         | MoreCall::GoLive { .. }
