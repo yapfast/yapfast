@@ -303,9 +303,11 @@ impl Emoji {
             .strip_prefix('<')
             .and_then(|rest| rest.strip_suffix('>'))
             .unwrap_or(text);
+        // `a:` says it moves only before a name and an id: `a:<id>` alone is the
+        // emoji named `a`.
         let (animated, inner) = match inner.strip_prefix("a:") {
-            Some(rest) => (true, rest),
-            None => (false, inner.strip_prefix(':').unwrap_or(inner)),
+            Some(rest) if rest.contains(':') => (true, rest),
+            _ => (false, inner.strip_prefix(':').unwrap_or(inner)),
         };
         if let Some((name, id)) = inner.rsplit_once(':')
             && !name.is_empty()
@@ -454,6 +456,14 @@ mod tests {
             Some("<:pog:77>")
         );
         assert_eq!(Emoji::parse(":pog:"), None);
+        // An emoji named `a` (`a:<id>`) is that name, not the animated prefix.
+        let named = Emoji::parse("a:1500000000000000444").expect("an emoji named a");
+        assert_eq!(
+            (named.name.as_str(), named.animated, named.markup().as_str()),
+            ("a", false, "<:a:1500000000000000444>")
+        );
+        let moving = Emoji::parse("<a:a:1500000000000000444>").expect("an animated a");
+        assert_eq!((moving.name.as_str(), moving.animated), ("a", true));
         assert_eq!(
             Emoji::parse("😀").map(|emoji| emoji.key).as_deref(),
             Some("😀")
