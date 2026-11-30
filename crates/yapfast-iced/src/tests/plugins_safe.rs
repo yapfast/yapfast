@@ -1,5 +1,6 @@
-//! Safe mode in the window: the question after a run that didn't close
-//! properly, and "Turn all plugins off" and back on.
+//! Safe mode and plugin settings in Settings' search, in the window: the
+//! question after a run that didn't close properly, "Turn all plugins off"
+//! and back on, and a plugin's setting found from the search box.
 
 use super::*;
 use yapfast_core::plugins::safe_mode::{self, Record};
@@ -170,4 +171,83 @@ fn all_plugins_off_and_back_on_from_the_installed_tab() {
     });
     assert_eq!(on(&app), vec![PLUGIN.to_owned()], "restored");
     assert!(shows(&app, "Something not working right?"));
+}
+
+/// Settings' search finds a plugin's setting by its label or description,
+/// under the plugin's name; a click opens its page there and marks it. A
+/// plugin that is off is listed too, saying so.
+#[test]
+fn settings_search_finds_a_plugins_setting_and_opens_it() {
+    use crate::settings::{Event, PluginEvent, Section};
+
+    let (mut app, _data) = preview();
+    let source = folder_plugin_with(
+        r#""settings": [
+            { "key": "h_volume", "type": "heading", "label": "Volume" },
+            { "key": "notification_volume", "type": "slider", "label": "Notification volume",
+              "description": "How loud a message notification plays.",
+              "min": 0, "max": 100, "step": 1, "default": 100 },
+            { "key": "quiet", "type": "bool", "label": "Quiet hours",
+              "description": "Mutes the volume at night." }
+        ],"#,
+    );
+    load(&mut app, source.path());
+    app.shell.frame.height = 1400.0;
+    crate::window_bar::fit_window(&mut app);
+    let _ = app.update(crate::app::settings(Event::Open(Section::Account)));
+    let _ = app.update(crate::app::settings(Event::Search("volume".into())));
+    assert!(
+        shows(&app, "Window Test"),
+        "the plugin's name as the section"
+    );
+    assert!(shows(&app, "Notification volume"), "found by its label");
+    assert!(shows(&app, "Quiet hours"), "and one by its description");
+    let view = app.client.app.plugins_page();
+    let found = crate::settings::found_settings(&view, "VOLUME notification");
+    assert_eq!(found.len(), 1, "every word, any case");
+    assert_eq!(found[0].key, "notification_volume");
+
+    let mut opened = None;
+    interact(&mut app, |ui| {
+        ui.click("Notification volume").expect("the result");
+    });
+    if let Some(settings) = app.win.settings.get() {
+        opened = Some((
+            settings.section(),
+            settings.plugins.open.clone(),
+            settings.plugins.found.clone(),
+        ));
+    }
+    assert_eq!(
+        opened,
+        Some((
+            Section::Plugins,
+            Some(PLUGIN.to_owned()),
+            Some("notification_volume".to_owned())
+        )),
+        "its page, at the setting"
+    );
+    assert!(shows(&app, "Window Test"));
+    // The open is a scroll to the setting, after the page's top.
+    let task = app.update(crate::app::settings(Event::Plugin(
+        PluginEvent::OpenSetting {
+            id: PLUGIN.into(),
+            key: "quiet".into(),
+        },
+    )));
+    assert!(task.units() > 0, "it scrolls");
+
+    // Off, it is still found, and says so.
+    app.client
+        .plugin_request(yapfast_core::plugins::page::Request::SetEnabled {
+            plugin: PLUGIN.into(),
+            enabled: false,
+        });
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Back)));
+    let _ = app.update(crate::app::settings(Event::Search("quiet".into())));
+    if let Some(settings) = app.win.settings.get() {
+        settings.plugins.forget();
+    }
+    assert!(shows(&app, "Window Test \u{b7} off"), "muted, with a note");
+    assert!(shows(&app, "Quiet hours"));
 }

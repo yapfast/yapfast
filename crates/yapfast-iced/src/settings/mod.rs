@@ -60,6 +60,8 @@ pub use pages::DevTab;
 pub use pages::PluginEvent;
 #[cfg(feature = "plugins")]
 pub use pages::Tab as PluginTab;
+#[cfg(all(test, feature = "plugins"))]
+pub use pages::found_settings;
 #[cfg(feature = "plugins")]
 pub use pages::{PLUGIN_SEARCH, searches_installed};
 
@@ -98,7 +100,10 @@ const HEADER: f32 = 48.0;
 const EDITOR_COLUMN: f32 = 960.0;
 /// The search's field, and the page's scrollable.
 pub const SEARCH: &str = "settings-search";
-const PAGE: &str = "settings-page";
+/// How many plugin settings the search lists before it says how many more.
+#[cfg(feature = "plugins")]
+const PLUGIN_RESULTS: usize = 40;
+pub(crate) const PAGE: &str = "settings-page";
 
 /// Scrolls the page's scrollable back to its top: a page that opens
 /// starts there, as Discord's do.
@@ -427,6 +432,17 @@ impl Settings {
                 #[cfg(feature = "plugins")]
                 if let Some(task) = pages::plugin_dialog(&event) {
                     return task;
+                }
+                // A plugin setting the search found: its plugin's page opens,
+                // at its top first and then at the setting once laid out.
+                #[cfg(feature = "plugins")]
+                if let pages::PluginEvent::OpenSetting { key, .. } = &event {
+                    let key = key.clone();
+                    if self.section != Some(Section::Plugins) {
+                        let _ = self.show(Section::Plugins, cx);
+                    }
+                    self.plugin(event, cx);
+                    return to_top().chain(pages::reveal_setting(&key));
                 }
                 // A plugin's own page, the list, or another tab is another
                 // page: it starts at its top, not where the last one was.
@@ -865,6 +881,10 @@ impl<'a> Page<'a> {
                 entries = entries.push(self.nav_row(section, settings.section() == section));
             }
         }
+        #[cfg(feature = "plugins")]
+        if !query.trim().is_empty() {
+            entries = entries.extend(self.plugin_results(&query));
+        }
         let list = scroll_view(container(entries).padding(iced::Padding {
             left: 16.0,
             right: 16.0,
@@ -1016,6 +1036,70 @@ impl<'a> Page<'a> {
     }
 
     /// A section's row.
+    /// The installed plugins' settings the search finds, under each plugin's
+    /// name as their section, the plugins that are off muted and saying so.
+    /// A row opens its plugin's page at that setting. The list stops at
+    /// [`PLUGIN_RESULTS`] rows, saying how many more there are: a one-letter
+    /// search would otherwise draw every setting of every plugin.
+    #[cfg(feature = "plugins")]
+    fn plugin_results(self, query: &str) -> Vec<Element<'a, Message>> {
+        let theme = self.cx.look.theme;
+        let view = self.s.plugins.view(self.cx.app);
+        let found = pages::found_settings(&view, query);
+        let mut rows: Vec<Element<'a, Message>> = Vec::new();
+        let mut section: Option<&str> = None;
+        for each in found.iter().take(PLUGIN_RESULTS) {
+            if section != Some(each.plugin.as_str()) {
+                section = Some(each.plugin.as_str());
+                let heading = if each.on {
+                    each.name.clone()
+                } else {
+                    format!("{} \u{b7} off", each.name)
+                };
+                rows.push(
+                    container(
+                        text(heading)
+                            .size(theme.type_size("small", 12.0))
+                            .color(if each.on { theme.muted } else { theme.faint })
+                            .wrapping(text::Wrapping::None),
+                    )
+                    .padding(iced::Padding {
+                        top: form::GAP,
+                        left: form::TIGHT,
+                        ..iced::Padding::ZERO
+                    })
+                    .clip(true)
+                    .into(),
+                );
+            }
+            let open = crate::app::settings(Event::Plugin(pages::PluginEvent::OpenSetting {
+                id: each.plugin.clone(),
+                key: each.key.clone(),
+            }));
+            rows.push(pages::found_row(
+                self.cx.look,
+                each.label.clone(),
+                each.on,
+                NAV_ROW,
+                open,
+            ));
+        }
+        if found.len() > PLUGIN_RESULTS {
+            rows.push(
+                container(form::note(
+                    theme,
+                    format!(
+                        "{} more from plugins: type more to narrow it.",
+                        found.len() - PLUGIN_RESULTS
+                    ),
+                ))
+                .padding([form::TIGHT, form::TIGHT])
+                .into(),
+            );
+        }
+        rows
+    }
+
     fn nav_row(self, section: Section, selected: bool) -> Element<'a, Message> {
         if let Some(row) = self.themed_nav_row(section, selected) {
             return row;

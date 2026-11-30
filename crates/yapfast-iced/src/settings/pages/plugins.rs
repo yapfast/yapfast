@@ -49,6 +49,10 @@ use crate::{
 
 #[cfg(feature = "plugins")]
 mod safe;
+#[cfg(feature = "plugins")]
+mod search;
+#[cfg(feature = "plugins")]
+pub use search::{found_settings, result_row as found_row, reveal};
 
 /// Which of the page's four tabs shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -157,6 +161,9 @@ pub struct PluginPage {
     /// The red install dialog's box, ticked: a plugin asking for a powerful
     /// permission installs only once the person said they understand.
     pub powerful_confirmed: bool,
+    /// The setting Settings' search opened the page at, by key: marked
+    /// until another page opens.
+    pub found: Option<String>,
     /// What the runtime last said the page shows, and when: drawing reads it
     /// rather than asking the runtime each frame. It is forgotten when a
     /// plugin's status or the page's own state moves, and after a second, so
@@ -357,6 +364,12 @@ pub enum PluginEvent {
     TurnAllOff,
     /// Safe mode: exactly the remembered set back on.
     TurnBackOn,
+    /// Opens a plugin's page at one of its settings, which Settings' search
+    /// found: the page scrolls to it and marks it.
+    OpenSetting {
+        id: String,
+        key: String,
+    },
 }
 
 /// The orders the Installed tab lists plugins in, within its on and off
@@ -623,6 +636,7 @@ impl Settings {
                 PluginEvent::Category(index) => self.plugins.category = index,
                 PluginEvent::Url(text) => self.plugins.url = text,
                 PluginEvent::Open(id) => {
+                    self.plugins.found = None;
                     self.plugins.custom = false;
                     self.plugins.resetting = false;
                     self.plugins.open = Some(id);
@@ -631,6 +645,7 @@ impl Settings {
                     self.plugins.dropdown = None;
                 }
                 PluginEvent::Back => {
+                    self.plugins.found = None;
                     self.plugins.custom = false;
                     self.plugins.resetting = false;
                     self.plugins.open = None;
@@ -928,6 +943,12 @@ impl Settings {
                 PluginEvent::TurnBackOn => {
                     cx.plugin_request(Request::TurnBackOn);
                     self.plugins.forget();
+                }
+                PluginEvent::OpenSetting { id, key } => {
+                    self.plugins.tab = Tab::Installed;
+                    self.plugin(PluginEvent::Open(id), cx);
+                    self.plugins.found = Some(key);
+                    return;
                 }
             }
             // The form borrows from what is kept here, so it is taken again
@@ -2968,7 +2989,9 @@ impl<'a> Page<'a> {
                 .refused
                 .get(&address(&setting.key, None))
                 .map(|refused: &Refused| refused.message.clone());
-            rows.push(self.setting_row(theme, setting, value, state.enabled, refused, form_state));
+            let row = self.setting_row(theme, setting, value, state.enabled, refused, form_state);
+            let found = self.s.plugins.found.as_deref() == Some(setting.key.as_str());
+            rows.push(search::marked(theme, &setting.key, found, row));
         }
         rows
     }

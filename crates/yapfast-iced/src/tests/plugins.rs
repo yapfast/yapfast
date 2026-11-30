@@ -1469,7 +1469,7 @@ mod more;
 #[path = "plugins_r19.rs"]
 mod r19;
 
-// Safe mode in the window.
+// Safe mode and plugin settings in Settings' search.
 #[path = "plugins_safe.rs"]
 mod safe;
 

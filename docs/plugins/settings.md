@@ -468,3 +468,15 @@ run as usual and the question offers them all off. With no plugin on, nothing
 is asked. The question waits in the lock file (`safe_mode.crash`) until it is
 answered, a second crash included; `--no-plugins` reads and changes none of
 this.
+
+## Plugin settings in Settings' search
+
+The search at the top of Settings' column finds the installed plugins'
+settings as well as Yapfast's sections: every word typed must be in a
+setting's label or description, ignoring case. Each plugin's results are listed
+under its name as their section, the plugins that are on first; a plugin that
+is off is listed in the faint ink with *off* after its name, since its settings
+save while it is. Headings, hidden settings and those whose `show` test fails
+now aren't listed. A result opens the plugin's page, scrolled to that setting
+and marked with the tint a message jumped to has. Past 40 results the list says
+how many more there are.
