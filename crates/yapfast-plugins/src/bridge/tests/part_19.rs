@@ -371,6 +371,7 @@ fn a_decoration_replaces_words_only_with_messages_filter() {
             None,
             slots::Hidden::default(),
             crate::bridge::session_decorate::Said {
+                blur_label: String::new(),
                 annotation: None,
                 marks: None,
                 author: None,

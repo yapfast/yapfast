@@ -659,6 +659,9 @@ fn plugin_strip<'a>(
                 notification: false,
                 id: click.id.clone(),
                 room: click.room.clone(),
+                message: click.message.clone(),
+                // A banner, not one of the toast cards: its whole slot goes.
+                toast: None,
             }))
             .interaction(iced::mouse::Interaction::Pointer)
             .into(),

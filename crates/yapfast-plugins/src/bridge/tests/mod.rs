@@ -51,3 +51,4 @@ mod part_18;
 mod part_19;
 mod part_ids;
 mod part_r14b;
+mod part_next;
