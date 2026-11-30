@@ -539,7 +539,7 @@ pub enum Shown {
     /// As Yapfast would show it, or not in Do Not Disturb.
     AsIs,
     /// As a plugin rewrote it, shown when its `show` says.
-    Changed(yapfast_plugin_api::hook::NotificationPending),
+    Changed(Box<yapfast_plugin_api::hook::NotificationPending>),
     /// Not at all.
     Dropped,
 }

@@ -197,3 +197,44 @@ fn a_channel_names_its_category_and_a_group_dm_says_so() {
     assert!(world.room("discord:@me:5").expect("the group").group);
     assert!(!room_view(&one, None).group);
 }
+
+/// A notification a plugin answers `quiet` shows without its sound, and
+/// one answered without it shows with it.
+#[test]
+fn a_gating_plugin_may_show_a_notification_without_its_sound() {
+    use crate::plugins::bridge::more_calls::{MoreNotice, Shown};
+    use yapfast_plugin_api::hook::NotificationPending;
+    let data = tempfile::tempdir().expect("a data folder");
+    let mut app = discord_channel();
+    let wake: std::sync::Arc<dyn Fn(crate::plugins::state::Notice) + Send + Sync> =
+        std::sync::Arc::new(|_| {});
+    let plugins =
+        crate::plugins::state::PluginState::open(data.path(), "0.1.0", wake).expect("plugins");
+    app.state.plugins = Some(Box::new(plugins));
+    let alert = |title: &str| chat::Alert {
+        room: "discord:10:21".into(),
+        title: title.into(),
+        body: "hi".into(),
+        picture: None,
+        call: false,
+        mention: false,
+        quiet: false,
+        plugin: None,
+    };
+    for (id, quiet) in [(1, true), (2, false)] {
+        let plugins = app.state.plugins.as_mut().expect("plugins");
+        plugins.held_alerts.push((id, alert("Ann"), true));
+        let effects = app.plugins_more_notice(MoreNotice::Notification {
+            id,
+            shown: Shown::Changed(Box::new(NotificationPending {
+                show: true,
+                quiet,
+                ..NotificationPending::default()
+            })),
+        });
+        let [Effect::Notify(shown)] = effects.as_slice() else {
+            panic!("one notification");
+        };
+        assert_eq!(shown.quiet, quiet);
+    }
+}

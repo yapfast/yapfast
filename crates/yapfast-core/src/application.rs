@@ -5010,6 +5010,7 @@ impl Application {
             picture,
             call: false,
             mention,
+            quiet: false,
             plugin: None,
         }
     }

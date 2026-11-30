@@ -378,7 +378,12 @@ impl Application {
             mention: notification.mention,
             direct,
             dnd,
+            status: self.state.discord_presence.clone().unwrap_or_default(),
+            silent: notification.silent,
+            reply_author: notification.reply_author_id.clone(),
+            reply_author_name: notification.reply_author.clone(),
             show: !dnd,
+            quiet: false,
         };
         let alert = self.alert(notification);
         let pending = yapfast_plugin_api::hook::NotificationPending {
@@ -446,6 +451,7 @@ impl Application {
                         if let Some(body) = words(&changed.body, NotificationPending::MAX_BODY) {
                             alert.body = body;
                         }
+                        alert.quiet = changed.quiet;
                         vec![AppEffect::Notify(alert)]
                     }
                 }

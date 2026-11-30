@@ -413,7 +413,7 @@ fn a_notification_is_rewritten_shown_or_kept_back() {
         shown,
         Some(Notice::More(MoreNotice::Notification {
             id: 21,
-            shown: Shown::Changed(rewritten),
+            shown: Shown::Changed(Box::new(rewritten)),
         }))
     );
     let kept = answer_more_hook(

@@ -374,14 +374,21 @@ and in Do Not Disturb too:
 { "hook": "notification_pre_show",
   "subject": { "notification": { "room": "d:1/2", "message": "d:3", "author": "4",
       "author_name": "Ann", "title": "Ann in #general (Friends)", "body": "hi",
-      "mention": false, "direct": false, "dnd": false, "show": true } } }
+      "mention": false, "direct": false, "dnd": false, "status": "online",
+      "silent": false, "reply_author": "5", "reply_author_name": "Bob",
+      "show": true, "quiet": false } } }
 ```
 
-The answer is `unchanged` (it shows as Yapfast would, and not in Do Not
-Disturb), `changed` with the notification as it should be (its `title` and
-`body`, and `show`: `false` keeps it from showing, `true` shows it through Do
-Not Disturb), or `block` to keep it from showing. A chain that runs late shows
-it as Yapfast would.
+`status` is the account's status on Discord (`online`, `idle`, `dnd`,
+`invisible`, or empty when Yapfast doesn't know it), `silent` says the message
+was sent @silent, and `reply_author` and `reply_author_name` name who the
+message it replies to is by, by their name where it was sent (empty for no
+reply, or one whose original Discord didn't send). The answer is `unchanged`
+(it shows as Yapfast would, and not in Do Not Disturb), `changed` with the
+notification as it should be (its `title` and `body`, `show`: `false` keeps it
+from showing, `true` shows it through Do Not Disturb, and `quiet`: `true`
+shows it without its sound), or `block` to keep it from showing. A chain that
+runs late shows it as Yapfast would.
 
 A reply's draft says `reply_ping`, whether it pings the person it replies to
 as the reply bar's switch has it, and a `changed` draft sets it either way,

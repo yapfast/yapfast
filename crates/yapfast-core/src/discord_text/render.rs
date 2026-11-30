@@ -57,6 +57,18 @@ pub(super) fn notification(
             "Sent a message".into()
         };
     }
+    // Who the message it replies to is by, by their name where it was sent.
+    let (reply_author_id, reply_author) = match &message.reply {
+        Some(yapfast_discord::message::Reply::Message {
+            author_id, author, ..
+        }) => (
+            author_id.clone(),
+            discord
+                .name(guild.unwrap_or(yapfast_discord::ready::PRIVATE), author_id)
+                .unwrap_or_else(|| author.clone()),
+        ),
+        _ => (String::new(), String::new()),
+    };
     Notification {
         room: crate::discord::room_id(
             guild.unwrap_or(yapfast_discord::ready::PRIVATE),
@@ -71,8 +83,14 @@ pub(super) fn notification(
             snapshot.user_id.as_deref().unwrap_or_default(),
             server.map(|server| &*server.marks),
         ),
+        silent: message.flags & SUPPRESS_NOTIFICATIONS != 0,
+        reply_author_id,
+        reply_author,
     }
 }
+
+/// The message flag of one sent @silent.
+const SUPPRESS_NOTIFICATIONS: u64 = 1 << 12;
 
 /// A message as a pinned message or a search result shows it: who wrote
 /// it, by their name, avatar and role colour in `server`, or for a DM with

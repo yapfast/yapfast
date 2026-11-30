@@ -5703,6 +5703,12 @@ pub struct Notification {
     pub avatar: Option<String>,
     /// It mentions this account, rather than notifying as any message there does.
     pub mention: bool,
+    /// Sent @silent, which Discord's client tells of without a sound.
+    pub silent: bool,
+    /// The author of the message it replies to, by id and by name, for the
+    /// plugins that gate notifications; empty for no reply.
+    pub reply_author_id: String,
+    pub reply_author: String,
 }
 
 /// A notification ready to show: its conversation, a title naming who wrote where, the
@@ -5717,6 +5723,8 @@ pub struct Alert {
     pub call: bool,
     /// A message mentioning this account.
     pub mention: bool,
+    /// It shows without its sound, as a plugin gating it asked.
+    pub quiet: bool,
     /// The plugin that sent it with `notify.send`, which a click on it may
     /// be for.
     pub plugin: Option<PluginAlert>,
