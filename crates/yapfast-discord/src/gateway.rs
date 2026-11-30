@@ -418,9 +418,34 @@ impl Gateway {
         self.send(PRESENCE_UPDATE, presence).await
     }
 
-    /// Join using measured RTT when available, without waiting for a probe.
+    /// Joins a voice channel or call muted, as [`Self::update_voice_state`]
+    /// does.
     pub async fn join_voice(&mut self, guild_id: Option<&str>, channel_id: &str) -> Result<()> {
-        let mut data = voice_state(guild_id, Some(channel_id), true, false, false);
+        self.update_voice_state(guild_id, Some(channel_id), true, false, false)
+            .await
+    }
+
+    /// Joins, changes the published voice state, or leaves with no channel.
+    /// While in a channel it names the regions this account would rather
+    /// use, as Discord's client does on each such update.
+    pub async fn update_voice_state(
+        &mut self,
+        guild_id: Option<&str>,
+        channel_id: Option<&str>,
+        self_mute: bool,
+        self_deaf: bool,
+        self_video: bool,
+    ) -> Result<()> {
+        let mut data = voice_state(guild_id, channel_id, self_mute, self_deaf, self_video);
+        if channel_id.is_some() {
+            self.prefer_regions(&mut data);
+        }
+        self.send(VOICE_STATE_UPDATE, data).await
+    }
+
+    /// Adds the measured ranking, then READY's geographic order for the
+    /// regions it lacks, without waiting for a measurement.
+    fn prefer_regions(&self, data: &mut Value) {
         let mut set_regions = |measured: Option<&[String]>| {
             let regions: Vec<_> = match measured {
                 Some(measured) => measured
@@ -437,35 +462,17 @@ impl Gateway {
                 data["preferred_region"] = json!(first);
                 data["preferred_regions"] = json!(regions);
             }
-            tracing::debug!(
-                private_call = guild_id.is_none(),
+            tracing::trace!(
                 measured = measured.is_some(),
                 ?regions,
-                "requesting a Discord voice server"
+                "preferring Discord voice regions"
             );
         };
-        if let Some(ranking) = &self.voice_ranking {
-            ranking.with_regions(set_regions);
+        if self.voice_ranking.is_some() {
+            crate::voice_regions::with_regions(set_regions);
         } else {
             set_regions(None);
         }
-        self.send(VOICE_STATE_UPDATE, data).await
-    }
-
-    /// Changes the published voice state, or leaves if the channel is absent.
-    pub async fn update_voice_state(
-        &mut self,
-        guild_id: Option<&str>,
-        channel_id: Option<&str>,
-        self_mute: bool,
-        self_deaf: bool,
-        self_video: bool,
-    ) -> Result<()> {
-        self.send(
-            VOICE_STATE_UPDATE,
-            voice_state(guild_id, channel_id, self_mute, self_deaf, self_video),
-        )
-        .await
     }
 
     /// Subscribes to a server while one of its channels is on screen, as the
@@ -1121,6 +1128,8 @@ mod tests {
                     join["d"]["preferred_region"].as_str(),
                     expected.as_ref().and_then(|regions| regions[0].as_str())
                 );
+                // Discord's client names them on every update in a channel,
+                // and not when leaving.
                 for channel in [Some("20"), None] {
                     gateway
                         .update_voice_state(guild, channel, false, false, false)
@@ -1128,8 +1137,12 @@ mod tests {
                         .unwrap();
                     let update = peer.command().await;
                     assert_eq!(update["d"]["channel_id"], json!(channel));
-                    assert!(update["d"].get("preferred_regions").is_none());
-                    assert!(update["d"].get("preferred_region").is_none());
+                    let kept = expected.as_ref().filter(|_| channel.is_some());
+                    assert_eq!(update["d"].get("preferred_regions"), kept);
+                    assert_eq!(
+                        update["d"].get("preferred_region").is_some(),
+                        kept.is_some()
+                    );
                 }
             }
         }
