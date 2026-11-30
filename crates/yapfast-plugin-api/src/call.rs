@@ -2053,6 +2053,11 @@ pub struct MessageHistory {
     /// The message to stop before; the newest page when it is absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<String>,
+    /// The message to start after, for a page going forward in time from
+    /// it: `"0"` reads the conversation's first messages. Asked of Discord,
+    /// never of the timeline on screen; not with `before`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<usize>,
 }

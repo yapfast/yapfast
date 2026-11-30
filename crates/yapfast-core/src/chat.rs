@@ -2949,6 +2949,8 @@ pub enum PluginAsk {
         room: String,
         message: Option<String>,
         before: Option<String>,
+        /// A page from after this message, going forward in time.
+        after: Option<String>,
         limit: Option<usize>,
     },
     /// `servers.details`.

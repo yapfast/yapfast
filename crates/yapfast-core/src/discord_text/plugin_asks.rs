@@ -69,8 +69,9 @@ pub(super) fn command(
                 room,
                 message,
                 before,
+                after,
                 limit,
-            } => messages(&discord, &room, message, before, limit).await,
+            } => messages(&discord, &room, message, (before, after), limit).await,
             PluginAsk::ServerDetails { server } => {
                 let guild = discord::parse_server(&server).unwrap_or(&server).to_owned();
                 let snapshot = discord.snapshots().borrow().clone();
@@ -453,7 +454,7 @@ async fn messages(
     discord: &Discord,
     room: &str,
     message: Option<String>,
-    before: Option<String>,
+    (before, after): (Option<String>, Option<String>),
     limit: Option<usize>,
 ) -> HostReturn {
     use yapfast_discord::api::Span;
@@ -480,18 +481,27 @@ async fn messages(
         }
         None => {
             let before = before.map(|id| bare(&id));
-            let span = match &before {
-                Some(id) => Span::Before(id),
-                None => Span::Latest,
+            let after = after.map(|id| bare(&id));
+            let span = match (&before, &after) {
+                (Some(id), _) => Span::Before(id),
+                (None, Some(id)) => Span::After(id),
+                (None, None) => Span::Latest,
             };
             match discord.history(guild, channel, span).await {
                 Ok(page) => {
                     let limit = limit.unwrap_or(50).clamp(1, 100);
-                    let skip = page.messages.len().saturating_sub(limit);
+                    // Oldest first: a page before a message, or the newest,
+                    // keeps its newest; a page after one keeps its oldest.
+                    let skip = if after.is_some() && before.is_none() {
+                        0
+                    } else {
+                        page.messages.len().saturating_sub(limit)
+                    };
                     let views: Vec<_> = page
                         .messages
                         .iter()
                         .skip(skip)
+                        .take(limit)
                         .map(|message| {
                             crate::application::plugins::message_view(discord, room, message).0
                         })

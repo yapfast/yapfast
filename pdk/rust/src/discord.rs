@@ -82,6 +82,23 @@ pub fn room(id: &str) -> Result<Option<crate::wire::RoomView>> {
     serde_json::from_value(value).map_err(|error| crate::Error::msg(error.to_string()))
 }
 
+/// A page of a conversation's messages, oldest first, at most `limit` (100
+/// at most): `messages.history`, with `messages.read`. `before` a message's
+/// id pages back; `after` one pages forward from it, asked of Discord, and
+/// `after` `"0"` gives the conversation's first messages. The answer is `Ok`
+/// with the page, or `Pending` for a page Discord answers later.
+pub fn history(
+    room: &str,
+    before: Option<&str>,
+    after: Option<&str>,
+    limit: Option<usize>,
+) -> Result<crate::wire::HostReturn> {
+    call::send(
+        method::MESSAGES_HISTORY,
+        serde_json::json!({ "room": room, "before": before, "after": after, "limit": limit }),
+    )
+}
+
 /// The rooms the sidebar lists, in its order, at most `limit` (200 at most):
 /// `rooms.list`, with `group`, `category_id`, `category_name`, `unread`,
 /// `mentions` and `muted`.

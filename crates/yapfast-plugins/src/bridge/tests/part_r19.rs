@@ -138,3 +138,68 @@ fn a_rows_name_needs_ui_modify_and_its_line_is_one_line() {
     });
     assert_eq!(line.as_deref(), Some("see you at 5"));
 }
+
+/// Runs one call through a session's whole path, as part_18's `ask` does.
+fn ask_through(
+    shared: &Arc<Shared>,
+    plugin: &PluginId,
+    method: &str,
+    payload: serde_json::Value,
+) -> HostReturn {
+    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let call = HostCall {
+        method: method.to_owned(),
+        payload,
+    };
+    runtime().block_on(async { session.on_call(shared, 9, plugin.clone(), call) });
+    match written.recv_timeout(Duration::from_millis(100)) {
+        Ok(frame) => returned(&frame).1,
+        Err(_) => HostReturn::Pending {
+            tag: "waiting".into(),
+        },
+    }
+}
+
+/// `messages.history` with `after` pages forward from a message, which
+/// Discord answers; `after` with `before` is refused, as is `after` in a
+/// conversation that isn't Discord's.
+#[test]
+fn history_after_a_message_is_asked_of_discord() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(
+        directory.path(),
+        r#"{"api":1,"id":"com.example.jump","name":"Jump","version":"1.0.0",
+            "wasm":"plugin.wasm","permissions":{"capabilities":["messages.read"]}}"#,
+        b"not a real module",
+    );
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let answer = ask_through(
+        &shared,
+        &plugin,
+        call::method::MESSAGES_HISTORY,
+        serde_json::json!({ "room": "discord:1:9", "after": "0", "limit": 1 }),
+    );
+    assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
+    let handed = notices.try_iter().find_map(|notice| match notice {
+        Notice::Call { request, .. } => Some(request),
+        _ => None,
+    });
+    assert_eq!(
+        handed,
+        Some(AppCall::Messages {
+            room: "discord:1:9".into(),
+            message: None,
+            before: None,
+            after: Some("0".into()),
+            limit: Some(1),
+        })
+    );
+    for payload in [
+        serde_json::json!({ "room": "discord:1:9", "after": "0", "before": "d:5" }),
+        serde_json::json!({ "room": "!room:matrix.org", "after": "0" }),
+    ] {
+        let answer = ask_through(&shared, &plugin, call::method::MESSAGES_HISTORY, payload);
+        assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
+    }
+}

@@ -153,11 +153,13 @@ impl Application {
                 room,
                 message,
                 before,
+                after,
                 limit,
             } => Some(PluginAsk::Messages {
                 room,
                 message,
                 before,
+                after,
                 limit,
             }),
             AppCall::SendVoice {

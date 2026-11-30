@@ -489,6 +489,13 @@ impl Session {
                 Err(answer) => answer,
             },
             call::method::MESSAGES_HISTORY => match parsed::<MessageHistory>(&call, method) {
+                Ok(request) if request.after.is_some() => HostReturn::Error {
+                    message: if request.before.is_some() {
+                        "`messages.history` takes `before` or `after`, not both".to_owned()
+                    } else {
+                        "`after` pages a Discord conversation's history".to_owned()
+                    },
+                },
                 Ok(request) => {
                     match shared.world.history(
                         &request.room,

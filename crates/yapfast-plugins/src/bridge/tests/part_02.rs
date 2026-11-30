@@ -260,6 +260,7 @@ fn a_read_is_answered_from_what_the_application_published() {
             MessageHistory {
                 room: "discord:1:2".to_owned(),
                 before: None,
+                after: None,
                 limit: None,
             },
         )
