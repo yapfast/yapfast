@@ -4389,11 +4389,11 @@ impl Reach {
 
     fn title(self) -> &'static str {
         match self {
-            Reach::Reads => "Reads your messages",
-            Reach::Sends => "Sends or changes what you send",
-            Reach::Network => "Uses the network",
-            Reach::Sound => "Plays or records sound",
-            Reach::Files => "Reads or saves files",
+            Reach::Reads => "Messages",
+            Reach::Sends => "Sending",
+            Reach::Network => "Network",
+            Reach::Sound => "Sound and voice",
+            Reach::Files => "Files",
         }
     }
 }
