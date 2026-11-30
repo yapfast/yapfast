@@ -606,6 +606,27 @@ Yapfast is back, rather than showing an error.
   opcode 3 once connected, whenever the settings change, and clears it when
   it ends. A custom emoji in a status needs Nitro.
 
+## Unread messages in the inbox
+
+The inbox's Unreads tab lists the rooms Discord's would: a channel with
+unread messages or a mention, a DM only with a mention, nothing muted
+(itself, its category or its server), in Discord's order (DMs, then rooms
+with mentions, rooms notifying for all messages, the rest, and those whose
+notifications are off last, under "Notifications disabled"). For each room
+near its top, and more as it's scrolled (ten at a time, and on by itself
+while fewer than six show), Yapfast asks for its unread messages as
+Discord's client does, without opening or reading it:
+`GET /channels/{id}/messages?limit=26&after={last read}` (or the newest 26
+for a room never read), keeping the oldest 25 and knowing from the 26th
+that more wait, for "View all unreads". Nothing of them is kept in the
+channel's history, and none of them acknowledged; they go when the tab
+closes. A room whose unread count grows meanwhile is asked for again.
+Mark As Read acknowledges the room as its menu does (through the batched
+`POST /read-states/ack-bulk`), Mark All as Read every room listed, and
+Ctrl+Z after Mark As Read marks the room unread from where it was read up
+to, as Mark Unread does (`POST /channels/{id}/messages/{last read}/ack`
+with `manual`).
+
 ## Recent mentions
 
 When the inbox's Mentions tab first shows, as Discord's client asks, Yapfast

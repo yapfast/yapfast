@@ -156,6 +156,9 @@ pub struct Layout {
     pub search_history: HashMap<String, Vec<String>>,
     /// The inbox's last tab ("unreads" or "mentions").
     pub inbox_tab: Option<String>,
+    /// The rooms folded in the inbox's Unreads tab, which Discord keeps as
+    /// each channel's `collapsed_in_inbox`.
+    pub inbox_folded: Vec<String>,
     /// The Mentions tab's filter, kept as `recent_mention_filter`
     /// ([`crate::window_bar::MENTION_FILTER_KEY`]).
     #[serde(rename = "recent_mention_filter")]

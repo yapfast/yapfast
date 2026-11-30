@@ -483,6 +483,11 @@ impl App {
             self.turn_package_off();
             return Task::none();
         }
+        // The inbox's Unreads tab's list keys, while it shows; its other
+        // keys go on to the composer as before.
+        if let Some(task) = crate::window_bar::inbox_key(self, &key, modifiers) {
+            return task;
+        }
         let taker = self.layers().find(|layer| layer.takes_keys());
         if let Some(layer) = taker {
             return self.layer_key(layer, named, modifiers);
