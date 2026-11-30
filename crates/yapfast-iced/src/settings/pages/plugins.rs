@@ -47,6 +47,9 @@ use crate::{
     theme::Theme,
 };
 
+#[cfg(feature = "plugins")]
+mod safe;
+
 /// Which of the page's four tabs shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -350,6 +353,10 @@ pub enum PluginEvent {
     /// long.
     #[cfg(feature = "plugins")]
     SetToasts(crate::plugin_toasts::Setting),
+    /// Safe mode: every plugin off, remembering which were on.
+    TurnAllOff,
+    /// Safe mode: exactly the remembered set back on.
+    TurnBackOn,
 }
 
 /// The orders the Installed tab lists plugins in, within its on and off
@@ -914,6 +921,14 @@ impl Settings {
                 PluginEvent::SetIdleMinutes(minutes) => {
                     cx.plugin_request(Request::SetIdleMinutes(minutes));
                 }
+                PluginEvent::TurnAllOff => {
+                    cx.plugin_request(Request::TurnAllOff);
+                    self.plugins.forget();
+                }
+                PluginEvent::TurnBackOn => {
+                    cx.plugin_request(Request::TurnBackOn);
+                    self.plugins.forget();
+                }
             }
             // The form borrows from what is kept here, so it is taken again
             // after every change the runtime may have answered.
@@ -1229,6 +1244,7 @@ impl<'a> Page<'a> {
             .filter(|plugin| installed_matches(plugin, query))
             .collect();
         let mut parts = vec![self.installed_search(theme)];
+        parts.extend(safe::all_off_row(theme, view));
         let total = view.installed.len();
         let (cpu_mark, memory_mark) = self.heavy_marks();
         let heavy_count = view

@@ -432,6 +432,26 @@ impl Store {
         write_atomically(&path, &text)
     }
 
+    /// Edits the lock file as JSON and writes it back in one step, leaving
+    /// every field `edit` doesn't touch as it was: how safe mode keeps what it
+    /// remembers beside what is installed. A missing file is an empty lock, and
+    /// one `edit` leaves unchanged isn't written at all.
+    pub(crate) fn edit_lock(&self, edit: impl FnOnce(&mut Value) -> Result<()>) -> Result<()> {
+        let mut lock = self.lock_json()?;
+        let before = lock.clone();
+        edit(&mut lock)?;
+        if lock == before {
+            return Ok(());
+        }
+        let text = serde_json::to_vec_pretty(&lock).context("could not write the lock file")?;
+        write_atomically(&self.root.join(LOCK), &text)
+    }
+
+    /// The lock file as JSON, for safe mode's reads (`edit_lock` writes).
+    pub(crate) fn lock_value(&self) -> Result<Value> {
+        self.lock_json()
+    }
+
     /// The icon a plugin's manifest names, read from the store: what the page
     /// draws beside it, and `None` when it declares none or the file is gone.
     pub fn icon(&self, entry: &LockEntry, manifest: &PluginManifest) -> Option<Vec<u8>> {

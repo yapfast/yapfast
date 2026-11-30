@@ -96,6 +96,8 @@ mod pictures;
 #[cfg(feature = "plugins")]
 mod plugin_overlay;
 #[cfg(feature = "plugins")]
+mod plugin_safe;
+#[cfg(feature = "plugins")]
 mod plugin_slots;
 #[cfg(feature = "plugins")]
 mod plugin_toasts;
@@ -252,6 +254,10 @@ pub fn run(
         themes::develop(folder);
     }
     renderer::choose(plan.gpu);
+    // Safe mode watches the run from here: a panic or a hang on a plugin is
+    // written down for the next start, which asks about it.
+    #[cfg(feature = "plugins")]
+    yapfast_core::plugins::watch_the_run();
     BUILD.set(options.build).ok();
     desktop::install(options.desktop);
     pictures::install();
@@ -320,6 +326,9 @@ pub fn run(
         .run();
     // What the window changed last is written before Yapfast ends.
     layout::flush_all();
+    // It ended on purpose, whichever way: nothing for the next start to ask.
+    #[cfg(feature = "plugins")]
+    yapfast_core::plugins::run_ended();
     match ran {
         Ok(()) => {}
         // Only the GPU may start when it's chosen (`renderer::choose`): the

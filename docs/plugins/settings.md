@@ -25,7 +25,10 @@ It has four tabs at the top:
   typed by each plugin's name, description and id (ignoring case), with how
   many show of how many are installed ("12 of 120"), a button in the field
   that clears it, and *No plugins match* with **Clear the search** when none
-  does; Ctrl+F on the tab puts the keys in it. Then a row per plugin: the
+  does; Ctrl+F on the tab puts the keys in it. Under the field, while any
+  plugin is on, *Something not working right?* with **Turn all plugins off**
+  ([safe mode](#safe-mode)); once pressed, *All plugins were turned off*
+  names the ones that were on, with **Turn them back on**. Then a row per plugin: the
   kit's `form::switch` under its name and
   description, which takes effect at once, its version and status (*Idle*,
   *Running*, *Suspended: ran out of memory*), *Version 1.2 is available* when
@@ -430,3 +433,38 @@ settings schema's, values' and store's, and `... tweaks` the setting
 points'. `scripts/check` runs all of them: the default build has the `plugins`
 feature, and its plugin steps run Clippy and the tests on `yapfast-core` with the
 feature named.
+
+## Safe mode
+
+**Turn all plugins off** turns every plugin off and remembers which were on,
+in the lock file (`safe_mode.all_off`), so the set outlives a restart; pressed
+again, it adds to what it remembered. **Turn them back on** restores exactly
+that set: the remembered plugins on and every other off, one uninstalled since
+staying uninstalled.
+
+While plugins are on, each run keeps a record in
+`<data>/plugins/sessions/<pid>-<started>.json` beside a lock file it holds
+locked: the plugins on, what the run turned on, updated, installed, rolled back
+or loaded from a folder (newest last), the plugin whose answer the window was
+handling when it stopped responding for 8 s or more, a panic and the plugin it
+happened in, and the plugins the helper reported failing. A run that ends on
+purpose deletes both; on Linux, so does a signal that ends it (a logout, a
+shutdown, Ctrl+C) while nothing hangs. A record whose lock nobody holds at the
+next start is a run that didn't close properly (a panic, a kill, a hang the
+person gave up on); one whose lock is held is another window on the same
+folder, and is left alone.
+
+The next start then asks over the conversation, as Yapfast's own notices are
+drawn: *Yapfast didn't close properly.*, what the evidence says (*The last
+plugin you turned on was Clear URLs.*, *It stopped responding for 9 s while it
+handled Clear URLs.*), how to start once with no plugin (`--no-plugins`), and
+**Turn Clear URLs off**, **Turn all plugins off** and **Keep them**. A plugin is
+named only on evidence, strongest first: a hang or a panic while handling it,
+then the last one changed in that run that was still on, then the last one the
+helper reported failing. While one is named, the plugins that were on stay off
+until the person answers, so a plugin that crashes Yapfast as it starts can't
+do it again before the question is read. With no evidence and plugins on, they
+run as usual and the question offers them all off. With no plugin on, nothing
+is asked. The question waits in the lock file (`safe_mode.crash`) until it is
+answered, a second crash included; `--no-plugins` reads and changes none of
+this.

@@ -110,6 +110,10 @@ pub struct App {
     /// What the person typed or pasted into a plugin's sign-in dialog.
     #[cfg(feature = "plugins")]
     pub sign_in_paste: String,
+    /// Safe mode's question was closed without an answer: it stays hidden
+    /// for this run and is asked again at the next start.
+    #[cfg(feature = "plugins")]
+    pub crash_later: bool,
     /// The thread beside's width as its edge was pressed, while it's dragged.
     pub aside_drag: Option<f32>,
     /// The minute now, as the clocks that show minutes read it, and the
@@ -370,6 +374,8 @@ impl App {
             consent_since: None,
             #[cfg(feature = "plugins")]
             sign_in_paste: String::new(),
+            #[cfg(feature = "plugins")]
+            crash_later: false,
             aside_drag: None,
             minute: yapfast_core::clock::now_ms() / 1000 / 60 * 60,
             header: Default::default(),
@@ -711,6 +717,10 @@ impl App {
             }
             #[cfg(feature = "plugins")]
             Message::PluginRate(act) => crate::plugin_slots::rate_act(self, act),
+            #[cfg(feature = "plugins")]
+            Message::PluginCrash(answer) => crate::plugin_safe::act(self, answer),
+            #[cfg(feature = "plugins")]
+            Message::PluginCrashLater => crate::plugin_safe::later(self),
             #[cfg(feature = "plugins")]
             Message::PluginToast(act) => {
                 crate::plugin_toasts::act(self, act);

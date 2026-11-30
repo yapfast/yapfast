@@ -627,7 +627,8 @@ impl App {
             layers = layers.push(bar);
         }
         #[cfg(feature = "plugins")]
-        if let Some(consent) = crate::dialogs::consent_view(self.ctx())
+        if let Some(consent) = crate::plugin_safe::view(self.crash_later, self.ctx())
+            .or_else(|| crate::dialogs::consent_view(self.ctx()))
             .or_else(|| crate::dialogs::powerful_view(self.ctx()))
             .or_else(|| crate::dialogs::sign_in_view(&self.sign_in_paste, self.ctx()))
         {

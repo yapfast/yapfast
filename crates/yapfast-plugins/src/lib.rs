@@ -40,6 +40,7 @@ pub mod powerful;
 pub mod prefs;
 pub mod rates;
 pub mod registry;
+pub mod safe_mode;
 pub mod scopes;
 pub mod settings;
 pub mod slots;

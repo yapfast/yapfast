@@ -25,6 +25,10 @@ pub struct View {
     /// Installing from a git URL, or from a marketplace entry.
     pub find: Find,
     pub advanced: Advanced,
+    /// The plugins that were on when "Turn all plugins off" was pressed, by
+    /// id, which "Turn them back on" restores; empty when nothing is
+    /// remembered.
+    pub all_off: Vec<String>,
 }
 
 impl View {
@@ -520,6 +524,12 @@ pub enum Request {
     LoadFolder(PathBuf),
     SetMemoryBudget(u32),
     SetIdleMinutes(u32),
+    /// Turns every plugin off and remembers which were on: safe mode's way to
+    /// tell whether a problem is a plugin's.
+    TurnAllOff,
+    /// Restores the set [`Request::TurnAllOff`] remembered: exactly those on,
+    /// and the rest off.
+    TurnBackOn,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1472,6 +1482,26 @@ impl Source for Fixture {
             }
             Request::SetMemoryBudget(mib) => self.view.advanced.memory_budget = mib,
             Request::SetIdleMinutes(minutes) => self.view.advanced.idle_minutes = minutes,
+            Request::TurnAllOff => {
+                for plugin in &mut self.view.installed {
+                    if plugin.enabled {
+                        self.view.all_off.push(plugin.id.clone());
+                        plugin.enabled = false;
+                        plugin.status = Status::Off;
+                    }
+                }
+            }
+            Request::TurnBackOn => {
+                let wanted = std::mem::take(&mut self.view.all_off);
+                for plugin in &mut self.view.installed {
+                    plugin.enabled = wanted.contains(&plugin.id);
+                    plugin.status = if plugin.enabled {
+                        Status::Idle
+                    } else {
+                        Status::Off
+                    };
+                }
+            }
         }
     }
 }
