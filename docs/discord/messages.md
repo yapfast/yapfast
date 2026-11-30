@@ -1062,9 +1062,15 @@ Discord controls turns it on.
 
 A Stickers tab in the same picker, beside GIFs and Emoji, and a sticker button
 of its own between the GIF's and the emoji's. A search field heads it, as
-Discord's client's does: what it holds keeps the stickers whose names hold it,
-and Enter sends the first of them. The collections run down its left —
-Frequently Used, the open server's, then Discord's default packs — and the
+Discord's client's does: what it holds lists the matching stickers alone, the
+best first, and Enter sends the first of them. A sticker matches by its name,
+by its server's or pack's name, and by its tags (a server sticker's related
+emoji, a pack sticker's keywords), as Discord's search scores them: the whole
+word, its start, or within a name. So "wumpus" finds Discord's Wumpus packs.
+The collections run down its left — Favorites with a star, Frequently Used with
+a clock, every server's stickers (the open server's first, the rest in the
+order of the server list, as the emoji picker has them), then Discord's default
+packs, in the order Discord lists them — and the
 grid shows the one the rail chose under the collection's name, in columns of
 96px tiles as Discord's client draws them, 4 of them at the 498px the picker
 opens at. A click sends one. The picker's left edge drags it wider as it does
@@ -1072,12 +1078,22 @@ for the GIFs and the emoji, and the grid takes another 96px column as it goes;
 the width is the same for all three tabs and comes back at the next start
 (`picker_width`).
 
-- Frequently Used lists the 8 stickers this device sent most, by how often it
-  sent them, kept in `layout.json` as the frequent reactions are. Its rail
-  button and its heading carry a clock, Yapfast's own drawing, rather than a
+- Favorites and Frequently Used come from the account's settings, as the
+  emoji's do: `favorite_stickers` (field 3, `sticker_ids`, `fixed64`s) and
+  `sticker_frecency` (field 4, a map from a sticker's id to its
+  `FrecencyItem`) in `FrecencyUserSettings`, read with the favourite GIFs and
+  emoji at the picker's first opening and again when `USER_SETTINGS_PROTO_UPDATE`
+  carries them. Frequently Used ranks the uses as Discord's client does (the
+  same weights as the emoji's) and keeps 20, those whose server or pack is
+  known. A sticker sent counts at once in the same list, and the stickers this
+  device sent, kept in `layout.json`, follow after. Nothing is listed before a
+  sticker is used. A star puts a sticker among `favorite_stickers` (at most
+  250) and writes only that field back; the account's other clients share it.
+  Favorites also keeps the stickers only this device starred. The rail
+  buttons carry a star and a clock, Yapfast's own drawing, rather than a
   system emoji.
 - A collection's rail button is its picture, 32px: a server's icon, or a
-  pack's first sticker. A server's heading carries the same icon at 16px
+  pack's cover sticker (`cover_sticker_id`, as Discord's rail has it). A server's heading carries the same icon at 16px
   before its name, which is written as it is named, not in capitals.
 
 - A server's own stickers are the guild object's `stickers`, as READY and

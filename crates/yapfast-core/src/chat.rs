@@ -2634,6 +2634,9 @@ pub struct Sticker {
     /// This account may use it where it is looking: another server's sticker
     /// or Discord's own needs Nitro, which the picker marks with a lock.
     pub usable: bool,
+    /// What its search matches besides the name: a server sticker's related
+    /// emoji, a pack sticker's keywords, comma-separated.
+    pub tags: String,
 }
 
 /// Stickers the picker lists under one heading: a server's own, or one of
@@ -2644,6 +2647,8 @@ pub struct StickerCollection {
     pub id: String,
     pub name: String,
     pub stickers: Vec<Sticker>,
+    /// A pack's cover sticker's id, whose picture is the pack's on the rail.
+    pub cover: String,
 }
 
 /// How often a Discord server or channel was used: in all, and when lately,
@@ -2665,6 +2670,10 @@ pub struct DiscordEmojis {
     pub used: Option<Vec<(String, PlaceUses)>>,
     /// Those it reacts with, which its clients count apart.
     pub reactions: Option<Vec<(String, PlaceUses)>>,
+    /// The favourite stickers' ids, in the order the account favourited them.
+    pub sticker_favorites: Option<Vec<String>>,
+    /// The stickers it uses, by id.
+    pub stickers_used: Option<Vec<(String, PlaceUses)>>,
 }
 
 /// A favourite GIF, as Discord's settings keep it.
@@ -3008,6 +3017,9 @@ pub enum DiscordCommand {
     /// Keep these as the account's favourite emoji, in place of the old: each
     /// a custom emoji's id or a Unicode emoji's Discord name.
     SetFavoriteEmojis(Vec<String>),
+    /// Keep these as the account's favourite stickers, in place of the old,
+    /// by id.
+    SetFavoriteStickers(Vec<String>),
     /// Download a GIF's picture and decode it to fit `width` by `height`;
     /// [`Event::GifPicture`] follows. A favourite's comes from a thumbnail
     /// kept on disk, made the first time.

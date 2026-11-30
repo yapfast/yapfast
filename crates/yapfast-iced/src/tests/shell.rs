@@ -1013,6 +1013,7 @@ fn what_this_device_used_is_kept_for_the_next_start() {
         format: 1,
         picture: "https://stickers.example/7.png".into(),
         usable: true,
+        tags: String::new(),
     };
     app.client
         .app

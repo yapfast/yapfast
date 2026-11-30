@@ -331,8 +331,11 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   [Discord](discord/messages.md#gifs).
 - A Stickers tab in the same picker, and a sticker button of its own, on
   Discord: a search field, then the collections down the left to jump between
-  — Frequently Used with a clock's own icon, the open server's, whose icon
-  leads its name, then Discord's default packs — and their stickers as 96px
+  — Favorites with a star, Frequently Used with a clock's own icon (both the
+  Discord account's, as the emoji's are), every server's, the open one's first
+  and the rest in the order of the server list, whose icon leads its name,
+  then Discord's default packs, found by the search by their names and tags
+  too — and their stickers as 96px
   tiles in the picker's columns under the collection's name, as the emoji's
   own are. A click sends the sticker as a message of its own. Discord's packs
   and the open server's stickers are anyone's; another server's need Nitro,
