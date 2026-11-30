@@ -280,12 +280,16 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         Some(theme.panel),
     );
     let second: Element<'a, Message> = if pointed && !account.username.is_empty() {
-        text(account.username.as_str())
-            .size(theme.type_size("small", 13.0))
-            .font(theme.font("small", crate::fonts::REGULAR))
-            .color(theme.muted)
-            .wrapping(text::Wrapping::None)
-            .into()
+        // The username is personal information to streamer mode, as
+        // Discord's panel hides it; the name shown stays.
+        ctx.cover(
+            crate::privacy::Surface::Account,
+            text(account.username.as_str())
+                .size(theme.type_size("small", 13.0))
+                .font(theme.font("small", crate::fonts::REGULAR))
+                .color(theme.muted)
+                .wrapping(text::Wrapping::None),
+        )
     } else {
         ctx.status_line(&account.status, StatusInk::under_name(ctx.look.theme, 1.0))
     };

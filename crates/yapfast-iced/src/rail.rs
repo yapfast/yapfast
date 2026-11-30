@@ -2004,7 +2004,15 @@ impl<'a> View<'a> {
                 .style(move |_| rounded(ground, RADIUS))
                 .into();
         }
-        self.server_face_at(item, lit, 1.0)
+        // Streamer mode's cover takes a tile whole, in its own shape: a
+        // DM's is its face's circle.
+        let radius = if item.kind == Kind::Dm {
+            f32::from(u16::MAX)
+        } else {
+            self.tile_radius()
+        };
+        self.cx
+            .private_shape(self.server_face_at(item, lit, 1.0), radius)
     }
 
     /// [`Self::server_face`] at `opacity`, as the dragged tile shows.
@@ -2373,6 +2381,13 @@ impl<'a> View<'a> {
             marks,
             message,
         );
+        // Streamer mode covers a server's or folder's tile and its name's
+        // tooltip, and a DM's as the DM list's.
+        let cell = match &item.kind {
+            Kind::Add => cell,
+            Kind::Dm => self.cx.cover(crate::privacy::Surface::Dms, cell),
+            _ => self.cx.cover(crate::privacy::Surface::Servers, cell),
+        };
         // An open folder's servers sit on a strip of its colour, from the
         // folder down to its last server.
         let strip = match &item.kind {

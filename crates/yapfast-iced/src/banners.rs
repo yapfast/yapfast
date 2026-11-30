@@ -25,6 +25,7 @@ pub fn dismiss_notice(app: &mut App) -> iced::Task<Message> {
 pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> impl Iterator<Item = Element<'a, Message>> {
     [
         preview_banner(ctx),
+        streamer_banner(ctx),
         gpu_banner(ctx),
         crate::signin::verify_banner(ctx),
         notice_banner(ctx),
@@ -57,6 +58,44 @@ pub fn gpu_banner<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> 
             Message::Shell(crate::shell::Event::DismissGpuNotice),
         )
     })
+}
+
+/// That streamer mode is on, with its settings and a button off, while
+/// it's on and the strip is wanted (Discord's banner says it the same way).
+pub fn streamer_banner<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
+    if !ctx.privacy.on || !ctx.layout.streamer_mode.banner {
+        return None;
+    }
+    let theme = ctx.look.theme;
+    Some(strip(
+        ctx,
+        Some(ctx.look.glyph(Icon::EyeOff, LEAD, theme.accent).into()),
+        text("Streamer mode is on: what it covers is hidden.")
+            .size(15)
+            .color(theme.text)
+            .width(Length::Fill)
+            .into(),
+        [
+            action(
+                theme,
+                "Settings",
+                Kind::Ghost,
+                Some(crate::app::settings(crate::settings::Event::Open(
+                    crate::settings::Section::StreamerMode,
+                ))),
+            )
+            .small()
+            .into(),
+            action(
+                theme,
+                "Turn off",
+                Kind::Ghost,
+                Some(Message::Privacy(crate::privacy::Event::Toggle)),
+            )
+            .small()
+            .into(),
+        ],
+    ))
 }
 
 /// The core's notice, while there's one.

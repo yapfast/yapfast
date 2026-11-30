@@ -24,13 +24,13 @@ use crate::{
 };
 
 /// Settings on a section, in a window tall enough to show its whole page.
-fn open(app: &mut App, section: Section) {
+pub(super) fn open(app: &mut App, section: Section) {
     app.shell.frame.height = 2400.0;
     crate::window_bar::fit_window(app);
     let _ = app.update(crate::app::settings(Event::Open(section)));
 }
 
-fn stored(folder: &tempfile::TempDir) -> serde_json::Value {
+pub(super) fn stored(folder: &tempfile::TempDir) -> serde_json::Value {
     serde_json::from_slice(&{
         crate::layout::flush(folder.path());
         std::fs::read(folder.path().join("layout.json")).expect("the layout")

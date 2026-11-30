@@ -34,6 +34,7 @@ pub use games::{block_game, open_detected_games_menu};
 mod messages;
 mod notifications;
 mod plugins;
+mod streamer;
 #[cfg(all(test, feature = "plugins"))]
 pub use plugins::DevTab;
 pub use plugins::PluginEvent;

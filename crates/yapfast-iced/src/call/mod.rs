@@ -487,6 +487,10 @@ pub(crate) fn play_at(app: &App, sound: Sound, share: f32) {
     if voice.active() && voice.deafened && !matches!(sound, Sound::Deafen | Sound::Undeafen) {
         return;
     }
+    // Streamer mode's Disable Sounds, as Discord's: none of Yapfast's cues.
+    if crate::privacy::sounds_silenced(app) {
+        return;
+    }
     // A plugin with `sounds.replace` plays its own for the events it names,
     // as loud and on the speakers Yapfast's own would be.
     #[cfg(feature = "plugins")]

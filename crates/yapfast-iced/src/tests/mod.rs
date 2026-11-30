@@ -425,6 +425,7 @@ mod pickers;
 #[cfg(feature = "plugins")]
 mod plugins;
 mod polls;
+mod privacy;
 mod rows;
 mod server;
 mod server_dialogs;

@@ -13132,6 +13132,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sysinfo",
  "tempfile",
  "tokio",
  "tracing",

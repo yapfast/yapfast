@@ -213,6 +213,8 @@ pub struct App {
     pub link_dialogs: crate::link_dialogs::LinkDialogs,
     /// Whether Discord heard nobody is using Yapfast.
     pub away: crate::away::Away,
+    /// What streamer mode found and holds (`privacy.rs`).
+    pub privacy: crate::privacy::Privacy,
     pub channel_screen: crate::slot::Slot<crate::channel_settings::Screen>,
     /// The account's popover, and the custom status's dialog's draft.
     pub status: crate::status::Status,
@@ -417,6 +419,7 @@ impl App {
             server_dialogs: Default::default(),
             link_dialogs: Default::default(),
             away: Default::default(),
+            privacy: Default::default(),
             channel_screen: Default::default(),
             status: Default::default(),
             quick: Default::default(),
@@ -992,6 +995,7 @@ impl App {
                 Task::none()
             }
             Message::Call(event) => crate::call::update(self, event),
+            Message::Privacy(event) => crate::privacy::update(self, event),
             Message::Settings(event) => self.settings_event(*event),
             Message::Updates(event) => crate::updates::update(self, event),
             Message::Keybinds(count, told) => crate::keybinds::keybinds_told(self, count, told),

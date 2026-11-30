@@ -743,6 +743,9 @@ fn card<'a>(
                 .into()
         }
     };
+    // Streamer mode covers what a toast says and who it's from; the card
+    // itself still shows that one came.
+    let body = ctx.cover(crate::privacy::Surface::Notifications, body);
     let shadow = theme.surface_shadow("toast", crate::style::raised_shadow());
     let border = theme.surface_border("toast", radius, 1.0, theme.menu_line);
     let face = container(body)

@@ -243,9 +243,17 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let header = ctx.header;
     let theme = ctx.look.theme;
     let mut head = row![].spacing(10).align_y(Alignment::Center);
+    // Streamer mode covers who a DM is with here as in the DM list.
+    let private = |child: Element<'a, Message>| {
+        if header.direct {
+            ctx.cover(crate::privacy::Surface::Dms, child)
+        } else {
+            child
+        }
+    };
     if header.direct {
         head =
-            head.push(
+            head.push(private(
                 ctx.face(
                     Face::new(header.avatar.as_deref(), &header.name, AVATAR)
                         .group(header.group_icon.as_ref().map(GroupIcon::as_face))
@@ -253,7 +261,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
                             (presence, rgb(theme.chat), iced::Point::new(14.0, 14.0))
                         })),
                 ),
-            );
+            ));
     }
     if let Some((id, name, forum)) = &header.parent {
         let icon = if *forum { Icon::ForumPost } else { Icon::Hash };
@@ -301,11 +309,11 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         None,
     ))
     .clip(true);
-    head = head.push(if fills {
-        name.width(Length::Fill)
+    head = head.push(private(if fills {
+        name.width(Length::Fill).into()
     } else {
-        name
-    });
+        name.into()
+    }));
     if let Some((_, topic)) = &header.topic {
         // A click shows it in full under the line, as Discord does;
         // its links open from there.
@@ -319,15 +327,16 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         head = head.push(dot(theme)).push(ctx.spot(line));
     } else if !header.activity.is_empty() {
         head = head.push(
-            container(
+            container(private(
                 container(
                     ctx.status_line(&header.activity, StatusInk::under_name(ctx.look.theme, 1.0)),
                 )
                 .padding([0, 10])
                 .height(24)
                 .align_y(Alignment::Center)
-                .style(move |_| rounded(theme.raised, 12)),
-            )
+                .style(move |_| rounded(theme.raised, 12))
+                .into(),
+            ))
             .width(Length::Fill),
         );
     }
@@ -622,6 +631,12 @@ fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
         buttons.push(members_toggle(ctx, members, shown));
     }
     if let Some(placeholder) = &header.search {
+        // Streamer mode keeps who a DM is with out of the search box too.
+        let placeholder = if header.direct && ctx.privacy.covers(crate::privacy::Surface::Dms) {
+            "Search"
+        } else {
+            placeholder.as_str()
+        };
         buttons.push(crate::search::header_search(
             ctx.searching,
             placeholder,

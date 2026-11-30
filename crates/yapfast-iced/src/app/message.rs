@@ -187,6 +187,9 @@ pub enum Message {
     Frames(Option<u64>),
     /// Something done to the call or in it (`call/`).
     Call(crate::call::Event),
+    /// Streamer mode: turned on or off, a choice in its settings, and the
+    /// look for capture programs (`privacy.rs`).
+    Privacy(crate::privacy::Event),
     /// Something done in Settings (`settings/`).
     Settings(Box<crate::settings::Event>),
     /// The update check's, which runs with Settings closed.

@@ -107,6 +107,7 @@ use yapfast_iced_kit::piece;
 mod place_menus;
 mod playback;
 mod polls;
+mod privacy;
 use yapfast_iced_kit::popover;
 use yapfast_iced_kit::renderer;
 mod header_popovers;

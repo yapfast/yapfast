@@ -127,21 +127,24 @@ impl<'a> Page<'a> {
                     );
                 }
                 people = people.push(
-                    row![
-                        self.cx
-                            .avatar(person.avatar.as_deref(), &person.name, 40.0, 20.0, 1.0),
-                        container(names).width(Length::Fill).clip(true),
-                        action(
-                            theme,
-                            "Unblock",
-                            Kind::Plain,
-                            Some(account_message(AccountEvent::Unblock(person.id.clone()))),
-                        )
-                        .small()
-                    ]
-                    .spacing(12)
-                    .padding([6, 0])
-                    .align_y(Alignment::Center),
+                    self.cx.cover(
+                        crate::privacy::Surface::Account,
+                        row![
+                            self.cx
+                                .avatar(person.avatar.as_deref(), &person.name, 40.0, 20.0, 1.0),
+                            container(names).width(Length::Fill).clip(true),
+                            action(
+                                theme,
+                                "Unblock",
+                                Kind::Plain,
+                                Some(account_message(AccountEvent::Unblock(person.id.clone()))),
+                            )
+                            .small()
+                        ]
+                        .spacing(12)
+                        .padding([6, 0])
+                        .align_y(Alignment::Center),
+                    ),
                 );
             }
             list = list.push(people);
