@@ -755,11 +755,24 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
     /// time.
     fn operate(
         &mut self,
-        _tree: &mut Tree,
+        tree: &mut Tree,
         layout: Layout<'_>,
         _renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
+        // Where its glyphs lie, for streamer mode's cover, before its words.
+        let mut found = Vec::new();
+        crate::widgets::cover::runs(
+            &tree.state.downcast_ref::<State>().paragraph,
+            layout.bounds().position(),
+            None,
+            &mut found,
+        );
+        operation.custom(
+            None,
+            layout.bounds(),
+            &mut crate::widgets::cover::Probe(found),
+        );
         thread_local! {
             static JOINED: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
         }
