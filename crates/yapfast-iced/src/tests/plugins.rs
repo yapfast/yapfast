@@ -1755,3 +1755,29 @@ fn a_voice_messages_menu_takes_the_voice_message_rows() {
     assert_eq!(action, "download");
     assert_eq!(*target, format!("{item}:0"));
 }
+
+/// What a plugin draws in `friends.add` shows on the Add Friend page,
+/// under the username's box, titled by its first row; nowhere else.
+#[test]
+fn a_plugins_section_shows_on_the_add_friend_page() {
+    use yapfast_core::application::{Action, AddFriend, DmScreen, Navigation};
+    let (mut app, _data) = preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    draw(
+        &mut app,
+        Slot::FriendsAdd,
+        r#"{ "rows": [{ "cells": [{ "kind": "title", "text": "Your Friend Codes" }] },
+                      { "cells": [{ "text": "abc123, 3 uses left" }] }] }"#,
+    );
+    assert!(!shows(&app, "abc123, 3 uses left"), "only on its page");
+    app.client
+        .dispatch(Action::Navigate(Navigation::DirectMessages));
+    app.client.dispatch(Action::OpenDmScreen(DmScreen::Friends));
+    super::change(&mut app, |state| {
+        state.add_friend = Some(AddFriend::default());
+    });
+    assert!(shows(&app, "Add Friend"));
+    assert!(shows(&app, "Your Friend Codes"));
+    assert!(shows(&app, "abc123, 3 uses left"));
+}

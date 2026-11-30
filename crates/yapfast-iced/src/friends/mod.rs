@@ -644,6 +644,27 @@ fn add_friend_page<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     if !note.is_empty() {
         page = page.push(text(note).size(13).color(ink));
     }
+    // What plugins add under the box (`friends.add`), as Discord's own
+    // sections there; the page scrolls once they outgrow it.
+    #[cfg(feature = "plugins")]
+    {
+        let sections = crate::plugin_slots::friends_add_sections(ctx);
+        if !sections.is_empty() {
+            page = page.push(Space::new().height(13));
+            for section in sections {
+                page = page.push(section);
+            }
+            return scroll_view(page.padding(Padding {
+                top: 20.0,
+                left: 30.0,
+                right: 30.0,
+                bottom: 20.0,
+            }))
+            .height(Length::Fill)
+            .style(scrollbar(theme))
+            .into();
+        }
+    }
     page.height(Length::Fill).into()
 }
 
