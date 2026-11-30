@@ -900,9 +900,20 @@ pub struct RoomView {
     pub server: Option<String>,
     #[serde(default)]
     pub dm: bool,
+    /// A DM with several people, a group chat.
+    #[serde(default)]
+    pub group: bool,
     /// Age-restricted: Discord's NSFW channel.
     #[serde(default)]
     pub nsfw: bool,
+    /// A Discord category itself, as `rooms.get` answers its id.
+    #[serde(default)]
+    pub category: bool,
+    /// The Discord category a channel is listed under: its id and name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category_name: Option<String>,
 }
 
 /// Base64, standard alphabet with padding.

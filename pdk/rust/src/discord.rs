@@ -74,6 +74,21 @@ pub struct RailEntry {
     pub servers: Vec<String>,
 }
 
+/// A room the sidebar lists, or a Discord category by its id (`category`
+/// true, with its name): `rooms.get`, `servers.read`. `None` for one it
+/// doesn't list.
+pub fn room(id: &str) -> Result<Option<crate::wire::RoomView>> {
+    let value = call::ok(method::ROOMS_GET, serde_json::json!({ "room": id }))?;
+    serde_json::from_value(value).map_err(|error| crate::Error::msg(error.to_string()))
+}
+
+/// The rooms the sidebar lists, in its order, at most `limit` (200 at most):
+/// `rooms.list`, with `group`, `category_id` and `category_name`.
+pub fn rooms(limit: Option<usize>) -> Result<Vec<crate::wire::RoomView>> {
+    let value = call::ok(method::ROOMS_LIST, serde_json::json!({ "limit": limit }))?;
+    serde_json::from_value(value).map_err(|error| crate::Error::msg(error.to_string()))
+}
+
 /// The rail's server list as Discord's settings keep it: `servers.read`.
 pub fn folders() -> Result<Vec<RailEntry>> {
     let value = call::ok(method::SERVERS_FOLDERS, serde_json::json!({}))?;

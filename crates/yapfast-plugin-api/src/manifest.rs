@@ -345,6 +345,8 @@ pub enum MenuTarget {
     Attach,
     /// A folder of servers on the rail.
     Folder,
+    /// A Discord channel category in the sidebar.
+    Category,
 }
 
 /// A menu row the manifest contributes.

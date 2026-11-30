@@ -153,7 +153,11 @@ fn a_read_is_answered_from_what_the_application_published() {
             network: Network::Discord,
             server: Some("1".to_owned()),
             dm: false,
+            group: false,
             nsfw: false,
+            category: false,
+            category_id: None,
+            category_name: None,
             voice: Vec::new(),
         }],
     );

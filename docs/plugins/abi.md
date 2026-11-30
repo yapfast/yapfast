@@ -987,7 +987,11 @@ when it says, and `utc_offset_minutes`, east of UTC now, for local times);
 `rooms.list` the sidebar's own list, each room with `voice`, who is in a voice
 channel or a DM's call now as the sidebar shows them without joining (the
 `VoicePerson` of `voice.state`, with `speaking` always false, since only the
-call this account is in says who talks); `messages.get` and `messages.history` the
+call this account is in says who talks), `dm`, `group` for a DM with
+several people (a group chat), `nsfw`, and for a Discord channel listed under a
+category its `category_id` and `category_name`; `rooms.get` of a category's id
+answers the category itself, `category: true` with its name and server (the id
+the `category` menu target names it with); `messages.get` and `messages.history` the
 conversation on screen from the timeline Yapfast keeps, and any other Discord
 conversation the account can read by asking Discord as its client asks (a page
 of at most 100, `before` a message's id), answered later; and

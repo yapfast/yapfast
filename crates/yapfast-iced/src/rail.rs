@@ -1174,6 +1174,10 @@ impl<'a> View<'a> {
                     {
                         let marked =
                             crate::plugin_slots::rail_item_mark(state, &owner.id, &button.action);
+                        // Its plugin took it off the rail for now.
+                        if marked.hidden {
+                            continue;
+                        }
                         let label = marked.name.unwrap_or(&button.label);
                         let mut tip = format!("{label}\n{}", crate::plugin_slots::from(owner));
                         if !marked.tip.is_empty() {

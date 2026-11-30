@@ -2071,6 +2071,8 @@ pub struct RailItemMark<'a> {
     pub badge: &'a str,
     pub unread: bool,
     pub tip: String,
+    /// Taken off the rail until the plugin shows it again.
+    pub hidden: bool,
 }
 
 /// The mark the plugin that owns a rail button put on it.
@@ -2096,6 +2098,7 @@ pub fn rail_item_mark<'a>(
         marked.badge = mark.badges.first().map_or("", |badge| badge.text.as_str());
         marked.unread = mark.unread.unwrap_or(false);
         marked.tip.clone_from(&mark.tooltip);
+        marked.hidden = mark.hidden;
     }
     marked
 }
