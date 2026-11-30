@@ -259,8 +259,8 @@ impl<'a> Page<'a> {
                 (SoundSlot::Ring, later("Incoming call")),
                 (SoundSlot::Ringback, later("Outgoing call")),
             ] {
-                each =
-                    each.push(self.sound_row(slot, text(tr(name)).size(14).color(theme.text).into()));
+                each = each
+                    .push(self.sound_row(slot, text(tr(name)).size(14).color(theme.text).into()));
             }
         }
         for (index, (&name, sound)) in SOUND_NAMES.iter().zip(Sound::ALL).enumerate() {

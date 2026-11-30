@@ -32,6 +32,8 @@ pub struct Room {
     pub selected: bool,
     pub unread: bool,
     pub badge: String,
+    /// The mentions the badge counts.
+    pub mentions: u64,
     /// A forum's unread posts, as its row counts them (empty for none).
     pub posts: String,
     pub muted: bool,
@@ -502,6 +504,11 @@ fn room_row(
     let cosmetics = state.cosmetics;
     let selected = state.selected.as_ref() == Some(&room.id);
     let unread = room.unread > 0;
+    let mentions = room.mentions
+        + posts
+            .get(room.id.as_str())
+            .filter(|_| room.forum)
+            .map_or(0, |&(_, mentions)| mentions);
     let status = if room.direct && room.network == Network::Discord {
         if room.person.is_none() {
             Status::words(i18n::fill(tr("{} members"), &[&room.members]))
@@ -517,13 +524,8 @@ fn room_row(
         icon: room_icon(room),
         selected,
         unread,
-        badge: count_badge(
-            room.mentions
-                + posts
-                    .get(room.id.as_str())
-                    .filter(|_| room.forum)
-                    .map_or(0, |&(_, mentions)| mentions),
-        ),
+        badge: count_badge(mentions),
+        mentions,
         posts: posts
             .get(room.id.as_str())
             .filter(|_| room.forum)

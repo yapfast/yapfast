@@ -585,8 +585,18 @@ mod windows {
                 AppendMenuW(menu, MF_STRING, DISCONNECT, wide(tr("Disconnect")).as_ptr());
             }
             AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-            AppendMenuW(menu, MF_STRING, CHECK_FOR_UPDATES, wide(tr("Check for updates")).as_ptr());
-            AppendMenuW(menu, MF_STRING, RESTART, wide(tr("Restart Yapfast")).as_ptr());
+            AppendMenuW(
+                menu,
+                MF_STRING,
+                CHECK_FOR_UPDATES,
+                wide(tr("Check for updates")).as_ptr(),
+            );
+            AppendMenuW(
+                menu,
+                MF_STRING,
+                RESTART,
+                wide(tr("Restart Yapfast")).as_ptr(),
+            );
             AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
             AppendMenuW(menu, MF_STRING, QUIT, wide(tr("Quit")).as_ptr());
             SetMenuDefaultItem(menu, OPEN as u32, 0);

@@ -213,7 +213,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
         if voice.soundboard.is_some() {
             let message = when(Message::Call(Event::Open(Popup::Soundboard)));
             buttons = buttons.push(
-                ctx.spot(
+                ctx.popup_on_right_click(
                     gel(
                         Icon::Soundboard,
                         tr("Open Soundboard"),
@@ -229,6 +229,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
                             message,
                         )
                     }),
+                    Popup::SoundboardVolume,
                 ),
             );
         }

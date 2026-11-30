@@ -445,9 +445,7 @@ pub fn activity_look(activity: &Activity, user: Option<&str>) -> Option<Activity
 fn party_line(state: Option<&str>, party: Option<(u64, u64)>) -> Option<String> {
     let (size, most) = party?;
     let count = match (size, most) {
-        (size, most) if size > 0 && most > 0 => {
-            Some(i18n::fill(tr("{0} of {1}"), &[&size, &most]))
-        }
+        (size, most) if size > 0 && most > 0 => Some(i18n::fill(tr("{0} of {1}"), &[&size, &most])),
         (size, _) if size > 0 => Some(size.to_string()),
         _ => None,
     };

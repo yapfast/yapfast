@@ -26,6 +26,7 @@ mod dms;
 mod rows;
 mod top;
 pub mod tree;
+mod unreads;
 pub(crate) mod voice;
 
 pub(crate) use channels::listed_row_face;
@@ -307,6 +308,11 @@ pub enum Event {
     /// category's line), and the rest of a place's line.
     TreeToggle(String),
     TreeActivate(String),
+    /// The "New Unreads" pill at the list's bottom edge (or top): the
+    /// channel it goes to scrolls into view.
+    JumpUnread {
+        below: bool,
+    },
 }
 
 fn scrolled(offset: f32, height: f32) -> Message {
@@ -369,6 +375,16 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             app.client.dispatch(Action::SelectRoom(id));
         }
         Event::TreeToggle(key) => return tree::toggle(app, &key),
+        Event::JumpUnread { below } => {
+            let gap = row_gap(app.themes.channel_rows(&app.theme.id));
+            let spots = unreads::spots(&app.sidebar.rows, &app.theme, gap);
+            let viewport = app.sidebar.scroll;
+            let pills = unreads::pills(&spots, viewport, app.sidebar.header.community);
+            return match &pills[usize::from(below)] {
+                Some(pill) => unreads::reveal(&spots, viewport, &pill.target, pill.padding),
+                None => Task::none(),
+            };
+        }
         Event::TreeActivate(key) => return tree::activate(app, &key),
         Event::Toggle(fold) => {
             app.lists_shown = None;
@@ -473,6 +489,11 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
     app.sync()
 }
 
+/// The gap after each row: a theme's, else [`GAP`].
+fn row_gap(rows: Option<&yapfast_core::themes::lists::ChannelRows>) -> f32 {
+    rows.and_then(|rows| rows.gap).unwrap_or(GAP)
+}
+
 /// Whether room `id` is listed where the window is.
 fn in_scope(app: &App, id: &str) -> bool {
     let state = app.client.state();
@@ -533,12 +554,7 @@ impl<'a> View<'a> {
 
     pub fn sidebar_view(self) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
-        let gap = self
-            .cx
-            .themes
-            .channel_rows(&theme.id)
-            .and_then(|rows| rows.gap)
-            .unwrap_or(GAP);
+        let gap = row_gap(self.cx.themes.channel_rows(&theme.id));
         let reserve = self
             .cx
             .themes
@@ -555,14 +571,14 @@ impl<'a> View<'a> {
             + reserve;
         let tree =
             crate::theme_chrome::tree(self.cx, yapfast_core::themes::chrome::TreeList::Channels);
-        let viewport = self.s.scroll;
         // As in Slint, a theme's art at the list's foot sits at the bottom
         // of the sidebar while the list is shorter than it.
         let total = if reserve > 0.0 {
-            total.max(viewport.height)
+            total.max(self.s.scroll.height)
         } else {
             total
         };
+        let viewport = self.s.scroll.within(total);
         let mut rows = Rows::new(total);
         let mut top = 0.0;
         for (index, row) in self.s.rows.iter().enumerate() {
@@ -616,11 +632,26 @@ impl<'a> View<'a> {
             .on_vertical_viewport(scrolled)
             .height(list_height)
             .style(scrollbar(theme));
+        // A server's unread channels out of view: Discord's pills at the
+        // list's edges, over it.
+        let pills = if self.s.header.server.is_some() && !self.s.dragging() {
+            let spots = unreads::spots(&self.s.rows, theme, gap);
+            unreads::pills(&spots, viewport, self.s.header.community)
+        } else {
+            [None, None]
+        };
+        // Always in the stack, pills or none, so the list keeps its place
+        // in the tree and with it its scroll position.
+        let mut layers = stack![list].width(Length::Fill).height(list_height);
+        for pill in pills.iter().flatten() {
+            layers = layers.push(unreads::view(pill, self.cx.look));
+        }
+        let list: Element<'a, Message> = layers.into();
         // What's dragged follows the pointer, faint, over the list;
         // someone dragged from a voice channel, below it.
         let list: Element<'a, Message> = match self.moving_view() {
             Some((ghost, y)) => stack![list, controls::placed(ghost, 40.0, y)].into(),
-            None => list.into(),
+            None => list,
         };
         let list: Element<'a, Message> = match self.arranged_view() {
             Some((ghost, y)) => stack![

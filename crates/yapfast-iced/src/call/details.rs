@@ -435,7 +435,10 @@ fn stream_page<'a>(ctx: crate::ctx::Ctx<'a>, stats: &LinkStats) -> Element<'a, M
     let theme = ctx.look.theme;
     let both = stats.stream.is_some() && stats.watching.is_some();
     let sections = [
-        (tr("Sharing"), stats.stream.as_ref().map(words::sharing_rows)),
+        (
+            tr("Sharing"),
+            stats.stream.as_ref().map(words::sharing_rows),
+        ),
         (
             tr("Watching"),
             stats.watching.as_ref().map(words::watching_rows),

@@ -1275,10 +1275,12 @@ pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
                     .size(16)
                     .font(BOLD)
                     .color(theme.text),
-                text(tr("Whenever someone mentions you it will be saved here for 7 days."))
-                    .size(14)
-                    .color(theme.muted)
-                    .align_x(Alignment::Center),
+                text(tr(
+                    "Whenever someone mentions you it will be saved here for 7 days."
+                ))
+                .size(14)
+                .color(theme.muted)
+                .align_x(Alignment::Center),
             ]
             .spacing(8)
             .padding(iced::Padding {

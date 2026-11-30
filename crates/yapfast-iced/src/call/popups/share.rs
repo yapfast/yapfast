@@ -577,16 +577,17 @@ pub(super) fn share_menu<'a>(
     }
     let dialog_index = share.screens.len() + share.windows.len();
     if share.dialog {
-        choices = choices
-            .push(heading(theme, tr("SCREEN"), 4.0))
-            .push(crate::call::popups::popup_row(
-                ctx,
-                tr("Screen or window"),
-                Some(tr("Picked in the system's dialog").into()),
-                None,
-                checked(dialog_index),
-                Some(pick(dialog_index)),
-            ));
+        choices =
+            choices
+                .push(heading(theme, tr("SCREEN"), 4.0))
+                .push(crate::call::popups::popup_row(
+                    ctx,
+                    tr("Screen or window"),
+                    Some(tr("Picked in the system's dialog").into()),
+                    None,
+                    checked(dialog_index),
+                    Some(pick(dialog_index)),
+                ));
     }
     if !share.cameras.is_empty() {
         let top = if dialog_index > 0 || share.dialog {
