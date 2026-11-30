@@ -100,6 +100,15 @@ const EDITOR_COLUMN: f32 = 960.0;
 pub const SEARCH: &str = "settings-search";
 const PAGE: &str = "settings-page";
 
+/// Scrolls the page's scrollable back to its top: a page that opens
+/// starts there, as Discord's do.
+fn to_top<T: Send + 'static>() -> Task<T> {
+    iced::widget::operation::snap_to(
+        iced::widget::Id::new(PAGE),
+        iced::widget::scrollable::RelativeOffset::START,
+    )
+}
+
 /// One of Settings' sections.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
@@ -374,10 +383,7 @@ impl Settings {
         }
         cx.touch();
         // Another page starts at its top.
-        iced::widget::operation::snap_to(
-            iced::widget::Id::new(PAGE),
-            iced::widget::scrollable::RelativeOffset::START,
-        )
+        to_top()
     }
 
     pub fn update(&mut self, event: Event, cx: &mut Cx<'_>) -> Task<Message> {
@@ -422,21 +428,41 @@ impl Settings {
                 if let Some(task) = pages::plugin_dialog(&event) {
                     return task;
                 }
+                // A plugin's own page, the list, or another tab is another
+                // page: it starts at its top, not where the last one was.
+                let moves = matches!(
+                    event,
+                    pages::PluginEvent::Open(_)
+                        | pages::PluginEvent::OpenSettings(_)
+                        | pages::PluginEvent::Back
+                        | pages::PluginEvent::Uninstall { .. }
+                        | pages::PluginEvent::Tab(_)
+                );
                 self.plugin(event, cx);
+                if moves {
+                    return to_top();
+                }
             }
             Event::DesktopIcon(event) => return self.desktop_icon_event(event, cx),
             Event::ThemeKey(key) => return self.theme_key(key, cx),
             Event::Theme(event) => {
                 // A click puts the keys back where they were before Tab.
                 self.marketplace.focus = None;
+                let tab = matches!(event, appearance::Event::Tab(_));
                 let task = self.theme_event(event, cx);
                 if self.section != Some(Section::Appearance) {
                     self.icons = None;
                 }
-                return task;
+                // Another tab of Themes is another page.
+                return if tab {
+                    Task::batch([task, to_top()])
+                } else {
+                    task
+                };
             }
             Event::Marketplace(event) => {
                 self.marketplace.focus = None;
+                let tab = matches!(event, theme_marketplace::Event::Tab(_));
                 let runtime = cx.client.shared_runtime();
                 let root = cx.client.root().to_owned();
                 let task = self
@@ -452,7 +478,11 @@ impl Settings {
                     cx.request(Request::Changed(ctx::Pref::Theme));
                     cx.touch();
                 }
-                return task;
+                return if tab {
+                    Task::batch([task, to_top()])
+                } else {
+                    task
+                };
             }
             Event::Font(event) => return self.font_event(event, cx),
 

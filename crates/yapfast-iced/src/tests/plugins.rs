@@ -1824,3 +1824,29 @@ fn a_plugins_suggested_keys_are_bound_once() {
     let _ = app.sync();
     assert!(bound(&app).is_empty());
 }
+
+/// A plugin's page, the list after it, and another tab each start at the
+/// top of the page, not where the last one was scrolled to.
+#[test]
+fn a_plugin_page_opens_at_its_top() {
+    use crate::settings::{Event, PluginEvent, PluginTab, Section};
+
+    let (mut app, _data) = super::preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
+    for event in [
+        PluginEvent::Open(PLUGIN.into()),
+        PluginEvent::Back,
+        PluginEvent::OpenSettings(PLUGIN.into()),
+        PluginEvent::Tab(PluginTab::Marketplace),
+    ] {
+        let label = format!("{event:?}");
+        let task = app.update(crate::app::settings(Event::Plugin(event)));
+        assert!(task.units() > 0, "{label} scrolls the page to the top");
+    }
+    let task = app.update(crate::app::settings(Event::Plugin(PluginEvent::Dropdown(
+        None,
+    ))));
+    assert_eq!(task.units(), 0, "a click on the page keeps its place");
+}
