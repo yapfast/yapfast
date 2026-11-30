@@ -447,10 +447,20 @@ impl World {
         held.rooms.iter().find(|room| room.id == selected).cloned()
     }
 
-    /// `rooms.get`.
+    /// `rooms.get`: a room the sidebar lists, or a Discord category one of
+    /// them is listed under.
     pub fn room(&self, id: &str) -> Option<RoomView> {
         let held = self.read();
-        held.rooms.iter().find(|room| room.id == id).cloned()
+        held.rooms
+            .iter()
+            .find(|room| room.id == id)
+            .cloned()
+            .or_else(|| {
+                held.rooms
+                    .iter()
+                    .find(|room| room.category_id.as_deref() == Some(id))
+                    .map(|under| category_view(id, under))
+            })
     }
 
     /// `rooms.list`, in the order the sidebar lists them, cut to `limit` and to
@@ -625,8 +635,40 @@ pub fn room_view(room: &ChatRoom, account: Option<&str>) -> RoomView {
         },
         server: room_server(&room.id),
         dm: room.direct,
+        group: is_group(room),
         nsfw: room.mark.age_restricted,
+        category: false,
+        category_id: room.category_id.as_deref().map(str::to_owned),
+        category_name: room
+            .category_id
+            .is_some()
+            .then(|| room.category.clone())
+            .filter(|name| !name.is_empty()),
         voice: voice_people(room, account),
+    }
+}
+
+/// A DM with several people: a Discord group DM, which has no one other
+/// person, or a Matrix room marked direct with more than two members.
+pub fn is_group(room: &ChatRoom) -> bool {
+    room.direct && room.person.is_none()
+}
+
+/// A Discord category as `rooms.get` answers it, from a channel listed
+/// under it: its id and name, its server, and that it is one.
+fn category_view(id: &str, under: &RoomView) -> RoomView {
+    RoomView {
+        id: id.to_owned(),
+        name: under.category_name.clone().unwrap_or_default(),
+        network: under.network,
+        server: under.server.clone(),
+        dm: false,
+        group: false,
+        nsfw: false,
+        category: true,
+        category_id: None,
+        category_name: None,
+        voice: Vec::new(),
     }
 }
 
@@ -944,7 +986,11 @@ mod tests {
             },
             server: room_server(id),
             dm: false,
+            group: false,
             nsfw: false,
+            category: false,
+            category_id: None,
+            category_name: None,
             voice: Vec::new(),
         }
     }

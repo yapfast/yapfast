@@ -1843,13 +1843,9 @@ impl Application {
             .map(|(guild, _)| guild.to_owned())
             .filter(|guild| guild != crate::discord::DM_GUILD);
         let view = RoomView {
-            id: listed.id.clone(),
-            name: listed.name.clone(),
             network,
             server,
-            dm: listed.direct,
-            nsfw: listed.mark.age_restricted,
-            voice: crate::plugins::world::voice_people(listed, self.state.discord_user.as_deref()),
+            ..crate::plugins::world::room_view(listed, self.state.discord_user.as_deref())
         };
         self.plugins_observe(envelope(
             EventKind::RoomSelected,

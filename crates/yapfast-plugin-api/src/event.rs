@@ -452,9 +452,22 @@ pub struct RoomView {
     pub server: Option<String>,
     #[serde(default)]
     pub dm: bool,
+    /// A DM with several people, a group chat, rather than one other person.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub group: bool,
     /// Age-restricted: Discord's NSFW channel.
     #[serde(default)]
     pub nsfw: bool,
+    /// A Discord channel category itself, which `rooms.get` answers by its
+    /// id: its `name` is the category's, and nothing is ever said in it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub category: bool,
+    /// The Discord category a channel is listed under, by its id (what
+    /// `rooms.get` and the `category` menu target name it with) and its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category_name: Option<String>,
     /// Who is in it now, for a voice channel or a DM's call, as the sidebar
     /// shows them without joining: no one speaks here, since only the call
     /// this account is in says who talks.

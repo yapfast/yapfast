@@ -167,3 +167,33 @@ fn a_plugin_hides_other_peoples_cameras() {
     app.dispatch(Action::DismissVoiceError);
     assert_eq!(cameras(&app), [true, true, true]);
 }
+
+/// A channel says its category, which `rooms.get` answers by its id; a
+/// group DM says it is one, and a DM with one person doesn't.
+#[test]
+fn a_channel_names_its_category_and_a_group_dm_says_so() {
+    use crate::application::preview::preview_room;
+    use crate::plugins::world::{World, room_view};
+    let general = ChatRoom {
+        category: "Text Channels".into(),
+        category_id: Some("discord:1:9".into()),
+        ..preview_room("discord:1:2", "general", false, 3)
+    };
+    let group = preview_room("discord:@me:5", "Ann, Bob", true, 3);
+    let one = ChatRoom {
+        person: Some("7".into()),
+        ..preview_room("discord:@me:6", "Ann", true, 2)
+    };
+    let world = World::new("0.3.0");
+    world.publish_lists(1, vec![room_view(&general, None), room_view(&group, None)]);
+    let listed = world.room("discord:1:2").expect("the channel");
+    assert_eq!(listed.category_id.as_deref(), Some("discord:1:9"));
+    assert_eq!(listed.category_name.as_deref(), Some("Text Channels"));
+    assert!(!listed.category && !listed.group);
+    let category = world.room("discord:1:9").expect("its category");
+    assert!(category.category);
+    assert_eq!(category.name, "Text Channels");
+    assert_eq!(category.server.as_deref(), Some("1"));
+    assert!(world.room("discord:@me:5").expect("the group").group);
+    assert!(!room_view(&one, None).group);
+}

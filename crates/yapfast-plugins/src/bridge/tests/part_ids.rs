@@ -26,7 +26,11 @@ fn world_with_a_room() -> Arc<StubWorld> {
             network: Network::Discord,
             server: Some("1".to_owned()),
             dm: false,
+            group: false,
             nsfw: false,
+            category: false,
+            category_id: None,
+            category_name: None,
             voice: Vec::new(),
         }],
     );
