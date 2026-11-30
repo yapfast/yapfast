@@ -1963,6 +1963,7 @@ async fn publish_timeline(
                             url: None,
                             spoiler: false,
                             video: false,
+                            audio: false,
                             preview: cached.flatten(),
                             description: None,
                         }];
@@ -1985,6 +1986,7 @@ async fn publish_timeline(
                             url: None,
                             spoiler: false,
                             video: false,
+                            audio: false,
                             description: None,
                         }];
                     }
@@ -2006,6 +2008,7 @@ async fn publish_timeline(
                             url: None,
                             spoiler: false,
                             video: false,
+                            audio: false,
                             description: None,
                         }];
                     }
@@ -2027,6 +2030,7 @@ async fn publish_timeline(
                             url: None,
                             spoiler: false,
                             video: false,
+                            audio: false,
                             description: None,
                         }];
                     }
