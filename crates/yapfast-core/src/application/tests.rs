@@ -309,6 +309,8 @@ mod people;
 mod pickers;
 #[cfg(all(feature = "plugins", feature = "discord"))]
 mod plugins_more;
+#[cfg(all(feature = "plugins", feature = "discord"))]
+mod plugins_r19;
 mod polls;
 #[cfg(feature = "discord")]
 mod profile_editor;

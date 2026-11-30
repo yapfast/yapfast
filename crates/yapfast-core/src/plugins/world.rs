@@ -645,6 +645,9 @@ pub fn room_view(room: &ChatRoom, account: Option<&str>) -> RoomView {
             .then(|| room.category.clone())
             .filter(|name| !name.is_empty()),
         voice: voice_people(room, account),
+        unread: room.unread,
+        mentions: room.mentions,
+        muted: room.muted,
     }
 }
 
@@ -669,6 +672,9 @@ fn category_view(id: &str, under: &RoomView) -> RoomView {
         category_id: None,
         category_name: None,
         voice: Vec::new(),
+        unread: 0,
+        mentions: 0,
+        muted: false,
     }
 }
 
@@ -992,6 +998,9 @@ mod tests {
             category_id: None,
             category_name: None,
             voice: Vec::new(),
+            unread: 0,
+            mentions: 0,
+            muted: false,
         }
     }
 

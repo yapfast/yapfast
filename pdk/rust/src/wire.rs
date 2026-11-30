@@ -931,6 +931,14 @@ pub struct RoomView {
     pub category_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category_name: Option<String>,
+    /// Messages this account hasn't read there (a Discord room says 1 for
+    /// any), those that mention it, and whether it is muted.
+    #[serde(default)]
+    pub unread: u64,
+    #[serde(default)]
+    pub mentions: u64,
+    #[serde(default)]
+    pub muted: bool,
 }
 
 /// Base64, standard alphabet with padding.

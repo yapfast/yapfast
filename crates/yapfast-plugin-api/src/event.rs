@@ -479,6 +479,16 @@ pub struct RoomView {
     /// this account is in says who talks.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub voice: Vec<crate::call::VoicePerson>,
+    /// Messages here this account hasn't read, as the sidebar counts them
+    /// (Discord says whether there are any, not how many, so a Discord room
+    /// says 1), and those that mention it, as the badge on its row counts.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub unread: u64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub mentions: u64,
+    /// Muted in the account's notification settings.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
 }
 
 #[cfg(test)]

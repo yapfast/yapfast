@@ -998,7 +998,11 @@ when it says, and `utc_offset_minutes`, east of UTC now, for local times);
 channel or a DM's call now as the sidebar shows them without joining (the
 `VoicePerson` of `voice.state`, with `speaking` always false, since only the
 call this account is in says who talks), `dm`, `group` for a DM with
-several people (a group chat), `nsfw`, and for a Discord channel listed under a
+several people (a group chat), `nsfw`, `unread` (messages this account hasn't
+read there, as its row counts them: a Discord room says 1 for any, since
+Discord says whether, not how many), `mentions` (those that mention it, its
+row's badge) and `muted`, each left out at none, so a server's count is its
+rooms' added up, and for a Discord channel listed under a
 category its `category_id` and `category_name`; `rooms.get` of a category's id
 answers the category itself, `category: true` with its name and server (the id
 the `category` menu target names it with); `messages.get` and `messages.history` the

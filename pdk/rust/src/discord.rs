@@ -83,7 +83,8 @@ pub fn room(id: &str) -> Result<Option<crate::wire::RoomView>> {
 }
 
 /// The rooms the sidebar lists, in its order, at most `limit` (200 at most):
-/// `rooms.list`, with `group`, `category_id` and `category_name`.
+/// `rooms.list`, with `group`, `category_id`, `category_name`, `unread`,
+/// `mentions` and `muted`.
 pub fn rooms(limit: Option<usize>) -> Result<Vec<crate::wire::RoomView>> {
     let value = call::ok(method::ROOMS_LIST, serde_json::json!({ "limit": limit }))?;
     serde_json::from_value(value).map_err(|error| crate::Error::msg(error.to_string()))
