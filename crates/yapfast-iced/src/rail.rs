@@ -674,6 +674,24 @@ pub fn server_initials(name: &str) -> String {
     if shown.is_empty() { "?".into() } else { shown }
 }
 
+/// The letters' size on a tile `side` px across, as Discord's server
+/// icon sizes its acronym on a 40 px tile by how many letters it has: 16 px
+/// for one, 14 for two or three, 12 for four, 10 for five and 8 past
+/// that, so "C2S" fits. Three or more letters go a step smaller while a
+/// badge sits on the tile's corner (a call's speaker, a mention count), so
+/// the last letter clears it.
+fn acronym_size(letters: &str, side: f32, cornered: bool) -> f32 {
+    const SIZES: [f32; 7] = [16.0, 16.0, 14.0, 14.0, 12.0, 10.0, 8.0];
+    let count = letters.chars().count();
+    let step = usize::from(cornered && count >= 3);
+    SIZES[(count + step).min(SIZES.len() - 1)] * side / TILE
+}
+
+/// A tile's corner carries a badge: a call's speaker or a mention count.
+fn cornered(item: &RailItem) -> bool {
+    item.media.is_some() || !item.badge.is_empty()
+}
+
 /// A tile's letters: a server's initials, a DM's first letter.
 fn tile_initials(item: &RailItem) -> String {
     match item.kind {
@@ -1975,7 +1993,11 @@ impl<'a> View<'a> {
             return crate::theme_art::card_ground(
                 container(
                     text(tile_initials(item))
-                        .size(16)
+                        .size(acronym_size(
+                            &tile_initials(item),
+                            width.min(height),
+                            cornered(item),
+                        ))
                         .font(theme.font("body", MEDIUM))
                         .color(ink),
                 )
@@ -2006,7 +2028,11 @@ impl<'a> View<'a> {
             };
             let face = container(
                 text(tile_initials(item))
-                    .size(16)
+                    .size(acronym_size(
+                        &tile_initials(item),
+                        width.min(height),
+                        cornered(item),
+                    ))
                     .font(font)
                     .color(crate::style::faded(ink, opacity)),
             )
@@ -2026,7 +2052,9 @@ impl<'a> View<'a> {
         } else {
             theme.surface_paint("raised")
         };
-        container(text(tile_initials(item)).size(16).font(font).color(ink))
+        let letters = tile_initials(item);
+        let size = acronym_size(&letters, width.min(height), cornered(item));
+        container(text(letters).size(size).font(font).color(ink))
             .center_x(width)
             .center_y(height)
             .style(move |_| {
@@ -2939,6 +2967,21 @@ impl<'a> View<'a> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_tiles_letters_shrink_as_discords_acronyms_do() {
+        use super::{TILE, acronym_size};
+        assert_eq!(acronym_size("C", TILE, false), 16.0);
+        assert_eq!(acronym_size("CC", TILE, false), 14.0);
+        assert_eq!(acronym_size("C2S", TILE, false), 14.0);
+        assert_eq!(acronym_size("ABCD", TILE, false), 12.0);
+        assert_eq!(acronym_size("ABCDEFGH", TILE, false), 8.0);
+        assert_eq!(acronym_size("C2S", 2.0 * TILE, false), 28.0);
+        // A badge on its corner takes three letters a step down.
+        assert_eq!(acronym_size("C2S", TILE, true), 12.0);
+        assert_eq!(acronym_size("CC", TILE, true), 14.0);
+    }
+
     use super::*;
 
     fn item(id: String, kind: Kind) -> RailItem {

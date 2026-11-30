@@ -9,7 +9,10 @@ there while Discord is connected or in the preview). A message in the DM
 being read (its newest message in view, the window in front) shows neither on
 the rail nor in the DM home's count while its read is on its way to Discord,
 as Discord's client marks it read as it comes; scrolled up, or with the window
-behind another, it shows. Each tile has its pill at the
+behind another, it shows. A server without an icon shows its
+initials, smaller the more letters it has, as Discord's (16 px for one, 14
+for two or three), and three or more a step smaller again while a speaker
+or mention badge sits on the tile's corner. Each tile has its pill at the
 rail's edge (open, pointed at, unread), its mentions in a red badge, a
 speaker at its top right, and its name in a tooltip;
 a server out of reach in a Discord outage shows faded, its tooltip "Name
