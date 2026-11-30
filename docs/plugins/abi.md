@@ -153,11 +153,11 @@ a log.
 | `yf_event` | `EventBatch { events, results }` | Nothing |
 | `yf_hook` | `HookRequest { hook, subject }` | `HookOutcome` |
 | `yf_command` | `CommandInvocation { name, options, room }`, `room` the conversation it was typed in | `CommandOutcome` |
-| `yf_decorate` | `DecorateRequest { room, message, author, body, own }` | A widget tree, an object with `tree`, `annotation`, `marks`, `author`, `pictures`, `tooltips`, `emoji`, `replace` (words shown as other words), `hide`, `hide_media` and `blur_media`, or `null` for none |
+| `yf_decorate` | `DecorateRequest { room, message, author, author_name, body, body_raw, own, pinned, stickers }`: `author` the person's id ([Ids](#ids)), `author_name` the name the row shows, `body` the row's text, `body_raw` Discord's | A widget tree, an object with `tree`, `annotation`, `marks`, `author`, `pictures`, `tooltips`, `emoji`, `replace` (words shown as other words), `hide`, `hide_media` and `blur_media`, or `null` for none |
 | `yf_member_decorate` | `DecorateMemberRequest { server, room, member, name, own, bot, roles, role_names, owner, permissions }`: `role_names` in `roles`' order, `owner` whether they own the server, `permissions` their server-wide bits from @everyone and their roles as Discord writes them | `MemberBadge { text, tone }`, or `null` for none |
 | `yf_identity` | `IdentityRequest { person, server, name, username, own }` | An `Identity`, or `null` for none |
 | `yf_code_block` | `CodeBlockRequest { block, language, text }` | A list of spans, or `null` for none |
-| `yf_input` | `InputEvent`, one of `menu`, `widget`, `dismissed`, `keybind`, `clicked`, `overlay_frame`, `overlay_click` or `row_click` (`{ room, click }`, a click on a sidebar row the manifest's `row_clicks` takes) | Nothing |
+| `yf_input` | `InputEvent`, one of `menu` (`{ action, target, room?, emoji? }`: `room` the conversation open when the row was chosen, `emoji` an emoji menu's `{ key, id?, name, animated, url? }`), `widget`, `dismissed`, `keybind`, `clicked`, `overlay_frame`, `overlay_click` or `row_click` (`{ room, click }`, a click on a sidebar row the manifest's `row_clicks` takes) | Nothing |
 | `yf_call` | `HostCall { method, payload }` | `HostReturn` |
 | `yf_post` | `HostCall` | Nothing |
 
@@ -192,10 +192,43 @@ An event batch arrives as:
 }
 ```
 
-A message has one id everywhere: the timeline's, `d:<id>` for Discord, in a
-message event, `message_delete`, a reaction event's `message`, `reply_to`,
-`messages.get` and `messages.history`, a decoration's and a menu row's subject,
-and what `messages.edit`, `delete`, `react`, `jump_to` and the rest take (a bare
+### Ids
+
+Every kind of thing has one id, and every event, menu target, slot subject,
+request, hook and answer sends that one, whichever surface it came from: a
+person read from the timeline is the same id as the one a live message event,
+a member row or a menu names. A plugin compares ids as they come. A call takes
+the one shape and, for a plugin that kept an older one, the others listed
+([`shapes.rs`](../../crates/yapfast-plugin-api/src/shapes.rs)):
+
+| Kind | Sent as | A call also takes |
+| --- | --- | --- |
+| Person | The bare Discord snowflake, `1206166457415639041`; a Matrix id, `@ann:example.org` | `discord:<id>`, `<@id>`, `<@!id>` |
+| The account | Its person id, the same snowflake its messages' `author.id` is: `account.me`, `account_ready`'s `account`, `people.get` | `Discord`, which builds before this gave as the account's id |
+| Server | The bare guild snowflake: `servers.list`, `rooms.*`' `server`, `server_join`, `server_remove`, the `server` and `server_header` menus, `servers.folders` | `discord:<guild>` |
+| Room | `discord:<guild>:<channel>`, `discord:@me:<channel>` for a DM or a group DM, a thread as its own channel; a Matrix room's id | |
+| Message | `d:<snowflake>` (Matrix `e:<event>`), Discord's own message, also for one this client sent this session | A bare snowflake, and in the room on screen an own message's `n:<nonce>` row id an older build gave |
+| Attachment | `<message>:<index>`, `d:<snowflake>:0`, in a message's `attachments` and the `image` menu | |
+| Emoji | `name:id` for a custom emoji, the character for a unicode one: `reaction_add`'s `emoji`, `discord.reactors`, `expression_pick`, the `emoji` menu (whose input also carries `emoji`, with its picture's `url` and `animated`) | `<:name:id>`, `<a:name:id>`, `a:name:id`; `:name:` for one the message has or the account may use |
+| Role | The bare role snowflake; the `role` menu's target is `<server>:<role>` while a server is open | |
+| Sticker | The bare sticker snowflake | |
+
+Text has two shapes, and every message carries both: `body` is what the
+timeline shows (names for mentions, `:name:` for a custom emoji, a time as its
+date), and `body_raw` is Discord's (`<@id>`, `<@&role>`, `<#channel>`,
+`<:name:id>`, `<a:name:id>`); a `<t:…>` time of a message read from the room on
+screen is its date in both, since the timeline keeps no other. A plugin that
+writes Discord's text from ids uses the PDK's `discord` helpers
+(`user_mention`, `channel_mention`, `role_mention`, `message_link`,
+`Emoji::markup`, `timestamp`) rather than its own. A plugin that starts while
+a conversation is open is told which with a `room_selected` whose payload says
+`start: true`, before whatever started it, and a menu row's input names the
+open room too.
+
+A message has one id everywhere: `d:<id>` for Discord, in a message event,
+`message_delete`, a reaction event's `message`, `reply_to`, `messages.get` and
+`messages.history`, a decoration's and a menu row's subject, and what
+`messages.edit`, `delete`, `react`, `jump_to` and the rest take (a bare
 Discord id is still read as its `d:` form). A message's payload is the message as `messages.get` answers it, each file in
 `attachments` with its name, size, type and `media`, the address `media.get`
 reads. `message_delete`'s is `{ "id": … }`, with `"message"` too, the message as
@@ -206,10 +239,11 @@ An event with a `room` whose payload is an object also carries `room_name`, the
 conversation's name as the sidebar shows it, unless the payload has its own. A
 message's payload says `flags` (Discord's message flags: `4` its embeds are suppressed, `4096` it was sent silently), `embeds` (`[{ url, title, description, provider, author, footer, colour, video }]`, its link previews and bots' embeds as the timeline shows them), `pinned`, `webhook` (a Discord webhook sent it, so its
 author is the name and picture the webhook gave and no account),
-`stickers`, `[{ id, name }]`, when it has any. A reaction event's payload is `{ message, key, emoji, person }`, `person` who reacted or took theirs back, also the event's `author`, and `body_raw` beside `body`: the
-text as Discord holds it, each mention `<@id>`, `<@&role>` or `<#channel>` where
-the open conversation's `body` reads the name the timeline shows (a message read
-from another channel has Discord's text in both).
+`stickers`, `[{ id, name }]`, when it has any. A reaction event's payload is `{ message, key, emoji, person }`, `person` who reacted or took theirs back, also the event's `author`, `emoji` its id (`name:id`) and `key` the chip's `:name:`. A message has `body_raw` beside `body`: the
+text as Discord holds it, each mention `<@id>`, `<@&role>` or `<#channel>` and
+each custom emoji `<:name:id>` where `body` reads the name the timeline shows,
+for a live event, the room on screen and a message read from another channel
+alike ([Ids](#ids)).
 
 `topics` is there only when something was published to a topic the plugin
 subscribed to; a batch with none has no field at all. Each entry is one
@@ -256,6 +290,8 @@ These are sent as they happen:
 | `relationship_add` | `{ "person": …, "name": … }` | `relationships.read`. The friends list Yapfast keeps from Discord's `RELATIONSHIP_ADD`, `UPDATE` and `REMOVE` (`yapfast-discord/src/service/tracker.rs`), once per person who became a friend, an accepted request included |
 | `relationship_remove` | `{ "person": …, "name": …, "was": "friend"\|"request" }` | The same lists, once per friend or request that went |
 | `relationship_request` | `{ "person": …, "name": …, "incoming": true\|false }` | The same lists, once per friend request that arrived or was sent |
+| `room_selected` | The room, as `rooms.get` answers it, and `start: true` when it is the room that was open as the plugin started | `servers.read`. The person opened a conversation, or the same one again to retry it; a plugin that starts (turned on, restarted, woken by a menu row or a keybind) with one open hears of it first |
+| `account_ready` | `{ "account": …, "trusted": … }` | The account signed in and its lists are here; `account` its person id, once Discord has said it |
 | `server_join` | `{ "server": …, "name": … }` | `servers.read`. The server list Yapfast keeps from Discord (`GUILD_CREATE` for a server joined, docs.discord.food, gateway events), once per Discord server that appeared in it while Discord was online |
 | `server_remove` | `{ "server": …, "name": … }` | The same list, once per server that left it: left, kicked, banned or deleted (`GUILD_DELETE` without `unavailable`). An outage keeps the server listed as unavailable, so it says nothing, and neither does signing in or a reconnect |
 | `group_dm_remove` | `{ "room": …, "name": … }` | `servers.read`. The DM list, once per group DM that left it: left, removed or deleted |
@@ -548,9 +584,9 @@ so nothing waits on a person:
 | Call | Payload | What it does |
 | --- | --- | --- |
 | `messages.send` | `{ room, body }` | Sends, within the 5-per-10-s cap, with a gesture behind it or `messages.send.background` |
-| `messages.edit` | `{ room, message, body }` | Edits one message |
+| `messages.edit` | `{ room, message, body }` | Edits one message; `@Name` and `:name:` go as Discord's `<@id>` and `<:name:id>`, as a send's do |
 | `messages.delete` | `{ room, message }` | Deletes one message |
-| `messages.react` | `{ room, message, emoji }` | Reacts with the emoji as Discord writes it |
+| `messages.react` | `{ room, message, emoji, add? }` | Reacts with the emoji, by any shape [Ids](#ids) lists; `add: true` only adds (a reaction given already stays), `false` only takes away, and without it the call toggles as a click does |
 | `messages.jump_to` | `{ room, message }` | Shows that message in its room |
 | `composer.get_draft` | `{ room, detail? }` | The person's draft there, as a string; with `detail`, `{ body, caret, selection }`, the caret and the selection `[start, end]` (or null) as byte offsets in the body, as the composer shows them in the open conversation (the end of the draft elsewhere) |
 | `composer.set_draft` | `{ room, body }` | Replaces it, which the composer shows at once |
@@ -571,7 +607,7 @@ reaches REST.
 | `discord.set_custom_status` | `{ text, emoji?, clear_after? }` | `true` | Sets the line under the name; `clear_after` is seconds. Empty text and no emoji clears it |
 | `discord.set_activity` | `{ enabled }` | `true` | Shows or hides the game Discord sees you play; a plugin's own activity is `activity.set`, below |
 | `discord.clear_activity` | none | `true` | The same as `{ enabled: false }` |
-| `discord.mark_read` | `{ room }` | `true` | Marks a conversation, server, category or folder read, as its menu does |
+| `discord.mark_read` | `{ room }` | `true` | Marks a conversation, server (by its id, bare or `discord:<guild>`), category or folder read, as its menu does |
 | `discord.set_mute` | `{ room, muting }` | `true` | Mutes a conversation, channel or server; `muting` is `"off"`, `"always"` or `{ "minutes": n }` |
 | `discord.open_room` | `{ room }` | `true` | Opens it where a click in the sidebar does |
 | `ui.open_profile` | `{ person, server? }` | `true` | Opens the person's full profile as a click on their name does, as the open conversation shows them; `server`, when given, must be one the account is in |
@@ -581,7 +617,7 @@ reaches REST.
 | `ui.swap_beside` | none | `true` | The room beside opens in the conversation and the open one beside it; an error when nothing shows beside or the open room can't |
 | `discord.start_reply` | `{ room, message }` | `true` | Puts the composer in reply to a message of the room on screen |
 | `discord.start_edit` | `{ room, message }` | `true` | The same for an edit, when it's this account's to edit |
-| `discord.reactors` | `{ room, message }` | `[{ emoji, count, me }]` | The reactions the open timeline holds for a message, and how many gave each |
+| `discord.reactors` | `{ room, message }` | `[{ emoji, key, count, me }]`, `emoji` the id (`name:id`), `key` the chip's `:name:` | The reactions the open timeline holds for a message, and how many gave each |
 | `discord.reaction_users` | `{ room, message, emoji, burst?, after?, limit? }`, with `messages.read` | `[{ id, name, username, avatar }]`, later | Who reacted to a message with one emoji, as its reaction list shows them: a page of up to 100 after a user's id, super reactions with `burst`; any message of a Discord conversation the account can read |
 | `channels.create` | `{ server, name, kind?, parent?, topic?, overwrites? }`, with `servers.manage` and a click | `{ room }`, later | Makes a channel as Create Channel does: `kind` `text` (the default), `voice`, `category`, `announcement`, `stage` or `forum`, in the category `parent`, with `overwrites` as `rooms.overwrites` gives them (a category's copied, say) |
 | `channels.delete` | `{ room }`, with `servers.manage` and a click | `true`, later | Deletes a channel or a category |
@@ -824,7 +860,7 @@ the services' own, and the sources).
 | `activity.set` | `{ name, kind?, details?, state?, start_ms?, end_ms?, application_id?, large_image?, large_text?, small_image?, small_text?, buttons?, url?, party?: { id?, size?: [now, most] } }`; `kind` is `playing`, `streaming` (with `url`, a Twitch or YouTube address, as Discord shows streams), `listening`, `watching` or `competing` | `true` once Discord took its pictures |
 | `activity.clear` | none | `true` |
 | `profile.set` | `{ bio?, pronouns?, custom_status?: { text, emoji? } }` | `true`; the first time it waits for the person's answer, `pending`, then goes on or is `denied` with their no |
-| `messages.search` | `{ place, query, offset? }` | `{ total, hits: [{ room, message, author, body, at }], indexing }` |
+| `messages.search` | `{ place, query, offset? }`, `place` a room or a server (bare, or `discord:<guild>`) | `{ total, hits: [{ room, message, author, body, at }], indexing }` |
 | `drafts.list` | none | `[{ room, body }]` |
 | `account.sessions` | none | `[{ id_hash, last_used?, os?, platform?, location? }]` |
 | `messages.retain_style` | `{ red_text?, red_ground?, strike?, faded?, tag? }`, with `messages.retain` | `true`: how a kept deleted message is drawn, any of these together, each left out staying as it was; red text, a soft red ground and a `deleted` tag beside the time (its deletion time on hover) until a plugin says. A kept row's menu has Copy text, Copy Message ID and Hide this deleted message |
@@ -946,7 +982,7 @@ A read answers from what the application already knows, never by asking a
 network: `app.version`, `app.locale` and `app.theme_mode` give one object
 (`version`, `locale`, `theme_mode`, the system's `time_zone` by its IANA name
 when it says, and `utc_offset_minutes`, east of UTC now, for local times);
-`account.me` the account signed in; `rooms.selected`, `rooms.get` and
+`account.me` the account signed in, its `id` the person id its messages carry; `rooms.selected`, `rooms.get` and
 `rooms.list` the sidebar's own list, each room with `voice`, who is in a voice
 channel or a DM's call now as the sidebar shows them without joining (the
 `VoicePerson` of `voice.state`, with `speaking` always false, since only the

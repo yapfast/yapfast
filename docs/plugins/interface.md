@@ -101,6 +101,13 @@ rest, in words a plugin's page can show:
 - **Menu rows** are named by `target` and the row's id. `target` is a closed
   list (`message`, `user`, `channel`, `thread`, `group_dm`, `server`,
   `server_header` and the rest), and Yapfast applies the rows of a menu it has.
+  The input of a row the plugin added names what the menu was about by its
+  one id ([Ids](abi.md#ids)): a message `d:<id>`, a person's bare snowflake, a
+  server's bare guild, a room `discord:<guild>:<channel>`, a picture
+  `d:<id>:<index>`, an emoji `name:id` (or the character) with an `emoji`
+  object beside it, a role `<server>:<role>`; and `room`, the conversation
+  open as it was chosen. `stream`, `game` and `forum_tag` are names no menu
+  offers yet.
   Only rows in `EDITABLE_ROWS` change, so a new
   built-in row is protected until it's listed there. Rows drawn in the
   danger tone (`DANGER_ROWS`: Block, Ban, Leave Server and the others),
@@ -109,8 +116,10 @@ rest, in words a plugin's page can show:
   editable row; not both. Labels are plain text on one line, 1 to 64
   characters.
 - **`when`** is a closed set of fields, all of which must match: `network`
-  (`discord` or `matrix`), `own`, `dm`, `has_attachment`, `is_bot` and
-  `role`, a role id the person the menu is about has, and `setting`, a test
+  (`discord` or `matrix`), `own` (the account's own message, or the account
+  itself), `dm`, `has_attachment`, `is_bot` and
+  `role`, a role id the person the menu is about has where the open member
+  list knows their roles, and `setting`, a test
   over one of the plugin's own settings (as a setting's `when` has), which the
   window applies when it builds the plugin's rows and again whenever the
   plugin's settings change.
@@ -437,7 +446,10 @@ activation:
 ```
 
 When a row comes on screen, the parent asks the plugin for that row with
-`yf_decorate`. The answer may carry four things, each optional:
+`yf_decorate`, naming its author by id (`author`, the person id every other
+surface sends) and by the name the row shows (`author_name`), with its text as
+the row shows it (`body`) and as Discord holds it (`body_raw`). The answer may
+carry four things, each optional:
 
 | Part | What it does | Needs |
 | --- | --- | --- |
@@ -616,13 +628,13 @@ asked for, so a rail nobody marks pays one test while it draws
 ([`places.rs`](../../crates/yapfast-plugins/src/places.rs)):
 
 ```json
-{ "place": "server", "id": "discord:1", "badges": [{ "text": "3", "tone": "accent" }],
+{ "place": "server", "id": "1", "badges": [{ "text": "3", "tone": "accent" }],
   "tooltip": "3 friends online", "name": "My server", "hidden": false }
 ```
 
 | Place | `id` | What a mark does there |
 | --- | --- | --- |
-| `server` | the server's id | A server's tile on the rail, in a folder or not: the first badge's words are the pill at its corner, where Discord counts mentions; `name` is its tooltip and initials; `icon` a Discord CDN picture for its tile; `unread` forces the dot; `colour` tints it inside an open folder; `hidden` takes it off the rail |
+| `server` | the server's id, as `servers.list` names it (`discord:<guild>` is taken too) | A server's tile on the rail, in a folder or not: the first badge's words are the pill at its corner, where Discord counts mentions; `name` is its tooltip and initials; `icon` a Discord CDN picture for its tile; `unread` forces the dot; `colour` tints it inside an open folder; `hidden` takes it off the rail |
 | `folder` | the folder's id | A folder: the same, `colour` is the folder's own, `icon` a picture shown on the closed folder, and `hidden` takes the folder and its servers away |
 | `home` | none | The DM home at the top: `icon` one of the kit's icons in place of the logo, a badge, the dot and tooltip lines |
 | `rail_item` | one of the plugin's own `rail_items` actions | That button: `name` its label, `icon` a kit icon, the first badge's words its pill, `unread` its dot, the tooltip's lines under its label. A manifest's own `icon` is drawn too |
