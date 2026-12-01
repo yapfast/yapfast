@@ -718,6 +718,10 @@ pub fn capability(name: &str) -> (String, Tone) {
             "Opens a conversation or page of its choice when Yapfast starts",
             Tone::Normal,
         ),
+        "ui.lock" => (
+            "Can cover Yapfast with a dialog you can't close until it lets you (turning the plugin off in Settings > Plugins always does)",
+            Tone::Strong,
+        ),
         "servers.arrange" => (
             "Can rearrange your server list and its folders, on every device you use",
             Tone::Strong,

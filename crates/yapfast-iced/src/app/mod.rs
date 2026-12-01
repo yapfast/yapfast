@@ -55,6 +55,16 @@ pub struct Pointed {
 /// menu or the modal does while it's open.
 pub const NOBODY: &str = "nobody";
 
+/// The window's panes a plugin may hide (`ui.hide_parts`: `rail`,
+/// `sidebar`, `header`, `account.panel`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HiddenPane {
+    Rail,
+    Sidebar,
+    Header,
+    Account,
+}
+
 pub struct App {
     pub client: Client,
     pub window: Size,
@@ -563,7 +573,12 @@ impl App {
                 .and_then(|ui| ui.size(yapfast_core::plugins::ui::Size::TextSize)),
             crate::plugins_ui::group_gap(),
         );
-        self.plugin_ui = crate::plugins_ui::overrides(&manifests);
+        self.plugin_ui = crate::plugins_ui::with_asked(
+            crate::plugins_ui::overrides(&manifests),
+            &self.client.app.plugin_hidden_parts(),
+            &self.client.app.plugin_colours(),
+            &self.layout.plugin_looks_off,
+        );
         crate::plugins_ui::keep_sizes(self.plugin_ui.as_deref(), &mut self.layout);
         // The sidebar's header is built again, with or without its banner.
         self.lists_shown = None;

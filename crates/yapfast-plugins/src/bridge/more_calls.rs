@@ -118,6 +118,14 @@ pub enum MoreCall {
     VoiceIgnoreCall(call::VoiceIgnoreCall),
     /// `ui.open_page`: one of Yapfast's pages, checked to be one.
     UiOpenPage(call::UiOpenPage),
+    /// `ui.hide_parts`: the parts to hide, by id, at most 64; the
+    /// application checks the ids.
+    UiHideParts(call::UiHideParts),
+    /// `ui.set_colors`: colours by token, at most 64; the application checks
+    /// the tokens and values.
+    UiSetColors(call::UiSetColors),
+    /// `ui.colors`: the person's theme's colours.
+    UiColors(call::UiColors),
 }
 
 /// The methods [`MoreCall`] carries.
@@ -149,6 +157,9 @@ const METHODS: &[&str] = &[
     call::method::VOICE_DECLINE,
     call::method::VOICE_IGNORE_CALL,
     call::method::UI_OPEN_PAGE,
+    call::method::UI_HIDE_PARTS,
+    call::method::UI_SET_COLORS,
+    call::method::UI_COLORS,
 ];
 
 /// Whether `method` is one of them.
@@ -436,6 +447,34 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             }
             Ok(MoreCall::UiOpenPage(asked))
         }
+        call::method::UI_HIDE_PARTS => {
+            let asked: call::UiHideParts = request.parse().map_err(|error| wrong(method, error))?;
+            if asked.parts.len() > call::UiHideParts::MAX_PARTS {
+                return Err(HostReturn::Error {
+                    message: format!(
+                        "a plugin hides at most {} parts at once",
+                        call::UiHideParts::MAX_PARTS
+                    ),
+                });
+            }
+            Ok(MoreCall::UiHideParts(asked))
+        }
+        call::method::UI_SET_COLORS => {
+            let asked: call::UiSetColors = request.parse().map_err(|error| wrong(method, error))?;
+            if asked.colors.len() > crate::ui::COLOURS.len() {
+                return Err(HostReturn::Error {
+                    message: format!(
+                        "Yapfast has {} colours; a plugin sets at most those",
+                        crate::ui::COLOURS.len()
+                    ),
+                });
+            }
+            Ok(MoreCall::UiSetColors(asked))
+        }
+        call::method::UI_COLORS => request
+            .parse::<call::UiColors>()
+            .map(MoreCall::UiColors)
+            .map_err(|error| wrong(method, error)),
         _ => Err(HostReturn::Unsupported),
     }
 }
@@ -501,6 +540,10 @@ impl MoreCall {
     /// The capability it needs.
     pub fn capability(&self) -> Option<Capability> {
         match self {
+            // The theme's colours are on every screen: reading them costs
+            // nobody anything.
+            MoreCall::UiColors(_) => None,
+            MoreCall::UiSetColors(_) | MoreCall::UiHideParts(_) => Some(Capability::UiModify),
             // Opening a page is a navigation: a click's, or startup.open's
             // once at start (`session_calls`), as `discord.open_room` is.
             MoreCall::UiOpenPage(_) => None,
@@ -585,6 +628,9 @@ impl MoreCall {
     /// The message it is about, for the timeline's form of its id.
     pub fn message_mut(&mut self) -> Option<(&str, &mut String)> {
         match self {
+            MoreCall::UiColors(_) => None,
+            MoreCall::UiSetColors(_) => None,
+            MoreCall::UiHideParts(_) => None,
             MoreCall::UiOpenPage(_) => None,
             MoreCall::VoiceIgnoreCall(_) => None,
             MoreCall::VoiceDecline(_) => None,

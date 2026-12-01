@@ -133,6 +133,10 @@ struct Asked {
     time: Option<TimeOptions>,
     hidden_video: Option<HiddenVideo>,
     links: Option<LinkOptions>,
+    /// The parts of the window it hides (`ui.hide_parts`).
+    hidden_parts: Vec<crate::ui::Part>,
+    /// The colours it lays over the theme (`ui.set_colors`), by token.
+    colours: Vec<(&'static str, u32)>,
 }
 
 /// Every plugin's asks.
@@ -155,6 +159,10 @@ pub enum Pref {
     HideVideo(Option<HiddenVideo>),
     /// How links open; `None` takes the ask back.
     Links(Option<LinkOptions>),
+    /// The parts of the window to hide; an empty list shows them again.
+    HiddenParts(Vec<crate::ui::Part>),
+    /// Colours over the theme, by token; an empty list takes them back.
+    Colours(Vec<(&'static str, u32)>),
     /// Show a message's spoilers, or every message's in a room: an act, not
     /// a setting, which the window takes once.
     Reveal {
@@ -210,6 +218,14 @@ impl Prefs {
                 asked.links = links;
                 true
             }
+            Pref::HiddenParts(parts) if asked.hidden_parts != parts => {
+                asked.hidden_parts = parts;
+                true
+            }
+            Pref::Colours(colours) if asked.colours != colours => {
+                asked.colours = colours;
+                true
+            }
             _ => false,
         };
         self.asked.retain(|asked| {
@@ -219,6 +235,8 @@ impl Prefs {
                 || asked.time.is_some()
                 || asked.hidden_video.is_some()
                 || asked.links.is_some()
+                || !asked.hidden_parts.is_empty()
+                || !asked.colours.is_empty()
         });
         if changed {
             self.changes += 1;
@@ -353,6 +371,41 @@ impl Prefs {
 
     pub fn changes(&self) -> u64 {
         self.changes
+    }
+
+    /// The parts every plugin not in `off` hides, each with its plugin's
+    /// place in the names, so the window can leave out a plugin whose look
+    /// the person turned off.
+    pub fn hidden_parts(&self, off: &[usize]) -> Vec<(crate::ui::Part, usize)> {
+        self.asked
+            .iter()
+            .filter(|asked| !off.contains(&asked.plugin))
+            .flat_map(|asked| {
+                asked
+                    .hidden_parts
+                    .iter()
+                    .map(move |&part| (part, asked.plugin))
+            })
+            .collect()
+    }
+
+    /// The colours the plugins not in `off` lay over the theme, each token
+    /// once, the first plugin to set it winning, with that plugin's place in
+    /// the names.
+    pub fn colours(&self, off: &[usize]) -> Vec<(&'static str, u32, usize)> {
+        let mut colours: Vec<(&'static str, u32, usize)> = Vec::new();
+        for asked in self
+            .asked
+            .iter()
+            .filter(|asked| !off.contains(&asked.plugin))
+        {
+            for &(token, colour) in &asked.colours {
+                if !colours.iter().any(|(set, _, _)| *set == token) {
+                    colours.push((token, colour, asked.plugin));
+                }
+            }
+        }
+        colours
     }
 
     /// The spoilers plugins asked to show since the window last took them.

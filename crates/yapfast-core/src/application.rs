@@ -836,6 +836,10 @@ pub struct AppState {
     /// room id, as the window reports them ([`Action::FoldedCategories`]):
     /// what plugins read as a room's `collapsed`.
     pub folded_categories: std::collections::BTreeSet<String>,
+    /// The person's theme's colours by token, `0xaarrggbb`, as the window
+    /// reports them ([`Action::ThemeColours`]) without any plugin's over
+    /// them: what `ui.colors` answers.
+    pub theme_colours: Vec<(String, u32)>,
     /// Counts changes to the people lists: [`Self::friends`],
     /// [`Self::friend_requests`], [`Self::discord_friends`],
     /// [`Self::discord_blocked`] and [`Self::pinned`], so a client can
@@ -2626,6 +2630,10 @@ pub enum Action {
     /// every one of them: told at start and whenever one is toggled, so
     /// plugins read the folds as a room's `collapsed`.
     FoldedCategories(Vec<String>),
+    /// The person's theme's colours by token, `0xaarrggbb`, as the window
+    /// shows them before any plugin's: told whenever the theme changes, so
+    /// `ui.colors` answers from them.
+    ThemeColours(Vec<(String, u32)>),
     /// Nobody has used Yapfast since then, in Unix milliseconds, or someone is
     /// using it again; and whether that may show Discord idle.
     Inactive {
@@ -4836,6 +4844,10 @@ impl Application {
                     // are published again.
                     self.state.list_changes += 1;
                 }
+                vec![]
+            }
+            Action::ThemeColours(colours) => {
+                self.state.theme_colours = colours;
                 vec![]
             }
             Action::Inactive { since, show_idle } => {

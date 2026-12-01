@@ -201,6 +201,11 @@ pub enum Capability {
     /// without the person's click: `discord.open_room` and `ui.open_beside`.
     #[serde(rename = "startup.open")]
     StartupOpen,
+    /// Keep a dialog of its own over the window until it takes the dialog
+    /// back: no close button, Escape and a click outside do nothing
+    /// (`ui.open_dialog` with `lock`).
+    #[serde(rename = "ui.lock")]
+    UiLock,
 }
 
 impl Capability {
@@ -210,7 +215,7 @@ impl Capability {
     /// older version wrote still parses, and the declared list is filtered where
     /// it is read, so a stored name reads back as itself. See
     /// [`Capability::is_implemented`].
-    pub const ALL: [Capability; 57] = [
+    pub const ALL: [Capability; 58] = [
         Capability::Storage,
         Capability::MessagesRead,
         Capability::MessagesIntercept,
@@ -268,6 +273,7 @@ impl Capability {
         Capability::ChannelsDecorate,
         Capability::ServersArrange,
         Capability::StartupOpen,
+        Capability::UiLock,
     ];
 
     /// Whether anything in this build looks at this capability.
@@ -369,6 +375,7 @@ impl Capability {
             Capability::ChannelsDecorate => "channels.decorate",
             Capability::ServersArrange => "servers.arrange",
             Capability::StartupOpen => "startup.open",
+            Capability::UiLock => "ui.lock",
         }
     }
 
@@ -462,6 +469,9 @@ impl Capability {
             Capability::StartupOpen => {
                 "Opens a conversation or page of its choice when Yapfast starts"
             }
+            Capability::UiLock => {
+                "Can cover Yapfast with a dialog you can't close until it lets you (turning the plugin off in Settings > Plugins always does)"
+            }
             Capability::ServersArrange => {
                 "Can rearrange your server list and its folders, on every device you use"
             }
@@ -482,6 +492,7 @@ impl Capability {
                 | Capability::MessagesSendBackground
                 | Capability::Microphone
                 | Capability::UiModify
+                | Capability::UiLock
         ) || self.is_powerful()
     }
 }

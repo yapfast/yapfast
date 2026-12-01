@@ -413,3 +413,138 @@ fn a_plugins_notification_is_rewritten_dropped_or_shown_as_posted() {
         }))
     ));
 }
+
+/// `ui.hide_parts` and `ui.set_colors` need `ui.modify` and take only so
+/// many; `ui.colors` is a read anyone makes.
+#[test]
+fn hiding_parts_and_setting_colours_need_ui_modify_and_reading_colours_does_not() {
+    use super::super::more_calls::{self, MoreCall};
+    use yapfast_plugin_api::capability::Capability;
+    let parse = |method: &str, payload: serde_json::Value| {
+        let request = HostCall::new(method, payload).expect("a call");
+        more_calls::parse(method, &request)
+    };
+    let hide = parse(
+        call::method::UI_HIDE_PARTS,
+        serde_json::json!({ "parts": ["composer.gif"] }),
+    )
+    .expect("it parses");
+    assert!(matches!(hide, MoreCall::UiHideParts(_)));
+    assert_eq!(hide.capability(), Some(Capability::UiModify));
+    let too_many: Vec<String> = (0..65).map(|n| format!("part.{n}")).collect();
+    assert!(
+        parse(
+            call::method::UI_HIDE_PARTS,
+            serde_json::json!({ "parts": too_many })
+        )
+        .is_err(),
+        "65 parts are refused before the application sees them"
+    );
+    let colours = parse(
+        call::method::UI_SET_COLORS,
+        serde_json::json!({ "colors": { "accent": "#7aa2ff" } }),
+    )
+    .expect("it parses");
+    assert_eq!(colours.capability(), Some(Capability::UiModify));
+    let too_many: serde_json::Map<String, serde_json::Value> = (0..40)
+        .map(|n| (format!("c{n}"), serde_json::Value::String("#000".into())))
+        .collect();
+    assert!(
+        parse(
+            call::method::UI_SET_COLORS,
+            serde_json::json!({ "colors": too_many })
+        )
+        .is_err()
+    );
+    let read = parse(call::method::UI_COLORS, serde_json::json!({})).expect("it parses");
+    assert!(matches!(read, MoreCall::UiColors(_)));
+    assert_eq!(read.capability(), None);
+    for method in [
+        call::method::UI_HIDE_PARTS,
+        call::method::UI_SET_COLORS,
+        call::method::UI_COLORS,
+    ] {
+        assert!(more_calls::is_method(method));
+    }
+}
+
+/// A locked dialog (`ui.open_dialog` `lock`) needs `ui.lock`; with it the
+/// tree the window gets says so, and a dialog drawn with `ui.set_slot` never
+/// locks.
+#[test]
+fn a_locked_dialog_needs_ui_lock() {
+    const LOCKER: &str = r#"{"api":1,"id":"com.example.locker","name":"Locker","version":"1.0.0",
+        "wasm":"plugin.wasm","permissions":{"capabilities":["ui.lock"]}}"#;
+    let open = |lock: bool| {
+        HostCall::new(
+            call::method::UI_OPEN_DIALOG,
+            OpenDialog {
+                tree: text_tree("Enter your passcode"),
+                subject: None,
+                lock,
+            },
+        )
+        .expect("a call")
+    };
+    let drawn_lock = |manifest: &str, call: HostCall| -> Result<bool, HostReturn> {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let plugin = installed(directory.path(), manifest, b"not a real module");
+        let (wake, notices) = notice_channel();
+        let shared = shared(directory.path(), wake);
+        let (_session_directory, mut session, _written, _inbound) = session_stub();
+        let answer = session.answer(&shared, &plugin, call);
+        if answer != answered(SlotDrawn::yes()) {
+            return Err(answer);
+        }
+        session.paint(&shared, Instant::now());
+        Ok(std::iter::from_fn(|| notices.try_recv().ok())
+            .find_map(|notice| match notice {
+                Notice::Slot(slots::Output::SetSlot { tree, .. }) => Some(tree.lock),
+                _ => None,
+            })
+            .expect("the dialog is drawn"))
+    };
+    let denied = drawn_lock(PAINTER_MANIFEST, open(true));
+    assert!(
+        denied.as_ref().is_err_and(
+            |why| matches!(why, HostReturn::Denied { reason } if reason.contains("ui.lock"))
+        ),
+        "{denied:?}"
+    );
+    assert_eq!(drawn_lock(PAINTER_MANIFEST, open(false)), Ok(false));
+    assert_eq!(drawn_lock(LOCKER, open(true)), Ok(true));
+    let set = HostCall::new(
+        call::method::UI_SET_SLOT,
+        SetSlot {
+            slot: Slot::Dialog.id().to_owned(),
+            tree: text_tree("plain"),
+            part: None,
+            person: None,
+        },
+    )
+    .expect("a call");
+    assert_eq!(drawn_lock(LOCKER, set), Ok(false), "a set slot never locks");
+}
+
+/// A section's heading takes a colour (`section_colour`, `#rrggbb`), kept on
+/// the mark for the window to draw the heading in.
+#[test]
+fn a_dm_sections_heading_takes_a_colour() {
+    let room = "discord:@me:7";
+    let mark = marked(
+        ROWS_MODIFY,
+        serde_json::json!({ "room": room, "section": "Work", "section_colour": "#ff8800" }),
+    )
+    .expect("fine")
+    .expect("a mark");
+    assert_eq!(mark.section.as_deref(), Some("Work"));
+    assert_eq!(mark.section_colour, Some(0xff88_00));
+    let bad = marked(
+        ROWS_MODIFY,
+        serde_json::json!({ "room": room, "section": "Work", "section_colour": "orange" }),
+    );
+    assert!(
+        bad.as_ref().is_err_and(|why| why.contains("#rrggbb")),
+        "{bad:?}"
+    );
+}

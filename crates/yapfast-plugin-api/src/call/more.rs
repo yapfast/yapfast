@@ -648,6 +648,48 @@ impl UiOpenPage {
     }
 }
 
+/// `ui.hide_parts`, with `ui.modify`: the parts of the window the plugin
+/// hides while it runs, by the ids a manifest's `ui.parts.hide` takes
+/// (`composer.gif`, `composer.sticker`, `composer.emoji`, `composer.plus`,
+/// `timeline.typing`, `sidebar.banner`, `message.actions.reply`,
+/// `message.actions.react`, `message.actions.more`, and the window's panes
+/// `rail`, `sidebar`, `header`, `account.panel`), in place of its last list;
+/// `{}` or an empty list shows them again, as the plugin stopping does. Answers `true`; an id that isn't a part, or one no plugin may hide,
+/// is an error naming it, and nothing changes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiHideParts {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<String>,
+}
+
+impl UiHideParts {
+    /// The most parts one call names: more than the window has.
+    pub const MAX_PARTS: usize = 64;
+}
+
+/// `ui.set_colors`, with `ui.modify`: the theme's colours by token, as a
+/// manifest's `ui.colors` writes them (`#rgb`, `#rrggbb` or `#rrggbbaa`),
+/// laid over the person's theme while the plugin runs, in place of its last;
+/// `{}` takes them back. A colour that would leave text hard to read is left
+/// out as a manifest's is, and the screens no plugin may restyle keep the
+/// person's own. Answers `true`; a token Yapfast has no colour by, a locked
+/// one (the danger tones) or a value that isn't a colour is an error naming
+/// it, and nothing changes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiSetColors {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub colors: std::collections::BTreeMap<String, String>,
+}
+
+/// `ui.colors`, with no capability: the person's theme's colours by token,
+/// each `#rrggbb` (`#rrggbbaa` when it has an alpha), as the theme has them
+/// without any plugin's over it, so a plugin derives its own from them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiColors {}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;

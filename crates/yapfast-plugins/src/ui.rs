@@ -286,10 +286,25 @@ pub enum Part {
     AccountIdentity,
     /// The welcome block at the start of a channel's history.
     TimelineIntro,
+    /// The composer's own buttons: GIFs, stickers and emoji after the field,
+    /// and the + (attach and more) before it. Its field and Send stay.
+    ComposerGif,
+    ComposerSticker,
+    ComposerEmoji,
+    ComposerPlus,
+    /// The window's panes, for a plugin that folds the window down to the
+    /// conversation (CollapsibleUI): the server rail, the channel list, the
+    /// conversation's header and the account panel. Mute and deafen keep
+    /// their shortcuts without the panel; the plugin turning off, or its look
+    /// turned off on its page, brings every pane back.
+    Rail,
+    Sidebar,
+    Header,
+    AccountPanel,
 }
 
 impl Part {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 15] = [
         Self::SidebarBanner,
         Self::TimelineTyping,
         Self::MessageReply,
@@ -297,6 +312,14 @@ impl Part {
         Self::MessageMore,
         Self::AccountIdentity,
         Self::TimelineIntro,
+        Self::ComposerGif,
+        Self::ComposerSticker,
+        Self::ComposerEmoji,
+        Self::ComposerPlus,
+        Self::Rail,
+        Self::Sidebar,
+        Self::Header,
+        Self::AccountPanel,
     ];
 
     pub const fn id(self) -> &'static str {
@@ -308,6 +331,14 @@ impl Part {
             Self::MessageMore => "message.actions.more",
             Self::AccountIdentity => "account.identity",
             Self::TimelineIntro => "timeline.intro",
+            Self::ComposerGif => "composer.gif",
+            Self::ComposerSticker => "composer.sticker",
+            Self::ComposerEmoji => "composer.emoji",
+            Self::ComposerPlus => "composer.plus",
+            Self::Rail => "rail",
+            Self::Sidebar => "sidebar",
+            Self::Header => "header",
+            Self::AccountPanel => "account.panel",
         }
     }
 
@@ -325,6 +356,14 @@ impl Part {
             Self::MessageMore => "a message's More button",
             Self::AccountIdentity => "your name in the account panel",
             Self::TimelineIntro => "a channel's welcome",
+            Self::ComposerGif => "the composer's GIF button",
+            Self::ComposerSticker => "the composer's sticker button",
+            Self::ComposerEmoji => "the composer's emoji button",
+            Self::ComposerPlus => "the composer's + button",
+            Self::Rail => "the server rail",
+            Self::Sidebar => "the channel list",
+            Self::Header => "the conversation's header",
+            Self::AccountPanel => "the account panel",
         }
     }
 
@@ -339,7 +378,8 @@ impl Part {
         )
     }
 
-    const fn bit(self) -> u16 {
+    /// Its bit in a set of parts, as [`UiOverrides::hides`] keeps them.
+    pub const fn bit(self) -> u16 {
         1 << self as u16
     }
 }
@@ -361,7 +401,9 @@ const PROTECTED_PARTS: [&str; 12] = [
     "link.confirm",
 ];
 
-fn protected_part(id: &str) -> bool {
+/// Whether `id` names a part no plugin may hide or replace, as
+/// [`PROTECTED_PARTS`] lists them.
+pub fn protected_part(id: &str) -> bool {
     PROTECTED_PARTS.iter().any(|name| {
         id == name.trim_end_matches('.') || (name.ends_with('.') && id.starts_with(name))
     })
@@ -1115,6 +1157,11 @@ impl UiOverrides {
         self.hidden & part.bit() != 0
     }
 
+    /// Hides `part` too, as a plugin's `ui.hide_parts` asks while it runs.
+    pub fn hide(&mut self, part: Part) {
+        self.hidden |= part.bit();
+    }
+
     pub fn size(&self, size: Size) -> Option<f32> {
         self.sizes
             .iter()
@@ -1403,6 +1450,11 @@ pub struct Tree {
     /// bridge from `ui.open_dialog`'s `subject`.
     #[serde(skip)]
     pub subject: Option<String>,
+    /// A dialog the person can't close (`ui.open_dialog` `lock`, under
+    /// `ui.lock`): the window draws no close button and ignores Escape and
+    /// clicks outside it. Set by the bridge, never by the tree's JSON.
+    #[serde(skip)]
+    pub lock: bool,
     /// What a click on a toast does, when `ui.toast` named a room or an id:
     /// set by the bridge, never by the tree's JSON.
     #[serde(skip)]

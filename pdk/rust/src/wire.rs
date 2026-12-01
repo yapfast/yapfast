@@ -506,6 +506,9 @@ pub mod method {
     pub const VOICE_DECLINE: &str = "voice.decline";
     pub const VOICE_IGNORE_CALL: &str = "voice.ignore_call";
     pub const UI_OPEN_PAGE: &str = "ui.open_page";
+    pub const UI_HIDE_PARTS: &str = "ui.hide_parts";
+    pub const UI_SET_COLORS: &str = "ui.set_colors";
+    pub const UI_COLORS: &str = "ui.colors";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.

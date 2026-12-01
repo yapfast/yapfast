@@ -289,6 +289,13 @@ pub mod method {
     /// Opens one of Yapfast's own pages (friends, requests, DMs, favourites,
     /// Settings): behind a click, or once at start with `startup.open`.
     pub const UI_OPEN_PAGE: &str = "ui.open_page";
+    /// Hides parts of the window while the plugin runs: `ui.modify`.
+    pub const UI_HIDE_PARTS: &str = "ui.hide_parts";
+    /// Lays colours over the person's theme while the plugin runs:
+    /// `ui.modify`.
+    pub const UI_SET_COLORS: &str = "ui.set_colors";
+    /// The person's theme's colours, as they are.
+    pub const UI_COLORS: &str = "ui.colors";
 
     /// Every name above, in the order they are declared.
     ///
@@ -297,7 +304,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 172] = [
+    pub const ALL: [&str; 175] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -470,6 +477,9 @@ pub mod method {
         VOICE_DECLINE,
         VOICE_IGNORE_CALL,
         UI_OPEN_PAGE,
+        UI_HIDE_PARTS,
+        UI_SET_COLORS,
+        UI_COLORS,
     ];
 
     /// The Spotify calls, which share one capability.
@@ -1838,6 +1848,11 @@ pub struct MarkRow {
     pub muted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
+    /// The colour the section's heading is drawn in, `#rrggbb`, as PinDMs
+    /// shows a category's name in its colour; the first mark that names one
+    /// for a section wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section_colour: Option<String>,
 }
 
 impl MarkRow {
@@ -2013,6 +2028,11 @@ pub struct OpenDialog {
     /// The open conversation when left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subject: Option<String>,
+    /// A dialog the person can't close: no close button, and Escape and a
+    /// click outside do nothing, until the plugin takes it back
+    /// (`ui.clear_slot` on `dialog`) or is turned off. Needs `ui.lock`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lock: bool,
 }
 
 /// `app.version` and `app.locale`'s answer.

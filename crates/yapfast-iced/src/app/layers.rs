@@ -656,7 +656,8 @@ impl App {
             Layer::PluginConsent if self.leaving.is_some() => crate::dialogs::leave(self, false),
             #[cfg(feature = "plugins")]
             Layer::PluginConsent => crate::dialogs::close_sign_in(self),
-            // Escape dismisses the first plugin's dialog.
+            // Escape dismisses the first plugin's dialog, unless the plugin
+            // locked it (`ui.lock`): that one stays until it lets go.
             #[cfg(feature = "plugins")]
             Layer::PluginDialog => {
                 let first = self
@@ -668,6 +669,7 @@ impl App {
                         slots
                             .drawn(yapfast_core::plugins::slots::Slot::Dialog)
                             .next()
+                            .filter(|drawn| !drawn.tree.lock)
                             .map(|drawn| slots.names()[drawn.plugin].id.clone())
                     });
                 match first {

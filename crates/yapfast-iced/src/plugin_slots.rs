@@ -718,14 +718,31 @@ fn leads_itself(tree: &Tree) -> bool {
 /// past the window's height. The title is the drawing's first row when that
 /// is a title or a heading alone, else the plugin's name. Several plugins'
 /// dialogs show one at a time, the first to ask first; a click outside or
-/// Escape dismisses it.
+/// Escape dismisses it. A locked one (`ui.open_dialog` `lock`, under
+/// `ui.lock`) has no close button and neither closes it: it stays until the
+/// plugin takes it back or is turned off (Settings > Plugins lies under it,
+/// so the person reaches that from the window's own menu).
 pub fn dialog<'a>(ctx: Ctx<'a>, subject: &'a str) -> Option<Element<'a, Message>> {
     let (drawn, plugin) = shown(ctx, Slot::Dialog).into_iter().next()?;
     // What the plugin said its dialog is about, else the conversation.
     let subject = drawn.tree.subject.as_deref().unwrap_or(subject);
-    let close = dismissed(&plugin.id, Slot::Dialog);
+    let close = if drawn.tree.lock {
+        Message::Nothing
+    } else {
+        dismissed(&plugin.id, Slot::Dialog)
+    };
     let paint = ctx.plugin_kept.paint(ctx, plugin, Slot::Dialog);
     let label = format!("Close \u{b7} {}", credit_line(&plugin.name));
+    // A locked dialog's head is its title alone: nothing to close it with.
+    let head_of = |title: Element<'a, Message>| -> Element<'a, Message> {
+        if drawn.tree.lock {
+            row![container(title).width(Length::Fill).clip(true)]
+                .align_y(Alignment::Center)
+                .into()
+        } else {
+            ctx.look.dialog_head_of(title, close.clone(), label.clone())
+        }
+    };
     let (head, rest) = match heading_row(&drawn.tree) {
         // The drawing's own heading is the dialog's title: its words in
         // their own colours, a picture before them, nothing said twice.
@@ -746,17 +763,11 @@ pub fn dialog<'a>(ctx: Ctx<'a>, subject: &'a str) -> Option<Element<'a, Message>
                     ),
                 });
             }
-            (
-                ctx.look.dialog_head_of(title.into(), close.clone(), label),
-                rest,
-            )
+            (head_of(title.into()), rest)
         }
         None => {
             let (title, rest) = titled(&drawn.tree, &plugin.name, false);
-            (
-                ctx.look.dialog_head_saying(title, close.clone(), label),
-                rest,
-            )
+            (head_of(ctx.look.dialog_title(title, None)), rest)
         }
     };
     let mut body = vec![head];
@@ -1443,6 +1454,16 @@ pub fn row_section(state: &yapfast_core::application::AppState, room: &str) -> O
     slots
         .marks_rows()
         .then(|| slots.row_section(room).map(str::to_owned))
+        .flatten()
+}
+
+/// The colour a plugin draws a DM section's heading in (`ui.mark_row`
+/// `section_colour`).
+pub fn section_colour(state: &yapfast_core::application::AppState, section: &str) -> Option<u32> {
+    let slots = state.plugin_slots.as_deref()?;
+    slots
+        .marks_rows()
+        .then(|| slots.section_colour(section))
         .flatten()
 }
 

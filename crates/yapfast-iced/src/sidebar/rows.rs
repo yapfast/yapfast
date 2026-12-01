@@ -99,8 +99,12 @@ pub enum SideRow {
         requests: bool,
         badge: String,
     },
-    /// "Direct Messages", with its buttons.
-    DmHeading,
+    /// "Direct Messages", with its buttons; `below` when a plugin's sections
+    /// (`ui.mark_row` `section`) sit above it, a gap over it as PinDMs moves
+    /// Discord's header under its categories.
+    DmHeading {
+        below: bool,
+    },
     /// Browse Channels, at the top of a Community server's list.
     Browse {
         open: bool,
@@ -124,7 +128,7 @@ impl SideRow {
     pub fn key(&self) -> String {
         match self {
             SideRow::Screens { .. } => "screens".into(),
-            SideRow::DmHeading => "dm-heading".into(),
+            SideRow::DmHeading { .. } => "dm-heading".into(),
             SideRow::Browse { .. } => "browse".into(),
             SideRow::Pinned => "pinned".into(),
             SideRow::PinnedEnd => "pinned-end".into(),
@@ -145,7 +149,8 @@ impl SideRow {
         };
         gap + match self {
             SideRow::Screens { .. } => 9.0 + link_height(true) + GAP + link_height(true) + 6.0,
-            SideRow::DmHeading => 40.0,
+            // Under a plugin's sections it keeps a gap over it.
+            SideRow::DmHeading { below } => 40.0 + if *below { GAP * 4.0 } else { 0.0 },
             SideRow::Browse { .. } => 6.0 + link_height(false) + 6.0,
             SideRow::Pinned => 36.0,
             SideRow::PinnedEnd => 9.0,
@@ -334,8 +339,14 @@ pub fn sidebar_in(
                 badge: count_badge(crate::friends::waiting(state) as u64),
             });
         }
-        if !state.preview {
-            rows.push(SideRow::DmHeading);
+        // The heading goes under a plugin's sections when there are any
+        // (pushed as the first DM outside them comes, or last).
+        #[cfg(feature = "plugins")]
+        let sectioned = crate::plugin_slots::sections_rows(state);
+        #[cfg(not(feature = "plugins"))]
+        let sectioned = false;
+        if !state.preview && !sectioned {
+            rows.push(SideRow::DmHeading { below: false });
         }
         listed.retain(|room| {
             !room.request && room.category != discord::REQUESTS && room.category != discord::SPAM
@@ -386,6 +397,9 @@ pub fn sidebar_in(
     let mut dm_section: Option<String> = None;
     #[cfg(feature = "plugins")]
     let mut dm_under_fold = false;
+    // Whether "Direct Messages" still waits to go under the sections.
+    #[cfg(feature = "plugins")]
+    let mut dm_heading_due = direct && crate::plugin_slots::sections_rows(state);
     let server = match navigation {
         Navigation::Server(id) => state.servers.iter().find(|server| &server.id == id),
         Navigation::DirectMessages | Navigation::Favorites => None,
@@ -495,6 +509,12 @@ pub fn sidebar_in(
             let section = crate::plugin_slots::row_section(state, &room.id);
             if section != dm_section {
                 dm_under_fold = false;
+                // The first DM outside the sections: Discord's own heading
+                // over it, a gap above, as PinDMs has it.
+                if section.is_none() && dm_heading_due {
+                    rows.push(SideRow::DmHeading { below: true });
+                    dm_heading_due = false;
+                }
                 if let Some(name) = &section {
                     let fold = format!("plugin:{name}");
                     dm_under_fold = dm_folded.is_some_and(|folded| folded.contains(&fold));
@@ -533,6 +553,11 @@ pub fn sidebar_in(
         rows.push(SideRow::Room(Box::new(room_row(
             state, room, dark, &posts, &spots,
         ))));
+    }
+    // Every DM is in a section: Discord's heading closes the list.
+    #[cfg(feature = "plugins")]
+    if dm_heading_due {
+        rows.push(SideRow::DmHeading { below: true });
     }
     if !direct && query.is_empty() {
         rows.extend(

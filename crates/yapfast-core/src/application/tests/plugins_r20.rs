@@ -396,3 +396,114 @@ fn a_plugins_notification_held_for_a_toast_gate_shows_as_answered() {
         .is_empty()
     );
 }
+
+/// A plugin hides parts of the window and colours it while it runs, as its
+/// manifest could: the parts are the closed list, the colours Yapfast's
+/// tokens, one wrong id or value refuses the call, and `{}` takes each back.
+/// `ui.colors` answers the person's theme as the window reported it.
+#[test]
+fn a_plugin_hides_parts_and_sets_colours_while_it_runs() {
+    use crate::plugins::bridge::more_calls::MoreCall;
+    use crate::plugins::slots::Slots;
+    use crate::plugins::ui::{Part, PluginName};
+    use yapfast_plugin_api::call::{HostReturn, UiColors, UiHideParts, UiSetColors};
+    let plugin = yapfast_plugin_api::PluginId::parse("com.example.looks").expect("an id");
+    let mut app = Application::default();
+    app.state.plugin_slots = Some(Box::new(Slots::new(vec![PluginName {
+        id: plugin.to_string(),
+        name: "Looks".into(),
+    }])));
+    let hide = |app: &mut Application, parts: &[&str]| {
+        app.plugins_more_call(
+            &plugin,
+            MoreCall::UiHideParts(UiHideParts {
+                parts: parts.iter().map(|part| (*part).to_owned()).collect(),
+            }),
+        )
+    };
+    for (wrong, why) in [
+        ("composer.send", "no plugin can hide"),
+        ("account.identity", "can't be hidden"),
+        ("timeline.gone", "isn't a part"),
+    ] {
+        let (effects, answer) = hide(&mut app, &["composer.gif", wrong]);
+        assert!(effects.is_empty());
+        assert!(
+            matches!(&answer, HostReturn::Error { message } if message.contains(why)),
+            "{wrong}: {answer:?}"
+        );
+        assert!(app.plugin_hidden_parts().is_empty(), "nothing changed");
+    }
+    let (effects, answer) = hide(
+        &mut app,
+        &["composer.gif", "composer.sticker", "composer.gif"],
+    );
+    assert!(matches!(answer, HostReturn::Ok(_)));
+    assert!(
+        effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Plugin(super::plugins::Effect::Interface))),
+        "the window builds its overrides again"
+    );
+    assert_eq!(
+        app.plugin_hidden_parts(),
+        [
+            (Part::ComposerGif, plugin.to_string()),
+            (Part::ComposerSticker, plugin.to_string()),
+        ]
+    );
+    let (effects, _) = hide(&mut app, &["composer.gif", "composer.sticker"]);
+    assert!(effects.is_empty(), "the same list changes nothing");
+    let (_, answer) = hide(&mut app, &[]);
+    assert!(matches!(answer, HostReturn::Ok(_)));
+    assert!(app.plugin_hidden_parts().is_empty(), "taken back");
+
+    let colour = |app: &mut Application, colours: &[(&str, &str)]| {
+        app.plugins_more_call(
+            &plugin,
+            MoreCall::UiSetColors(UiSetColors {
+                colors: colours
+                    .iter()
+                    .map(|(token, value)| ((*token).to_owned(), (*value).to_owned()))
+                    .collect(),
+            }),
+        )
+    };
+    for (token, value, why) in [
+        ("danger", "#ff0000", "warnings use"),
+        ("tomato", "#ff0000", "no colour named"),
+        ("accent", "red", "isn't #rgb"),
+    ] {
+        let (_, answer) = colour(&mut app, &[("link", "#7aa2ff"), (token, value)]);
+        assert!(
+            matches!(&answer, HostReturn::Error { message } if message.contains(why)),
+            "{token}: {answer:?}"
+        );
+        assert!(app.plugin_colours().is_empty(), "nothing changed");
+    }
+    let (effects, answer) = colour(&mut app, &[("accent", "#7aa2ff"), ("shimmer", "#ffffff10")]);
+    assert!(matches!(answer, HostReturn::Ok(_)));
+    assert_eq!(effects.len(), 1);
+    assert_eq!(
+        app.plugin_colours(),
+        [
+            ("accent", 0xff7a_a2ff, plugin.to_string()),
+            ("shimmer", 0x10ff_ffff, plugin.to_string()),
+        ]
+    );
+    let (_, answer) = colour(&mut app, &[]);
+    assert!(matches!(answer, HostReturn::Ok(_)));
+    assert!(app.plugin_colours().is_empty(), "taken back");
+
+    // The person's theme, as the window reported it, with an alpha where
+    // it has one.
+    app.dispatch(Action::ThemeColours(vec![
+        ("accent".into(), 0xff7a_a2ff),
+        ("shimmer".into(), 0x10ff_ffff),
+    ]));
+    let (_, answer) = app.plugins_more_call(&plugin, MoreCall::UiColors(UiColors {}));
+    assert_eq!(
+        answer,
+        HostReturn::Ok(serde_json::json!({ "accent": "#7aa2ff", "shimmer": "#ffffff10" }))
+    );
+}

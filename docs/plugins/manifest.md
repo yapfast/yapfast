@@ -434,8 +434,8 @@ capability; without it nothing in the section applies. Its four parts:
 | Field | What it changes |
 | --- | --- |
 | `menu` | A built-in menu row: `target`, `row` (the built-in row's id), and `hide`, `label`, `before` or `after`. A row is hidden, relabelled, or moved before or after another; not before and after both |
-| `parts` | `hide` and `replace`, each a list of part ids such as `sidebar.banner` or `message.actions.react` |
-| `colors` | Theme tokens by name, as `#rgb`, `#rrggbb` or `#rrggbbaa` |
+| `parts` | `hide` and `replace`, each a list of part ids such as `sidebar.banner`, `message.actions.react` or `composer.gif` ([the list](interface.md#the-manifests-interface-changes)); `ui.hide_parts` hides them at run time |
+| `colors` | Theme tokens by name, as `#rgb`, `#rrggbb` or `#rrggbbaa`; `ui.set_colors` sets them at run time, `ui.colors` reads the person's |
 | `sizes` | Sizes by name, in logical pixels, each clamped to its range |
 
 The rows, parts, colours and sizes a plugin may name are closed lists, and a

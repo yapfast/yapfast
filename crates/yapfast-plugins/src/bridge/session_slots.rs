@@ -49,6 +49,19 @@ impl Session {
         request: SetSlot,
         subject: Option<String>,
     ) -> HostReturn {
+        self.paint_slot_locked(plugin, parts, request, subject, false)
+    }
+
+    /// [`Self::paint_slot_about`] for a dialog the person can't close
+    /// (`lock`), which the caller checked `ui.lock` for.
+    pub(super) fn paint_slot_locked(
+        &mut self,
+        plugin: &PluginId,
+        parts: &[PartDecl],
+        request: SetSlot,
+        subject: Option<String>,
+        lock: bool,
+    ) -> HostReturn {
         let Some(slot) = Slot::from_id(&request.slot) else {
             let named: Vec<&str> = Slot::ALL
                 .into_iter()
@@ -112,6 +125,7 @@ impl Session {
         } else {
             subject.filter(|subject| !subject.is_empty() && subject.len() <= 512)
         };
+        tree.lock = lock && slot == Slot::Dialog;
         self.painting.queue(
             Instant::now(),
             slots::Output::SetSlot {
@@ -645,6 +659,13 @@ pub(super) fn row_mark(request: &call::MarkRow) -> Result<slots::RowMark, String
             "section",
             call::MarkRow::SECTION_CHARS,
         )?,
+        section_colour: match request.section_colour.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(code) => Some(
+                yapfast_plugin_api::text::colour(code)
+                    .ok_or_else(|| format!("its section_colour `{code}` isn't `#rrggbb`"))?,
+            ),
+        },
     })
 }
 
