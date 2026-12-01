@@ -309,6 +309,7 @@ mod people;
 mod pickers;
 #[cfg(all(feature = "plugins", feature = "discord"))]
 mod plugins_more;
+#[cfg(all(feature = "plugins", feature = "discord"))]
 mod plugins_privacy;
 #[cfg(all(feature = "plugins", feature = "discord"))]
 mod plugins_r19;

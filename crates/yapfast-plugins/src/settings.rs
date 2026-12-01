@@ -1818,7 +1818,7 @@ fn write_at(path: &Path, values: &Values) -> std::io::Result<()> {
     // A key the manifest no longer declares stays in the file, so a plugin
     // that renamed a setting still reads the old value with `settings.saved`.
     let mut json = values.to_json();
-    if let (Json::Object(written), Ok(text)) = (&mut json, std::fs::read_to_string(&path))
+    if let (Json::Object(written), Ok(text)) = (&mut json, std::fs::read_to_string(path))
         && let Ok(Json::Object(saved)) = serde_json::from_str::<Json>(&text)
     {
         for (key, value) in saved {
@@ -1827,7 +1827,7 @@ fn write_at(path: &Path, values: &Values) -> std::io::Result<()> {
     }
     let mut bytes = serde_json::to_vec_pretty(&json).map_err(std::io::Error::other)?;
     bytes.push(b'\n');
-    if std::fs::read(&path).is_ok_and(|stored| stored == bytes) {
+    if std::fs::read(path).is_ok_and(|stored| stored == bytes) {
         return Ok(());
     }
     let directory = path.parent().expect("the path has a folder");
@@ -1835,7 +1835,7 @@ fn write_at(path: &Path, values: &Values) -> std::io::Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(directory)?;
     file.write_all(&bytes)?;
     file.as_file().sync_all()?;
-    file.persist(&path).map_err(|error| error.error)?;
+    file.persist(path).map_err(|error| error.error)?;
     Ok(())
 }
 
