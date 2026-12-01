@@ -1072,6 +1072,7 @@ fn server_rooms(
             }),
         boosts: server.boost_bar.then_some(server.boosts),
         premium_tier: (server.premium_tier > 0).then_some(server.premium_tier),
+        boost_count: server.boosts,
         events: server
             .events
             .iter()

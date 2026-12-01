@@ -35,6 +35,8 @@ pub enum Layer {
     NewDm,
     Poll,
     LinkDialog,
+    /// A server's Server Boosts dialog.
+    Boosts,
     ServerDialog,
     /// A search's Filters dialog.
     SearchFilters,
@@ -73,7 +75,7 @@ pub enum Layer {
 }
 
 /// Every layer, in the order they take keys and Escape.
-const LAYERS: [Layer; 43] = [
+const LAYERS: [Layer; 44] = [
     Layer::Inbox,
     Layer::Mfa,
     Layer::ManageAccounts,
@@ -85,6 +87,7 @@ const LAYERS: [Layer; 43] = [
     Layer::NewDm,
     Layer::Poll,
     Layer::LinkDialog,
+    Layer::Boosts,
     Layer::ServerDialog,
     Layer::SearchFilters,
     Layer::StatusEditor,
@@ -173,6 +176,7 @@ impl Layer {
                 | Layer::NewDm
                 | Layer::Poll
                 | Layer::LinkDialog
+                | Layer::Boosts
                 | Layer::ServerDialog
                 | Layer::SearchFilters
                 | Layer::StatusEditor
@@ -279,6 +283,7 @@ impl App {
             Layer::NewDm => state.new_dm.is_some(),
             Layer::Poll => state.poll_draft.is_some(),
             Layer::LinkDialog => crate::link_dialogs::is_open(state),
+            Layer::Boosts => self.sidebar.boosts_open,
             Layer::SearchFilters => crate::search_filters::is_open(self),
             Layer::ServerDialog => crate::server_dialogs::is_open(state),
             Layer::StatusEditor => state.status_editor.is_some(),
@@ -632,6 +637,7 @@ impl App {
                 crate::search_filters::update(self, crate::search_filters::FiltersEvent::Close)
             }
             Layer::Leaving => crate::dialogs::leave(self, false),
+            Layer::Boosts => crate::sidebar::update(self, crate::sidebar::Event::Boosts(false)),
             Layer::Menu => {
                 self.win.menu = None;
                 crate::composer::refocus(self)
