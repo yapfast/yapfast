@@ -690,14 +690,6 @@ fn the_inbox_asks_for_a_rooms_unread_messages_after_its_read_mark_without_readin
         "nothing opens or reads"
     );
     assert_eq!(app.state.unreads.get(general), Some(&Some(Ok(page))));
-    // New messages since: asked for again.
-    assert!(matches!(
-        app.dispatch(Action::ReloadUnreads(general.into()))
-            .as_slice(),
-        [Effect::Backend(Command::Discord(
-            DiscordCommand::Unreads { .. }
-        ))]
-    ));
     // Marking it read lets go of its messages; ones still on their way go
     // too, and Undo makes it unread from where it was.
     app.dispatch(Action::MarkRead(general.into()));

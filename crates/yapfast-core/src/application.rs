@@ -2114,8 +2114,6 @@ pub enum Action {
     /// Asks for these rooms' unread messages for the inbox's Unreads tab,
     /// those not asked for already, without opening or reading them.
     LoadUnreads(Vec<String>),
-    /// Asks for a room's unread messages again, as new ones came since.
-    ReloadUnreads(String),
     /// The Unreads tab closed: its messages go.
     ForgetUnreads,
     /// Undoes the inbox's Mark As Read of a Discord room: unread again
@@ -3998,10 +3996,6 @@ impl Application {
             Action::ShowPins(shown) => self.show_pins(shown),
             Action::Peek(room) => self.peek(room),
             Action::LoadUnreads(rooms) => self.load_unreads(rooms),
-            Action::ReloadUnreads(room) => {
-                self.state.unreads.remove(&room);
-                self.load_unreads(vec![room])
-            }
             Action::UndoMarkRead {
                 room,
                 last_read,

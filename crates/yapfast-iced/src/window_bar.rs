@@ -172,12 +172,11 @@ pub struct Inbox {
     /// those that came, laid out once.
     pub blocks: Vec<crate::unreads::Block>,
     pub shown: std::collections::HashMap<String, crate::unreads::Shown>,
-    /// How many of `blocks` were asked for, how many of those are on their
-    /// way, and each asked room's unread count then, which a new message
-    /// passes.
+    /// How many of `blocks` were asked for, and how many of those are on
+    /// their way. A room's messages are asked for once while the tab is
+    /// open: as Discord's, those that come after are left for the next.
     pub asked: usize,
     pub waiting: usize,
-    pub asked_unread: std::collections::HashMap<String, u64>,
     /// The rooms folded, as `layout.json` keeps them.
     pub folded: std::collections::HashSet<String>,
     /// The room the keyboard is on, by its place in `blocks`.
@@ -756,38 +755,19 @@ fn unreads_sync(app: &mut App) {
         app.inbox.as_mut().expect("open").asked = crate::unreads::ASK_FIRST;
     }
     let asked = app.inbox.as_ref().expect("open").asked.min(blocks.len());
-    // First what to ask for: those never asked, and those with new
-    // messages since they were.
-    let (ask, reload): (Vec<&crate::unreads::Block>, Vec<&crate::unreads::Block>) = {
-        let (state, inbox) = (app.client.state(), app.inbox.as_ref().expect("open"));
-        let ask = blocks[..asked]
+    // First what to ask for: those never asked. Messages that come after
+    // aren't asked for again while the tab is open, as Discord's shows those
+    // up to the newest unread as it opened.
+    let ask: Vec<String> = {
+        let state = app.client.state();
+        blocks[..asked]
             .iter()
             .filter(|block| !state.unreads.contains_key(&block.room))
-            .collect();
-        let reload = blocks[..asked]
-            .iter()
-            .filter(|block| {
-                matches!(state.unreads.get(&block.room), Some(Some(_)))
-                    && inbox
-                        .asked_unread
-                        .get(&block.room)
-                        .is_some_and(|&then| block.unread > then)
-            })
-            .collect();
-        (ask, reload)
+            .map(|block| block.room.clone())
+            .collect()
     };
-    let record: Vec<(String, u64)> = ask
-        .iter()
-        .chain(&reload)
-        .map(|block| (block.room.clone(), block.unread))
-        .collect();
-    let ask: Vec<String> = ask.into_iter().map(|block| block.room.clone()).collect();
-    let reload: Vec<String> = reload.into_iter().map(|block| block.room.clone()).collect();
     if !ask.is_empty() {
         app.client.dispatch(Action::LoadUnreads(ask));
-    }
-    for room in reload {
-        app.client.dispatch(Action::ReloadUnreads(room));
     }
     // Then what came, laid out once; the preview's comes at once.
     let state = app.client.state();
@@ -804,9 +784,6 @@ fn unreads_sync(app: &mut App) {
         }
     }
     let inbox = app.inbox.as_mut().expect("open");
-    for (room, unread) in record {
-        inbox.asked_unread.insert(room, unread);
-    }
     inbox.waiting = waiting;
     inbox.shown = made;
     let visible = crate::unreads::visible(&blocks, &inbox.shown, &inbox.folded).count();
@@ -839,7 +816,6 @@ fn mark_read(app: &mut App, room: &str) {
     app.client.dispatch(Action::MarkRead(room.to_owned()));
     if let Some(inbox) = &mut app.inbox {
         inbox.read.insert(room.to_owned(), last_read.clone());
-        inbox.asked_unread.remove(room);
         if let Some(last_read) = last_read {
             inbox.undo.push((room.to_owned(), last_read, mentions));
         }
