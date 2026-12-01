@@ -925,42 +925,61 @@ fn the_account_cards_carets_sit_at_the_middle_of_their_toggles() {
     }
 }
 
-/// Under the narrowest sidebar the name keeps its room: the carets go, the
-/// name is cut rather than drawn over the buttons, and the mic's menu
-/// stays on a right click.
+/// Under the narrowest sidebar the buttons keep their carets, as
+/// Discord's, and the name is cut to what they leave rather than drawn
+/// over them; a right click on the mic opens its menu too.
 #[test]
-fn a_narrow_account_card_gives_the_name_the_room() {
+fn a_narrow_account_card_cuts_the_name_and_keeps_the_carets() {
     use crate::call::{Event, Popup};
     let (mut app, _folder) = preview();
     app.account.name = "a name far too long for the card".into();
-    // The stock rail (72 px) and the narrowest sidebar (180 px).
+    // The stock rail (72 px) and the narrowest sidebar (180 px): the card
+    // is 236 px from 8 px in, its controls end 14 px from its end, the
+    // cog, then both devices' 32 px toggles and 20 px carets 5 px apart,
+    // so the mic is the 32 px from 84 px and its caret the 20 px after.
+    let at = |x: f32, right: bool| -> Vec<Message> {
+        let mut ui = account_card_at(&app, 252.0);
+        ui.point_at(iced::Point::new(x, crate::account::HEIGHT / 2.0));
+        if right {
+            ui.simulate([
+                iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+                    iced::mouse::Button::Right,
+                )),
+                iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+                    iced::mouse::Button::Right,
+                )),
+            ]);
+        } else {
+            ui.simulate(iced_test::simulator::click());
+        }
+        ui.into_messages().collect()
+    };
     let mut ui = account_card_at(&app, 252.0);
-    let name = ui.find("a name far too long for the card");
-    assert!(name.is_err(), "the name is cut");
-    // The card is 236 px from 8 px in; its three buttons, without their
-    // carets, end 14 px from its end, 5 px apart: the mic is the first,
-    // from 124 px, and the headphones follow it at once.
-    ui.point_at(iced::Point::new(140.0, crate::account::HEIGHT / 2.0));
-    ui.simulate([
-        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
-            iced::mouse::Button::Right,
-        )),
-        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
-            iced::mouse::Button::Right,
-        )),
-    ]);
     assert!(
-        ui.into_messages()
-            .any(|message| matches!(message, Message::Call(Event::Open(Popup::Input)))),
+        ui.find("a name far too long for the card").is_err(),
+        "the name is cut"
+    );
+    let input = |messages: Vec<Message>| {
+        messages
+            .iter()
+            .any(|message| matches!(message, Message::Call(Event::Open(Popup::Input))))
+    };
+    assert!(
+        input(at(100.0, true)),
         "the mic's right click opens its menu"
     );
-    let mut ui = account_card_at(&app, 252.0);
-    ui.point_at(iced::Point::new(166.0, crate::account::HEIGHT / 2.0));
-    ui.simulate(iced_test::simulator::click());
+    assert!(input(at(126.0, false)), "the mic's caret stays");
     assert!(
-        ui.into_messages()
-            .any(|message| matches!(message, Message::Account(crate::account::Event::Deafen))),
-        "no caret between them"
+        at(183.0, false)
+            .iter()
+            .any(|message| matches!(message, Message::Call(Event::Open(Popup::Output)))),
+        "the headphones' caret stays"
+    );
+    assert!(
+        at(214.0, false)
+            .iter()
+            .any(|message| matches!(message, Message::Settings(_))),
+        "the cog stays on the card"
     );
 }
 

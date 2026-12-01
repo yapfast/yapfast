@@ -216,10 +216,9 @@ build, a dot instead: the accent in the preview, green online, grey
 offline), the name and status (the username under the
 pointer), with the account's nameplate filling the card (`PlateRow::account`:
 .4 strong, .6 and playing under the pointer, its palette from .1 to .4), and
-the mic, headphones and Settings. The name and status are cut with "…",
-as Discord's, and where the buttons would leave them less than 80 px the
-carets go (Discord keeps them), the menus staying on a right click of
-the mic and the headphones. The avatar and the name open the
+the mic, headphones and Settings. As Discord's, the buttons keep their
+carets at every width and the name and status are cut with "…" to what
+they leave. The avatar and the name open the
 status's popover once Discord is linked. Right-click the account avatar
 in the dock or click the larger avatar in the popover to open it in the
 image viewer. Without a linked Discord account, clicking the dock avatar

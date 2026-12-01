@@ -28,21 +28,6 @@ pub const HEIGHT: f32 = 57.0;
 pub const INSET: f32 = 8.0;
 /// The avatar on the card.
 const AVATAR: f32 = 40.0;
-/// The least room the name and status get before the buttons' carets go.
-const NAME_LEAST: f32 = 80.0;
-/// A button of the card's, a device's caret, the gap between the parts
-/// and between the devices, and the room after the last button.
-const BUTTON: f32 = 32.0;
-const CARET: f32 = 20.0;
-const GAP: f32 = 5.0;
-const CONTROLS_GAP: f32 = 5.0;
-const RIGHT: f32 = 14.0;
-
-/// The gaps between the card's buttons: mic, headphones, Reconnect when
-/// offline, Settings.
-fn controls_gap(offline: bool) -> f32 {
-    CONTROLS_GAP * if offline { 3.0 } else { 2.0 }
-}
 
 /// What the card shows of the account.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -284,12 +269,11 @@ pub fn update(app: &mut App, event: Event) -> iced::Task<Message> {
     app.sync()
 }
 
-/// The card's row at `width`: the avatar, the name over its status line,
-/// then the mic, the headphones and Settings. The name is cut with "…",
-/// as Discord's; where the buttons would leave it less than
-/// [`NAME_LEAST`], the carets go, which Discord's don't (each device's
-/// menu stays on a right click of its button, as in Discord).
-fn card_row<'a>(ctx: crate::ctx::Ctx<'a>, width: f32) -> Element<'a, Message> {
+/// The card, inset from the rail's and the sidebar's edges: the avatar,
+/// the name over its status line, then the mic, the headphones and
+/// Settings. As Discord's, the buttons keep their carets at every width
+/// and the name is cut with "…" to what they leave.
+pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let theme = ctx.look.theme;
     let account = ctx.account;
     let pointed = ctx.account_pointed;
@@ -374,12 +358,6 @@ fn card_row<'a>(ctx: crate::ctx::Ctx<'a>, width: f32) -> Element<'a, Message> {
             .interaction(iced::mouse::Interaction::Pointer),
         None => names,
     };
-    // What the buttons take with their carets; narrower, the carets go.
-    let offline = !ctx.state.preview && !ctx.state.online;
-    let face_width = if hide_avatar { 14.0 } else { 50.0 };
-    let buttons = if offline { 4.0 } else { 3.0 } * BUTTON + 2.0 * CARET;
-    let carets =
-        width - face_width - buttons - controls_gap(offline) - 2.0 * GAP - RIGHT >= NAME_LEAST;
     let join = (
         ctx.layout.unmute_on_join.unwrap_or(true),
         ctx.layout.deafen_on_join,
@@ -442,36 +420,27 @@ fn card_row<'a>(ctx: crate::ctx::Ctx<'a>, width: f32) -> Element<'a, Message> {
     // measured over a nameplate, 20% of a near-black red, which on the
     // plain panel reads as the same step down, with the faint seam
     // Discord draws between the toggle and its caret.
-    let dimmed =
-        |on: bool, pair: iced::widget::Row<'a, Message>, seam: bool| -> Element<'a, Message> {
-            if !on {
-                return pair.into();
-            }
-            if !seam {
-                let dark = iced::Color::from_rgba8(0x1e, 0, 0, 0.2);
-                return container(pair)
+    let dimmed = |on: bool, pair: iced::widget::Row<'a, Message>| -> Element<'a, Message> {
+        if !on {
+            return pair.into();
+        }
+        let dark = iced::Color::from_rgba8(0x1e, 0, 0, 0.2);
+        let seam = iced::Color::from_rgba8(0, 0, 0, 0.15);
+        stack![
+            container(pair)
+                .height(32)
+                .align_y(Alignment::Center)
+                .style(move |_| rounded(dark, 4)),
+            row![
+                Space::new().width(32),
+                container(Space::new())
+                    .width(1)
                     .height(32)
-                    .align_y(Alignment::Center)
-                    .style(move |_| rounded(dark, 4))
-                    .into();
-            }
-            let dark = iced::Color::from_rgba8(0x1e, 0, 0, 0.2);
-            let seam = iced::Color::from_rgba8(0, 0, 0, 0.15);
-            stack![
-                container(pair)
-                    .height(32)
-                    .align_y(Alignment::Center)
-                    .style(move |_| rounded(dark, 4)),
-                row![
-                    Space::new().width(32),
-                    container(Space::new())
-                        .width(1)
-                        .height(32)
-                        .style(move |_| fill(seam)),
-                ],
-            ]
-            .into()
-        };
+                    .style(move |_| fill(seam)),
+            ],
+        ]
+        .into()
+    };
     let toggles = !account.in_call || account.ready;
     let toggle = |event| toggles.then_some(Message::Account(event));
     // In a call, a gel theme's mute and deafen are gel buttons (the
@@ -501,34 +470,41 @@ fn card_row<'a>(ctx: crate::ctx::Ctx<'a>, width: f32) -> Element<'a, Message> {
         };
         gel.unwrap_or_else(|| tinted_button(ctx, icon, label, alert(on), glyph, message))
     };
-    let mut mic_pair = row![ctx.popup_on_right_click(
-        device(mic, mic_label, account.shown_muted(join), 20, Event::Mute),
-        crate::call::Popup::Input
-    )]
-    .align_y(Alignment::Center);
-    let mut ear_pair = row![ctx.popup_on_right_click(
-        device(
-            ear,
-            ear_label,
-            account.shown_deafened(join),
-            21,
-            Event::Deafen
-        ),
-        crate::call::Popup::Output
-    )]
-    .align_y(Alignment::Center);
-    if carets {
-        mic_pair = mic_pair.push(caret("Input options", crate::call::Popup::Input));
-        ear_pair = ear_pair.push(caret("Output options", crate::call::Popup::Output));
-    }
     let controls = row![
-        dimmed(account.shown_muted(join), mic_pair, carets),
-        dimmed(account.shown_deafened(join), ear_pair, carets),
+        dimmed(
+            account.shown_muted(join),
+            row![
+                ctx.popup_on_right_click(
+                    device(mic, mic_label, account.shown_muted(join), 20, Event::Mute),
+                    crate::call::Popup::Input
+                ),
+                caret("Input options", crate::call::Popup::Input),
+            ]
+            .align_y(Alignment::Center),
+        ),
+        dimmed(
+            account.shown_deafened(join),
+            row![
+                ctx.popup_on_right_click(
+                    device(
+                        ear,
+                        ear_label,
+                        account.shown_deafened(join),
+                        21,
+                        Event::Deafen
+                    ),
+                    crate::call::Popup::Output
+                ),
+                caret("Output options", crate::call::Popup::Output),
+            ]
+            .align_y(Alignment::Center),
+        ),
     ]
-    .spacing(CONTROLS_GAP)
+    .spacing(5)
     .align_y(Alignment::Center);
     // Offline, Reconnect before Settings.
-    let controls = if offline {
+    let state = ctx.state;
+    let controls = if !state.preview && !state.online {
         controls.push(tinted_button(
             ctx,
             Icon::Refresh,
@@ -548,6 +524,7 @@ fn card_row<'a>(ctx: crate::ctx::Ctx<'a>, width: f32) -> Element<'a, Message> {
         24,
         Some(crate::app::settings(crate::settings::Event::Reopen)),
     ));
+    let ground = theme.token_colour("account", theme.panel);
     let face: Element<'a, Message> = if hide_avatar {
         face
     } else {
@@ -563,6 +540,7 @@ fn card_row<'a>(ctx: crate::ctx::Ctx<'a>, width: f32) -> Element<'a, Message> {
         }
         area.into()
     };
+    let face_width = if hide_avatar { 14.0 } else { 50.0 };
     let card = row![
         container(face)
             .width(face_width)
@@ -574,22 +552,13 @@ fn card_row<'a>(ctx: crate::ctx::Ctx<'a>, width: f32) -> Element<'a, Message> {
         container(names).padding([6, 0]).height(Length::Fill),
         controls,
     ]
-    .spacing(GAP)
+    .spacing(5)
     .padding(Padding {
-        right: RIGHT,
+        right: 14.0,
         ..Padding::ZERO
     })
     .height(HEIGHT)
     .align_y(Alignment::Center);
-    card.into()
-}
-
-/// The card, inset from the rail's and the sidebar's edges.
-pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
-    let theme = ctx.look.theme;
-    let pointed = ctx.account_pointed;
-    let ground = theme.token_colour("account", theme.panel);
-    let card = iced::widget::responsive(move |size| card_row(ctx, size.width)).height(HEIGHT);
     // The account's nameplate fills the card, brighter and playing
     // under the pointer.
     let card: Element<'a, Message> =
