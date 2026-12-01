@@ -161,7 +161,7 @@ impl Application {
 
     /// Opens the onboarding and/or membership verification flow for `server`.
     /// When `edit_prompts` is true, loads onboarding prompts even if already
-    /// completed (e.g. from Browse Channels -> Questions).
+    /// completed (e.g. from Browse Channels -> Customize).
     pub(super) fn open_onboarding(&mut self, server: String, edit_prompts: bool) -> Vec<Effect> {
         if !self.state.discord_online {
             return vec![];

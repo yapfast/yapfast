@@ -251,7 +251,8 @@ the onboarding and membership verification flow in place of the conversation
 
 - `GET /guilds/{id}/onboarding` loads the server's prompts and options;
   `POST /guilds/{id}/onboarding-responses` submits initial answers (or `PUT`
-  when re-editing answers later via Browse Channels → Questions) with
+  when re-editing answers later via Browse Channels → Customize, the name of
+  the tab Discord's client keeps them on) with
   `onboarding_responses`, `onboarding_prompts_seen`, and
   `onboarding_responses_seen`.
 - `GET /guilds/{id}/member-verification?with_guild=false` loads the server's

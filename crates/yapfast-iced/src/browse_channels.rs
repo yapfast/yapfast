@@ -69,7 +69,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
         head_row = head_row.push(
             controls::action(
                 theme,
-                "Questions",
+                "Customize",
                 Kind::Ghost,
                 Some(Message::Onboarding(crate::onboarding::Event::Open {
                     server: browse.server.clone(),
