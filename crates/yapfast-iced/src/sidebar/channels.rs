@@ -522,6 +522,7 @@ impl<'a> super::View<'a> {
             crate::plugin_slots::row_colour(self.cx.state, fold).map_or(ink, crate::style::hex);
         // A plugin's DM section heading in the section's colour
         // (`section_colour`), as PinDMs' categories.
+        #[cfg(feature = "plugins")]
         let ink = fold
             .strip_prefix("plugin:")
             .and_then(|section| crate::plugin_slots::section_colour(self.cx.state, section))

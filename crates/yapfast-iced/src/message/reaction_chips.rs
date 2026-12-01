@@ -2,8 +2,10 @@
 
 use std::time::Duration;
 
+#[cfg(feature = "plugins")]
+use iced::Padding;
 use iced::{
-    Alignment, Color, Element, Length, Padding,
+    Alignment, Color, Element, Length,
     widget::{Row, Space, container, mouse_area, row, text, tooltip},
 };
 use yapfast_core::chat::{ChatMessage, Reacts};
@@ -134,6 +136,10 @@ pub(super) fn reactions<'a>(
             .chrome(&theme.id)
             .and_then(|chrome| chrome.font)
             .map_or("body", yapfast_core::themes::package::Role::name);
+        #[cfg_attr(
+            not(feature = "plugins"),
+            allow(unused_mut, reason = "only a plugin adds to a chip")
+        )]
         let mut inside = row![
             face,
             // iced's default size with no theme, as main's; a theme's
