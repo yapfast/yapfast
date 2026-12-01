@@ -12,12 +12,12 @@ use serde::{Deserialize, Serialize};
 
 /// The microphone's bitrate unless changed, in kbit/s.
 pub const DEFAULT_KBPS: u32 = 128;
-/// The bitrate's least, libopus's own floor rounded up, and its most,
-/// past which libopus spends no more on a 20 ms frame.
+/// The bitrate's least and most, Discord's own: its client lets a voice
+/// channel's bitrate go from 8 kbps up to its server's limit, which is 96
+/// kbps unboosted and 128, 256 and 384 at the three boost levels. Past 384,
+/// Discord's servers would see traffic Discord's own app never sends.
 pub const LEAST_KBPS: u32 = 8;
-pub const MOST_KBPS: u32 = 512;
-/// The most Discord's own app sends, on a server with three boosts.
-pub const DISCORD_MOST_KBPS: u32 = 384;
+pub const MOST_KBPS: u32 = 384;
 /// The boost's most, in dB: about 100 times as loud.
 pub const MOST_BOOST_DB: f32 = 40.0;
 
@@ -33,7 +33,9 @@ pub struct Modules {
     /// Records the microphone in stereo and sends both channels. Yapfast's
     /// processing hears one channel, so a stereo microphone goes out raw.
     pub stereo: bool,
-    /// The Opus bitrate, in kbit/s.
+    /// The Opus bitrate, in kbit/s; one kept past [`MOST_KBPS`] or under
+    /// [`LEAST_KBPS`] reads as that.
+    #[serde(deserialize_with = "within_bitrate")]
     pub bitrate_kbps: u32,
     /// Spends the bitrate on every frame rather than on average.
     pub constant_bitrate: bool,
@@ -78,6 +80,12 @@ impl Modules {
     pub fn bitrate(&self) -> i32 {
         self.bitrate_kbps.clamp(LEAST_KBPS, MOST_KBPS) as i32 * 1000
     }
+}
+
+/// Reads a kept bitrate into [`LEAST_KBPS`] to [`MOST_KBPS`], as one
+/// kept by an earlier version of the setting that went up to 512.
+fn within_bitrate<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    Ok(u32::deserialize(deserializer)?.clamp(LEAST_KBPS, MOST_KBPS))
 }
 
 static MODULES: RwLock<Modules> = RwLock::new(Modules {
@@ -136,7 +144,7 @@ mod tests {
             ..Modules::default()
         };
         assert!((modules.boost() - 10.0).abs() < 1e-4);
-        assert_eq!(modules.bitrate(), 510_000);
+        assert_eq!(modules.bitrate(), 384_000, "no more than Discord's app");
         let silly = Modules {
             boost_db: f32::NAN,
             bitrate_kbps: 0,
@@ -154,6 +162,25 @@ mod tests {
             Modules::default().bitrate(),
             yapfast_discord::voice::DEFAULT_BITRATE
         );
+    }
+
+    #[cfg(feature = "discord")]
+    #[test]
+    fn the_most_is_what_calls_send_at_most() {
+        assert_eq!(
+            MOST_KBPS as i32 * 1000,
+            yapfast_discord::voice::MOST_BITRATE
+        );
+    }
+
+    #[test]
+    fn a_kept_bitrate_past_discords_most_reads_as_it() {
+        let read: Modules = serde_json::from_str(r#"{"bitrate_kbps": 512}"#).unwrap();
+        assert_eq!(read.bitrate_kbps, MOST_KBPS);
+        let read: Modules = serde_json::from_str(r#"{"bitrate_kbps": 2}"#).unwrap();
+        assert_eq!(read.bitrate_kbps, LEAST_KBPS);
+        let read: Modules = serde_json::from_str(r#"{"bitrate_kbps": 256}"#).unwrap();
+        assert_eq!(read.bitrate_kbps, 256);
     }
 
     #[test]

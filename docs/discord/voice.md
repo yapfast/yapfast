@@ -772,14 +772,19 @@ settings finds them in one place.
   The processing hears one channel, so a stereo microphone goes out raw. The
   call always encoded stereo; before, the microphone went in both channels
   the same.
-- Bitrate (`bitrate_kbps`, 8 to 512, 128 unless changed) sets libopus's
+- Bitrate (`bitrate_kbps`, 8 to 384, 128 unless changed) sets libopus's
   bitrate, which a call going on takes at its next frame, and
-  `constant_bitrate` turns off variable bitrate. libopus spends at most
-  510 kbit/s on a 20 ms frame, its 1275 byte packet. Discord's own app sends
-  a channel's bitrate, 8 to 96 kbit/s, up to 384 with boosts; patched
-  modules send up to 510 or 512. Nothing here caps it at what Discord sends.
-  Whether Discord's voice servers keep forwarding rates past 384 isn't
-  checked against Discord.
+  `constant_bitrate` turns off variable bitrate. Discord's own client sends
+  the voice channel's bitrate (`SET_CHANNEL_BITRATE` to the engine's
+  `encodingVoiceBitRate`, raised to 128 kbit/s while it shares a screen's
+  sound). Its channel settings let that go from 8 kbit/s to the server's
+  limit, by boost level 96, 128, 256 and 384 kbit/s (the guild premium
+  tiers' `limits.bitrate`; a stage channel 64), so 384 is the most it ever
+  sends. Patched voice modules send up to 510 or 512; Yapfast stops at 384,
+  so Discord's servers never see more than its own app sends. A bitrate
+  kept past 384 by an earlier build reads as 384, and
+  `yapfast_discord::voice::set_bitrate` holds the encoder within 8 to 384
+  too.
 - Microphone boost (`boost_db`, 0 to 40 dB) raises the microphone as it's
   read, before anything else hears it, clipping at full scale.
 

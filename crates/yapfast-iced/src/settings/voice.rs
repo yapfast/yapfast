@@ -19,7 +19,7 @@ use yapfast_core::{
     noise::{Strength, Suppressor},
     picture::Feed,
     voice::Command,
-    voice_modules::{DEFAULT_KBPS, DISCORD_MOST_KBPS, LEAST_KBPS, MOST_BOOST_DB, MOST_KBPS},
+    voice_modules::{DEFAULT_KBPS, LEAST_KBPS, MOST_BOOST_DB, MOST_KBPS},
     volume::MAX_PERCENT,
 };
 
@@ -751,26 +751,20 @@ impl<'a> Page<'a> {
             .on_release(voice_message(Event::Bitrate(kbps - LEAST_KBPS, true)))
             .view(theme),
         ];
-        let bitrate_note = if kbps > DISCORD_MOST_KBPS {
-            Some(format!(
-                "More than Discord's own app ever sends ({DISCORD_MOST_KBPS} kbps, on a server with three boosts). Uses about {} KB of upload a second. Opus spends at most 510 kbps.",
-                kbps / 8
-            ))
-        } else if kbps > DEFAULT_KBPS {
-            Some(format!(
-                "More than Yapfast sends unless changed ({DEFAULT_KBPS} kbps). Uses about {} KB of upload a second, and a weak connection may drop more of it.",
-                kbps / 8
-            ))
+        parts.push(if kbps > DEFAULT_KBPS {
+            form::note_in(
+                format!(
+                    "More than Yapfast sends unless changed ({DEFAULT_KBPS} kbps). Uses about {} KB of upload a second, and a weak connection may drop more of it.",
+                    kbps / 8
+                ),
+                theme.loud,
+            )
         } else {
-            None
-        };
-        match bitrate_note {
-            Some(note) => parts.push(form::note_in(note, theme.loud)),
-            None => parts.push(form::note(
+            form::note(
                 theme,
-                "Discord's own app sends the channel's bitrate, 64 kbps unless the server changes it. Yapfast sends 128 kbps unless changed.",
-            )),
-        }
+                "Discord's own app sends the channel's bitrate, 64 kbps unless the server changes it, and at most 384 kbps on a server with three boosts, which is as far as this goes. Yapfast sends 128 kbps unless changed.",
+            )
+        });
         parts.push(
             switch(
                 "Constant bitrate",

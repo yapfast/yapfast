@@ -313,12 +313,12 @@ mod tests {
                 .unwrap()
         };
         let low = length(&mut encoder);
-        encoder.set_bitrate(510_000).unwrap();
+        encoder.set_bitrate(384_000).unwrap();
         encoder.set_constant_bitrate(true).unwrap();
         let high = length(&mut encoder);
-        assert!(high > low * 4, "{low} bytes at 32 kbit/s, {high} at 510");
-        // 510 kbit/s over 20 ms, within the 1275 bytes a frame can take.
-        assert!((1_200..=1_275).contains(&high), "{high}");
+        assert!(high > low * 4, "{low} bytes at 32 kbit/s, {high} at 384");
+        // 384 kbit/s over 20 ms, the most a call sends: 960 bytes.
+        assert!((900..=960).contains(&high), "{high}");
         encoder.set_constant_bitrate(false).unwrap();
     }
 

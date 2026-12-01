@@ -281,17 +281,24 @@ pub struct Input {
 /// Discord's own app sends a voice channel's bitrate, 64 kbit/s unless a
 /// server changes it, up to 384 with boosts.
 pub const DEFAULT_BITRATE: i32 = 128_000;
-/// The most libopus spends on one 20 ms frame: its 1275 byte packet.
-pub const MOST_BITRATE: i32 = 510_000;
+/// The least and most a call's microphone is encoded at: Discord's client
+/// lets a voice channel's bitrate go from 8 kbit/s up to its server's
+/// limit, at most 384 kbit/s with three boosts, and sends the channel's.
+pub const LEAST_BITRATE: i32 = 8_000;
+pub const MOST_BITRATE: i32 = 384_000;
 
 static BITRATE: AtomicI32 = AtomicI32::new(DEFAULT_BITRATE);
 static CONSTANT_BITRATE: AtomicBool = AtomicBool::new(false);
 
-/// Sets the bit rate every call's microphone is encoded at, in bit/s; a call
-/// going on takes it at its next frame. libopus takes 500 to 512 000 and
-/// spends at most [`MOST_BITRATE`]; nothing here limits it further.
+/// Sets the bit rate every call's microphone is encoded at, in bit/s,
+/// within [`LEAST_BITRATE`] and [`MOST_BITRATE`]; a call going on takes it
+/// at its next frame.
 pub fn set_bitrate(bits: i32) {
-    BITRATE.store(bits, Ordering::Relaxed);
+    BITRATE.store(within_bitrate(bits), Ordering::Relaxed);
+}
+
+fn within_bitrate(bits: i32) -> i32 {
+    bits.clamp(LEAST_BITRATE, MOST_BITRATE)
 }
 
 pub fn bitrate() -> i32 {
@@ -384,6 +391,15 @@ mod tests {
         let buffer = lock(&input.buffer);
         assert_eq!(buffer.len(), BACKLOG_SAMPLES);
         assert_eq!(buffer.back(), Some(&1.0));
+    }
+
+    #[test]
+    fn the_bitrate_stays_within_what_discords_app_sends() {
+        // Calls going on in other tests read the setting, so this reads
+        // what it would keep rather than setting it.
+        assert_eq!(within_bitrate(512_000), MOST_BITRATE);
+        assert_eq!(within_bitrate(500), LEAST_BITRATE);
+        assert_eq!(within_bitrate(DEFAULT_BITRATE), DEFAULT_BITRATE);
     }
 
     #[test]
