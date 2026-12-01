@@ -53,8 +53,9 @@ pub fn open_invite(code: &str) -> Result<()> {
     Ok(())
 }
 
-/// A folder of servers on the rail: its id (none for one to make), name and
-/// colour (`#rrggbb`).
+/// A folder of servers on the rail: its id (none for one to make), name,
+/// colour (`#rrggbb`) and whether it is open in the rail (as
+/// `servers.folders` answers; `servers.arrange` ignores it).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Folder {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -63,6 +64,8 @@ pub struct Folder {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colour: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<bool>,
 }
 
 /// One place in the rail's server list: a folder and its servers, or one

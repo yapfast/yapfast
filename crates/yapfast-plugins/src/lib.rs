@@ -130,6 +130,24 @@ pub enum Input {
         room: String,
         click: String,
     },
+    /// Clicked, closed, dragged or added a tab of the plugin's strip
+    /// (`ui.set_tabs`), or a bookmark under it.
+    Tab { plugin: String, act: TabAct },
+    /// Clicked an entry of the plugin's column (`ui.set_column`).
+    Column {
+        plugin: String,
+        kind: String,
+        id: String,
+    },
+}
+
+/// What the person did on a plugin's tab strip.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TabAct {
+    Select { id: String, bookmark: bool },
+    Close { id: String },
+    Reorder { id: String, to: usize },
+    Add,
 }
 
 /// The parts of a plugin's manifest the interface reads. The file is strict
@@ -395,6 +413,7 @@ mod wire {
                 MenuTarget::Folder => ui::Target::Folder,
                 MenuTarget::Category => ui::Target::Category,
                 MenuTarget::VoiceMessage => ui::Target::VoiceMessage,
+                MenuTarget::Tab => ui::Target::Tab,
             }
         }
     }

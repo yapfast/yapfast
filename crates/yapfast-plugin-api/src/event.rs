@@ -112,11 +112,17 @@ pub enum EventKind {
     /// starts and ends, and an absence `presence.idle_options` keeps past the
     /// return ends at `presence.wake`. `presence.write`.
     IdleChange,
+    /// A folder of the rail opened or closed: `folder` (its id,
+    /// `discord-folder:<n>`), `open`, and `servers` (its servers' bare ids,
+    /// in the rail's order). Told for the person's click on the rail, a
+    /// plugin's column, or a theme's tree; `servers.folders` also says which
+    /// are open. `servers.read`.
+    FolderToggle,
 }
 
 impl EventKind {
     /// Every kind a manifest may name after `event:`.
-    pub const ALL: [EventKind; 37] = [
+    pub const ALL: [EventKind; 38] = [
         EventKind::MessageCreate,
         EventKind::MessageUpdate,
         EventKind::MessageDelete,
@@ -154,6 +160,7 @@ impl EventKind {
         EventKind::CallIncoming,
         EventKind::PrivacyChange,
         EventKind::IdleChange,
+        EventKind::FolderToggle,
     ];
 
     /// The name written after `event:` in a manifest.
@@ -196,6 +203,7 @@ impl EventKind {
             EventKind::CallIncoming => "call_incoming",
             EventKind::PrivacyChange => "privacy_change",
             EventKind::IdleChange => "idle_change",
+            EventKind::FolderToggle => "folder_toggle",
         }
     }
 

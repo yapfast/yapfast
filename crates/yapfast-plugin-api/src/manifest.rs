@@ -354,6 +354,9 @@ pub enum MenuTarget {
     Category,
     /// A voice message's menu: its recording.
     VoiceMessage,
+    /// A tab of the plugin's own strip (`ui.set_tabs`): the target is the
+    /// tab's `id`, and only the plugin whose strip it is sees its rows.
+    Tab,
 }
 
 /// A menu row the manifest contributes.

@@ -689,6 +689,50 @@ impl Application {
                 let effects = self.retell_discord_away();
                 (effects, HostReturn::Ok(Value::Bool(true)))
             }
+            // A plugin's tab strip and column are kept with its other asks,
+            // which go when it stops; the window draws them from there.
+            MoreCall::UiSetTabs(asked) => self.plugins_set_look(
+                plugin,
+                crate::plugins::prefs::Pref::Tabs(Some(
+                    crate::plugins::prefs::TabStrip::from_call(&asked),
+                )),
+            ),
+            MoreCall::UiClearTabs(_) => {
+                self.plugins_set_look(plugin, crate::plugins::prefs::Pref::Tabs(None))
+            }
+            MoreCall::UiSetColumn(asked) => self.plugins_set_look(
+                plugin,
+                crate::plugins::prefs::Pref::Column(Some(
+                    crate::plugins::prefs::SideColumn::from_call(&asked),
+                )),
+            ),
+            MoreCall::UiClearColumn(_) => {
+                self.plugins_set_look(plugin, crate::plugins::prefs::Pref::Column(None))
+            }
+            // The rail's folders are the window's: the ask is kept for it to
+            // take once, and it tells every plugin `folder_toggle` after.
+            MoreCall::UiOpenFolder(asked) => {
+                if !self.state.servers.iter().any(|server| {
+                    server
+                        .folder
+                        .as_ref()
+                        .is_some_and(|folder| folder.id == asked.folder)
+                }) {
+                    return (
+                        Vec::new(),
+                        HostReturn::Error {
+                            message: format!("the rail has no folder `{}`", asked.folder),
+                        },
+                    );
+                }
+                self.plugins_set_look(
+                    plugin,
+                    crate::plugins::prefs::Pref::FolderOpen {
+                        folder: asked.folder,
+                        open: asked.open,
+                    },
+                )
+            }
             _ => (
                 Vec::new(),
                 HostReturn::Error {

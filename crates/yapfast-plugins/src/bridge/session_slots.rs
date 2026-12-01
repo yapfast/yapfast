@@ -110,7 +110,12 @@ impl Session {
         let Some(slot) = Slot::from_id(&request.slot) else {
             let named: Vec<&str> = Slot::ALL
                 .into_iter()
-                .filter(|slot| !matches!(slot, Slot::Message | Slot::ChannelRows))
+                .filter(|slot| {
+                    !matches!(
+                        slot,
+                        Slot::Message | Slot::ChannelRows | Slot::Tabs | Slot::Column
+                    )
+                })
                 .map(Slot::id)
                 .collect();
             return HostReturn::Denied {
@@ -132,6 +137,20 @@ impl Session {
             return HostReturn::Denied {
                 reason: "the channel list's rows take marks, not a tree: `ui.mark_row` puts \
                          badges, a tooltip or buttons on one, under `channels.decorate`"
+                    .to_owned(),
+            };
+        }
+        if slot == Slot::Tabs {
+            return HostReturn::Denied {
+                reason: "the tab strip takes tabs, not a tree: `ui.set_tabs` lists them, under \
+                         `ui.modify`"
+                    .to_owned(),
+            };
+        }
+        if slot == Slot::Column {
+            return HostReturn::Denied {
+                reason: "the column by the rail takes entries, not a tree: `ui.set_column` \
+                         lists them, under `ui.modify`"
                     .to_owned(),
             };
         }
@@ -204,6 +223,16 @@ impl Session {
         if slot == Slot::ChannelRows {
             return HostReturn::Denied {
                 reason: "a row's mark goes with `ui.clear_rows`".to_owned(),
+            };
+        }
+        if slot == Slot::Tabs {
+            return HostReturn::Denied {
+                reason: "the strip goes with `ui.clear_tabs`".to_owned(),
+            };
+        }
+        if slot == Slot::Column {
+            return HostReturn::Denied {
+                reason: "the column goes with `ui.clear_column`".to_owned(),
             };
         }
         self.painting.queue(

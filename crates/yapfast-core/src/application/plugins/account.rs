@@ -384,7 +384,9 @@ impl Application {
     /// The rail's Discord servers as Discord's settings keep them, for
     /// `servers.folders`: each folder with its servers, in its first server's
     /// place, and the rest one by one.
-    pub(super) fn plugin_rail_entries(&self) -> Vec<yapfast_plugin_api::call::RailEntry> {
+    pub(in crate::application) fn plugin_rail_entries(
+        &self,
+    ) -> Vec<yapfast_plugin_api::call::RailEntry> {
         let mut entries: Vec<(Option<&crate::chat::ServerFolder>, Vec<String>)> = Vec::new();
         for server in self.state.servers.iter().filter(|server| server.discord) {
             // The server as `servers.list` names it, the bare guild.
@@ -403,6 +405,7 @@ impl Application {
                     id: Some(folder.id.clone()),
                     name: folder.name.clone(),
                     colour: folder.color.map(|rgb| format!("#{rgb:06x}")),
+                    open: Some(self.state.open_folders.contains(&folder.id)),
                 }),
                 servers,
             })

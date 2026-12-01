@@ -58,6 +58,9 @@ pub enum Message {
     /// (a draft, a tab) stays here, and the rest goes to the plugin.
     #[cfg(feature = "plugins")]
     PluginAct(crate::plugin_slots::Scope, crate::plugin_tree::Act),
+    /// What the person did on a plugin's tab strip.
+    #[cfg(feature = "plugins")]
+    PluginTabs(crate::plugin_tabs::Event),
     /// The agent strip's Stop: the plugin may no longer send without a key.
     #[cfg(feature = "plugins")]
     PluginStopAgent(yapfast_plugin_api::PluginId),

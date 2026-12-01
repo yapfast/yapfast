@@ -327,6 +327,7 @@ fn web_sources(slots: &Slots) -> impl Iterator<Item = (&PluginName, &str)> {
                 .flat_map(Cell::pictures)
                 .map(move |src| (plugin, src))
         })
+        .chain(slots.surface_pictures())
 }
 
 /// The Discord CDN pictures plugins' cells show (an avatar `people.get`
@@ -410,6 +411,41 @@ pub fn follow(app: &mut App) {
             })
             .collect();
         app.timeline.revealed.extend(shown);
+        app.dirty = true;
+    }
+    // Folders a plugin asked the rail to open or close (`ui.open_folder`),
+    // as a click on each would: the layout keeps them, the lists are made
+    // again, and the core hears the set as it hears a click's.
+    let folder_acts = app
+        .client
+        .app
+        .state
+        .plugin_slots
+        .as_deref_mut()
+        .map(yapfast_core::plugins::slots::Slots::take_folder_acts)
+        .unwrap_or_default();
+    if !folder_acts.is_empty() {
+        let one_folder = crate::sidebar::tree::one_folder(app);
+        for (folder, open) in folder_acts {
+            if one_folder {
+                if open {
+                    app.layout.tree_folder = Some(folder);
+                } else if app.layout.tree_folder.as_deref() == Some(folder.as_str()) {
+                    app.layout.tree_folder = None;
+                }
+            } else if open {
+                app.layout.open_folders.insert(folder);
+            } else {
+                app.layout.open_folders.remove(&folder);
+            }
+        }
+        if one_folder {
+            crate::layout::store(app.client.root(), "tree_folder", &app.layout.tree_folder);
+        } else {
+            crate::layout::store(app.client.root(), "open_folders", &app.layout.open_folders);
+        }
+        app.lists_shown = None;
+        app.report_open_folders();
         app.dirty = true;
     }
     let Some(slots) = app.client.app.state.plugin_slots.as_deref() else {

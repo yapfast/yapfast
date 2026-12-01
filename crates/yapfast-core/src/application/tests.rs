@@ -315,6 +315,8 @@ mod plugins_privacy;
 mod plugins_r19;
 #[cfg(all(feature = "plugins", feature = "discord"))]
 mod plugins_r20;
+#[cfg(all(feature = "plugins", feature = "discord"))]
+mod plugins_r21;
 mod polls;
 #[cfg(feature = "discord")]
 mod profile_editor;
