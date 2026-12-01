@@ -516,6 +516,8 @@ impl Annotation {
 
     /// The tones an annotation may take.
     pub const TONES: [&str; 5] = ["normal", "muted", "accent", "success", "warning"];
+    /// The tones of a status's dot, which a badge may wear besides those.
+    pub const STATUS_TONES: [&str; 3] = ["status_online", "status_idle", "status_dnd"];
 
     /// A plugin's annotation, checked: one line of at most
     /// [`Self::MAX_CHARS`] characters, nothing that hides or turns text, and a
@@ -658,7 +660,7 @@ impl BadgeLook {
 
 impl AuthorBadge {
     /// The most a plugin puts on one author line.
-    pub const MAX_BADGES: usize = 3;
+    pub const MAX_BADGES: usize = 4;
     /// The longest badge, in characters: a tag, not a sentence.
     pub const MAX_CHARS: usize = 24;
 
@@ -705,7 +707,11 @@ impl AuthorBadge {
             if badge.tone.is_empty() {
                 badge.tone = "accent".to_owned();
             }
-            if !Annotation::TONES.contains(&badge.tone.as_str()) {
+            // A badge may be red too, or a status's colour, as a member badge may.
+            if !Annotation::TONES.contains(&badge.tone.as_str())
+                && badge.tone != "danger"
+                && !Annotation::STATUS_TONES.contains(&badge.tone.as_str())
+            {
                 return Err(format!("an author badge's tone `{}` isn't one", badge.tone));
             }
         }
@@ -1266,8 +1272,8 @@ mod decoration_tests {
         for wrong in [
             serde_json::json!([{ "text": "" }]),
             serde_json::json!([{ "text": "x".repeat(25) }]),
-            serde_json::json!([{ "text": "a" }, { "text": "b" }, { "text": "c" }, { "text": "d" }]),
-            serde_json::json!([{ "text": "a", "tone": "danger" }]),
+            serde_json::json!([{ "text": "a" }, { "text": "b" }, { "text": "c" }, { "text": "d" }, { "text": "e" }]),
+            serde_json::json!([{ "text": "a", "tone": "link" }]),
         ] {
             assert!(AuthorBadge::check_all(&wrong).is_err(), "{wrong}");
         }
@@ -1408,6 +1414,20 @@ mod decoration_tests {
         );
         let marks = Mark::check_all(parsed.marks.as_ref().unwrap()).unwrap();
         assert_eq!(marks[0].style, MarkStyle::Highlight);
+    }
+
+    #[test]
+    fn an_author_badge_may_wear_a_status_dot_s_colour() {
+        for tone in ["status_online", "status_idle", "status_dnd", "danger"] {
+            let badges = AuthorBadge::check_all(
+                &serde_json::json!([{ "text": "", "icon": "platform-vr", "tone": tone }]),
+            );
+            assert!(badges.is_ok(), "{tone}: {badges:?}");
+        }
+        assert!(
+            AuthorBadge::check_all(&serde_json::json!([{ "text": "x", "tone": "status_other" }]))
+                .is_err()
+        );
     }
 
     #[test]
@@ -1562,6 +1582,13 @@ pub struct MemberBadge {
     /// words on hover (`BadgePicture`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<BadgePicture>,
+    /// A word on hover, before whose plugin it is.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tooltip: String,
+    /// More badges of the same plugin after this one, each with its own tone
+    /// and tooltip: one icon per platform, as Discord's own indicators are.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<MemberBadge>,
 }
 
 /// The helper's report to the parent.

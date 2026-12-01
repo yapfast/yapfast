@@ -562,6 +562,11 @@ pub fn kit_icon(name: &str) -> Option<crate::icons::Icon> {
         "mic-off" => Icon::MicOff,
         "crown" => Icon::Crown,
         "gamepad" => Icon::Gamepad,
+        "platform-desktop" => Icon::PlatformDesktop,
+        "platform-web" => Icon::PlatformWeb,
+        "platform-mobile" => Icon::PlatformMobile,
+        "platform-console" => Icon::PlatformConsole,
+        "platform-vr" => Icon::PlatformVr,
         "lock" => Icon::Lock,
         "reply" => Icon::Reply,
         "translate" => Icon::Translate,
@@ -731,6 +736,7 @@ fn cell_body<'a, M: Clone + 'a>(
                     .unwrap_or_default(),
                 },
                 icon: kit_icon(&cell.icon),
+                small: false,
             },
         ),
         Kind::Icon | Kind::Image => {
@@ -1672,6 +1678,9 @@ pub struct BadgeFace<'w> {
     pub words_ink: Option<Color>,
     pub look: yapfast_plugin_api::message::BadgeLook,
     pub icon: Option<crate::icons::Icon>,
+    /// Beside a name in a list rather than on a message's author line: a
+    /// platform mark is drawn 3 smaller there ([`Icon::platform_side`]).
+    pub small: bool,
 }
 
 /// A plugin's badge drawn as one of Yapfast's own after a name: solid as
@@ -1687,10 +1696,13 @@ pub fn badge_face<'a, M: 'a>(look: Look<'a>, face: BadgeFace<'_>) -> Element<'a,
         words_ink,
         look: shape,
         icon,
+        small,
     } = face;
     if words.is_empty() {
         return match icon {
-            Some(icon) => look.glyph(icon, 16, ink).into(),
+            Some(icon) => look
+                .glyph(icon, icon.platform_side(small).unwrap_or(16), ink)
+                .into(),
             None => Space::new().into(),
         };
     }
@@ -2100,7 +2112,11 @@ pub fn badge_picture<'a, M: Clone + 'a>(
         Some(icon) => {
             let ink = yapfast_plugin_api::text::colour(&cell.colour)
                 .map_or_else(|| tone_colour(theme, cell.tone), crate::style::hex);
-            paint.look.glyph(icon, side as u32, ink).into()
+            // A platform mark has its own size, centred in the badge's room.
+            match icon.platform_side(false) {
+                Some(own) => paint.look.glyph(icon, own, ink).boxed(side).into(),
+                None => paint.look.glyph(icon, side as u32, ink).into(),
+            }
         }
         None => Space::new().width(side).height(side).into(),
     }
@@ -2801,6 +2817,9 @@ pub fn tone_colour(theme: &Theme, tone: Tone) -> Color {
         Tone::Warning => readable(theme, theme.loud),
         Tone::Danger => theme.danger,
         Tone::Link => theme.link,
+        Tone::StatusOnline => theme.live,
+        Tone::StatusIdle => crate::style::hex(crate::paint::IDLE),
+        Tone::StatusDnd => crate::style::hex(crate::paint::DND),
     }
 }
 

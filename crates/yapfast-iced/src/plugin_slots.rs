@@ -1236,6 +1236,15 @@ pub fn decor(slots: &Slots, item: &str) -> (u64, crate::markdown::Decor) {
     (hasher.finish() | 1, decor)
 }
 
+/// What a badge says on hover: its own words when it has some, then whose it is.
+fn badge_tip(words: &str, plugin: &str) -> String {
+    if words.is_empty() {
+        credit_line(plugin)
+    } else {
+        format!("{words} \u{b7} {}", credit_line(plugin))
+    }
+}
+
 /// A plugin's small badge, as one of Yapfast's own after a name
 /// ([`plugin_tree::badge_face`]), with whose it is on hover.
 fn badge_chip<'a>(
@@ -1319,30 +1328,57 @@ pub fn member_badges<'a>(ctx: Ctx<'a>, member: &'a str) -> Vec<Element<'a, Messa
     };
     let mut chips = Vec::new();
     for (plugin, badge) in slots.badges(member) {
-        // A badge of pictures alone has no chip of words.
-        if !badge.text.is_empty() || !badge.icon.is_empty() || badge.images.is_empty() {
-            chips.push(badge_chip(
-                ctx.look,
-                plugin_tree::BadgeFace {
-                    words: &badge.text,
-                    ink: badge
-                        .colour
-                        .map_or_else(|| plugin_tree::tone_colour(theme, badge.tone), style::hex),
-                    words_ink: badge.text_colour.map(style::hex),
-                    look: badge.look,
-                    icon: plugin_tree::kit_icon(&badge.icon),
-                },
-                credit_line(&plugin.name),
+        let mut made = Vec::new();
+        let mut pictures = Vec::new();
+        for badge in badge.all() {
+            // A badge of pictures alone has no chip of words.
+            if !badge.text.is_empty() || !badge.icon.is_empty() || badge.images.is_empty() {
+                made.push(badge_chip(
+                    ctx.look,
+                    plugin_tree::BadgeFace {
+                        words: &badge.text,
+                        ink: badge
+                            .colour
+                            .map_or_else(|| plugin_tree::tone_colour(theme, badge.tone), style::hex),
+                        words_ink: badge.text_colour.map(style::hex),
+                        look: badge.look,
+                        icon: plugin_tree::kit_icon(&badge.icon),
+                        small: true,
+                    },
+                    badge_tip(&badge.tooltip, &plugin.name),
+                ));
+            }
+            pictures.extend(picture_chips(
+                ctx,
+                plugin,
+                &badge.images,
+                &credit_line(&plugin.name),
             ));
         }
-        chips.extend(picture_chips(
-            ctx,
-            plugin,
-            &badge.images,
-            &credit_line(&plugin.name),
-        ));
+        // A plugin's icons for one person stand close, as one mark.
+        chips.extend(run(made, badge.all().all(|badge| badge.text.is_empty())));
+        chips.extend(pictures);
     }
     chips
+}
+
+/// How far apart a plugin's icons for one person stand: Vencord's platform
+/// indicators sit 2 px apart.
+const RUN_GAP: f32 = 2.0;
+
+/// `chips` as they stand: when they are several `icons` alone, as one mark
+/// side by side [`RUN_GAP`] apart and centred on the line; else singly, left
+/// to the row they go in.
+fn run<'a>(chips: Vec<Element<'a, Message>>, icons: bool) -> Vec<Element<'a, Message>> {
+    if chips.len() < 2 || !icons {
+        return chips;
+    }
+    vec![
+        row(chips)
+            .spacing(RUN_GAP)
+            .align_y(Alignment::Center)
+            .into(),
+    ]
 }
 
 /// Whether a plugin's side panel (`aside`) shows: one drew there, and no
@@ -1447,7 +1483,11 @@ pub fn row_marks<'a>(ctx: Ctx<'a>, room: &'a str, person: Option<&'a str>) -> Ro
     let theme = ctx.look.theme;
     let mut tips = Vec::new();
     for (plugin, mark) in slots.row_marks(room, person) {
-        for badge in &mark.badges {
+        for badge in mark
+            .badges
+            .iter()
+            .flat_map(yapfast_core::plugins::slots::Badge::all)
+        {
             if !badge.text.is_empty() || !badge.icon.is_empty() || badge.images.is_empty() {
                 marks.badges.push(badge_chip(
                     ctx.look,
@@ -1460,8 +1500,9 @@ pub fn row_marks<'a>(ctx: Ctx<'a>, room: &'a str, person: Option<&'a str>) -> Ro
                         words_ink: badge.text_colour.map(style::hex),
                         look: badge.look,
                         icon: plugin_tree::kit_icon(&badge.icon),
+                        small: true,
                     },
-                    credit_line(&plugin.name),
+                    badge_tip(&badge.tooltip, &plugin.name),
                 ));
             }
             marks.badges.extend(picture_chips(
@@ -1617,6 +1658,8 @@ pub fn author_badges<'a>(
             let Some(plugin) = slots.names().get(decoration.plugin) else {
                 continue;
             };
+            let mut made = Vec::new();
+            let mut pictures = Vec::new();
             for badge in &decoration.inline.author {
                 let ink = own(&badge.colour).unwrap_or_else(|| {
                     plugin_tree::tone_colour(theme, annotation_tone(&badge.tone))
@@ -1633,7 +1676,7 @@ pub fn author_badges<'a>(
                 )
                 .unwrap_or_default();
                 if !badge.text.is_empty() || !badge.icon.is_empty() || badge.images.is_empty() {
-                    chips.push(badge_chip(
+                    made.push(badge_chip(
                         ctx.look,
                         plugin_tree::BadgeFace {
                             words: &badge.text,
@@ -1641,17 +1684,25 @@ pub fn author_badges<'a>(
                             words_ink: own(&badge.text_colour),
                             look,
                             icon: plugin_tree::kit_icon(&badge.icon),
+                            small: false,
                         },
                         tip,
                     ));
                 }
-                chips.extend(picture_chips(
+                pictures.extend(picture_chips(
                     ctx,
                     plugin,
                     &badge.images,
                     &credit_line(&plugin.name),
                 ));
             }
+            let icons = decoration
+                .inline
+                .author
+                .iter()
+                .all(|badge| badge.text.is_empty());
+            chips.extend(run(made, icons));
+            chips.extend(pictures);
         }
     }
     let server = ctx
@@ -1676,6 +1727,7 @@ pub fn author_badges<'a>(
                     words_ink: None,
                     look: yapfast_plugin_api::message::BadgeLook::Solid,
                     icon: None,
+                    small: false,
                 },
                 "A plugin's badge".to_owned(),
             ));
@@ -1921,6 +1973,10 @@ fn annotation_tone(tone: &str) -> yapfast_core::plugins::ui::Tone {
         "accent" => Tone::Accent,
         "success" => Tone::Success,
         "warning" => Tone::Warning,
+        "danger" => Tone::Danger,
+        "status_online" => Tone::StatusOnline,
+        "status_idle" => Tone::StatusIdle,
+        "status_dnd" => Tone::StatusDnd,
         _ => Tone::Muted,
     }
 }
@@ -2666,7 +2722,11 @@ pub fn friend_mark<'a>(ctx: Ctx<'a>, person: &str) -> FriendMark<'a> {
         if !mark.tooltip.is_empty() {
             lines.push(mark.tooltip.as_str());
         }
-        for badge in &mark.badges {
+        for badge in mark
+            .badges
+            .iter()
+            .flat_map(yapfast_core::plugins::slots::Badge::all)
+        {
             marked.badges.push(badge_chip(
                 ctx.look,
                 plugin_tree::BadgeFace {
@@ -2677,8 +2737,9 @@ pub fn friend_mark<'a>(ctx: Ctx<'a>, person: &str) -> FriendMark<'a> {
                     words_ink: badge.text_colour.map(style::hex),
                     look: badge.look,
                     icon: plugin_tree::kit_icon(&badge.icon),
+                    small: true,
                 },
-                credit_line(&plugin.name),
+                badge_tip(&badge.tooltip, &plugin.name),
             ));
         }
     }

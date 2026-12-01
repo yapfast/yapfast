@@ -215,7 +215,7 @@ pub struct IconChoice {
 
 /// The icons a theme may replace, by their name in `ui/icons/` without
 /// `.svg`; the interface checks this list against its own.
-pub const ICONS: [&str; 146] = [
+pub const ICONS: [&str; 151] = [
     "arrow-left",
     "arrow-right",
     "at-sign",
@@ -302,6 +302,11 @@ pub const ICONS: [&str; 146] = [
     "phone-off",
     "pin",
     "pin-off",
+    "platform-console",
+    "platform-desktop",
+    "platform-mobile",
+    "platform-vr",
+    "platform-web",
     "play",
     "plus",
     "refresh-cw",
