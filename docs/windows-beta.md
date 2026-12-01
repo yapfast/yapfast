@@ -4,21 +4,21 @@ The portable packages target x64 (Intel/AMD) and ARM64 PCs running Windows 10
 or 11.
 It comes in two flavours. The release is Discord-only; the full preview adds
 Matrix, with the homeserver prefilled as `https://matrix.org` and editable,
-and goes out as a separate pre-release. Both flavours use the same data folder.
+and goes out as a separate pre-release. Both install as the same app, so
+installing one replaces the other, and both keep one data folder.
 
 ## Run the package
 
-`target/dist/discord` holds the release's packages and `target/dist/full`
-holds the Matrix preview's packages. Choose the ZIP or MSI for your
-architecture. The MSI installs for all users and needs administrator rights.
-On x64, the Inno Setup EXE (`Yapfast-VERSION-windows-x64-setup.exe`) needs no administrator
+`target/dist/discord` holds the release's portable ZIPs and x64 installer,
+`Yapfast-VERSION-windows-x64-setup.exe`; `target/dist/full` the preview's,
+`Yapfast-VERSION-full-preview-windows-x64-setup.exe`. There's no ARM64
+installer; ARM64 PCs take the ARM64 ZIP. The installer needs no administrator
 rights: it installs for the current user into `%LOCALAPPDATA%\Programs\Yapfast`,
 adds Yapfast to the Start menu, optionally to the desktop, and starts it when
 the person signs in unless they untick that. Settings → Advanced turns that
 on and off later ([the tray](tray.md#starting-at-sign-in)). Uninstalling,
 from Settings → Apps, removes the program and the sign-in entry and keeps the
-data folder. SmartScreen can warn before running packages without an
-Authenticode signature.
+data folder. Neither is signed, so SmartScreen warns before either runs.
 
 For the ZIP:
 
@@ -249,8 +249,7 @@ so it needs no separate Visual C++ runtime DLL.
 target before `cargo build --release`. It takes `cargo xwin env`'s environment and
 remaps source paths, so a binary people download names no folder of this
 machine ([Building](building.md#windows)). Source it the same way before any
-Windows binary you hand to someone. Use [Windows ZIP and MSI](packaging.md#windows-zip-and-msi)
-to package the portable builds as MSI files on Windows.
+Windows binary you hand to someone.
 
 A [one-line WebRTC patch](../vendor/webrtc-sys/README.yapfast.md) also fixes an
 MSVC class/struct declaration mismatch, matching the upstream resolution.

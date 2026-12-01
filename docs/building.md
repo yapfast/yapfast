@@ -17,7 +17,7 @@ development and cross-builds:
   `scripts/ui-session` starts.
 - On x86_64 Linux, `nix develop path:./nix#windows` and
   `nix develop path:./nix#windows-arm64` cross-build for Windows x64 and ARM64
-  with MSVC. See [Windows ZIP and MSI](packaging.md#windows-zip-and-msi).
+  with MSVC. See the [Windows beta guide](windows-beta.md).
 
 The repository's own `flake.nix` builds no shell, only the package that
 `nix profile add github:yapfast/yapfast#yapfast` installs: the Discord-only
@@ -382,7 +382,7 @@ with nix-direnv, which caches the shell.
 
 The Linux cross-build supplies the matching x64 or ARM64 Windows WebRTC
 archive through the Windows Nix shell. The executable uses static CRT linkage
-to match LiveKit. See [Windows ZIP and MSI](packaging.md#windows-zip-and-msi)
+to match LiveKit. See [Windows ZIPs and installer](packaging.md#windows-zips-and-installer)
 for the steps to package both architectures.
 `scripts/build-windows [discord|full] [options]` builds the Discord-only release,
 the default, or the full preview with Matrix, and passes the options to
@@ -412,9 +412,10 @@ its linker also writes a RUNPATH of `$PWD/outputs/out/lib` and Nix store
 folders into the binary; the [AppImage](packaging.md#linux-appimage) avoids both by
 building in the Nix sandbox.
 
-On Windows, use native Cargo for development, builds and tests.
-Published packages use the Linux MSVC cross-build, followed by WiX on Windows
-for the MSI files. Install these prerequisites before running Cargo:
+On Windows, use native Cargo for development, builds and tests; Nix is not
+required. Published packages are still made by the Linux MSVC cross-build.
+A native development build names this machine's folders and must not be
+shipped. Install these prerequisites before running Cargo:
 
 - Rust through rustup; `rust-toolchain.toml` pins Rust 1.100.1. Use the host's
   MSVC toolchain, `x86_64-pc-windows-msvc` or `aarch64-pc-windows-msvc`.
