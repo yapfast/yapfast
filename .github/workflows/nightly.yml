@@ -60,34 +60,18 @@ jobs:
       - name: Fetch the toolchain and crates
         run: nix develop path:./nix --command cargo fetch --locked
       - run: scripts/build-appimage
+      # The AppImage's binary as an Arch package, in an Arch container.
       - run: scripts/package-arch
         if: matrix.arch == 'x86_64'
-      - name: Install packaging tools and Flatpak SDK
+      - name: Smoke-test the AppImage
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends flatpak rpm
-          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user --noninteractive flathub org.freedesktop.Sdk//25.08 org.freedesktop.Platform//25.08
-      - name: Build DEB, RPM and Flatpak
-        run: python3 scripts/package-linux-formats.py "target/dist/linux/Yapfast-$VERSION-$RELEASE_ARCH.AppImage"
-      - name: Check Linux packages
-        run: |
-          dist="$PWD/target/dist/linux"
-          "$dist/Yapfast-$VERSION-$RELEASE_ARCH.AppImage" --appimage-extract-and-run --smoke-test
-          sudo apt-get install -y "$dist"/yapfast_*.deb
-          yapfast --smoke-test
-          docker run --rm -v "$dist:/dist:ro" fedora:44 \
-            bash -ec 'dnf install -y /dist/yapfast-*.rpm && yapfast --smoke-test'
-          flatpak install --user --noninteractive "$dist/Yapfast-$VERSION-$RELEASE_ARCH.flatpak"
-          dbus-run-session -- flatpak run --user --arch="$RELEASE_ARCH" io.github.yapfast.Yapfast//nightly --smoke-test
+          "target/dist/linux/Yapfast-$VERSION-$RELEASE_ARCH.AppImage" --appimage-extract-and-run --smoke-test
       - uses: actions/upload-artifact@v7
         with:
           name: linux-${{ matrix.arch }}
           path: |
             target/dist/linux/Yapfast-*
             target/dist/linux/yapfast-*.pkg.tar.zst
-            target/dist/linux/yapfast_*.deb
-            target/dist/linux/yapfast-*.rpm
           if-no-files-found: error
           compression-level: 0
 
@@ -157,74 +141,26 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-  windows-installers:
+  # Wine doesn't start on the Linux runner, so a Windows one makes the x64
+  # Setup EXE from the x64 ZIP and checks that what it installs starts.
+  windows-installer:
     needs: [version, windows]
     runs-on: windows-2025
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      DOTNET_ROLL_FORWARD: Major
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.version.outputs.commit }}
       - uses: actions/download-artifact@v8
         with:
-          pattern: windows-*
+          name: windows-x64
           path: dist
-      - name: Build both MSIs with WiX
-        run: |
-          $wixPath = Join-Path $env:RUNNER_TEMP wix
-          dotnet tool install wix --version 5.0.2 --tool-path $wixPath
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          foreach ($arch in 'x64', 'arm64') {
-            python scripts/package-msi.py "dist/windows-$arch/Yapfast-$env:VERSION-windows-$arch.zip" --output installers --wix "$wixPath/wix.exe"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
       - name: Build the x64 Setup EXE
-        run: python scripts/package-windows.py --installer-from-zip "dist/windows-x64/Yapfast-$env:VERSION-windows-x64.zip" --output installers
-      - uses: actions/upload-artifact@v7
-        with:
-          name: installers
-          path: |
-            installers/*.msi
-            installers/*-windows-x64-setup.exe
-          if-no-files-found: error
-          compression-level: 0
-
-  windows-smoke:
-    needs: [version, windows-installers]
-    strategy:
-      matrix:
-        include:
-          - arch: x64
-            runner: windows-2025
-          - arch: arm64
-            runner: windows-11-arm
-    runs-on: ${{ matrix.runner }}
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
-      RELEASE_ARCH: ${{ matrix.arch }}
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: installers
-          path: installers
-      - name: Install and smoke-test the MSI
-        run: |
-          $msi = (Resolve-Path "installers/Yapfast-$env:VERSION-windows-$env:RELEASE_ARCH.msi").Path
-          $log = Join-Path $env:RUNNER_TEMP yapfast-install.log
-          $arguments = '/i "{0}" /qn /norestart /l*v "{1}"' -f $msi, $log
-          $install = Start-Process msiexec.exe -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
-          if ($install.ExitCode -ne 0) {
-            Get-Content $log -Tail 100
-            exit $install.ExitCode
-          }
-          $program = Join-Path $env:ProgramFiles 'Yapfast/yapfast.exe'
-          exit (Start-Process $program -ArgumentList '--smoke-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
+        run: python scripts/package-windows.py --installer-from-zip "dist/Yapfast-$env:VERSION-windows-x64.zip" --output installer
       - name: Install and smoke-test the x64 Setup EXE
-        if: matrix.arch == 'x64'
         run: |
-          $setup = (Resolve-Path "installers/Yapfast-$env:VERSION-windows-x64-setup.exe").Path
+          $setup = (Resolve-Path "installer/Yapfast-$env:VERSION-windows-x64-setup.exe").Path
           $installDir = Join-Path $env:RUNNER_TEMP yapfast-setup
           $log = Join-Path $env:RUNNER_TEMP yapfast-setup.log
           $arguments = '/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS="" /DIR="{0}" /LOG="{1}"' -f $installDir, $log
@@ -235,9 +171,34 @@ jobs:
           }
           $program = Join-Path $installDir yapfast.exe
           exit (Start-Process $program -ArgumentList '--smoke-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: installer/*-windows-x64-setup.exe
+          if-no-files-found: error
+          compression-level: 0
+
+  # The ARM64 ZIP starts on an ARM64 PC: the only run that build gets before
+  # it is published. The x64 one is the Setup EXE's.
+  windows-arm64-smoke:
+    needs: [version, windows]
+    runs-on: windows-11-arm
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-arm64
+          path: dist
+      - name: Extract and smoke-test the ZIP
+        run: |
+          $name = "Yapfast-$env:VERSION-windows-arm64"
+          Expand-Archive "dist/$name.zip" -DestinationPath $env:RUNNER_TEMP
+          $program = Join-Path $env:RUNNER_TEMP "$name/yapfast.exe"
+          exit (Start-Process $program -ArgumentList '--smoke-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
 
   release:
-    needs: [version, linux, windows, windows-installers, windows-smoke]
+    needs: [version, linux, windows, windows-installer, windows-arm64-smoke]
     runs-on: ubuntu-26.04
     # Holds the nightly signing key, and gives it only to runs from main.
     environment: nightly
@@ -272,13 +233,13 @@ jobs:
             cmp "dist/linux-x86_64/$source" "dist/$build/$source"
           done
           mkdir release
-          cp "dist/linux-x86_64/$source" dist/linux-x86_64/*.pkg.tar.zst dist/installers/*.msi release/
+          cp "dist/linux-x86_64/$source" dist/linux-x86_64/*.pkg.tar.zst release/
           for arch in x86_64 aarch64; do
-            cp dist/linux-"$arch"/*.AppImage{,.zsync} dist/linux-"$arch"/*.{deb,rpm,flatpak} release/
+            cp dist/linux-"$arch"/*.AppImage{,.zsync} release/
           done
           cp dist/windows-x64/*-windows-x64.zip dist/windows-arm64/*-windows-arm64.zip release/
-          cp "dist/installers/Yapfast-$VERSION-windows-x64-setup.exe" release/
-          (cd release && sha256sum * > SHA256SUMS.txt)
+          cp "dist/installer/Yapfast-$VERSION-windows-x64-setup.exe" release/
+          (cd release && sha256sum -- * > SHA256SUMS.txt)
           # The updater installs a nightly only with the nightly key's
           # signature, naming its tag. The key has no password: the secret
           # is what guards it.
@@ -305,9 +266,8 @@ jobs:
               echo "All changes: https://github.com/$GH_REPO/compare/$previous...$COMMIT"
               echo
             fi
-            echo "Choose x64 or ARM64 for Windows ZIP/MSI, or x86_64 or aarch64 for Linux AppImage, DEB, RPM and Flatpak."
-            echo "Windows x64 also has a per-user Setup EXE."
-            echo "External AppImage updaters use the latest stable release."
+            echo "On Windows, the x64 Setup EXE installs just for you; the portable ZIPs are for x64 and ARM64 PCs. On Linux, pick the AppImage for x86_64 or aarch64."
+            echo "AppImage updaters take the AppImage to the latest stable release, not to newer nightlies."
             echo
             echo "On Arch Linux, install the .pkg.tar.zst with \`sudo pacman -U\` and its link."
           } > notes.md
