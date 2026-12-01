@@ -147,7 +147,11 @@ impl<'a> super::View<'a> {
             face = face.push(self.cx.look.glyph(Icon::Pin, 14, theme.faint));
         }
         if !room.badge.is_empty() {
-            face = face.push(count_pill(theme, &room.badge, ROW_COUNT, None));
+            face = face.push(yapfast_iced_kit::widgets::motion::pop(
+                count_pill(theme, &room.badge, ROW_COUNT, None),
+                &room.badge,
+                !self.cx.layout.reduced_motion(),
+            ));
         }
         let select = Some(Message::Side(Event::Select(room.id.clone())));
         let height = room.row_height(theme);

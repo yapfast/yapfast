@@ -212,6 +212,18 @@ pub trait Desktop: Send + Sync {
     fn activate(&self, _window: &dyn iced::window::Window, _token: &str) {}
     /// Follows files dragged over a new Wayland window.
     fn decorate(&self, _window: &dyn iced::window::Window, _tell: Tell) {}
+    /// Asks the desktop to blur what's behind the see-through `window`, with
+    /// Windows' material `backdrop`, or with none to stop; `fresh` is a
+    /// window just made. Whether the desktop blurs it, as far as it says;
+    /// none where it can't say.
+    fn blur_behind(
+        &self,
+        _window: &dyn iced::window::Window,
+        _backdrop: Option<crate::see_through::Backdrop>,
+        _fresh: bool,
+    ) -> Option<bool> {
+        Some(false)
+    }
     /// Updates the notification count on the window's taskbar icon on Windows.
     #[cfg(windows)]
     fn taskbar_unread(&self, _window: &dyn iced::window::Window, _unread: u8) {}

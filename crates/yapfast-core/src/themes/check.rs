@@ -451,6 +451,7 @@ pub fn check(files: &Files, strictness: Strictness) -> Report {
                     }
                 }
                 report.warnings.extend(crowded(&variant));
+                report.warnings.extend(see_through_text(&variant));
                 for sentence in budget::warnings(&budget::pieces(&variant)) {
                     if !report.warnings.contains(&sentence) {
                         report.warnings.push(sentence);
@@ -767,6 +768,43 @@ pub fn github(source: &str) -> bool {
         })
     };
     fine(parts.next()) && fine(parts.next())
+}
+
+/// A `window` layer that lets so much of the desktop through that the text
+/// on the conversation's ground could read under 4.5:1 over a white desktop
+/// (a black one, on a light theme): a warning, as the person's desktop may
+/// be darker and a blur or frost helps, but review asks about it.
+pub fn see_through_text(variant: &Resolved) -> Vec<String> {
+    let Some(window) = variant.window.filter(|window| window.amount > 0) else {
+        return Vec::new();
+    };
+    let shown = |token: &str| {
+        variant
+            .paint(token)
+            .map(Paint::colours)
+            .or_else(|| base_colour(&variant.base, token).map(|colour| vec![colour]))
+    };
+    let (Some(fronts), Some(backs)) = (shown("text"), shown("chat")) else {
+        return Vec::new();
+    };
+    let worst = fronts
+        .iter()
+        .flat_map(|front| {
+            backs.iter().map(move |back| {
+                let ground = super::window::worst_ground(*back, variant.dark, window.amount);
+                contrast(*front, ground)
+            })
+        })
+        .fold(f64::INFINITY, f64::min);
+    if worst >= READABLE - 0.005 {
+        return Vec::new();
+    }
+    vec![format!(
+        "the {} variant's window lets {}% of the desktop through, and text on chat could fall to {worst:.1}:1 over a {} desktop; a lower see_through keeps it readable, and a blurred or frosted look helps",
+        if variant.dark { "dark" } else { "light" },
+        window.amount,
+        if variant.dark { "white" } else { "black" },
+    )]
 }
 
 /// Every pair of a text colour and a surface it's drawn on that would read
@@ -2664,6 +2702,26 @@ mod tests {
                 .and_then(|package| package.resolve(Mode::Dark))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn a_window_too_see_through_for_its_text_is_a_warning() {
+        let warned = |amount: u32| {
+            let theme = files(&PLUM.replace(
+                "\"variants\"",
+                &format!(
+                    r#""window": {{ "see_through": {amount}, "look": "frosted" }}, "variants""#
+                ),
+            ));
+            let report = check(&theme, Strictness::Install);
+            assert!(report.passed(), "{:?}", report.errors);
+            report
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("of the desktop through"))
+        };
+        assert!(!warned(10));
+        assert!(warned(60));
     }
 }
 

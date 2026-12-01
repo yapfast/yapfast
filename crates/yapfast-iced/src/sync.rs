@@ -561,12 +561,43 @@ impl App {
             .as_deref()
             .filter(|_| self.roster.made.as_ref() == Some(&made))
             .map(|members| (members.as_slice(), self.roster.lines.as_slice()));
-        self.roster.lines = match &members {
+        let lines = match &members {
             Some(members) => {
                 looks::member_lines(state, members, owner.as_deref(), self.theme.dark, before)
             }
             None => Vec::new(),
         };
+        // Rows fade by a cover in the list's solid ground, which would hide
+        // a theme's art or glass under it: there they come and go at once.
+        let fades = !self.layout.reduced_motion()
+            && !self.themes.decorates(
+                &self.theme.id,
+                yapfast_core::themes::package::art::ArtSurface::Members,
+            );
+        // The same members made again (a theme, what this account shares)
+        // end a fade at once: its leaving rows' places were in the lines
+        // before.
+        let churned = self
+            .roster
+            .members
+            .as_ref()
+            .zip(members.as_ref())
+            .is_some_and(|(old, new)| !Arc::ptr_eq(old, new));
+        self.roster.motion = if fades && churned && self.roster.room == state.selected {
+            crate::members::RosterMotion::between(
+                &self.roster.lines,
+                &lines,
+                &self.theme,
+                self.themes.member_rows(&self.theme.id),
+                &self.roster.scroll,
+            )
+        } else {
+            None
+        };
+        self.roster.lines = lines;
+        if self.roster.room != state.selected {
+            self.roster.room.clone_from(&state.selected);
+        }
         self.roster.made = members.is_some().then_some(made);
         self.roster.own_activities = state.discord_activities.clone();
         self.roster.members = members;

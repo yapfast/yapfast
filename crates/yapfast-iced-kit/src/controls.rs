@@ -1079,7 +1079,7 @@ impl crate::look::Look<'_> {
 #[must_use]
 pub struct IconButton<'a, M> {
     look: crate::look::Look<'a>,
-    face: Face,
+    face: Face<'a, M>,
     ink: Option<Color>,
     label: std::borrow::Cow<'a, str>,
     message: Option<M>,
@@ -1091,10 +1091,10 @@ pub struct IconButton<'a, M> {
     below: bool,
 }
 
-enum Face {
+enum Face<'a, M> {
     Icon(Icon),
     /// A face of its own, which shows once.
-    Own(Option<crate::widgets::Pic>),
+    Own(Option<Element<'a, M>>),
 }
 
 #[derive(Clone, Copy)]
@@ -1134,13 +1134,13 @@ impl<'a> crate::look::Look<'a> {
     /// An icon button showing `face` of its own, `side` across.
     pub fn face_button<M: Clone>(
         self,
-        face: crate::widgets::Pic,
+        face: impl Into<Element<'a, M>>,
         side: f32,
         label: impl Into<std::borrow::Cow<'a, str>>,
         message: impl Into<Option<M>>,
     ) -> IconButton<'a, M> {
         IconButton {
-            face: Face::Own(Some(face)),
+            face: Face::Own(Some(face.into())),
             side,
             ..self.icon_button(Icon::X, label, message)
         }
@@ -1217,10 +1217,9 @@ impl<'a, M: Clone + 'a> From<IconButton<'a, M>> for Element<'a, M> {
         // face is its glyph again in red, has none.
         let mut face_in = |ink: Color| match &mut face {
             Face::Icon(icon) => look.glyph(*icon, glyph, ink).boxed(side),
-            Face::Own(own) => own
-                .take()
-                .expect("a face of its own shows once")
-                .boxed(side),
+            Face::Own(own) => {
+                container(own.take().expect("a face of its own shows once")).center(side)
+            }
         };
         let pressed = |face, style| {
             button(face)
@@ -1636,7 +1635,7 @@ impl<'a, M: Clone + 'a> Slider<'a, M> {
 /// A round control of the call's: 52 px across on `fill`, its glyph 22 px
 /// in `ink`, lifted under the pointer; its label in a tooltip over it.
 pub fn round_button<'a, M: Clone + 'a>(
-    face: crate::widgets::Pic,
+    face: impl Into<Element<'a, M>>,
     label: impl text::IntoFragment<'a>,
     fill: Color,
     theme: &Theme,
@@ -1647,7 +1646,7 @@ pub fn round_button<'a, M: Clone + 'a>(
     let radius = theme.surface_radius("button", ROUND / 2.0);
     let border = theme.surface_border("button", ROUND / 2.0, 0.0, Color::TRANSPARENT);
     let shadow = theme.surface_shadow("button", Shadow::default());
-    let face = button(face.boxed(ROUND))
+    let face = button(container(face).center(ROUND))
         .padding(0)
         .width(ROUND)
         .height(ROUND)
@@ -2002,6 +2001,7 @@ pub struct Tab<'a> {
     pub bar: Color,
     pub height: f32,
     pub rest_font: iced::Font,
+    pub reduced_motion: bool,
 }
 
 pub fn tab<'a, M: Clone + 'a>(tab: Tab<'a>, press: M) -> Element<'a, M> {
@@ -2013,6 +2013,7 @@ pub fn tab<'a, M: Clone + 'a>(tab: Tab<'a>, press: M) -> Element<'a, M> {
         bar,
         height,
         rest_font,
+        reduced_motion,
     } = tab;
     let words = text(label)
         .size(14)
@@ -2021,14 +2022,7 @@ pub fn tab<'a, M: Clone + 'a>(tab: Tab<'a>, press: M) -> Element<'a, M> {
     button(
         column![
             container(words).height(height).align_y(Alignment::Center),
-            container(Space::new())
-                .width(Length::Fill)
-                .height(2)
-                .style(move |_| if chosen {
-                    rounded(bar, 1)
-                } else {
-                    container::Style::default()
-                }),
+            tab_underline(chosen, bar, reduced_motion),
         ]
         .width(Length::Shrink),
     )
@@ -2039,6 +2033,36 @@ pub fn tab<'a, M: Clone + 'a>(tab: Tab<'a>, press: M) -> Element<'a, M> {
         ..Default::default()
     })
     .into()
+}
+
+pub(crate) fn tab_underline<'a, M: 'a>(
+    chosen: bool,
+    bar: Color,
+    reduced_motion: bool,
+) -> Element<'a, M> {
+    use crate::widgets::motion;
+    motion::transition(
+        Space::new().width(Length::Fill).height(2),
+        f32::from(chosen),
+        motion::duration(!reduced_motion, motion::SPRING),
+        crate::theme::Curve::Spring,
+        move |shown, renderer, at, _| {
+            let width = at.bounds.width * shown.clamp(0.0, 1.08);
+            if width > 0.0 {
+                motion::rounded_quad(
+                    renderer,
+                    iced::Rectangle {
+                        x: at.bounds.center_x() - width / 2.0,
+                        width,
+                        ..at.bounds
+                    },
+                    1.0,
+                    bar,
+                    shown.min(1.0),
+                );
+            }
+        },
+    )
 }
 
 struct TooltipArtWidget {

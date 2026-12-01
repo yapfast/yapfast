@@ -9,8 +9,11 @@ there while Discord is connected or in the preview). A message in the DM
 being read (its newest message in view, the window in front) shows neither on
 the rail nor in the DM home's count while its read is on its way to Discord,
 as Discord's client marks it read as it comes; scrolled up, or with the window
-behind another, it shows. Each tile has its pill at the
-rail's edge (open, pointed at, unread), its mentions in a red badge, a
+behind another, it shows. A server without an icon shows its
+initials, smaller the more letters it has, as Discord's server list sizes
+them (18 px for one or two, 16 for three). Each tile has its pill at the
+rail's edge (open, pointed at, unread), its mentions in a red badge that
+briefly grows when its count increases, a
 speaker at its top right, and its name in a tooltip;
 a server out of reach in a Discord outage shows faded, its tooltip "Name
 (unavailable in a Discord outage)". The server's menu offers View Server
@@ -216,14 +219,17 @@ build, a dot instead: the accent in the preview, green online, grey
 offline), the name and status (the username under the
 pointer), with the account's nameplate filling the card (`PlateRow::account`:
 .4 strong, .6 and playing under the pointer, its palette from .1 to .4), and
-the mic, headphones and Settings. The avatar and the name open the
+the mic, headphones and Settings. As Discord's, the buttons keep their
+carets at every width and the name and status are cut with "…" to what
+they leave. The avatar and the name open the
 status's popover once Discord is linked. Right-click the account avatar
 in the dock or click the larger avatar in the popover to open it in the
 image viewer. Without a linked Discord account, clicking the dock avatar
 opens it directly when an image is available. The mic and headphones mute and
 deafen in a call, greyed while it joins or leaves; out of
 one they set whether the next call starts unmuted or deafened. The carets
-beside the mic and headphones open the input and output menus, and a muted
+beside the mic and headphones, or a right click on either, open the input
+and output menus, and a muted
 or deafened one sits on a dark ground with a faint seam before its caret. Settings
 open on the section they last showed (`Window::settings_section`), My
 Account at first. While

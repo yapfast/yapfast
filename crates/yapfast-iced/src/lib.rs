@@ -108,6 +108,7 @@ use yapfast_iced_kit::reorder;
 mod search;
 mod search_filters;
 mod search_popout;
+mod see_through;
 mod server_dialogs;
 mod server_settings;
 mod settings;
@@ -163,6 +164,7 @@ pub use desktop::{
 };
 /// The window the desktop's parts act on, by its handles.
 pub use iced::window::Window;
+pub use see_through::Backdrop;
 pub use settings::Build;
 
 /// How the window starts.
@@ -254,10 +256,12 @@ pub fn run(
     let saved = layout::Layout::read(&root);
     // The network settings before the client connects anywhere.
     saved.network.apply_at_start();
+    iced::advanced::graphics::text::cosmic_text::set_window_font_smoothing(
+        saved.prefs.font_smoothing().renderer_mode(),
+    );
     // The font the person chose to draw the window in, if any.
-    let own_font = saved.prefs.ui_font_files;
-    if !own_font.is_empty() {
-        custom_font::set(&own_font);
+    if !saved.prefs.ui_font_files.is_empty() {
+        custom_font::set(&saved.prefs.ui_font_files);
     }
     EXECUTOR
         .set(runtime.block_on(async { tokio::runtime::Handle::current() }))

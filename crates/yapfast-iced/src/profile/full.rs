@@ -153,6 +153,7 @@ pub(super) fn full_view<'a>(
                 bar: inks.ink,
                 height: 38.0,
                 rest_font: MEDIUM,
+                reduced_motion: ctx.layout.reduced_motion(),
             },
             Message::Profile(Event::Tab(*entry)),
         );

@@ -17,8 +17,13 @@ member list, the DMs, and the lists still to come build on it.
   shows the first three cards of Discord's activity feed (what each person
   plays, listens to or watches, and since when); its eye hides the cards,
   kept in `layout.json`, and its arrow opens the whole feed. Under it a
-  note says the list is loading, why it failed, or that no one else has
-  joined. Hidden (its toggle off, a thread or search in its place), the
+  note and placeholder rows show while the list loads. The rows fade into
+  the roster when it arrives. The note also reports a failure or an empty
+  roster. In the list layout, visible arrivals and departures fade as the
+  roster changes (Discord's list has no such fade). Someone who left
+  keeps their row's place while it fades out, and the rows under it move
+  up once it's gone, so no row slides under a fading one. Online and Do
+  Not Disturb dots transition in colour and shape. Hidden (its toggle off, a thread or search in its place), the
   list keeps no lines, cards or pictures and builds none as the roster
   changes; shown again, it's built as the roster is then.
 - A DM's row (`sidebar/dms.rs`) shows the person's face (or for a group DM
@@ -165,7 +170,9 @@ member list, the DMs, and the lists still to come build on it.
   `Unsaved` bar offers Reset and Save Changes, which waits while a text is
   too long or a picture is read. Escape ends the editing, closes what's
   open, then the editor.
-- The friends list (`friends/`, the Requests screen in `friends/requests.rs`), from Friends on the DM home: the
+- The friends list (`friends/`, the Requests screen in
+  `friends/requests.rs`) opens on the Online tab when Discord starts on
+  the DM home. It can also be opened from Friends in the sidebar. The
   header's Online, All and Pending tabs (Pending goes to Requests), Add Friend, which
   takes the list's place with Discord's Add Friend page (below), and at its end a button for a
   new group DM, which opens the same chooser as a new message; under it,
@@ -176,8 +183,9 @@ member list, the DMs, and the lists still to come build on it.
   their avatar decoration (animated while pointed at), ruled apart from 6 px in to
   20 px short of the right, with a message button and a kebab that opens
   their menu; a click opens their DM, a right click their menu. Only
-  the rows in view are built. With the conversation at least 1000 px wide,
-  Active Now (`active_now.rs`) stands beside it: friends together in a
+  the rows in view are built. In a window wider than 1200 px,
+  Active Now (`active_now.rs`) stands beside it, in a column 30% of the
+  page wide, from 360 to 420 px: friends together in a
   voice channel, in one game party, or each doing something Discord can
   name, a card each, made as Discord's `NowPlayingViewStore` makes them,
   only while the list shows and has that room (narrower, none are made,

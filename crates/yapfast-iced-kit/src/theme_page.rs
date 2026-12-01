@@ -67,16 +67,7 @@ pub fn tabs_focused<'a, M: Clone + 'a>(
             .size(15)
             .font(SEMIBOLD)
             .wrapping(text::Wrapping::None);
-        let underline = container(Space::new())
-            .width(Length::Fill)
-            .height(2)
-            .style(move |_| {
-                if chosen {
-                    rounded(accent, 1)
-                } else {
-                    container::Style::default()
-                }
-            });
+        let underline = crate::controls::tab_underline(chosen, accent, theme.reduced_motion);
         let tab = button(
             column![
                 container(words)
