@@ -415,7 +415,7 @@ pub const SCROLL_SPEEDS: [u16; 5] = [50, 100, 150, 200, 300];
 #[test]
 fn font_smoothing_reads_existing_layouts() {
     for (json, expected) in [
-        (r#"{}"#, FontSmoothing::Subpixel),
+        (r#"{}"#, FontSmoothing::Grayscale),
         (r#"{"font_antialiasing":true}"#, FontSmoothing::Grayscale),
         (r#"{"font_antialiasing":false}"#, FontSmoothing::None),
         (
@@ -432,8 +432,7 @@ impl Prefs {
     pub fn font_smoothing(&self) -> FontSmoothing {
         self.font_smoothing.unwrap_or(match self.font_antialiasing {
             Some(false) => FontSmoothing::None,
-            Some(true) => FontSmoothing::Grayscale,
-            None => FontSmoothing::Subpixel,
+            Some(true) | None => FontSmoothing::Grayscale,
         })
     }
 
