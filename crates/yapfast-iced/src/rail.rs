@@ -14,9 +14,7 @@ use std::sync::Arc;
 
 use iced::{
     Alignment, Color, Element, Length, Padding, Size, Task,
-    widget::{
-        Space, column, container, mouse_area, row, scrollable::Viewport, stack, text, tooltip,
-    },
+    widget::{Space, column, container, mouse_area, row, stack, text, tooltip},
 };
 use yapfast_core::{
     application::{Action, AppState, Navigation},
@@ -30,10 +28,9 @@ use crate::{
     controls::{self, RAIL_COUNT, bar, count_badge, count_pill},
     elide::elide,
     fonts::{BOLD, MEDIUM},
-    pictures::{Icon, initials},
+    pictures::{GroupIcon, Icon, initials, room_group_icon},
     style::{corners, hex, rounded, scrollbar},
-    sync::MARGIN,
-    sync::Scroll,
+    sync::{MARGIN, Scroll},
     widgets::{Drags, Pic, RightPress, Rows},
 };
 
@@ -140,7 +137,11 @@ const INSERTION_LINE: f32 = 2.0;
 const ABOVE: f32 = (GAP + INSERTION_LINE) / 2.0;
 /// Room below the tile for its badge.
 const BELOW: f32 = 4.0;
-const LIST_TOP: f32 = TILE + 2.0 * GAP + 1.0;
+/// The room over the home tile, so it starts a tile's gap under the
+/// window's top or the title bar, as the gaps between the tiles.
+const TOP: f32 = GAP;
+/// Where the servers' list starts: under the home tile and its line.
+const LIST_TOP: f32 = TOP + TILE + 2.0 * GAP + 1.0;
 const DROP_EDGE: f32 = 6.0;
 /// How opaque the dragged tile's face is.
 const DRAGGED: f32 = 0.5;
@@ -159,7 +160,7 @@ const CARD_WIDTH: f32 = 220.0;
 /// What's done on the rail.
 #[derive(Clone, Debug)]
 pub enum Event {
-    Scrolled(Viewport),
+    Scrolled(Scroll),
     /// The pointer came onto a tile or left it, by its id ("" for the home,
     /// "+" for the add-a-server tile).
     Point(String, bool),
@@ -220,6 +221,7 @@ pub struct RailItem {
     pub id: String,
     pub name: String,
     pub icon: Option<String>,
+    pub group_icon: Option<GroupIcon>,
     pub kind: Kind,
     pub selected: bool,
     pub unread: bool,
@@ -276,6 +278,7 @@ impl RailItem {
             id: server.id.clone(),
             name: server.name.clone(),
             icon: server.icon.clone(),
+            group_icon: None,
             kind: Kind::Server,
             selected,
             unread: marks.unread,
@@ -371,6 +374,7 @@ pub fn rail(state: &AppState, open_folders: &BTreeSet<String>) -> Vec<RailItem> 
             id: room.id.clone(),
             name: room.name.clone(),
             icon: room.avatar.clone(),
+            group_icon: room_group_icon(room),
             kind: Kind::Dm,
             selected: false,
             unread: true,
@@ -387,6 +391,7 @@ pub fn rail(state: &AppState, open_folders: &BTreeSet<String>) -> Vec<RailItem> 
         id: "divider".into(),
         name: String::new(),
         icon: None,
+        group_icon: None,
         kind: Kind::Divider,
         selected: false,
         unread: false,
@@ -497,6 +502,7 @@ pub fn rail(state: &AppState, open_folders: &BTreeSet<String>) -> Vec<RailItem> 
             id: folder.id.clone(),
             name,
             icon: None,
+            group_icon: None,
             kind: Kind::Folder {
                 open,
                 tint,
@@ -528,11 +534,59 @@ pub fn rail(state: &AppState, open_folders: &BTreeSet<String>) -> Vec<RailItem> 
             }
         }
     }
+    if state.discord_linked
+        && (state.favorites_visible || state.navigation == Navigation::Favorites)
+    {
+        // As Discord's client marks the tile: the mentions of the channels
+        // saved and of their threads, and unread unless Favorites are muted.
+        let saved: HashSet<&str> = state
+            .channel_favorites
+            .iter()
+            .filter(|entry| entry.reference)
+            .map(|entry| entry.id.as_str())
+            .collect();
+        let is_saved =
+            |room: &str| discord::parse_room(room).is_some_and(|(_, id)| saved.contains(id));
+        let (unread, mentions) = state
+            .rooms
+            .iter()
+            .filter(|room| {
+                !room.locked
+                    && !room.request
+                    && (is_saved(&room.id) || room.parent.as_deref().is_some_and(is_saved))
+            })
+            .fold((false, 0), |(unread, mentions), room| {
+                (
+                    unread
+                        || room.mentions > 0
+                        || (room.unread > 0 && !room.muted && !(room.voice && !room.direct)),
+                    mentions + room.mentions,
+                )
+            });
+        items.insert(
+            0,
+            RailItem {
+                id: "@favorites".into(),
+                name: "Favorites".into(),
+                icon: None,
+                group_icon: None,
+                kind: Kind::Server,
+                selected: state.navigation == Navigation::Favorites,
+                unread: unread && !state.favorites_muted,
+                badge: count_badge(mentions),
+                call: false,
+                media: None,
+                busy: Busy::default(),
+                unavailable: false,
+            },
+        );
+    }
     if state.discord_online || state.preview {
         items.push(RailItem {
             id: ADD.into(),
             name: "Add a server".into(),
             icon: None,
+            group_icon: None,
             kind: Kind::Add,
             selected: false,
             unread: false,
@@ -555,6 +609,32 @@ fn hidden_people(state: &AppState) -> HashSet<&str> {
         .map(|blocked| blocked.id.as_str())
         .chain(state.discord_ignored.iter().map(String::as_str))
         .collect()
+}
+
+/// What a server's tooltip says under its name while its invites are
+/// paused, as Discord's client words it.
+pub const INVITES_PAUSED: &str = "Invites paused for this server";
+
+/// Whether the server a rail tile is for has its invites paused now, as
+/// its tooltip tells one who may Manage Server: the core says when they
+/// resume only to such an account. Asked only under the pointer.
+fn invites_paused(state: &AppState, id: &str) -> bool {
+    let now = yapfast_core::clock::now_ms() / 1000;
+    state
+        .servers
+        .iter()
+        .find(|server| server.id == id)
+        .and_then(|server| server.invites_paused_until)
+        .is_some_and(|until| until > now)
+}
+
+/// The paused invites' line in a server's tooltip, in its text colour.
+fn paused_line<'a>(theme: &crate::theme::Theme) -> Element<'a, Message> {
+    text(INVITES_PAUSED)
+        .size(14)
+        .font(MEDIUM)
+        .color(theme.text)
+        .into()
 }
 
 /// A voice channel whose people count on its server's speaker and
@@ -596,6 +676,16 @@ pub fn server_initials(name: &str) -> String {
         .flat_map(char::to_uppercase)
         .collect();
     if shown.is_empty() { "?".into() } else { shown }
+}
+
+/// The letters' size on a tile `side` px across, as Discord's server list
+/// sizes a tile's acronym on its 40 px tile by how many letters it has: 18
+/// px for one or two, 16 for three or four, 14 for five, 12 for six and 10
+/// past that.
+fn acronym_size(letters: &str, side: f32) -> f32 {
+    const SIZES: [f32; 7] = [18.0, 18.0, 16.0, 16.0, 14.0, 12.0, 10.0];
+    let count = letters.chars().count().max(1);
+    SIZES[(count - 1).min(SIZES.len() - 1)] * side / TILE
 }
 
 /// A tile's letters: a server's initials, a DM's first letter.
@@ -746,11 +836,15 @@ pub fn drag_subscription(app: &App) -> Option<iced::Subscription<Message>> {
     }))
 }
 
+fn scrolled(offset: f32, height: f32) -> Message {
+    Message::Rail(Event::Scrolled(Scroll { offset, height }))
+}
+
 /// What's done on the rail.
 pub fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
         Event::Scrolled(viewport) => {
-            app.rail.scroll = Scroll::of(viewport);
+            app.rail.scroll = viewport;
             return app.ask();
         }
         Event::Point(id, entered) => {
@@ -793,8 +887,11 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 .dispatch(Action::Navigate(Navigation::DirectMessages));
         }
         Event::Server(id) => {
-            app.client
-                .dispatch(Action::Navigate(Navigation::Server(id)));
+            app.client.dispatch(Action::Navigate(if id == "@favorites" {
+                Navigation::Favorites
+            } else {
+                Navigation::Server(id)
+            }));
         }
         Event::Folder(id) => {
             app.lists_shown = None;
@@ -1011,7 +1108,7 @@ impl<'a> View<'a> {
             );
         }
         let list = scroll_view(rows)
-            .on_scroll(|viewport| Message::Rail(Event::Scrolled(viewport)))
+            .on_vertical_viewport(scrolled)
             .height(Length::Fill)
             .style(scrollbar(theme));
         // As Slint lays a theme's tiles: the home tile in a slot of its own
@@ -1107,7 +1204,7 @@ impl<'a> View<'a> {
             }
         });
         let content: Element<'a, Message> = container(items.padding(Padding {
-            top: if tiles.is_some() { inset } else { 0.0 },
+            top: if tiles.is_some() { inset } else { TOP },
             bottom: 12.0_f32.max(inset),
             ..Padding::ZERO
         }))
@@ -1812,6 +1909,16 @@ impl<'a> View<'a> {
     /// A server's or a DM's face: its picture, else its initials on the
     /// raised ground (the accent while lit); faded while out of reach.
     fn server_face(self, item: &RailItem, lit: bool) -> Element<'a, Message> {
+        if item.id == "@favorites" {
+            let theme = self.cx.look.theme;
+            let ground = if lit { theme.raised } else { theme.rail };
+            let (width, height) = self.tile_size();
+            return container(self.cx.look.glyph(Icon::StarFilled, 20, theme.text))
+                .center_x(width)
+                .center_y(height)
+                .style(move |_| rounded(ground, RADIUS))
+                .into();
+        }
         self.server_face_at(item, lit, 1.0)
     }
 
@@ -1856,6 +1963,16 @@ impl<'a> View<'a> {
             }
             return picture.into();
         }
+        if item.icon.is_none()
+            && let Some(group_icon) = &item.group_icon
+        {
+            return match group_icon {
+                GroupIcon::Placeholder(ground) => {
+                    self.cx.group_placeholder(*ground, TILE, RADIUS, opacity)
+                }
+                GroupIcon::Pair(pair) => self.cx.group_pair(pair, TILE, opacity),
+            };
+        }
         let (ground, ink) = if lit {
             (theme.accent, theme.on_accent)
         } else {
@@ -1872,7 +1989,7 @@ impl<'a> View<'a> {
             return crate::theme_art::card_ground(
                 container(
                     text(tile_initials(item))
-                        .size(16)
+                        .size(acronym_size(&tile_initials(item), width.min(height)))
                         .font(theme.font("body", MEDIUM))
                         .color(ink),
                 )
@@ -1903,7 +2020,7 @@ impl<'a> View<'a> {
             };
             let face = container(
                 text(tile_initials(item))
-                    .size(16)
+                    .size(acronym_size(&tile_initials(item), width.min(height)))
                     .font(font)
                     .color(crate::style::faded(ink, opacity)),
             )
@@ -1923,7 +2040,9 @@ impl<'a> View<'a> {
         } else {
             theme.surface_paint("raised")
         };
-        container(text(tile_initials(item)).size(16).font(font).color(ink))
+        let letters = tile_initials(item);
+        let size = acronym_size(&letters, width.min(height));
+        container(text(letters).size(size).font(font).color(ink))
             .center_x(width)
             .center_y(height)
             .style(move |_| {
@@ -2138,10 +2257,14 @@ impl<'a> View<'a> {
         } else {
             Cow::Borrowed(item.name.as_str())
         };
-        // Who is in which voice channel, made only under the pointer.
+        // Who is in which voice channel, and whether its invites are
+        // paused, made only under the pointer.
         let label = name.clone();
+        let paused = pointed && invites_paused(self.cx.state, &item.id);
         let tip = if pointed && !item.busy.0.is_empty() {
-            self.voice_card(name, &item.busy.0)
+            self.voice_card(name, paused, &item.busy.0)
+        } else if paused {
+            self.paused_tip(name)
         } else {
             controls::tip(self.cx.look.theme, name)
         };
@@ -2318,7 +2441,7 @@ impl<'a> View<'a> {
         } else {
             0.0
         };
-        let ink = theme.token_colour("pill", theme.text);
+        let ink = theme.pill();
         let mut layers = stack![];
         if pill > 0.0 {
             let (pill_x, pill_y, pill_width, pill_height, pill_corners) = if top_rail {
@@ -2611,7 +2734,11 @@ impl<'a> View<'a> {
             };
             layers = layers.push(
                 container(crate::theme_effects::slot(
-                    badge,
+                    crate::widgets::motion::pop(
+                        badge,
+                        marks.badge,
+                        !self.cx.layout.reduced_motion(),
+                    ),
                     self.cx,
                     yapfast_core::themes::package::Slot::Mention,
                     Some(theme.rail),
@@ -2709,17 +2836,26 @@ impl<'a> View<'a> {
     }
 
     /// A server's tooltip while people are in its voice channels: its
-    /// name, then each busy channel's name over its people's faces (a
-    /// screen for a channel someone shares theirs in, else a speaker), the
-    /// first [`CARD_ROOMS`] channels and [`CARD_FACES`] faces each, and
-    /// how many more. Discord's puts everyone in one row; by channel, it
+    /// name, that its invites are paused when `paused` (Discord's puts it
+    /// between the two), then each busy channel's name over its people's
+    /// faces (a screen for a channel someone shares theirs in, else a
+    /// speaker), the first [`CARD_ROOMS`] channels and [`CARD_FACES`]
+    /// faces each, and how many more. Discord's puts everyone in one row; by channel, it
     /// says who is together.
-    fn voice_card(self, name: Cow<'a, str>, busy: &'a [Arc<ChatRoom>]) -> Element<'a, Message> {
+    fn voice_card(
+        self,
+        name: Cow<'a, str>,
+        paused: bool,
+        busy: &'a [Arc<ChatRoom>],
+    ) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let hidden = hidden_people(self.cx.state);
         let mut card = column![text(name).size(14).font(BOLD).color(theme.text)]
             .spacing(8)
             .width(CARD_WIDTH);
+        if paused {
+            card = card.push(paused_line(theme));
+        }
         for room in busy.iter().take(CARD_ROOMS) {
             let people: Vec<&'a VoicePerson> = room
                 .people
@@ -2759,6 +2895,23 @@ impl<'a> View<'a> {
             .padding([10, 12])
             .style(controls::tip_style(theme))
             .into()
+    }
+
+    /// A server's tooltip while its invites are paused, for one who may
+    /// Manage Server: its name, and under it that they're paused, as
+    /// Discord's.
+    fn paused_tip(self, name: Cow<'a, str>) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        container(
+            column![
+                text(name).size(14).font(BOLD).color(theme.text),
+                paused_line(theme),
+            ]
+            .spacing(4),
+        )
+        .padding([10, 12])
+        .style(controls::tip_style(theme))
+        .into()
     }
 
     /// Overlapping faces, the first [`CARD_FACES`], and how many more, on
@@ -2808,11 +2961,22 @@ impl<'a> View<'a> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_tiles_letters_shrink_as_discords_acronyms_do() {
+        assert_eq!(acronym_size("C", TILE), 18.0);
+        assert_eq!(acronym_size("CC", TILE), 18.0);
+        assert_eq!(acronym_size("C2S", TILE), 16.0);
+        assert_eq!(acronym_size("ABCDE", TILE), 14.0);
+        assert_eq!(acronym_size("ABCDEFGH", TILE), 10.0);
+        assert_eq!(acronym_size("C2S", 2.0 * TILE), 32.0);
+    }
+
     fn item(id: String, kind: Kind) -> RailItem {
         RailItem {
             id,
             name: String::new(),
             icon: None,
+            group_icon: None,
             kind,
             selected: false,
             unread: false,

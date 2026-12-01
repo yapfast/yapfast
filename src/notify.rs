@@ -217,7 +217,7 @@ mod linux {
             .add_field(true)
             .add_field(8i32)
             .add_field(4i32)
-            .add_field(picture.rgba.to_vec())
+            .add_field(picture.rgba.straight_rgba())
             .build()
             .ok()?;
         Some(Value::from(structure))
@@ -239,7 +239,7 @@ const KEPT: usize = 20;
 /// The 256-pixel picture in Yapfast's icon file, which is stored as a PNG.
 #[cfg(any(windows, test))]
 fn icon_png() -> Option<&'static [u8]> {
-    const ICON: &[u8] = include_bytes!("../packaging/windows/yapfast.ico");
+    const ICON: &[u8] = include_bytes!("../assets/icons/app/yapfast.ico");
     let count = u16::from_le_bytes(ICON.get(4..6)?.try_into().ok()?);
     (0..usize::from(count)).find_map(|index| {
         let entry = ICON.get(6 + index * 16..)?.get(..16)?;
@@ -408,7 +408,7 @@ mod windows {
     fn save(picture: &Picture, path: &Path) -> image::ImageResult<()> {
         let file = std::io::BufWriter::new(std::fs::File::create(path)?);
         image::codecs::png::PngEncoder::new(file).write_image(
-            &picture.rgba,
+            &picture.rgba.straight_rgba(),
             picture.width,
             picture.height,
             image::ExtendedColorType::Rgba8,

@@ -23,6 +23,8 @@ use crate::{
 pub enum Layer {
     Inbox,
     Mfa,
+    /// Manage Accounts, with Add Account's linking in it.
+    ManageAccounts,
     ConfirmDelete,
     /// A bot's select menu, over the app's form it may be on.
     SelectMenu,
@@ -33,6 +35,8 @@ pub enum Layer {
     NewDm,
     Poll,
     LinkDialog,
+    /// A server's Server Boosts dialog.
+    Boosts,
     ServerDialog,
     /// A search's Filters dialog.
     SearchFilters,
@@ -71,9 +75,10 @@ pub enum Layer {
 }
 
 /// Every layer, in the order they take keys and Escape.
-const LAYERS: [Layer; 42] = [
+const LAYERS: [Layer; 44] = [
     Layer::Inbox,
     Layer::Mfa,
+    Layer::ManageAccounts,
     Layer::ConfirmDelete,
     Layer::SelectMenu,
     Layer::Modal,
@@ -82,6 +87,7 @@ const LAYERS: [Layer; 42] = [
     Layer::NewDm,
     Layer::Poll,
     Layer::LinkDialog,
+    Layer::Boosts,
     Layer::ServerDialog,
     Layer::SearchFilters,
     Layer::StatusEditor,
@@ -165,10 +171,12 @@ impl Layer {
         matches!(
             self,
             Layer::Mfa
+                | Layer::ManageAccounts
                 | Layer::Switcher
                 | Layer::NewDm
                 | Layer::Poll
                 | Layer::LinkDialog
+                | Layer::Boosts
                 | Layer::ServerDialog
                 | Layer::SearchFilters
                 | Layer::StatusEditor
@@ -236,6 +244,7 @@ impl Layer {
         matches!(
             self,
             Layer::AddFriend
+                | Layer::ManageAccounts
                 | Layer::PersonDialog
                 | Layer::Forwarding
                 | Layer::Settings
@@ -253,6 +262,7 @@ impl Layer {
                 | Layer::Search
                 | Layer::TagsMenu
                 | Layer::Modal
+                | Layer::Card
         )
     }
 }
@@ -264,14 +274,16 @@ impl App {
         match layer {
             Layer::Inbox => self.inbox.is_some(),
             Layer::Mfa => self.client.app.mfa_prompt().is_some(),
+            Layer::ManageAccounts => state.manage_accounts.is_some(),
             Layer::ConfirmDelete => state.confirm_delete.is_some(),
             Layer::SelectMenu => state.select_menu.is_some(),
             Layer::Modal => state.interaction_modal.is_some() && state.select_menu.is_none(),
-            Layer::Viewer => state.viewer.is_some() && self.win.menu.is_none(),
+            Layer::Viewer => self.viewer.is_open(state) && self.win.menu.is_none(),
             Layer::Switcher => state.switcher.is_some(),
             Layer::NewDm => state.new_dm.is_some(),
             Layer::Poll => state.poll_draft.is_some(),
             Layer::LinkDialog => crate::link_dialogs::is_open(state),
+            Layer::Boosts => self.sidebar.boosts_open,
             Layer::SearchFilters => crate::search_filters::is_open(self),
             Layer::ServerDialog => crate::server_dialogs::is_open(state),
             Layer::StatusEditor => state.status_editor.is_some(),
@@ -454,7 +466,12 @@ impl App {
     /// keyboard's steps through messages, Ctrl+C for the
     /// timeline's selection, Escape for the first thing it closes, and
     /// typing and Ctrl+V for the composer.
-    pub fn key(&mut self, key: keyboard::Key, modifiers: keyboard::Modifiers) -> Task<Message> {
+    pub fn key(
+        &mut self,
+        key: keyboard::Key,
+        modifiers: keyboard::Modifiers,
+        typed: Option<yapfast_iced_kit::field::Typed>,
+    ) -> Task<Message> {
         let named = match &key {
             keyboard::Key::Named(named) => Some(*named),
             _ => None,
@@ -471,9 +488,14 @@ impl App {
             self.turn_package_off();
             return Task::none();
         }
+        // The inbox's Unreads tab's list keys, while it shows; its other
+        // keys go on to the composer as before.
+        if let Some(task) = crate::window_bar::inbox_key(self, &key, modifiers) {
+            return task;
+        }
         let taker = self.layers().find(|layer| layer.takes_keys());
         if let Some(layer) = taker {
-            return self.layer_key(layer, named, modifiers);
+            return self.layer_key(layer, &key, named, modifiers);
         }
         if let Some(task) = crate::picker::gifs_key(self, &key, modifiers) {
             return task;
@@ -498,7 +520,7 @@ impl App {
         if named == Some(key::Named::Escape) {
             return self.escape();
         }
-        crate::composer::type_anywhere(self, &key, modifiers)
+        crate::composer::type_anywhere(self, &key, modifiers, typed)
     }
 
     /// A key for a layer that takes them all: those with keys of their own
@@ -507,6 +529,7 @@ impl App {
     fn layer_key(
         &mut self,
         layer: Layer,
+        key: &keyboard::Key,
         named: Option<key::Named>,
         modifiers: keyboard::Modifiers,
     ) -> Task<Message> {
@@ -532,7 +555,7 @@ impl App {
                 let mut cx = crate::ctx::cx!(self);
                 self.person.key(named, &mut cx)
             }
-            (Layer::Menu, _) => crate::menus::menu_key(self, named),
+            (Layer::Menu, _) => crate::menus::menu_key(self, key, named),
             (Layer::ClipFull, _) => crate::playback::clip_key(self, named),
             (Layer::SwitchVoice, Some(key::Named::Enter)) => {
                 crate::call::update(self, crate::call::Event::Switch(true))
@@ -580,6 +603,7 @@ impl App {
                 let mut cx = crate::ctx::cx!(self);
                 self.mfa.update(mfa::Event::Cancel, &mut cx)
             }
+            Layer::ManageAccounts => crate::accounts::escape(self),
             Layer::SelectMenu => {
                 let mut cx = crate::ctx::cx!(self);
                 crate::bot_select::update(crate::bot_select::Event::Close, &mut cx)
@@ -618,10 +642,14 @@ impl App {
                 crate::search_filters::update(self, crate::search_filters::FiltersEvent::Close)
             }
             Layer::Leaving => crate::dialogs::leave(self, false),
+            Layer::Boosts => crate::sidebar::update(self, crate::sidebar::Event::Boosts(false)),
             Layer::Menu => {
                 self.win.menu = None;
                 crate::composer::refocus(self)
             }
+            // A setting's choices beside the share menu go first, as a
+            // menu's submenu does.
+            Layer::CallPopup if crate::call::popups::share::close_side(self) => Task::none(),
             Layer::CallPopup => {
                 crate::call::popups::close_popup(self);
                 crate::composer::refocus(self)

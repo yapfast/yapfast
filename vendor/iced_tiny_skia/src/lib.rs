@@ -73,6 +73,29 @@ pub fn set_keep_backdrop(keep: bool) {
     KEEP_BACKDROP.store(keep, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Yapfast port (patch 45): how many of the next frames redraw the window
+/// whole ([`redraw_whole`]).
+static REDRAW_WHOLE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Yapfast port (patch 45): has the next `frames` frames redraw and present
+/// the whole window, forgetting what earlier frames drew: for a card that
+/// changes size in place (the status popover expanding), whose old place
+/// the diff of layers could leave on screen.
+pub fn redraw_whole(frames: u32) {
+    let _ = REDRAW_WHOLE.fetch_max(frames, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether this frame redraws whole, counting it off.
+pub(crate) fn take_redraw_whole() -> bool {
+    REDRAW_WHOLE
+        .try_update(
+            std::sync::atomic::Ordering::Relaxed,
+            std::sync::atomic::Ordering::Relaxed,
+            |left| left.checked_sub(1),
+        )
+        .is_ok()
+}
+
 /// Yapfast port (patch 32): regions of the frame as drawn up to the first
 /// layer that changed in them, kept from one frame to the next. A list
 /// scrolled over a theme's art and glass changed only its own layer, yet
@@ -862,7 +885,7 @@ impl renderer::Headless for Renderer {
 mod tests {
     use super::{Backdrop, Layer, Rectangle, Renderer, within_corners};
     use crate::core::renderer::{Quad, Renderer as _};
-    use crate::core::{Color, Font, Pixels, Size};
+    use crate::core::{Border, Color, Font, Pixels, Size};
     use crate::graphics::{Viewport, damage};
 
     fn rect(x: f32, y: f32, width: f32, height: f32) -> Rectangle {
@@ -968,9 +991,13 @@ mod tests {
         }
 
         fn draw_with(&mut self, build: impl FnOnce(&mut Renderer)) {
+            self.draw_scaled_with(1.0, build);
+        }
+
+        fn draw_scaled_with(&mut self, scale: f32, build: impl FnOnce(&mut Renderer)) {
             build(&mut self.renderer);
             let current = self.renderer.layers().to_vec();
-            let window = rect(0.0, 0.0, WIDTH as f32, HEIGHT as f32);
+            let window = rect(0.0, 0.0, WIDTH as f32 / scale, HEIGHT as f32 / scale);
             let (changes, shifted, damage) = match &self.last {
                 Some(previous) => {
                     let changes = crate::layer::changes(previous, &current);
@@ -979,8 +1006,8 @@ mod tests {
                 }
                 None => (current.iter().map(|layer| vec![layer.bounds]).collect(), None, vec![window]),
             };
-            self.renderer.layer_changes_kept(changes, shifted, 1.0, Size::new(WIDTH, HEIGHT), self.keep);
-            let viewport = Viewport::with_physical_size(Size::new(WIDTH, HEIGHT), 1.0);
+            self.renderer.layer_changes_kept(changes, shifted, scale, Size::new(WIDTH, HEIGHT), self.keep);
+            let viewport = Viewport::with_physical_size(Size::new(WIDTH, HEIGHT), scale);
             let mut pixmap = tiny_skia::PixmapMut::from_bytes(bytemuck::cast_slice_mut(&mut self.pixels), WIDTH, HEIGHT).expect("pixmap");
             if !damage.is_empty() {
                 self.renderer.draw(&mut pixmap, &mut self.mask, &viewport, &damage, Color::BLACK);
@@ -1148,6 +1175,46 @@ mod tests {
             assert_eq!(differing, 0, "frame {index}: {differing} pixels differ");
         }
         assert!(kept > 0, "the backdrop was used");
+    }
+
+    #[test]
+    fn a_ring_on_half_pixel_edges_leaves_nothing_when_it_goes() {
+        // At 125%, a call tile's layer at 10 logical pixels starts on a
+        // half pixel (12.5), which the clip mask and the damage clear round
+        // to 13. The speaking ring on the tile's edge was stroked unmasked,
+        // so its outer column and row, 12, stayed green once it went.
+        let scale = 1.25;
+        let tile = rect(10.0, 10.0, 100.0, 80.0);
+        let frame = |ring: bool| {
+            move |renderer: &mut Renderer| {
+                renderer.reset(rect(0.0, 0.0, WIDTH as f32 / scale, HEIGHT as f32 / scale));
+                renderer.fill_quad(
+                    Quad { bounds: rect(0.0, 0.0, WIDTH as f32 / scale, HEIGHT as f32 / scale), ..Quad::default() },
+                    Color::from_rgb(0.2, 0.2, 0.2),
+                );
+                renderer.start_layer(tile);
+                renderer.fill_quad(Quad { bounds: rect(20.0, 20.0, 80.0, 60.0), ..Quad::default() }, Color::from_rgb(0.1, 0.1, 0.1));
+                if ring {
+                    renderer.fill_quad(
+                        Quad {
+                            bounds: tile,
+                            border: Border { color: Color::from_rgb(0.0, 1.0, 0.0), width: 3.0, radius: 8.0.into() },
+                            ..Quad::default()
+                        },
+                        Color::TRANSPARENT,
+                    );
+                }
+                renderer.end_layer();
+            }
+        };
+        let mut window = Window::new();
+        window.draw_scaled_with(scale, frame(false));
+        window.draw_scaled_with(scale, frame(true));
+        window.draw_scaled_with(scale, frame(false));
+        let mut expected = Window::new();
+        expected.draw_scaled_with(scale, frame(false));
+        let differing = window.pixels.iter().zip(&expected.pixels).filter(|(a, b)| a != b).count();
+        assert_eq!(differing, 0, "{differing} pixels left of the ring");
     }
 
     #[test]

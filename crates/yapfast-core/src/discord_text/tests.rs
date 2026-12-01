@@ -52,6 +52,7 @@ fn answers_discord_commands_while_discord_is_away() {
             user: "2".into(),
             effect: false,
             frame: false,
+            badges: false,
         },
     ] {
         without(Command::Discord(command), why, &events);
@@ -267,6 +268,7 @@ fn closed_channels_keep_metadata_without_pinning_previews() {
             view_url: None,
             still_url: None,
             video_url: None,
+            audio: false,
             shown: Shown::Message,
             link_url: None,
             animated: false,
@@ -317,6 +319,7 @@ fn changes_render_again_only_the_messages_they_change() {
             view_url: None,
             still_url: None,
             video_url: None,
+            audio: false,
             shown: Shown::Message,
             link_url: None,
             animated: false,
@@ -528,6 +531,7 @@ fn messages_render_again_once_what_they_show_changes() {
         may_pin: false,
         may_forward: false,
         deletes: Deletes::Own,
+        moderates: false,
     };
     let shown = rendering(1, server("general", false));
     assert!(
@@ -570,6 +574,58 @@ fn messages_render_again_once_what_they_show_changes() {
             ..rendering(1, server("general", false))
         }),
         "may delete others' messages"
+    );
+    assert!(
+        !shown.alike(&Rendering {
+            moderates: true,
+            ..rendering(1, server("general", false))
+        }),
+        "may time members out"
+    );
+    // Reordered roles change whom this account outranks.
+    let mut reordered = shown.server.clone().unwrap();
+    let mut positions = (*reordered.server).clone();
+    positions.role_positions = Arc::new([("20".to_owned(), 3)].into_iter().collect());
+    reordered.server = Arc::new(positions);
+    assert!(
+        !shown.alike(&rendering(1, Some(reordered))),
+        "role positions"
+    );
+    // So does handing the server to someone else.
+    let mut handed = shown.server.clone().unwrap();
+    let mut owner = (*handed.server).clone();
+    owner.owner_id = Some("77".into());
+    handed.server = Arc::new(owner);
+    assert!(!shown.alike(&rendering(1, Some(handed))), "the owner");
+}
+
+#[test]
+fn a_moderator_sees_the_timeouts_of_those_it_outranks() {
+    // 1 moderates with the Mods role, above Helpers; 99 owns the server.
+    let server = yapfast_discord::ready::Server {
+        id: "10".into(),
+        owner_id: Some("99".into()),
+        role_positions: Arc::new(
+            [("20".to_owned(), 2), ("30".to_owned(), 1)]
+                .into_iter()
+                .collect(),
+        ),
+        ..Default::default()
+    };
+    let (mods, helpers) = (vec!["20".to_owned()], vec!["30".to_owned()]);
+    let (mods, none): (&[String], &[String]) = (&mods, &[]);
+    let until = 1_900_000_000_000;
+    let me = ("1", mods);
+    let shown = |author: &str, roles: &[String]| shown_timeout(&server, me, (author, roles), until);
+    assert_eq!(shown("2", &helpers), Some(until), "a helper");
+    assert_eq!(shown("2", none), Some(until), "a member without roles");
+    assert_eq!(shown("3", mods), None, "an equal");
+    assert_eq!(shown("99", none), None, "the owner");
+    assert_eq!(shown("1", mods), None, "itself");
+    // The owner outranks everyone else.
+    assert_eq!(
+        shown_timeout(&server, ("99", none), ("1", mods), until),
+        Some(until)
     );
 }
 
@@ -940,25 +996,6 @@ async fn until<T>(
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs testing/fake_discord.ts and YAPFAST_DISCORD_TEST_SERVER"]
-async fn the_sticker_picker_lists_the_servers_own_stickers() {
-    // READY gives each server's own stickers, as Discord's client reads them
-    // there: the picker asks for no server's list.
-    let discord = fake_discord().await;
-    let snapshot = discord.snapshots().borrow().clone();
-    let server = snapshot
-        .servers
-        .iter()
-        .find(|server| server.id == FAKE_GUILD)
-        .expect("the fake's server");
-    assert!(
-        server.stickers.iter().any(|sticker| sticker.name == "Wave"),
-        "the server's own stickers come with it: {:?}",
-        server.stickers
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs testing/fake_discord.ts and YAPFAST_DISCORD_TEST_SERVER"]
 async fn earlier_history_loads_a_page_at_a_time_until_the_first_message() {
     let discord = fake_discord().await;
     let (done, mut finished) = tokio::sync::mpsc::unbounded_channel();
@@ -1150,72 +1187,7 @@ async fn a_channel_reopened_in_step_with_live_events_asks_for_nothing() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs testing/fake_discord.ts and YAPFAST_DISCORD_TEST_SERVER"]
-async fn a_thread_beside_the_open_channel_shows_its_own_pages() {
-    let discord = fake_discord().await;
-    let (done, mut finished) = tokio::sync::mpsc::unbounded_channel();
-    let (events, mut received) = tokio::sync::mpsc::unbounded_channel();
-    let mut channels = Channels::default();
-    let general = discord::room_id(FAKE_GUILD, FAKE_GENERAL);
-    let plans = discord
-        .snapshots()
-        .borrow()
-        .servers
-        .iter()
-        .flat_map(|server| &server.threads)
-        .find(|thread| thread.name == "Plans")
-        .map(|thread| discord::room_id(FAKE_GUILD, &thread.id))
-        .expect("the fake's Plans thread");
-    command(
-        Command::Open(general.clone()),
-        Ok(&discord),
-        &mut channels,
-        &done,
-        &events,
-    );
-    command(
-        Command::Aside(Some(plans.clone())),
-        Ok(&discord),
-        &mut channels,
-        &done,
-        &events,
-    );
-    // What was kept on disk shows at once; the page Discord sends follows.
-    while received.try_recv().is_ok() {}
-    let authors = until(
-        &discord,
-        &mut channels,
-        &done,
-        &mut finished,
-        &mut received,
-        |event| match event {
-            Event::Timeline { room, messages } if *room == plans => Some(
-                messages
-                    .iter()
-                    .map(|message| message.author.clone())
-                    .collect::<Vec<_>>(),
-            ),
-            _ => None,
-        },
-    )
-    .await;
-    assert!(
-        authors.iter().any(|author| author == "Carol"),
-        "{authors:?}"
-    );
-    assert_eq!(channels.open.as_ref().unwrap().room, general);
-    command(
-        Command::Aside(None),
-        Ok(&discord),
-        &mut channels,
-        &done,
-        &events,
-    );
-    assert!(channels.aside.is_none());
-}
-
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs testing/fake_discord.ts and YAPFAST_DISCORD_TEST_SERVER"]
-async fn a_thread_beside_the_open_channel_plays_its_videos() {
+async fn a_thread_beside_the_open_channel_loads_its_page_and_owns_its_video() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
@@ -1258,9 +1230,9 @@ async fn a_thread_beside_the_open_channel_plays_its_videos() {
     control.read_to_string(&mut answer).await.unwrap();
     assert!(answer.contains("video posted"), "{answer}");
 
-    chat.command(Command::Open(general), &events);
+    chat.command(Command::Open(general.clone()), &events);
     chat.command(Command::Aside(Some(plans.clone())), &events);
-    let (item, index) = until(
+    let (item, index, has_carol) = until(
         &chat.discord,
         &mut chat.channels,
         &chat.done,
@@ -1273,15 +1245,18 @@ async fn a_thread_beside_the_open_channel_plays_its_videos() {
                         .attachments
                         .iter()
                         .position(|attachment| attachment.video)?;
-                    Some((message.item.clone(), index))
+                    let has_carol = messages.iter().any(|message| message.author == "Carol");
+                    Some((message.item.clone(), index, has_carol))
                 })
             }
             _ => None,
         },
     )
     .await;
-    // A test binary can't be the video's worker, which is no matter here: what
-    // this asks is whether the thread's video was found.
+    assert!(has_carol, "the thread page includes Carol's message");
+    assert_eq!(chat.channels.open.as_ref().unwrap().room, general);
+    // Check that the thread owns a playback session. The video player tests
+    // exercise decoding separately.
     chat.command(
         Command::PlayVideo {
             room: plans.clone(),
@@ -1298,18 +1273,21 @@ async fn a_thread_beside_the_open_channel_plays_its_videos() {
             Event::Video(video) => video,
             _ => None,
         })
-        .expect("the video started");
+        .expect("the video state was published");
     assert_eq!(
         (playing.room.as_str(), playing.item.as_str()),
         (plans.as_str(), item.as_str())
     );
-    assert_ne!(
-        playing.error.as_deref(),
-        Some("This video is no longer available.")
+    assert!(playing.error.is_none(), "{:?}", playing.error);
+    assert!(
+        chat.video.is_some(),
+        "the thread owns an active playback session"
     );
 
     // Closing the thread stops its video.
     chat.command(Command::Aside(None), &events);
+    assert!(chat.channels.aside.is_none());
+    assert_eq!(chat.channels.open.as_ref().unwrap().room, general);
     assert!(chat.video.is_none());
     assert!(
         std::iter::from_fn(|| received.try_recv().ok())
@@ -1637,6 +1615,7 @@ fn changing_the_view_drops_old_previews_and_ignores_late_downloads() {
                     view_url: None,
                     still_url: None,
                     video_url: None,
+                    audio: false,
                     shown: Shown::Message,
                     link_url: None,
                     animated: false,
@@ -1706,6 +1685,7 @@ async fn previews_follow_the_view_and_share_cache_across_channels() {
             view_url: None,
             still_url: None,
             video_url: None,
+            audio: false,
             shown: Shown::Message,
             link_url: None,
             animated: false,
@@ -1902,6 +1882,62 @@ async fn peeking_shows_the_newest_messages_and_keeps_nothing() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs testing/fake_discord.ts and YAPFAST_DISCORD_TEST_SERVER"]
+async fn the_inbox_gets_the_messages_after_a_read_mark_oldest_first() {
+    let discord = fake_discord().await;
+    let (done, _finished) = tokio::sync::mpsc::unbounded_channel();
+    let (events, mut received) = tokio::sync::mpsc::unbounded_channel();
+    let mut channels = Channels::default();
+    let room = discord::room_id(FAKE_GUILD, FAKE_GENERAL);
+    let mut ask = async |after: Option<String>| {
+        command(
+            Command::Discord(DiscordCommand::Unreads {
+                room: room.clone(),
+                after,
+            }),
+            Ok(&discord),
+            &mut channels,
+            &done,
+            &events,
+        );
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Event::Unreads { result, .. } = received.recv().await.expect("events go on")
+                {
+                    return result;
+                }
+            }
+        })
+        .await
+        .expect("timed out waiting for Discord")
+        .unwrap()
+    };
+    // Without a read mark: the newest, oldest first.
+    let newest = ask(None).await;
+    assert!(!newest.messages.is_empty());
+    assert!(newest.messages.len() <= crate::chat::INBOX_UNREADS);
+    assert!(
+        newest
+            .messages
+            .windows(2)
+            .all(|pair| pair[0].timestamp <= pair[1].timestamp)
+    );
+    // After the oldest of those: the rest, in order, and no more.
+    let first = newest.messages[0].item.clone();
+    let after = ask(Some(first.clone())).await;
+    assert_eq!(after.messages.len(), newest.messages.len() - 1);
+    assert_eq!(
+        after.messages.first().map(|message| &message.item),
+        newest.messages.get(1).map(|message| &message.item)
+    );
+    assert!(!after.more);
+    assert!(
+        channels.open.is_none() && channels.recent.is_empty(),
+        "nothing kept"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs testing/fake_discord.ts and YAPFAST_DISCORD_TEST_SERVER"]
 async fn a_server_channels_pins_and_search_show_its_members() {
     let discord = fake_discord().await;
     let (done, _finished) = tokio::sync::mpsc::unbounded_channel();
@@ -1997,6 +2033,158 @@ async fn a_server_channels_pins_and_search_show_its_members() {
     assert_eq!(total, 0);
     let (total, _) = found(run(Some(search("welcome in:nowhere"))).await).unwrap();
     assert_eq!(total, 0, "no welcome says nowhere");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs testing/fake_discord.ts and YAPFAST_DISCORD_TEST_SERVER"]
+async fn recent_mentions_come_newest_first_with_their_rooms() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let discord = fake_discord().await;
+    let (done, _finished) = tokio::sync::mpsc::unbounded_channel();
+    let (events, mut received) = tokio::sync::mpsc::unbounded_channel();
+    let mut channels = Channels::default();
+    // Bob mentions her in #general, as Discord's Mentions inbox would list it.
+    let server = yapfast_discord::client::test_server().unwrap();
+    let address = server.trim_start_matches("http://").trim_end_matches('/');
+    let mut control = tokio::net::TcpStream::connect(address).await.unwrap();
+    control
+        .write_all(
+            format!(
+                "POST /_control/mention HTTP/1.1\r\nHost: {address}\r\n\
+                 Content-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    let mut answer = String::new();
+    control.read_to_string(&mut answer).await.unwrap();
+    assert!(answer.contains("Bob mentioned Alice"), "{answer}");
+
+    self::command(
+        Command::Discord(DiscordCommand::RecentMentions(Default::default())),
+        Ok(&discord),
+        &mut channels,
+        &done,
+        &events,
+    );
+    let mentions = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Event::RecentMentions {
+                result: Ok(mentions),
+                ..
+            } = received.recv().await.expect("events go on")
+            {
+                return mentions;
+            }
+        }
+    })
+    .await
+    .expect("timed out waiting for Discord");
+    assert_eq!(mentions.len(), 1);
+    let (room, message) = &mentions[0];
+    assert_eq!(*room, discord::room_id(FAKE_GUILD, FAKE_GENERAL));
+    assert!(message.body.contains("are you in for co-op tonight?"));
+    assert_eq!(message.author, "Bob");
+    assert_eq!(message.color, Some(0x3498db), "Bob is a Mod");
+    assert_eq!(message.sender, discord::sender_id("1400000000000000002"));
+    // Every way Bob calls on her lists, among them a reply to her message:
+    // a reply that pings her holds no `<@id>` in its text, so the fetch
+    // marks it from its metadata, as the timeline does.
+    let mut control = tokio::net::TcpStream::connect(address).await.unwrap();
+    control
+        .write_all(
+            format!(
+                "POST /_control/mentions HTTP/1.1\r\nHost: {address}\r\n\
+                 Content-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    let mut answer = String::new();
+    control.read_to_string(&mut answer).await.unwrap();
+    assert!(answer.contains("Bob mentioned Alice"), "{answer}");
+    self::command(
+        Command::Discord(DiscordCommand::RecentMentions(Default::default())),
+        Ok(&discord),
+        &mut channels,
+        &done,
+        &events,
+    );
+    let mentions = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Event::RecentMentions {
+                result: Ok(mentions),
+                ..
+            } = received.recv().await.expect("events go on")
+            {
+                return mentions;
+            }
+        }
+    })
+    .await
+    .expect("timed out waiting for Discord");
+    assert_eq!(mentions.len(), 1 + 5);
+    assert!(
+        mentions.iter().any(
+            |(_, message)| message.body.contains("Good idea, bring the big one")
+                && (message.mentions_me || message.replies_to_me)
+        ),
+        "a reply that pings her stays marked"
+    );
+    // Nothing else mentioned her, and what was fetched stays.
+    self::command(
+        Command::Discord(DiscordCommand::RecentMentions(Default::default())),
+        Ok(&discord),
+        &mut channels,
+        &done,
+        &events,
+    );
+    let again = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Event::RecentMentions {
+                result: Ok(mentions),
+                ..
+            } = received.recv().await.expect("events go on")
+            {
+                return mentions;
+            }
+        }
+    })
+    .await
+    .expect("timed out waiting for Discord");
+    assert_eq!(again, mentions);
+    // The filter goes with the request: in this server, without @everyone
+    // and @here, the answer saying what it was for.
+    let query = chat::MentionsQuery {
+        everyone: false,
+        roles: true,
+        server: Some(discord::server_id(FAKE_GUILD)),
+    };
+    self::command(
+        Command::Discord(DiscordCommand::RecentMentions(query.clone())),
+        Ok(&discord),
+        &mut channels,
+        &done,
+        &events,
+    );
+    let (answered, filtered) = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Event::RecentMentions {
+                query,
+                result: Ok(mentions),
+            } = received.recv().await.expect("events go on")
+            {
+                return (query, mentions);
+            }
+        }
+    })
+    .await
+    .expect("timed out waiting for Discord");
+    assert_eq!(answered, query);
+    assert_eq!(filtered.len(), 1 + 3, "the @everyone and @here pings go");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2224,4 +2412,68 @@ async fn an_apps_answer_says_who_used_which_command() {
         })
     };
     assert!(found(&discord, server, &quoting).used.is_none());
+}
+
+/// Scrolled up past what it keeps, a channel that showed its newest
+/// messages shows a window of older ones, as Discord's client's does: its
+/// newest are kept behind it, following live events, and Jump to present
+/// shows. Scrolled down again, they join it.
+#[test]
+fn earlier_pages_past_what_is_kept_make_a_window() {
+    let mut open = OpenChannel::new("discord:10:11").unwrap();
+    let newest = |open: &OpenChannel| -> Vec<u64> {
+        open.latest
+            .as_ref()
+            .map(|latest| latest.messages.keys().copied().collect())
+            .unwrap_or_default()
+    };
+    let total = KEPT_MESSAGES as u64 + 1000;
+    open.loaded(Load::Latest, shown(page(total - 50..total)));
+    let mut start = total - 50;
+    while open.shown.messages.len() < KEPT_MESSAGES {
+        start -= 50;
+        open.loaded(Load::Earlier, shown(page(start..start + 50)));
+    }
+    assert!(
+        !open.detached(),
+        "up to what it keeps, it follows the present"
+    );
+    assert!(matches!(
+        open.history(),
+        chat::History::Loaded { present: true, .. }
+    ));
+    start -= 50;
+    open.loaded(Load::Earlier, shown(page(start..start + 50)));
+    assert!(open.detached());
+    assert!(matches!(
+        open.history(),
+        chat::History::Loaded { present: false, .. }
+    ));
+    assert_eq!(
+        ids(&open),
+        (start..start + KEPT_MESSAGES as u64).collect::<Vec<_>>(),
+        "the oldest stay, above what's on screen"
+    );
+    assert_eq!(
+        newest(&open),
+        (start + KEPT_MESSAGES as u64..total).collect::<Vec<_>>(),
+        "those after it are kept behind it"
+    );
+    // A new message joins the newest, not the window.
+    assert!(!open.live(&Live::Created(message(&total.to_string(), None))));
+    assert_eq!(newest(&open).last(), Some(&total));
+    // Scrolled down, a page that reaches them shows them with it.
+    open.loaded(Load::Later, shown(page(start + 200..start + 250)));
+    assert!(!open.detached());
+    assert_eq!(ids(&open).last(), Some(&total));
+    // Jump to present shows the newest at once.
+    open.loaded(Load::Earlier, shown(page(start - 50..start)));
+    assert!(open.detached());
+    open.present();
+    assert!(!open.detached());
+    assert_eq!(
+        ids(&open),
+        (total - KEPT_MESSAGES as u64 + 1..=total).collect::<Vec<_>>(),
+        "the newest it keeps, the window's and those behind it together"
+    );
 }

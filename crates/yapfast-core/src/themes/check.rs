@@ -106,11 +106,12 @@ impl Files {
                 if metadata.len() > MAX_FONT_BYTES.max(MAX_IMAGE_BYTES) || total > MAX_THEME_BYTES {
                     return Err(format!(
                         "{} is too large: a theme holds at most 24 MiB, a font 4 MiB and a picture 2 MiB",
-                        relative.display()
+                        super::theme_path(&relative)
                     ));
                 }
-                let bytes = std::fs::read(&path)
-                    .map_err(|error| format!("{} couldn't be read: {error}", relative.display()))?;
+                let bytes = std::fs::read(&path).map_err(|error| {
+                    format!("{} couldn't be read: {error}", super::theme_path(&relative))
+                })?;
                 files.insert(relative, bytes);
             }
         }
@@ -450,6 +451,7 @@ pub fn check(files: &Files, strictness: Strictness) -> Report {
                     }
                 }
                 report.warnings.extend(crowded(&variant));
+                report.warnings.extend(see_through_text(&variant));
                 for sentence in budget::warnings(&budget::pieces(&variant)) {
                     if !report.warnings.contains(&sentence) {
                         report.warnings.push(sentence);
@@ -474,8 +476,8 @@ pub fn check(files: &Files, strictness: Strictness) -> Report {
             if *known != relative {
                 report.errors.push(format!(
                     "{} and {} differ only in letter case, which Windows and macOS read as one file",
-                    known.display(),
-                    relative.display()
+                    super::theme_path(known),
+                    super::theme_path(&relative)
                 ));
             }
         } else {
@@ -489,7 +491,7 @@ pub fn check(files: &Files, strictness: Strictness) -> Report {
         let Some(bytes) = files.files.get(&relative) else {
             report.errors.push(format!(
                 "{MANIFEST} names {}, which isn't in the theme",
-                relative.display()
+                super::theme_path(&relative)
             ));
             continue;
         };
@@ -503,7 +505,7 @@ pub fn check(files: &Files, strictness: Strictness) -> Report {
         if let Err(error) = checked {
             report
                 .errors
-                .push(format!("{}: {error}", relative.display()));
+                .push(format!("{}: {error}", super::theme_path(&relative)));
         }
     }
     for variant in &resolved {
@@ -514,7 +516,7 @@ pub fn check(files: &Files, strictness: Strictness) -> Report {
                 {
                     let sentence = format!(
                         "{}: lasts {seconds:.1} s, and a {} sound lasts at most {} s",
-                        file.display(),
+                        super::theme_path(file),
                         slot.name(),
                         slot.longest()
                     );
@@ -726,7 +728,11 @@ fn display_type(resolved: &[Resolved], files: &Files) -> Option<String> {
                 continue;
             };
             if let Some(face) = display_face(font, bytes) {
-                add(format!("{} in {face} ({})", role.name(), font.display()));
+                add(format!(
+                    "{} in {face} ({})",
+                    role.name(),
+                    super::theme_path(font)
+                ));
             }
         }
         if variant.layout.names.is_some() {
@@ -762,6 +768,43 @@ pub fn github(source: &str) -> bool {
         })
     };
     fine(parts.next()) && fine(parts.next())
+}
+
+/// A `window` layer that lets so much of the desktop through that the text
+/// on the conversation's ground could read under 4.5:1 over a white desktop
+/// (a black one, on a light theme): a warning, as the person's desktop may
+/// be darker and a blur or frost helps, but review asks about it.
+pub fn see_through_text(variant: &Resolved) -> Vec<String> {
+    let Some(window) = variant.window.filter(|window| window.amount > 0) else {
+        return Vec::new();
+    };
+    let shown = |token: &str| {
+        variant
+            .paint(token)
+            .map(Paint::colours)
+            .or_else(|| base_colour(&variant.base, token).map(|colour| vec![colour]))
+    };
+    let (Some(fronts), Some(backs)) = (shown("text"), shown("chat")) else {
+        return Vec::new();
+    };
+    let worst = fronts
+        .iter()
+        .flat_map(|front| {
+            backs.iter().map(move |back| {
+                let ground = super::window::worst_ground(*back, variant.dark, window.amount);
+                contrast(*front, ground)
+            })
+        })
+        .fold(f64::INFINITY, f64::min);
+    if worst >= READABLE - 0.005 {
+        return Vec::new();
+    }
+    vec![format!(
+        "the {} variant's window lets {}% of the desktop through, and text on chat could fall to {worst:.1}:1 over a {} desktop; a lower see_through keeps it readable, and a blurred or frosted look helps",
+        if variant.dark { "dark" } else { "light" },
+        window.amount,
+        if variant.dark { "white" } else { "black" },
+    )]
 }
 
 /// Every pair of a text colour and a surface it's drawn on that would read
@@ -1283,7 +1326,7 @@ pub fn unreadable_layout(variant: &Resolved) -> Vec<String> {
                 "shape.card_section.bar_text",
                 shape.bar_text.map(|colour| vec![colour]).or(text),
                 "shape.card_section.bar",
-                ground.clone().map(|grounds| {
+                ground.map(|grounds| {
                     bar.colours()
                         .iter()
                         .flat_map(|bar| grounds.iter().map(move |ground| laid_over(*bar, *ground)))
@@ -2003,7 +2046,9 @@ mod tests {
             report
                 .errors
                 .iter()
-                .any(|error| error.contains("art/sky.jpg"))
+                .any(|error| error.contains("art/sky.jpg, which isn't in the theme")),
+            "{:?}",
+            report.errors
         );
     }
 
@@ -2657,6 +2702,26 @@ mod tests {
                 .and_then(|package| package.resolve(Mode::Dark))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn a_window_too_see_through_for_its_text_is_a_warning() {
+        let warned = |amount: u32| {
+            let theme = files(&PLUM.replace(
+                "\"variants\"",
+                &format!(
+                    r#""window": {{ "see_through": {amount}, "look": "frosted" }}, "variants""#
+                ),
+            ));
+            let report = check(&theme, Strictness::Install);
+            assert!(report.passed(), "{:?}", report.errors);
+            report
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("of the desktop through"))
+        };
+        assert!(!warned(10));
+        assert!(warned(60));
     }
 }
 

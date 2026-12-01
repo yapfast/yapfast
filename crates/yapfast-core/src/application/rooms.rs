@@ -22,6 +22,8 @@ pub enum MenuChoice {
     /// Keep a DM at the top of the DM list on this device, or stop.
     Pin,
     Unpin,
+    AddFavorite,
+    RemoveFavorite,
     /// Start a DM's call, or join the one going on.
     Call,
     /// Write this account's note on a Discord DM's other person, or the
@@ -90,6 +92,9 @@ pub enum MenuChoice {
     UnmuteServer,
     /// A Discord server's notification level and its switches, in a submenu.
     ServerNotifications,
+    /// Open a Discord server's privacy settings (DMs, message requests,
+    /// activity status, activity joining).
+    ServerPrivacy,
     /// A box to tick that keeps a Discord server's muted channels out of
     /// its channel list.
     HideMuted,
@@ -133,6 +138,9 @@ pub enum MenuChoice {
     /// Open a Discord server's settings, to the pages this account may
     /// change.
     ServerSettings,
+    /// Show a Discord server's boosts, as its Server Boosts row does; first
+    /// in its header's dropdown, as in Discord's client.
+    ServerBoost,
 }
 
 /// How long [`MenuChoice::Mute`] mutes for, as Discord's client offers.
@@ -289,6 +297,17 @@ impl AppState {
                 MenuChoice::Pin
             });
         }
+        // Adding to Favorites comes early and taking it off near the end, as
+        // in Discord's menus.
+        let favorite = (room.network == Network::Discord
+            && !room.locked
+            && !room.request
+            && !self.preview
+            && self.discord_online)
+            .then(|| self.is_channel_favorite(id));
+        if favorite == Some(false) {
+            choices.push(MenuChoice::AddFavorite);
+        }
         if room.direct && !connected && self.can_join_voice(id) {
             choices.push(MenuChoice::Call);
         }
@@ -329,6 +348,9 @@ impl AppState {
             && room.parent.is_none()
         {
             choices.extend(self.notification_choices());
+        }
+        if favorite == Some(true) {
+            choices.push(MenuChoice::RemoveFavorite);
         }
         if !self.preview {
             choices.extend([MenuChoice::CopyLink, MenuChoice::CopyId]);
@@ -466,10 +488,14 @@ impl Application {
         self.state.navigation = navigation;
         // A room restored records the screen it replaces in the history, so
         // they go once it has.
-        let effects = self.restore_selection();
+        let mut effects = self.restore_selection();
         self.state.dm_screen = None;
         self.state.add_friend = None;
         self.state.browse = None;
+        self.state.onboarding = None;
+        if let Navigation::Server(id) = self.state.navigation.clone() {
+            effects.extend(self.maybe_open_onboarding(&id));
+        }
         effects
     }
 
@@ -594,6 +620,7 @@ impl Application {
     pub(super) fn thread_opened(&mut self, room: String, result: Result<(), String>) {
         if let Err(error) = result {
             let opening = self.pending_open.take_if(|pending| *pending == room);
+            self.pending_jump.take_if(|(target, _)| *target == room);
             let beside = self.pending_aside.take_if(|pending| *pending == room);
             if opening.is_some() || beside.is_some() {
                 self.state.notice = Some(error);
@@ -721,10 +748,30 @@ impl Application {
         {
             self.state.caught_up = true;
         }
+        // The inbox's messages of a room read go: those it has next time
+        // are new.
+        for room in &rooms {
+            self.state.unreads.remove(room);
+        }
         rooms
             .into_iter()
             .map(|room| Effect::Backend(Command::MarkRead { room, sync }))
             .collect()
+    }
+
+    /// Adds or removes one Discord reference in the account's Favorites.
+    pub(super) fn favorite_channel(&self, room: String, favorite: bool) -> Vec<Effect> {
+        let choice = if favorite {
+            MenuChoice::AddFavorite
+        } else {
+            MenuChoice::RemoveFavorite
+        };
+        if !self.state.menu_choices(&room).contains(&choice) {
+            return vec![];
+        }
+        vec![Effect::Backend(Command::Discord(
+            DiscordCommand::FavoriteChannel { room, favorite },
+        ))]
     }
 
     /// Pins a listed DM to the top of the DM list, or unpins it.
@@ -968,6 +1015,7 @@ impl Application {
         self.state.dm_screen = None;
         self.state.add_friend = None;
         self.state.browse = None;
+        self.dismiss_onboarding();
         // Showing another room forgets a stream to watch in another call.
         self.state.pending_watch.take_if(|(room, _)| *room != id);
         // Discord's client counts each conversation opened.
@@ -1020,6 +1068,7 @@ impl Application {
         self.state.selection_version = self.state.selection_version.wrapping_add(1);
         // Typing is followed only in the open conversation, so what's known of others is stale.
         self.state.typing.clear();
+        self.forget_matrix_typing();
         self.state.mention_query = None;
         self.state.mention_groups.clear();
         self.state.found_members.clear();
@@ -1140,10 +1189,21 @@ impl Application {
         self.state.members = None;
         self.state.topic = None;
         self.state.selection_version = self.state.selection_version.wrapping_add(1);
+        self.forget_matrix_typing();
         if !self.state.preview {
             effects.push(Effect::Backend(Command::CloseRoom));
         }
         effects
+    }
+
+    /// Matrix says who types only in the open room, and closing it ends
+    /// that without a word, so its DMs' typing goes as it closes. Discord
+    /// says who types in every channel, and when they stop, so its DMs'
+    /// rows keep theirs.
+    fn forget_matrix_typing(&mut self) {
+        self.state
+            .typing_dms
+            .retain(|room| Network::of(room) == Network::Discord);
     }
 
     /// Shows the Matrix and Discord lists together, leaving a server or

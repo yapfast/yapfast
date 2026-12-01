@@ -21,9 +21,30 @@ scrolls them when the window is shorter than they are.
   another profile request. Their artwork is requested only while open;
   the plain detected game remains a fallback when no rich activity exists.
   The menu scrolls when its cards and actions exceed the window's height.
+  As it opens, closes, lists its statuses or folds them away, the next three
+  frames redraw the window whole (`iced_tiny_skia::redraw_whole`), so no
+  part of where it was drawn stays over the account card.
   Its 40 px rows follow: Edit Profile, the Discord status (its row shows the
-  four to choose), Set or Change custom status, Copy User ID and User
-  Settings.
+  four to choose), Set or Change custom status, Switch Accounts, Copy User ID
+  and User Settings. Switch Accounts shows once a Discord account is linked:
+  with the pointer on its row, a 220 px list opens beside the card (the
+  `Place::beside` of the card's second group), each linked account with its
+  picture and username (the core's `discord_accounts`) and a tick on the one
+  in use, then Manage Accounts; choosing one switches to it
+  (`Action::SwitchDiscordAccount`). Pressing the row itself opens Manage
+  Accounts, as Discord's client does.
+- Manage Accounts (`accounts.rs`), from that list or the row
+  (`manage_accounts` in the core's state), under "Switch accounts, sign in,
+  sign out, go wild.": a 64 px card for each linked account with its picture,
+  username and "Active account" under the one in use, Switch on the others,
+  and a button for its menu, which opens under the card with Log out alone.
+  "Add an account" swaps the accounts for Add Account's step: "Logging in to
+  another account will let you easily switch between accounts on this
+  device." over the sign-in screen's linking steps (`signin::link_panel`: the
+  warning, the QR code, the token's field) with Back; once another account is
+  linked the step ends. The words are Discord's client's. Escape closes the
+  menu, then the step, then the dialog; closing stops any linking and lets go
+  of the token pasted.
 - Set a custom status (`status.rs`): an emoji from the picker (opened over
   the dialog, beside its button; its badge takes it off), the words, and
   Clear After; it starts from the status set, and Save, Clear status and
@@ -51,10 +72,9 @@ Escape closes it.
   Max number of uses, starting from the link's, for Generate a new link.
 - Join a Server, from the rail's button or a clicked invite link: the
   field (Join's alone; Enter finds the invite), the server once found
-  with its icon and who is online, how joining goes (looking up, joining,
-  already in it, a captcha or a form to finish in the browser), and Find
-  Invite, Join Server or Open Server; Open the captcha again and Open in
-  browser go through the core to `browser.rs`.
+  with its icon and who is online, whether it is looking the invite up or
+  the account is in the server already, and Find Invite, Join in Browser
+  or Open Server; Join in Browser goes through the core to `browser.rs`.
 - Create channel (Text or Voice) and Create category, in the server or
   the category the menu was for, Duplicate channel with its name to change,
   and Delete channel or category in red, which Delete Channel in the
@@ -62,6 +82,11 @@ Escape closes it.
   core says while it saves and why it couldn't.
 - Leave a server or group, in red: a group's offers to leave without
   notifying its other members; Enter leaves.
+- Privacy settings, from a server's menu or header: the server's name and
+  Discord's four switches (Direct Messages, Message requests, Share my
+  activity, Activity joining), each saved as it flips; Message requests is
+  off and locked while Direct Messages is, the switches wait while one
+  saves, and a failed save puts the switch back with why. Done closes it.
 
 A clicked event, gift or authorization link opens its dialog
 (`link_dialogs.rs`), saying what the core's `event_prompt`, `gift_prompt`

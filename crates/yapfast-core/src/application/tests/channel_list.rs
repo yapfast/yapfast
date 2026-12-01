@@ -11,6 +11,7 @@ fn server_channels_pin_to_the_top_as_discords_client_pins_them() {
     assert_eq!(
         app.menu_choices("discord:10:11"),
         [
+            AddFavorite,
             PinChannel,
             CopyLink,
             ChannelMute,
@@ -185,6 +186,7 @@ fn a_community_server_lists_only_the_channels_followed_as_discords_client_does()
     assert_eq!(
         app.menu_choices("discord:10:11"),
         [
+            AddFavorite,
             PinChannel,
             RemoveFromChannelList,
             CopyLink,
@@ -401,16 +403,18 @@ fn discord_channels_and_categories_are_made_changed_and_deleted_from_their_menus
     );
     assert!(!app.may_create_channel(""));
     assert_eq!(
-        app.menu_choices("discord:10")[6..],
+        app.menu_choices("discord:10")[7..],
         [CreateChannel, CreateCategory, LeaveServer, CopyLink, CopyId]
     );
     assert_eq!(
         app.header_choices("discord:10"),
         [
+            ServerBoost,
             ServerSettings,
             CreateChannel,
             CreateCategory,
             ServerNotifications,
+            ServerPrivacy,
             EditServerProfile,
             HideMuted,
             LeaveServer,
@@ -420,6 +424,7 @@ fn discord_channels_and_categories_are_made_changed_and_deleted_from_their_menus
     assert_eq!(
         app.menu_choices("discord:10:11"),
         [
+            AddFavorite,
             PinChannel,
             CopyLink,
             ChannelMute,
@@ -539,7 +544,7 @@ fn discord_channels_and_categories_are_made_changed_and_deleted_from_their_menus
     let general = "discord:10:11".to_owned();
     assert!(matches!(
         app.dispatch(Action::OpenChannelSettings(general.clone())).as_slice(),
-        [Effect::Backend(Command::Discord(DiscordCommand::ChannelSettings { room }))] if *room == general
+        [Effect::Backend(Command::Discord(DiscordCommand::ChannelSettings { room, .. }))] if *room == general
     ));
     let input = |app: &mut Application, input| app.dispatch(Action::ChannelSettings(input));
     assert!(
@@ -551,6 +556,7 @@ fn discord_channels_and_categories_are_made_changed_and_deleted_from_their_menus
         topic: "Say hi".into(),
         slowmode: 10,
         nsfw: false,
+        ..Default::default()
     };
     app.apply(Event::ChannelLoaded {
         room: "discord:10:12".into(),
@@ -575,7 +581,7 @@ fn discord_channels_and_categories_are_made_changed_and_deleted_from_their_menus
     assert!(matches!(
         input(&mut app, ChannelInput::Save).as_slice(),
         [Effect::Backend(Command::Discord(DiscordCommand::EditChannel {
-            room, kind: ChannelKind::Text, settings
+            room, kind: ChannelKind::Text, settings, change_region: false
         }))] if *room == general && settings.slowmode == 30 && settings.topic == "Say hi"
             && settings.name == "general-chat"
     ));

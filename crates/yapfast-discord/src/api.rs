@@ -83,6 +83,9 @@ const SUPPRESS_NOTIFICATIONS: u64 = 1 << 12;
 const FORWARD: u64 = 1;
 /// The most messages one history request returns.
 pub const PAGE: usize = 50;
+/// The most mentions one request to the Mentions inbox returns: Discord's
+/// whole page, up to which Yapfast keeps them.
+pub const MENTIONS_PAGE: usize = 100;
 
 /// How many archived threads a page of a channel's list of threads holds,
 /// as Discord's client asks for them.
@@ -172,12 +175,12 @@ pub fn upload_limit(premium_type: u8, premium_tier: Option<u8>) -> u64 {
 
 /// The longest message this account may send or edit to, in characters, by
 /// its Nitro, as [`crate::service::Account::premium_type`]: 4,000 with
-/// Nitro or Nitro Classic, as Discord's client allows from its first paid
-/// tier up; 2,000 without, or with Nitro Basic, which doesn't include
-/// longer messages.
+/// Nitro (2) alone, whose perks are the only ones in Discord's client with
+/// `INCREASED_MESSAGE_LENGTH`; 2,000 without, or with Nitro Classic (1) or
+/// Nitro Basic (3).
 pub fn message_limit(premium_type: u8) -> usize {
     match premium_type {
-        1 | 2 => 4000,
+        2 => 4000,
         _ => 2000,
     }
 }
@@ -323,7 +326,7 @@ const DOWNLOADS: usize = 8;
 impl Api {
     pub fn new(token: String) -> Result<Self> {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        let http = Client::builder()
+        let http = crate::net::with_proxy(Client::builder())
             .user_agent(client::user_agent())
             .cookie_provider(crate::cookies::jar())
             .connect_timeout(std::time::Duration::from_secs(15))
@@ -569,6 +572,17 @@ impl Api {
         }
     }
 
+    /// Up to `limit` of a channel's messages right after `after`, newest
+    /// first, as the inbox's unread messages take them: no read
+    /// acknowledgement goes with them.
+    pub async fn after(&self, channel: &str, after: &str, limit: usize) -> Result<Vec<Value>> {
+        let path = format!("/channels/{channel}/messages?limit={limit}&after={after}");
+        match self.json(self.request(Method::GET, &path)).await? {
+            Value::Array(messages) => Ok(messages),
+            _ => bail!("could not understand Discord's answer"),
+        }
+    }
+
     /// A message of a channel, or none once it's gone. User accounts can't
     /// ask for one message by its id, so this asks as Discord's client does,
     /// for the one around it, which is another message when it's gone.
@@ -613,22 +627,7 @@ impl Api {
         if !uploads.is_empty() {
             body["attachments"] = attachments(uploads);
         }
-        if let Some(reply) = options.reply {
-            body["message_reference"] = json!({
-                "guild_id": guild,
-                "channel_id": channel,
-                "message_id": reply,
-                "type": 0,
-            });
-            // As Discord's client asks for a reply with its mention off:
-            // everyone the text mentions, but not the author replied to.
-            if !options.ping_reply {
-                body["allowed_mentions"] = json!({
-                    "parse": ["users", "roles", "everyone"],
-                    "replied_user": false,
-                });
-            }
-        }
+        reply_to(&mut body, guild, channel, &options);
         let path = format!("/channels/{channel}/messages");
         self.json(with_json(self.request(Method::POST, &path), &body))
             .await
@@ -644,10 +643,18 @@ impl Api {
     }
 
     /// Posts a sticker, a message with nothing else, as Discord's client
-    /// does when a sticker is clicked in its picker.
-    pub async fn send_sticker(&self, channel: &str, sticker: &str, nonce: &str) -> Result<Value> {
-        let mut body = message_body("", nonce);
+    /// does when a sticker is clicked in its picker: as a reply when
+    /// `options` names one, as its composer's send does.
+    pub async fn send_sticker(
+        &self,
+        guild: Option<&str>,
+        channel: &str,
+        sticker: &str,
+        options: Sending<'_>,
+    ) -> Result<Value> {
+        let mut body = message_body("", options.nonce);
         body["sticker_ids"] = json!([sticker]);
+        reply_to(&mut body, guild, channel, &options);
         let path = format!("/channels/{channel}/messages");
         self.json(with_json(self.request(Method::POST, &path), &body))
             .await
@@ -732,6 +739,35 @@ impl Api {
     pub async fn badges(&self, user: &str) -> Result<Value> {
         self.json(self.request(Method::GET, &format!("/users/{user}/badges")))
             .await
+    }
+
+    /// What someone's activity carries beyond their presence, by its
+    /// session and application (`0` for none, as Discord's client sends),
+    /// as the client asks for it when a Rich Presence button whose address
+    /// the presence didn't carry is clicked: `{button_urls}`, or none when
+    /// Discord answers 204, having none.
+    pub async fn activity_metadata(
+        &self,
+        user: &str,
+        session: &str,
+        application: &str,
+    ) -> Result<Option<Value>> {
+        let path = format!(
+            "/users/{user}/sessions/{}/activities/{}/metadata",
+            encode(session),
+            encode(application)
+        );
+        let response = self.execute(self.request(Method::GET, &path)).await?;
+        if response.status() == StatusCode::NO_CONTENT {
+            return Ok(None);
+        }
+        let body = response
+            .bytes()
+            .await
+            .context("could not read Discord's answer")?;
+        serde_json::from_slice(&body)
+            .map(Some)
+            .context("could not understand Discord's answer")
     }
 
     /// A shop product, such as the profile effect of a SKU, as the client
@@ -1083,6 +1119,30 @@ impl Api {
         }
     }
 
+    /// This account's recent mentions, the newest first: the messages that
+    /// called on it in the past week, up to [`MENTIONS_PAGE`]; Discord's
+    /// Mentions inbox. `everyone` counts @everyone and @here mentions,
+    /// `roles` role mentions, and a `guild` keeps to that server's. See
+    /// "List Recent Mentions" in <https://docs.discord.food/resources/user>;
+    /// Discord's client sends `roles` and `everyone` every time, and
+    /// `guild_id` only for one server.
+    pub async fn recent_mentions(
+        &self,
+        everyone: bool,
+        roles: bool,
+        guild: Option<&str>,
+    ) -> Result<Vec<Value>> {
+        let mut path =
+            format!("/users/@me/mentions?limit={MENTIONS_PAGE}&roles={roles}&everyone={everyone}");
+        if let Some(guild) = guild {
+            let _ = write!(path, "&guild_id={guild}");
+        }
+        match self.json(self.request(Method::GET, &path)).await? {
+            Value::Array(items) => Ok(items),
+            _ => bail!("could not understand Discord's answer"),
+        }
+    }
+
     /// Discord's answer to a search of messages in `sort`'s order, from the
     /// `offset`th; see [`crate::service::Found`]. With a server, it searches
     /// the server, in the channels `params` names with `channel_id`, or all
@@ -1135,25 +1195,19 @@ impl Api {
     }
 
     /// Discord's answer to a search of a channel's threads, as its client's
-    /// list of threads asks: the archived ones, the newest message first,
-    /// [`THREAD_PAGE`] from the `offset`th; or with a `name`, those of
-    /// either kind it matches.
+    /// list of threads and forums ask: the archived ones, the newest message
+    /// first, [`THREAD_PAGE`] from the `offset`th; or with a `name`, those of
+    /// either kind it matches. A forum's `tags` keep the posts with some of
+    /// them, or with all of them when `match_all`.
     pub async fn search_threads(
         &self,
         channel: &str,
         name: Option<&str>,
+        tags: &[String],
+        match_all: bool,
         offset: u32,
     ) -> Result<Value> {
-        let path = match name {
-            Some(name) => format!(
-                "/channels/{channel}/threads/search?name={}&tag_setting=match_some",
-                encode(name)
-            ),
-            None => format!(
-                "/channels/{channel}/threads/search?archived=true&sort_by=last_message_time\
-                 &sort_order=desc&limit={THREAD_PAGE}&tag_setting=match_some&offset={offset}"
-            ),
-        };
+        let path = search_threads_path(channel, name, tags, match_all, offset);
         self.json(self.request(Method::GET, &path)).await
     }
 
@@ -1310,7 +1364,10 @@ impl Api {
         let answer = self
             .json(self.request(Method::GET, "/users/@me/settings-proto/1"))
             .await?;
-        Ok(answer["settings"].as_str().unwrap_or_default().to_owned())
+        answer["settings"]
+            .as_str()
+            .map(str::to_owned)
+            .context("Discord did not return account settings")
     }
 
     /// Replaces the top-level fields `settings`, base64
@@ -1490,6 +1547,36 @@ impl Api {
     pub async fn modify_guild_profile(&self, guild: &str, body: &Value) -> Result<Value> {
         let path = format!("/guilds/{guild}/profile/@me");
         self.json(with_json(self.request(Method::PATCH, &path), body))
+            .await
+    }
+
+    /// A server's onboarding prompts and options (`GET /guilds/{id}/onboarding`).
+    pub async fn guild_onboarding(&self, guild: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/onboarding");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Submits this account's onboarding answers (`POST` on initial onboarding,
+    /// `PUT` when updating answers later).
+    pub async fn submit_onboarding(&self, guild: &str, update: bool, body: &Value) -> Result<()> {
+        let path = format!("/guilds/{guild}/onboarding-responses");
+        let method = if update { Method::PUT } else { Method::POST };
+        self.empty(with_json(self.request(method, &path), body))
+            .await
+    }
+
+    /// A server's membership verification / rules form
+    /// (`GET /guilds/{id}/member-verification?with_guild=false`).
+    pub async fn member_verification(&self, guild: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/member-verification?with_guild=false");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Submits this account's membership verification form
+    /// (`PUT /guilds/{id}/requests/@me`).
+    pub async fn submit_member_verification(&self, guild: &str, body: &Value) -> Result<()> {
+        let path = format!("/guilds/{guild}/requests/@me");
+        self.empty(with_json(self.request(Method::PUT, &path), body))
             .await
     }
 
@@ -1728,6 +1815,38 @@ impl Api {
 
     pub async fn delete_sticker(&self, guild: &str, sticker: &str) -> Result<()> {
         let path = format!("/guilds/{guild}/stickers/{sticker}");
+        self.empty(self.request(Method::DELETE, &path)).await
+    }
+
+    /// A server's soundboard sounds, wrapped in `{"items": [...]}`.
+    pub async fn guild_soundboard_sounds(&self, guild: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/soundboard-sounds");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Uploads a new soundboard sound (`name`, base64 data URI `sound`,
+    /// optional `volume`, `emoji_id`, `emoji_name`).
+    pub async fn create_soundboard_sound(&self, guild: &str, body: &Value) -> Result<Value> {
+        let path = format!("/guilds/{guild}/soundboard-sounds");
+        self.json(with_json(self.request(Method::POST, &path), body))
+            .await
+    }
+
+    /// Updates a soundboard sound's name, volume, or emoji.
+    pub async fn edit_soundboard_sound(
+        &self,
+        guild: &str,
+        sound: &str,
+        body: &Value,
+    ) -> Result<Value> {
+        let path = format!("/guilds/{guild}/soundboard-sounds/{sound}");
+        self.json(with_json(self.request(Method::PATCH, &path), body))
+            .await
+    }
+
+    /// Deletes a server's soundboard sound.
+    pub async fn delete_soundboard_sound(&self, guild: &str, sound: &str) -> Result<()> {
+        let path = format!("/guilds/{guild}/soundboard-sounds/{sound}");
         self.empty(self.request(Method::DELETE, &path)).await
     }
 
@@ -2093,6 +2212,15 @@ impl Api {
         self.json(request).await
     }
 
+    /// Voice regions offered globally or for a particular guild.
+    pub async fn voice_regions(&self, guild: Option<&str>) -> Result<Value> {
+        let path = guild.map_or_else(
+            || "/voice/regions".to_owned(),
+            |guild| format!("/guilds/{guild}/regions"),
+        );
+        self.json(self.request(Method::GET, &path)).await
+    }
+
     /// A channel object, as `GET /channels/{id}` gives it.
     pub async fn channel(&self, channel: &str) -> Result<Value> {
         let path = format!("/channels/{channel}");
@@ -2155,6 +2283,16 @@ impl Api {
         self.empty(with_json(
             self.request(Method::DELETE, &path),
             &json!({"lurking": false}),
+        ))
+        .await
+    }
+
+    /// Changes the region of an active private call.
+    pub async fn set_call_region(&self, channel: &str, region: &str) -> Result<()> {
+        let path = format!("/channels/{channel}/call");
+        self.empty(with_json(
+            self.request(Method::PATCH, &path),
+            &json!({"region": region}),
         ))
         .await
     }
@@ -2660,6 +2798,31 @@ fn encoded_context(context: &Value) -> String {
     base64::engine::general_purpose::STANDARD.encode(context.to_string())
 }
 
+/// Makes a message a reply when `options` names one, as Discord's client
+/// does for its composer's sends, text or sticker: the reference without
+/// a type (and without a server in a DM), and with the mention off, everyone the text mentions but not
+/// the author replied to.
+fn reply_to(body: &mut Value, guild: Option<&str>, channel: &str, options: &Sending<'_>) {
+    let Some(reply) = options.reply else {
+        return;
+    };
+    let mut reference = json!({
+        "channel_id": channel,
+        "message_id": reply,
+    });
+    // A DM's has no server, which the client leaves out.
+    if let Some(guild) = guild {
+        reference["guild_id"] = guild.into();
+    }
+    body["message_reference"] = reference;
+    if !options.ping_reply {
+        body["allowed_mentions"] = json!({
+            "parse": ["users", "roles", "everyone"],
+            "replied_user": false,
+        });
+    }
+}
+
 /// A new message's body as Discord's client sends it, before attachments
 /// and a reply.
 fn message_body(content: &str, nonce: &str) -> Value {
@@ -2806,6 +2969,34 @@ fn discord_file(url: &str) -> bool {
     proxy || host == "cdn.discordapp.com" || host == "media.discordapp.net"
 }
 
+/// The query of a search of a channel's threads, in the order Discord's
+/// client puts it: the forum's tags joined by commas in one `tag`, and its
+/// tag setting always, as the client sends them. Archived ones always come
+/// by their latest message; the client sorts them by creation itself.
+fn search_threads_path(
+    channel: &str,
+    name: Option<&str>,
+    tags: &[String],
+    match_all: bool,
+    offset: u32,
+) -> String {
+    let tag = match tags {
+        [] => String::new(),
+        tags => format!("&tag={}", encode(&tags.join(","))),
+    };
+    let setting = if match_all { "match_all" } else { "match_some" };
+    match name {
+        Some(name) => format!(
+            "/channels/{channel}/threads/search?name={}{tag}&tag_setting={setting}",
+            encode(name)
+        ),
+        None => format!(
+            "/channels/{channel}/threads/search?archived=true&sort_by=last_message_time\
+             &sort_order=desc&limit={THREAD_PAGE}{tag}&tag_setting={setting}&offset={offset}"
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -2891,7 +3082,7 @@ mod tests {
         use super::message_limit;
         assert_eq!(message_limit(0), 2000, "without Nitro");
         assert_eq!(message_limit(3), 2000, "Nitro Basic has no longer messages");
-        assert_eq!(message_limit(1), 4000, "Nitro Classic");
+        assert_eq!(message_limit(1), 2000, "nor has Nitro Classic");
         assert_eq!(message_limit(2), 4000, "Nitro");
     }
 
@@ -3079,5 +3270,21 @@ mod tests {
         assert!(!Refused(StatusCode::FORBIDDEN).rate_limited());
         assert!(Refused(StatusCode::NOT_FOUND).gone());
         assert!(!Refused(StatusCode::TOO_MANY_REQUESTS).gone());
+    }
+
+    #[test]
+    fn thread_search_path_asks_as_discords_client_does() {
+        assert_eq!(
+            super::search_threads_path("15", None, &[], false, 0),
+            "/channels/15/threads/search?archived=true&sort_by=last_message_time&sort_order=desc&limit=25&tag_setting=match_some&offset=0"
+        );
+        assert_eq!(
+            super::search_threads_path("15", None, &["7".into(), "8".into()], true, 25),
+            "/channels/15/threads/search?archived=true&sort_by=last_message_time&sort_order=desc&limit=25&tag=7%2C8&tag_setting=match_all&offset=25"
+        );
+        assert_eq!(
+            super::search_threads_path("15", Some("dark mode"), &["7".into()], false, 0),
+            "/channels/15/threads/search?name=dark%20mode&tag=7&tag_setting=match_some"
+        );
     }
 }

@@ -61,9 +61,10 @@ type DecodeFn = unsafe extern "C" fn(*mut Raw, *const c_uchar, usize, *mut RawPi
 type FreeFn = unsafe extern "C" fn(*mut Raw);
 
 /// The codecs a viewer tells Discord it decodes, most wanted first: AV1
-/// everywhere, H265 only where FFmpeg's HEVC decoder is built in, on Linux
-/// and Windows.
-pub const DECODES: &[Codec] = if cfg!(hevcdec) {
+/// everywhere, H265 only where FFmpeg's HEVC decoder is built in with its
+/// assembly, on Windows and Linux x86-64. aarch64's is built without, which
+/// makes H265 cost several times H264, so it plays only files there.
+pub const DECODES: &[Codec] = if cfg!(all(hevcdec, not(target_arch = "aarch64"))) {
     &[Codec::Av1, Codec::H265, Codec::H264, Codec::Vp8]
 } else {
     &[Codec::Av1, Codec::H264, Codec::Vp8]
@@ -143,6 +144,15 @@ impl Decoder {
 
     pub fn codec(&self) -> Codec {
         self.codec
+    }
+
+    /// The library that decodes, as the Stream tab names it.
+    pub fn engine(&self) -> &'static str {
+        match self.codec {
+            Codec::Vp8 => "libvpx",
+            Codec::H264 | Codec::H265 => "FFmpeg",
+            Codec::Av1 => "dav1d",
+        }
     }
 
     /// Decodes a whole frame. None while the decoder holds it back.
@@ -257,9 +267,13 @@ mod tests {
         assert_eq!((picture.width, picture.height), (320, 180), "{codec:?}");
         let mut rgba = vec![0; 320 * 180 * 4];
         picture.to_rgba(&mut rgba);
-        assert!(rgba.chunks_exact(4).all(|pixel| pixel[3] == 255));
-        let colours: std::collections::HashSet<_> =
-            rgba.chunks_exact(4).map(|pixel| pixel[0] / 32).collect();
+        assert!(rgba.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255));
+        let colours: std::collections::HashSet<_> = rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|pixel| pixel[0] / 32)
+            .collect();
         assert!(
             colours.len() > 3,
             "{codec:?} decoded to a picture, not a flat colour"

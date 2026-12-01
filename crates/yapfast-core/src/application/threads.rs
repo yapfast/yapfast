@@ -77,6 +77,12 @@ pub struct NewThread {
 pub struct ThreadList {
     /// The channel's room id.
     pub room: String,
+    /// The tags a forum's posts are filtered by, in the order picked;
+    /// empty for all of them.
+    pub tags: Vec<String>,
+    /// A post must have all of them rather than some, as the forum's tag
+    /// setting says.
+    pub match_all: bool,
     /// The archived threads loaded, in Discord's order.
     pub archived: Vec<ListedThread>,
     /// Discord has more archived threads after them.
@@ -103,20 +109,53 @@ impl ThreadList {
     /// A list of a channel's threads, by room id, that loads its archived
     /// ones with `archived`, from the first page.
     pub(super) fn open(room: String, archived: bool) -> (Self, Vec<Effect>) {
+        Self::open_forum(room, archived, false)
+    }
+
+    /// As [`Self::open`], for a forum whose tags match as `match_all` says.
+    pub(super) fn open_forum(room: String, archived: bool, match_all: bool) -> (Self, Vec<Effect>) {
         let list = Self {
-            room: room.clone(),
+            room,
+            match_all,
             loading: archived,
             ..Self::default()
         };
         let effects = match archived {
-            true => vec![Effect::Backend(Command::Discord(DiscordCommand::Threads {
-                room,
-                query: None,
-                offset: 0,
-            }))],
+            true => vec![list.ask(None, 0)],
             false => vec![],
         };
         (list, effects)
+    }
+
+    /// Asks for a page of threads with the tags picked.
+    fn ask(&self, query: Option<String>, offset: u32) -> Effect {
+        Effect::Backend(Command::Discord(DiscordCommand::Threads {
+            room: self.room.clone(),
+            query,
+            tags: self.tags.clone(),
+            match_all: self.match_all,
+            offset,
+        }))
+    }
+
+    /// Loads the archived threads again from the first page, and the search
+    /// that shows, as the tags picked change.
+    pub(super) fn reload(&mut self, archived: bool) -> Vec<Effect> {
+        self.archived.clear();
+        self.more = false;
+        self.next = 0;
+        self.error = None;
+        self.loading = archived;
+        let mut effects = Vec::new();
+        if archived {
+            effects.push(self.ask(None, 0));
+        }
+        if let Some(search) = self.search.as_mut() {
+            search.found = None;
+            let query = search.query.clone();
+            effects.push(self.ask(Some(query), 0));
+        }
+        effects
     }
 
     /// Searches the threads' names; an empty query shows the list again.
@@ -130,11 +169,7 @@ impl ThreadList {
             query: query.clone(),
             found: None,
         });
-        vec![Effect::Backend(Command::Discord(DiscordCommand::Threads {
-            room: self.room.clone(),
-            query: Some(query),
-            offset: 0,
-        }))]
+        vec![self.ask(Some(query), 0)]
     }
 
     /// Loads the next page of archived threads, unless one is on its way,
@@ -145,20 +180,20 @@ impl ThreadList {
         }
         self.loading = true;
         self.error = None;
-        vec![Effect::Backend(Command::Discord(DiscordCommand::Threads {
-            room: self.room.clone(),
-            query: None,
-            offset: self.next,
-        }))]
+        vec![self.ask(None, self.next)]
     }
 
-    /// Takes a page, if it's the one asked for.
+    /// Takes a page, if it's the one asked for, with the tags picked now.
     pub(super) fn came(
         &mut self,
         query: Option<String>,
+        tags: &[String],
         offset: u32,
         result: Result<(Vec<ListedThread>, bool), String>,
     ) {
+        if self.tags != tags {
+            return;
+        }
         match query {
             Some(query) => {
                 if let Some(search) = self.search.as_mut().filter(|search| search.query == query) {
@@ -252,7 +287,10 @@ impl AppState {
     /// Whether files can be added to the form's first message.
     pub fn can_attach_first(&self) -> bool {
         self.new_thread().is_some_and(|form| {
-            !form.starting && !self.preview && form.files.len() < chat::MAX_FILES
+            !form.starting
+                && !self.preview
+                && self.first_room().is_some_and(|room| room.can_attach)
+                && form.files.len() < chat::MAX_FILES
         })
     }
 
@@ -366,15 +404,16 @@ impl Application {
         &mut self,
         room: String,
         query: Option<String>,
+        tags: Vec<String>,
         offset: u32,
         result: Result<(Vec<ListedThread>, bool), String>,
         starters: chat::PostStarters,
     ) -> Vec<Effect> {
         if let Some(list) = self.state.threads.as_mut().filter(|list| list.room == room) {
-            list.came(query, offset, result);
+            list.came(query, &tags, offset, result);
             return vec![];
         }
-        self.forum_page_came(room, query, offset, result, starters)
+        self.forum_page_came(room, query, &tags, offset, result, starters)
     }
 
     /// The list of threads on screen, by section: the active ones from the
@@ -546,6 +585,9 @@ impl Application {
     /// Adds files to the form's first message, saying why any can't go:
     /// as large as its channel takes, a thread's being the same.
     pub(super) fn stage_first(&mut self, paths: Vec<PathBuf>) {
+        if !self.state.first_room().is_some_and(|room| room.can_attach) {
+            return;
+        }
         let limit = self.state.first_upload_limit();
         let Some(form) = self.state.new_thread.as_mut().filter(|form| !form.starting) else {
             return;
@@ -608,6 +650,16 @@ impl Application {
             return vec![];
         }
         // Files alone make a message, as in Discord's form.
+        if !form.files.is_empty()
+            && !self
+                .state
+                .rooms
+                .iter()
+                .any(|room| room.id == form.room && room.can_attach)
+        {
+            form.error = Some("You don't have permission to attach files here.".into());
+            return vec![];
+        }
         if form.body.trim().is_empty() && form.files.is_empty() {
             form.error = Some("Starter Message is required".into());
             return vec![];

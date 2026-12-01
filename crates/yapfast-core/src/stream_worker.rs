@@ -30,7 +30,7 @@ use yapfast_discord::{
     congestion,
     rtp::Codec,
     stream::StreamServer,
-    stream_connection::{self, Link, StreamReceiver, StreamSender},
+    stream_connection::{self, Link, ReceivedSoFar, StreamReceiver, StreamSender},
 };
 
 use livekit::webrtc::{
@@ -42,8 +42,9 @@ use crate::{
     decode::Decoder,
     encode::{self, Effort, Encoder},
     frames::{Frames, Writer},
+    picture::{I420, Turn, fit},
     stream_audio,
-    voice::{Resolution, StreamQuality, StreamStats},
+    voice::{StreamAudio, StreamQuality, StreamStats, WatchStats},
 };
 
 /// The argument that starts Yapfast as a stream worker.
@@ -53,11 +54,6 @@ pub const ARGUMENT: &str = "--stream-worker";
 /// so on its reports' line ([`crate::frames::FRAME_LINE`]).
 const FRAME_LINES: &str = "YAPFAST_FRAME_LINES";
 
-/// The largest frame shared at 1080p. Discord's own client trials 1080p at
-/// 30 fps for accounts without Nitro, up to 5 Mbit/s (its "frontier tuning"
-/// experiment); larger screens are scaled down to it.
-pub const SHARE_WIDTH: u32 = 1920;
-pub const SHARE_HEIGHT: u32 = 1080;
 /// The largest preview of the shared screen the UI shows.
 pub const PREVIEW_WIDTH: u32 = 1280;
 pub const PREVIEW_HEIGHT: u32 = 720;
@@ -73,7 +69,8 @@ const THUMBNAIL_EVERY: Duration = Duration::from_secs(5 * 60);
 /// How long a shared stream whose connection ended waits for a server
 /// Discord moved it to.
 const MOVE_GRACE: Duration = Duration::from_secs(5);
-/// How often a shared screen reports how it goes out, for the call's details.
+/// How often a shared screen reports how it goes out, and a watched stream
+/// how it comes in, for the call's details.
 const SENDING_EVERY: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -83,6 +80,8 @@ pub enum Job {
     /// frames file at `frames`.
     Share {
         source: Source,
+        #[serde(default)]
+        audio: StreamAudio,
         frames: PathBuf,
         width: u32,
         height: u32,
@@ -93,6 +92,10 @@ pub enum Job {
         /// Encoding on the GPU's encoder, where it has one.
         #[serde(default)]
         hardware: bool,
+        #[serde(default)]
+        gpu_effort: Effort,
+        #[serde(default)]
+        enhanced_preview: bool,
     },
     /// Receives and decodes the stream at `server`, writing pictures that
     /// fit `width` by `height` to the frames file at `frames`.
@@ -114,7 +117,8 @@ pub enum Job {
     },
     /// Plays the video file at `file`, which may still be downloading,
     /// writing pictures that fit `width` by `height` to the frames file at
-    /// `frames`; see [`crate::video_player`].
+    /// `frames`; see [`crate::video_player`]. With `audio`, it's a sound
+    /// file, whose sound alone plays.
     Play {
         file: PathBuf,
         /// Its size, when known before it's downloaded.
@@ -124,12 +128,16 @@ pub enum Job {
         height: u32,
         speakers: Option<String>,
         volume: f32,
+        #[serde(default)]
+        audio: bool,
     },
-    /// Takes a picture of each screen in `screens`, by the ids [`shareable`]
+    /// Takes a picture of each screen and window, by the ids [`shareable`]
     /// listed them with, scaled down to fit `width` by `height`, for the
     /// share menu to show. Each comes as a [`Report::Screen`].
     Glance {
         screens: Vec<u64>,
+        #[serde(default)]
+        windows: Vec<u64>,
         width: u32,
         height: u32,
     },
@@ -199,6 +207,9 @@ fn wayland_session(kind: Option<&str>, wayland_display: bool) -> bool {
 pub struct Shareable {
     pub source: Source,
     pub title: String,
+    /// The program a window belongs to, where the system names it
+    /// ([`crate::audio_io::window_programs`]).
+    pub program: Option<String>,
 }
 
 /// What Yapfast can share: the screens, then the windows, unless
@@ -209,6 +220,7 @@ pub fn shareable() -> Vec<Shareable> {
     listed.extend(crate::camera::list().into_iter().map(|device| Shareable {
         source: Source::Camera(device.id),
         title: device.name,
+        program: None,
     }));
     listed
 }
@@ -230,6 +242,7 @@ fn screens_and_windows() -> Vec<Shareable> {
             } else {
                 format!("Screen {}", index + 1)
             },
+            program: None,
         });
     // The console belongs to its host, so libwebrtc lists it as another
     // application's window.
@@ -238,14 +251,22 @@ fn screens_and_windows() -> Vec<Shareable> {
     let console = unsafe { windows::Win32::System::Console::GetConsoleWindow() }.0 as u64;
     #[cfg(not(windows))]
     let console = 0;
-    let windows = sources(DesktopCaptureSourceType::Window)
+    let windows: Vec<(u64, String)> = sources(DesktopCaptureSourceType::Window)
         .into_iter()
         .filter_map(|window| {
             let title = window.title();
-            (!title.trim().is_empty() && window.id() != console).then(|| Shareable {
-                source: Source::Window(window.id()),
-                title,
-            })
+            (!title.trim().is_empty() && window.id() != console).then(|| (window.id(), title))
+        })
+        .collect();
+    let ids: Vec<u64> = windows.iter().map(|(id, _)| *id).collect();
+    let programs = crate::audio_io::window_programs(&ids);
+    let windows = windows
+        .into_iter()
+        .zip(programs)
+        .map(|((id, title), program)| Shareable {
+            source: Source::Window(id),
+            title,
+            program,
         });
     screens.chain(windows).collect()
 }
@@ -294,6 +315,8 @@ pub enum Control {
     /// stream goes on with the one shared until then, and when the dialog is
     /// cancelled.
     Switch(Source),
+    /// Change outgoing audio independently of the picture.
+    Audio(StreamAudio),
     /// Play a watched stream's sound, or not, as being deafened changes.
     Hear(bool),
     /// Play a watched stream's or a video's sound this loud.
@@ -331,6 +354,8 @@ fn as_it_comes() -> f32 {
 pub enum Report {
     /// The worker opened the frames file.
     Ready,
+    /// Audio could not be captured; video continues without it.
+    AudioError(String),
     /// Frames are flowing, at this size after scaling.
     Sharing { width: u32, height: u32 },
     /// Sharing: the video reaches the stream server. Watching: the first
@@ -338,6 +363,8 @@ pub enum Report {
     Streaming,
     /// Sharing: how the stream goes out, once a second while it's live.
     Sending(StreamStats),
+    /// Watching: how the stream comes in and shows, once a second.
+    Receiving(WatchStats),
     /// Sharing: a preview of the stream for Discord to show, a JPEG as a
     /// data URI. The first comes once a picture isn't black, then one every
     /// 5 minutes, as Discord's client sends them.
@@ -354,10 +381,18 @@ pub enum Report {
     Needs { at: u64 },
     /// The video played to its end, and waits there.
     Finished,
+    /// A sound file, which has no pictures to carry its time, has played
+    /// this far, a few times a second and after each move.
+    Played { time_ms: u64 },
     /// A picture of the screen [`shareable`] listed by `id`, for
     /// [`Job::Glance`]: RGBA pixels, `width` by `height`.
     Screen {
         id: u64,
+        source_width: u32,
+        source_height: u32,
+        /// A window thumbnail, rather than a display thumbnail.
+        #[serde(default)]
+        window: bool,
         width: u32,
         height: u32,
         #[serde(with = "base64_pixels")]
@@ -454,28 +489,40 @@ fn serve(mut input: Box<dyn BufRead + Send>, report: &mut dyn FnMut(Report)) {
     let result = job.and_then(|job| match job {
         Job::Share {
             source,
+            audio,
             frames,
             width,
             height,
             fps,
             effort,
             hardware,
+            gpu_effort,
+            enhanced_preview,
         } => {
             let fps = fps.clamp(1, 60);
             let sink = Sink {
                 writer: Writer::open(&frames)?,
                 controls: received,
                 server: None,
-                sound: source != Source::TestPattern,
+                sound: if source == Source::TestPattern {
+                    StreamAudio::Off
+                } else {
+                    audio
+                },
+                audio_error: None,
                 video: None,
                 fps,
                 effort,
-                hardware,
+                hardware: hardware.then_some(gpu_effort),
+                enhanced_preview,
+                next_local_preview: None,
+                preview_scratch: Vec::new(),
                 started: Instant::now(),
                 streaming: false,
                 preview_due: None,
                 thumbnail: None,
                 lost: None,
+                captured: None,
             };
             report(Report::Ready);
             match source {
@@ -511,6 +558,7 @@ fn serve(mut input: Box<dyn BufRead + Send>, report: &mut dyn FnMut(Report)) {
             height,
             speakers,
             volume,
+            audio,
         } => {
             let writer = Writer::open(&frames)?;
             report(Report::Ready);
@@ -520,6 +568,7 @@ fn serve(mut input: Box<dyn BufRead + Send>, report: &mut dyn FnMut(Report)) {
                 width,
                 height,
                 sound: true,
+                audio,
                 speakers,
                 volume,
             };
@@ -527,11 +576,12 @@ fn serve(mut input: Box<dyn BufRead + Send>, report: &mut dyn FnMut(Report)) {
         }
         Job::Glance {
             screens,
+            windows,
             width,
             height,
         } => {
             report(Report::Ready);
-            glance(&screens, width, height, &stop, report);
+            glance(&screens, &windows, width, height, &stop, report);
             Ok(())
         }
     });
@@ -547,13 +597,16 @@ struct Sink {
     controls: channel::Receiver<Control>,
     /// The server to send to from the next frame, which gives the stream its size.
     server: Option<StreamServer>,
-    /// Whether to share other applications' sound too: not for the test
-    /// pattern.
-    sound: bool,
+    /// Outgoing audio, independent of the shared video source.
+    sound: StreamAudio,
+    audio_error: Option<String>,
     video: Option<Video>,
     fps: u32,
     effort: Effort,
-    hardware: bool,
+    hardware: Option<Effort>,
+    enhanced_preview: bool,
+    next_local_preview: Option<Instant>,
+    preview_scratch: Vec<u8>,
     started: Instant,
     streaming: bool,
     /// When the stream's next preview is due: from when it starts.
@@ -563,13 +616,16 @@ struct Sink {
     /// When the stream connection ended, while Discord may still name a
     /// server it moved the stream to.
     lost: Option<Instant>,
+    /// What's shared ("screen") and its size before it's fitted to the
+    /// stream, for the Stream tab.
+    captured: Option<(&'static str, u32, u32)>,
 }
 
 struct Video {
     sender: StreamSender,
     encoder: Encoder,
     /// Other applications' sound, while sharing a screen.
-    _sound: Option<stream_audio::Capture>,
+    sound: Option<stream_audio::Capture>,
     /// When the stream last reported how it goes out, and the bytes it had
     /// sent then.
     measured: (Instant, u64),
@@ -577,7 +633,7 @@ struct Video {
 
 impl Video {
     /// How the stream goes out, with the kbit/s sent since it last said.
-    fn sending(&mut self, fps: u32) -> StreamStats {
+    fn sending(&mut self, fps: u32, captured: Option<(&'static str, u32, u32)>) -> StreamStats {
         let sent = self.sender.sent();
         let (since, before) = self.measured;
         let bits = sent.video_bytes.saturating_sub(before) * 8;
@@ -587,12 +643,16 @@ impl Video {
         StreamStats {
             engine: self.encoder.engine().to_owned(),
             codec: self.encoder.codec().name().to_owned(),
+            captured: captured.map_or_else(String::new, |(what, width, height)| {
+                format!("{width}×{height} {what}")
+            }),
             width,
             height,
             fps,
             target_kbps: self.encoder.bitrate(),
             sent_kbps: (bits / milliseconds) as u32,
             keyframe_requests: sent.keyframe_requests,
+            packets: sent.video_packets,
             resent: sent.resent,
         }
     }
@@ -614,21 +674,53 @@ fn log_encoder(encoder: &Encoder) {
 }
 
 impl Sink {
-    /// Takes a frame at the size it's sent: the preview shows it, scaled
-    /// down to fit, and Discord gets it once the stream has a server.
-    fn frame(&mut self, picture: &mut I420Buffer) -> Result<()> {
+    /// Standard previews need at most 30 frames a second, even on 60 fps streams.
+    fn local_preview_due(&mut self, now: Instant) -> bool {
+        if self.writer.preview_paused() || self.writer.unseen() {
+            self.preview_scratch = Vec::new();
+            return false;
+        }
+        if self.enhanced_preview || self.fps <= 30 {
+            return true;
+        }
+        if self.next_local_preview.is_some_and(|next| now < next) {
+            return false;
+        }
+        let period = Duration::from_secs(1) / 30;
+        let next = self.next_local_preview.unwrap_or(now) + period;
+        self.next_local_preview = Some(if next > now { next } else { now + period });
+        true
+    }
+
+    /// Shows a local preview while the window takes frames and sends the
+    /// original frame to Discord once the stream has a server.
+    fn frame(&mut self, picture: &I420Buffer) -> Result<()> {
         let (width, height) = (picture.width(), picture.height());
-        let preview = fit(width, height, PREVIEW_WIDTH, PREVIEW_HEIGHT);
-        let mut smaller =
-            (preview != (width, height)).then(|| picture.scale(preview.0 as i32, preview.1 as i32));
-        let shown = match smaller.as_mut() {
-            Some(smaller) => smaller,
-            None => &mut *picture,
-        };
-        self.writer
-            .write(preview.0, preview.1, |pixels| to_rgba(shown, pixels));
-        if self.preview_due.is_some_and(|due| due <= Instant::now()) && !is_black(shown) {
-            match thumbnail(shown) {
+        if self.local_preview_due(Instant::now()) {
+            // At the size the window draws it: at most 720p, or the
+            // stream's own size for the enhanced preview.
+            let (w, h) = match self.writer.wanted() {
+                Some(wanted) if self.enhanced_preview => fit(width, height, wanted),
+                None if self.enhanced_preview => (width, height),
+                wanted => {
+                    let (wanted_width, wanted_height) =
+                        wanted.unwrap_or((PREVIEW_WIDTH, PREVIEW_HEIGHT));
+                    fit(
+                        width,
+                        height,
+                        (
+                            wanted_width.min(PREVIEW_WIDTH),
+                            wanted_height.min(PREVIEW_HEIGHT),
+                        ),
+                    )
+                }
+            };
+            self.writer.write(w, h, |pixels| {
+                i420(picture).to_rgba(&mut self.preview_scratch, pixels, w, h);
+            });
+        }
+        if self.preview_due.is_some_and(|due| due <= Instant::now()) && !is_black(picture) {
+            match thumbnail(picture) {
                 Ok(thumbnail) => self.thumbnail = Some(thumbnail),
                 Err(error) => {
                     tracing::warn!(error = format!("{error:#}"), "could not make a preview");
@@ -639,9 +731,10 @@ impl Sink {
         if let Some(server) = self.server.take() {
             let (offers, encoder) = self.offers(width, height)?;
             let sender = StreamSender::start(server, width, height, self.fps, offers)?;
-            let sound = if self.sound {
-                stream_audio::Capture::start(sender.sound())
+            let sound = if self.sound != StreamAudio::Off {
+                stream_audio::Capture::start(sender.sound(), self.sound)
                     .inspect_err(|error| {
+                        self.audio_error = Some(format!("Could not share stream audio: {error:#}"));
                         tracing::warn!(error = format!("{error:#}"), "sharing without sound");
                     })
                     .ok()
@@ -651,7 +744,7 @@ impl Sink {
             self.video = Some(Video {
                 sender,
                 encoder,
-                _sound: sound,
+                sound,
                 measured: (Instant::now(), 0),
             });
         }
@@ -705,7 +798,7 @@ impl Sink {
         let codec = video.encoder.codec();
         match video.encoder.encode_i420(picture, pts, keyframe) {
             Ok(Some(frame)) => video.sender.send(stream_connection::Frame {
-                data: frame.data.to_vec(),
+                data: frame.data,
                 codec,
                 timestamp: pts as u32,
                 keyframe: frame.keyframe,
@@ -733,7 +826,11 @@ impl Sink {
     fn offers(&self, width: u32, height: u32) -> Result<(Vec<Codec>, Encoder)> {
         let mut offers = vec![];
         let mut first = None;
-        for codec in GPU_CODECS.iter().copied().filter(|_| self.hardware) {
+        for codec in GPU_CODECS
+            .iter()
+            .copied()
+            .filter(|_| self.hardware.is_some())
+        {
             if let Ok(encoder) = self.open(codec, width, height) {
                 offers.push(codec);
                 first.get_or_insert(encoder);
@@ -781,8 +878,26 @@ impl Sink {
             match control {
                 Control::Send(server) => self.server = Some(server),
                 Control::Switch(source) => switch = Some(source),
+                Control::Audio(audio) => {
+                    self.sound = audio;
+                    if let Some(video) = self.video.as_mut() {
+                        // Stop capture and discard its buffered samples before switching.
+                        video.sound = None;
+                        if audio != StreamAudio::Off {
+                            video.sound = stream_audio::Capture::start(video.sender.sound(), audio)
+                                .inspect_err(|error| {
+                                    self.audio_error =
+                                        Some(format!("Could not share stream audio: {error:#}"));
+                                })
+                                .ok();
+                        }
+                    }
+                }
                 _ => {}
             }
+        }
+        if let Some(error) = self.audio_error.take() {
+            report(Report::AudioError(error));
         }
         match self.video.as_ref().map(|video| video.sender.link()) {
             Some(Link::Connected) if !self.streaming => {
@@ -807,7 +922,7 @@ impl Sink {
             && self.streaming
             && video.measured.0.elapsed() >= SENDING_EVERY
         {
-            report(Report::Sending(video.sending(self.fps)));
+            report(Report::Sending(video.sending(self.fps, self.captured)));
         }
         Ok(switch)
     }
@@ -823,33 +938,21 @@ fn is_black(picture: &I420Buffer) -> bool {
 
 /// A preview of a picture as Discord's client makes one: scaled down to fit
 /// 512 by 288, a JPEG as a data URI.
-fn thumbnail(picture: &mut I420Buffer) -> Result<String> {
-    use base64::Engine;
-    use image::{ExtendedColorType, codecs::jpeg::JpegEncoder};
+fn thumbnail(picture: &I420Buffer) -> Result<String> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use image::{RgbaImage, codecs::jpeg::JpegEncoder};
     let (width, height) = fit(
         picture.width(),
         picture.height(),
-        THUMBNAIL_WIDTH,
-        THUMBNAIL_HEIGHT,
+        (THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT),
     );
-    let small = picture.scale(width as i32, height as i32);
-    let mut rgba = vec![0; (width * height * 4) as usize];
-    to_rgba(&small, &mut rgba);
-    let rgb: Vec<u8> = rgba
-        .chunks_exact(4)
-        .flat_map(|pixel| [pixel[0], pixel[1], pixel[2]])
-        .collect();
+    let mut rgba = RgbaImage::new(width, height);
+    i420(picture).to_rgba(&mut Vec::new(), rgba.as_mut(), width, height);
     let mut jpeg = vec![];
-    JpegEncoder::new_with_quality(&mut jpeg, 92).encode(
-        &rgb,
-        width,
-        height,
-        ExtendedColorType::Rgb8,
-    )?;
-    Ok(format!(
-        "data:image/jpeg;base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(jpeg)
-    ))
+    JpegEncoder::new_with_quality(&mut jpeg, 92).encode_image(&rgba)?;
+    let mut url = String::from("data:image/jpeg;base64,");
+    STANDARD.encode_string(jpeg, &mut url);
+    Ok(url)
 }
 
 /// How a watched stream's sound plays, and Yapfast's word on hearing it.
@@ -859,6 +962,31 @@ struct Sound {
     volume: Arc<stream_audio::Volume>,
     controls: channel::Receiver<Control>,
 }
+
+fn show_stream_picture(
+    writer: &mut Writer,
+    picture: I420<'_>,
+    turn: Turn,
+    maximum: (u32, u32),
+    scratch: &mut Vec<u8>,
+    turned: &mut Vec<u8>,
+) -> (u32, u32) {
+    let (width, height) = turn.upright(picture.width, picture.height);
+    let size = if writer.fits(width, height) && width <= maximum.0 && height <= maximum.1 {
+        (width, height)
+    } else {
+        fit(width, height, maximum)
+    };
+    writer.write(size.0, size.1, |pixels| {
+        picture.to_rgba_turned(scratch, turned, pixels, size, turn);
+    });
+    size
+}
+
+/// How long a watched stream goes unseen before its frames are no longer
+/// decoded: long enough that a tile scrolled past, or a glance at another
+/// window, costs the streamer no keyframe.
+const REST_AFTER: Duration = Duration::from_secs(5);
 
 /// Shows someone's stream: whole frames from the connection, decoded, then
 /// scaled down if they don't fit, and plays its sound.
@@ -884,9 +1012,16 @@ fn watch(
     let mut decoder: Option<Decoder> = None;
     // A frame that doesn't fit scales through this, a picture of the size
     // shown; one that does goes straight into the shared frame.
-    let mut scratch = vec![];
+    let (mut scratch, mut turned) = (vec![], vec![]);
     let mut shown = false;
     let mut failures = 0u64;
+    // Since when nothing has shown the pictures, and whether the decoder
+    // rests meanwhile, with when it last asked for the keyframe to wake on.
+    let (mut unseen_since, mut resting, mut asked) = (None::<Instant>, false, None::<Instant>);
+    // For the Stream tab: what had come in at the last report, and the
+    // pictures decoded and their size since.
+    let mut measured = (Instant::now(), ReceivedSoFar::default());
+    let (mut decoded, mut size) = (0u32, (0, 0));
     while !stop.load(Ordering::Relaxed) {
         while let Ok(control) = sound.controls.try_recv() {
             match control {
@@ -895,12 +1030,59 @@ fn watch(
                 _ => {}
             }
         }
+        if measured.0.elapsed() >= SENDING_EVERY {
+            let received = receiver.received();
+            let (since, before) = measured;
+            let milliseconds = since.elapsed().as_millis().max(1) as u64;
+            let bits = received.video_bytes.saturating_sub(before.video_bytes) * 8;
+            report(Report::Receiving(WatchStats {
+                decoder: decoder.as_ref().map_or("", Decoder::engine).to_owned(),
+                codec: decoder
+                    .as_ref()
+                    .map_or("", |decoder| decoder.codec().name())
+                    .to_owned(),
+                width: size.0,
+                height: size.1,
+                fps: (u64::from(decoded) * 1000 / milliseconds) as u32,
+                received_kbps: (bits / milliseconds) as u32,
+                packets: received.video_packets,
+                lost: received.lost,
+                repaired: received.repaired,
+                keyframe_requests: received.keyframe_requests,
+                dropped: failures + received.unreadable + received.behind,
+            }));
+            measured = (Instant::now(), received);
+            decoded = 0;
+        }
         if let Link::Ended(reason) = receiver.link() {
             bail!("Lost the stream: {reason}");
         }
         let Some(frame) = receiver.next(Duration::from_millis(100)) else {
             continue;
         };
+        // Once nothing has shown the stream for a while, its frames aren't
+        // decoded either. When the window takes its last picture again, the
+        // decoder starts again at a keyframe, which it asks for.
+        if shown && writer.unseen() {
+            let since = *unseen_since.get_or_insert_with(Instant::now);
+            if !resting && since.elapsed() >= REST_AFTER {
+                tracing::info!("nothing shows the stream; decoding stops until something does");
+                resting = true;
+            }
+            if resting {
+                continue;
+            }
+        } else {
+            unseen_since = None;
+            if resting && !frame.keyframe {
+                if asked.is_none_or(|asked| asked.elapsed() >= Duration::from_secs(1)) {
+                    receiver.request_keyframe();
+                    asked = Some(Instant::now());
+                }
+                continue;
+            }
+            (resting, asked) = (false, None);
+        }
         if decoder
             .as_ref()
             .is_none_or(|decoder| decoder.codec() != frame.codec)
@@ -911,7 +1093,11 @@ fn watch(
             continue;
         };
         let picture = match decoder.decode(&frame.data) {
-            Ok(Some(picture)) => picture,
+            Ok(Some(picture)) => {
+                decoded += 1;
+                size = (picture.width, picture.height);
+                picture
+            }
             Ok(None) => continue,
             Err(error) => {
                 failures += 1;
@@ -929,15 +1115,29 @@ fn watch(
                 continue;
             }
         };
-        let (width, height) = (picture.width, picture.height);
-        if writer.fits(width, height) && width <= max_width && height <= max_height {
-            writer.write(width, height, |pixels| picture.to_rgba(pixels));
-        } else {
-            let (width, height) = fit(width, height, max_width, max_height);
-            writer.write(width, height, |pixels| {
-                picture.i420().to_rgba(&mut scratch, pixels, width, height);
-            });
+        // Decoded all the same until the decoder rests, since the frames
+        // after it build on it, but not made into a picture nothing shows.
+        if shown && writer.unseen() {
+            continue;
         }
+        // At the size the window draws it, which is mostly smaller than the
+        // stream's: scaling the picture before it's made RGBA costs less than
+        // the window scaling the RGBA.
+        let most = match writer.wanted() {
+            Some((width, height)) => (width.min(max_width), height.min(max_height)),
+            None => (max_width, max_height),
+        };
+        let (width, height) = show_stream_picture(
+            &mut writer,
+            picture.i420(),
+            Turn {
+                turns: frame.orientation.turns,
+                flip: frame.orientation.flip,
+            },
+            most,
+            &mut scratch,
+            &mut turned,
+        );
         if !shown {
             shown = true;
             tracing::info!(width, height, codec = ?frame.codec, "showing the stream");
@@ -971,7 +1171,7 @@ fn test_pattern(
     let mut picture = I420Buffer::new(width, height);
     while next_frame(started, frame, sink.fps, stop) {
         let shift = (frame * 4) as u32;
-        for (index, pixel) in rgba.chunks_exact_mut(4).enumerate() {
+        for (index, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let (x, y) = (index as u32 % width, index as u32 / width);
             let bar = ((x + shift) * 8 / width) % 8;
             let level = 255 - (y * 128 / height) as u8;
@@ -994,7 +1194,8 @@ fn test_pattern(
             width as i32,
             height as i32,
         );
-        sink.frame(&mut picture)?;
+        sink.captured = Some(("test pattern", width, height));
+        sink.frame(&picture)?;
         // Colour bars are all it shares.
         let _switch = sink.check(report)?;
         frame += 1;
@@ -1002,50 +1203,17 @@ fn test_pattern(
     Ok(())
 }
 
-/// The largest frame shared at `resolution`; screens of another shape fit
-/// inside it.
-fn bounds(resolution: Resolution) -> (u32, u32) {
-    match resolution {
-        Resolution::P720 => (1280, 720),
-        Resolution::P1080 => (SHARE_WIDTH, SHARE_HEIGHT),
-        Resolution::Source => (3840, 2160),
-    }
-}
-
-/// The size `width` by `height` takes when scaled down to fit `max_width`
-/// by `max_height`, keeping its shape. Codecs want even sizes.
-pub fn fit(width: u32, height: u32, max_width: u32, max_height: u32) -> (u32, u32) {
-    let scale = f64::min(
-        1.0,
-        f64::min(
-            f64::from(max_width) / f64::from(width.max(1)),
-            f64::from(max_height) / f64::from(height.max(1)),
-        ),
-    );
-    let even = |value: f64| ((value as u32) & !1).max(2);
-    (
-        even(f64::from(width) * scale),
-        even(f64::from(height) * scale),
-    )
-}
-
-/// Converts an I420 picture into RGBA pixels of its size.
-fn to_rgba(picture: &I420Buffer, pixels: &mut [u8]) {
+fn i420(picture: &I420Buffer) -> I420<'_> {
     let (y, u, v) = picture.data();
     let (y_stride, u_stride, v_stride) = picture.strides();
-    let (width, height) = (picture.width(), picture.height());
-    yuv_helper::i420_to_abgr(
+    I420 {
+        width: picture.width(),
+        height: picture.height(),
         y,
-        y_stride,
         u,
-        u_stride,
         v,
-        v_stride,
-        pixels,
-        width * 4,
-        width as i32,
-        height as i32,
-    );
+        strides: [y_stride, u_stride, v_stride],
+    }
 }
 
 // libwebrtc asks the screen sharing portal over D-Bus through GIO, but
@@ -1178,6 +1346,11 @@ impl Capture {
             CaptureError, DesktopCaptureSourceType, DesktopCapturer, DesktopCapturerOptions,
         };
         let portal = portal_picks();
+        let what = match source {
+            _ if portal => "screen or window",
+            Source::Window(_) => "window",
+            _ => "screen",
+        };
         let kind = match source {
             // The system's screen sharing dialog picks a screen or window.
             // libwebrtc has the generic capturer only on Linux and macOS, and
@@ -1209,14 +1382,15 @@ impl Capture {
                 Ok(frame) => {
                     let mut picture = picture_of(&frame);
                     let (width, height) = (picture.width(), picture.height());
-                    let size = fit(width, height, max_width, max_height);
+                    let size = fit(width, height, (max_width, max_height));
                     if size != (width, height) {
                         picture = picture.scale(size.0 as i32, size.1 as i32);
                     }
-                    let taken = into
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner())
-                        .frame(&mut picture);
+                    let taken = {
+                        let mut sink = into.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                        sink.captured = Some((what, width, height));
+                        sink.frame(&picture)
+                    };
                     match taken {
                         Ok(()) => seen.size = Some(size),
                         Err(error) => seen.failed = Some(format!("{error:#}")),
@@ -1262,16 +1436,13 @@ impl Capture {
                 copy_planes(frame, picture);
                 // The camera fits the stream already; an odd size, which
                 // codecs can't take, loses a row or a column.
-                let fitted = fit(size.0, size.1, max_width, max_height);
-                let taken = if fitted == size {
-                    into.lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner())
-                        .frame(picture)
-                } else {
-                    let mut scaled = picture.scale(fitted.0 as i32, fitted.1 as i32);
-                    into.lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner())
-                        .frame(&mut scaled)
+                let fitted = fit(size.0, size.1, (max_width, max_height));
+                let scaled =
+                    (fitted != size).then(|| picture.scale(fitted.0 as i32, fitted.1 as i32));
+                let taken = {
+                    let mut sink = into.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                    sink.captured = Some(("camera", size.0, size.1));
+                    sink.frame(scaled.as_ref().unwrap_or(picture))
                 };
                 let mut seen = seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                 match taken {
@@ -1353,29 +1524,36 @@ fn picture_of(frame: &livekit::webrtc::desktop_capturer::DesktopFrame) -> I420Bu
 /// before showing the last it took, or none.
 const GLANCE_WAIT: Duration = Duration::from_millis(1500);
 
-/// Takes a picture of each of `screens`, as [`Job::Glance`] asks. A screen
-/// that gives none goes without, and the rest still come.
+/// Takes one thumbnail per display or window. Unavailable sources are skipped
+/// so a closed or minimized window does not prevent the remaining previews.
 fn glance(
     screens: &[u64],
+    windows: &[u64],
     max_width: u32,
     max_height: u32,
     stop: &AtomicBool,
     report: &mut dyn FnMut(Report),
 ) {
-    for &id in screens {
+    let mut scratch = Vec::new();
+    for (id, window) in screens
+        .iter()
+        .map(|&id| (id, false))
+        .chain(windows.iter().map(|&id| (id, true)))
+    {
         if stop.load(Ordering::Relaxed) {
             return;
         }
-        match glance_at(id, stop) {
-            Ok(Some(mut picture)) => {
-                let (width, height) = fit(picture.width(), picture.height(), max_width, max_height);
-                if (width, height) != (picture.width(), picture.height()) {
-                    picture = picture.scale(width as i32, height as i32);
-                }
+        match glance_at(id, window, stop) {
+            Ok(Some(picture)) => {
+                let (source_width, source_height) = (picture.width(), picture.height());
+                let (width, height) = fit(source_width, source_height, (max_width, max_height));
                 let mut rgba = vec![0; (width * height * 4) as usize];
-                to_rgba(&picture, &mut rgba);
+                i420(&picture).to_rgba(&mut scratch, &mut rgba, width, height);
                 report(Report::Screen {
                     id,
+                    source_width,
+                    source_height,
+                    window,
                     width,
                     height,
                     rgba,
@@ -1387,14 +1565,16 @@ fn glance(
     }
 }
 
-/// A picture of the screen listed by `id`, at its own size.
-fn glance_at(id: u64, stop: &AtomicBool) -> Result<Option<I420Buffer>> {
+/// A picture of the display or window listed by `id`, at its own size.
+fn glance_at(id: u64, window: bool, stop: &AtomicBool) -> Result<Option<I420Buffer>> {
     use livekit::webrtc::desktop_capturer::{
         CaptureError, DesktopCaptureSourceType, DesktopCapturer, DesktopCapturerOptions,
     };
-    let mut capturer = DesktopCapturer::new(DesktopCapturerOptions::new(
-        DesktopCaptureSourceType::Screen,
-    ))
+    let mut capturer = DesktopCapturer::new(DesktopCapturerOptions::new(if window {
+        DesktopCaptureSourceType::Window
+    } else {
+        DesktopCaptureSourceType::Screen
+    }))
     .context("Screen sharing isn't available on this system.")?;
     let source = capturer
         .get_source_list()
@@ -1449,6 +1629,11 @@ mod base64_pixels {
 /// Whether streams encode on the GPU where it has an encoder: Settings'
 /// choice, on until the UI says.
 static HARDWARE: AtomicBool = AtomicBool::new(true);
+static ENHANCED_PREVIEW: AtomicBool = AtomicBool::new(false);
+
+pub fn set_enhanced_preview(on: bool) {
+    ENHANCED_PREVIEW.store(on, Ordering::Relaxed);
+}
 
 /// Encodes streams started from now on with the GPU's encoder, or not.
 pub fn set_hardware_encoding(on: bool) {
@@ -1468,22 +1653,45 @@ impl Worker {
     pub fn share(
         source: Source,
         quality: StreamQuality,
+        audio: StreamAudio,
     ) -> Result<(Self, Frames, mpsc::UnboundedReceiver<Report>)> {
         let source = picked(source);
-        let frames = Frames::create(PREVIEW_WIDTH, PREVIEW_HEIGHT)?;
-        let (width, height) = bounds(quality.resolution);
+        let enhanced_preview = ENHANCED_PREVIEW.load(Ordering::Relaxed);
+        let (width, height) = quality.resolution.bounds();
+        let (preview_width, preview_height) = if enhanced_preview {
+            (width, height)
+        } else {
+            (width.min(PREVIEW_WIDTH), height.min(PREVIEW_HEIGHT))
+        };
+        let frames = Frames::create(preview_width, preview_height)?;
+        frames.set_preview_paused(true);
+        let hardware = HARDWARE.load(Ordering::Relaxed);
+        // The menu shows the checkbox of the encoding Settings chose, so
+        // x264 standing in for a GPU without an encoder follows the GPU's.
+        let high_quality = if hardware {
+            quality.gpu_high_quality
+        } else {
+            quality.high_quality
+        };
         let job = Job::Share {
             source,
+            audio,
             frames: frames.path().context("the video frames file has no name")?,
             width,
             height,
             fps: quality.fps,
-            effort: if quality.high_quality {
+            effort: if high_quality {
                 Effort::High
             } else {
                 Effort::Light
             },
-            hardware: HARDWARE.load(Ordering::Relaxed),
+            hardware,
+            gpu_effort: if quality.gpu_high_quality {
+                Effort::High
+            } else {
+                Effort::Light
+            },
+            enhanced_preview,
         };
         let (worker, reports) = Self::start(&job)?;
         Ok((worker, frames, reports))
@@ -1494,11 +1702,13 @@ impl Worker {
     /// [`Report::Ended`].
     pub fn glance(
         screens: Vec<u64>,
+        windows: Vec<u64>,
         width: u32,
         height: u32,
     ) -> Result<(Self, mpsc::UnboundedReceiver<Report>)> {
         Self::start(&Job::Glance {
             screens,
+            windows,
             width,
             height,
         })
@@ -1532,11 +1742,16 @@ impl Worker {
     pub fn play(
         file: PathBuf,
         size: Option<u64>,
-        (width, height): (u32, u32),
+        frame: Option<(u32, u32)>,
         speakers: Option<String>,
         volume: f32,
     ) -> Result<(Self, Frames, mpsc::UnboundedReceiver<Report>)> {
-        let frames = Frames::create(WATCH_WIDTH, WATCH_HEIGHT)?;
+        // A sound file draws nothing, so its frames file holds a pixel.
+        let (width, height) = frame.unwrap_or((1, 1));
+        let frames = match frame {
+            Some(_) => Frames::create(WATCH_WIDTH, WATCH_HEIGHT)?,
+            None => Frames::create(1, 1)?,
+        };
         let job = Job::Play {
             file,
             size,
@@ -1545,6 +1760,7 @@ impl Worker {
             height: height.min(WATCH_HEIGHT),
             speakers,
             volume,
+            audio: frame.is_none(),
         };
         let (worker, reports) = Self::start(&job)?;
         Ok((worker, frames, reports))
@@ -1821,6 +2037,52 @@ impl Drop for Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::voice::Resolution;
+
+    #[test]
+    fn shows_mobile_streams_upright_when_the_phone_turns() {
+        // Left half dark, right half light, sent as landscape pixels.
+        let y: Vec<_> = (0..32)
+            .map(|index| if index % 8 < 4 { 16 } else { 235 })
+            .collect();
+        let (u, v) = ([128; 8], [128; 8]);
+        let picture = I420 {
+            width: 8,
+            height: 4,
+            y: &y,
+            u: &u,
+            v: &v,
+            strides: [8, 4, 4],
+        };
+        for maximum in [(8, 8), (8, 4)] {
+            let frames = Frames::create(maximum.0, maximum.1).unwrap();
+            let mut writer = Writer::open(&frames.path().unwrap()).unwrap();
+            let (mut scratch, mut turned) = (vec![], vec![]);
+            // Landscape, both portrait directions, upside down, then back.
+            for turns in [0, 1, 3, 2, 0] {
+                let size = show_stream_picture(
+                    &mut writer,
+                    picture,
+                    Turn { turns, flip: false },
+                    maximum,
+                    &mut scratch,
+                    &mut turned,
+                );
+                let expected = if turns % 2 == 1 {
+                    if maximum.1 == 4 { (2, 4) } else { (4, 8) }
+                } else {
+                    (8, 4)
+                };
+                assert_eq!(size, expected);
+                let shown = frames
+                    .take(|width, height, rgba| {
+                        ((width, height), rgba[0] > 128, rgba[rgba.len() - 4] > 128)
+                    })
+                    .unwrap();
+                assert_eq!(shown, (expected, turns >= 2, turns < 2));
+            }
+        }
+    }
 
     /// A worker that dies without a [`Report::Ended`] logs a warning with
     /// how it ended and the job it had, and the UI still gets the popup's
@@ -1846,6 +2108,7 @@ mod tests {
             unsafe { std::env::set_var("YAPFAST_STREAM_WORKER", &worker) };
             let (worker, mut reports) = Worker::start(&Job::Glance {
                 screens: vec![],
+                windows: vec![],
                 width: 320,
                 height: 180,
             })
@@ -1918,9 +2181,9 @@ mod tests {
 
     #[test]
     fn fits_frames_with_even_sizes() {
-        assert_eq!(fit(1920, 1080, 1280, 720), (1280, 720));
-        assert_eq!(fit(3440, 1440, 1280, 720), (1280, 534));
-        assert_eq!(fit(801, 601, 1280, 720), (800, 600), "never larger");
+        assert_eq!(fit(1920, 1080, (1280, 720)), (1280, 720));
+        assert_eq!(fit(3440, 1440, (1280, 720)), (1280, 534));
+        assert_eq!(fit(801, 601, (1280, 720)), (800, 600), "never larger");
     }
 
     /// With the GPU, AV1 and H265 before H264 where they open, and an
@@ -1933,16 +2196,21 @@ mod tests {
             writer: Writer::open(&frames.path().unwrap()).unwrap(),
             controls: received,
             server: None,
-            sound: false,
+            sound: StreamAudio::Off,
+            audio_error: None,
             video: None,
             fps: 30,
             effort: Effort::Light,
-            hardware: true,
+            hardware: Some(Effort::Light),
+            enhanced_preview: false,
+            next_local_preview: None,
+            preview_scratch: Vec::new(),
             started: Instant::now(),
             streaming: false,
             preview_due: None,
             thumbnail: None,
             lost: None,
+            captured: None,
         };
         let (offers, encoder) = sink.offers(320, 180).unwrap();
         eprintln!("offering {offers:?}, encoding with {}", encoder.engine());
@@ -1953,7 +2221,7 @@ mod tests {
             "in order"
         );
         assert_eq!(encoder.codec(), offers[0]);
-        sink.hardware = false;
+        sink.hardware = None;
         let (offers, encoder) = sink.offers(320, 180).unwrap();
         assert_eq!((offers, encoder.engine()), (vec![Codec::H264], "x264"));
     }
@@ -1966,24 +2234,30 @@ mod tests {
             writer: Writer::open(&frames.path().unwrap()).unwrap(),
             controls: received,
             server: None,
-            sound: false,
+            sound: StreamAudio::Off,
+            audio_error: None,
             video: None,
             fps: 30,
             effort: Effort::Light,
-            hardware: false,
+            hardware: None,
+            enhanced_preview: false,
+            next_local_preview: None,
+            preview_scratch: Vec::new(),
             started: Instant::now(),
             streaming: false,
             preview_due: None,
             thumbnail: None,
             lost: None,
+            captured: None,
         };
         // A 1080p picture, mid-grey: luma and chroma halfway.
-        let mut picture = I420Buffer::new(SHARE_WIDTH, SHARE_HEIGHT);
+        let (share_width, share_height) = Resolution::P1080.bounds();
+        let mut picture = I420Buffer::new(share_width, share_height);
         let (y, u, v) = picture.data_mut();
         y.fill(126);
         u.fill(128);
         v.fill(128);
-        sink.frame(&mut picture).unwrap();
+        sink.frame(&picture).unwrap();
         let (width, height, first) = frames
             .take(|width, height, pixels| (width, height, pixels[..4].to_vec()))
             .unwrap();
@@ -1993,6 +2267,126 @@ mod tests {
             "{first:?}"
         );
         assert_eq!(first[3], 255);
+
+        frames.want(320, 180);
+        sink.frame(&picture).unwrap();
+        assert_eq!(frames.take(|w, h, _| (w, h)), Some((320, 180)));
+
+        let frames = Frames::create(share_width, share_height).unwrap();
+        frames.want(320, 180);
+        sink.writer = Writer::open(&frames.path().unwrap()).unwrap();
+        sink.fps = 60;
+        let now = Instant::now();
+        assert!(sink.local_preview_due(now));
+        assert!(!sink.local_preview_due(now + Duration::from_millis(17)));
+        assert!(sink.local_preview_due(now + Duration::from_millis(34)));
+
+        sink.enhanced_preview = true;
+        assert!(sink.local_preview_due(now + Duration::from_millis(51)));
+        sink.frame(&picture).unwrap();
+        assert_eq!(
+            frames.take(|w, h, _| (w, h)),
+            Some((320, 180)),
+            "at the size the window draws it"
+        );
+        frames.want(2560, 1440);
+        sink.frame(&picture).unwrap();
+        assert_eq!(
+            frames.take(|w, h, _| (w, h)),
+            Some((share_width, share_height)),
+            "past 720p, up to the stream's size"
+        );
+    }
+
+    /// A preview the window has left untaken for a while, because it isn't
+    /// on screen, isn't replaced: the frames after it skip the preview until
+    /// the window takes it. One it's only slow to take is.
+    #[test]
+    fn previews_only_what_the_window_takes() {
+        let frames = Frames::create(PREVIEW_WIDTH, PREVIEW_HEIGHT).unwrap();
+        let (_controls, received) = channel::channel();
+        let mut sink = Sink {
+            writer: Writer::open(&frames.path().unwrap()).unwrap(),
+            controls: received,
+            server: None,
+            sound: StreamAudio::Off,
+            audio_error: None,
+            video: None,
+            fps: 30,
+            effort: Effort::Light,
+            hardware: None,
+            enhanced_preview: false,
+            next_local_preview: None,
+            preview_scratch: Vec::new(),
+            started: Instant::now(),
+            streaming: false,
+            preview_due: None,
+            thumbnail: None,
+            lost: None,
+            captured: None,
+        };
+        let mut grey = |level: u8| {
+            let mut picture = I420Buffer::new(PREVIEW_WIDTH, PREVIEW_HEIGHT);
+            let (y, u, v) = picture.data_mut();
+            y.fill(level);
+            u.fill(128);
+            v.fill(128);
+            sink.frame(&picture).unwrap();
+        };
+        let level = || frames.take(|_, _, pixels| pixels[0]);
+        grey(16);
+        grey(235);
+        let light = level().unwrap();
+        assert!(light > 248, "the newest while the window keeps up: {light}");
+        grey(16);
+        std::thread::sleep(Duration::from_millis(300));
+        grey(235);
+        let dark = level().unwrap();
+        assert!(dark < 8, "the one it left, not the one after it: {dark}");
+        grey(235);
+        let light = level().unwrap();
+        assert!(light > 248, "a new one once the window took it: {light}");
+    }
+
+    #[test]
+    fn changes_stream_audio_without_switching_or_stopping_video() {
+        let frames = Frames::create(PREVIEW_WIDTH, PREVIEW_HEIGHT).unwrap();
+        let (controls, received) = channel::channel();
+        let mut sink = Sink {
+            writer: Writer::open(&frames.path().unwrap()).unwrap(),
+            controls: received,
+            server: None,
+            sound: StreamAudio::All,
+            audio_error: None,
+            video: None,
+            fps: 30,
+            effort: Effort::Light,
+            hardware: None,
+            enhanced_preview: false,
+            next_local_preview: None,
+            preview_scratch: Vec::new(),
+            started: Instant::now(),
+            streaming: false,
+            preview_due: None,
+            thumbnail: None,
+            lost: None,
+            captured: None,
+        };
+        for audio in [StreamAudio::Off, StreamAudio::Window(42), StreamAudio::All] {
+            controls.send(Control::Audio(audio)).unwrap();
+            assert_eq!(
+                sink.check(&mut |_| {}).unwrap(),
+                None,
+                "audio never switches video"
+            );
+            assert_eq!(
+                sink.sound, audio,
+                "applies before the server is connected too"
+            );
+            let picture = I420Buffer::new(320, 180);
+            sink.frame(&picture).unwrap();
+            assert!(frames.take(|width, height, _| (width, height)).is_some());
+        }
     }
 
     #[test]
@@ -2003,16 +2397,21 @@ mod tests {
             writer: Writer::open(&frames.path().unwrap()).unwrap(),
             controls: received,
             server: None,
-            sound: false,
+            sound: StreamAudio::Off,
+            audio_error: None,
             video: None,
             fps: 30,
             effort: Effort::Light,
-            hardware: false,
+            hardware: None,
+            enhanced_preview: false,
+            next_local_preview: None,
+            preview_scratch: Vec::new(),
             started: Instant::now(),
             streaming: false,
             preview_due: None,
             thumbnail: None,
             lost: None,
+            captured: None,
         };
         let mut report = |_| {};
         assert_eq!(sink.check(&mut report).unwrap(), None);
@@ -2025,31 +2424,38 @@ mod tests {
     #[test]
     fn previews_a_stream_once_its_picture_shows() {
         let frames = Frames::create(PREVIEW_WIDTH, PREVIEW_HEIGHT).unwrap();
+        frames.set_preview_paused(true);
         let (_controls, received) = channel::channel();
         let mut sink = Sink {
             writer: Writer::open(&frames.path().unwrap()).unwrap(),
             controls: received,
             server: None,
-            sound: false,
+            sound: StreamAudio::Off,
+            audio_error: None,
             video: None,
             fps: 30,
             effort: Effort::Light,
-            hardware: false,
+            hardware: None,
+            enhanced_preview: false,
+            next_local_preview: None,
+            preview_scratch: Vec::new(),
             started: Instant::now(),
             streaming: false,
             preview_due: Some(Instant::now()),
             thumbnail: None,
             lost: None,
+            captured: None,
         };
-        let mut picture = I420Buffer::new(SHARE_WIDTH, SHARE_HEIGHT);
+        let (share_width, share_height) = Resolution::P1080.bounds();
+        let mut picture = I420Buffer::new(share_width, share_height);
         let (y, u, v) = picture.data_mut();
         y.fill(16);
         u.fill(128);
         v.fill(128);
-        sink.frame(&mut picture).unwrap();
+        sink.frame(&picture).unwrap();
         assert_eq!(sink.thumbnail, None, "not while the screen is black");
         picture.data_mut().0.fill(126);
-        sink.frame(&mut picture).unwrap();
+        sink.frame(&picture).unwrap();
         let thumbnail = sink.thumbnail.take().expect("a preview");
         let jpeg = thumbnail
             .strip_prefix("data:image/jpeg;base64,")
@@ -2062,7 +2468,16 @@ mod tests {
             .unwrap();
         let shown = image::load_from_memory(&jpeg).unwrap();
         assert_eq!((shown.width(), shown.height()), (512, 288));
-        sink.frame(&mut picture).unwrap();
+        assert!(
+            frames.take(|_, _, _| ()).is_none(),
+            "the local preview is paused"
+        );
+        frames.set_preview_paused(false);
+        sink.frame(&picture).unwrap();
+        assert_eq!(
+            frames.take(|width, height, _| (width, height)),
+            Some((PREVIEW_WIDTH, PREVIEW_HEIGHT)),
+        );
         assert_eq!(sink.thumbnail, None, "the next one comes minutes later");
     }
 
@@ -2070,6 +2485,7 @@ mod tests {
     fn serves_a_test_pattern_until_stopped() {
         let frames = Frames::create(PREVIEW_WIDTH, PREVIEW_HEIGHT).unwrap();
         let job = Job::Share {
+            audio: StreamAudio::All,
             source: Source::TestPattern,
             frames: frames.path().unwrap(),
             width: PREVIEW_WIDTH,
@@ -2077,6 +2493,8 @@ mod tests {
             fps: 60,
             effort: Effort::Light,
             hardware: false,
+            gpu_effort: Effort::Light,
+            enhanced_preview: false,
         };
         let (input, mut feed) = std::io::pipe().unwrap();
         writeln!(feed, "{}", serde_json::to_string(&job).unwrap()).unwrap();
@@ -2119,6 +2537,7 @@ mod tests {
             .expect("the test pattern camera is listed");
         let frames = Frames::create(PREVIEW_WIDTH, PREVIEW_HEIGHT).unwrap();
         let job = Job::Share {
+            audio: StreamAudio::All,
             source: camera.source.clone(),
             frames: frames.path().unwrap(),
             width: PREVIEW_WIDTH,
@@ -2126,6 +2545,8 @@ mod tests {
             fps: 30,
             effort: Effort::Light,
             hardware: false,
+            gpu_effort: Effort::Light,
+            enhanced_preview: false,
         };
         let (input, mut feed) = std::io::pipe().unwrap();
         writeln!(feed, "{}", serde_json::to_string(&job).unwrap()).unwrap();
@@ -2174,6 +2595,9 @@ mod tests {
     fn a_screen_picture_survives_its_report_line() {
         let report = Report::Screen {
             id: 7,
+            source_width: 1920,
+            source_height: 1080,
+            window: false,
             width: 2,
             height: 1,
             rgba: vec![255, 0, 0, 255, 0, 0, 255, 255],
@@ -2181,6 +2605,69 @@ mod tests {
         let line = serde_json::to_string(&report).unwrap();
         assert!(line.contains(r#""rgba":"/wAA/wAA//8=""#), "{line}");
         assert_eq!(serde_json::from_str::<Report>(&line).unwrap(), report);
+        let window = Report::Screen {
+            id: 7,
+            window: true,
+            source_width: 640,
+            source_height: 480,
+            width: 2,
+            height: 1,
+            rgba: vec![255; 8],
+        };
+        assert_eq!(
+            serde_json::from_str::<Report>(&serde_json::to_string(&window).unwrap()).unwrap(),
+            window
+        );
+    }
+
+    #[test]
+    #[ignore = "needs a desktop with capturable application windows"]
+    fn glances_at_the_listed_windows() {
+        let windows: Vec<u64> = shareable()
+            .into_iter()
+            .filter_map(|listed| match listed.source {
+                Source::Window(id) => Some(id),
+                _ => None,
+            })
+            .take(8)
+            .collect();
+        assert!(!windows.is_empty(), "no application window is available");
+        let job = Job::Glance {
+            screens: vec![],
+            windows: windows.clone(),
+            width: 240,
+            height: 135,
+        };
+        let (input, mut feed) = std::io::pipe().unwrap();
+        writeln!(feed, "{}", serde_json::to_string(&job).unwrap()).unwrap();
+        let mut pictured = vec![];
+        serve(
+            Box::new(BufReader::new(input)),
+            &mut |report| match report {
+                Report::Screen {
+                    id,
+                    window,
+                    width,
+                    height,
+                    rgba,
+                    ..
+                } => {
+                    assert!(window, "window previews must not be routed to displays");
+                    assert!(windows.contains(&id));
+                    assert!(width > 0 && width <= 240 && height > 0 && height <= 135);
+                    assert_eq!(rgba.len(), (width * height * 4) as usize);
+                    pictured.push(id);
+                }
+                Report::Ended { error } => assert!(error.is_none(), "{error:?}"),
+                _ => {}
+            },
+        );
+        eprintln!(
+            "Captured {} of {} window thumbnails",
+            pictured.len(),
+            windows.len()
+        );
+        assert!(!pictured.is_empty(), "no application provided a preview");
     }
 
     /// Takes a picture of each listed screen, as the share menu shows them.
@@ -2200,6 +2687,7 @@ mod tests {
         assert!(!screens.is_empty(), "no screen");
         let job = Job::Glance {
             screens: screens.clone(),
+            windows: vec![],
             width: 320,
             height: 180,
         };
@@ -2214,9 +2702,11 @@ mod tests {
             .filter_map(|report| match report {
                 Report::Screen {
                     id,
+                    window: false,
                     width,
                     height,
                     rgba,
+                    ..
                 } => {
                     eprintln!("screen {id}: {width}x{height}");
                     assert!(*width <= 320 && *height <= 180);
@@ -2254,6 +2744,7 @@ mod tests {
         for source in sources.clone() {
             let frames = Frames::create(PREVIEW_WIDTH, PREVIEW_HEIGHT).unwrap();
             let job = Job::Share {
+                audio: StreamAudio::All,
                 source: source.clone(),
                 frames: frames.path().unwrap(),
                 width: PREVIEW_WIDTH,
@@ -2261,6 +2752,8 @@ mod tests {
                 fps: 30,
                 effort: Effort::Light,
                 hardware: false,
+                gpu_effort: Effort::Light,
+                enhanced_preview: false,
             };
             let (input, mut feed) = std::io::pipe().unwrap();
             writeln!(feed, "{}", serde_json::to_string(&job).unwrap()).unwrap();
@@ -2280,7 +2773,11 @@ mod tests {
             let mut last = None;
             while Instant::now() < deadline {
                 let taken = frames.take(|width, height, pixels| {
-                    let lit = pixels.chunks_exact(4).filter(|pixel| pixel[..3] != [0; 3]);
+                    let lit = pixels
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .filter(|pixel| pixel[..3] != [0; 3]);
                     (
                         width,
                         height,
@@ -2307,6 +2804,7 @@ mod tests {
         let [screen, window] = sources;
         let frames = Frames::create(PREVIEW_WIDTH, PREVIEW_HEIGHT).unwrap();
         let job = Job::Share {
+            audio: StreamAudio::All,
             source: screen,
             frames: frames.path().unwrap(),
             width: PREVIEW_WIDTH,
@@ -2314,6 +2812,8 @@ mod tests {
             fps: 30,
             effort: Effort::Light,
             hardware: false,
+            gpu_effort: Effort::Light,
+            enhanced_preview: false,
         };
         let (input, mut feed) = std::io::pipe().unwrap();
         writeln!(feed, "{}", serde_json::to_string(&job).unwrap()).unwrap();
@@ -2342,6 +2842,7 @@ mod tests {
         // A window closed since it was listed.
         let frames = Frames::create(16, 16).unwrap();
         let gone = Job::Share {
+            audio: StreamAudio::All,
             source: Source::Window(u64::MAX),
             frames: frames.path().unwrap(),
             width: 16,
@@ -2349,6 +2850,8 @@ mod tests {
             fps: 1,
             effort: Effort::Light,
             hardware: false,
+            gpu_effort: Effort::Light,
+            enhanced_preview: false,
         };
         let mut reports = Vec::new();
         let input = format!("{}\n", serde_json::to_string(&gone).unwrap());

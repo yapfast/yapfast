@@ -450,6 +450,7 @@ fn push_to_talks_own_key_types_nothing_in_a_call_and_the_others_do() {
             keyboard::Key::Character(text.into()),
             keyboard::Modifiers::default(),
             key::Physical::Code(code),
+            Some(yapfast_iced_kit::field::Typed::Text(text.into())),
         ));
     };
     // Other keys type while it's held; its own press doesn't.
@@ -670,6 +671,11 @@ fn a_matrix_rooms_composer_says_whether_it_is_encrypted() {
 fn a_waiting_file_without_a_preview_shows_its_spoiler_cover() {
     use yapfast_core::application::Action;
     let (mut app, folder) = with_commands(0);
+    super::change(&mut app, |state| {
+        if let Some(room) = state.rooms.iter_mut().find(|r| r.id == "discord:10:11") {
+            std::sync::Arc::make_mut(room).can_attach = true;
+        }
+    });
     let notes = folder.path().join("notes.txt");
     std::fs::write(&notes, "plans").expect("a file");
     app.client.dispatch(Action::Stage(vec![notes]));

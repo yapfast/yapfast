@@ -1,5 +1,5 @@
 //! `yapfast theme new`: a theme's folder, made from Yapfast's template
-//! (`themes/template/`, built in), with its id, name and author filled in,
+//! (`assets/themes/template/`, built in), with its id, name and author filled in,
 //! one variant, dark or light, and the template's files that variant names.
 //! A new theme can start from another theme's colours instead of the
 //! template's.
@@ -96,7 +96,10 @@ pub fn manifest(new: &NewTheme) -> Result<String, String> {
         Some(start) => format!("{name}, from {}'s colours.", start.from),
         None => format!("{name}, a theme for Yapfast."),
     };
-    let mut text = template.to_owned();
+    // A checkout that turns line ends into CRLF (Git's `core.autocrlf` on
+    // Windows) builds the template in with them; a new theme is written with
+    // `\n`, as the rest of this does.
+    let mut text = template.replace("\r\n", "\n");
     for (field, value) in [
         ("id", quote(&id)),
         ("name", quote(name)),
@@ -159,7 +162,7 @@ pub fn create(folder: &Path, new: &NewTheme) -> Result<Vec<PathBuf>, String> {
     let mut written = vec![PathBuf::from(MANIFEST)];
     let mut files = vec![(PathBuf::from("LICENSE"), template_file("LICENSE"))];
     files.extend(package.files().into_iter().map(|path| {
-        let bytes = template_file(&path.to_string_lossy().replace('\\', "/"));
+        let bytes = template_file(&super::theme_path(&path));
         (path, bytes)
     }));
     let write = |relative: &Path, bytes: &[u8]| -> Result<(), String> {
@@ -182,7 +185,7 @@ pub fn create(folder: &Path, new: &NewTheme) -> Result<Vec<PathBuf>, String> {
             None => {
                 return Err(format!(
                     "the template names {}, which it doesn't hold",
-                    relative.display()
+                    super::theme_path(&relative)
                 ));
             }
         };
@@ -228,7 +231,7 @@ mod tests {
 
     #[test]
     fn the_template_is_built_in_whole() {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/template");
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/themes/template");
         let mut on_disk = Vec::new();
         let mut folders = vec![folder.clone()];
         while let Some(at) = folders.pop() {

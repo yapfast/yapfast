@@ -28,6 +28,7 @@
 #![cfg_attr(not(test), warn(clippy::let_underscore_must_use))]
 
 mod account;
+mod accounts;
 mod active_now;
 mod animated;
 mod app;
@@ -48,6 +49,8 @@ mod control_file;
 use yapfast_iced_kit::controls;
 mod conversation;
 mod ctx;
+mod custom_sounds;
+use yapfast_iced_kit::custom_font;
 mod desktop;
 mod slot;
 use yapfast_iced_kit::dialog;
@@ -79,10 +82,12 @@ mod bot_modal;
 mod looks;
 mod markdown;
 mod media;
+mod media_zoom;
 mod members;
 mod menus;
 mod message;
 mod mfa;
+mod onboarding;
 mod paint;
 mod peek;
 mod people;
@@ -103,6 +108,7 @@ use yapfast_iced_kit::reorder;
 mod search;
 mod search_filters;
 mod search_popout;
+mod see_through;
 mod server_dialogs;
 mod server_settings;
 mod settings;
@@ -113,6 +119,7 @@ mod signin;
 mod status;
 use yapfast_iced_kit::style;
 mod keybinds;
+mod shortcuts;
 mod suggest;
 mod switcher;
 mod sync;
@@ -129,6 +136,7 @@ mod thread;
 use yapfast_iced_kit::tile;
 mod timeline;
 mod typing;
+mod unreads;
 mod updates;
 mod uploads;
 mod video;
@@ -150,11 +158,13 @@ use yapfast_core::{application::Action, runtime::BackgroundRuntime};
 
 use crate::{app::App, client::Client};
 pub use desktop::{
-    Desktop, Drag, Heard, Notifier, Offered, PasteReader, PointerAt, Tell, Toggled, Tray,
-    TrayChoice, UpdateChoices, UpdateStatus, Updates, UpdatesShown,
+    Autostart, ColorSchemes, Desktop, Drag, Heard, IconChoice, IconTarget, Notifier, Offered,
+    PasteReader, PointerAt, Tell, Toggled, Tray, TrayChoice, UpdateChoices, UpdateStatus, Updates,
+    UpdatesShown,
 };
 /// The window the desktop's parts act on, by its handles.
 pub use iced::window::Window;
+pub use see_through::Backdrop;
 pub use settings::Build;
 
 /// How the window starts.
@@ -170,8 +180,7 @@ pub struct Options {
     pub gpu_failure: Option<String>,
     /// Which build this is, as Settings shows it.
     pub build: settings::Build,
-    /// `--background`: start in the tray with a saved session, as starting
-    /// at sign-in does.
+    /// `--background`: start in the tray with a saved session.
     pub background: bool,
     /// `--default-theme`: this start shows the default look, keeping the
     /// theme chosen, a way back from a theme that makes the window hard to
@@ -193,8 +202,8 @@ pub enum Exit {
     Closed,
     /// An update was downloaded and checked; `main` finishes it.
     Update,
-    /// Settings' Restart Yapfast, for the GPU setting: `main` starts
-    /// Yapfast again, which follows the setting.
+    /// Restart Yapfast, in Settings for the GPU setting or in the tray:
+    /// `main` starts Yapfast again, which follows the setting.
     Restart,
     /// The GPU failed to start, for this reason: `main` starts Yapfast
     /// again on the CPU, which tells of it.
@@ -244,6 +253,16 @@ pub fn run(
     video::install();
     frames::install();
     fonts::install(TWEMOJI);
+    let saved = layout::Layout::read(&root);
+    // The network settings before the client connects anywhere.
+    saved.network.apply_at_start();
+    iced::advanced::graphics::text::cosmic_text::set_window_font_smoothing(
+        saved.prefs.font_smoothing().renderer_mode(),
+    );
+    // The font the person chose to draw the window in, if any.
+    if !saved.prefs.ui_font_files.is_empty() {
+        custom_font::set(&saved.prefs.ui_font_files);
+    }
     EXECUTOR
         .set(runtime.block_on(async { tokio::runtime::Handle::current() }))
         .ok();

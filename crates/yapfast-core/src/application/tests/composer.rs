@@ -288,6 +288,7 @@ fn an_empty_edit_of_a_message_with_files_is_saved_not_deleted() {
         gif: None,
         spoiler: false,
         video: false,
+        audio: false,
         url: None,
     });
     app.apply(Event::Timeline {
@@ -465,6 +466,78 @@ fn uploads_name_their_destination_as_discord_does() {
 }
 
 #[test]
+#[cfg(feature = "discord")]
+fn attaching_files_respects_attach_files_permission() {
+    use yapfast_discord::{
+        marked::MarkedServer,
+        ready::{
+            Channel, Overwrite, Server,
+            permission::{ATTACH_FILES, READ_MESSAGE_HISTORY, SEND_MESSAGES, VIEW_CHANNEL},
+        },
+        service::{Snapshot, Status},
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let image = folder.path().join("pic.png");
+    std::fs::File::create(&image).unwrap().set_len(8).unwrap();
+    let base = VIEW_CHANNEL | SEND_MESSAGES | READ_MESSAGE_HISTORY;
+    let mut app = connected();
+    app.apply(discord_event(Snapshot {
+        status: Status::Online,
+        user_id: Some("1".into()),
+        servers: vec![MarkedServer::from(Server {
+            id: "10".into(),
+            name: "Test".into(),
+            roles: std::collections::HashMap::from([("10".to_owned(), base | ATTACH_FILES)]).into(),
+            text_channels: vec![
+                Channel {
+                    id: "21".into(),
+                    name: "with-files".into(),
+                    ..Default::default()
+                },
+                Channel {
+                    id: "22".into(),
+                    name: "no-files".into(),
+                    overwrites: std::sync::Arc::new(vec![Overwrite {
+                        id: "10".into(),
+                        member: false,
+                        allow: 0,
+                        deny: ATTACH_FILES,
+                    }]),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        })],
+        ..Default::default()
+    }));
+    app.dispatch(Action::Navigate(Navigation::Server("discord:10".into())));
+    app.dispatch(Action::SelectRoom("discord:10:21".into()));
+    app.apply(Event::Timeline {
+        room: "discord:10:21".into(),
+        messages: timeline(vec![]),
+    });
+    assert!(app.state.can_attach());
+    app.dispatch(Action::Stage(vec![image.clone()]));
+    assert_eq!(app.state.staged().len(), 1);
+
+    app.dispatch(Action::SelectRoom("discord:10:22".into()));
+    app.apply(Event::Timeline {
+        room: "discord:10:22".into(),
+        messages: timeline(vec![]),
+    });
+    assert!(app.state.can_write(), "text messages still allowed");
+    assert!(
+        !app.state.can_attach(),
+        "file attachments blocked without ATTACH_FILES"
+    );
+    app.dispatch(Action::Stage(vec![image]));
+    assert!(
+        app.state.staged().is_empty(),
+        "staging refuses files without ATTACH_FILES"
+    );
+}
+
+#[test]
 fn a_slowmode_waits_after_a_message_and_holds_one_sent_too_soon() {
     let mut app = connected();
     let slowmode = |app: &mut Application, slowmode: u32, slowed: bool| {
@@ -509,4 +582,69 @@ fn a_slowmode_waits_after_a_message_and_holds_one_sent_too_soon() {
         send_command(app.dispatch(Action::Send)),
         Command::Send { .. }
     ));
+}
+
+/// An edit keeps mentioning someone the message mentioned even when they're
+/// no longer among the people to suggest (they left the server): their
+/// `@Name` goes back as `<@id>`, not as plain text. A name that only starts
+/// the same is left alone.
+#[test]
+#[cfg(feature = "discord")]
+fn an_edit_keeps_mentions_of_people_no_longer_suggested() {
+    use crate::mention::{Mentioned, Target};
+    let room = "discord:10:11";
+    let mut app = discord_server();
+    app.dispatch(Action::Open(room.into()));
+    let mut mine = message("d:5", true);
+    mine.body = "hi @Gone".into();
+    mine.mentions = vec![Mentioned {
+        text: "@Gone".into(),
+        target: Target::User("42".into()),
+        color: None,
+        at: vec![3],
+    }];
+    app.apply(Event::Timeline {
+        room: room.into(),
+        messages: timeline(vec![mine]),
+    });
+    app.dispatch(Action::Edit("d:5".into()));
+    app.dispatch(Action::SetEditText("hi @Gone and @Gonzo".into()));
+    assert_eq!(
+        edit_command(app.dispatch(Action::SaveEdit)),
+        ("d:5".into(), "hi <@42> and @Gonzo".into())
+    );
+}
+
+/// Two people the message mentioned under the same name (unknown people
+/// both show as `@Discord user`) can't be told apart in the edit's text, so
+/// neither is turned into a mention: the edit mustn't send `<@1>` twice.
+#[test]
+#[cfg(feature = "discord")]
+fn an_edit_leaves_a_name_two_mentioned_people_share_as_text() {
+    use crate::mention::{Mentioned, Target};
+    let room = "discord:10:11";
+    let mut app = discord_server();
+    app.dispatch(Action::Open(room.into()));
+    let mut mine = message("d:6", true);
+    mine.body = "@Discord user and @Discord user".into();
+    mine.mentions = ["1", "2"]
+        .into_iter()
+        .zip([0, 19])
+        .map(|(id, at)| Mentioned {
+            text: "@Discord user".into(),
+            target: Target::User(id.into()),
+            color: None,
+            at: vec![at],
+        })
+        .collect();
+    app.apply(Event::Timeline {
+        room: room.into(),
+        messages: timeline(vec![mine]),
+    });
+    app.dispatch(Action::Edit("d:6".into()));
+    app.dispatch(Action::SetEditText(
+        "@Discord user and @Discord user!".into(),
+    ));
+    let (_, body) = edit_command(app.dispatch(Action::SaveEdit));
+    assert_eq!(body, "@Discord user and @Discord user!");
 }

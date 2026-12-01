@@ -118,6 +118,8 @@ pub enum Event {
     /// Its View All Activity and Manage Privacy.
     AllActivity,
     ActivityPrivacy,
+    /// One of an activity's Rich Presence buttons.
+    ActivityButton(Arc<yapfast_core::application::ActivityButtonPress>),
     /// The pointer on the card (its decoration plays), on the docked one,
     /// and on the status's bubble (it shows whole).
     Pointed(bool),
@@ -212,7 +214,10 @@ pub struct Profiles {
 }
 
 impl Profiles {
-    /// Opens `user`'s card at `at`.
+    /// Opens `user`'s card at `at`, its message box taking the keys, as
+    /// Discord's popout focuses its `Message @name` box as it opens, so
+    /// typing goes there. Their own card and a bot's have no box, and the
+    /// keys go nowhere, as under any card.
     pub fn open_card(&mut self, user: String, at: Point, cx: &mut Cx<'_>) {
         cx.dispatch(Action::ShowProfile {
             user: user.clone(),
@@ -221,6 +226,7 @@ impl Profiles {
         self.card = Some(Card { user, at });
         self.field.clear();
         self.unpoint_card();
+        cx.request(Request::Focus(Focus::Id(MESSAGE_FIELD)));
     }
 
     /// The full profile's tab, once per tab and person: Board, Activity and
@@ -310,6 +316,9 @@ impl Profiles {
                 cx.request(Request::Focus(Focus::Default));
             }
             Event::Befriend(user) => cx.dispatch(Action::Befriend(user)),
+            Event::ActivityButton(press) => {
+                cx.dispatch(Action::OpenActivityButton(Arc::unwrap_or_clone(press)));
+            }
             Event::Relate(user, relate) => {
                 use yapfast_core::{application::PersonAsk, chat::RelationshipChange};
                 let location = crate::person_menu::CONTEXT_MENU;
@@ -436,7 +445,14 @@ pub fn profile_sync(app: &mut App) -> Task<Message> {
     let core = &app.client.app;
     let state = &core.state;
     let panel_view = state.panel_profile.as_ref().filter(|_| state.profile_panel);
-    app.profiles.shown = make_shown(core, shown, state.profile.as_ref(), None, link);
+    // An open card follows the person's presence as it changes: the core
+    // copied it into the profile as it opened.
+    let shown_live = state
+        .profile
+        .as_ref()
+        .and_then(|view| live_of(state, &view.profile.id));
+    let (made, remade) = make_shown(core, shown, state.profile.as_ref(), shown_live, link);
+    app.profiles.shown = made;
     let live = panel_view
         .and(state.selected_room())
         .map(|room| look::Live {
@@ -444,7 +460,7 @@ pub fn profile_sync(app: &mut App) -> Task<Message> {
             activity: room.activity.clone(),
             activities: room.activities.clone(),
         });
-    app.profiles.panel = make_shown(core, panel, panel_view, live, link);
+    app.profiles.panel = make_shown(core, panel, panel_view, live, link).0;
     {
         let mut cx = crate::ctx::cx!(app);
         editor::follow(&mut app.profiles.editor, &mut cx);
@@ -467,7 +483,53 @@ pub fn profile_sync(app: &mut App) -> Task<Message> {
     }
     let mut cx = crate::ctx::cx!(app);
     app.profiles.tell_tab(&mut cx);
-    Task::none()
+    keep_card_keys(app, remade)
+}
+
+/// The card's message box keeps the keys it took as the card opened:
+/// a Discord profile's answer adds rows above it (mutual servers, roles),
+/// and iced gives a widget that moved in the tree new state, unfocused.
+/// So each time the card is made again while it's on top, its box takes
+/// the keys back, its caret left where it is when it still has them.
+fn keep_card_keys(app: &App, remade: bool) -> Task<Message> {
+    let has_box = app
+        .profiles
+        .shown
+        .as_ref()
+        .is_some_and(|shown| !shown.look.view.large && !shown.look.message_hint.is_empty());
+    if !remade
+        || app.profiles.card.is_none()
+        || !has_box
+        || app.layers().next() != Some(crate::app::layers::Layer::Card)
+    {
+        return Task::none();
+    }
+    iced::advanced::widget::operate(HoldFocus(iced::widget::Id::new(MESSAGE_FIELD)))
+}
+
+/// Focuses the field `0` unless it has the keys already, unfocusing the
+/// rest; iced's own focus moves the caret to the end each time.
+struct HoldFocus(iced::widget::Id);
+
+impl<T> iced::advanced::widget::Operation<T> for HoldFocus {
+    fn focusable(
+        &mut self,
+        id: Option<&iced::widget::Id>,
+        _bounds: iced::Rectangle,
+        state: &mut dyn iced::advanced::widget::operation::Focusable,
+    ) {
+        if id == Some(&self.0) {
+            if !state.is_focused() {
+                state.focus();
+            }
+        } else {
+            state.unfocus();
+        }
+    }
+
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<T>)) {
+        operate(self);
+    }
 }
 
 /// The account's own card while its popover shows: made again only
@@ -482,8 +544,12 @@ fn account_card_sync(app: &mut App, link: u32) {
         app.profiles.account = None;
         return;
     };
-    if let Some((kept, _)) = &app.profiles.account
+    // One's own activities change as this account shares them, such as a
+    // song's line: the card follows them too.
+    let live = live_of(state, &profile.id);
+    if let Some((kept, shown)) = &app.profiles.account
         && Arc::ptr_eq(kept, profile)
+        && shown.look.live == live
     {
         return;
     }
@@ -491,8 +557,53 @@ fn account_card_sync(app: &mut App, link: u32) {
         profile: chat::Profile::clone(profile),
         ..Default::default()
     });
-    let look = Look::new(state, &view, None, &[], link);
+    let look = Look::new(state, &view, live, &[], link);
     app.profiles.account = Some((profile.clone(), Shown::new(look)));
+}
+
+/// What the core knows of person `id` now, for an open card: one's own
+/// activities as this account shares them, else the member list's, a
+/// friend's or their DM's presence and activities. None when nothing
+/// lists them, and the card keeps what it opened with.
+pub(crate) fn live_of(state: &yapfast_core::application::AppState, id: &str) -> Option<look::Live> {
+    if id.is_empty() {
+        return None;
+    }
+    if state.discord_user.as_deref() == Some(id) {
+        return Some(look::Live {
+            presence: None,
+            activity: None,
+            activities: state.discord_activities.clone(),
+        });
+    }
+    let members = state
+        .members
+        .as_ref()
+        .and_then(|members| members.as_ref().ok());
+    if let Some(member) = members.and_then(|members| members.iter().find(|member| member.id == id))
+    {
+        return Some(look::Live {
+            presence: member.presence,
+            activity: member.activity.clone(),
+            activities: member.activities.clone(),
+        });
+    }
+    if let Some(friend) = state.friends.iter().find(|friend| friend.id == id) {
+        return Some(look::Live {
+            presence: friend.presence,
+            activity: friend.activity.clone(),
+            activities: friend.activities.clone(),
+        });
+    }
+    state
+        .rooms
+        .iter()
+        .find(|room| room.direct && room.person.as_deref() == Some(id))
+        .map(|room| look::Live {
+            presence: room.presence,
+            activity: room.activity.clone(),
+            activities: room.activities.clone(),
+        })
 }
 
 /// The card's frame: its ground (a theme's gradient, or plain), corners and
@@ -536,8 +647,10 @@ fn make_shown(
     view: Option<&Arc<ProfileView>>,
     live: Option<look::Live>,
     link: u32,
-) -> Option<Shown> {
-    let view = view?;
+) -> (Option<Shown>, bool) {
+    let Some(view) = view else {
+        return (None, false);
+    };
     // The core shares a view while it stays the same.
     let same = |shown: &Shown| {
         Arc::ptr_eq(&shown.look.view, view)
@@ -545,19 +658,20 @@ fn make_shown(
             && shown.look.live == live
     };
     if shown.as_ref().is_some_and(same) {
-        return shown;
+        return (shown, false);
     }
     let look = || {
         let choices = app.person_choices(&view.profile.id);
         Look::new(&app.state, view, live, &choices, link)
     };
-    Some(match shown {
+    let made = match shown {
         Some(mut shown) if shown.look.view.profile.id == view.profile.id => {
             shown.look = look();
             shown
         }
         _ => Shown::new(look()),
-    })
+    };
+    (Some(made), true)
 }
 
 /// The tab the full profile shows.
@@ -760,14 +874,15 @@ pub fn profile_pictures(ctx: crate::ctx::Ctx<'_>) -> Vec<String> {
     let mut urls = crate::profile::editor::editor_pictures(ctx);
     if let Some((_, shown)) = &ctx.profiles.account {
         let profile = shown.look.profile();
-        urls.extend(profile.banner.clone());
+        urls.extend(cosmetics.background(profile.banner.clone()));
         urls.extend(
             cosmetics
                 .tag(profile.tag.as_ref())
                 .and_then(|tag| tag.badge.as_deref())
                 .map(str::to_owned),
         );
-        urls.extend(profile.badges.iter().map(|badge| badge.icon.clone()));
+        let badges = cosmetics.badges(&profile.badges).into_iter().flatten();
+        urls.extend(badges.map(|badge| badge.icon.clone()));
     }
     for (shown, pointed) in [
         (&ctx.profiles.shown, ctx.profiles.pointed),
@@ -782,11 +897,16 @@ pub fn profile_pictures(ctx: crate::ctx::Ctx<'_>) -> Vec<String> {
         urls.extend(decoration.map(str::to_owned));
         if pointed || shown.look.view.large {
             urls.extend(decoration.map(looks::animated_url));
+            // A Nitro avatar's GIF, only while it would play.
+            if ctx.plays {
+                urls.extend(profile.avatar.as_deref().and_then(looks::moving_avatar));
+            }
         }
         urls.extend(cosmetic::effect_pictures(state, shown, pointed));
         urls.extend(cosmetic::frame_pictures(state, shown));
-        urls.extend(profile.banner.clone());
-        urls.extend(profile.banner.as_deref().and_then(chat::moving_banner));
+        let banner = cosmetics.background(profile.banner.as_deref());
+        urls.extend(banner.map(str::to_owned));
+        urls.extend(banner.and_then(chat::moving_banner));
         urls.extend(
             cosmetics
                 .tag(profile.tag.as_ref())
@@ -794,12 +914,11 @@ pub fn profile_pictures(ctx: crate::ctx::Ctx<'_>) -> Vec<String> {
                 .map(str::to_owned),
         );
         urls.extend(shown.look.thought.emoji.clone());
-        urls.extend(profile.badges.iter().map(|badge| badge.icon.clone()));
+        let badges = cosmetics.badges(&profile.badges).into_iter().flatten();
+        urls.extend(badges.clone().map(|badge| badge.icon.clone()));
         // A levelled badge's large picture, for its tooltip.
         urls.extend(
-            profile
-                .badges
-                .iter()
+            badges
                 .filter_map(|badge| badge.level.as_ref())
                 .map(|level| level.picture.clone())
                 .filter(|picture| !picture.is_empty()),

@@ -138,6 +138,7 @@ fn member(id: &str, name: &str) -> ChatMember {
         group_icon: None,
         role_icon: None,
         boosting_since: None,
+        color_end: None,
     }
 }
 
@@ -301,6 +302,8 @@ mod menus;
 #[cfg(feature = "discord")]
 mod moderation;
 mod navigation;
+#[cfg(feature = "discord")]
+mod onboarding;
 #[cfg(feature = "discord")]
 mod ownership;
 #[cfg(feature = "discord")]

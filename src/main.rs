@@ -6,7 +6,11 @@
 
 #[cfg(feature = "desktop")]
 mod autostart;
+#[cfg(feature = "desktop")]
+mod blur;
 mod build_info;
+#[cfg(all(feature = "desktop", target_os = "linux"))]
+mod color_scheme;
 #[cfg(feature = "desktop")]
 mod copy;
 #[cfg(feature = "desktop")]
@@ -21,6 +25,8 @@ mod icon;
 mod instance;
 #[cfg(feature = "desktop")]
 mod keybinds;
+#[cfg(feature = "desktop")]
+mod motion;
 #[cfg(feature = "desktop")]
 mod notify;
 #[cfg(feature = "desktop")]
@@ -235,7 +241,7 @@ fn help() -> String {
         "Without arguments, opens Yapfast's window and restores a saved session.\n\
          --renderer selects tiny-skia (software) or wgpu (gpu) for this start, over the setting.\n\
          If wgpu fails to start, Yapfast restarts with tiny-skia.\n\
-         --background starts in the system tray with a saved session, as starting at sign-in does.\n\
+         --background starts in the system tray with a saved session.\n\
          LINK opens a Discord server, channel, message, profile or invite link in Yapfast.\n\
          --release-discord-links gives discord:// links back to the app that had them, as uninstalling does.\n"
     } else {
@@ -309,7 +315,10 @@ impl Start<'_> {
     /// Settings neither brings back the theme this start escaped nor stops
     /// watching the theme maker's folder. `--renderer`, `--background` and
     /// a link stay out: a restart follows the setting and shows the window.
-    #[cfg_attr(not(feature = "desktop"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "desktop"),
+        allow(dead_code, reason = "only the desktop window restarts the application")
+    )]
     fn restart_arguments(&self) -> Vec<String> {
         let mut arguments = Vec::new();
         if self.default_theme {

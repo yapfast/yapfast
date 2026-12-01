@@ -22,6 +22,7 @@ mod message;
 mod screens;
 mod settle;
 mod subscription;
+mod theme_fade;
 mod view;
 mod window;
 
@@ -63,6 +64,20 @@ pub struct App {
     /// The title bar's inbox, while open, and a press on it that may move
     /// the window (`window_bar.rs`).
     pub inbox: Option<crate::window_bar::Inbox>,
+    /// The pings this account's open rooms hold, newest first, for the
+    /// inbox's Mentions tab (`window_bar.rs`).
+    pub mention_hits: std::collections::VecDeque<crate::window_bar::MentionHit>,
+    /// Whether this account's recent mentions were asked for since Discord
+    /// came online, or since the filter changed (`window_bar.rs` asks as
+    /// the Mentions tab shows), and the room open when they last were
+    /// (`sync.rs`).
+    pub mentions_fetched: bool,
+    pub mentions_room: Option<String>,
+    /// The Discord account `mention_hits` are of, and the recent mentions
+    /// last seen, to tell a new fetch (`window_bar.rs`).
+    pub mentions_of: Option<String>,
+    pub mentions_seen:
+        std::sync::Arc<Vec<(String, std::sync::Arc<yapfast_core::chat::ChatMessage>)>>,
     pub bar_drag: crate::window_bar::Drag,
     /// A look at the releases nobody asked for is under way, whose newer
     /// release a notification tells of (`settings/updates.rs`).
@@ -147,7 +162,7 @@ pub struct App {
     /// The person dialog's field and tick.
     pub person: crate::person_menu::Dialog,
     /// Video: what [`video::frames`] looks at, and the newest frame of
-    /// each camera (by participant id), of the watched stream ("stream:"
+    /// each camera (by participant id), of each watched stream ("stream:"
     /// and the streamer's id), of this account's screen and of a message's
     /// video, with its size, which `video::Video` draws.
     pub video: Arc<video::Shared>,
@@ -184,6 +199,9 @@ pub struct App {
     /// push to talk keybind, which types nothing during a call.
     pub keybinds: crate::keybinds::Keybinds,
     pub talk_pressed: bool,
+    /// Where on the keyboard the key being handled is, while it's handled:
+    /// a menu's quick reactions take the digits' keys whatever they type.
+    pub pressed_physical: Option<keyboard::key::Physical>,
     /// The size the picture viewer opened at.
     pub viewer: crate::image_viewer::Viewed,
     /// The thread beside the channel, while it shows, the last message it
@@ -203,6 +221,7 @@ pub struct App {
     pub theme: Theme,
     pub themes: Themes,
     pub accent_started: std::time::Instant,
+    theme_fade: theme_fade::Transition,
     /// Whether the window was last shown in the stock look because a
     /// protected screen was up ([`App::protected`]).
     pub shown_protected: bool,
@@ -212,12 +231,16 @@ pub struct App {
     pub backend_events: Option<iced::task::Handle>,
     pub linking: Option<iced::task::Handle>,
     pub mfa: mfa::Mfa,
+    /// Manage Accounts' Add Account step.
+    pub accounts: crate::accounts::Accounts,
 }
 
 impl App {
     /// What views read besides their own state.
     /// The theme, icons and room the kit draws with.
     pub fn look(&self) -> crate::look::Look<'_> {
+        // Icons are drawn at the window's pixels, as the zoom has them now.
+        self.win.icons.set_scale(self.device_scale());
         crate::look::Look {
             theme: &self.theme,
             icons: &self.win.icons,
@@ -256,7 +279,9 @@ impl App {
         let (width, height) = (size.0 as f32, size.1 as f32);
         let layout = crate::layout::Layout::open(client.root(), &crate::build().version);
         let themes = Themes::at_start(client.root(), &layout, size);
-        let theme = themes.shown();
+        let shown = themes.shown();
+        let see = layout.see_through.with_theme(themes.window(&shown.id));
+        let theme = shown.see_through(see.clear());
         crate::fonts::set_default_family(view::body_family(&theme));
         let theme_icons = themes.icons(&theme.id);
         crate::themes::register_cue_handler();
@@ -272,6 +297,7 @@ impl App {
         layout.voice.apply();
         layout.prefs.apply_clock();
         yapfast_core::discord::set_custom_games(&layout.prefs.game_executables);
+        layout.prefs.apply_blocked_games();
         client.share_typing = layout.prefs.share_typing.unwrap_or(true);
         // The window opens at its size in the desktop's pixels whatever the
         // zoom, and its layout gets fewer.
@@ -285,7 +311,7 @@ impl App {
         let shell = crate::shell::Shell {
             zoom,
             own_title_bar: crate::window_bar::own(layout.system_title_bar),
-            bar_under_frame: !cfg!(test),
+            bar_under_frame: !cfg!(test) && layout.discord_bar.unwrap_or(true),
             frame: Size::new(width / zoom, height / zoom),
             ..Default::default()
         };
@@ -294,6 +320,11 @@ impl App {
             window: Size::new(width, height),
             shell,
             inbox: None,
+            mention_hits: Default::default(),
+            mentions_fetched: false,
+            mentions_room: None,
+            mentions_of: None,
+            mentions_seen: Default::default(),
             bar_drag: Default::default(),
             announce_updates: false,
             win: Window::new(crate::pictures::Pictures::new(fitter), theme_icons),
@@ -351,6 +382,7 @@ impl App {
             build: crate::build(),
             keybinds: Default::default(),
             talk_pressed: false,
+            pressed_physical: None,
             viewer: Default::default(),
             aside: None,
             seen_aside: None,
@@ -363,11 +395,13 @@ impl App {
             theme,
             themes,
             accent_started: std::time::Instant::now(),
+            theme_fade: Default::default(),
             shown_protected: false,
             sign_in: SignIn::default(),
             backend_events: None,
             linking: None,
             mfa: mfa::Mfa::default(),
+            accounts: Default::default(),
         };
         crate::window_bar::fit_window(&mut app);
         app.follow_protected();
@@ -393,10 +427,21 @@ impl App {
             Task::none()
         };
         let away = crate::away::watch_away();
-        let system_theme = iced::system::theme().map(Message::SystemTheme);
+        // On Linux the subscription's first reading gives it; see
+        // `system_theme`.
+        let system_theme = if cfg!(target_os = "linux") {
+            Task::none()
+        } else {
+            iced::system::theme().map(Message::SystemTheme)
+        };
+        let motion = if app.layout.sync_reduced_motion {
+            crate::shell::read_system_motion()
+        } else {
+            Task::none()
+        };
         (
             app,
-            Task::batch([sync, frames, focus, away, talk, system_theme]),
+            Task::batch([sync, frames, focus, away, talk, system_theme, motion]),
         )
     }
 
@@ -494,6 +539,7 @@ impl App {
                 let mut cx = crate::ctx::cx!(self);
                 self.mfa.update(event, &mut cx)
             }
+            Message::Accounts(event) => crate::accounts::update(self, event),
             Message::Control(command) => crate::control_file::control(self, &command),
             Message::Timeline(event) => crate::timeline::update(self, event),
             Message::DismissNotice => crate::banners::dismiss_notice(self),
@@ -537,8 +583,25 @@ impl App {
                 self.person.update(event, &mut cx)
             }
             Message::Dialog(event) => crate::dialogs::update(self, event),
-            Message::Key(key, modifiers) => self.key(key, modifiers),
-            Message::Pressed(key, modifiers, physical) => {
+            Message::Shortcut(shortcut, physical, modifiers) => {
+                if crate::shortcuts::custom_owns(self, physical, modifiers) {
+                    Task::none()
+                } else {
+                    crate::shortcuts::update(self, shortcut)
+                }
+            }
+            Message::Key(key, modifiers) => {
+                let typed = yapfast_iced_kit::field::Typed::of(&key, modifiers);
+                self.key(key, modifiers, typed)
+            }
+            Message::Pressed(key, modifiers, physical, typed) => {
+                // Built-ins have a subscription of their own, including
+                // captured presses. Do not also edit/step a focused message.
+                if self.recording_keybind()
+                    || crate::shortcuts::pressed(&key, physical, modifiers).is_some()
+                {
+                    return Task::none();
+                }
                 self.talk_pressed = crate::keybinds::is_talk_key(self, physical);
                 // A shortcut's letter, where the layout has no Latin ones
                 // (Cyrillic, Greek, Thai), is the key's in a layout that does.
@@ -548,8 +611,10 @@ impl App {
                     }
                     _ => key,
                 };
-                let task = self.key(key, modifiers);
+                self.pressed_physical = Some(physical);
+                let task = self.key(key, modifiers, typed);
                 self.talk_pressed = false;
+                self.pressed_physical = None;
                 task
             }
             Message::Modifiers(modifiers) => {
@@ -619,6 +684,13 @@ impl App {
                 }
                 Task::none()
             }
+            Message::ThemeCaptured(token, screenshot) => {
+                self.finish_theme_transition(token, screenshot)
+            }
+            Message::ThemeFadeFinished(started) => {
+                self.theme_fade.finish_fade(started);
+                Task::none()
+            }
             Message::ThemeAccentTick(now) => {
                 self.step_accent(now, false);
                 Task::none()
@@ -658,12 +730,17 @@ impl App {
             }
             Message::Forum(event) => crate::forum::update(self, event),
             Message::BrowseChannels(event) => crate::browse_channels::update(self, event),
+            Message::Onboarding(event) => crate::onboarding::update(self, event),
             Message::Search(crate::search::Event::Focus { channel }) => {
                 crate::search::focus(self, channel)
             }
             Message::Search(crate::search::Event::SortMenu) => {
                 let at = self.pressed.get();
                 crate::search::open_sort_menu(self, at)
+            }
+            Message::Search(crate::search::Event::Menu(index)) => {
+                let at = self.pressed.get();
+                crate::search::open_found_menu(self, index, at)
             }
             Message::Search(crate::search::Event::Filters(event)) => {
                 crate::search_filters::update(self, event)
@@ -728,7 +805,19 @@ impl App {
     /// asked for after half a second on it, as Discord's client waits.
     pub fn point_reaction(&mut self, item: String, key: String, entered: bool) -> Task<Message> {
         if entered {
+            let same = self
+                .client
+                .state()
+                .hovered_reaction
+                .as_ref()
+                .is_some_and(|(i, k)| *i == item && *k == key);
+            if !same && self.client.state().hovered_reaction.is_some() {
+                self.client.dispatch(Action::HoverReaction(None));
+            }
             self.pointed.reaction = Some((item.clone(), key.clone()));
+            if same {
+                return Task::none();
+            }
             let due = crate::timeline::Event::ReactionDue(item, key);
             return after(Duration::from_millis(500), Message::Timeline(due));
         }
@@ -739,9 +828,15 @@ impl App {
             .is_some_and(|(i, k)| *i == item && *k == key)
         {
             self.pointed.reaction = None;
-            if self.client.state().hovered_reaction.is_some() {
-                self.client.dispatch(Action::HoverReaction(None));
-            }
+        }
+        if self
+            .client
+            .state()
+            .hovered_reaction
+            .as_ref()
+            .is_some_and(|(i, k)| *i == item && *k == key)
+        {
+            self.client.dispatch(Action::HoverReaction(None));
         }
         Task::none()
     }

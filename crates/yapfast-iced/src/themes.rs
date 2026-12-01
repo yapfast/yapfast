@@ -82,6 +82,8 @@ pub struct Installed {
     content: content::Content,
     art: ThemeArt,
     layout: theme_layout::Layout,
+    /// Its `window` layer: how much of the desktop shows through.
+    window: Option<yapfast_core::themes::window::Window>,
 }
 
 impl Installed {
@@ -684,7 +686,7 @@ fn resolve_package(
         .map_err(|error| error.to_string())?;
     let palette = resolved_palette(&resolved);
     let shown = theme(&id, &palette);
-    let mut metrics = metrics(&resolved, layout.theme_performance, layout.reduce_motion);
+    let mut metrics = metrics(&resolved, layout.theme_performance, layout.reduced_motion());
     metrics.readable_text = layout.readable_text;
     let Loaded {
         types,
@@ -698,7 +700,7 @@ fn resolve_package(
         &palette,
         &package.options,
         &choices,
-        (layout.theme_performance, layout.reduce_motion),
+        (layout.theme_performance, layout.reduced_motion()),
         window,
     );
     metrics.types = types;
@@ -740,6 +742,7 @@ fn resolve_package(
         content: resolved.content,
         art,
         layout: resolved.layout,
+        window: resolved.window,
     })
 }
 
@@ -791,25 +794,25 @@ fn load(
 fn creator_font_bytes(file: &str) -> Option<&'static [u8]> {
     match file {
         "AtkinsonHyperlegibleNext-Regular.ttf" => Some(include_bytes!(
-            "../../../crates/yapfast-iced-kit/fonts/AtkinsonHyperlegibleNext-Regular.ttf"
+            "../../../assets/fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Regular.ttf"
         )),
         "DisplayName-Tempo.ttf" => Some(include_bytes!(
-            "../../../crates/yapfast-iced-kit/fonts/DisplayName-Tempo.ttf"
+            "../../../assets/fonts/display-names/DisplayName-Tempo.ttf"
         )),
         "DisplayName-Modern.ttf" => Some(include_bytes!(
-            "../../../crates/yapfast-iced-kit/fonts/DisplayName-Modern.ttf"
+            "../../../assets/fonts/display-names/DisplayName-Modern.ttf"
         )),
         "DisplayName-MonkeyBars.ttf" => Some(include_bytes!(
-            "../../../crates/yapfast-iced-kit/fonts/DisplayName-MonkeyBars.ttf"
+            "../../../assets/fonts/display-names/DisplayName-MonkeyBars.ttf"
         )),
         "DisplayName-Journal.ttf" => Some(include_bytes!(
-            "../../../crates/yapfast-iced-kit/fonts/DisplayName-Journal.ttf"
+            "../../../assets/fonts/display-names/DisplayName-Journal.ttf"
         )),
         "DisplayName-8Bit.ttf" => Some(include_bytes!(
-            "../../../crates/yapfast-iced-kit/fonts/DisplayName-8Bit.ttf"
+            "../../../assets/fonts/display-names/DisplayName-8Bit.ttf"
         )),
         "DisplayName-Mainframe.ttf" => Some(include_bytes!(
-            "../../../crates/yapfast-iced-kit/fonts/DisplayName-Mainframe.ttf"
+            "../../../assets/fonts/display-names/DisplayName-Mainframe.ttf"
         )),
         _ => None,
     }
@@ -1069,21 +1072,8 @@ impl Themes {
                     // merge the palette currently edited in layout.json on
                     // top, exactly as the Slint build's export/apply path does.
                     if custom.creator.is_none() {
-                        let colours: Vec<_> = palette::Theme::TOKENS
-                            .iter()
-                            .enumerate()
-                            .filter_map(|(index, token)| {
-                                Some((*token, custom.theme.colour(index)?.argb()))
-                            })
-                            .collect();
-                        files.manifest = package::export_with(
-                            &custom.name,
-                            "",
-                            custom.base,
-                            custom.theme.dark,
-                            &colours,
-                            Some(&files.manifest),
-                        )?;
+                        files.manifest =
+                            package::export_custom(custom, "", Some(&files.manifest))?;
                     }
                     let report = check::check(&files, Strictness::Install);
                     if let Some(reason) = report.reason() {
@@ -1313,8 +1303,9 @@ impl Themes {
         {
             return theme;
         }
-        let (id, found) = palette::chosen(self.chosen.as_deref().or(Some(DEFAULT)), &self.custom);
-        theme(id, &found)
+        let (id, found, parts) =
+            palette::chosen(self.chosen.as_deref().or(Some(DEFAULT)), &self.custom);
+        custom_theme(id, &found, parts)
     }
 
     /// Gives `theme` its package's metrics as they are now. A resize
@@ -1372,6 +1363,13 @@ impl Themes {
         palette::chosen(self.chosen.as_deref().or(Some(DEFAULT)), &self.custom).0
     }
 
+    pub fn chosen_name(&self) -> Option<&str> {
+        self.trial
+            .as_ref()
+            .map(|trial| trial.name.as_str())
+            .or_else(|| self.theme_name(self.chosen_id()))
+    }
+
     /// The theme Settings → Themes' Back action would restore, and its
     /// display name. A missing package or deleted custom theme is not
     /// offered, nor is the theme already shown.
@@ -1380,8 +1378,11 @@ impl Themes {
             .previous
             .as_deref()
             .filter(|previous| self.chosen.as_deref() != Some(*previous))?;
-        let name = self
-            .installed
+        Some((id, self.theme_name(id)?))
+    }
+
+    fn theme_name(&self, id: &str) -> Option<&str> {
+        self.installed
             .iter()
             .find(|installed| installed.id == id)
             .map(|installed| installed.name.as_str())
@@ -1391,15 +1392,17 @@ impl Themes {
                     .iter()
                     .find(|custom| custom.id == id)
                     .map(|custom| custom.name.as_str())
-            })?;
-        Some((id, name))
+            })
     }
 
     /// `id`'s theme, if it's one Yapfast has or the person made.
     pub fn find(&self, id: &str) -> Option<Theme> {
         self.package(id)
             .map(|package| package.shown.clone())
-            .or_else(|| palette::lookup(id, &self.custom).map(|(id, found)| theme(id, &found)))
+            .or_else(|| {
+                palette::lookup(id, &self.custom)
+                    .map(|(id, found, parts)| custom_theme(id, &found, parts))
+            })
     }
 
     /// Resolves a checked creator draft into the ordinary package registry
@@ -2203,6 +2206,11 @@ impl Themes {
             .art
             .card_tapes
             .get(&tile_art_key(tile, ArtSurface::Chat))
+    }
+
+    /// The theme's window look, if it sets one (`window` in its package).
+    pub fn window(&self, id: &str) -> Option<yapfast_core::themes::window::Window> {
+        self.package(id)?.window
     }
 
     pub fn package_layout(&self, id: &str) -> Option<&theme_layout::Layout> {
@@ -3035,20 +3043,7 @@ fn decoded_art(folder: &Path, layer: &art::Layer) -> Option<image::RgbaImage> {
 }
 
 fn picture_rgba(picture: &yapfast_core::chat::Picture) -> image::RgbaImage {
-    use yapfast_core::dominant_colour::Order;
-    let mut rgba = picture.rgba.to_vec();
-    if crate::pictures::byte_order(picture) == Order::Bgra {
-        for pixel in rgba.chunks_exact_mut(4) {
-            let [b, g, r, a] = [pixel[0], pixel[1], pixel[2], pixel[3]];
-            let straight = |value: u8| match a {
-                0 => 0,
-                255 => value,
-                _ => ((u16::from(value) * 255 + u16::from(a) / 2) / u16::from(a)).min(255) as u8,
-            };
-            pixel.copy_from_slice(&[straight(r), straight(g), straight(b), a]);
-        }
-    }
-    image::RgbaImage::from_raw(picture.width, picture.height, rgba)
+    image::RgbaImage::from_raw(picture.width, picture.height, picture.rgba.straight_rgba())
         .expect("decoded art has its declared dimensions")
 }
 
@@ -3071,7 +3066,7 @@ fn baked_art_image(folder: &Path, layer: &art::Layer, ground: u32) -> Option<ima
         ((ground >> 8) & 0xff) as u8,
         (ground & 0xff) as u8,
     ];
-    for pixel in image.as_mut().chunks_exact_mut(4) {
+    for pixel in image.as_mut().as_chunks_mut::<4>().0 {
         for channel in 0..3 {
             let source = f32::from(pixel[channel]) / 255.0;
             let below = f32::from(base[channel]) / 255.0;
@@ -3342,11 +3337,18 @@ fn sounds(
         if let Some(sound) = slot.app_sound() {
             out.app.insert(sound, ThemedSound { samples, volume });
         } else if matches!(slot, media::SoundSlot::Ring | media::SoundSlot::Ringback) {
+            // Theme rings have always played in mono. Mix them when loading
+            // so the ringer can reuse the samples for every call.
+            let scale = |sample| (f32::from(sample) * volume).round() as i16;
             let scaled: Arc<[i16]> = samples[0]
+                .as_chunks::<2>()
+                .0
                 .iter()
-                .map(|sample| (f32::from(*sample) * volume).round() as i16)
-                .collect::<Vec<_>>()
-                .into();
+                .flat_map(|&[left, right]| {
+                    let mono = (i32::from(scale(left)) + i32::from(scale(right))) / 2;
+                    [mono as i16; 2]
+                })
+                .collect();
             out.rings.insert(slot, scaled);
         } else if slot.interface() {
             out.cues.insert(slot, SoundCue { samples, volume });
@@ -4030,6 +4032,14 @@ macro_rules! from_palette {
 
 yapfast_iced_kit::for_theme_colours!(from_palette);
 
+/// [`theme`], with the parts a custom theme colours on its own.
+pub fn custom_theme(id: &str, colours: &palette::Theme, parts: palette::Parts) -> Theme {
+    let mut shown = theme(id, colours);
+    shown.own_pill = parts.pill.map(color);
+    shown.own_header = parts.header.map(color);
+    shown
+}
+
 /// The stock look protected screens show whatever theme is applied: sign-in,
 /// a link's confirmation and a theme's review. It has no package, so no art,
 /// overlays, icons, faces or motion of any theme come with it.
@@ -4186,7 +4196,7 @@ mod tests {
             &derived,
             |file| match file {
                 "DisplayName-Tempo.ttf" => Some(include_bytes!(
-                    "../../../crates/yapfast-iced-kit/fonts/DisplayName-Tempo.ttf"
+                    "../../../assets/fonts/display-names/DisplayName-Tempo.ttf"
                 )),
                 _ => None,
             },
@@ -4197,6 +4207,7 @@ mod tests {
             name: "Companion".into(),
             base: "yap",
             theme: palette::YAP,
+            parts: Default::default(),
             creator: Some(spec),
             folder: Some(relative.into()),
         };
@@ -4275,6 +4286,7 @@ mod tests {
             name: "Palette only".into(),
             base: "yap",
             theme: palette::YAP,
+            parts: Default::default(),
             creator: None,
             folder: None,
         };
@@ -4316,6 +4328,7 @@ mod tests {
             name: "Layered".into(),
             base: "yap",
             theme: colours,
+            parts: Default::default(),
             creator: None,
             folder: Some(relative.into()),
         };
@@ -4344,6 +4357,7 @@ mod tests {
             name: "Recovered".into(),
             base: "yap",
             theme: palette::YAP,
+            parts: Default::default(),
             creator: Some(yapfast_core::themes::creator::Spec {
                 body: "slab".into(),
                 glass: true,
@@ -4371,6 +4385,7 @@ mod tests {
             name: "Gone".into(),
             base: "yap",
             theme: palette::YAP,
+            parts: Default::default(),
             creator: None,
             folder: None,
         };
@@ -4645,8 +4660,20 @@ mod tests {
             std::fs::create_dir(folder).unwrap();
         }
         let long_ago = std::time::SystemTime::now() - Duration::from_secs(2 * 60 * 60);
+        let mut directory = std::fs::OpenOptions::new();
+        directory.read(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+            const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
+            directory
+                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+                .access_mode(FILE_WRITE_ATTRIBUTES);
+        }
         for folder in [&left, &other] {
-            std::fs::File::open(folder)
+            directory
+                .open(folder)
                 .unwrap()
                 .set_modified(long_ago)
                 .unwrap();

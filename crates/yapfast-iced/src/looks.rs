@@ -54,6 +54,9 @@ pub struct MemberLook {
     pub style: Option<NameLook>,
     /// The name's colour, from their highest coloured role.
     pub color: Option<u32>,
+    /// The role colour's second colour, and third for a holographic one,
+    /// when the role's name is a gradient.
+    pub color_end: Option<(u32, Option<u32>)>,
     pub role_icon: Option<Arc<str>>,
     /// The server tag's letters and its badge's address.
     pub tag: Option<(Arc<str>, Option<Arc<str>>)>,
@@ -70,14 +73,15 @@ pub struct MemberLook {
 
 /// What someone is up to, on one line under their name: its words, the
 /// address of a custom emoji's picture before them, the activity's icon
-/// (0 none, 1 playing, 2 listening, 3 watching, 4 streaming, 5 competing)
-/// and whether a bullet follows the icon.
+/// (0 none, 1 a controller, 2 a music note, 3 a screen), whether a bullet
+/// follows the icon, and how many more activities there are ("+2").
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Status {
     pub words: String,
     pub emoji: Option<String>,
     pub icon: u8,
     pub bullet: bool,
+    pub more: u8,
 }
 
 impl<'a> From<&'a Status> for std::borrow::Cow<'a, Status> {
@@ -109,6 +113,19 @@ impl Status {
             emoji,
             ..Self::default()
         }
+    }
+
+    /// The line under someone's name as Discord's member list, DM list
+    /// and account panel write it: the first activity's icon and words,
+    /// "+N" for the rest, then a bullet and the custom status when
+    /// `line` is one rather than an activity's own line.
+    pub fn activity(activities: &[yapfast_core::chat::Activity], line: Option<&str>) -> Self {
+        let subline = yapfast_core::yapfast_discord::activity::subline(activities, line);
+        let mut status = Self::of(subline.name.as_deref().or(line));
+        status.icon = subline.icon;
+        status.bullet = subline.bullet;
+        status.more = subline.more;
+        status
     }
 
     pub fn is_empty(&self) -> bool {
@@ -210,6 +227,11 @@ pub fn member_lines(
         };
         (old_members.get(at)? == member).then(|| old_looks[at].clone())
     };
+    // One's own row shows what this account shares now, nothing when it
+    // shares nothing, as Discord's client lists it (`SelfPresenceStore`,
+    // never the list's presence): Discord's member list doesn't send back
+    // what this session set (the Spotify it follows, the game it found).
+    let live = state.online && !state.preview;
     let mut lines = Vec::with_capacity(members.len() + 4);
     for (index, member) in members.iter().enumerate() {
         let heading = if let Some(group) = &member.group {
@@ -234,16 +256,15 @@ pub fn member_lines(
                 icon: member.group_icon.clone(),
             });
         }
-        if let Some(look) = kept(index, member) {
+        // Made again each time: what it shares isn't in the member.
+        let own = (live && state.discord_user.as_deref() == Some(member.id.as_str()))
+            .then_some(&state.discord_activities[..]);
+        if own.is_none()
+            && let Some(look) = kept(index, member)
+        {
             lines.push(MemberLine::Member(look));
             continue;
         }
-        let subline = yapfast_core::yapfast_discord::activity::subline(
-            &member.activities,
-            member.activity.as_deref(),
-        );
-        let line = subline.name.as_deref().or(member.activity.as_deref());
-        let (emoji, words) = line.map_or((None, ""), yapfast_core::discord::status_parts);
         lines.push(MemberLine::Member(Arc::new(MemberLook {
             id: member.id.clone(),
             name: member.name.clone(),
@@ -266,6 +287,7 @@ pub fn member_lines(
                 dark,
             ),
             color: member.color,
+            color_end: cosmetics.colours(member.color_end),
             role_icon: member.role_icon.clone(),
             tag: cosmetics
                 .tag(member.tag.as_ref())
@@ -280,12 +302,10 @@ pub fn member_lines(
                 )
             }),
             presence: member.presence,
-            status: Status {
-                words: one_line(words),
-                emoji,
-                icon: subline.icon,
-                bullet: subline.bullet,
-            },
+            status: Status::activity(
+                own.unwrap_or(&member.activities),
+                member.activity.as_deref(),
+            ),
         })));
     }
     lines
@@ -328,6 +348,15 @@ pub fn animated_url(url: &str) -> String {
         Some(base) if url.contains("/collectibles-shop/") => format!("{base}/animated"),
         _ => url.to_owned(),
     }
+}
+
+/// The address of a Nitro avatar's GIF: Discord serves an avatar whose hash
+/// starts with `a_` as a GIF beside its PNG, a person's own or one they set
+/// for a server. None for any other picture, a still avatar's included.
+pub fn moving_avatar(url: &str) -> Option<String> {
+    url.contains("/avatars/")
+        .then(|| yapfast_core::chat::moving_banner(url))
+        .flatten()
 }
 
 /// A display name style, on a dark or a light theme.
@@ -373,8 +402,9 @@ pub fn name_look(
     in_server: bool,
     dark: bool,
 ) -> Option<NameLook> {
-    let style = style.filter(|style| !style.colors().is_empty())?;
-    if in_server {
+    let style = style?;
+    // A style without colours is its font alone, as in a server.
+    if in_server || style.colors().is_empty() {
         return Some(NameLook {
             effect: 1,
             family: family(style.font),
@@ -649,6 +679,42 @@ impl<'a> crate::ctx::Ctx<'a> {
     }
 }
 
+/// A gradient role name's letters, each in the colour under it, as
+/// Discord draws a role colour's gradient across a name: `first` to
+/// `second` and back every 100 px, or for a holographic one with a
+/// `third`, through it too (`.twoColorGradient` and `.threeColorGradient`,
+/// `background-size: 100px`). Each letter is taken as `width` px.
+pub fn gradient_letters(
+    name: &str,
+    [first, second]: [Color; 2],
+    third: Option<Color>,
+    width: f32,
+) -> Vec<(String, Color)> {
+    let stops: Vec<Color> = match third {
+        Some(third) => vec![first, second, third, first],
+        None => vec![first, second, first],
+    };
+    let mix = |a: Color, b: Color, share: f32| Color {
+        r: a.r + (b.r - a.r) * share,
+        g: a.g + (b.g - a.g) * share,
+        b: a.b + (b.b - a.b) * share,
+        a: a.a + (b.a - a.a) * share,
+    };
+    name.chars()
+        .enumerate()
+        .map(|(at, letter)| {
+            // Where the middle of this letter lies in the 100 px pattern.
+            let x = ((at as f32 + 0.5) * width).rem_euclid(100.0) / 100.0;
+            let span = x * (stops.len() - 1) as f32;
+            let index = (span.floor() as usize).min(stops.len() - 2);
+            (
+                letter.to_string(),
+                mix(stops[index], stops[index + 1], span - index as f32),
+            )
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use yapfast_core::{
@@ -657,6 +723,91 @@ mod tests {
     };
 
     use super::{MemberLine, member_lines};
+
+    /// A Nitro avatar's GIF is at its PNG's address, for a person's own
+    /// avatar or a server's; a still avatar, a banner or a server icon has
+    /// none.
+    #[test]
+    fn only_a_nitro_avatar_has_a_moving_one() {
+        let cdn = "https://cdn.discordapp.com";
+        assert_eq!(
+            super::moving_avatar(&format!("{cdn}/avatars/5/a_abc.png?size=128")),
+            Some(format!("{cdn}/avatars/5/a_abc.gif?size=128"))
+        );
+        assert_eq!(
+            super::moving_avatar(&format!(
+                "{cdn}/guilds/1/users/5/avatars/a_abc.png?size=128"
+            )),
+            Some(format!("{cdn}/guilds/1/users/5/avatars/a_abc.gif?size=128"))
+        );
+        for still in [
+            format!("{cdn}/avatars/5/abc.png?size=128"),
+            format!("{cdn}/embed/avatars/2.png"),
+            format!("{cdn}/banners/5/a_abc.png?size=600"),
+            format!("{cdn}/icons/1/a_abc.png?size=128"),
+        ] {
+            assert_eq!(super::moving_avatar(&still), None, "{still}");
+        }
+    }
+
+    /// A gradient role name runs from its colour at the first letter to
+    /// the second at the last.
+    #[test]
+    fn a_gradient_names_letters_run_from_one_colour_to_the_other() {
+        use iced::Color;
+        // 25 px letters: the middles at 12.5, 37.5, 62.5 and 87.5 px of
+        // the 100 px pattern, black to white and back.
+        let letters = super::gradient_letters("Abcd", [Color::BLACK, Color::WHITE], None, 25.0);
+        let shades: Vec<f32> = letters.iter().map(|(_, ink)| ink.r).collect();
+        assert_eq!(shades, [0.25, 0.75, 0.75, 0.25]);
+        assert_eq!(letters[1].0, "b");
+        // A holographic one passes through its third colour.
+        let holo = super::gradient_letters(
+            "Abc",
+            [Color::BLACK, Color::WHITE],
+            Some(Color::from_rgb(1.0, 0.0, 0.0)),
+            100.0 / 3.0,
+        );
+        assert!(holo[1].1.g < 0.6 && holo[1].1.r > 0.9, "{:?}", holo[1].1);
+        assert_eq!(
+            super::gradient_letters("A", [Color::BLACK, Color::WHITE], None, 9.0).len(),
+            1
+        );
+    }
+
+    /// A style without colours is its font alone, everywhere a style
+    /// shows: in a server and out of one.
+    #[test]
+    fn a_style_without_colours_draws_its_font() {
+        let style = yapfast_core::chat::NameStyle::new(12, 1, &[]);
+        for in_server in [false, true] {
+            let look = super::name_look(Some(&style), "Ann", in_server, true).expect("its font");
+            assert_eq!(look.family, Some("Tempo"));
+            assert!(look.colors.is_empty());
+        }
+    }
+
+    /// A role colour's gradient reaches the member list only while its
+    /// switch is on; off, the name keeps one colour and one span.
+    #[test]
+    fn a_role_gradient_shows_only_with_its_switch_on() {
+        let mut state = AppState::default();
+        let mut ann = member("ann", Role::Member, None);
+        ann.color = Some(0xff0000);
+        ann.color_end = Some((0x00ff00, None));
+        let end = |state: &AppState| {
+            member_lines(state, std::slice::from_ref(&ann), None, true, None)
+                .into_iter()
+                .find_map(|line| match line {
+                    MemberLine::Member(look) => Some(look.color_end),
+                    MemberLine::Heading { .. } => None,
+                })
+                .expect("their row")
+        };
+        assert_eq!(end(&state), Some((0x00ff00, None)));
+        state.cosmetics.name_colours = false;
+        assert_eq!(end(&state), None, "one colour, no gradient");
+    }
 
     fn member(id: &str, role: Role, group: Option<&str>) -> ChatMember {
         ChatMember {
@@ -680,6 +831,7 @@ mod tests {
             timed_out_until: None,
             tag: None,
             boosting_since: None,
+            color_end: None,
         }
     }
 
@@ -720,6 +872,42 @@ mod tests {
         ];
         let lines = member_lines(&state, &grouped, None, true, None);
         assert_eq!(headings(&lines), ["Online — 2", "Offline — 1"]);
+    }
+
+    #[test]
+    fn ones_own_row_shows_what_this_account_shares() {
+        fn icons(lines: &[MemberLine]) -> Vec<(&str, u8)> {
+            lines
+                .iter()
+                .filter_map(|line| match line {
+                    MemberLine::Member(look) => Some((look.id.as_str(), look.status.icon)),
+                    MemberLine::Heading { .. } => None,
+                })
+                .collect()
+        }
+        let mut state = AppState::default();
+        state.online = true;
+        state.discord_user = Some("me".into());
+        state.discord_activities = yapfast_core::yapfast_discord::activity::activities(
+            &serde_json::json!([{"type": 2, "name": "Spotify", "details": "Les", "state": "Childish Gambino"}]),
+        );
+        let members = [
+            member("me", Role::Member, None),
+            member("bob", Role::Member, None),
+        ];
+        let lines = member_lines(&state, &members, None, true, None);
+        // Listening's icon on one's own row, nothing on another's.
+        assert_eq!(icons(&lines), [("me", 2), ("bob", 0)]);
+        // The song stopped: the row made with it isn't kept.
+        state.discord_activities = Default::default();
+        let lines = member_lines(
+            &state,
+            &members,
+            None,
+            true,
+            Some((&members[..], &lines[..])),
+        );
+        assert_eq!(icons(&lines), [("me", 0), ("bob", 0)]);
     }
 
     #[test]

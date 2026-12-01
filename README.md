@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="packaging/icon.svg" width="96" height="96" alt="">
+  <img src="assets/icons/app/icon.svg" width="96" height="96" alt="">
 </p>
 
 <h1 align="center">Yapfast</h1>
@@ -29,7 +29,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/yapfast.png" alt="Yapfast showing a group DM, with the server list on the left, the conversation in the middle and its members on the right"><br>
+  <img src="assets/images/yapfast.png" alt="Yapfast showing a group DM, with the server list on the left, the conversation in the middle and its members on the right"><br>
   <sub>A test account on a fake Discord server. Nobody in there said any of this, or endorses Yapfast (sadly).</sub>
 </p>
 
@@ -88,13 +88,19 @@ on how many servers and DMs you have.
 
 ## Features
 
+### Favorites
+
+Discord's saved Favorites appear behind the star in the server rail, with their
+categories and order. Right-click a channel, DM or group DM to add or remove it;
+the change syncs to the same Discord account list. See [Favorites](docs/discord/favorites.md).
+
 ### The GIF picker
 
 My favorite part :p Your favorites live on disk as 40 KB clips, so they're
 there the moment it opens, and you're done sitting there cringing while the
 GOATed GIF loads.
 
-<img src="docs/images/features/gif-picker.webp" alt="The GIF picker opening on its favorites over #general, and one of them sent to the channel.">
+<img src="assets/images/features/gif-picker.webp" alt="The GIF picker opening on its favorites over #general, and one of them sent to the channel.">
 
 ### Voice, cameras and Go Live
 
@@ -102,15 +108,16 @@ Voice channels and DM calls, with mute, deafen, a volume for each person,
 noise suppression, echo removal, and a voice gate you can tune, or
 push-to-talk on any key or combination, held in any app. Keybinds mute,
 deafen or push to mute from any app too ([keybinds](docs/keybinds.md)). Go
-Live, watch other people's streams, turn on your camera and play the
-soundboard. The call stays up while you read other channels, busy voice
-channels say how long their call has gone on, and pointing at a Discord
-voice channel shows who is in it, who is live and whose camera is on.
+Live, watch other people's streams, as many at once as you like, turn on
+your camera and play the soundboard. The call stays up while you read other
+channels, busy voice channels say how long their call has gone on, and
+pointing at a Discord voice channel shows who is in it, who is live and
+whose camera is on.
 
 The noise suppression could be better, though. Know an open source one that
 does a better job? PLEASE tell me.
 
-<img src="docs/images/features/voice.webp" alt="A voice channel of seven people, two with their cameras on. One person's stream opens large, then the grid comes back.">
+<img src="assets/images/features/voice.webp" alt="A voice channel of seven people, two with their cameras on. One person's stream opens large, then the grid comes back.">
 
 ### Forums and polls
 
@@ -118,10 +125,10 @@ Browse a forum's posts as cards, with their tags, first message, top reaction
 and thumbnail, search them, post in them, and read one beside the forum. Vote
 in polls, watch the votes come in, make your own and end them early.
 
-<img src="docs/images/features/forum.webp" alt="A help forum's posts as cards; one opens beside the list with its replies, then closes.">
+<img src="assets/images/features/forum.webp" alt="A help forum's posts as cards; one opens beside the list with its replies, then closes.">
 
 <p align="center">
-  <img src="docs/images/features/poll.webp" width="640" alt="A movie night poll: an answer is picked and voted for, and the results fill in.">
+  <img src="assets/images/features/poll.webp" width="640" alt="A movie night poll: an answer is picked and voted for, and the results fill in.">
 </p>
 
 ### Themes
@@ -130,7 +137,7 @@ Ten of them, Catppuccin and Tokyo Night among them, and Bonfire, which is
 Discord's own colors. Or make your own in the editor, and watch the window
 change as you type each color.
 
-<img src="docs/images/features/themes.webp" alt="The same channel in each of the ten built-in themes, one after another.">
+<img src="assets/images/features/themes.webp" alt="The same channel in each of the ten built-in themes, one after another.">
 
 ### Games on your profile
 
@@ -139,7 +146,8 @@ macOS, Steam's and Wine's included, and on Linux and Windows the Rich Presence
 games send, with details, elapsed time, images and buttons.
 
 **Settings → Game activity** turns sharing on and off as Discord's own setting
-does, and names games Yapfast doesn't know. See
+does, names games Yapfast doesn't know, and lists programs it never shows as a
+game. See
 [game detection](docs/discord/people.md#game-detection) and
 [Rich Presence](docs/discord/people.md#rich-presence).
 
@@ -148,7 +156,7 @@ Yapfast open, from any player, as Discord's own "Display Spotify as your status"
 setting says. See [Spotify](docs/discord/people.md#listening-to-spotify).
 
 <p align="center">
-  <img src="docs/images/features/playing.webp" width="260" alt="A profile card saying Playing Deadlock, with the game's icon.">
+  <img src="assets/images/features/playing.webp" width="260" alt="A profile card saying Playing Deadlock, with the game's icon.">
 </p>
 
 ### Running a server
@@ -163,7 +171,7 @@ link in chat, and open a scheduled event from its link to mark yourself
 interested. Folders show up as they do in Discord.
 
 <p align="center">
-  <img src="docs/images/features/server-settings.webp" width="640" alt="Server Settings on a role's Display page: its name, a gold color picked, and its icon.">
+  <img src="assets/images/features/server-settings.webp" width="640" alt="Server Settings on a role's Display page: its name, a gold color picked, and its icon.">
 </p>
 
 ### Everything else
@@ -184,16 +192,20 @@ interested. Folders show up as they do in Discord.
   leave one, and read it beside its channel.
 - **Search** a whole server with Discord's filters, and browse a channel's pins.
 - **Profiles** as Discord draws them: badges, server tags, avatar decorations,
-  nameplates, name styles, profile effects and frames, and the full profile's
-  Board, Wishlist and recent activity. Edit Profile changes your own theme,
-  name style and server tag.
+  nameplates, name styles, profile effects and frames, what others are doing
+  with their Rich Presence buttons, and the full profile's Board, Wishlist and
+  recent activity. Edit Profile changes your own theme, name style and server
+  tag.
 - **Friends**: requests, adding by username, nicknames, notes, profile cards,
   your status and custom status (custom emoji included). Block and ignore
   people from their menu, block and unblock them from their profile, hide what
   blocked people write, and unblock them from a list in Settings. Active Now
   sits beside the friends list.
+- **Several accounts**: link as many as you like, and switch between them from your
+  account card or manage them in a dialog, as Discord's own apps do.
 - **Notifications** that follow your Discord settings, muting for channels,
-  categories and servers, and unread markers.
+  categories and servers, and unread markers. The inbox lists unread channels
+  and your recent mentions, filtered by ping, jumping to their messages.
 - **Soft sounds** for joining, leaving, muting and messages, in six sets.
 
 ### Not there yet
@@ -246,7 +258,8 @@ servers just to snoop on your DMs, and no thanks :D).
 - You link your account by scanning a QR code with Discord's phone app, so
   Yapfast never sees your password.
 - The login token stays in your system's credential store, and only ever goes
-  to Discord. Unlinking signs that session out and deletes it.
+  to Discord. Unlinking deletes it, and signs out the session the QR code
+  made. A pasted token's session stays, as it's the app you copied it from.
 - It sends no analytics or crash reports. It looks for updates only if you
   turn on **Check for updates** in **Settings → About**, with one request to
   GitHub that says nothing about you.
@@ -268,7 +281,8 @@ Don't want to take my word for it? Fair, the code's all right here.
    Scan QR Code**, and point the camera at it.
 
 Rather skip the installer? The release has a portable ZIP too: extract it and
-double-click `yapfast.exe`.
+double-click `yapfast.exe`. On an ARM64 PC, such as a Snapdragon laptop, take
+`Yapfast-…-windows-arm64.zip`: the installer is for x64 PCs only.
 
 Yapfast starts with Windows and waits in the tray, so messages and calls still
 reach you. Untick that in the installer, or turn it off later in **Settings →
@@ -280,10 +294,11 @@ It runs great on both X11 and Wayland, screen sharing too (Hyprland here).
 Every release has two packages, on the
 [latest release](https://github.com/yapfast/yapfast/releases/latest):
 
-- **AppImage**, `Yapfast-…-x86_64.AppImage`, for any distro with glibc 2.39 or
-  newer, like Ubuntu 24.04, Fedora 40 or Debian 13. Make it executable
-  (`chmod +x`, or "Allow executing" in its properties) and run it. It adds
-  itself to your app menu, and uses your own graphics driver, Mesa or NVIDIA.
+- **AppImage**, `Yapfast-…-x86_64.AppImage`, or `Yapfast-…-aarch64.AppImage`
+  on ARM64, for any distro with glibc 2.39 or newer, like Ubuntu 24.04,
+  Fedora 40 or Debian 13. Make it executable (`chmod +x`, or "Allow
+  executing" in its properties) and run it. It adds itself to your app menu,
+  and uses your own graphics driver, Mesa or NVIDIA.
 - **Arch package**, `yapfast-…-x86_64.pkg.tar.zst`. Install it with
   `sudo pacman -U` and the file or its link. Rather build it yourself? The
   [PKGBUILD](packaging/arch/PKGBUILD) builds the release's tag from source.
@@ -330,8 +345,9 @@ yourself? Every now and then I put out a nightly build of the Discord-only app.
 They're on the [releases page](https://github.com/yapfast/yapfast/releases),
 marked **Pre-release**, newest first, each with a list of what changed:
 
-- **Windows:** the portable ZIP. Extract it and double-click `yapfast.exe`.
-- **Linux:** the AppImage. `chmod +x` it and run it.
+- **Windows:** the installer, or the portable ZIP for x64 or ARM64. Extract
+  the ZIP and double-click `yapfast.exe`.
+- **Linux:** the AppImage for x86_64 or aarch64. `chmod +x` it and run it.
 - **Arch Linux:** the `.pkg.tar.zst`. Install it with `sudo pacman -U` and the
   file or its link.
 
@@ -417,30 +433,48 @@ UX to my muscle memory, so switching over hurts as little as it can.
 
 ## Build it yourself
 
-Yapfast builds inside a pinned [Nix](https://nixos.org) environment, which
-brings the right Rust, Clang and native libraries. From the project folder:
+On Windows, develop, build and test directly with Cargo. Install Visual
+Studio Build Tools with C++ and a Windows SDK, LLVM/Clang (including
+`clang-cl` and `libclang`) and NASM as described in the
+[native prerequisites](docs/building.md#windows), then run from the project
+folder in Developer PowerShell for VS:
+
+```powershell
+cargo build --locked --profile fast
+cargo run --locked --profile fast -- --preview
+cargo test --locked --profile fast --workspace
+```
+
+On Linux, use the pinned [Nix](https://nixos.org) environment, which brings
+the right Rust, Clang and native libraries. From the project folder:
 
 ```sh
 # Try the UI without an account
-nix develop path:./nix --command cargo run --locked -- --preview
+nix develop path:./nix --command cargo run --locked --profile fast -- --preview
 
 # Run it for real: Discord only, like the release
-nix develop path:./nix --command cargo run --locked
+nix develop path:./nix --command cargo run --locked --profile fast
 
 # With Matrix too
-nix develop path:./nix --command cargo run --locked --features matrix
+nix develop path:./nix --command cargo run --locked --profile fast --features matrix
 
 # Windows installer and ZIP, cross-built from Linux, into target/dist
 nix develop path:./nix#windows --command scripts/build-windows
+# The ARM64 ZIP, the same way
+nix develop path:./nix#windows-arm64 --command scripts/build-windows
 
 # Format, lint and test everything
 scripts/check --fast
 ```
 
+The Windows commands use the Rust version pinned in `rust-toolchain.toml`.
+See [Contributing](CONTRIBUTING.md#build-and-test) for the complete checks
+on each system and for running against the fake Discord server.
+
 ### Without Nix
 
 On Linux, `cargo run --locked` works without Nix too, with rustup, which
-installs Rust 1.97.1 from `rust-toolchain.toml`, and the tools and libraries
+installs Rust 1.100.1 from `rust-toolchain.toml`, and the tools and libraries
 the Arch package builds with, in `packaging/arch/PKGBUILD`. Cargo downloads
 the same libwebrtc archive the Nix shell pins.
 

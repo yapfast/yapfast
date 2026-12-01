@@ -140,12 +140,19 @@ impl Application {
                 spoiler: file.spoiler,
             })
             .collect();
+        let can_attach = self
+            .state
+            .rooms
+            .iter()
+            .any(|listed| listed.id == room && listed.can_attach);
         let Some(post) = self.state.new_post.as_mut() else {
             return vec![];
         };
         let title = post.title.trim().to_owned();
         let problem = if title.is_empty() {
             Some("A title is required")
+        } else if !files.is_empty() && !can_attach {
+            Some("You don't have permission to attach files here.")
         } else if post.body.trim().is_empty() && files.is_empty() {
             Some("A message is required")
         } else if require_tag && post.tags.is_empty() {

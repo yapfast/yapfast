@@ -1,8 +1,14 @@
 # Themes
 
 Settings → Appearance offers the themes Yapfast comes with and the person's
-own as quick choices. Settings → Themes is the dedicated theme-management
-destination. It currently manages installed packages and custom themes, their
+own as quick choices. The built-in tiles are grouped under Yapfast, Catppuccin
+and Classic palettes. Custom themes have their own group. Each group is
+sorted by name, with Yap pinned first.
+All, Dark and Light filter the groups and hide any that are empty. The current
+theme is named beside the filter and has an outline and a check in its
+preview. The Import menu opens a
+theme from a file or from the clipboard. Settings → Themes is the dedicated
+theme-management destination. It manages installed packages and custom themes, their
 options, content permission, performance and reduced motion. Its Marketplace
 and Add from URL tabs fetch public GitHub themes through the core's bounded,
 verified package pipeline, show a stock-themed permission/cost review, and do
@@ -60,7 +66,10 @@ danger colours; danger text is darkened or lightened, keeping its hue, until
 it reads at 4.5:1 on the theme's chat. Started with `--default-theme`, Yapfast shows the default
 look for that run only, keeping the theme chosen (Back offers it). A package missing its preferred dark
 variant uses its light variant. A dual-variant package's Auto choice follows
-iced's live system light/dark mode without changing its persisted package id.
+the system's live light/dark mode without changing its persisted package id: iced's
+reading, or on Linux, where winit can't tell it, the desktop portal's
+`org.freedesktop.appearance` `color-scheme`. Until a portal answers, or where the desktop
+states no preference, as GNOME's Default style, Auto shows the dark variant.
 
 Only the themes showing (the chosen one, one on trial, the creator's
 preview) have their fonts, icons, sounds and art loaded; every other
@@ -86,6 +95,10 @@ shared by installed themes; Light still permits colours, fonts, shapes and
 spacing, while package animation is disabled. Reduce motion independently
 turns off package flourish; both choices keep the stock look's short transitions
 so menus and dialogs do not lose their ordinary opening and closing feedback.
+Reduce motion is Settings → Accessibility's Enable Reduced Motion too, which
+also stills GIFs, emoji and stickers and can follow the desktop's wish (see
+[Settings](client/settings.md)); what reduces motion is
+`Layout::reduced_motion`.
 
 Resolved package metrics travel inside the kit `Theme` (`with_metrics`), so a
 theme value draws the same wherever it's copied, and a colour-only theme has
@@ -208,7 +221,9 @@ art is rebaked after the window resizes so panes stay aligned to the current
 window pixels.
 Text-role shadow, glow, outline and emboss are extra glyph passes behind
 message bodies, author/time text, headings, header text and member labels, so
-links and cross-message selection keep the stock look. Channel rows and cards draw
+links and cross-message selection keep the stock look. Appearance's Draw text
+glow switch drops the glow's copies alone, sixteen a piece and the most of the
+four; the shadow, the outline and the ink stay. Channel rows and cards draw
 declared click ripples, hover gloss and selected highlighters. Foil bands
 cross profile cards and member-grid tiles; they follow the pointer or sweep
 on the art clock, and rest halfway across in Light or Reduce motion. Tiny highlighter and foil
@@ -272,7 +287,7 @@ A theme is a folder: `theme.json` and the files it names. Four commands work
 on one with no window (`crates/yapfast-iced/src/theme_cli.rs`):
 
 - `yapfast theme new NAME [--light] [--from THEME] [--author NAME] [--id ID]
-  [--dir FOLDER] [--data-dir PATH]` makes `NAME`'s folder from `themes/template/`, or with
+  [--dir FOLDER] [--data-dir PATH]` makes `NAME`'s folder from `assets/themes/template/`, or with
   `--from` from a built-in theme, one of the person's own or an installed
   one, checks it and says what to do next.
 - `yapfast --theme-dev FOLDER` shows the theme in `FOLDER` over the theme
@@ -298,6 +313,25 @@ from. Yapfast is a window program there, so the prompt may come back before
 the output; piping it (`yapfast theme check .\mytheme | Out-Host`) waits for
 it.
 
+A theme can make the window see-through with a `window` layer, at the top
+level for every variant or in a variant, whose keys win
+(`yapfast_core::themes::window`):
+
+```json
+"window": { "see_through": 40, "look": "frosted", "frost": 40,
+            "edges": true, "grain": true, "each_pane": true }
+```
+
+`see_through` is how much of the desktop shows through the window's grounds,
+0 to 90 percent; `look` is `clear`, `blurred` or `frosted`; `frost` (0 to 100),
+`edges`, `grain` and `each_pane` dress the frosted look as Settings →
+Appearance's switches of the same names do. A theme without the layer leaves
+the window solid. The person follows the theme's look by default, or keeps
+their own (which can be solid) on every theme. On Windows, and on the CPU
+renderer, the window stays solid for now ([the window](client/window.md)). `theme check` warns, without
+refusing, when text on the conversation's ground could read under 4.5:1 at
+that amount over a white desktop (black, for a light variant).
+
 Themes don't change the mouse cursor: the system's cursor always shows. An
 older theme's `cursors` layer (and its `cursors/` folder) is ignored, and
 `theme check` notes it rather than failing, so it still installs; the cursor
@@ -311,8 +345,10 @@ Save; the steps; the controls scrolling beside a live preview of the window
 (above them where the frame is narrow); Export and Delete.
 Its Start, Colours, Shape, Fonts and Advanced steps derive the package through
 `yapfast_core::themes::creator`: accent, light/dark or a chosen picture,
-picture blur and dim, message layout, corners, density, outlines, glass and
-built-in or imported body/heading fonts. Advanced lists every derived colour
+picture blur and dim, message layout, corners, density, outlines, glass,
+the window's see-through look (Shape's Window: see-through, clear, blurred or
+frosted, frost, glass edges, grain and per-pane frost, written as the
+`window` layer), and built-in or imported body/heading fonts. Advanced lists every derived colour
 by its token name, swatch and hex. Undo restores the preceding recipe and Start
 over restores the recipe that opened. Colours offers up to five of the newest
 pictures from Pictures and its Wallpapers folders beside the file chooser.
@@ -326,8 +362,9 @@ chooses it. Export writes a shareable package folder including its manifest,
 licence, picture and fonts. The person remains responsible for permission to
 share pictures and imported fonts. Cancel, leaving Themes or closing settings
 shows the theme from before and removes the draft. The separate Colour editor
-keeps the earlier palette-only workflow: its hex fields accept `#rgb`,
-`#rrggbb` or `#rrggbbaa` and mark anything else. A saved theme's card has a
+keeps the earlier palette-only workflow: each colour's swatch opens a
+`ColourPad` card under it (keeping any alpha on `#rrggbbaa` tokens), and its
+hex field accepts `#rgb`, `#rrggbb` or `#rrggbbaa` and marks anything else. A saved theme's card has a
 pencil that opens it again to rename, change or delete it; deleting the chosen
 one shows Yap. Closing the window to the
 [tray](tray.md) closes Settings, so it drops the unsaved edit too.
@@ -346,6 +383,21 @@ them after the built-in ones and Themes shows them under Your themes:
   "folder": "themes/creator/1"
 }
 ```
+
+Besides the colours every theme has, a custom theme can colour two parts
+of the window on its own, by the names a theme package gives them: `pill`,
+the pills beside the rail's tiles (open, pointed at, unread), which a
+package sets as its `pill` colour, and `header`, the ground of the
+conversation's header row, which a package sets as `shape.header.ground`.
+Each follows a colour of the theme until it's set, as a package's extra
+colours follow theirs: the pill the text, the header the chat, whose ground
+then shows under the header as it does for every built-in theme. The colour
+editor lists them after the other colours; while one isn't set, its field
+shows the colour it follows and moves with it, so a new chat moves the
+header and a new text the pills. `layout.json` keeps one only once it's
+set, so a theme saved before they existed, or one that never set them,
+draws as before. Exported (`yapfast theme export`), and in a theme's
+folder, they're written by those package names, over any the folder gives.
 
 `base` is the built-in theme the first copy came from (a copy of a custom
 theme takes its base). Yapfast writes every colour, but a colour that's missing,
@@ -366,20 +418,34 @@ and recipes whose imported font or picture bytes are gone, are never rewritten.
 | --- | --- | --- | --- | --- |
 | Yap | `yap` | yes | marigold | Yapfast's own |
 | Bonfire | `bonfire` | yes | blurple | Discord's Dark theme, the default |
+| Catppuccin Frappé | `catppuccin-frappe` | yes | mauve | [Catppuccin](https://catppuccin.com/palette/) |
+| Catppuccin Macchiato | `catppuccin-macchiato` | yes | mauve | [Catppuccin](https://catppuccin.com/palette/) |
 | Catppuccin Mocha | `catppuccin-mocha` | yes | mauve | [Catppuccin](https://github.com/catppuccin/catppuccin) |
 | Dracula | `dracula` | yes | purple | [Dracula](https://draculatheme.com/contribute) |
 | Nord | `nord` | yes | frost nord8 | [Nord](https://www.nordtheme.com/docs/colors-and-palettes) |
 | Gruvbox Dark | `gruvbox-dark` | yes | orange | [Gruvbox](https://github.com/morhetz/gruvbox) |
+| Gruvbox Light | `gruvbox-light` | no | orange | [Gruvbox](https://github.com/morhetz/gruvbox) |
+| Tokyo Day | `tokyo-day` | no | blue | [Tokyo Night](https://github.com/tokyo-night/tokyo-night-vscode-theme), Light style |
 | Tokyo Night | `tokyo-night` | yes | blue | [Tokyo Night](https://github.com/tokyo-night/tokyo-night-vscode-theme), Night style |
+| Solarized Dark | `solarized-dark` | yes | cyan | [Solarized](https://ethanschoonover.com/solarized/) |
+| One Dark | `one-dark` | yes | blue | [Atom One Dark](https://github.com/atom/one-dark-syntax) |
+| Graphite | `graphite` | yes | blurple | Inspired by Discord's classic charcoal appearance |
+| Void | `void` | yes | blurple | Inspired by Discord's near-black Onyx theme |
 | Catppuccin Latte | `catppuccin-latte` | no | mauve | [Catppuccin](https://github.com/catppuccin/catppuccin) |
 | Rosé Pine Dawn | `rose-pine-dawn` | no | rose | [Rosé Pine](https://rosepinetheme.com/palette/) |
 | Sakura | `sakura` | no | blossom pink | Yapfast's own |
+| Solarized Light | `solarized-light` | no | cyan | [Solarized](https://ethanschoonover.com/solarized/) |
+| One Light | `one-light` | no | blue | [Atom One Light](https://github.com/atom/one-light-syntax) |
+| Lavender | `lavender` | no | blurple | Inspired by Discord's white and light-grey appearance |
 
-The palettes of Catppuccin, Dracula, Nord, Gruvbox, Tokyo Night and Rosé Pine
-are published under the MIT licence; thanks to their authors. For Tokyo
-Night, the steps between its grounds and text (bg_highlight, fg_gutter, dark3,
-dark5) are named as folke's tokyonight.nvim names them. Yapfast takes their
-colours, not their names for UI parts, so each mapping is Yapfast's:
+The palettes of Catppuccin, Dracula, Gruvbox, Nord, One Dark, One Light,
+Rosé Pine, Solarized and Tokyo Night are published under the MIT licence.
+Their notices are in [assets/licenses](../assets/licenses/LICENSE-theme-palettes.txt)
+and ship with the release packages. For Tokyo
+Night, some intermediate shades also come from folke's tokyonight.nvim
+(bg_highlight, fg_gutter, dark3, dark5). Its
+[Apache 2.0 notice](../assets/licenses/LICENSE-tokyonight.nvim.txt) ships
+alongside the MIT notice. Yapfast assigns the palette colours to its own UI:
 
 - The ground steps go rail, sidebar, chat from the deepest to the one text
   sits on, with raised surfaces (popovers, reactions, stage tiles) and the
@@ -387,11 +453,13 @@ colours, not their names for UI parts, so each mapping is Yapfast's:
   background (Nord's nord0, Tokyo Night's bg_dark), the rail, panel and edge
   darken it, and hover and some row grounds are halfway mixes of two palette
   colours.
-- Text, secondary, muted and faint take the palette's text ramp; faint keeps
-  at least 2.5:1 against the sidebar, near Yap's 2.8:1.
-- Content on the accent and on red (on-accent, on-danger) takes the palette's
-  darkest or lightest colour, whichever reads; on pastel accents, as in
-  Catppuccin and Tokyo Night, that's dark.
+- Text, secondary, muted and faint follow the palette's text ramp, with
+  adjusted shades for readability on the surfaces they appear on. Faint
+  keeps at least 2.5:1 against the sidebar, near Yap's 2.8:1.
+- Button labels (on-accent, on-danger) use dark or light ink for contrast
+  against both the normal and hovered button fill.
+- Light palettes separate panel backgrounds from dividers, control outlines
+  and default button fills, including hover states.
 - Light themes wash hovers with a dark overlay (black, or the palette's text
   colour) instead of white, sweep skeletons with a white band, and draw the
   tooltip light, since its text is the theme's text colour.
@@ -420,3 +488,112 @@ Bonfire's; every other theme draws those from its own colours.
 
 Discord role colours stay as servers set them, and some read faintly on a
 light theme; Yapfast doesn't adjust them yet.
+
+## Sharing themes
+
+Import, beside New theme, opens a file picker and keeps the theme in the file
+among the person's own, then chooses it, as Save does. Export, in the editor
+beside Save and Cancel, saves the theme as the editor shows it to a file, so
+a new theme can be shared before it is saved, and a built-in theme through a
+copy of it. Copy, beside Export, puts the same text on the clipboard, and
+Paste, beside Import, takes it from there as Import takes a file, so a theme
+can be shared in a chat message. A line under the title says how each went,
+or why a file wasn't taken.
+
+This is the colours alone. A theme from the creator, with its pictures, fonts
+and shapes, is shared as a package instead (its Export, or `yapfast theme
+export`). The editor owns the window's colours while it is open, so a file
+picked meanwhile (the picker can outlast opening the editor) is turned away
+with a note.
+
+A theme file is JSON, the format `layout.json` already uses for a custom
+theme, so there is nothing new to learn or parse, and people can edit one in
+any text editor. It is named after the theme, `Plum.yapfast-theme.json`; the
+picker lists every `.json` file, so a renamed file loads as well.
+
+```json
+{
+  "format": "yapfast-theme",
+  "version": 1,
+  "name": "Plum",
+  "base": "yap",
+  "dark": true,
+  "colours": { "rail": "#111215", "chat": "#2a1a3a", "row-hover": "#1a1b20" }
+}
+```
+
+It differs from a custom theme in `layout.json` in two ways. `format` and
+`version` come first: a file without `"format": "yapfast-theme"` is turned
+away, so that no other JSON, `layout.json`'s own entries included, loads as
+a theme by accident, and one with a higher `version` than the app knows is
+turned away with a note to update. `version` grows only for a change an older
+Yapfast would read wrongly; a colour added later doesn't need it, as a missing
+colour takes the base's. And there is no `id`: Yapfast gives the imported
+theme the next free `custom:` id, so importing a file twice makes two themes
+and a shared file never collides with the reader's.
+
+Reading follows the same rules as `layout.json`. A colour that is missing or
+isn't a colour takes the base's value, and a name Yapfast doesn't know is
+ignored, so a file from a newer or older version loads; the note after the
+import counts the colours that weren't colours. A `pill` or `header` the
+file names is the theme's own part, as in `layout.json`; one it doesn't name
+follows the theme's colour. A file with no colour name
+Yapfast knows isn't a theme, and is turned away. The name loses control
+characters and stops at 48 characters; a file without one imports as
+"Imported theme". A file over 64 KiB (a theme is about 2 KiB) isn't read. A
+theme's colours are the only data in it, and nothing in a file is run or
+fetched.
+
+## Fonts
+
+Settings → Appearance has a FONT section for drawing all of Yapfast in the
+person's own font. Choose font files opens the system's file dialog, which
+takes several files at once; the list shows each file by name with the faces
+it gave ("Regular, Bold Italic") and a Remove button. Choosing again adds to
+the files already loaded, and Reset to default removes them all and goes back
+to DM Sans. The monospace code font and the emoji font are not changed.
+
+The window draws every text in the family named DM Sans, so the files' faces
+are put in the font database under that name, not the names the files carry
+(the weights of one typeface often have a family name each), and DM Sans's own
+faces leave it while they're in. cosmic-text then picks the face for a bold or
+italic request through fontdb's query, from the weight and style each file
+declares in its own tables, so a family given as one file per weight and a
+variable font both work; a variable font is one face, drawn at each weight
+the text asks for, as DM Sans is. A weight the files don't have takes the
+nearest one they do, and without an italic file emphasis draws upright; neither
+is synthesised.
+
+While the files are loaded they also stand in for the body face an installed
+theme brings: its colours and other faces stay, and Reset to default
+gives its body face back.
+
+The formats are TrueType and OpenType (TTF, OTF), collections (TTC, which
+register all of their faces) and WOFF. WOFF2 isn't supported, and says so in
+the list. A file is told by its first four bytes, not its extension. A file
+that isn't a font, or gives no face, is refused with a short reason and isn't
+kept. TTF, OTF and TTC files are memory-mapped by fontdb, not read, so loading
+costs no heap and the operating system pages in the glyphs that draw. A WOFF
+file's tables are compressed, so it is unwrapped into a TrueType or OpenType
+font in memory (`crates/yapfast-iced-kit/src/woff.rs`) and the compressed file
+is released; that is the only copy a font makes. At most 64 files load.
+
+`layout.json` keeps the files in `ui_font_files`, as absolute paths in the
+order they were added. They are loaded at startup, before the window opens. A
+path that is missing or isn't a usable font is skipped with a note under the
+list, the rest are used, and when none loads DM Sans stays. A missing file
+stays saved, in case its drive comes back; a file refused when chosen is not
+saved.
+
+Changing the files takes the earlier set's faces out of the font database and
+puts the new set in, then moves the font system's version so iced shapes all
+its text again (`fonts::shape_again`); the timeline's rows are measured again,
+as when the message text size changes. The text engine's cached fonts of the
+faces taken out are let go then too (`forget_removed_fonts`, patch 4 in
+`vendor/cosmic-text/README.yapfast.md`), with the files' mappings and an
+unwrapped WOFF's memory.
+
+Known limitation: the text keeps the sizes the window's design gives it, so a
+font with large or small proportions reads larger or smaller than DM Sans
+does, and the emoji font's vertical metrics are tuned to DM Sans, so emoji can
+sit a little high or low against the text of a font with other proportions.

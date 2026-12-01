@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use iced::{
-    Alignment, Color, Element, Length, Rectangle, Size,
+    Alignment, Color, Element, Length, Rectangle, Size, Vector,
     widget::{Space, container, stack, text},
 };
 use yapfast_core::chat::{self, Attachment, Picture, Placement};
@@ -196,6 +196,18 @@ impl<'a> crate::ctx::Ctx<'a> {
     /// at its own size, else a copy at the box's size (made off the window's
     /// thread, its ground showing until then); a moving one plays.
     pub fn shot(self, shot: Shot<'_>) -> Element<'a, Message> {
+        let size = shot.size;
+        self.shot_in(shot, size, false)
+    }
+
+    /// A picture at its box's size in the middle of `viewport`, drawn from
+    /// the core's own pixels: the picture viewer's while it zooms, which
+    /// scales it as it draws.
+    pub fn shot_centered(self, shot: Shot<'_>, viewport: Size) -> Element<'a, Message> {
+        self.shot_in(shot, viewport, true)
+    }
+
+    fn shot_in(self, shot: Shot<'_>, viewport: Size, zoomed: bool) -> Element<'a, Message> {
         let Shot {
             picture,
             size,
@@ -227,7 +239,30 @@ impl<'a> crate::ctx::Ctx<'a> {
             }
             _ => Rectangle::with_size(size),
         };
+        if zoomed {
+            let Some(picture) = shown else {
+                return Space::new()
+                    .width(viewport.width)
+                    .height(viewport.height)
+                    .into();
+            };
+            let at = at
+                + Vector::new(
+                    (viewport.width - size.width) / 2.0,
+                    (viewport.height - size.height) / 2.0,
+                );
+            let inner: Element<'_, Message> = if picture.animation.is_some() && self.plays {
+                self.pictures
+                    .animated(picture, viewport, at, false, self.media_look())
+                    .into()
+            } else {
+                Pic::new(self.own_size(picture), viewport).at(at).into()
+            };
+            return inner;
+        }
         let (width, height) = (at.width as u32, at.height as u32);
+        // The window's pixels it covers, which a copy is made at.
+        let pixels = (self.pixels(width), self.pixels(height));
         // A still that fills the whole box and is opaque hides its ground.
         let mut hidden = false;
         let inner: Element<'_, Message> = match shown {
@@ -258,18 +293,23 @@ impl<'a> crate::ctx::Ctx<'a> {
                 .animated(picture, size, at, fit == Fit::Cover, self.media_look())
                 .radius(radius)
                 .into(),
-            Some(picture) if (picture.width, picture.height) == (width, height) => {
-                let handle = self
-                    .fit(picture, width, height, false)
-                    .expect("nonzero picture");
+            // At its own size in the view or in the window's pixels, the
+            // core's own pixels: one made at the view's size is left for the
+            // renderer to stretch to the zoom, rather than copied here on the
+            // window's thread (or blank until the fitter's copy comes).
+            Some(picture)
+                if [(width, height), (pixels.0, pixels.1)]
+                    .contains(&(picture.width, picture.height)) =>
+            {
+                let handle = self.own_size(picture);
                 hidden = at.size() == size && self.pictures.opaque(picture);
                 Pic::new(handle, size).at(at).radius(radius).into()
             }
             Some(picture) => {
                 match self.pictures.fitter.borrow_mut().get(
                     picture,
-                    width,
-                    height,
+                    pixels.0,
+                    pixels.1,
                     fit == Fit::Cover,
                     self.media_look(),
                 ) {

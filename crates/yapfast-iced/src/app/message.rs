@@ -26,6 +26,11 @@ const EVENT_BATCH: usize = 64;
 
 #[derive(Clone)]
 pub enum Message {
+    Shortcut(
+        crate::shortcuts::Shortcut,
+        keyboard::key::Physical,
+        keyboard::Modifiers,
+    ),
     Events(Batch),
     /// Whether someone is using the window.
     Away(crate::away::Event),
@@ -36,6 +41,8 @@ pub enum Message {
     /// prompt.
     SignIn(signin::Event),
     Mfa(mfa::Event),
+    /// Manage Accounts (`accounts.rs`).
+    Accounts(crate::accounts::Event),
     /// A command from the test display's control file.
     Control(String),
     /// The timeline: its scrolling, its rows and what's done on them
@@ -81,7 +88,12 @@ pub enum Message {
     /// A key nothing in the window took; as the window hands it on, with
     /// where it is on the keyboard, which tells push to talk's key.
     Key(keyboard::Key, keyboard::Modifiers),
-    Pressed(keyboard::Key, keyboard::Modifiers, keyboard::key::Physical),
+    Pressed(
+        keyboard::Key,
+        keyboard::Modifiers,
+        keyboard::key::Physical,
+        Option<yapfast_iced_kit::field::Typed>,
+    ),
     /// Shift, Ctrl, Alt or the logo key went down or up.
     Modifiers(keyboard::Modifiers),
     /// Fallback fonts the shaper wanted are in (`fonts::load_wanted`): the
@@ -97,6 +109,8 @@ pub enum Message {
     ThemeDevTick,
     /// Frame tick for declared `Slot::Accent` colour animations.
     ThemeAccentTick(std::time::Instant),
+    ThemeCaptured(std::time::Instant, Option<iced::window::Screenshot>),
+    ThemeFadeFinished(std::time::Instant),
     /// A retained conversation reached the end of its theme transition.
     ThemeTransitionDone(std::time::Instant),
     /// Nothing to do: a click a backdrop takes.
@@ -159,6 +173,7 @@ pub enum Message {
     Modal(crate::bot_modal::Event),
     Forum(crate::forum::Event),
     BrowseChannels(crate::browse_channels::Event),
+    Onboarding(crate::onboarding::Event),
     Search(crate::search::Event),
     /// The keys go to the field with this id.
     Focus(&'static str),

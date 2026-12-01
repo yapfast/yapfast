@@ -21,9 +21,6 @@ pub struct JoinDialog {
     pub joining: bool,
     /// The page with the captcha Discord asked for before joining.
     pub captcha: Option<String>,
-    /// The server, joined, asks new members to fill in its form first,
-    /// which Yapfast leaves to Discord's web app at this address.
-    pub form: Option<String>,
     pub error: Option<String>,
 }
 
@@ -113,15 +110,14 @@ impl Application {
         vec![]
     }
 
-    /// Joins by the invite the dialog shows, or opens its server for a
-    /// member.
+    /// Opens the invite the dialog shows in the browser, where Discord's
+    /// web app joins it, and its channel here once the server lists; or
+    /// opens the server for a member. Accounts were signed out everywhere
+    /// after an in-app join, so `DiscordCommand::JoinServer`, with the
+    /// captcha step and the onboarding it opens below, is left unreached
+    /// until it matches Discord's client.
     pub(super) fn join_server(&mut self) -> Vec<Effect> {
-        let Some(join) = self
-            .state
-            .join
-            .as_mut()
-            .filter(|join| !join.joining && join.form.is_none())
-        else {
+        let Some(join) = self.state.join.as_mut().filter(|join| !join.joining) else {
             return vec![];
         };
         let Some(preview) = join.preview.clone() else {
@@ -133,13 +129,11 @@ impl Application {
         if self.state.preview {
             return vec![];
         }
-        join.joining = true;
-        join.error = None;
-        vec![Effect::Backend(Command::Discord(
-            DiscordCommand::JoinServer {
-                preview: Box::new(preview),
-                from_link: join.from_link,
-            },
+        self.state.join = None;
+        self.pending_open = Some(preview.room);
+        vec![Effect::OpenPage(format!(
+            "https://discord.gg/{}",
+            preview.code
         ))]
     }
 
@@ -192,26 +186,9 @@ impl Application {
             }
         };
         if joined.form {
-            // The server lists once Discord sends it, and the dialog stays
-            // to send the form to the web app.
-            join.form = Some(match discord::parse_room(&joined.room) {
-                Some((guild, channel)) => {
-                    format!("https://discord.com/channels/{guild}/{channel}")
-                }
-                None => "https://discord.com/app".into(),
-            });
-            self.pending_open = Some(joined.room);
-            return vec![];
+            self.pending_onboarding = Some(joined.server.clone());
         }
         self.open_joined(&joined.server, joined.room)
-    }
-
-    /// Opens the server's form in Discord's web app, and closes the dialog.
-    pub(super) fn open_join_form(&mut self) -> Vec<Effect> {
-        match self.state.join.take().and_then(|join| join.form) {
-            Some(page) => vec![Effect::OpenPage(page)],
-            None => vec![],
-        }
     }
 
     /// Closes the dialog and opens the invite's channel, now or once it

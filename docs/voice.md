@@ -51,7 +51,9 @@ suppression and its strength, the room's echo, leveling, the microphone's
 volume) before the gate, so it plays without holding push to talk, and at
 the speakers' volume. The gate's meter (`GateMeter`) runs it: started with
 playback, it sends each processed block to a playback thread through a
-channel four blocks deep, dropping blocks rather than falling behind.
+channel four blocks deep, dropping blocks rather than falling behind. With
+the microphone raw or stereo ([Voice modules](discord/voice.md#voice-modules))
+it plays it as it's sent, in stereo for a stereo microphone.
 Tests open no device.
 
 As in Discord's client, a meter of notches lights to the microphone's
@@ -95,9 +97,13 @@ people list beside the channel marks them with a camera. Your own camera shows
 mirrored, as a mirror would. Up to four people take the columns that make
 their tiles largest within both the grid's width and height, so a call
 above a DM's messages shows both people side by side without scrolling;
-more take tiles at least 240px wide, and scroll. A click on a tile shows it
+more fit the grid too, in the columns that make their tiles largest, while
+those tiles stay at least 120px wide, and past that take tiles at least
+240px wide and scroll, so a row is never cut off at the grid's foot with its
+names under the call's controls. A click on a tile shows it
 large, as Discord's focus does, with the others in rows of small tiles
-beneath; a click beside it shows the grid again. The large tile goes full
+beneath; a click beside it shows the grid again. [Several streams
+watched](discord/go-live.md) each keep their own tile in it. The large tile goes full
 screen from its button or a double click, over the whole window, until
 Escape. The window keeps which tile is large (`Focus` in
 `crates/yapfast-iced/src/call/stage/layout.rs`), by whose it is, so it stays
@@ -196,7 +202,7 @@ default, Felt piano, Soft marimba, Mellow Rhodes, Glow and Flute, all in F
 major pentatonic so any two sound well together. Felt piano, Soft marimba,
 Mellow Rhodes and Glow are synthesized; New Kalimba and Flute play the same
 notes on one recorded note each, made with ElevenLabs' sound generator and kept
-as 24 kHz samples in `crates/yapfast-core/sounds/`, played faster or slower for
+as 24 kHz samples in `assets/sounds/instruments/`, played faster or slower for
 each note. They play on the call's speakers through `audio_io.rs`, on Linux and
 Windows, like ringing. Settings › Sounds chooses the set and the volume, from
 0% to 200%. A slider's percentage becomes a gain by its square, which spreads
@@ -232,7 +238,7 @@ and left it showing another device once the list changed. Yapfast calls'
 own audio goes through WebRTC's device module, which these don't cover.
 
 Right-clicking someone in a call, in the sidebar or on their tile, sets how
-loud they sound from 0% to 200%, and their stream's sound too while they're
+loud they sound from 0% to 400%, and their stream's sound too while they're
 live. A drag snaps to 100% near it. The sliders follow Discord's, read from its
 web client: below 100% the gain is `(slider / 100)^2.8`, so 50% is about −17 dB
 and 40% a gain of 0.077; above it each 100% adds 6 dB (`volume::from_slider`).
@@ -247,16 +253,17 @@ track's volume through WebRTC's `SetVolume` by track id.
 
 Settings › Voice & video has a volume under each device, as Discord's
 does: "Microphone volume" sets how loud every call sends you, and "Speaker
-volume" how loud every call plays, both from 0% to 200% on the same curve
+volume" how loud every call plays, both from 0% to 400% on the same curve
 as a person's volume, with 100% marked. Dragging plays each step at once,
 and letting go saves the value in `layout.json` (`microphone_volume`,
 `speaker_volume`). Everyone in a call, and their stream's sound, plays at
 their own volume times the speakers' (`volume::heard`), so Yapfast calls
-set it on each track as above and Discord voice mixes with it. The
-microphone's volume applies with leveling, as one gain ramped across each
-10 ms block, and like leveling it never pushes a peak past 90% of full
-scale, so a boosted microphone doesn't clip on a shout; leveling hears the
-voice before the volume, so changing it doesn't move your usual level.
+set it on each track as above, up to WebRTC's gain limit of 10, and Discord
+voice mixes with it. The microphone's volume applies with leveling, as one
+gain ramped across each 10 ms block, and like leveling it never pushes a
+peak past 90% of full scale, so a boosted microphone doesn't clip on a shout.
+Leveling hears the voice before the volume, so changing it doesn't move your
+usual level.
 Yapfast's own sounds keep their volume in Settings › Sounds.
 
 Settings' "Even out your voice", on unless turned off, levels the microphone
