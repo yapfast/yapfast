@@ -189,7 +189,7 @@ mod live {
         SE_FILE_OBJECT, SetNamedSecurityInfoW,
     };
     use windows_sys::Win32::Security::{
-        AdjustTokenPrivileges, DuplicateTokenEx, GetSecurityDescriptorSacl,SecurityImpersonation, SetThreadToken, TokenImpersonation, GetSidSubAuthority,
+        AdjustTokenPrivileges, DuplicateTokenEx, GetSecurityDescriptorSacl, SecurityImpersonation, TokenImpersonation, GetSidSubAuthority,
         GetSidSubAuthorityCount, GetTokenInformation, LABEL_SECURITY_INFORMATION, PSID,
         SE_PRIVILEGE_REMOVED, SetTokenInformation, TOKEN_ADJUST_DEFAULT, TOKEN_ADJUST_PRIVILEGES,
         TOKEN_MANDATORY_LABEL, TOKEN_PRIVILEGES, TOKEN_QUERY, TokenIntegrityLevel,
@@ -204,6 +204,7 @@ mod live {
     };
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, GetProcessMitigationPolicy, OpenProcessToken, SetProcessMitigationPolicy,
+        SetThreadToken,
     };
 
     use super::super::{Paths, Report};
@@ -245,6 +246,7 @@ mod live {
                 return report;
             }
         };
+        let mut low_ok = false;
         let in_container = is_app_container(token.0);
         if in_container {
             report.applied.push("appcontainer".to_owned());
@@ -265,7 +267,9 @@ mod live {
             // readable: a step that locked the helper out of the modules it
             // exists to run would leave nothing, and the check says which
             // step it was and what Windows answered.
-            match probe(token.0, &paths.read, Step::LowIntegrity) {
+            let low = probe(token.0, &paths.read, Step::LowIntegrity);
+            low_ok = low.is_ok();
+            match low {
                 Ok(()) => match lower_integrity(token.0) {
                     Ok(()) => report.applied.push("low integrity".to_owned()),
                     Err(reason) => report.missing.push(reason),
@@ -275,8 +279,12 @@ mod live {
                 )),
             }
         }
+        // Privileges are probed on the token they will really be removed
+        // from: with integrity lowered too, when it was.
         let privileges = if in_container {
             Ok(())
+        } else if low_ok {
+            probe(token.0, &paths.read, Step::Both)
         } else {
             probe(token.0, &paths.read, Step::NoPrivileges)
         };
@@ -307,6 +315,8 @@ mod live {
     enum Step {
         LowIntegrity,
         NoPrivileges,
+        /// Both, on one token.
+        Both,
     }
 
     /// Whether `store` can be listed and its first entry read: the one thing
@@ -369,6 +379,7 @@ mod live {
         let applied = match step {
             Step::LowIntegrity => lower_integrity(copy.0),
             Step::NoPrivileges => remove_privileges(copy.0),
+            Step::Both => lower_integrity(copy.0).and_then(|()| remove_privileges(copy.0)),
         };
         if applied.is_err() {
             // The real step will say why it failed itself.
