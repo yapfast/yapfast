@@ -7,7 +7,7 @@
 
 pub use crate::wire::{
     AttachmentPending, Draft, HookKind, HookOutcome, HookRequest, HookSubject, LinkOffer,
-    LinkPending, NotificationPending, SwitcherPending, SwitcherPlace, TypingPending,
+    LinkPending, NotificationPending, SwitcherPending, SwitcherPlace, ToastPending, TypingPending,
 };
 
 impl HookRequest {
@@ -59,6 +59,15 @@ impl HookRequest {
         }
     }
 
+    /// Another plugin's toast or notification this hook is about, for
+    /// `toast_pre_show`.
+    pub fn toast(&self) -> Option<&ToastPending> {
+        match &self.subject {
+            HookSubject::Toast(toast) => Some(toast),
+            _ => None,
+        }
+    }
+
     /// The file this hook is about, for the upload hook.
     pub fn attachment(&self) -> Option<&AttachmentPending> {
         match &self.subject {
@@ -105,6 +114,12 @@ impl HookOutcome {
     /// showing, true shows it through Do Not Disturb.
     pub fn notification(notification: NotificationPending) -> Self {
         HookOutcome::Changed(HookSubject::Notification(notification))
+    }
+
+    /// Another plugin's toast or notification as it should show: `show`
+    /// false keeps it from showing.
+    pub fn toast(toast: ToastPending) -> Self {
+        HookOutcome::Changed(HookSubject::Toast(toast))
     }
 
     /// The switcher's places in this order: the ids of places it was given,

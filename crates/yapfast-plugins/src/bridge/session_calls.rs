@@ -533,6 +533,17 @@ impl Session {
                 reason: denial.reason().to_owned(),
             });
         }
+        // The desktop's notifications are the one surface a plugin posts to
+        // that isn't Yapfast's own: a burst is held to a rate the daemon takes.
+        if matches!(app, AppCall::Notify { .. }) && !shared.may_notify(plugin) {
+            return Some(HostReturn::Denied {
+                reason: format!(
+                    "{plugin} is posting more than {NOTIFY_LIMIT} notifications in {window} \
+                     seconds",
+                    window = NOTIFY_WINDOW.as_secs()
+                ),
+            });
+        }
         // A plugin's files go with a send, under the send's own rails below.
         if let AppCall::Send { made, .. } = &app
             && !made.is_empty()

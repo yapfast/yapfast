@@ -101,6 +101,10 @@ pub struct RowMark {
     /// The heading a DM's row is grouped under on the DM home: `ui.modify`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
+    /// The colour that heading is drawn in, `#rrggbb`, as PinDMs shows a
+    /// category's name in its colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section_colour: Option<String>,
 }
 
 impl RowMark {
@@ -225,4 +229,45 @@ pub fn link_options(ask_masked: Option<bool>) -> Result<()> {
 pub fn open_page(page: &str) -> Result<()> {
     call::ok(method::UI_OPEN_PAGE, serde_json::json!({ "page": page }))?;
     Ok(())
+}
+
+/// Hides parts of the window while the plugin runs, with `ui.modify`, by the
+/// ids a manifest's `ui.parts.hide` takes (`composer.gif`,
+/// `composer.sticker`, `composer.emoji`, `composer.plus`, `timeline.typing`,
+/// `sidebar.banner`, `message.actions.reply`, `message.actions.react`,
+/// `message.actions.more`, and the panes `rail`, `sidebar`, `header`,
+/// `account.panel`), in place of the last list; an empty list shows
+/// them again. An id that isn't a part, or one no plugin may hide, is an
+/// error and nothing changes.
+pub fn hide_parts(parts: &[&str]) -> Result<()> {
+    call::ok(method::UI_HIDE_PARTS, serde_json::json!({ "parts": parts }))?;
+    Ok(())
+}
+
+/// Lays colours over the person's theme while the plugin runs, with
+/// `ui.modify`: tokens as a manifest's `ui.colors` names them (`accent`,
+/// `chat`, `text`, ...) to `#rgb`, `#rrggbb` or `#rrggbbaa`, in place of the
+/// last set; an empty set takes them back. A colour that would leave text
+/// hard to read is left out, and a token Yapfast has no colour by, a locked
+/// one or a value that isn't a colour is an error.
+pub fn set_colors(colors: &[(&str, &str)]) -> Result<()> {
+    let colors: serde_json::Map<String, serde_json::Value> = colors
+        .iter()
+        .map(|(token, colour)| {
+            (
+                (*token).to_owned(),
+                serde_json::Value::String((*colour).to_owned()),
+            )
+        })
+        .collect();
+    call::ok(method::UI_SET_COLORS, serde_json::Value::Object(colors))?;
+    Ok(())
+}
+
+/// The person's theme's colours by token, each `#rrggbb` (`#rrggbbaa` with
+/// an alpha), as the theme has them without any plugin's over it. No
+/// capability.
+pub fn colors() -> Result<std::collections::BTreeMap<String, String>> {
+    let answer = call::ok(method::UI_COLORS, serde_json::json!({}))?;
+    Ok(serde_json::from_value(answer)?)
 }

@@ -517,7 +517,7 @@ impl App {
     /// shut, once at start and again whenever one is toggled, so plugins read
     /// a room's `collapsed`; the folds of headings that aren't categories
     /// (voice, a plugin's DM sections) are the window's alone.
-    fn report_folds(&mut self) {
+    pub(crate) fn report_folds(&mut self) {
         let folded: Vec<String> = self
             .layout
             .collapsed

@@ -325,6 +325,8 @@ pub struct RowMark {
     pub muted: bool,
     /// The heading a DM's row is grouped under on the DM home.
     pub section: Option<String>,
+    /// The colour that heading is drawn in, `0xRRGGBB`.
+    pub section_colour: Option<u32>,
 }
 
 impl RowMark {
@@ -340,6 +342,7 @@ impl RowMark {
             && self.colour.is_none()
             && !self.muted
             && self.section.is_none()
+            && self.section_colour.is_none()
     }
 }
 
@@ -1318,6 +1321,35 @@ impl Slots {
         asks
     }
 
+    /// How the account goes idle, as a plugin asked (`presence.idle_options`).
+    pub fn idle_options(&self) -> Option<crate::prefs::IdleOptions> {
+        self.prefs.idle(&self.off_here)
+    }
+
+    /// The parts of the window plugins hide while they run
+    /// (`ui.hide_parts`), each with its plugin's id.
+    pub fn hidden_parts(&self) -> Vec<(crate::ui::Part, String)> {
+        self.prefs
+            .hidden_parts(&self.off_here)
+            .into_iter()
+            .filter_map(|(part, plugin)| self.names.get(plugin).map(|name| (part, name.id.clone())))
+            .collect()
+    }
+
+    /// The colours plugins lay over the theme while they run
+    /// (`ui.set_colors`): token, colour and the plugin's id.
+    pub fn colours(&self) -> Vec<(&'static str, u32, String)> {
+        self.prefs
+            .colours(&self.off_here)
+            .into_iter()
+            .filter_map(|(token, colour, plugin)| {
+                self.names
+                    .get(plugin)
+                    .map(|name| (token, colour, name.id.clone()))
+            })
+            .collect()
+    }
+
     /// Whose cameras plugins keep from showing in the call
     /// (`voice.hide_video`).
     pub fn hidden_video(&self) -> crate::prefs::HiddenVideo {
@@ -1499,6 +1531,16 @@ impl Slots {
     pub fn row_section(&self, room: &str) -> Option<&str> {
         self.row_marks(room, None)
             .find_map(|(_, mark)| mark.section.as_deref())
+    }
+
+    /// The colour a plugin draws the heading of `section` in, the first
+    /// mark naming one.
+    pub fn section_colour(&self, section: &str) -> Option<u32> {
+        self.rows.values().flatten().find_map(|kept| {
+            (kept.mark.section.as_deref() == Some(section) && !self.off_here.contains(&kept.plugin))
+                .then_some(kept.mark.section_colour)
+                .flatten()
+        })
     }
 
     /// Whether any plugin groups DMs under headings of its own.

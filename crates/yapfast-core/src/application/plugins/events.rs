@@ -169,7 +169,7 @@ impl Application {
             // asked again.
             News::Notice(Notice::Redecorate { plugin }) => {
                 if let Some(plugins) = self.state.plugins.as_mut() {
-                    plugins.decorate_again();
+                    plugins.decorate_again_for(&plugin);
                 }
                 if let Some(room) = self.state.selected.clone() {
                     let mut items = self.visible_messages.clone();
@@ -1706,6 +1706,28 @@ impl Application {
                 payload,
             ));
         }
+    }
+
+    /// Nobody has used Yapfast since `since` (Unix milliseconds), or someone
+    /// is using it again: the plugins with `presence.write` hear
+    /// `idle_change` as Discord is told.
+    pub(in crate::application) fn plugins_idle_change(&mut self, since: Option<u64>) {
+        if !self.plugins_want(EventKind::IdleChange) {
+            return;
+        }
+        let payload = serde_json::json!({
+            "idle": since.is_some(),
+            "since_ms": since,
+        });
+        let event = envelope(
+            EventKind::IdleChange,
+            yapfast_plugin_api::event::Network::Discord,
+            None,
+            None,
+            true,
+            payload,
+        );
+        self.plugins_observe(event);
     }
 
     /// A DM's or group DM's call started ringing this account: the plugins

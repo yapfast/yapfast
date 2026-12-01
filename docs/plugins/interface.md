@@ -99,7 +99,7 @@ rest, in words a plugin's page can show:
   menu row's path exactly: the action goes to the runtime as `Input::Menu`,
   with the open conversation as its target.
 - **Menu rows** are named by `target` and the row's id. `target` is a closed
-  list (`message`, `user`, `channel`, `thread`, `group_dm`, `server`,
+  list (`message`, `user`, `channel`, `thread`, `dm`, `group_dm`, `server`,
   `server_header` and the rest), and Yapfast applies the rows of a menu it has.
   The input of a row the plugin added names what the menu was about by its
   one id ([Ids](abi.md#ids)): a message `d:<id>`, a person's bare snowflake, a
@@ -125,8 +125,17 @@ rest, in words a plugin's page can show:
   window applies when it builds the plugin's rows and again whenever the
   plugin's settings change.
 - **Parts** are a closed list of IDs. `sidebar.banner`, `timeline.typing`,
-  `message.actions.reply`, `message.actions.react` and
-  `message.actions.more` can be hidden. `sidebar.banner`,
+  `message.actions.reply`, `message.actions.react`,
+  `message.actions.more`, `composer.plus`, `composer.gif`,
+  `composer.sticker` and `composer.emoji` can be hidden (at run time too, with
+  `ui.hide_parts`), and so can four of the window's panes, for a plugin that
+  folds the window down to the conversation: `rail` (the server rail),
+  `sidebar` (the channel list, with its splitter), `header` (the
+  conversation's header, in a call too) and `account.panel` (mute and deafen
+  keep their shortcuts, Shift+M and Shift+D). The way back is always there:
+  the plugin turning off, or its "changes Yapfast's look" switch on its page
+  (Settings opens with its shortcut, Ctrl+/ for the keybinds page), safe mode
+  and `--no-plugins` all bring every pane back. `sidebar.banner`,
   `account.identity` and `timeline.intro` can be replaced, which needs
   `wasm`, as the plugin draws the replacement. An ID that no longer exists
   is skipped with *this part no longer exists*; one naming something no
@@ -198,9 +207,10 @@ application, and a change applies where Yapfast already builds that part:
   button's `icon` draws beside it. Its id is
   `plugin/<index>/<action>`, by the plugin's place in `UiOverrides`. A
   server's menu is `server`, its header's dropdown `server_header`; a
-  person's, someone's in a call, and a one-to-one DM's menu are `user`; a
-  group DM's is `group_dm`, a thread's `thread`, and any other channel's
-  `channel`. A message's menu is `message`. A running plugin also adds rows
+  person's and someone's in a call are `user`; a one-to-one DM's row on the
+  DM home is `dm` (a `group_dm` row shows there too), a group DM's is
+  `group_dm`, a thread's `thread`, and any other channel's `channel`. A
+  message's menu is `message`. A running plugin also adds rows
   from what it draws in the `menu.message` and `menu.user` slots
   ([Slots](#slots)).
 - **Choosing a plugin's row.** `choose` checks for the `plugin/` prefix
@@ -384,7 +394,8 @@ draws it:
 - **Counts.** A `tabs` cell has 1 to 8 tabs, each with a label; a table or a
   grid has 8 columns at most; a select or a drop-down 64 options.
 - **Ids.** Every interactive cell, and every `tabs` and `section`, has a plain
-  id (letters, digits, `-`, `_`, `.`, up to 64).
+  id (letters, digits, `-`, `_`, `.`, `:` and `@`, up to 64, so a DM's
+  `discord:@me:123` is one).
 - **Text.** Characters that hide themselves or turn a line around (N5,
   `yapfast_plugin_api::text`) are taken out of every text, value, item, cell,
   label and tooltip; a cell's text is cut to 4 KiB, a label or an option to 64
@@ -466,9 +477,9 @@ answer may carry these, each optional:
 | Part | What it does | Needs |
 | --- | --- | --- |
 | `tree` | A small drawing under the message, from the widget set, as its own accessories are | `decorate` |
-| `annotation` | One line under the text, such as a translation or a tag: `{ "text": "hello (French)", "tone": "muted" }`, at most 280 characters, in `normal`, `muted`, `accent`, `success` or `warning` | `messages.read` |
+| `annotation` | One line under the text, such as a translation or a tag: `{ "text": "hello (French)", "tone": "muted" }`, at most 280 characters, in `normal`, `muted`, `accent`, `success` or `warning` | `decorate` (a plugin without `messages.read` has no words to echo, and may still say "2 more hidden") |
 | `marks` | Styles over words the text already says: `[{ "text": "bonjour", "style": "highlight" }]`, at most 16, each naming 1 to 200 characters, styled `bold`, `italic`, `strike`, `highlight`, `spoiler` (covered until clicked, as a spoiler is), `link` (with `"url"`, an `http` or `https` address, which asks before it leaves as a masked link does), `wiggle` or `rainbow` (the letters bob, or run through the rainbow, 20 frames a second while the row is on screen, and still when pictures don't play); any mark may carry a `"tooltip"` shown while the pointer is on its words | `messages.read` |
-| `pictures` | Small pictures set into the text, before (or with `"after": true` after) words it says or a person's mentions: `[{ "src": "https://cdn.discordapp.com/avatars/1/a.png", "mention": "1", "round": true }]` or `{ "src": "emoji:<id>", "text": "France", "after": true }`; `src` is a Discord CDN address (`cdn.discordapp.com`, `media.discordapp.net`, fetched through Yapfast's own session) or `emoji:<id>`; at most 16, each with an optional `tooltip` | `messages.read` |
+| `pictures` | Small pictures set into the text, before (or with `"after": true` after) words it says, a person's mentions or a role's: `[{ "src": "https://cdn.discordapp.com/avatars/1/a.png", "mention": "1", "round": true }]`, `{ "src": "https://cdn.discordapp.com/role-icons/30/i.png", "role": "30" }` (in every `@role` pill, the icon `servers.details` lists for it) or `{ "src": "emoji:<id>", "text": "France", "after": true }`; `src` is a Discord CDN address (`cdn.discordapp.com`, `media.discordapp.net`, fetched through Yapfast's own session) or `emoji:<id>`; at most 16, each with an optional `tooltip` | `messages.read` |
 | `reactions` | Pictures and words added to the message's reaction chips, as WhoReacted shows who reacted: `[{ "key": "👍", "avatars": ["https://cdn.discordapp.com/avatars/1/a.png"], "text": "+3", "tooltip": "Ada, Bob and 3 others" }]`; `key` is the reaction as the message's `reactions` name it (the emoji, or `name:id` for a custom one), `avatars` up to 8 Discord CDN addresses or `emoji:<id>` drawn 16 px round and stacked after the count, `text` up to 24 characters after them, `tooltip` one line shown on hover with the plugin's name; at most 20 chips; a chip whose key no reaction has draws nothing. The people come from `discord.reaction_users` | `decorate` |
 | `tooltips` | A line shown while the pointer is on a link the message has, or a person's mentions: `[{ "link": "https://bit.ly/x", "text": "goes to example.com" }, { "mention": "1", "text": "Ada, the admin" }]`, at most 16 | `messages.read` |
 | `emoji` | Emoji hidden from the text, or shown as something else: `[{ "emoji": "<custom id>" }, { "emoji": ":kekw:", "with": "lol" }, { "emoji": "\u2764", "with_emoji": "<custom id>" }]`; `emoji` is a custom emoji's id or `:name:` or a typed emoji; `with` is up to 32 characters, `with_emoji` another custom emoji's picture; at most 64 | `messages.read` |
@@ -548,8 +559,9 @@ and needs `people.read`:
 The parent asks with `yf_identity` **once per (person, server)** and not once
 per message, because a channel shows one author twenty times and a member list
 shows a hundred people. What comes back is a description of a person: a display
-name, a name colour, an avatar, a banner, a decoration, a pronouns line and
-badges, every one of them optional. The fields and their caps are in
+name, a name colour, an avatar, a banner, a decoration, a pronouns line,
+badges and the two colours of their profile's theme, every one of them
+optional. The fields and their caps are in
 [`abi.md`](abi.md#the-payloads); a field Yapfast won't draw is dropped and the
 rest of the answer still applies.
 
@@ -766,7 +778,13 @@ one test.
   heading of that name (up to 32 characters), as PinDMs' categories: the
   DMs of one section sit together, in the order they had, sections first in
   the order they first appear, and the heading folds as a category's does,
-  keeping only the open DM and unread ones.
+  keeping only the open DM and unread ones. `section_colour` (`#rrggbb`)
+  draws the heading in the section's colour, the first mark naming one for
+  a section winning. While any DM has a section, Yapfast's own "Direct
+  Messages" heading (with Add a friend and New message) leaves the top of
+  the list and sits under the sections, spaced as any heading, before the
+  DMs no plugin grouped, as Vencord's PinDMs moves Discord's header; it is
+  drawn in the preview too then.
 
 A plugin's marks are its own, as its slots are: they stay while it is evicted
 for being idle, go when it is turned off, and don't show where it is turned
@@ -876,6 +894,34 @@ click of the person's, or `startup.open`, which lets a plugin open one page
 once in the first minute after Yapfast starts (what StartUpPage does; a room
 goes through `discord.open_room`). Yapfast has no Discover, Shop or Quests page.
 
+## Hiding parts and colouring the window while running
+
+A manifest's `ui.parts.hide` and `ui.colors` are fixed when the plugin is
+installed. A plugin that decides at run time, from its settings or the
+person's theme, asks the same of the window with two calls under `ui.modify`:
+`ui.hide_parts { "parts": ["composer.gif", "composer.sticker"] }` hides those
+parts (the same closed list as the manifest's, with the composer's own
+buttons, `composer.plus`, `composer.gif`, `composer.sticker`,
+`composer.emoji`, and the panes `rail`, `sidebar`, `header` and
+`account.panel`; `composer.input` and `composer.send` stay protected) in place
+of its last list, `{}` showing them again; `ui.set_colors { "colors": {
+"accent": "#7aa2ff" } }` lays colours over the person's theme by the manifest's
+tokens, `{}` taking them back. Both are kept with the plugin's other asks
+(`Slots::hidden_parts`, `Slots::colours`), so they go when the plugin stops
+or is turned off where the person is, and one wrong id or colour refuses the
+whole call. The window lays them over the manifests' overrides
+(`plugins_ui::with_asked`) when it builds them again (`Effect::Interface`):
+a part either hides is hidden, a manifest's colour wins over a call's, the
+first plugin to set a colour wins, a colour that would leave text hard to read
+is left out (`ui::unreadable`) and the protected screens (signing in, the
+plugin questions, Settings > Plugins) keep the person's theme.
+
+`ui.colors {}` answers the person's theme's colours by token, `#rrggbb`
+(`#rrggbbaa` with an alpha), as the window last reported them
+(`Action::ThemeColours`, whenever the theme changes) and before any plugin's
+over them, so a plugin derives its own set from the theme the person chose.
+It needs no capability.
+
 ## Slots
 
 [`plugins/slots.rs`](../../crates/yapfast-plugins/src/slots.rs) keeps what
@@ -893,7 +939,7 @@ count of changes moved, and only the message rows whose decorations changed.
 | Composer | `composer` | Beside the composer's GIF, sticker and emoji buttons, an icon button drawn as theirs (`composer::composer_face`: 32 px, a 22 px glyph in the secondary ink, the text's ink while `selected`), words as a ghost button | 3 buttons | 4 | 64 |
 | Hover bar | `message.actions` | On a message's hover bar, before More, in the open channel, an icon button drawn as Reply is (`hover_bar::bar_button`: 32 px, a 20 px glyph, the theme's `actions-hover` wash; the text's ink while `selected`), words as a ghost button | 2 buttons | 2 | 64 |
 | Message | `message` | Under a message's text, attachments and cards, before its reactions | Any widget | — | 64 |
-| Dialog | `dialog` | Over the window, modal, drawn as Yapfast's own dialogs: the first row's title (or heading) on the first line with the close button, else the plugin's name; the body's plain words in the secondary ink; the kit's scroller. One per plugin, so another replaces it, and one shown at a time | Any widget | 3 | 256 |
+| Dialog | `dialog` | Over the window, modal, drawn as Yapfast's own dialogs: the first row's title (or heading) on the first line with the close button, else the plugin's name; the body's plain words in the secondary ink; the kit's scroller. One per plugin, so another replaces it, and one shown at a time. Escape always wins: one the person closed can't come back for 3 seconds without a click of theirs, and after three closed inside a minute every later one needs the click (`ui.open_dialog` in abi.md). `ui.open_dialog` with `lock` (under `ui.lock`) draws it without the close button and keeps Escape and clicks outside from closing it (`Tree::lock`), until the plugin clears the slot or is turned off; the Settings layer lies under it, so a locked dialog covers Settings too, and the review says so | Any widget | 3 | 256 |
 | Profile badges | `profile.badges` | On the open person's card, under their own details and above its notes: a drawing of pictures alone (images, icons) is a row of 20 px badges in Discord's badge pill as the person's own are, each saying its words and plugin on hover; anything else is drawn as it is, its plugin named on hover | Any widget | 4 | 64 |
 | Message menu | `menu.message` | A message's right-click menu: each button a row, after Yapfast's, one line over the plugin's rows, its icon beside it (the Plugins glyph when it names none, so it stands as Yapfast's icon rows do), each toggle a row with a checkbox at its end, a danger button a danger row, its plugin's name under it only where another row has its words. A picture's and a sticker's plugin rows go with these, at the menu's end. All plugins' rows are one section under one line; past the few a menu shows (Settings, 6 by default) the rest fold under *N more from plugins*, which opens them inline; pinned rows always show | 4 buttons or toggles | 4 | 64 |
 | Person menu | `menu.user` | A person's menu, the same way | 4 buttons or toggles | 4 | 64 |
@@ -943,7 +989,9 @@ Discord's rate limits is the first of them.
 
 A toast (`ui.toast`) is a card of its own (`plugin_toasts`): the bridge makes
 its tree (an image cell for the picture, so the window fetches it as any
-plugin picture, and one text cell) and sets `Tree::toast` to the rest
+plugin picture, and one text cell; when another plugin gates toasts with
+`toast_pre_show` the drawing waits for that chain's answer, up to 150 ms, and
+is changed or dropped as it says) and sets `Tree::toast` to the rest
 (`ui::ToastCard`: title, from, avatar, icon, time) and `Tree::subject` to the
 toast's name, its `key` or a count, so the toast slot keeps one drawing per
 toast. The window draws each in the theme's `toast` surface (its paint, else

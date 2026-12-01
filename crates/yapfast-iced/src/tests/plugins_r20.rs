@@ -97,6 +97,7 @@ fn a_plugin_groups_dms_under_its_own_headings() {
             dm,
             RowMark {
                 section: Some("Work".into()),
+                section_colour: Some(0xff8800),
                 ..RowMark::default()
             },
         );
@@ -114,6 +115,42 @@ fn a_plugin_groups_dms_under_its_own_headings() {
     assert!(
         !keys[heading + 3..].iter().any(|(_, heading)| *heading),
         "no other heading: {keys:?}"
+    );
+    assert_eq!(
+        crate::plugin_slots::section_colour(app.client.state(), "Work"),
+        Some(0xff8800),
+        "the heading's colour"
+    );
+    // Discord's own "Direct Messages" heading moves under the section, right
+    // before the DMs no plugin grouped, spaced as any other heading (no
+    // spacer of its own: the owner found the first one too tall).
+    let rows = &app.sidebar.rows;
+    let dm_heading = rows
+        .iter()
+        .position(|row| matches!(row, crate::sidebar::SideRow::DmHeading))
+        .expect("Direct Messages under the section");
+    assert_eq!(
+        rows[dm_heading].height(&app.theme, 2.0),
+        42.0,
+        "the heading's 40 and the list's gap, no spacer of its own"
+    );
+    let work = rows
+        .iter()
+        .position(
+            |row| matches!(row, crate::sidebar::SideRow::Heading { name, .. } if name == "Work"),
+        )
+        .expect("the Work heading");
+    assert_eq!(dm_heading, work + 3, "after the heading and its two DMs");
+    assert!(
+        matches!(&rows[dm_heading + 1], crate::sidebar::SideRow::Room(room) if room.id != first && room.id != last),
+        "the ungrouped DMs follow it"
+    );
+    assert_eq!(
+        rows.iter()
+            .filter(|row| matches!(row, crate::sidebar::SideRow::DmHeading))
+            .count(),
+        1,
+        "not shown twice"
     );
 }
 
@@ -233,4 +270,156 @@ fn folded_categories_are_told_to_the_core() {
     app.layout.collapsed.clear();
     let _ = app.sync();
     assert!(app.client.state().folded_categories.is_empty());
+}
+
+/// A plugin's `ui.hide_parts` and `ui.set_colors` reach the window as its
+/// manifest's would: the composer's buttons go, its colour paints the theme
+/// (not on Settings > Plugins), and the person's own colours are what
+/// `ui.colors` reads.
+#[test]
+fn a_plugins_asked_parts_and_colours_dress_the_window() {
+    use crate::settings::{Event, Section};
+    use yapfast_core::plugins::prefs::Pref;
+    use yapfast_core::plugins::slots::Output;
+    use yapfast_core::plugins::ui::Part;
+    let (mut app, _data) = preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    let stock = app.theme.clone();
+    let own = yapfast_core::plugins::ui::parse_colour(&crate::plugins_ui::argb_text(stock.accent));
+    let reported = |app: &App| {
+        app.client
+            .state()
+            .theme_colours
+            .iter()
+            .find(|(token, _)| token == "accent")
+            .map(|(_, colour)| *colour)
+    };
+    assert_eq!(
+        reported(&app),
+        own,
+        "the person's theme is reported for ui.colors"
+    );
+    assert!(!crate::plugins_ui::hides(
+        app.plugin_ui.as_deref(),
+        Part::ComposerGif
+    ));
+    let ask = |app: &mut App, pref: Pref| {
+        let slots = app.client.app.state.plugin_slots.as_mut().expect("slots");
+        assert!(slots.apply(Output::Pref {
+            plugin: PLUGIN.into(),
+            pref,
+        }));
+        // What the Interface effect does once the call answers.
+        app.refresh_plugins();
+    };
+    ask(
+        &mut app,
+        Pref::HiddenParts(vec![
+            Part::ComposerGif,
+            Part::ComposerEmoji,
+            Part::Rail,
+            Part::Sidebar,
+            Part::Header,
+            Part::AccountPanel,
+        ]),
+    );
+    ask(&mut app, Pref::Colours(vec![("accent", 0xff7a_1fa2)]));
+    assert!(crate::plugins_ui::hides(
+        app.plugin_ui.as_deref(),
+        Part::ComposerGif
+    ));
+    // The window folds down to the conversation and still draws.
+    for pane in [
+        crate::app::HiddenPane::Rail,
+        crate::app::HiddenPane::Sidebar,
+        crate::app::HiddenPane::Header,
+        crate::app::HiddenPane::Account,
+    ] {
+        assert!(app.plugin_hides_pane(pane), "{pane:?}");
+    }
+    // The way back: the plugin's look turned off on its page brings every
+    // pane and colour back, whatever it asked.
+    app.layout.plugin_looks_off.insert(PLUGIN.into());
+    app.refresh_plugins();
+    assert!(!app.plugin_hides_pane(crate::app::HiddenPane::Sidebar));
+    assert_eq!(app.theme.accent, stock.accent, "the person's own again");
+    app.layout.plugin_looks_off.clear();
+    app.refresh_plugins();
+    assert!(app.plugin_hides_pane(crate::app::HiddenPane::Sidebar));
+    assert!(!crate::plugins_ui::hides(
+        app.plugin_ui.as_deref(),
+        Part::ComposerSticker
+    ));
+    let pink = iced::Color::from_rgb8(0x7a, 0x1f, 0xa2);
+    assert_eq!(app.theme.accent, pink, "the plugin's accent");
+    let _ = app.update(crate::app::settings(Event::Open(Section::Plugins)));
+    assert_eq!(app.theme.accent, stock.accent, "protected");
+    let _ = app.update(crate::app::settings(Event::Open(Section::Account)));
+    assert_eq!(app.theme.accent, pink);
+    assert_eq!(
+        reported(&app),
+        own,
+        "ui.colors still reads the person's own"
+    );
+    ask(&mut app, Pref::HiddenParts(Vec::new()));
+    ask(&mut app, Pref::Colours(Vec::new()));
+    assert!(!crate::plugins_ui::hides(
+        app.plugin_ui.as_deref(),
+        Part::ComposerGif
+    ));
+    assert_eq!(app.theme.accent, stock.accent, "taken back");
+}
+
+/// A plugin's locked dialog has no close button and stays through Escape
+/// (and a click outside, which sends the same close); an unlocked one goes.
+#[test]
+fn a_locked_dialog_stays_until_its_plugin_lets_go() {
+    use yapfast_core::plugins::slots::Slot;
+    use yapfast_core::plugins::ui::Tree;
+    let (mut app, _data) = preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    let open = |app: &mut App, lock: bool| {
+        let mut tree = Tree::parse_within(
+            r#"{ "rows": [{ "cells": [{ "kind": "title", "text": "Locked" }] },
+                          { "cells": [{ "text": "Enter your passcode" }] }] }"#,
+            Slot::Dialog.limits(),
+        )
+        .expect("a tree");
+        tree.lock = lock;
+        let slots = app
+            .client
+            .app
+            .state
+            .plugin_slots
+            .as_mut()
+            .expect("the plugin's slots");
+        assert!(slots.set(PLUGIN, Slot::Dialog, tree));
+        let _ = app.sync();
+    };
+    let dialog_open = |app: &App| {
+        app.client
+            .state()
+            .plugin_slots
+            .as_deref()
+            .is_some_and(|slots| slots.drawn(Slot::Dialog).next().is_some())
+    };
+    open(&mut app, true);
+    assert!(shows(&app, "Enter your passcode"));
+    let _ = app.update(crate::app::Message::Key(
+        iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+        Default::default(),
+    ));
+    let _ = app.sync();
+    assert!(dialog_open(&app), "Escape leaves a locked dialog");
+    assert!(shows(&app, "Enter your passcode"));
+    // The plugin lets go: the same tree, unlocked, closes as any dialog.
+    open(&mut app, false);
+    let _ = app.update(crate::app::Message::Key(
+        iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+        Default::default(),
+    ));
+    let _ = app.sync();
+    assert!(!dialog_open(&app), "Escape closes an unlocked dialog");
 }

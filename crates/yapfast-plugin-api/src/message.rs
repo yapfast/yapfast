@@ -787,6 +787,11 @@ pub struct InlinePicture {
     /// Or the person, by Discord id, whose mentions it goes beside.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub mention: String,
+    /// Or the role, by Discord id, whose mentions (`<@&id>`) it goes beside:
+    /// the role's icon, as `servers.details` gives it, is what
+    /// RoleMentionIcons sets there.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub role: String,
     /// After the words instead of before them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub after: bool,
@@ -937,8 +942,15 @@ impl InlinePicture {
                     picture.src
                 ));
             }
-            if picture.text.is_empty() == picture.mention.is_empty() {
-                return Err("an inline picture goes beside either text or a mention".to_owned());
+            let beside = [&picture.text, &picture.mention, &picture.role]
+                .iter()
+                .filter(|beside| !beside.is_empty())
+                .count();
+            if beside != 1 {
+                return Err(
+                    "an inline picture goes beside text, a mention or a role, one of them"
+                        .to_owned(),
+                );
             }
             if picture.text.chars().count() > Mark::MAX_CHARS {
                 return Err("an inline picture's words are too long".to_owned());
@@ -1206,8 +1218,10 @@ mod decoration_tests {
         let pictures = InlinePicture::check_all(&serde_json::json!([
             { "src": "emoji:12", "text": "France", "after": true },
             { "src": "https://cdn.discordapp.com/avatars/1/a.png", "mention": "1", "round": true },
+            { "src": "https://cdn.discordapp.com/role-icons/30/i.png", "role": "30" },
         ]))
         .unwrap();
+        assert_eq!(pictures[2].role, "30");
         assert_eq!(
             pictures[0].address().as_deref(),
             Some("https://cdn.discordapp.com/emojis/12.webp?size=48")
@@ -1217,6 +1231,7 @@ mod decoration_tests {
             serde_json::json!([{ "src": "emoji:x", "text": "a" }]),
             serde_json::json!([{ "src": "emoji:1" }]),
             serde_json::json!([{ "src": "emoji:1", "text": "a", "mention": "2" }]),
+            serde_json::json!([{ "src": "emoji:1", "role": "3", "mention": "2" }]),
         ] {
             assert!(InlinePicture::check_all(&wrong).is_err(), "{wrong}");
         }

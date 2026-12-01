@@ -928,21 +928,33 @@ impl Application {
     /// a URL is fetched again at its own ref, and its own source, since no
     /// registry lists it (`docs/plugins/host.md`: URL installs stay manual).
     fn plugins_update(&mut self, plugin: &str) -> Vec<AppEffect> {
+        let installed = self
+            .plugins_page()
+            .installed
+            .into_iter()
+            .find(|installed| installed.id == plugin);
+        // The registry's entry is the pin to go to for a plugin that came
+        // from the marketplace, or from the repository the entry names. One
+        // the person installed from a URL of their own (a fork, a branch) is
+        // updated from there: an entry that happens to share its id, listed
+        // after the install, doesn't take its place.
         let asked = self
             .plugin_page
             .registry
             .as_deref()
             .and_then(|registry| registry.entry(plugin))
+            .filter(|entry| {
+                installed.as_ref().is_none_or(|installed| {
+                    installed.origin == page::Origin::Marketplace
+                        || installed.source.is_empty()
+                        || marketplace::names(&installed.source, &entry.repo)
+                })
+            })
             .map(|entry| entry.url());
         let url = match asked {
             Some(url) => url,
             None => {
-                let Some(installed) = self
-                    .plugins_page()
-                    .installed
-                    .into_iter()
-                    .find(|installed| installed.id == plugin)
-                else {
+                let Some(installed) = installed else {
                     return Vec::new();
                 };
                 if installed.source.is_empty() {

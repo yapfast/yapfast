@@ -143,6 +143,7 @@ fn a_dialog_is_one_slot_a_plugin_opens_one_at_a_time() {
             OpenDialog {
                 tree: text_tree(text),
                 subject: (text == "second").then(|| "d:42".to_owned()),
+                lock: false,
             },
         )
         .expect("a call");

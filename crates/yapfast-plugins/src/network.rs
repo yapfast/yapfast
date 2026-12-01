@@ -719,6 +719,7 @@ impl NetworkGate {
     /// bodies that don't fit in one answer are written there rather than held
     /// in memory, and the answer says which file it is.
     pub fn new(grants: Arc<Grants>, transport: Arc<dyn Transport>, scratch: PathBuf) -> Self {
+        sweep_scratch(&scratch);
         NetworkGate {
             grants,
             transport,
@@ -1246,4 +1247,22 @@ fn write_chunk(file: &mut std::fs::File, chunk: &[u8]) -> Result<()> {
 /// The scratch directory a gate writes large bodies into, under `data_dir`.
 pub fn scratch_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("plugins-http")
+}
+
+/// Removes the bodies a gate before this one left in `scratch`: a run that
+/// ended before its ten minutes were up, or crashed, left files nothing will
+/// read again, and they would otherwise stay for as long as the data directory.
+pub fn sweep_scratch(scratch: &Path) {
+    let Ok(entries) = std::fs::read_dir(scratch) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "body")
+        {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
 }

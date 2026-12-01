@@ -566,3 +566,153 @@ impl Drop for Helper {
         let _ = self.child.wait();
     }
 }
+
+/// What many plugins cost: 200 instances activated together (a start with a
+/// catalog's worth installed and on), one message decorated by 50 plugins at
+/// once, and the helper's idle cost with the 200 up. `echo.wasm` answers at
+/// once, so every number is the helper's own overhead per plugin.
+///
+/// ```sh
+/// cargo test -p yapfast-plugin-host --test perf perf_many_plugins -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "a measurement; run with --ignored --nocapture"]
+fn perf_many_plugins() {
+    const MANY: usize = 200;
+    const DECORATORS: usize = 50;
+    const ROWS: u64 = 40;
+    let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
+    println!("load average: {}", load.trim());
+    let cache = std::env::temp_dir().join("yapfast-plugins-perf/many-cache");
+    let _ = std::fs::remove_dir_all(&cache);
+    let echo_wasm = fixtures().join("echo.wasm");
+    let ids: Vec<PluginId> = (0..MANY)
+        .map(|index| plugin(&format!("echo-{index:03}")))
+        .collect();
+
+    // Everything in: the budget takes 200 instances at 16 MiB each.
+    let mut helper = Helper::start_with_cache(&cache);
+    helper.send(FrameKind::Hello, 1, &ToHelper::Hello { api: API_VERSION });
+    helper.wait(|message| matches!(message, FromHelper::Ready { .. }));
+    helper.send(
+        FrameKind::Request,
+        helper.next,
+        &ToHelper::Limits {
+            memory_mib: 4096,
+            idle_minutes: 60,
+        },
+    );
+    for (budget, name) in [(4096u32, "4 GiB budget"), (2048, "2 GiB budget, default")] {
+        let mut helper = Helper::start_with_cache(&cache);
+        helper.send(FrameKind::Hello, 1, &ToHelper::Hello { api: API_VERSION });
+        helper.wait(|message| matches!(message, FromHelper::Ready { .. }));
+        let id = helper.next_id();
+        helper.send(
+            FrameKind::Request,
+            id,
+            &ToHelper::Limits {
+                memory_mib: budget,
+                idle_minutes: 60,
+            },
+        );
+        let started = Instant::now();
+        for id in &ids {
+            helper.activate(id, &echo_wasm);
+        }
+        let (mut activated, mut faults, mut evicted) = (0usize, 0usize, 0usize);
+        let deadline = Instant::now() + Duration::from_secs(120);
+        while activated + faults < MANY {
+            let frame = helper
+                .frames
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .expect("the helper keeps answering");
+            let message: FromHelper = serde_json::from_slice(&frame.payload).expect("a FromHelper");
+            match message {
+                FromHelper::Activated { .. } => activated += 1,
+                FromHelper::Fault { .. } => faults += 1,
+                FromHelper::Status { .. } => evicted += 1,
+                _ => {}
+            }
+        }
+        let took = started.elapsed();
+        println!(
+            "activate {MANY} echo plugins, {name}: {:.0} ms total, {:.2} ms each; {activated} \
+             activated, {faults} refused, {evicted} status changes",
+            took.as_secs_f64() * 1000.0,
+            took.as_secs_f64() * 1000.0 / MANY as f64
+        );
+        if budget == 4096 {
+            // Idle with 200 up.
+            thread::sleep(Duration::from_millis(500));
+            let pid = helper.child.id();
+            let before = Usage::of(pid);
+            thread::sleep(Duration::from_secs(5));
+            let after = Usage::of(pid);
+            println!(
+                "helper idle 5 s, {MANY} plugins: rss {:.1} MiB, cpu {:.3}%, {} wakeups/s over {} \
+                 threads",
+                after.rss_kib as f64 / 1024.0,
+                (after.cpu_ticks - before.cpu_ticks) as f64 / 5.0,
+                (after.switches - before.switches) / 5,
+                after.threads,
+            );
+            // One message, decorated by 50 plugins: the round the parent asks
+            // for each row that comes on screen.
+            let decorators: Vec<PluginId> = ids.iter().take(DECORATORS).cloned().collect();
+            let mut per_row = Vec::new();
+            for row in 0..ROWS {
+                let started = Instant::now();
+                for plugin in &decorators {
+                    let id = helper.next_id();
+                    helper.send(
+                        FrameKind::Request,
+                        id,
+                        &ToHelper::Decorate {
+                            plugin: plugin.clone(),
+                            request: a_row(10_000 + row),
+                        },
+                    );
+                }
+                for _ in 0..DECORATORS {
+                    helper.wait(|message| matches!(message, FromHelper::Decorated { .. }));
+                }
+                per_row.push(started.elapsed());
+            }
+            per_row.sort();
+            let at = |q: f64| per_row[((per_row.len() - 1) as f64 * q).round() as usize];
+            println!(
+                "one row decorated by {DECORATORS} plugins: p50 {:.2} ms, p99 {:.2} ms, max {:.2} \
+                 ms over {ROWS} rows ({:.3} ms per plugin at p50)",
+                at(0.5).as_secs_f64() * 1000.0,
+                at(0.99).as_secs_f64() * 1000.0,
+                per_row.last().unwrap().as_secs_f64() * 1000.0,
+                at(0.5).as_secs_f64() * 1000.0 / DECORATORS as f64
+            );
+            // A screenful: 64 rows, 50 plugins, all at once.
+            let started = Instant::now();
+            let mut sent = 0usize;
+            for row in 0..64u64 {
+                for plugin in &decorators {
+                    let id = helper.next_id();
+                    helper.send(
+                        FrameKind::Request,
+                        id,
+                        &ToHelper::Decorate {
+                            plugin: plugin.clone(),
+                            request: a_row(20_000 + row),
+                        },
+                    );
+                    sent += 1;
+                }
+            }
+            for _ in 0..sent {
+                helper.wait(|message| matches!(message, FromHelper::Decorated { .. }));
+            }
+            println!(
+                "a screenful of 64 rows by {DECORATORS} plugins ({sent} decorates): {:.0} ms",
+                started.elapsed().as_secs_f64() * 1000.0
+            );
+        }
+    }
+    drop(helper);
+}

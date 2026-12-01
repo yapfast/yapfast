@@ -34,6 +34,10 @@ pub enum HookKind {
     /// it, rewrite it, show it through Do Not Disturb, or keep it from
     /// showing.
     NotificationPreShow,
+    /// A toast or notification another plugin posts (`ui.toast`,
+    /// `notify.send`), before it shows: a plugin may retitle it, rewrite it,
+    /// or keep it from showing. The plugin that posted it isn't asked.
+    ToastPreShow,
 }
 
 impl HookKind {
@@ -43,7 +47,7 @@ impl HookKind {
     /// the filter the application installs (`presence_filter.rs`) before it
     /// publishes the account's activities. The bridge's test holds this list
     /// to [`HookKind::ALL`].
-    pub const DISPATCHED: [HookKind; 8] = [
+    pub const DISPATCHED: [HookKind; 9] = [
         HookKind::MessagePreSend,
         HookKind::ActivityPrePublish,
         HookKind::MessagePreEdit,
@@ -52,10 +56,11 @@ impl HookKind {
         HookKind::LinkOpen,
         HookKind::SwitcherRank,
         HookKind::NotificationPreShow,
+        HookKind::ToastPreShow,
     ];
 
     /// Every hook kind.
-    pub const ALL: [HookKind; 8] = [
+    pub const ALL: [HookKind; 9] = [
         HookKind::MessagePreSend,
         HookKind::MessagePreEdit,
         HookKind::TypingPreSend,
@@ -64,6 +69,7 @@ impl HookKind {
         HookKind::LinkOpen,
         HookKind::SwitcherRank,
         HookKind::NotificationPreShow,
+        HookKind::ToastPreShow,
     ];
 
     /// The name a manifest writes, without the prefix.
@@ -77,6 +83,7 @@ impl HookKind {
             HookKind::LinkOpen => "link_open",
             HookKind::SwitcherRank => "switcher_rank",
             HookKind::NotificationPreShow => "notification_pre_show",
+            HookKind::ToastPreShow => "toast_pre_show",
         }
     }
 
@@ -91,6 +98,7 @@ impl HookKind {
             HookKind::LinkOpen => Capability::LinksOffer,
             HookKind::SwitcherRank => Capability::SwitcherRank,
             HookKind::NotificationPreShow => Capability::NotificationsIntercept,
+            HookKind::ToastPreShow => Capability::NotificationsIntercept,
         }
     }
 
@@ -134,7 +142,8 @@ impl HookKind {
             },
             // Nobody waits on a notification to the millisecond; one that
             // waited longer than this would read as late.
-            HookKind::NotificationPreShow => Budget {
+            // A plugin's toast is a notification's cousin: the same budget.
+            HookKind::NotificationPreShow | HookKind::ToastPreShow => Budget {
                 lane: Lane::Interactive,
                 per_plugin_ms: 50,
                 chain_ms: Some(150),
@@ -182,6 +191,9 @@ pub enum HookSubject {
     Switcher(SwitcherPending),
     /// A notification about to show, which a plugin answers as it should.
     Notification(NotificationPending),
+    /// A toast or notification another plugin posts, about to show, which a
+    /// plugin answers as it should.
+    Toast(ToastPending),
 }
 
 /// A notification about a message, before it shows: who wrote where, what
@@ -256,6 +268,58 @@ impl NotificationPending {
     pub const MAX_TITLE: usize = 256;
     /// The longest body, in characters.
     pub const MAX_BODY: usize = 2000;
+}
+
+/// A toast (`ui.toast`) or notification (`notify.send`) another plugin posts,
+/// before it shows: which plugin, what it says, and how it shows.
+///
+/// A plugin answers `changed` with the same toast and its own `title`, `text`,
+/// `from`, `avatar`, `icon`, `timeout_ms`, `sticky` and `show` (`false` keeps
+/// it from showing), or `block` to keep it from showing; `plugin`, `kind`,
+/// `room`, `message` and `key` are the poster's and stay as they were.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToastPending {
+    /// The plugin posting it, by id.
+    pub plugin: String,
+    /// `toast` for a `ui.toast` card, `notification` for a `notify.send`
+    /// system notification.
+    #[serde(default)]
+    pub kind: String,
+    /// Its bold first line (a toast's `title`, or the person it is about by
+    /// name; a notification's title, the plugin's name).
+    #[serde(default)]
+    pub title: String,
+    /// Its words.
+    #[serde(default)]
+    pub text: String,
+    /// A toast's small line under the title: where it came from.
+    #[serde(default)]
+    pub from: String,
+    /// A toast's picture, by address; empty for none.
+    #[serde(default)]
+    pub avatar: String,
+    /// One of Yapfast's icons by name, which leads a toast with no picture.
+    #[serde(default)]
+    pub icon: String,
+    /// The room a click on it opens, and the message there it jumps to; empty
+    /// for none.
+    #[serde(default)]
+    pub room: String,
+    #[serde(default)]
+    pub message: String,
+    /// A toast's own time on screen in milliseconds, none for the person's
+    /// choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
+    /// A toast that stays until it is closed.
+    #[serde(default)]
+    pub sticky: bool,
+    /// A toast's own name, under which a later one replaces it.
+    #[serde(default)]
+    pub key: String,
+    /// Whether it shows; a plugin's answer may turn it off.
+    #[serde(default = "on")]
+    pub show: bool,
 }
 
 /// A link the person clicked, on its way to the leaving dialog.
@@ -380,9 +444,10 @@ pub struct HookRequest {
 /// What a plugin answers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-// The subject is the hook's whole payload; boxing it would put every step of
-// every chain through the heap for a lint's sake.
-#[allow(clippy::large_enum_variant)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one answer per chain step, made and read once: a boxed subject would cost every reader a dereference for nothing"
+)]
 pub enum HookOutcome {
     /// It touched nothing, or doesn't handle this hook. The chain moves on.
     Unchanged,

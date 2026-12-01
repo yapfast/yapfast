@@ -1683,6 +1683,11 @@ impl Harness {
         *lock(&self.fake.sleep) = duration;
     }
 
+    /// What `plugin` answers every hook with.
+    fn hook_answer(&self, plugin: &PluginId, outcome: HookOutcome) {
+        lock(&self.fake.hook_outcomes).push((plugin.clone(), outcome));
+    }
+
     /// Reports what a guest left the plugin waiting on, through the sink the
     /// scheduler gave the backend: the same path a host call takes, from the
     /// thread running a guest to the account the watchdog and the eviction list
@@ -1858,6 +1863,8 @@ struct FakeLog {
     /// because `#[derive(Default)]` is what makes this struct, and a test that
     /// says nothing should be the one where the exports are there.
     no_optional_exports: Mutex<bool>,
+    /// What a hook answers, by plugin; `Unchanged` for one not named.
+    hook_outcomes: Mutex<Vec<(PluginId, HookOutcome)>>,
 }
 
 impl FakeLog {
@@ -1959,7 +1966,11 @@ impl Backend for Fake {
     fn hook(&self, plugin: &PluginId, request: &HookRequest) -> Result<HookOutcome, Fault> {
         self.calls.enter(format!("hook:{plugin}"))?;
         let _ = request;
-        Ok(HookOutcome::Unchanged)
+        let scripted = lock(&self.calls.hook_outcomes)
+            .iter()
+            .find(|(named, _)| named == plugin)
+            .map(|(_, outcome)| outcome.clone());
+        Ok(scripted.unwrap_or(HookOutcome::Unchanged))
     }
 
     fn command(
@@ -2183,4 +2194,107 @@ fn plugin_call_refuses_the_exports_the_host_drives() {
     for function in ["lookup", "emoji_for", "call"] {
         assert!(callable(function), "{function}");
     }
+}
+
+/// An upload chain: the first plugin to say `hold` is the holder, and a later
+/// plugin can't let the hold go. A later plugin that stops the upload outright
+/// is the one named for it, so the parent shows whose reason stopped it.
+#[test]
+fn a_block_after_a_hold_is_named_after_the_plugin_that_blocked() {
+    use yapfast_plugin_api::hook::AttachmentPending;
+    let harness = Harness::new(config(1));
+    let holder = plugin("holder");
+    let keeper = plugin("keeper");
+    let blocker = plugin("blocker");
+    for plugin in [&holder, &keeper, &blocker] {
+        harness.load(plugin, 256);
+    }
+    let attachment = |hold: bool| AttachmentPending {
+        room: "room-1".into(),
+        name: "photo.png".into(),
+        bytes: 1024,
+        content_type: None,
+        upload: 7,
+        hold,
+    };
+    harness.hook_answer(
+        &holder,
+        HookOutcome::Changed(HookSubject::Attachment(attachment(true))),
+    );
+    // The keeper answers with the hold cleared: it can't take another's back.
+    harness.hook_answer(
+        &keeper,
+        HookOutcome::Changed(HookSubject::Attachment(attachment(false))),
+    );
+    harness.send(Message::Hook {
+        id: 1,
+        chain: vec![holder.clone(), keeper.clone()],
+        request: HookRequest {
+            hook: HookKind::AttachmentPreUpload,
+            subject: HookSubject::Attachment(attachment(false)),
+        },
+    });
+    let reports = harness.wait_until(|reports| {
+        reports
+            .iter()
+            .any(|report| matches!(report, FromHelper::HookDone { .. }))
+    });
+    let done = reports
+        .iter()
+        .find_map(|report| match report {
+            FromHelper::HookDone { outcome, by, .. } => Some((outcome.clone(), by.clone())),
+            _ => None,
+        })
+        .expect("the chain answers");
+    assert_eq!(done.1.as_ref(), Some(&holder), "the hold is the holder's");
+    match done.0 {
+        HookOutcome::Changed(HookSubject::Attachment(subject)) => {
+            assert!(
+                subject.hold,
+                "a later plugin can't let go of another's hold"
+            );
+        }
+        other => panic!("a changed attachment, not {other:?}"),
+    }
+
+    harness.hook_answer(
+        &blocker,
+        HookOutcome::Block {
+            reason: "not that file".into(),
+        },
+    );
+    harness.send(Message::Hook {
+        id: 2,
+        chain: vec![holder.clone(), blocker.clone()],
+        request: HookRequest {
+            hook: HookKind::AttachmentPreUpload,
+            subject: HookSubject::Attachment(attachment(false)),
+        },
+    });
+    let reports = harness.wait_until(|reports| {
+        reports
+            .iter()
+            .filter(|report| matches!(report, FromHelper::HookDone { .. }))
+            .count()
+            >= 2
+    });
+    let second = reports
+        .iter()
+        .filter_map(|report| match report {
+            FromHelper::HookDone { outcome, by, .. } => Some((outcome.clone(), by.clone())),
+            _ => None,
+        })
+        .nth(1)
+        .expect("the second chain answers");
+    assert!(
+        matches!(second.0, HookOutcome::Block { .. }),
+        "the blocker stopped it: {:?}",
+        second.0
+    );
+    assert_eq!(
+        second.1.as_ref(),
+        Some(&blocker),
+        "a block is named after the plugin that said it, not the holder"
+    );
+    harness.finish();
 }

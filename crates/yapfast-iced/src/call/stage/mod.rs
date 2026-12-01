@@ -412,7 +412,11 @@ pub fn call_view(app: &App) -> Element<'_, Message> {
         &box_name,
         None,
     );
-    column![crate::header::view(app.ctx()), line]
+    let mut stage = column![];
+    if !app.plugin_hides_pane(crate::app::HiddenPane::Header) {
+        stage = stage.push(crate::header::view(app.ctx())).push(line);
+    }
+    stage
         .push(below)
         .width(Length::Fill)
         .height(Length::Fill)
