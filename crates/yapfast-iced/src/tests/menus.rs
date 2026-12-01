@@ -126,6 +126,7 @@ fn a_servers_menu_shows_and_changes_its_notifications() {
             "Mark as read",
             "Mute server",
             "Notification settings",
+            "Privacy settings",
             "Hide muted channels",
             "Edit server profile",
             "Leave server",
@@ -134,7 +135,7 @@ fn a_servers_menu_shows_and_changes_its_notifications() {
     );
     let shown = rows(&app);
     assert_eq!(shown[2].1, "Only @mentions", "the server's default");
-    assert_eq!(shown[3].2, Check::Box(true));
+    assert_eq!(shown[4].2, Check::Box(true));
     assert_eq!(submenu(&app, "Mute server").len(), MUTE_TIMES.len());
     assert_eq!(
         submenu(&app, "Notification settings"),
@@ -176,8 +177,8 @@ fn a_servers_menu_shows_and_changes_its_notifications() {
         submenu(&app, "Notification settings")[4].1,
         Check::Box(false)
     );
-    let _ = app.update(Message::Menu(crate::menus::Event::Choose(3)));
-    assert_eq!(rows(&app)[3].2, Check::Box(false));
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(4)));
+    assert_eq!(rows(&app)[4].2, Check::Box(false));
     let _ = app.update(Message::Menu(crate::menus::Event::Choose(2)));
     let _ = app.update(Message::Menu(crate::menus::Event::SubChoose(2)));
     assert!(app.win.menu.is_none());
@@ -200,6 +201,7 @@ fn a_servers_menu_shows_and_changes_its_notifications() {
         [
             "Server Boost",
             "Notification settings",
+            "Privacy settings",
             "Edit server profile",
             "Hide muted channels",
             "Leave server"

@@ -403,7 +403,7 @@ fn discord_channels_and_categories_are_made_changed_and_deleted_from_their_menus
     );
     assert!(!app.may_create_channel(""));
     assert_eq!(
-        app.menu_choices("discord:10")[6..],
+        app.menu_choices("discord:10")[7..],
         [CreateChannel, CreateCategory, LeaveServer, CopyLink, CopyId]
     );
     assert_eq!(
@@ -414,6 +414,7 @@ fn discord_channels_and_categories_are_made_changed_and_deleted_from_their_menus
             CreateChannel,
             CreateCategory,
             ServerNotifications,
+            ServerPrivacy,
             EditServerProfile,
             HideMuted,
             LeaveServer,

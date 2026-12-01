@@ -714,6 +714,20 @@ first, with Discord's words, then sends `DELETE /users/@me/guilds/{id}` with
 such a GUILD_DELETE, and Yapfast goes to the DMs if it was open. The owner
 isn't offered it: Discord has them transfer or delete the server instead.
 
-A server's privacy settings, which Discord's menu also has, are left for
-later: they live in the settings protobuf's guild entries, which Yapfast
-would have to read and write back whole, beyond a menu's reach.
+## Privacy settings
+
+Privacy settings, in a server's menu and header dropdown right after
+Notification settings, opens a dialog with the four switches of Discord's
+server privacy dialog, in its words: Direct Messages, Message requests, Share
+my activity and Activity joining. As in Discord's client, Message requests
+shows off and can't be changed while Direct Messages is off.
+They live in `PreloadedUserSettings.privacy` (field 8), as four `repeated
+fixed64` restriction lists (`restricted_guild_ids` field 3,
+`activity_restricted_guild_ids` field 13,
+`activity_joining_restricted_guild_ids` field 15, and
+`message_request_restricted_guild_ids` field 16): a server listed in one has
+that switch off. Toggling a switch reads `GET /users/@me/settings-proto/1`,
+updates only those lists while preserving every other field in `privacy`, and
+writes field 8 back whole with `PATCH /users/@me/settings-proto/1`, as
+Discord's client sends a settings group whole; Discord broadcasts
+`USER_SETTINGS_PROTO_UPDATE` back.
