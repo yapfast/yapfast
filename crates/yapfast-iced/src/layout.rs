@@ -22,9 +22,12 @@ use yapfast_core::{
     application::{Application, StickerUse},
     chat::Sticker,
     keybinds::{Binding, Shortcut},
+    ring::{self, Tone},
     theme::Custom,
-    themes::Performance,
+    themes::{Performance, media::SoundSlot},
 };
+
+use crate::custom_sounds::{self, Choice};
 
 pub use yapfast_core::layout_file::LAYOUT;
 
@@ -100,6 +103,9 @@ pub struct Layout {
     /// Holding Alt over a channel or DM in the sidebar peeks at its newest
     /// messages; off unless turned on.
     pub peek_channels: bool,
+    /// With a message's menu open, 1 to 4 add its quick reactions, each
+    /// numbered in its corner; off unless turned on.
+    pub reaction_digits: bool,
     /// The DM list's search is Discord's "Find or start a conversation"
     /// button, which opens the quick switcher, instead of a filter; off
     /// unless turned on.
@@ -131,6 +137,10 @@ pub struct Layout {
     /// desktop's way decides.
     pub zoom: Option<f32>,
     pub system_title_bar: Option<bool>,
+    /// Discord's bar (Back and Forward, where you are, Inbox and Help)
+    /// shows unless turned off: under the desktop's title bar, or in
+    /// Yapfast's own, which then keeps only the window's buttons.
+    pub discord_bar: Option<bool>,
     /// The window's size, its place and whether it was maximized, for the
     /// next start.
     pub placement: Option<Placement>,
@@ -150,6 +160,9 @@ pub struct Layout {
     pub search_history: HashMap<String, Vec<String>>,
     /// The inbox's last tab ("unreads" or "mentions").
     pub inbox_tab: Option<String>,
+    /// The rooms folded in the inbox's Unreads tab, which Discord keeps as
+    /// each channel's `collapsed_in_inbox`.
+    pub inbox_folded: Vec<String>,
     /// The Mentions tab's filter, kept as `recent_mention_filter`
     /// ([`crate::window_bar::MENTION_FILTER_KEY`]).
     #[serde(rename = "recent_mention_filter")]
@@ -157,6 +170,8 @@ pub struct Layout {
     /// What calls send and play; see [`Voice`].
     #[serde(flatten)]
     pub voice: Voice,
+    /// Settings → Advanced → Network; see [`Network`].
+    pub network: Network,
     /// What Settings' other pages keep; see [`Prefs`].
     #[serde(flatten)]
     pub prefs: Prefs,
@@ -221,6 +236,7 @@ impl KeptSticker {
             format: self.format,
             picture: self.picture.clone(),
             usable: true,
+            tags: String::new(),
         }
     }
 }
@@ -243,6 +259,7 @@ pub struct Prefs {
     pub date_format: Option<i32>,
     pub text_size: Option<i32>,
     pub chat_text_size: Option<u8>,
+    pub scroll_speed: Option<u16>,
     pub link_previews: Option<bool>,
     pub message_markup: Option<bool>,
     pub boost_gems: Option<bool>,
@@ -367,7 +384,15 @@ impl Layout {
     }
 }
 
+pub const SCROLL_SPEEDS: [u16; 5] = [50, 100, 150, 200, 300];
+
 impl Prefs {
+    pub fn scroll_speed(&self) -> u16 {
+        self.scroll_speed
+            .filter(|speed| SCROLL_SPEEDS.contains(speed))
+            .unwrap_or(100)
+    }
+
     /// Messages' text size in pixels: the one chosen, at the nearest size
     /// offered, or what older versions' three sizes were (14, 15 and 18).
     pub fn text_px(&self) -> u8 {
@@ -509,6 +534,7 @@ pub struct Voice {
     pub noise_strength: yapfast_core::noise::Strength,
     pub reduce_room_echo: bool,
     pub windows_microphone_effects: bool,
+    pub discord_voice_qos: bool,
     /// The quietest speech Discord calls send, in dBFS.
     pub input_sensitivity: Option<i32>,
     /// Push to talk, its keybind and its release delay in ms.
@@ -516,9 +542,9 @@ pub struct Voice {
     pub push_to_talk_key: Option<Shortcut>,
     pub push_to_talk_release_delay: Option<u32>,
     /// How loud calls send the microphone and play, as sliders'
-    /// percentages from 0% to 200%; 100% unless changed.
-    pub microphone_volume: Option<u8>,
-    pub speaker_volume: Option<u8>,
+    /// percentages from 0% to 400%; 100% unless changed.
+    pub microphone_volume: Option<u16>,
+    pub speaker_volume: Option<u16>,
     /// People's own volumes and their streams', by Discord or Matrix id.
     pub volumes: std::collections::BTreeMap<String, f32>,
     pub stream_volumes: std::collections::BTreeMap<String, f32>,
@@ -528,12 +554,23 @@ pub struct Voice {
     pub soundboard_muted_people: BTreeSet<String>,
     /// Encoding a shared screen on the GPU; on unless turned off.
     pub gpu_encoding: Option<bool>,
+    /// Shows the local stream preview at the outgoing resolution.
+    pub enhanced_live_preview: bool,
     /// Yapfast's sounds: their instrument, how loud as a slider's
     /// percentage, and each one's own volume while adjusted.
     pub sound_set: yapfast_core::sounds::SoundSet,
     pub sound_volume: Option<u8>,
     pub adjust_each_sound: bool,
     pub each_sound: std::collections::BTreeMap<yapfast_core::sounds::Sound, u8>,
+    /// Sound files of the user's own in place of Yapfast's sounds and call
+    /// tones, while on; off unless turned on.
+    pub custom_sound_set: Option<bool>,
+    /// Which sounds play their file; one with a file and no choice does.
+    pub(crate) custom_sound_choices: BTreeMap<SoundSlot, Choice>,
+    /// The files, decoded, from this device's data folder; loaded only while
+    /// the custom set is on.
+    #[serde(skip)]
+    pub(crate) custom_sounds: crate::custom_sounds::CustomSounds,
 }
 
 /// How calls decide when to send the microphone, as Discord's Input Mode.
@@ -554,6 +591,7 @@ impl Voice {
         noise::set_strength(self.noise_strength);
         noise::set_dereverb(self.reduce_room_echo);
         yapfast_core::set_windows_effects(self.windows_microphone_effects);
+        yapfast_core::yapfast_discord::voice_qos::set_enabled(self.discord_voice_qos);
         let sensitivity = self
             .input_sensitivity
             .unwrap_or(noise::DEFAULT_SENSITIVITY as i32)
@@ -566,6 +604,7 @@ impl Voice {
                 .min(push_to_talk::MOST_RELEASE_DELAY),
         );
         self.play_volumes();
+        self.apply_rings();
         for (person, gain) in &self.volumes {
             volume::set(volume::Kind::Voice, person, *gain);
         }
@@ -579,6 +618,7 @@ impl Voice {
             volume::mute_soundboard(person, true);
         }
         yapfast_core::stream_worker::set_hardware_encoding(self.gpu_encoding.unwrap_or(true));
+        yapfast_core::stream_worker::set_enhanced_preview(self.enhanced_live_preview);
     }
 
     /// Calls send the microphone and play at the volume sliders' values.
@@ -587,9 +627,9 @@ impl Voice {
         // as it opens: one checking them holds them meanwhile.
         #[cfg(test)]
         let _held = (!tests::HOLDING.get()).then(tests::lock);
-        let gain = |value: Option<u8>| {
-            yapfast_core::volume::from_slider(f32::from(value.unwrap_or(100).min(200)))
-        };
+        use yapfast_core::volume::{MAX_PERCENT, from_slider};
+        let gain =
+            |value: Option<u16>| from_slider(f32::from(value.unwrap_or(100).min(MAX_PERCENT)));
         yapfast_core::volume::set_microphone(gain(self.microphone_volume));
         yapfast_core::volume::set_speakers(gain(self.speaker_volume));
     }
@@ -604,6 +644,47 @@ impl Voice {
             .filter(|_| self.adjust_each_sound)
             .unwrap_or(100);
         gain(self.sound_volume.unwrap_or(100)) * gain(each)
+    }
+
+    pub(crate) fn uses_custom_sounds(&self) -> bool {
+        self.custom_sound_set.unwrap_or(false)
+    }
+
+    pub(crate) fn sound_choice(&self, slot: SoundSlot) -> Choice {
+        let file = self.custom_sounds.contains_key(&slot);
+        match self.custom_sound_choices.get(&slot).copied() {
+            None if file => Choice::File,
+            Some(Choice::File) if !file => Choice::Default,
+            choice => choice.unwrap_or_default(),
+        }
+    }
+
+    pub(crate) fn apply_rings(&self) {
+        ring::set_custom(Tone::ALL.map(|tone| {
+            if !self.uses_custom_sounds() {
+                return None;
+            }
+            let slot = custom_sounds::ring_slot(tone);
+            match self.sound_choice(slot) {
+                Choice::Default => None,
+                Choice::File => self.custom_sounds.get(&slot).cloned(),
+            }
+        }));
+    }
+
+    /// Plays the user's file for `sound`, else the theme's sound or the set's.
+    pub fn play_sound(&self, sound: yapfast_core::sounds::Sound, speaker: Option<&str>) {
+        use yapfast_core::sounds;
+        let gain = self.sound_gain(sound);
+        if self.uses_custom_sounds() {
+            let slot = SoundSlot::of_sound(sound);
+            if self.sound_choice(slot) == Choice::File
+                && let Some(samples) = self.custom_sounds.get(&slot)
+            {
+                return sounds::play_decoded(samples.clone(), gain, speaker);
+            }
+        }
+        sounds::play(self.sound_set, sound, gain, speaker);
     }
 }
 
@@ -749,6 +830,9 @@ impl Layout {
     pub fn open(root: &Path, running: &str) -> Self {
         let fresh = !root.join(LAYOUT).exists();
         let mut layout = Self::read(root);
+        if layout.voice.uses_custom_sounds() {
+            layout.voice.custom_sounds = custom_sounds::load(root);
+        }
         if layout.first_version.is_none() {
             let first = yapfast_core::new_tags::first_version(fresh, running);
             if fresh {
@@ -944,5 +1028,89 @@ pub(crate) mod tests {
         let held = Held(lock());
         HOLDING.set(true);
         held
+    }
+}
+
+/// Settings → Advanced → Network, for places where Discord is blocked or
+/// slowed: packets sent before a call's address discovery, as Discord
+/// Drover sends them, and a proxy for Discord's HTTPS and WebSockets. Off
+/// unless turned on; see `yapfast_discord::net`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(default)]
+pub struct Network {
+    pub voice_prime: bool,
+    /// The packets, in hex, each set apart by a comma; none set is
+    /// Drover's `00, 01`.
+    pub prime_packets: Option<String>,
+    /// A packet of the person's own, in hex, sent before those, as
+    /// Drover's `drover-packet.bin`.
+    pub prime_extra: String,
+    /// The pause before discovery, in ms; none set is Drover's 50.
+    pub prime_delay_ms: Option<u32>,
+    /// `http://`, `socks5://` or `socks5h://`, with an optional login;
+    /// empty for none. It takes effect at the next start.
+    pub proxy: String,
+}
+
+impl Network {
+    pub fn packets_text(&self) -> &str {
+        self.prime_packets
+            .as_deref()
+            .unwrap_or(yapfast_core::yapfast_discord::net::DROVER_PACKETS)
+    }
+
+    pub fn delay_ms(&self) -> u32 {
+        let most = yapfast_core::yapfast_discord::net::MOST_DELAY.as_millis() as u32;
+        self.prime_delay_ms
+            .unwrap_or(yapfast_core::yapfast_discord::net::DROVER_DELAY.as_millis() as u32)
+            .min(most)
+    }
+
+    /// What the next call sends before discovery, or why it can't be read.
+    pub fn prime(&self) -> Result<Option<yapfast_core::yapfast_discord::net::Prime>, String> {
+        use yapfast_core::yapfast_discord::net::Prime;
+        if !self.voice_prime {
+            return Ok(None);
+        }
+        let mut packets =
+            Prime::parse_packets(&self.prime_extra).map_err(|error| error.to_string())?;
+        packets
+            .extend(Prime::parse_packets(self.packets_text()).map_err(|error| error.to_string())?);
+        Ok(Some(Prime {
+            packets,
+            delay: Duration::from_millis(u64::from(self.delay_ms())),
+        }))
+    }
+
+    /// The proxy, or why it can't be read; none while the field is empty.
+    pub fn proxy(&self) -> Result<Option<yapfast_core::yapfast_discord::net::Proxy>, String> {
+        if self.proxy.trim().is_empty() {
+            return Ok(None);
+        }
+        yapfast_core::yapfast_discord::net::Proxy::parse(&self.proxy)
+            .map(Some)
+            .map_err(|error| format!("{error:#}"))
+    }
+
+    /// Priming as set now. A setting that can't be read sends nothing.
+    pub fn apply_prime(&self) {
+        let prime = self.prime().unwrap_or_else(|error| {
+            tracing::warn!(%error, "the voice priming packets can't be read; none are sent");
+            None
+        });
+        yapfast_core::yapfast_discord::net::set_prime(prime);
+    }
+
+    /// Both, as Yapfast starts: the proxy before any connection is made.
+    pub fn apply_at_start(&self) {
+        self.apply_prime();
+        let proxy = self.proxy().unwrap_or_else(|error| {
+            tracing::warn!(%error, "the proxy setting can't be read; connecting directly");
+            None
+        });
+        if let Some(proxy) = &proxy {
+            tracing::info!(host = %proxy.host, port = proxy.port, "Discord's connections go through a proxy");
+        }
+        yapfast_core::yapfast_discord::net::set_proxy(proxy);
     }
 }

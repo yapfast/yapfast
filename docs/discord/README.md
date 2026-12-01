@@ -187,7 +187,13 @@ Yapfast trades the ticket again with `X-Captcha-Key`, `X-Captcha-Rqtoken` and
 the gateway is still connected. It shows up to three challenges per attempt. The
 listener lives only while the page waits, so nothing stays loaded afterwards.
 It serves browser requests independently so an idle connection can't delay the
-challenge. If Discord rejects the ticket with code 20042, Yapfast asks you to
+challenge. While Settings → Advanced → Network names a proxy, the page's server
+also relays hCaptcha's requests through it: the page loads `api.js` from the
+relay and points `endpoint`, `assethost`, `imghost` and `reportapi` there, with
+Sentry and private state tokens off, so the browser reaches only `127.0.0.1`.
+The relay knows hCaptcha's five hosts (`js`, `newassets`, `api`, `imgs` and
+`accounts`), sends along only the headers that say what the browser wants, and
+gives the origin as hCaptcha's frames'. If Discord rejects the ticket with code 20042, Yapfast asks you to
 start again with a new QR code. [Joining by invite](servers.md#joining-by-invite)
 shows Discord's captchas the same way.
 

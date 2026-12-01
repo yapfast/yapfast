@@ -78,6 +78,7 @@ impl App {
             open: crate::ctx::Open {
                 members: crate::header::members_shown(self),
                 aside: crate::thread::aside_shown(self),
+                header_tools: crate::window_bar::header_tools(self),
             },
         }
     }
@@ -186,6 +187,7 @@ impl App {
         // A resize's glass or a sound choice's cues reach the theme shown.
         self.themes.refresh_metrics(&mut self.theme);
         self.sync_cues();
+        self.check_theme_transition();
         Task::batch(tasks)
     }
 
@@ -227,6 +229,7 @@ impl App {
                     Request::TitleBar(system) => {
                         tasks.push(crate::window_bar::choose_title_bar(self, system));
                     }
+                    Request::DiscordBar(on) => crate::window_bar::show_discord_bar(self, on),
                     Request::LookForUpdates(announce) => {
                         crate::updates::look_for_updates(self, announce);
                     }
@@ -253,6 +256,14 @@ impl App {
             }
         }
         for pref in heard {
+            if pref == Pref::Theme
+                && theme_applied
+                && let Some(capture) = self.capture_theme_transition()
+            {
+                tasks.push(capture);
+                theme_applied = false;
+                continue;
+            }
             tasks.push(self.changed(pref));
         }
         if theme_applied {
@@ -306,7 +317,7 @@ impl App {
 
     /// A preference others show changed: the root does its part, then each
     /// screen open hears of it.
-    fn changed(&mut self, pref: Pref) -> Task<Message> {
+    pub(super) fn changed(&mut self, pref: Pref) -> Task<Message> {
         let mut task = Task::none();
         match pref {
             Pref::Clock | Pref::Rows | Pref::MessageMarkup => {

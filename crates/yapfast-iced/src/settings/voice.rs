@@ -19,6 +19,7 @@ use yapfast_core::{
     noise::{Strength, Suppressor},
     picture::Feed,
     voice::Command,
+    volume::MAX_PERCENT,
 };
 
 use super::{Drop, Event as SettingsEvent, Page, Settings};
@@ -84,6 +85,7 @@ pub enum Event {
     LevelVoice(bool),
     Dereverb(bool),
     WindowsEffects(bool),
+    DiscordVoiceQos(bool),
     Noise(usize),
     Strength(usize),
     InputMode(usize),
@@ -241,7 +243,7 @@ impl Settings {
                 return;
             }
             Event::Volume(input, value, done) => {
-                let value = value.min(200) as u8;
+                let value = value.min(u32::from(MAX_PERCENT)) as u16;
                 let (kept, key) = if input {
                     (&mut voice.microphone_volume, "microphone_volume")
                 } else {
@@ -267,6 +269,11 @@ impl Settings {
                 voice.reduce_room_echo = on;
                 yapfast_core::noise::set_dereverb(on);
                 crate::layout::store(&root, "reduce_room_echo", on);
+            }
+            Event::DiscordVoiceQos(on) => {
+                voice.discord_voice_qos = on;
+                yapfast_core::yapfast_discord::voice_qos::set_enabled(on);
+                crate::layout::store(&root, "discord_voice_qos", on);
             }
             Event::WindowsEffects(on) => {
                 voice.windows_microphone_effects = on;
@@ -388,18 +395,24 @@ impl<'a> Page<'a> {
                 form::group([
                     form::heading(theme, "MICROPHONE"),
                     device(Drop::Microphone, microphones, microphone),
-                    slider("Microphone volume", mic_volume, 200, |value| {
-                        voice_message(Event::Volume(true, value, false))
-                    })
+                    slider(
+                        "Microphone volume",
+                        mic_volume,
+                        u32::from(MAX_PERCENT),
+                        |value| voice_message(Event::Volume(true, value, false)),
+                    )
                     .on_release(voice_message(Event::Volume(true, mic_volume, true)))
                     .view(theme),
                 ]),
                 form::group([
                     form::heading(theme, "SPEAKERS"),
                     device(Drop::Speaker, speakers, speaker),
-                    slider("Speaker volume", speaker_volume, 200, |value| {
-                        voice_message(Event::Volume(false, value, false))
-                    })
+                    slider(
+                        "Speaker volume",
+                        speaker_volume,
+                        u32::from(MAX_PERCENT),
+                        |value| voice_message(Event::Volume(false, value, false)),
+                    )
                     .on_release(voice_message(Event::Volume(false, speaker_volume, true)))
                     .view(theme),
                 ]),
@@ -587,20 +600,13 @@ impl<'a> Page<'a> {
                 ),
             ]));
         }
-        let state = self.cx.state;
-        let board = settings.voice.soundboard.unwrap_or_else(|| {
-            yapfast_core::volume::to_slider(state.soundboard_volume / 100.0)
-                .round()
-                .clamp(0.0, 100.0) as u32
-        });
         parts.push(form::group([
             form::heading(theme, "SOUNDBOARD VOLUME"),
-            slider("Soundboard volume", board, 100, |value| {
-                voice_message(Event::SoundboardVolume(value, false))
-            })
-            .mark(false)
-            .on_release(voice_message(Event::SoundboardVolume(board, true)))
-            .view(theme),
+            crate::call::popups::device::soundboard_slider(
+                self.cx,
+                settings.voice.soundboard,
+                |value, done| voice_message(Event::SoundboardVolume(value, done)),
+            ),
             form::note(
                 theme,
                 "How loud soundboard sounds play in Discord calls, yours and everyone else's. Discord keeps it for all your devices.",
@@ -617,6 +623,18 @@ impl<'a> Page<'a> {
             .description("For a bare or echoey room that makes your voice sound far away. Uses a little more processing, and your voice goes out 10 ms later.")
             .view(self.cx.look),
         );
+        if cfg!(any(windows, target_os = "linux")) {
+            let qos = voice.discord_voice_qos;
+            parts.push(
+                switch(
+                    "Enable Quality of Service High Packet Priority",
+                    qos,
+                    Some(voice_message(Event::DiscordVoiceQos(!qos))),
+                )
+                .description("Hints to your router that the packets Discord is transmitting are high priority. Some routers or internet service providers may misbehave when this is set. Takes effect when you rejoin the call.")
+                .view(self.cx.look),
+            );
+        }
         if cfg!(windows) {
             let effects = voice.windows_microphone_effects;
             parts.push(

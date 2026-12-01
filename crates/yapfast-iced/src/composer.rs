@@ -270,7 +270,7 @@ pub fn refocus(app: &App) -> Task<Message> {
     }
     // The picture viewer and a video full screen keep them from the
     // fields under them.
-    if app.client.state().viewer.is_some() || app.playback.clip_full {
+    if app.viewer.is_open(app.client.state()) || app.playback.clip_full {
         return operation::focus(crate::app::NOBODY);
     }
     // A popover's field, while it's open.
@@ -371,7 +371,7 @@ fn composer_covered(app: &App) -> bool {
         || app.inbox.is_some()
         || state.select_menu.is_some()
         || state.forwarding.is_some()
-        || state.viewer.is_some()
+        || app.viewer.is_open(state)
 }
 
 /// The thread beside the channel's composer was written in last, and
@@ -1416,7 +1416,9 @@ pub fn reply_bar_for<'a>(
         text(if reply.ping { "@ On" } else { "@ Off" })
             .size(13)
             .font(BOLD)
-            .color(ink),
+            .color(ink)
+            .height(Length::Fill)
+            .align_y(Alignment::Center),
     )
     .padding([0, 8])
     .height(28)
