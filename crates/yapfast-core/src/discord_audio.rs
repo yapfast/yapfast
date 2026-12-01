@@ -1071,6 +1071,7 @@ impl CaptureRequest {
         // won't open in stereo isn't asked again every block.
         let mut asked = channels;
         let mut sending = false;
+        let mut processed = true;
         while !self.stop.load(Ordering::Relaxed) {
             let modules = crate::voice_modules::get();
             if modules.channels() != asked {
@@ -1091,6 +1092,13 @@ impl CaptureRequest {
             let gain = modules.boost();
             // Processing hears one channel; a stereo microphone goes raw.
             let open = if modules.processed() && channels == 1 {
+                if !processed {
+                    // Back from raw, the gate starts as when the microphone
+                    // opens: what it kept from before going raw, maybe
+                    // minutes old, would go out ahead of the next word.
+                    processing.gate = Gate::default();
+                    processed = true;
+                }
                 let mut times = [(Duration::ZERO, Instant::now()); PAIR];
                 for (block, time) in blocks.iter_mut().zip(&mut times) {
                     let reading = Instant::now();
@@ -1118,6 +1126,7 @@ impl CaptureRequest {
                 lightly = pace.note(second_read, second.elapsed());
                 open
             } else {
+                processed = false;
                 raw_pair.resize(PAIR * BLOCK * usize::from(channels), 0);
                 for block in raw_pair.chunks_mut(BLOCK * usize::from(channels)) {
                     stream.read(block);
