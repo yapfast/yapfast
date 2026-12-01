@@ -523,21 +523,26 @@ fn this_account_in_a_call_on_another_client_says_so_under_its_channel() {
     assert!(tip_above(&mut app), "Connected on another client");
 }
 
-/// The account card drawn alone, 300 px wide.
+/// The account card drawn alone, 376 px wide: under the stock rail and
+/// sidebar.
 fn account_card(app: &App) -> iced_test::Simulator<'_, Message> {
+    account_card_at(app, 376.0)
+}
+
+fn account_card_at(app: &App, width: f32) -> iced_test::Simulator<'_, Message> {
     iced_test::Simulator::with_size(
         iced::Settings::default(),
-        iced::Size::new(300.0, crate::account::HEIGHT + crate::account::INSET),
+        iced::Size::new(width, crate::account::HEIGHT + crate::account::INSET),
         crate::account::view(app.ctx()),
     )
 }
 
-/// What a click on the account card's microphone sends: the card is 284
+/// What a click on the account card's microphone sends: the card is 360
 /// px from 8 px in, its controls 14 px from its end, the cog, both
 /// devices' toggles with their carets 5 px apart.
 fn account_mic_click(app: &App) -> Vec<Message> {
     let mut ui = account_card(app);
-    ui.point_at(iced::Point::new(148.0, crate::account::HEIGHT / 2.0));
+    ui.point_at(iced::Point::new(224.0, crate::account::HEIGHT / 2.0));
     ui.simulate(iced_test::simulator::click());
     ui.into_messages().collect()
 }
@@ -736,7 +741,7 @@ fn the_account_cards_cog_opens_settings_where_they_were_last() {
     let click_cog = |app: &mut App| {
         let messages: Vec<Message> = {
             let mut ui = account_card(app);
-            ui.point_at(iced::Point::new(262.0, crate::account::HEIGHT / 2.0));
+            ui.point_at(iced::Point::new(338.0, crate::account::HEIGHT / 2.0));
             ui.simulate(iced_test::simulator::click());
             ui.into_messages().collect()
         };
@@ -910,7 +915,7 @@ fn the_account_cards_carets_sit_at_the_middle_of_their_toggles() {
     // press 8 px above or below the card's middle is on it.
     for off in [-8.0, 8.0] {
         let mut ui = account_card(&app);
-        ui.point_at(iced::Point::new(174.0, crate::account::HEIGHT / 2.0 + off));
+        ui.point_at(iced::Point::new(250.0, crate::account::HEIGHT / 2.0 + off));
         ui.simulate(iced_test::simulator::click());
         assert!(
             ui.into_messages()
@@ -918,6 +923,64 @@ fn the_account_cards_carets_sit_at_the_middle_of_their_toggles() {
             "{off} px from the middle"
         );
     }
+}
+
+/// Under the narrowest sidebar the buttons keep their carets, as
+/// Discord's, and the name is cut to what they leave rather than drawn
+/// over them; a right click on the mic opens its menu too.
+#[test]
+fn a_narrow_account_card_cuts_the_name_and_keeps_the_carets() {
+    use crate::call::{Event, Popup};
+    let (mut app, _folder) = preview();
+    app.account.name = "a name far too long for the card".into();
+    // The stock rail (72 px) and the narrowest sidebar (180 px): the card
+    // is 236 px from 8 px in, its controls end 14 px from its end, the
+    // cog, then both devices' 32 px toggles and 20 px carets 5 px apart,
+    // so the mic is the 32 px from 84 px and its caret the 20 px after.
+    let at = |x: f32, right: bool| -> Vec<Message> {
+        let mut ui = account_card_at(&app, 252.0);
+        ui.point_at(iced::Point::new(x, crate::account::HEIGHT / 2.0));
+        if right {
+            ui.simulate([
+                iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+                    iced::mouse::Button::Right,
+                )),
+                iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+                    iced::mouse::Button::Right,
+                )),
+            ]);
+        } else {
+            ui.simulate(iced_test::simulator::click());
+        }
+        ui.into_messages().collect()
+    };
+    let mut ui = account_card_at(&app, 252.0);
+    assert!(
+        ui.find("a name far too long for the card").is_err(),
+        "the name is cut"
+    );
+    let input = |messages: Vec<Message>| {
+        messages
+            .iter()
+            .any(|message| matches!(message, Message::Call(Event::Open(Popup::Input))))
+    };
+    assert!(
+        input(at(100.0, true)),
+        "the mic's right click opens its menu"
+    );
+    assert!(input(at(126.0, false)), "the mic's caret stays");
+    assert!(
+        at(183.0, false)
+            .iter()
+            .any(|message| matches!(message, Message::Call(Event::Open(Popup::Output)))),
+        "the headphones' caret stays"
+    );
+    assert!(
+        at(214.0, false)
+            .iter()
+            .any(|message| matches!(message, Message::Settings(_))),
+        "the cog stays on the card"
+    );
 }
 
 /// The preview's Friends server as a Discord one, with a voice channel

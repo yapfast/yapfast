@@ -166,7 +166,13 @@ impl Compositor {
                     label: Some(
                         "iced_wgpu::window::compositor device descriptor",
                     ),
-                    required_features: wgpu::Features::empty(),
+                    required_features: if cryoglyph::cosmic_text::window_font_smoothing()
+                        == cryoglyph::cosmic_text::FontSmoothing::Subpixel
+                    {
+                        adapter.features() & wgpu::Features::DUAL_SOURCE_BLENDING
+                    } else {
+                        wgpu::Features::empty()
+                    },
                     required_limits: required_limits.clone(),
                     memory_hints: wgpu::MemoryHints::MemoryUsage,
                     trace: wgpu::Trace::Off,

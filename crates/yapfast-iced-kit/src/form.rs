@@ -402,6 +402,17 @@ pub fn toggle<'a, M: Clone + 'a>(theme: &Theme, on: bool, message: Option<M>) ->
         },
     );
     let shadow = theme.surface_shadow("toggle", iced::Shadow::default());
+    let knob = crate::widgets::motion::transition(
+        knob,
+        f32::from(on),
+        crate::widgets::motion::duration(!theme.reduced_motion, crate::widgets::motion::SPRING),
+        crate::theme::Curve::Spring,
+        move |position, renderer, _, draw| {
+            use iced::advanced::Renderer as _;
+            let shift = (position - f32::from(on)) * (TOGGLE_WIDTH - TOGGLE_HEIGHT);
+            renderer.with_transformation(iced::Transformation::translate(shift, 0.0), draw);
+        },
+    );
     button(
         container(knob)
             .width(Length::Fill)
