@@ -86,6 +86,7 @@ impl App {
                 aside: crate::thread::aside_shown(self),
             },
             privacy: crate::privacy::shown(self),
+            toast: self.privacy.toast.as_ref(),
         }
     }
 

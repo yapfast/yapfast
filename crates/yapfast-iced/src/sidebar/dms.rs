@@ -131,7 +131,15 @@ impl<'a> super::View<'a> {
             );
         }
         if spot.is_some() || !room.status.is_empty() || room.official {
-            person = person.sub(line);
+            // What the row says under the name is a preview of the DM, or
+            // the person's status: either switch covers it.
+            person = person.sub(self.cx.cover_any(
+                &[
+                    crate::privacy::Detail::DmPreviews,
+                    crate::privacy::Detail::Statuses,
+                ],
+                line,
+            ));
         }
         let mut face = self.cx.person(person);
         #[cfg(feature = "plugins")]
@@ -168,7 +176,8 @@ impl<'a> super::View<'a> {
         let height = room.row_height(theme);
         // Streamer mode covers the row's face, name and line; its ground
         // stays, and the nameplate behind (whose art may say who) goes.
-        let covered = self.cx.privacy.covers(crate::privacy::Surface::Dms);
+        let covered = self.cx.privacy.covers(crate::privacy::Detail::Avatars)
+            || self.cx.privacy.covers(crate::privacy::Detail::DisplayNames);
         let plate = room
             .nameplate
             .as_ref()
@@ -176,7 +185,7 @@ impl<'a> super::View<'a> {
         let Some((url, palette)) = plate else {
             let row = self.row_face_listed(
                 room.id.clone(),
-                self.cx.cover(crate::privacy::Surface::Dms, face),
+                face.into(),
                 height,
                 room.selected,
                 select,

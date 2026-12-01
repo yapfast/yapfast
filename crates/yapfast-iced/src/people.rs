@@ -452,7 +452,8 @@ impl<'a> crate::ctx::Ctx<'a> {
         if let Some(effect) = effect {
             name = name.hover_effect(effect);
         }
-        name.into()
+        // A name in a list or on a card is a display name to streamer mode.
+        self.cover(crate::privacy::Detail::DisplayNames, name)
     }
 
     /// The voice channel someone is in: a speaker in the live green and the

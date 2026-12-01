@@ -550,11 +550,11 @@ fn cell_view<'a, M: Clone + 'a>(
 /// surface it names (what plugins mark private, unless it names another);
 /// its tooltip goes under the cover with it.
 fn private<'a, M: 'a>(cell: &Cell, drawn: Element<'a, M>) -> Element<'a, M> {
-    use crate::privacy::Surface;
+    use crate::privacy::Detail;
     let Some(surface) = cell.private.as_deref() else {
         return drawn;
     };
-    let surface = Surface::from_key(surface).unwrap_or(Surface::Plugins);
+    let surface = Detail::from_key(surface).unwrap_or(Detail::Plugins);
     match crate::privacy::current().look(surface) {
         Some(look) => yapfast_iced_kit::widgets::cover::cover(drawn, look).into(),
         None => drawn,

@@ -1,7 +1,7 @@
 //! Streamer mode: when it comes on, what it covers, and how.
 
 use super::*;
-use crate::privacy::{Change, Event, Level, Surface};
+use crate::privacy::{Change, Detail, Event, Level};
 use crate::settings::{Event as SettingsEvent, Section};
 use yapfast_core::application::Navigation;
 
@@ -48,6 +48,14 @@ fn count(app: &App, colour: [u8; 3]) -> usize {
 
 const MAGENTA: [u8; 3] = [255, 0, 255];
 
+/// What hides people in the lists, off out of the box: their names, faces
+/// and statuses.
+fn hide_people(app: &mut App) {
+    for detail in [Detail::DisplayNames, Detail::Avatars, Detail::Statuses] {
+        set(app, Change::Cover(detail, true));
+    }
+}
+
 #[test]
 fn sharing_turns_it_on_and_a_hand_turns_it_off_until_the_share_ends() {
     let (mut app, _folder) = preview();
@@ -88,12 +96,18 @@ fn its_settings_page_chooses_the_level_and_keeps_it() {
         "2 Strong",
         "3 Hidden",
         "4 Redacted",
-        "DM list",
-        "Messages in DMs",
-        "Member list",
-        "Servers on the rail",
+        "WHAT TO HIDE",
+        "Usernames (@handle)",
+        "Display names",
+        "Avatars",
+        "Messages",
+        "Profile details",
+        "Custom status",
+        "Email, phone and account",
         "Invite links",
-        "Connected accounts",
+        "Server names and icons",
+        "DM list previews",
+        "Notifications and toasts",
         "What plugins mark private",
     ] {
         assert!(present(&app, words), "{words} on the page");
@@ -110,24 +124,25 @@ fn its_settings_page_chooses_the_level_and_keeps_it() {
     set(&mut app, Change::Each(true));
     set(
         &mut app,
-        Change::SurfaceLevel(Surface::Members, Some(Level::Soft)),
+        Change::SurfaceLevel(Detail::Messages, Some(Level::Soft)),
     );
-    set(&mut app, Change::Cover(Surface::Servers, true));
+    set(&mut app, Change::Cover(Detail::Servers, true));
+    set(&mut app, Change::Cover(Detail::Messages, true));
     let kept = &super::settings::stored(&folder)["streamer_mode"];
     assert_eq!(kept["level"], 4);
     assert_eq!(kept["on"], true);
-    assert_eq!(kept["levels"]["members"], 1);
+    assert_eq!(kept["levels"]["messages"], 1);
     assert_eq!(kept["covers"]["servers"], true);
     let shown = crate::privacy::shown(&app);
     assert_eq!(
-        shown.look(Surface::Members).map(|look| look.level),
+        shown.look(Detail::Messages).map(|look| look.level),
         Some(Level::Soft)
     );
     assert_eq!(
-        shown.look(Surface::Dms).map(|look| look.level),
+        shown.look(Detail::Usernames).map(|look| look.level),
         Some(Level::Redacted)
     );
-    assert!(shown.covers(Surface::Servers));
+    assert!(shown.covers(Detail::Servers));
     let _ = app.update(crate::app::settings(SettingsEvent::Close));
 }
 
@@ -138,6 +153,7 @@ fn its_settings_page_chooses_the_level_and_keeps_it() {
 fn redacted_draws_bars_in_their_ink_and_peeks_only_when_allowed() {
     let (mut app, _folder) = preview();
     dms(&mut app);
+    hide_people(&mut app);
     set(&mut app, Change::Level(Level::Redacted));
     set(&mut app, Change::BarColour("#ff00ff".into()));
     assert_eq!(count(&app, MAGENTA), 0, "nothing covered while off");
@@ -205,6 +221,7 @@ fn soft_and_strong_blur_the_dm_list() {
     crate::video::install();
     let (mut app, _folder) = preview();
     dms(&mut app);
+    hide_people(&mut app);
     let sidebar = |app: &App| {
         let mut ui = Simulator::with_size(Settings::default(), app.shell.frame, app.view());
         let (width, height, pixels) = drawn(&mut ui);
@@ -272,7 +289,11 @@ fn plugins_hold_it_on_or_keep_it_off() {
     assert!(on(&app));
     let state = crate::privacy::state(&app);
     assert_eq!(state["why"], serde_json::json!(["plugin"]));
-    assert_eq!(state["surfaces"]["dms"], 2);
+    assert_eq!(state["surfaces"]["usernames"], 2);
+    assert!(
+        state["surfaces"].get("messages").is_none(),
+        "the chat stays readable"
+    );
     assert!(
         state["surfaces"].get("servers").is_none(),
         "the rail isn't covered"
@@ -321,7 +342,7 @@ fn notifications_say_only_that_something_came() {
     set(&mut app, Change::SilenceNotifications(true));
     assert_eq!(crate::privacy::notifications(&app), (true, true));
     assert!(crate::privacy::sounds_silenced(&app));
-    set(&mut app, Change::Cover(Surface::Notifications, false));
+    set(&mut app, Change::Cover(Detail::Notifications, false));
     assert_eq!(crate::privacy::notifications(&app), (true, false));
 }
 
@@ -345,29 +366,158 @@ fn a_keybind_toggles_it() {
     assert!(!on(&app));
 }
 
-/// The voice panel's button and the strip over the conversation turn it
-/// off; the strip goes with its switch.
+/// No strip over the conversation says it's on: a pill on the account card
+/// does, and its menu turns it off or opens its settings.
 #[test]
-fn the_strip_says_its_on_and_turns_it_off() {
+fn a_pill_on_the_account_card_says_its_on_and_no_strip_does() {
+    use crate::menus::MenuAct;
     let (mut app, _folder) = preview();
+    let strip = "Streamer mode is on: what it covers is hidden.";
+    assert!(
+        crate::privacy_notice::pill(app.ctx()).is_none(),
+        "none while off"
+    );
     privacy(&mut app, Event::Toggle);
-    assert!(shows(
-        &app,
-        "Streamer mode is on: what it covers is hidden."
+    assert!(
+        crate::privacy_notice::pill(app.ctx()).is_some(),
+        "the pill while on"
+    );
+    assert!(!present(&app, strip), "no strip over the chat");
+    assert!(app.privacy.toast.is_none(), "no toast for a hand's on");
+    let _ = app.update(Message::Privacy(Event::Menu));
+    let menu = app.win.menu.as_ref().expect("the pill's menu");
+    let keys: Vec<(&str, MenuAct)> = menu
+        .rows
+        .iter()
+        .map(|row| (row.key.as_str(), row.act.clone()))
+        .collect();
+    assert_eq!(
+        keys,
+        [("off", MenuAct::Streamer), ("settings", MenuAct::Streamer)]
+    );
+    // Its Turn off is the toggle; its Settings opens the page.
+    assert!(matches!(
+        crate::privacy_notice::choose("off"),
+        Message::Privacy(Event::Toggle)
     ));
+    let _ = app.update(crate::privacy_notice::choose("settings"));
+    assert!(present(&app, "WHAT TO HIDE"), "Settings > Streamer Mode");
+    let _ = app.update(crate::app::settings(SettingsEvent::Close));
+    privacy(&mut app, Event::Toggle);
+    assert!(
+        crate::privacy_notice::pill(app.ctx()).is_none(),
+        "gone with it"
+    );
+}
+
+/// A toast card in the corner says it came on by itself, with Turn off,
+/// and not when the person turned it on; it goes with streamer mode.
+#[test]
+fn a_toast_says_it_came_on_by_itself() {
+    let (mut app, _folder) = preview();
+    share(&mut app, true);
+    assert!(on(&app));
+    let toast = app.privacy.toast.as_ref().expect("the toast");
+    assert_eq!(toast.reason, "You're sharing your screen.");
+    assert!(present(&app, "Streamer mode on"));
+    assert!(present(&app, "You're sharing your screen."));
     interact(&mut app, |ui| {
-        ui.click("Turn off").expect("the strip's button");
+        ui.click("Turn off").expect("the toast's button");
     });
     assert!(!on(&app));
-    assert!(!present(
-        &app,
-        "Streamer mode is on: what it covers is hidden."
-    ));
+    assert!(
+        app.privacy.toast.as_ref().is_none_or(|toast| toast.going()),
+        "going with it"
+    );
+    share(&mut app, false);
+    app.privacy.toast = None;
+    // By hand, no toast.
     privacy(&mut app, Event::Toggle);
-    set(&mut app, Change::Banner(false));
-    assert!(on(&app));
-    assert!(!present(
-        &app,
-        "Streamer mode is on: what it covers is hidden."
-    ));
+    assert!(app.privacy.toast.is_none());
+    privacy(&mut app, Event::Toggle);
+    // Closed by its X: going; and the clock takes it off.
+    share(&mut app, true);
+    privacy(&mut app, Event::Dismiss);
+    assert!(
+        app.privacy
+            .toast
+            .as_ref()
+            .is_some_and(|toast| toast.going())
+    );
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    privacy(&mut app, Event::Tick);
+    assert!(app.privacy.toast.is_none(), "dropped once gone");
+}
+
+/// Messages are readable at the defaults; their own switch covers them.
+#[test]
+fn messages_stay_readable_until_their_switch_covers_them() {
+    let (mut app, _folder) = preview();
+    dms(&mut app);
+    set(&mut app, Change::Level(Level::Redacted));
+    set(&mut app, Change::BarColour("#ff00ff".into()));
+    privacy(&mut app, Event::Toggle);
+    let before = count(&app, MAGENTA);
+    set(&mut app, Change::Cover(Detail::Messages, true));
+    let after = count(&app, MAGENTA);
+    assert!(
+        after > before,
+        "Messages covers the text: {before} then {after}"
+    );
+    set(&mut app, Change::Cover(Detail::Messages, false));
+    assert_eq!(count(&app, MAGENTA), before, "readable again");
+}
+
+/// A display name that is the username goes with the usernames; another
+/// stays readable.
+#[test]
+fn a_name_that_is_the_username_is_hidden_with_the_usernames() {
+    let (mut app, _folder) = preview();
+    privacy(&mut app, Event::Toggle);
+    let ctx = app.ctx();
+    assert_eq!(
+        ctx.name_detail("riley.dev", Some("riley.dev")),
+        Detail::Usernames
+    );
+    assert_eq!(
+        ctx.name_detail("@Riley.Dev", Some("riley.dev")),
+        Detail::Usernames
+    );
+    assert_eq!(
+        ctx.name_detail("Riley", Some("riley.dev")),
+        Detail::DisplayNames
+    );
+    assert!(ctx.privacy.covers(Detail::Usernames));
+    assert!(!ctx.privacy.covers(Detail::DisplayNames));
+    set(&mut app, Change::Cover(Detail::DisplayNames, true));
+    let ctx = app.ctx();
+    assert_eq!(
+        ctx.name_detail("riley.dev", Some("riley.dev")),
+        Detail::DisplayNames
+    );
+}
+
+/// A profile's card has its details covered at the defaults, and shows
+/// them with the switch off.
+#[test]
+fn a_profile_card_covers_its_details_by_default() {
+    let (mut app, _folder) = preview();
+    let item = app.client.state().messages[0].item.clone();
+    let _ = app.update(Message::Timeline(crate::timeline::Event::OpenAuthor(
+        item.as_str().into(),
+    )));
+    assert!(app.profiles.card.is_some(), "their card");
+    set(&mut app, Change::Level(Level::Redacted));
+    set(&mut app, Change::BarColour("#ff00ff".into()));
+    let plain = count(&app, MAGENTA);
+    privacy(&mut app, Event::Toggle);
+    let covered = count(&app, MAGENTA);
+    assert!(
+        covered > plain,
+        "the card is covered: {plain} then {covered}"
+    );
+    set(&mut app, Change::Cover(Detail::Profiles, false));
+    set(&mut app, Change::Cover(Detail::Usernames, false));
+    let open = count(&app, MAGENTA);
+    assert!(open < covered, "its switches off: {open} of {covered}");
 }

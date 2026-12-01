@@ -1487,7 +1487,7 @@ impl<'c> crate::ctx::Ctx<'c> {
         }
         // Streamer mode covers an invite link as a spoiler is covered (in
         // the bar's ink when redacting); a click still follows it.
-        if let Some(look) = self.privacy.look(crate::privacy::Surface::Invites)
+        if let Some(look) = self.privacy.look(crate::privacy::Detail::Invites)
             && (run.link.as_deref().is_some_and(|link| {
                 let address = link.strip_prefix(links::LEAVE).unwrap_or(link);
                 crate::privacy::hidden_invite(address).is_some()
@@ -1502,6 +1502,36 @@ impl<'c> crate::ctx::Ctx<'c> {
                 .color(cover)
                 .background(cover)
                 .border(crate::style::round(3));
+        }
+        // Streamer mode covers a mention of a person like their name: a
+        // display name's cover, or a username's where the name is the
+        // username.
+        if let Some(user) = run
+            .link
+            .as_deref()
+            .and_then(|link| link.strip_prefix("yapfast:user/"))
+        {
+            let username = self
+                .state
+                .members
+                .as_ref()
+                .and_then(|members| members.as_ref().ok())
+                .and_then(|members| members.iter().find(|member| member.id == user))
+                .and_then(|member| member.username.as_deref());
+            if let Some(look) = self
+                .privacy
+                .look(self.name_detail(run.text.as_str(), username))
+            {
+                let cover = if look.level == crate::privacy::Level::Redacted {
+                    look.bar
+                } else {
+                    theme.sunken
+                };
+                return piece
+                    .color(cover)
+                    .background(cover)
+                    .border(crate::style::round(3));
+            }
         }
         #[cfg(feature = "plugins")]
         if let Some(tone) = run.tone {

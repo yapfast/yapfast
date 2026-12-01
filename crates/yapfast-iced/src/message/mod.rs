@@ -259,11 +259,13 @@ pub fn message_content<'a>(
                 },
             )
         });
-        content = content.push(if ctx.layout.collapse_long {
+        let body = if ctx.layout.collapse_long {
             folding(ctx, index, body)
         } else {
             body
-        });
+        };
+        // Streamer mode's Messages switch covers what's said.
+        content = content.push(ctx.cover(crate::privacy::Detail::Messages, body));
     }
     // A message a plugin sent says which, whatever the plugin draws.
     #[cfg(feature = "plugins")]
@@ -1131,11 +1133,14 @@ fn reply_line<'a>(
                 HEADER_AVATAR,
             )))
             .push(
-                text(format!("@{}", reply.author))
-                    .size(theme.type_size("names", 14.0))
-                    .font(theme.font("names", MEDIUM))
-                    .color(reply.color.map_or(theme.secondary, hex))
-                    .wrapping(text::Wrapping::None),
+                ctx.cover(
+                    crate::privacy::Detail::DisplayNames,
+                    text(format!("@{}", reply.author))
+                        .size(theme.type_size("names", 14.0))
+                        .font(theme.font("names", MEDIUM))
+                        .color(reply.color.map_or(theme.secondary, hex))
+                        .wrapping(text::Wrapping::None),
+                ),
             );
         // The tag the author wears, a little smaller than a message's.
         if let Some(tag) = ctx.state.cosmetics.tag(reply.tag.as_ref()) {
@@ -1202,10 +1207,13 @@ fn used_line<'a>(
 ) -> Element<'a, Message> {
     use crate::timeline::Event;
     let theme = ctx.look.theme;
-    let user = text(used.user.as_str())
-        .size(theme.type_size("names", 14.0))
-        .font(theme.font("names", MEDIUM))
-        .color(used.color.map_or(theme.secondary, hex));
+    let user = ctx.cover(
+        crate::privacy::Detail::DisplayNames,
+        text(used.user.as_str())
+            .size(theme.type_size("names", 14.0))
+            .font(theme.font("names", MEDIUM))
+            .color(used.color.map_or(theme.secondary, hex)),
+    );
     let user: Element<'a, Message> = if used.sender.is_empty() {
         user.into()
     } else {
@@ -1475,6 +1483,8 @@ fn author_line<'a>(
         ];
         crate::widgets::Hover::new(name, under).into()
     };
+    // Streamer mode covers the name with the display names.
+    let name = ctx.cover(crate::privacy::Detail::DisplayNames, name);
     let mut line = row![person_menu(ctx, index, message, name)]
         .spacing(8)
         .align_y(Alignment::Center);

@@ -364,7 +364,7 @@ impl<'a> View<'a> {
                 .into()
         } else {
             self.cx.cover(
-                crate::privacy::Surface::Invites,
+                crate::privacy::Detail::Invites,
                 text(link)
                     .color(theme.text)
                     .size(15)

@@ -26,14 +26,13 @@ use std::{
 };
 
 use iced::{
-    Alignment, Color, Element, Length, Padding, Rectangle, Size, Vector,
+    Alignment, Color, Element, Length, Padding, Size, Vector,
     widget::{Space, column, container, mouse_area, opaque, row, text},
 };
 use yapfast_core::plugins::{
     slots::{Drawn, Slot, Slots},
     ui::{Kind, PluginName, ToastCard},
 };
-use yapfast_iced_kit::widgets::{At, Hooks, Renderer, Stateless, Wrap};
 
 use crate::{
     app::{App, Message},
@@ -544,11 +543,20 @@ pub fn layer<'a>(ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
         .width(width)
         .align_x(Alignment::Center);
     let chip = chip(ctx, toasts, hidden);
+    // Streamer mode's own card (`privacy_notice`) stands nearest the
+    // corner's edge, as the newest.
+    let host = crate::privacy_notice::card(ctx, width);
     // The chip lies at the stack's far end from the corner's edge.
     if !corner.top()
         && let Some(chip) = &chip
     {
         stack = stack.push(chip(()));
+    }
+    let mut host = host;
+    if corner.top()
+        && let Some(card) = host.take()
+    {
+        stack = stack.push(card);
     }
     for one in placed {
         let card = card(
@@ -571,7 +579,10 @@ pub fn layer<'a>(ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
             (1.0 - one.shown_by) * SLIDE
         };
         let toward = if corner.top() { -slide } else { slide };
-        let card = nudge(card, Vector::new(0.0, toward));
+        let card = crate::nudge::nudge(card, Vector::new(0.0, toward));
+        stack = stack.push(card);
+    }
+    if let Some(card) = host.take() {
         stack = stack.push(card);
     }
     if corner.top()
@@ -745,7 +756,7 @@ fn card<'a>(
     };
     // Streamer mode covers what a toast says and who it's from; the card
     // itself still shows that one came.
-    let body = ctx.cover(crate::privacy::Surface::Notifications, body);
+    let body = ctx.cover(crate::privacy::Detail::Notifications, body);
     let shadow = theme.surface_shadow("toast", crate::style::raised_shadow());
     let border = theme.surface_border("toast", radius, 1.0, theme.menu_line);
     let face = container(body)
@@ -959,40 +970,4 @@ fn cut_to_lines(toasts: &Toasts, words: &str, room: f32, size: f32, font: iced::
     }
     kept.insert(at, cut.clone());
     cut
-}
-
-/// Its child drawn moved by `by`, for a card sliding in or out; where it
-/// takes the pointer stays.
-struct Nudge {
-    by: Vector,
-}
-
-/// `child` drawn moved by `by` ([`Nudge`]).
-fn nudge<'a, M: 'a>(child: impl Into<Element<'a, M>>, by: Vector) -> Element<'a, M> {
-    if by == Vector::ZERO {
-        return child.into();
-    }
-    Wrap::new(child, Nudge { by }).into()
-}
-
-impl<M> Hooks<M> for Nudge {
-    type State = Stateless;
-
-    fn draw(
-        &self,
-        _: &Stateless,
-        renderer: &mut Renderer,
-        _: At,
-        child: &mut dyn FnMut(&mut Renderer),
-    ) {
-        use iced::advanced::Renderer as _;
-        renderer.with_transformation(
-            iced::Transformation::translate(self.by.x, self.by.y),
-            |renderer| child(renderer),
-        );
-    }
-
-    fn draw_viewport(&self, _child: Rectangle, viewport: Rectangle) -> Rectangle {
-        viewport
-    }
 }

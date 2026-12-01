@@ -128,7 +128,7 @@ impl<'a> Page<'a> {
                 }
                 people = people.push(
                     self.cx.cover(
-                        crate::privacy::Surface::Account,
+                        crate::privacy::Detail::Account,
                         row![
                             self.cx
                                 .avatar(person.avatar.as_deref(), &person.name, 40.0, 20.0, 1.0),

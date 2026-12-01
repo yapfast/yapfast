@@ -1106,7 +1106,7 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
     let name = &header.name;
     let placeholder = if replying {
         "Write a reply".to_owned()
-    } else if header.direct && ctx.privacy.covers(crate::privacy::Surface::Dms) {
+    } else if header.direct && ctx.privacy.covers(crate::privacy::Detail::DisplayNames) {
         // Streamer mode keeps who a DM is with out of the field too.
         "Message".to_owned()
     } else {

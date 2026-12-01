@@ -65,7 +65,7 @@ impl<'a> Page<'a> {
         let card = form::card(
             theme,
             self.cx.cover(
-                crate::privacy::Surface::Account,
+                crate::privacy::Detail::Account,
                 row![
                     self.cx.face(
                         crate::pictures::Face::new(account.avatar.as_deref(), &account.name, 64.0)
