@@ -209,7 +209,17 @@ impl App {
                 ]
             }
             .height(Length::Fill);
-            column![navigation_body, foot.push(account)].into()
+            let foot = foot.push(account);
+            // See-through, the navigation has no ground of its own (below),
+            // so the foot takes the rail's, as it has while solid.
+            let foot: Element<'_, Message> = if self.theme.clear > 0.0 && !paned {
+                container(foot)
+                    .style(move |_| crate::style::fill(rail))
+                    .into()
+            } else {
+                foot.into()
+            };
+            column![navigation_body, foot].into()
         };
         let navigation_inner = if paned {
             crate::theme_art::pane(navigation_inner, self.ctx(), None)
