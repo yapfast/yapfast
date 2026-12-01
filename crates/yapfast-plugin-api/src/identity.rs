@@ -266,7 +266,7 @@ mod tests {
             banner: Some("https://example.test/b.png".into()),
             decoration: Some("data:image/png;base64,AAAA".into()),
             badges: (0..MAX_BADGES + 4).map(|n| format!("b{n}")).collect(),
-            theme_colours: Some([0x0100_0000, 0x1234_56]),
+            theme_colours: Some([0x0100_0000, 0x123456]),
             ..Identity::default()
         }
         .sanitized();

@@ -2,6 +2,11 @@
 
 use super::{members, *};
 
+/// A DM call that started ringing this account: the room, the caller (id
+/// and name) when known, and whether it is a group's call.
+#[cfg(feature = "plugins")]
+type RingingCall = (String, Option<(String, String)>, bool);
+
 impl Application {
     /// Tells Discord of the person's absence as the window reports it, with
     /// the plugins' say (`presence.idle_options`, with the plugin system):
@@ -212,7 +217,7 @@ impl Application {
             // quiet; plugins hear of it either way.
             let silent = self.state.do_not_disturb();
             #[cfg(feature = "plugins")]
-            let mut started: Vec<(String, Option<(String, String)>, bool)> = Vec::new();
+            let mut started: Vec<RingingCall> = Vec::new();
             for room in self.discord_index.rooms() {
                 #[cfg(feature = "plugins")]
                 let quiet = self.state.plugin_quiet_calls.contains(&room.id);
