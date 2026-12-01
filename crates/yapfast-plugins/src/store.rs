@@ -432,6 +432,24 @@ impl Store {
         write_atomically(&path, &text)
     }
 
+    /// Moves a plugin's pin to another commit, leaving the module, the
+    /// manifest and everything else the lock holds as it was: what adopting a
+    /// registry's re-pin of a module that didn't change does. A plugin the lock
+    /// doesn't hold, or one already at `rev`, is left alone.
+    pub fn repin(&self, plugin: &PluginId, rev: &str) -> Result<()> {
+        self.edit_lock(|lock| {
+            if let Some(entry) = lock
+                .get_mut("plugins")
+                .and_then(Value::as_object_mut)
+                .and_then(|plugins| plugins.get_mut(plugin.as_str()))
+                .and_then(Value::as_object_mut)
+            {
+                entry.insert("rev".to_owned(), Value::String(rev.to_owned()));
+            }
+            Ok(())
+        })
+    }
+
     /// Edits the lock file as JSON and writes it back in one step, leaving
     /// every field `edit` doesn't touch as it was: how safe mode keeps what it
     /// remembers beside what is installed. A missing file is an empty lock, and
@@ -1179,6 +1197,32 @@ mod tests {
             .plugins
             .remove(plugin)
             .expect("its entry")
+    }
+
+    /// A re-pin moves the commit the lock names and nothing else: the module,
+    /// the switch and the store address stay as they were.
+    #[test]
+    fn a_repin_moves_only_the_pin() {
+        let (_directory, mut store) = store();
+        let plugin = id("com.example.word-filter");
+        store
+            .install(&package("com.example.word-filter", "1.0.0", b"module"))
+            .expect("it installs");
+        store.set_enabled(&plugin, true).expect("it is turned on");
+        let before = store.lock().expect("a lock").plugins[&plugin].clone();
+        store
+            .repin(&plugin, &"f".repeat(40))
+            .expect("it is re-pinned");
+        let after = store.lock().expect("a lock").plugins[&plugin].clone();
+        assert_eq!(after.rev, "f".repeat(40));
+        assert_eq!(after.wasm_sha256, before.wasm_sha256);
+        assert_eq!(after.store, before.store);
+        assert!(after.enabled, "it stays on");
+        // A plugin the lock doesn't hold is left alone, without an error.
+        store
+            .repin(&id("com.example.other"), &"f".repeat(40))
+            .expect("nothing to move");
+        assert_eq!(store.lock().expect("a lock").plugins.len(), 1);
     }
 
     /// What the lock file costs on the interface thread with a catalog's worth

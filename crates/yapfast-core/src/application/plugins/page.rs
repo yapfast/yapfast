@@ -17,6 +17,7 @@ use crate::plugins::page::{
     self, Bulk, BulkRow, BulkState, Catalog, FetchError, Find, Helper, Progress, Request, Step,
 };
 use crate::plugins::spawn;
+use crate::plugins::store::Store;
 use std::sync::Arc;
 use yapfast_plugin_api::PluginId;
 use yapfast_plugin_api::capability::HostPattern;
@@ -817,7 +818,13 @@ impl Application {
                 for refused in &registry.refused {
                     tracing::warn!(%source, %refused, "the marketplace lists an entry Yapfast refused");
                 }
-                let installed = self.plugins_page().installed;
+                let mut installed = self.plugins_page().installed;
+                // A registry that re-pins every entry to its newest commit moves
+                // the pin of a plugin whose module is the one already running.
+                // That is no update: the lock follows the pin without a word.
+                if self.plugins_adopt_pins(&registry.adopted(&installed)) {
+                    installed = self.plugins_page().installed;
+                }
                 if let Some(warning) = registry.warnings(&installed).into_iter().next() {
                     self.state.notice = Some(warning);
                 }
@@ -829,6 +836,30 @@ impl Application {
                 self.plugin_page.registry = None;
             }
         }
+    }
+
+    /// Writes the commits a registry re-pinned unchanged modules to into the
+    /// lock, and says whether any was written.
+    fn plugins_adopt_pins(&self, pins: &[(String, String)]) -> bool {
+        let (false, Some(dir)) = (pins.is_empty(), self.plugin_safe.dir.as_deref()) else {
+            return false;
+        };
+        let Ok(store) = Store::open(dir) else {
+            return false;
+        };
+        let mut wrote = false;
+        for (plugin, rev) in pins {
+            let Ok(id) = PluginId::parse(plugin) else {
+                continue;
+            };
+            match store.repin(&id, rev) {
+                Ok(()) => wrote = true,
+                Err(error) => {
+                    tracing::warn!(%plugin, %error, "could not follow the registry's new pin");
+                }
+            }
+        }
+        wrote
     }
 
     /// Reads the marketplace when the page opens, once per time it is open. A
@@ -1889,6 +1920,36 @@ mod tests {
             );
             assert_eq!(view.installed.len(), usize::from(!reviewed));
         }
+    }
+
+    /// A registry that moves the pin of a module that didn't change is
+    /// followed in the lock; one whose module changed is left to the person.
+    #[test]
+    fn the_lock_follows_a_pin_moved_over_the_same_module() {
+        let directory = tempfile::tempdir().expect("a folder");
+        let mut store = Store::open(directory.path()).expect("a store");
+        let module = b"module".to_vec();
+        store
+            .install(&crate::plugins::store::Package {
+                id: PluginId::parse("com.example.word-filter").expect("a plugin id"),
+                source: "https://codeberg.org/ada/word-filter".into(),
+                path: String::new(),
+                reference: String::new(),
+                rev: "b".repeat(40),
+                manifest: r#"{"api":1,"id":"com.example.word-filter","name":"M","version":"1.4.0","wasm":"plugin.wasm"}"#.into(),
+                module,
+                icon: None,
+                assets: Vec::new(),
+            })
+            .expect("it installs");
+        let mut app = Application::default();
+        app.plugin_safe.dir = Some(directory.path().to_owned());
+        assert!(!app.plugins_adopt_pins(&[]), "nothing to follow");
+        let pin = ("com.example.word-filter".to_owned(), "a".repeat(40));
+        assert!(app.plugins_adopt_pins(&[pin]));
+        let lock = store.lock().expect("a lock");
+        let id = PluginId::parse("com.example.word-filter").expect("a plugin id");
+        assert_eq!(lock.plugins[&id].rev, "a".repeat(40));
     }
 
     /// A registry holding one plugin, for the page's own tests: the entries

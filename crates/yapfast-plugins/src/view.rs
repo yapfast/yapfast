@@ -215,6 +215,7 @@ impl Bridge {
                     source: entry.source.clone(),
                     path: entry.path.clone(),
                     commit: entry.rev.clone(),
+                    module_sha256: entry.wasm_sha256.clone(),
                     license: listed.manifest.license.clone().unwrap_or_default(),
                     capabilities: listed
                         .manifest
