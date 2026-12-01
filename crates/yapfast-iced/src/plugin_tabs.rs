@@ -23,16 +23,19 @@ use crate::pictures::Icon;
 use crate::style::rounded;
 use crate::widgets::{Drags, Pic, RightPress, scroll_view};
 
-/// The strip's height, as a browser's tab row and the original's 32 px strip
-/// with its tabs; the bookmarks row under it is lower.
-pub const HEIGHT: f32 = 36.0;
-const TAB_HEIGHT: f32 = 30.0;
+/// The strip's height, as the original's 32 px strip with its tabs; the
+/// bookmarks row under it is lower.
+pub const HEIGHT: f32 = 32.0;
+const TAB_HEIGHT: f32 = 26.0;
 const BOOKMARKS_HEIGHT: f32 = 28.0;
 const PILL_HEIGHT: f32 = 22.0;
-/// A tab's width at 100 percent, as the original's 12rem tab; a compact tab
-/// is its icon alone.
-const TAB_WIDTH: f32 = 184.0;
-const COMPACT_WIDTH: f32 = 44.0;
+/// The most a tab grows to at 100 percent: a tab is as wide as its icon and
+/// name, and a long name is cut with an ellipsis at this width.
+const TAB_MAX: f32 = 200.0;
+/// The gap between a tab's parts.
+const INNER_GAP: f32 = 6.0;
+/// A tab's padding on its right, when it has words.
+const END_PAD: f32 = 4.0;
 const GAP: f32 = 4.0;
 const PAD: f32 = 8.0;
 const ICON: u32 = 18;
@@ -115,13 +118,57 @@ pub fn height(app: &App, place: StripPlace) -> f32 {
     }
 }
 
-/// How wide one tab is: the strip's percent of Yapfast's width.
-fn tab_width(strip: &TabStrip, tab: &Tab) -> f32 {
-    if tab.compact {
-        COMPACT_WIDTH
+/// The most one tab grows to: the strip's percent of [`TAB_MAX`].
+fn tab_max(strip: &TabStrip) -> f32 {
+    TAB_MAX * f32::from(strip.width_percent) / 100.0
+}
+
+/// How wide `words` set, in the tab's own type.
+fn words_width(ctx: Ctx<'_>, words: &str) -> f32 {
+    use iced::advanced::{
+        graphics::text::Paragraph,
+        text::{self, LineHeight, Paragraph as _, Shaping, Wrapping},
+    };
+    let theme = ctx.look.theme;
+    Paragraph::with_text(text::Text {
+        content: words,
+        bounds: iced::Size::new(f32::INFINITY, f32::INFINITY),
+        size: theme.header_size(14.0).into(),
+        line_height: LineHeight::default(),
+        font: theme.font("body", MEDIUM),
+        align_x: text::Alignment::Default,
+        align_y: iced::alignment::Vertical::Top,
+        shaping: Shaping::Advanced,
+        wrapping: Wrapping::None,
+    })
+    .min_width()
+}
+
+/// How wide one tab is, for the drag's slots: what its parts add up to, up
+/// to the strip's most. The tab itself lays out by its content.
+fn tab_width(ctx: Ctx<'_>, strip: &TabStrip, tab: &Tab) -> f32 {
+    let (unread, mentions) = marks(ctx, tab);
+    let badge = RAIL_COUNT.height - 2.0 + INNER_GAP;
+    let mark = if mentions > 0 {
+        let words = count_badge(mentions).chars().count() as f32;
+        INNER_GAP + (words * 7.0 + RAIL_COUNT.pad * 2.0).max(RAIL_COUNT.height)
+    } else if unread && !tab.active {
+        INNER_GAP + DOT
     } else {
-        TAB_WIDTH * f32::from(strip.width_percent) / 100.0
+        0.0
+    };
+    let numbered = |side: Numbers| {
+        if strip.numbers == side { badge } else { 0.0 }
+    };
+    let mut width = PAD + numbered(Numbers::Left) + ICON as f32 + mark;
+    if tab.compact {
+        return width + PAD;
     }
+    width += INNER_GAP + words_width(ctx, &tab.label) + numbered(Numbers::Right) + END_PAD;
+    if strip.close_buttons && tab.closable {
+        width += INNER_GAP + CLOSE;
+    }
+    width.min(tab_max(strip))
 }
 
 /// The strip at `place`, or nothing: the tabs' row, scrolling sideways when
@@ -135,7 +182,7 @@ pub fn view<'a>(ctx: Ctx<'a>, tabs: &'a Tabs, place: StripPlace) -> Option<Eleme
     let theme = ctx.look.theme;
     let mut tabs_row = row![].spacing(GAP).align_y(iced::Alignment::Center);
     let dragging = tabs.dragging.as_ref();
-    let drop_at = dragging.and_then(|drag| drop_index(drag, strip));
+    let drop_at = dragging.and_then(|drag| drop_index(ctx, drag, strip));
     for (index, tab) in strip.tabs.iter().enumerate() {
         // The drop's mark: a bar in the accent before the slot the tab
         // would take.
@@ -211,17 +258,38 @@ pub fn view<'a>(ctx: Ctx<'a>, tabs: &'a Tabs, place: StripPlace) -> Option<Eleme
 
 /// Where the dragged tab would land: the slot whose left edge the pointer
 /// is nearest, among the strip's tabs.
-fn drop_index(drag: &Drag, strip: &TabStrip) -> Option<usize> {
+fn drop_index(ctx: Ctx<'_>, drag: &Drag, strip: &TabStrip) -> Option<usize> {
     let mut left = drag.left;
     let x = drag.at.x;
     for (index, tab) in strip.tabs.iter().enumerate() {
-        let width = tab_width(strip, tab) + GAP;
+        let width = tab_width(ctx, strip, tab) + GAP;
         if x < left + width / 2.0 {
             return Some(index);
         }
         left += width;
     }
     Some(strip.tabs.len())
+}
+
+/// The widths the strip's tabs take, in order, for the window's tests.
+#[cfg(test)]
+pub fn widths(app: &App) -> Vec<f32> {
+    let ctx = app.ctx();
+    strip(ctx)
+        .map(|(_, strip)| {
+            strip
+                .tabs
+                .iter()
+                .map(|tab| tab_width(ctx, strip, tab))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The most a tab grows to, for the window's tests.
+#[cfg(test)]
+pub fn most(app: &App) -> f32 {
+    strip(app.ctx()).map_or(0.0, |(_, strip)| tab_max(strip))
 }
 
 fn drop_mark<'a>(theme: &crate::theme::Theme) -> Element<'a, Message> {
@@ -367,7 +435,7 @@ fn tab_view<'a>(
     let theme = ctx.look.theme;
     let pointed = tabs.pointed.as_deref() == Some(tab.id.as_str());
     let dragged = tabs.dragging.as_ref().is_some_and(|drag| drag.id == tab.id);
-    let width = tab_width(strip, tab);
+    let width = tab_width(ctx, strip, tab);
     let (unread, mentions) = marks(ctx, tab);
     let ink = if tab.active || unread || mentions > 0 {
         theme.text
@@ -375,20 +443,19 @@ fn tab_view<'a>(
         theme.secondary
     };
     let ink = tab.colour.map_or(ink, crate::style::hex);
-    let mut inner = row![].spacing(6).align_y(iced::Alignment::Center);
+    let mut inner = row![].spacing(INNER_GAP).align_y(iced::Alignment::Center);
     if strip.numbers == Numbers::Left && index < 9 {
         inner = inner.push(number_badge(theme, index + 1));
     }
     inner = inner.push(face(ctx, plugin, tab, ink));
     if !tab.compact {
+        // The words, as wide as they are up to the tab's most, so the dot
+        // or count follows the name and the tab hugs its content.
         inner = inner.push(
-            container(
-                elide(tab.label.clone())
-                    .size(theme.header_size(14.0))
-                    .font(theme.font("body", MEDIUM))
-                    .color(ink),
-            )
-            .width(Length::Fill),
+            elide(tab.label.clone())
+                .size(theme.header_size(14.0))
+                .font(theme.font("body", MEDIUM))
+                .color(ink),
         );
         if mentions > 0 {
             inner = inner.push(mention_pill(theme, mentions));
@@ -398,7 +465,9 @@ fn tab_view<'a>(
         if strip.numbers == Numbers::Right && index < 9 {
             inner = inner.push(number_badge(theme, index + 1));
         }
-        if strip.close_buttons && tab.closable && (pointed || tab.active) {
+        // The X on every tab, as the original's, so a tab doesn't change
+        // width as the pointer passes and no gap is held for it.
+        if strip.close_buttons && tab.closable {
             let close = ctx
                 .look
                 .icon_button(
@@ -413,8 +482,6 @@ fn tab_view<'a>(
                 .ink(ink)
                 .below();
             inner = inner.push(close);
-        } else if strip.close_buttons && tab.closable {
-            inner = inner.push(Space::new().width(CLOSE));
         }
     } else if mentions > 0 {
         inner = inner.push(mention_pill(theme, mentions));
@@ -429,12 +496,12 @@ fn tab_view<'a>(
     let radius = theme.radius(6.0);
     let active = tab.active;
     let shell = container(inner)
-        .width(width)
+        .max_width(tab_max(strip))
         .height(TAB_HEIGHT)
         .padding(
             iced::Padding::ZERO
                 .left(PAD)
-                .right(if tab.compact { PAD } else { 4.0 }),
+                .right(if tab.compact { PAD } else { END_PAD }),
         )
         .align_y(iced::Alignment::Center)
         .style(move |_| {
@@ -606,13 +673,14 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::Drag(id, from, width, at, grab) => {
             // The strip's left edge, from where the tab was grabbed: the
             // tab's left less the tabs before it.
-            let before: f32 = strip(app.ctx())
+            let ctx = app.ctx();
+            let before: f32 = strip(ctx)
                 .map(|(_, strip)| {
                     strip
                         .tabs
                         .iter()
                         .take(from)
-                        .map(|tab| tab_width(strip, tab) + GAP)
+                        .map(|tab| tab_width(ctx, strip, tab) + GAP)
                         .sum()
                 })
                 .unwrap_or_default();
@@ -641,7 +709,8 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             let Some(drag) = app.plugin_tabs.dragging.take() else {
                 return Task::none();
             };
-            let to = strip(app.ctx()).and_then(|(_, strip)| drop_index(&drag, strip));
+            let ctx = app.ctx();
+            let to = strip(ctx).and_then(|(_, strip)| drop_index(ctx, &drag, strip));
             if let Some(to) = to {
                 // Dropped past itself: the slot after the tab's own counts
                 // the tab's leaving.

@@ -93,6 +93,27 @@ fn a_plugins_tab_strip_draws_and_a_tab_opens_its_room() {
         "a compact tab is its face alone"
     );
     assert!(shows(&app, "Marked Four"));
+    // A tab is as wide as its icon and name, not a fixed slot; a compact
+    // one is its icon alone.
+    let widths = crate::plugin_tabs::widths(&app);
+    let most = crate::plugin_tabs::most(&app);
+    assert_eq!(widths.len(), 3);
+    assert!(widths[0] < most - 40.0, "{widths:?} within {most}");
+    assert!(widths[2] < widths[0] - 30.0, "{widths:?}");
+    // A long name stops at the most.
+    ask(
+        &mut app,
+        Pref::Tabs(Some(TabStrip {
+            tabs: vec![tab(
+                "t1",
+                "A channel name that is far too long to fit in one tab",
+                Some(&open),
+            )],
+            ..strip.clone()
+        })),
+    );
+    assert_eq!(crate::plugin_tabs::widths(&app), vec![most]);
+    ask(&mut app, Pref::Tabs(Some(strip.clone())));
     // A click on the second tab opens its room at once.
     let _ = crate::plugin_tabs::update(
         &mut app,
@@ -129,19 +150,20 @@ fn a_plugins_tab_strip_draws_and_a_tab_opens_its_room() {
     assert!(crate::plugin_tabs::shown(&app, StripPlace::Bottom));
     assert!(shows(&app, "Tabby One"));
     // A drag from the first slot past the second lands at index 1.
+    let first = crate::plugin_tabs::widths(&app)[0];
     let _ = crate::plugin_tabs::update(
         &mut app,
         crate::plugin_tabs::Event::Drag(
             "t1".into(),
             0,
-            184.0,
+            first,
             iced::Point::new(100.0, 20.0),
             iced::Point::new(20.0, 10.0),
         ),
     );
     let _ = crate::plugin_tabs::update(
         &mut app,
-        crate::plugin_tabs::Event::DragAt(iced::Point::new(100.0 + 184.0 + 60.0, 20.0)),
+        crate::plugin_tabs::Event::DragAt(iced::Point::new(100.0 + first + 60.0, 20.0)),
     );
     let _ = crate::plugin_tabs::update(&mut app, crate::plugin_tabs::Event::Drop);
     // Cleared, nothing of it stays.
