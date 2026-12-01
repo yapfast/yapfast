@@ -224,6 +224,15 @@ impl yapfast_iced::Desktop for Shell {
             .map(|pointer| Box::new(pointer) as Box<dyn yapfast_iced::PointerAt>)
     }
 
+    fn blur_behind(
+        &self,
+        window: &dyn yapfast_iced::Window,
+        backdrop: Option<yapfast_iced::Backdrop>,
+        fresh: bool,
+    ) -> Option<bool> {
+        crate::blur::ask(window, backdrop, fresh)
+    }
+
     #[cfg(target_os = "linux")]
     fn decorate(&self, window: &dyn yapfast_iced::Window, tell: Tell) {
         watch_wayland_drops(window, tell);

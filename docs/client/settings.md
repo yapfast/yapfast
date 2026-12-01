@@ -189,7 +189,8 @@ recording. Each change is kept at once in
   The theme's Draw text glow switch turns off the soft edge a theme puts
   round text, which is drawing rather than data: the shadow, the outline
   and the ink stay. Then the system title bar's switch, where Yapfast can
-  draw its own, and the profile switches, which the core is told of. The
+  draw its own, the see-through window (see
+  [The window and the desktop](window.md)), and the profile switches, which the core is told of. The
   last, "Show connections on profile cards" (off by default), is the
   window's alone: the floating card lists the connections the profile
   already carries. The member list's own section has Show activity cards,
