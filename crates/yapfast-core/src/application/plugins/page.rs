@@ -95,13 +95,32 @@ fn bulk_done(state: &BulkState) -> bool {
     )
 }
 
+impl PageState {
+    /// Sets the rows of a selection's run as they are, for the window's tests
+    /// to draw each state a run passes through without fetching anything.
+    #[doc(hidden)]
+    pub fn show_bulk_rows(&mut self, rows: Vec<BulkRow>, turn_on: bool) {
+        self.bulk = Some(BulkRun {
+            rows,
+            queue: std::collections::VecDeque::new(),
+            turn_on,
+        });
+    }
+}
+
 /// What a fetch the page started is for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ask {
-    Install { id: String },
-    Update { id: String },
+    Install {
+        id: String,
+    },
+    Update {
+        id: String,
+    },
     /// One of a selection's: no review of its own, the selection's was read.
-    Bulk { id: String },
+    Bulk {
+        id: String,
+    },
 }
 
 impl Ask {
@@ -455,18 +474,10 @@ impl Application {
         }
         if self.state.plugins.is_none() {
             let why = self.plugins_unavailable("no repository can be read");
-            self.plugin_page
-                .progress
-                .insert(id, Progress::Failed(why.clone()));
-            self.plugin_page.find = Find::Failed {
-                url,
-                error: FetchError::Unavailable(why),
-            };
+            self.plugin_page.progress.insert(id, Progress::Failed(why));
             return;
         }
-        self.plugin_page
-            .progress
-            .insert(id, Progress::Fetching);
+        self.plugin_page.progress.insert(id, Progress::Fetching);
         self.plugin_page.asks.insert(url.clone(), ask);
         if let Some(plugins) = self.state.plugins.as_mut() {
             plugins.fetch(url);
@@ -488,13 +499,12 @@ impl Application {
         self.plugin_page
             .progress
             .insert(id.clone(), Progress::Failed(why.clone()));
-        if matches!(ask, Ask::Bulk { .. }) {
-            if let Some(run) = self.plugin_page.bulk.as_mut() {
-                run.state(&id, BulkState::Failed(why));
-            }
-            return;
+        // A selection's reason is in its summary, and a single install's on
+        // its row: the page itself has nothing new in it, where the person
+        // may be scrolled to somewhere else.
+        if let Some(run) = self.plugin_page.bulk.as_mut() {
+            run.state(&id, BulkState::Failed(why));
         }
-        self.plugin_page.find = Find::Failed { url, error };
     }
 
     /// What a fetch found, or why it found nothing: the notice's answer.
@@ -573,7 +583,10 @@ impl Application {
                 .capabilities
                 .iter()
                 .any(|capability| !entry.capabilities.contains(capability))
-                || review.network.iter().any(|host| !entry.network.contains(host));
+                || review
+                    .network
+                    .iter()
+                    .any(|host| !entry.network.contains(host));
             if more {
                 self.plugins_fetch_failed(
                     Some(&ask),
@@ -636,9 +649,7 @@ impl Application {
             && matches!(ask, Ask::Install { .. })
             && !review.risky()
         {
-            if self.plugins_install_fetched(&fetched, &id, effects) {
-                self.state.notice = Some(format!("Installed {}", review.name));
-            }
+            self.plugins_install_fetched(&fetched, &id, effects);
             return;
         }
         if ask.is_update() {
@@ -1004,27 +1015,12 @@ impl Application {
         let Some(fetched) = self.plugin_page.fetched.clone() else {
             return;
         };
-        let review = fetched.review();
-        let id = review.id;
-        let listed = self.plugin_page.progress.contains_key(&id);
-        let updating = self
-            .plugins_page()
-            .installed
-            .iter()
-            .any(|installed| installed.id == id);
+        let id = fetched.review().id;
         // Nothing turns on from a single install: its row offers the switch.
         let mut effects = Vec::new();
         if self.plugins_install_fetched(&fetched, &id, &mut effects) {
             self.plugin_page.find = Find::Idle;
             self.plugin_page.fetched = None;
-            // The row says so too, but the page may be scrolled elsewhere.
-            if listed {
-                self.state.notice = Some(format!(
-                    "{} {}",
-                    if updating { "Updated" } else { "Installed" },
-                    review.name
-                ));
-            }
             return;
         }
         let why = match self.plugin_page.progress.get(&id) {
@@ -1094,9 +1090,11 @@ impl Application {
             let Some(run) = self.plugin_page.bulk.as_mut() else {
                 return;
             };
-            if run.rows.iter().any(|row| {
-                matches!(row.state, BulkState::Fetching | BulkState::Installing)
-            }) {
+            if run
+                .rows
+                .iter()
+                .any(|row| matches!(row.state, BulkState::Fetching | BulkState::Installing))
+            {
                 return;
             }
             let Some(id) = run.queue.pop_front() else {
@@ -1639,7 +1637,10 @@ mod tests {
     /// Asks as the marketplace row does, without the fetch: the answer is the
     /// test's.
     fn asked(app: &mut Application, fetched: &installing::Fetched, ask: Ask) -> String {
-        let url = format!("https://codeberg.org/ada/sample@{}#{}", fetched.rev, fetched.id);
+        let url = format!(
+            "https://codeberg.org/ada/sample@{}#{}",
+            fetched.rev, fetched.id
+        );
         app.plugin_page
             .progress
             .insert(ask.id().to_owned(), Progress::Fetching);
@@ -1699,7 +1700,6 @@ mod tests {
             Some(&Progress::Installed)
         );
         assert!(matches!(view.find, Find::Idle));
-        assert_eq!(app.state.notice.as_deref(), Some("Installed Alpha"));
     }
 
     /// Several installs are asked for while browsing: their reviews wait their

@@ -26,7 +26,7 @@ use iced::{
 #[cfg(feature = "plugins")]
 use yapfast_core::plugins::page::{
     self, Advanced, Catalog, FetchError, Find, Helper, Installed, Listing, Origin, Permission,
-    Request, Step, Tone,
+    Progress, Request, Step, Tone,
 };
 #[cfg(feature = "plugins")]
 use yapfast_core::plugins::settings::{
@@ -34,6 +34,9 @@ use yapfast_core::plugins::settings::{
 };
 #[cfg(feature = "plugins")]
 use yapfast_iced_kit::theme_page as theme_kit;
+
+#[cfg(feature = "plugins")]
+mod modals;
 
 #[cfg(feature = "plugins")]
 use super::Event;
@@ -151,6 +154,21 @@ pub struct PluginPage {
     pub resetting: bool,
     /// Which of the devtools' views shows on a plugin's page.
     pub dev_tab: DevTab,
+    /// The marketplace's (or Installed's) pick mode is on: each row has a
+    /// box, and a bar at the foot says what to do with the ticked ones.
+    pub selecting: bool,
+    /// The plugins ticked, by id.
+    pub picked: BTreeSet<String>,
+    /// The one ticked last, which a click with Shift held ticks the range
+    /// from.
+    pub last_picked: Option<String>,
+    /// The review of everything ticked is open, before Install all.
+    pub bulk_review: bool,
+    /// The installs a review starts leave the plugins off (turned on after
+    /// installing unless ticked here).
+    pub bulk_leave_off: bool,
+    /// Uninstalling the ticked plugins is asked first.
+    pub bulk_uninstalling: bool,
     /// The red install dialog's box, ticked: a plugin asking for a powerful
     /// permission installs only once the person said they understand.
     pub powerful_confirmed: bool,
@@ -183,6 +201,24 @@ impl PluginPage {
     /// Drops the kept copy, so the next draw asks the runtime again.
     pub fn forget(&self) {
         self.view.borrow_mut().take();
+    }
+
+    /// Leaves pick mode, with nothing ticked and no question about the ticked
+    /// ones open.
+    pub fn leave_picking(&mut self) {
+        self.selecting = false;
+        self.picked.clear();
+        self.last_picked = None;
+        self.bulk_review = false;
+        self.bulk_uninstalling = false;
+    }
+
+    /// Whether one of the page's own dialogs is open: Escape closes it first.
+    pub fn asking(&self, app: &yapfast_core::application::Application) -> bool {
+        self.bulk_review
+            || self.bulk_uninstalling
+            || matches!(app.plugin_page.find, Find::Review(_))
+            || app.plugin_page.bulk.is_some()
     }
 }
 
@@ -308,6 +344,39 @@ pub enum PluginEvent {
     Find,
     Confirm,
     Cancel,
+    /// Stores what Install said yes to: sent a moment after it, so the row
+    /// says Installing before the write holds the window.
+    Write,
+    /// The marketplace's or Installed's pick mode, on or off.
+    Select(bool),
+    /// A box ticked or unticked; with Shift held it ticks the range from
+    /// the last one.
+    Pick(String),
+    /// Ticks every plugin the list shows now.
+    PickShown,
+    /// Unticks them all.
+    ClearPicks,
+    /// Opens or closes the review of what is ticked.
+    BulkReview(bool),
+    /// The review's "Turn them on after installing" box.
+    BulkTurnOn(bool),
+    /// Install all, from the review of what is ticked.
+    BulkInstall,
+    /// Stops what the run has not started, or dismisses its summary.
+    EndBulk,
+    /// Turns the ticked installed plugins on or off.
+    BulkSet(bool),
+    /// Updates the ticked installed plugins.
+    BulkUpdate,
+    /// Asks, or stops asking, before uninstalling the ticked ones.
+    AskBulkUninstall(bool),
+    /// Uninstalls them, with their data when asked.
+    BulkUninstall {
+        delete_data: bool,
+    },
+    /// Advanced's switch for installing what asks for nothing risky without a
+    /// review.
+    SetSkipReview(bool),
     /// Opens the system picker for a plugin's `.wasm` file.
     ChooseWasm,
     /// Opens the system picker for a local plugin repository.
@@ -677,8 +746,14 @@ impl Settings {
                 }
                 PluginEvent::Opened(open) => {
                     cx.plugin_request(if open { Request::Open } else { Request::Close });
+                    if open {
+                        cx.plugin_request(Request::SkipReview(cx.layout.plugin_skip_review));
+                    } else {
+                        self.plugins.leave_picking();
+                    }
                 }
                 PluginEvent::Tab(tab) => {
+                    self.plugins.leave_picking();
                     self.plugins.tab = tab;
                     if tab == Tab::Marketplace && !self.plugins.asked {
                         self.plugins.asked = true;
@@ -858,12 +933,89 @@ impl Settings {
                     }
                 }
                 PluginEvent::Confirm => {
+                    // The row says Installing at once, wherever the page is
+                    // scrolled to and whichever tab is open: nothing here moves
+                    // the person. The write follows as `Write`.
                     self.plugins.powerful_confirmed = false;
                     cx.plugin_request(Request::Confirm);
-                    if matches!(cx.client.app.plugins_page().find, Find::Idle) {
+                }
+                PluginEvent::Write => {
+                    cx.plugin_request(Request::Write);
+                    if self.plugins.tab == Tab::FromUrl
+                        && matches!(cx.client.app.plugins_page().find, Find::Idle)
+                    {
                         self.plugins.url.clear();
-                        self.plugins.tab = Tab::Installed;
                     }
+                }
+                PluginEvent::Select(on) => {
+                    self.plugins.leave_picking();
+                    self.plugins.selecting = on;
+                }
+                PluginEvent::Pick(id) => self.pick(&id, cx),
+                PluginEvent::PickShown => {
+                    let shown = self.shown_ids(cx);
+                    self.plugins.last_picked = shown.last().cloned();
+                    self.plugins.picked.extend(shown);
+                }
+                PluginEvent::ClearPicks => {
+                    self.plugins.picked.clear();
+                    self.plugins.last_picked = None;
+                }
+                PluginEvent::BulkReview(open) => {
+                    self.plugins.bulk_review = open && !self.plugins.picked.is_empty();
+                    self.plugins.powerful_confirmed = false;
+                }
+                PluginEvent::BulkTurnOn(on) => self.plugins.bulk_leave_off = !on,
+                PluginEvent::BulkInstall => {
+                    // In the order the list shows them, which is the order they
+                    // go in.
+                    let ids: Vec<String> = self
+                        .shown_ids(cx)
+                        .into_iter()
+                        .filter(|id| self.plugins.picked.contains(id))
+                        .collect();
+                    if !ids.is_empty() {
+                        cx.plugin_request(Request::InstallMany {
+                            plugins: ids,
+                            turn_on: !self.plugins.bulk_leave_off,
+                        });
+                    }
+                    self.plugins.powerful_confirmed = false;
+                    self.plugins.leave_picking();
+                }
+                PluginEvent::EndBulk => cx.plugin_request(Request::EndBulk),
+                PluginEvent::BulkSet(enabled) => {
+                    for id in std::mem::take(&mut self.plugins.picked) {
+                        cx.plugin_request(Request::SetEnabled {
+                            plugin: id,
+                            enabled,
+                        });
+                    }
+                    self.plugins.last_picked = None;
+                }
+                PluginEvent::BulkUpdate => {
+                    let ids: Vec<String> = std::mem::take(&mut self.plugins.picked)
+                        .into_iter()
+                        .collect();
+                    cx.plugin_request(Request::UpdateMany { plugins: ids });
+                    self.plugins.leave_picking();
+                }
+                PluginEvent::AskBulkUninstall(asking) => {
+                    self.plugins.bulk_uninstalling = asking && !self.plugins.picked.is_empty();
+                }
+                PluginEvent::BulkUninstall { delete_data } => {
+                    for id in std::mem::take(&mut self.plugins.picked) {
+                        cx.plugin_request(Request::Uninstall {
+                            plugin: id,
+                            delete_data,
+                        });
+                    }
+                    self.plugins.leave_picking();
+                }
+                PluginEvent::SetSkipReview(on) => {
+                    cx.layout.plugin_skip_review = on;
+                    cx.keep("plugin_skip_review", on);
+                    cx.plugin_request(Request::SkipReview(on));
                 }
                 PluginEvent::Cancel => {
                     self.plugins.powerful_confirmed = false;
@@ -1016,6 +1168,69 @@ impl Settings {
             // after every change the runtime may have answered.
             self.keep_form(cx);
         }
+    }
+
+    #[cfg(feature = "plugins")]
+    /// The plugins a box can be ticked for in the list as it shows now, in
+    /// the order it shows them: the marketplace's that aren't installed or on
+    /// their way, or every installed one that matches the search.
+    fn shown_ids(&self, cx: &Cx<'_>) -> Vec<String> {
+        let view = cx.client.app.plugins_page();
+        match self.plugins.tab {
+            Tab::Marketplace => match &view.catalog {
+                Catalog::Ready(listings) => matching_listings(
+                    listings,
+                    &cx.layout.plugin_market_tags,
+                    &self.plugins.query,
+                    MarketSort::of(&cx.layout.plugin_market_sort),
+                )
+                .into_iter()
+                .filter(|listing| pickable(&view, &listing.id))
+                .map(|listing| listing.id.clone())
+                .collect(),
+                _ => Vec::new(),
+            },
+            Tab::Installed => {
+                let matching: Vec<&Installed> = view
+                    .installed
+                    .iter()
+                    .filter(|plugin| installed_matches(plugin, &self.plugins.installed_search))
+                    .collect();
+                let (on, off) = grouped(matching, Sort::of(&cx.layout.plugin_sort));
+                on.into_iter()
+                    .chain(off)
+                    .map(|plugin| plugin.id.clone())
+                    .collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    #[cfg(feature = "plugins")]
+    /// A box ticked or unticked. With Shift held, the ones between this and
+    /// the last one touched take its new state too.
+    fn pick(&mut self, id: &str, cx: &Cx<'_>) {
+        let ticking = !self.plugins.picked.contains(id);
+        let mut range = vec![id.to_owned()];
+        if cx.modifiers.shift()
+            && let Some(last) = self.plugins.last_picked.clone()
+        {
+            let shown = self.shown_ids(cx);
+            if let (Some(from), Some(to)) = (
+                shown.iter().position(|each| *each == last),
+                shown.iter().position(|each| each == id),
+            ) {
+                range = shown[from.min(to)..=from.max(to)].to_vec();
+            }
+        }
+        for each in range {
+            if ticking {
+                self.plugins.picked.insert(each);
+            } else {
+                self.plugins.picked.remove(&each);
+            }
+        }
+        self.plugins.last_picked = Some(id.to_owned());
     }
 
     /// Hands an edit to the runtime, for the open plugin.
@@ -1258,19 +1473,6 @@ impl<'a> Page<'a> {
             parts.push(line);
         }
         parts.push(self.tabs());
-        // An install or update asked from the marketplace or a plugin's row
-        // shows its progress and review here, over whichever tab is open: the
-        // person pressed a button on this tab and the answer is on it.
-        if self.s.plugins.tab != Tab::FromUrl && !matches!(view.find, Find::Idle) {
-            parts.push(form::card(
-                theme,
-                form::group(find_status(
-                    theme,
-                    &view.find,
-                    self.s.plugins.powerful_confirmed,
-                )),
-            ));
-        }
         match self.s.plugins.tab {
             Tab::Installed => parts.extend(self.plugin_installed_tab(theme, &view)),
             Tab::Marketplace => parts.extend(self.marketplace_tab(theme, &view)),
@@ -1347,34 +1549,56 @@ impl<'a> Page<'a> {
         }
         let sort = Sort::of(&self.cx.layout.plugin_sort);
         let sorting = self.s.plugins.dropdown.as_deref() == Some("sort");
-        parts.push(
-            row![
-                container(form::note(theme, counted)).width(Length::Fill),
-                text("Sort by").size(13).color(theme.muted),
-                form::dropdown(
-                    Sort::ALL
-                        .iter()
-                        .map(|sort| sort.label().to_owned())
-                        .collect(),
-                    Sort::ALL.iter().position(|each| *each == sort),
-                    sorting,
-                    plugin_message(PluginEvent::Dropdown(if sorting {
-                        None
-                    } else {
-                        Some("sort".to_owned())
-                    })),
-                    |index| {
-                        plugin_message(PluginEvent::SortInstalled(
-                            Sort::ALL.get(index).copied().unwrap_or_default(),
-                        ))
-                    },
-                )
-                .width(Length::Fixed(SELECT_WIDTH))
-                .view(look),
-            ]
+        let selecting = self.s.plugins.selecting;
+        let mut line = row![container(form::note(theme, counted)).width(Length::Fill)]
             .spacing(8)
-            .align_y(Alignment::Center)
-            .into(),
+            .align_y(Alignment::Center);
+        if selecting && !matching.is_empty() {
+            line = line.push(
+                controls::action(
+                    theme,
+                    format!("Select all shown ({})", matching.len()),
+                    ActionKind::Plain,
+                    Some(plugin_message(PluginEvent::PickShown)),
+                )
+                .small(),
+            );
+        }
+        line = line.push(controls::action(
+            theme,
+            if selecting { "Done" } else { "Select" },
+            if selecting {
+                ActionKind::Primary
+            } else {
+                ActionKind::Plain
+            },
+            Some(plugin_message(PluginEvent::Select(!selecting))),
+        ));
+        parts.push(
+            line.push(text("Sort by").size(13).color(theme.muted))
+                .push(
+                    form::dropdown(
+                        Sort::ALL
+                            .iter()
+                            .map(|sort| sort.label().to_owned())
+                            .collect(),
+                        Sort::ALL.iter().position(|each| *each == sort),
+                        sorting,
+                        plugin_message(PluginEvent::Dropdown(if sorting {
+                            None
+                        } else {
+                            Some("sort".to_owned())
+                        })),
+                        |index| {
+                            plugin_message(PluginEvent::SortInstalled(
+                                Sort::ALL.get(index).copied().unwrap_or_default(),
+                            ))
+                        },
+                    )
+                    .width(Length::Fixed(SELECT_WIDTH))
+                    .view(look),
+                )
+                .into(),
         );
         if matching.is_empty() {
             parts.push(list_card(
@@ -1417,6 +1641,21 @@ impl<'a> Page<'a> {
                 page,
                 heavy(&plugin.usage, cpu_mark, memory_mark),
             );
+            let row: Element<'a, Message> = if selecting {
+                let ticked = self.s.plugins.picked.contains(&plugin.id);
+                iced::widget::row![
+                    button(look.checkbox(ticked, false))
+                        .padding(0)
+                        .on_press(plugin_message(PluginEvent::Pick(plugin.id.clone())))
+                        .style(controls::ink_style(Color::TRANSPARENT, Color::TRANSPARENT)),
+                    container(row).width(Length::Fill),
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center)
+                .into()
+            } else {
+                row
+            };
             // The activity a plugin shows on the profile, which everyone
             // sees, is said under it here, where it can be turned off.
             match showing.filter(|shown| shown.plugin.as_str() == plugin.id) {
@@ -1434,20 +1673,7 @@ impl<'a> Page<'a> {
         };
         // Plugins that are on come first, under their own heading; the rest
         // follow in their own group.
-        let (mut on, mut off): (Vec<&Installed>, Vec<&Installed>) =
-            matching.into_iter().partition(|plugin| plugin.enabled);
-        // The view lists them by id; a sort by what they cost puts the most
-        // first, and ties keep that order.
-        for group in [&mut on, &mut off] {
-            match sort {
-                Sort::Name => group.sort_by_cached_key(|plugin| plugin.name.to_lowercase()),
-                Sort::CpuNow => {
-                    group.sort_by_key(|plugin| std::cmp::Reverse(plugin.usage.recent_cpu));
-                }
-                Sort::Memory => group.sort_by_key(|plugin| std::cmp::Reverse(plugin.usage.memory)),
-                Sort::CpuTotal => group.sort_by_key(|plugin| std::cmp::Reverse(plugin.usage.cpu)),
-            }
-        }
+        let (on, off) = grouped(matching, sort);
         for (heading, group) in [("TURNED ON", on), ("TURNED OFF", off)] {
             if group.is_empty() {
                 continue;
@@ -1530,9 +1756,20 @@ impl<'a> Page<'a> {
             &self.s.plugins.search,
             PluginEvent::Search,
         );
+        let selecting = self.s.plugins.selecting;
         let mut parts = vec![
             row![
                 container(search).width(Length::Fill),
+                controls::action(
+                    theme,
+                    if selecting { "Done" } else { "Select" },
+                    if selecting {
+                        ActionKind::Primary
+                    } else {
+                        ActionKind::Plain
+                    },
+                    Some(plugin_message(PluginEvent::Select(!selecting))),
+                ),
                 theme_kit::view_toggle(
                     theme,
                     cards,
@@ -1563,7 +1800,7 @@ impl<'a> Page<'a> {
                     &self.s.plugins.query,
                     sort,
                 );
-                parts.push(self.market_bar(theme, listings, matching.len()));
+                parts.push(self.market_bar(theme, listings, matching.len(), view));
                 if matching.is_empty() {
                     parts.push(form::note(theme, "No plugin in the marketplace matches."));
                 } else if cards {
@@ -1608,7 +1845,13 @@ impl<'a> Page<'a> {
     /// The line over the marketplace's list, as the Installed tab's: how many
     /// show, then what narrows and orders them in the same dropdowns.
     #[cfg(feature = "plugins")]
-    fn market_bar(self, theme: &Theme, listings: &[Listing], shown: usize) -> Element<'a, Message> {
+    fn market_bar(
+        self,
+        theme: &Theme,
+        listings: &[Listing],
+        shown: usize,
+        view: &page::View,
+    ) -> Element<'a, Message> {
         let look = self.cx.look;
         let layout = self.cx.layout;
         let total = listings
@@ -1662,34 +1905,61 @@ impl<'a> Page<'a> {
             .view(look);
         let sort = MarketSort::of(&layout.plugin_market_sort);
         let sorting = self.s.plugins.dropdown.as_deref() == Some("market-sort");
-        row![
-            container(form::note(theme, counted)).width(Length::Fill),
-            tags_button,
-            text("Sort by").size(13).color(theme.muted),
-            form::dropdown(
-                MarketSort::ALL
-                    .iter()
-                    .map(|sort| sort.label().to_owned())
-                    .collect(),
-                MarketSort::ALL.iter().position(|each| *each == sort),
-                sorting,
-                plugin_message(PluginEvent::Dropdown(if sorting {
-                    None
-                } else {
-                    Some("market-sort".to_owned())
-                })),
-                |index| {
-                    plugin_message(PluginEvent::SortMarket(
-                        MarketSort::ALL.get(index).copied().unwrap_or_default(),
-                    ))
-                },
+        let pickable_shown = self
+            .s
+            .plugins
+            .selecting
+            .then(|| {
+                matching_listings(
+                    listings,
+                    on,
+                    &self.s.plugins.query,
+                    MarketSort::of(&layout.plugin_market_sort),
+                )
+                .into_iter()
+                .filter(|listing| pickable(view, &listing.id))
+                .count()
+            })
+            .filter(|count| *count > 0);
+        let mut line = row![container(form::note(theme, counted)).width(Length::Fill)]
+            .spacing(8)
+            .align_y(Alignment::Center);
+        if let Some(count) = pickable_shown {
+            line = line.push(
+                controls::action(
+                    theme,
+                    format!("Select all shown ({count})"),
+                    ActionKind::Plain,
+                    Some(plugin_message(PluginEvent::PickShown)),
+                )
+                .small(),
+            );
+        }
+        line.push(tags_button)
+            .push(text("Sort by").size(13).color(theme.muted))
+            .push(
+                form::dropdown(
+                    MarketSort::ALL
+                        .iter()
+                        .map(|sort| sort.label().to_owned())
+                        .collect(),
+                    MarketSort::ALL.iter().position(|each| *each == sort),
+                    sorting,
+                    plugin_message(PluginEvent::Dropdown(if sorting {
+                        None
+                    } else {
+                        Some("market-sort".to_owned())
+                    })),
+                    |index| {
+                        plugin_message(PluginEvent::SortMarket(
+                            MarketSort::ALL.get(index).copied().unwrap_or_default(),
+                        ))
+                    },
+                )
+                .width(Length::Fixed(SORT_WIDTH))
+                .view(look),
             )
-            .width(Length::Fixed(SORT_WIDTH))
-            .view(look),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center)
-        .into()
+            .into()
     }
 
     /// The listings shown, each with what its row or card draws: its icon
@@ -1708,6 +1978,17 @@ impl<'a> Page<'a> {
                     .as_deref()
                     .and_then(|url| self.cx.picture(url, ICON, ICON, true)),
                 installed: view.plugin(&listing.id).is_some(),
+                enabled: view
+                    .plugin(&listing.id)
+                    .is_some_and(|plugin| plugin.enabled),
+                progress: view.progress.get(&listing.id).cloned(),
+                picking: self
+                    .s
+                    .plugins
+                    .selecting
+                    .then(|| pickable(view, &listing.id))
+                    .filter(|can| *can)
+                    .map(|_| self.s.plugins.picked.contains(&listing.id)),
                 update: view
                     .plugin(&listing.id)
                     .and_then(|plugin| plugin.update.as_ref())
@@ -1742,7 +2023,7 @@ impl<'a> Page<'a> {
             .align_y(Alignment::Center)
             .into(),
         ];
-        parts.extend(find_status(theme, find, self.s.plugins.powerful_confirmed));
+        parts.extend(find_status(theme, find));
         parts
     }
 
@@ -2101,6 +2382,24 @@ impl<'a> Page<'a> {
                         theme.danger,
                     ),
                 ],
+            ),
+            section(
+                theme,
+                "INSTALLING",
+                [form::switch(
+                    "Skip the review for plugins that ask for nothing risky",
+                    self.cx.layout.plugin_skip_review,
+                    Some(plugin_message(PluginEvent::SetSkipReview(
+                        !self.cx.layout.plugin_skip_review,
+                    ))),
+                )
+                .description(
+                    "A marketplace plugin that can't read your messages, send, reach the \
+                     network, touch your files or ask for a powerful permission installs on \
+                     the click, with a note that it did. Anything else is still reviewed \
+                     first, and so is every update that asks for more.",
+                )
+                .view(look)],
             ),
             section(
                 theme,
@@ -4178,14 +4477,76 @@ fn suspended(plugin: &Installed) -> bool {
     matches!(plugin.status, page::Status::Suspended(_))
 }
 
-/// A tag the marketplace's dropdown lists: its lowercase name, the name as
-/// it first appears, and how many plugins carry it.
+/// The installed plugins in the two groups the tab lists, those turned on and
+/// those turned off, each in `sort`'s order. The view lists them by id; a sort
+/// by what they cost puts the most first, and ties keep that order.
+#[cfg(feature = "plugins")]
+fn grouped(matching: Vec<&Installed>, sort: Sort) -> (Vec<&Installed>, Vec<&Installed>) {
+    let (mut on, mut off): (Vec<&Installed>, Vec<&Installed>) =
+        matching.into_iter().partition(|plugin| plugin.enabled);
+    for group in [&mut on, &mut off] {
+        match sort {
+            Sort::Name => group.sort_by_cached_key(|plugin| plugin.name.to_lowercase()),
+            Sort::CpuNow => {
+                group.sort_by_key(|plugin| std::cmp::Reverse(plugin.usage.recent_cpu));
+            }
+            Sort::Memory => group.sort_by_key(|plugin| std::cmp::Reverse(plugin.usage.memory)),
+            Sort::CpuTotal => group.sort_by_key(|plugin| std::cmp::Reverse(plugin.usage.cpu)),
+        }
+    }
+    (on, off)
+}
+
+/// Whether a marketplace plugin can be ticked: it isn't installed and
+/// nothing is installing it.
+#[cfg(feature = "plugins")]
+fn pickable(view: &page::View, id: &str) -> bool {
+    view.plugin(id).is_none()
+        && !matches!(
+            view.progress.get(id),
+            Some(Progress::Fetching | Progress::Waiting | Progress::Installing)
+        )
+}
+
+/// A tag the marketplace's dropdown lists: its lowercase name, the name it
+/// shows (one case whichever way plugins wrote it), and how many plugins carry
+/// it.
 #[cfg(feature = "plugins")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct TagCount {
     key: String,
     label: String,
     count: usize,
+}
+
+/// A tag's name as the dropdown shows it. Plugins write "fun", "Fun" and "FUN"
+/// for one tag, so they are shown one way: a short name in capitals stays in
+/// them (`DM`, `AI`), a name written with capitals inside it keeps them
+/// (`BetterDiscord`), and any other has its first letter in capitals and the
+/// rest in lower case.
+#[cfg(feature = "plugins")]
+fn tag_label<'n>(spellings: impl IntoIterator<Item = &'n str>) -> String {
+    let spellings: Vec<&str> = spellings.into_iter().collect();
+    let letters = |name: &str| name.chars().filter(|each| each.is_alphabetic()).count();
+    if let Some(mixed) = spellings.iter().find(|name| {
+        name.chars().skip(1).any(char::is_uppercase) && name.chars().any(char::is_lowercase)
+    }) {
+        return (*mixed).to_owned();
+    }
+    if let Some(short) = spellings
+        .iter()
+        .find(|name| (2..=4).contains(&letters(name)) && !name.chars().any(char::is_lowercase))
+    {
+        return (*short).to_owned();
+    }
+    let lower = spellings
+        .first()
+        .map(|name| name.to_lowercase())
+        .unwrap_or_default();
+    let mut chars = lower.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
 }
 
 /// The tags a plugin has, lowercase and once each: its tags and its category.
@@ -4205,25 +4566,40 @@ fn tags_of_listing(listing: &Listing) -> Vec<(String, &str)> {
 }
 
 /// Every tag the plugin listings carry, most carried first and then by name:
-/// the tags and the categories are one list.
+/// the tags and the categories are one list, and "fun" and "Fun" are one tag.
 #[cfg(feature = "plugins")]
 fn tags_of(listings: &[Listing]) -> Vec<TagCount> {
-    let mut counts: Vec<TagCount> = Vec::new();
+    let mut counts: Vec<(TagCount, Vec<&str>)> = Vec::new();
     for listing in listings
         .iter()
         .filter(|listing| listing.kind == page::Kind::Plugin)
     {
         for (key, label) in tags_of_listing(listing) {
-            match counts.iter_mut().find(|tag| tag.key == key) {
-                Some(tag) => tag.count += 1,
-                None => counts.push(TagCount {
-                    key,
-                    label: label.to_owned(),
-                    count: 1,
-                }),
+            match counts.iter_mut().find(|(tag, _)| tag.key == key) {
+                Some((tag, spellings)) => {
+                    tag.count += 1;
+                    if !spellings.contains(&label) {
+                        spellings.push(label);
+                    }
+                }
+                None => counts.push((
+                    TagCount {
+                        key,
+                        label: String::new(),
+                        count: 1,
+                    },
+                    vec![label],
+                )),
             }
         }
     }
+    let mut counts: Vec<TagCount> = counts
+        .into_iter()
+        .map(|(mut tag, spellings)| {
+            tag.label = tag_label(spellings);
+            tag
+        })
+        .collect();
     counts.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.key.cmp(&b.key)));
     counts
 }
@@ -4494,6 +4870,13 @@ struct Tile {
     /// What it asks for, which its row or card shows as small icons.
     capabilities: Vec<String>,
     network: Vec<String>,
+    /// Whether it is on, which an installed one's switch shows.
+    enabled: bool,
+    /// Where its install or update is, while one is on its way.
+    progress: Option<Progress>,
+    /// The box beside it while the list is in pick mode: `Some(ticked)` for
+    /// a plugin that can be ticked.
+    picking: Option<bool>,
 }
 
 #[cfg(feature = "plugins")]
@@ -4501,32 +4884,27 @@ impl Tile {
     /// Its icon, or its first letter on the raised ground while the picture
     /// isn't here (or it has none).
     fn face<'a>(&self, theme: &Theme) -> Element<'a, Message> {
-        let radius = theme.surface_radius("tile", 8.0);
-        match &self.icon {
-            Some(handle) => iced::widget::image(handle.clone())
-                .width(ICON)
-                .height(ICON)
-                .border_radius(radius)
-                .into(),
-            None => {
-                let ground = theme.raised;
-                container(
-                    text(
-                        self.name
-                            .chars()
-                            .next()
-                            .map(|first| first.to_uppercase().collect::<String>())
-                            .unwrap_or_default(),
-                    )
-                    .size(16)
-                    .font(BOLD)
-                    .color(theme.secondary),
-                )
-                .center(ICON as f32)
-                .style(move |_| crate::style::rounded(ground, radius))
-                .into()
-            }
+        face(theme, self.icon.as_ref(), &self.name, ICON)
+    }
+
+    /// Why its last install didn't go in, where its description would be.
+    fn failure(&self) -> Option<String> {
+        match &self.progress {
+            Some(Progress::Failed(why)) => Some(format!("Couldn't install: {why}")),
+            _ => None,
         }
+    }
+
+    /// Its box, ticked or not, which a click ticks (with Shift, the range).
+    fn pick_box<'a>(&self, look: crate::look::Look<'a>) -> Option<Element<'a, Message>> {
+        let ticked = self.picking?;
+        Some(
+            button(look.checkbox(ticked, false))
+                .padding(0)
+                .on_press(plugin_message(PluginEvent::Pick(self.id.clone())))
+                .style(controls::ink_style(Color::TRANSPARENT, Color::TRANSPARENT))
+                .into(),
+        )
     }
 
     /// What it can do as small icons, each with its words in a tooltip, and a
@@ -4568,9 +4946,31 @@ impl Tile {
         any.then(|| strip.into())
     }
 
-    /// Update, Installed (which opens the plugin's own page) or Install.
+    /// Update, Installed with its switch (the button opens the plugin's own
+    /// page) or Install; while one is on its way, what it is doing, which
+    /// nothing is pressed on.
     fn action<'a>(&self, theme: &Theme) -> Element<'a, Message> {
-        if self.update.is_some() {
+        let updating = self.update.is_some();
+        let busy = match &self.progress {
+            Some(Progress::Fetching) => Some(if updating {
+                "Updating\u{2026}"
+            } else {
+                "Fetching\u{2026}"
+            }),
+            Some(Progress::Waiting) => Some("Reviewing\u{2026}"),
+            Some(Progress::Installing) => Some(if updating {
+                "Updating\u{2026}"
+            } else {
+                "Installing\u{2026}"
+            }),
+            _ => None,
+        };
+        if let Some(label) = busy {
+            return controls::action(theme, label, ActionKind::Plain, None)
+                .small()
+                .into();
+        }
+        if updating {
             controls::action(
                 theme,
                 "Update",
@@ -4580,13 +4980,25 @@ impl Tile {
             .small()
             .into()
         } else if self.installed {
-            controls::action(
-                theme,
-                "Installed",
-                ActionKind::Plain,
-                Some(plugin_message(PluginEvent::Open(self.id.clone()))),
-            )
-            .small()
+            row![
+                controls::action(
+                    theme,
+                    "Installed",
+                    ActionKind::Plain,
+                    Some(plugin_message(PluginEvent::Open(self.id.clone()))),
+                )
+                .small(),
+                form::toggle(
+                    theme,
+                    self.enabled,
+                    Some(plugin_message(PluginEvent::SetEnabled {
+                        id: self.id.clone(),
+                        enabled: !self.enabled,
+                    })),
+                ),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
             .into()
         } else {
             controls::action(
@@ -4631,18 +5043,23 @@ impl Tile {
             head = head.push(icons);
         }
         let mut words = column![head].spacing(2).width(Length::Fill);
-        if !self.description.is_empty() {
+        if let Some(why) = self.failure() {
+            words = words.push(crate::elide::elide(why).size(13).color(theme.danger));
+        } else if !self.description.is_empty() {
             words = words.push(
                 crate::elide::elide(self.description.clone())
                     .size(13)
                     .color(theme.secondary),
             );
         }
-        list_row(
-            row![self.face(theme), words]
-                .spacing(12)
-                .align_y(Alignment::Center),
+        let mut lead = row![].spacing(12).align_y(Alignment::Center);
+        if let Some(pick) = self.pick_box(look) {
+            lead = lead.push(pick);
+        }
+        list_row_at(
+            lead.push(self.face(theme)).push(words),
             Some(self.action(theme)),
+            MARKET_ACTIONS,
         )
     }
 
@@ -4651,8 +5068,11 @@ impl Tile {
     /// `words` is the room the description has.
     fn card<'a>(&self, look: crate::look::Look<'a>, words: f32) -> Element<'a, Message> {
         let theme = look.theme;
-        let head = row![
-            self.face(theme),
+        let mut head = row![].spacing(10).align_y(Alignment::Center);
+        if let Some(pick) = self.pick_box(look) {
+            head = head.push(pick);
+        }
+        let head = head.push(self.face(theme)).push(
             column![
                 crate::elide::elide(self.name.clone())
                     .size(15)
@@ -4670,17 +5090,20 @@ impl Tile {
             ]
             .spacing(2)
             .width(Length::Fill),
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center);
+        );
+        let failure = self.failure();
         let description = container(
             text(super::super::theme_page::two_lines(
-                &self.description,
+                failure.as_deref().unwrap_or(&self.description),
                 words,
             ))
             .size(13)
             .line_height(iced::widget::text::LineHeight::Absolute(18.0.into()))
-            .color(theme.secondary),
+            .color(if failure.is_some() {
+                theme.danger
+            } else {
+                theme.secondary
+            }),
         )
         .height(36)
         .clip(true);
@@ -4707,7 +5130,7 @@ impl Tile {
 
 /// What an install is doing, from fetching to its review.
 #[cfg(feature = "plugins")]
-fn find_status<'a>(theme: &Theme, find: &Find, confirmed: bool) -> Vec<Element<'a, Message>> {
+fn find_status<'a>(theme: &Theme, find: &Find) -> Vec<Element<'a, Message>> {
     match find {
         Find::Idle => Vec::new(),
         Find::Fetching { url, step } => {
@@ -4718,188 +5141,8 @@ fn find_status<'a>(theme: &Theme, find: &Find, confirmed: bool) -> Vec<Element<'
             format!("{url}\n{}", fetch_error_text(error)),
         )],
         Find::Installing { name } => vec![form::note(theme, format!("Installing {name}..."))],
-        Find::Review(review) => {
-            let mut parts = vec![form::heading(theme, review.name.clone())];
-            if let Some(replaces) = &review.replaces {
-                parts.push(
-                    text(format!("Update from {replaces} to {}", review.version))
-                        .size(14)
-                        .font(BOLD)
-                        .color(theme.accent)
-                        .into(),
-                );
-                if !review.changes.is_empty() {
-                    parts.push(
-                        text(format!("What changed: {}", review.changes))
-                            .size(14)
-                            .color(theme.secondary)
-                            .width(Length::Fill)
-                            .into(),
-                    );
-                }
-            }
-            // The whole of what it is: a marketplace row shows one line.
-            if !review.description.trim().is_empty() {
-                parts.push(
-                    text(review.description.trim().to_owned())
-                        .size(14)
-                        .color(theme.secondary)
-                        .width(Length::Fill)
-                        .into(),
-                );
-            }
-            parts.push(form::note(
-                theme,
-                if review.reviewed {
-                    format!("From {}, reviewed by its maintainers.", review.source)
-                } else {
-                    format!("From {}, an unreviewed source.", review.source)
-                },
-            ));
-            let mut about = vec![format!("Version {}", review.version)];
-            if let Some(replaces) = &review.replaces {
-                about.push(format!("replacing {replaces}"));
-            }
-            if !review.commit.is_empty() {
-                let short: String = review.commit.chars().take(12).collect();
-                about.push(format!("at commit {short}"));
-            }
-            if !review.path.is_empty() {
-                about.push(format!("from its folder {}", review.path));
-            }
-            let about = format!("{}.", about.join(", "));
-            parts.push(form::note(theme, about));
-            if !review.dependencies.is_empty() {
-                let needs: Vec<String> = review
-                    .dependencies
-                    .iter()
-                    .map(|dependency| {
-                        format!(
-                            "{} {}{}",
-                            dependency.name,
-                            dependency.version,
-                            if dependency.installed {
-                                ""
-                            } else {
-                                " (not installed)"
-                            }
-                        )
-                    })
-                    .collect();
-                parts.push(form::note(theme, format!("Needs {}.", needs.join(", "))));
-            }
-            let mut lines = page::permission_lines(&review.capabilities, &review.network)
-                .into_iter()
-                .map(|line| {
-                    text(line.text)
-                        .size(13)
-                        .color(tone_colour(theme, line.tone))
-                        .into()
-                })
-                .collect::<Vec<Element<'a, Message>>>();
-            // How much memory it may hold, in the warning tone above the usual
-            // cap, and that it holds messages back when it can't check them.
-            let (memory, tone) = page::memory(review.memory_pages);
-            lines.push(text(memory).size(13).color(tone_colour(theme, tone)).into());
-            // What its package carries, so a plugin's pictures and sounds are
-            // named before they can show or play.
-            if let Some(assets) = &review.assets {
-                lines.push(
-                    text(assets.clone())
-                        .size(13)
-                        .color(tone_colour(theme, Tone::Normal))
-                        .into(),
-                );
-            }
-            if review.blocks {
-                lines.push(
-                    text(page::HOLDS_MESSAGES)
-                        .size(13)
-                        .color(tone_colour(theme, Tone::Warning))
-                        .into(),
-                );
-            }
-            parts.push(form::card(theme, form::group(lines)));
-            // A powerful permission is said in red, a sentence each, and the
-            // plugin installs only once the person ticks that they understand.
-            let powerful = !review.powerful.is_empty();
-            if powerful {
-                let danger = theme.danger;
-                let mut warning = column![
-                    text("This plugin asks for powerful permissions")
-                        .size(15)
-                        .font(BOLD)
-                        .color(danger),
-                ]
-                .spacing(6);
-                for sentence in &review.powerful {
-                    warning =
-                        warning.push(text(sentence.clone()).size(13).font(BOLD).color(theme.text));
-                }
-                warning = warning.push(
-                    text(
-                        "They reach past the sandbox every other plugin runs in. They work \
-                         only while powerful plugins are on in Advanced, and each asks you \
-                         again the first time it is used. Install it only if you trust whoever \
-                         wrote it.",
-                    )
-                    .size(12)
-                    .color(theme.secondary),
-                );
-                warning = warning.push(
-                    row![
-                        form::toggle(
-                            theme,
-                            confirmed,
-                            Some(plugin_message(PluginEvent::ConfirmPowerful(!confirmed))),
-                        ),
-                        text("I understand what this plugin will be able to do")
-                            .size(13)
-                            .color(theme.text),
-                    ]
-                    .spacing(8)
-                    .align_y(Alignment::Center),
-                );
-                parts.push(
-                    container(warning)
-                        .padding(12)
-                        .width(Length::Fill)
-                        .style(move |_| {
-                            iced::widget::container::Style::default()
-                                .background(iced::Color { a: 0.12, ..danger })
-                                .border(iced::Border {
-                                    color: danger,
-                                    width: 1.0,
-                                    radius: 8.0.into(),
-                                })
-                        })
-                        .into(),
-                );
-            }
-            parts.push(
-                row![
-                    controls::action(
-                        theme,
-                        "Install",
-                        if powerful {
-                            ActionKind::Danger
-                        } else {
-                            ActionKind::Primary
-                        },
-                        (!powerful || confirmed).then(|| plugin_message(PluginEvent::Confirm)),
-                    ),
-                    controls::action(
-                        theme,
-                        "Cancel",
-                        ActionKind::Ghost,
-                        Some(plugin_message(PluginEvent::Cancel)),
-                    ),
-                ]
-                .spacing(8)
-                .into(),
-            );
-            parts
-        }
+        // A review is a dialog over the page (`modals`), not a part of it.
+        Find::Review(_) => Vec::new(),
     }
 }
 
@@ -4944,6 +5187,46 @@ fn permission_row<'a>(theme: &Theme, plugin: &Installed, line: page::Line) -> El
 #[cfg(feature = "plugins")]
 const ACTIONS: f32 = 120.0;
 
+/// How wide a marketplace row's action column is: Installed and its switch.
+#[cfg(feature = "plugins")]
+const MARKET_ACTIONS: f32 = 140.0;
+
+/// A plugin's icon, or its first letter on the raised ground while the
+/// picture isn't here (or it has none), `side` across.
+#[cfg(feature = "plugins")]
+fn face<'a>(
+    theme: &Theme,
+    icon: Option<&iced::widget::image::Handle>,
+    name: &str,
+    side: u32,
+) -> Element<'a, Message> {
+    let radius = theme.surface_radius("tile", 8.0);
+    match icon {
+        Some(handle) => iced::widget::image(handle.clone())
+            .width(side)
+            .height(side)
+            .border_radius(radius)
+            .into(),
+        None => {
+            let ground = theme.raised;
+            container(
+                text(
+                    name.chars()
+                        .next()
+                        .map(|first| first.to_uppercase().collect::<String>())
+                        .unwrap_or_default(),
+                )
+                .size(side / 2 + 1)
+                .font(BOLD)
+                .color(theme.secondary),
+            )
+            .center(side as f32)
+            .style(move |_| crate::style::rounded(ground, radius))
+            .into()
+        }
+    }
+}
+
 /// A list in a card, as a settings page lists things: a row each, a thin line
 /// between rows, and the same room above and below every row.
 #[cfg(feature = "plugins")]
@@ -4980,12 +5263,22 @@ fn list_row<'a>(
     words: impl Into<Element<'a, Message>>,
     action: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
+    list_row_at(words, action, ACTIONS)
+}
+
+/// A [`list_row`] whose action column is `room` wide.
+#[cfg(feature = "plugins")]
+fn list_row_at<'a>(
+    words: impl Into<Element<'a, Message>>,
+    action: Option<Element<'a, Message>>,
+    room: f32,
+) -> Element<'a, Message> {
     let words = container(words).width(Length::Fill);
     match action {
         Some(action) => row![
             words,
             container(action)
-                .width(Length::Fixed(ACTIONS))
+                .width(Length::Fixed(room))
                 .align_x(Alignment::End),
         ]
         .spacing(16)
@@ -5222,7 +5515,11 @@ mod tests {
             .map(|tag| (tag.key.as_str(), tag.count))
             .collect();
         assert_eq!(said, [("chat", 2), ("fun", 2), ("tools", 1)]);
-        assert_eq!(tags[0].label, "Chat", "as it first appears");
+        assert_eq!(tags[0].label, "Chat");
+        assert_eq!(
+            tags[1].label, "Fun",
+            "fun and Fun are one tag, said one way"
+        );
         // Those on come first, the rest as they were.
         let on: BTreeSet<String> = ["tools".to_owned()].into();
         let order: Vec<&str> = tags_in_order(&tags, &on)
@@ -5391,6 +5688,9 @@ mod tests {
             update: update.map(str::to_owned),
             capabilities: Vec::new(),
             network: Vec::new(),
+            enabled: false,
+            progress: None,
+            picking: None,
         };
         let newer = tile(true, Some("1.1.0"));
         assert!(finds(newer.row(app.look()), "Update"));
@@ -5467,6 +5767,9 @@ mod tests {
             update: None,
             capabilities: capabilities.iter().map(|name| (*name).to_owned()).collect(),
             network: Vec::new(),
+            enabled: false,
+            progress: None,
+            picking: None,
         };
         let plain = tile(&["storage"]);
         assert!(plain.icons(app.look()).is_none());
@@ -5480,40 +5783,6 @@ mod tests {
 
     /// An update's review says from which version to which, and what the
     /// registry says changed when it says.
-    #[test]
-    fn an_updates_review_says_what_changed() {
-        let (app, _data) = crate::tests::preview();
-        let theme = app.look().theme;
-        let review = |changes: &str, replaces: Option<&str>| {
-            let find = Find::Review(Box::new(page::Review {
-                name: "Word Filter".into(),
-                version: "1.1.0".into(),
-                changes: changes.into(),
-                replaces: replaces.map(str::to_owned),
-                ..page::Review::default()
-            }));
-            column(find_status(theme, &find, false)).into()
-        };
-        let shown = |changes: &str| review(changes, Some("1.0.0"));
-        assert!(finds(
-            shown("Hides whole phrases."),
-            "Update from 1.0.0 to 1.1.0"
-        ));
-        assert!(finds(
-            shown("Hides whole phrases."),
-            "What changed: Hides whole phrases."
-        ));
-        assert!(finds(shown(""), "Update from 1.0.0 to 1.1.0"));
-        assert!(!finds(shown(""), "What changed: "));
-        // A new install has no earlier version to go from.
-        assert!(!finds(
-            review("Hides whole phrases.", None),
-            "What changed: Hides whole phrases."
-        ));
-    }
-
-    /// A plugin's row has the kit's switch under its name, Details, its own
-    /// Settings when it has a page, and Restart once it was suspended.
     #[test]
     fn a_suspended_plugin_offers_restart_and_its_page() {
         let (app, _data) = crate::tests::preview();
