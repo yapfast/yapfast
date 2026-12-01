@@ -753,6 +753,10 @@ pub fn live(
         let _ = events.send(Event::DiscordEmojis(account::emojis(emojis.clone())));
         return;
     }
+    if let Ok(Live::Captcha(page)) = &event {
+        let _ = events.send(Event::Captcha(page.clone()));
+        return;
+    }
     if let Ok(Live::Notify { guild, message }) = &event {
         let _ = events.send(Event::Notify(notification(
             discord,

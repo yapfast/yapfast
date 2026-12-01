@@ -632,3 +632,23 @@ fn says_a_pasted_tokens_session_stays_signed_in_until_linking_again() {
     app.dispatch(Action::LinkDiscord);
     assert!(!app.state.discord_session_kept);
 }
+
+#[test]
+#[cfg(feature = "discord")]
+fn api_captcha_opens_browser_and_clears_notice_when_done() {
+    let mut app = connected();
+    let page = "http://127.0.0.1:9/captcha/42".to_owned();
+    assert!(matches!(
+        app.apply(Event::Captcha(Some(page.clone()))).as_slice(),
+        [Effect::OpenPage(opened)] if *opened == page
+    ));
+    assert!(app.state.notice.is_some());
+    assert!(app.apply(Event::Captcha(None)).is_empty());
+    assert_eq!(app.state.notice, None);
+
+    // Don't clear an unrelated notice that replaced the captcha banner.
+    app.apply(Event::Captcha(Some(page)));
+    app.state.notice = Some("Something else".into());
+    app.apply(Event::Captcha(None));
+    assert_eq!(app.state.notice.as_deref(), Some("Something else"));
+}
