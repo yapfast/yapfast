@@ -133,6 +133,15 @@ impl Fetched {
                 .as_ref()
                 .map(|manifest| manifest.version.to_string())
                 .unwrap_or_default(),
+            authors: manifest
+                .as_ref()
+                .map(|manifest| manifest.authors.clone())
+                .unwrap_or_default(),
+            description: manifest
+                .as_ref()
+                .and_then(|manifest| manifest.description.clone())
+                .unwrap_or_default(),
+            changes: String::new(),
             icon: None,
             source: self.source.clone(),
             path: self.path.clone(),

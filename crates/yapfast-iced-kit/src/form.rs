@@ -31,6 +31,9 @@ use crate::{
 pub const COLUMN: f32 = 696.0;
 pub const PAGE_SIDE: f32 = 24.0;
 pub const PAGE_TOP: f32 = 64.0;
+/// The room above the title of a page that is mostly a long list to browse
+/// (Plugins): the list gets the height a roomy top would take.
+pub const PAGE_TOP_LIST: f32 = 24.0;
 pub const PAGE_BOTTOM: f32 = 56.0;
 /// Between a page's groups, and between the parts of a group.
 pub const GAP: f32 = 16.0;
@@ -449,6 +452,11 @@ pub struct Dropdown<'a, M> {
     /// A picture before each option's name, by its place (a server's icon,
     /// a person's avatar), when any is given.
     pictures: Vec<Option<iced::widget::image::Handle>>,
+    /// A checkbox at the end of each option, by its place: ticked or not,
+    /// or none for a plain row. For choices that stack, as a list of tags.
+    ticks: Vec<Option<bool>>,
+    /// What the face says instead of the chosen option's name.
+    label: Option<String>,
 }
 
 pub fn dropdown<'a, M: Clone + 'a>(
@@ -468,6 +476,8 @@ pub fn dropdown<'a, M: Clone + 'a>(
         height: DROPDOWN,
         enabled: true,
         pictures: Vec::new(),
+        ticks: Vec::new(),
+        label: None,
     }
 }
 
@@ -499,14 +509,29 @@ impl<'a, M: Clone + 'a> Dropdown<'a, M> {
         self
     }
 
+    /// A checkbox at the end of each option, by its place (`None` for a row
+    /// with none): the options are on or off, several at once, and a pick
+    /// is a toggle the caller answers without closing the list.
+    pub fn ticks(mut self, ticks: Vec<Option<bool>>) -> Self {
+        self.ticks = ticks;
+        self
+    }
+
+    /// The face says `label` rather than the chosen option's name.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
     pub fn view(self, look: Look<'a>) -> Element<'a, M> {
         let theme = look.theme;
         let enabled = self.enabled && !self.options.is_empty();
-        let shown = self
-            .current
-            .and_then(|index| self.options.get(index))
-            .cloned()
-            .unwrap_or_default();
+        let shown = self.label.clone().unwrap_or_else(|| {
+            self.current
+                .and_then(|index| self.options.get(index))
+                .cloned()
+                .unwrap_or_default()
+        });
         let ink = if enabled { theme.text } else { theme.faint };
         let pictured = self.pictures.iter().any(Option::is_some);
         let picture_of = |index: Option<usize>| -> Option<Element<'a, M>> {
@@ -616,10 +641,10 @@ impl<'a, M: Clone + 'a> Dropdown<'a, M> {
                     slot: false,
                     disabled: false,
                     subtitle: None,
-                    check: if Some(index) == self.current {
-                        Check::Current
-                    } else {
-                        Check::None
+                    check: match self.ticks.get(index).copied().flatten() {
+                        Some(ticked) => Check::Box(ticked),
+                        None if Some(index) == self.current => Check::Current,
+                        None => Check::None,
                     },
                 };
                 rows = rows.push(look.menu_item(item, Light::Pointer, (self.pick)(index)));

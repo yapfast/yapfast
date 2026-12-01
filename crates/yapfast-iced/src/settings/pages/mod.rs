@@ -36,6 +36,8 @@ mod notifications;
 mod plugins;
 #[cfg(all(test, feature = "plugins"))]
 pub use plugins::DevTab;
+#[cfg(all(test, feature = "plugins"))]
+pub use plugins::MarketSort;
 pub use plugins::PluginEvent;
 pub(super) use plugins::PluginPage;
 #[cfg(feature = "plugins")]
@@ -43,7 +45,7 @@ pub use plugins::Tab;
 #[cfg(feature = "plugins")]
 pub(in crate::settings) use plugins::plugin_dialog;
 #[cfg(feature = "plugins")]
-pub use plugins::{INSTALLED_SEARCH as PLUGIN_SEARCH, searches_installed};
+pub use plugins::{INSTALLED_SEARCH as PLUGIN_SEARCH, marketplace_pictures, searches_installed};
 pub(super) mod sounds;
 
 /// The choices of Accessibility's animations, in the order they show.

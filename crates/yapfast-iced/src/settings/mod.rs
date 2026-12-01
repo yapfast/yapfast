@@ -56,12 +56,14 @@ use crate::{
 use appearance::Editor;
 #[cfg(all(test, feature = "plugins"))]
 pub use pages::DevTab;
+#[cfg(all(test, feature = "plugins"))]
+pub use pages::MarketSort;
 #[cfg(feature = "plugins")]
 pub use pages::PluginEvent;
 #[cfg(feature = "plugins")]
 pub use pages::Tab as PluginTab;
 #[cfg(feature = "plugins")]
-pub use pages::{PLUGIN_SEARCH, searches_installed};
+pub use pages::{PLUGIN_SEARCH, marketplace_pictures, searches_installed};
 
 #[cfg(test)]
 pub(crate) use appearance::{COLOUR_CODE as THEME_COLOUR_CODE, Event as ThemeEvent};
@@ -438,7 +440,18 @@ impl Settings {
                         | pages::PluginEvent::Uninstall { .. }
                         | pages::PluginEvent::Tab(_)
                 );
+                // Said yes to an install: the write follows once the row has said
+                // Installing.
+                #[cfg(feature = "plugins")]
+                let confirming = matches!(event, pages::PluginEvent::Confirm);
                 self.plugin(event, cx);
+                #[cfg(feature = "plugins")]
+                if confirming {
+                    return Task::perform(
+                        async { tokio::time::sleep(std::time::Duration::from_millis(40)).await },
+                        |()| crate::app::settings(Event::Plugin(pages::PluginEvent::Write)),
+                    );
+                }
                 if moves {
                     return to_top();
                 }
@@ -496,6 +509,30 @@ impl Settings {
     /// Escape closes an open dropdown or colour picker, stops recording a
     /// key, then closes Settings.
     pub fn escape(&mut self, cx: &mut Cx<'_>) {
+        // The plugin dialogs are over everything on the page, and Escape
+        // closes the top one: a review is cancelled, a run's last row waits.
+        #[cfg(feature = "plugins")]
+        if self.plugins.asking(&cx.client.app) {
+            let event = if matches!(
+                cx.client.app.plugin_page.find,
+                yapfast_core::plugins::page::Find::Review(_)
+            ) {
+                pages::PluginEvent::Cancel
+            } else if cx.client.app.plugin_page.bulk.is_some() {
+                pages::PluginEvent::EndBulk
+            } else if self.plugins.bulk_uninstalling {
+                pages::PluginEvent::AskBulkUninstall(false)
+            } else {
+                pages::PluginEvent::BulkReview(false)
+            };
+            self.plugin(event, cx);
+            return;
+        }
+        #[cfg(feature = "plugins")]
+        if self.plugins.selecting && self.section == Some(Section::Plugins) {
+            self.plugins.leave_picking();
+            return;
+        }
         if self.open.take().is_some() {
             return;
         }
@@ -571,6 +608,13 @@ impl Closes for Settings {
         self.end_mic_test(cx);
         if let Some(section) = self.section {
             leave_new(cx, section);
+        }
+        // Closing Settings closes the plugin page too, as another section
+        // does: the marketplace's registry goes, so the next time the page
+        // opens it is read again rather than shown as it was.
+        #[cfg(feature = "plugins")]
+        if self.section == Some(Section::Plugins) {
+            self.plugin(pages::PluginEvent::Opened(false), cx);
         }
         if self.preview.is_some() {
             cx.request(Request::Changed(ctx::Pref::Theme));
@@ -698,7 +742,11 @@ impl<'a> Page<'a> {
             scroll_view(
                 container(container(page).max_width(form::COLUMN))
                     .padding(iced::Padding {
-                        top: form::PAGE_TOP,
+                        top: if section == Section::Plugins {
+                            form::PAGE_TOP_LIST
+                        } else {
+                            form::PAGE_TOP
+                        },
                         right: form::PAGE_SIDE,
                         bottom: form::PAGE_BOTTOM,
                         left: form::PAGE_SIDE,
@@ -727,6 +775,13 @@ impl<'a> Page<'a> {
             .style(move |_| {
                 crate::style::rounded(panel, crate::style::corners([0.0, radius, radius, 0.0]))
             });
+        // The bar a pick mode puts at the page's foot stays as the list
+        // scrolls under it.
+        #[cfg(feature = "plugins")]
+        let content: Element<'a, Message> = match self.plugin_select_bar() {
+            Some(bar) => iced::widget::stack![content, bar].into(),
+            None => content.into(),
+        };
         // As Slint: the sections lie on the sidebar's paint unless the
         // settings are glass.
         let glass = self.cx.themes.glass(&theme.id, surface).is_some();
@@ -761,6 +816,8 @@ impl<'a> Page<'a> {
         };
         let shown = crate::sheet::backdrop(theme, card, MARGIN, crate::app::settings(Event::Close));
         let mut layers = vec![shown];
+        #[cfg(feature = "plugins")]
+        layers.extend(self.plugin_modals());
         if let Some(review) = settings.marketplace.review_dialog(self.cx.look) {
             let review = review.map(|event| crate::app::settings(Event::Marketplace(event)));
             let stock = settings.marketplace.protected_theme().unwrap_or(theme);

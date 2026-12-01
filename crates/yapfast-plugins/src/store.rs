@@ -1263,6 +1263,10 @@ mod tests {
         let first = package("com.example.roll", "1.0.0", b"module one");
         store.install(&first).expect("it installs");
         store.set_enabled(&plugin, true).expect("it is on");
+        // What the person set sits in its data folder, which an update leaves.
+        let settings = store.settings_path(&plugin);
+        fs::create_dir_all(settings.parent().expect("its folder")).expect("the data folder");
+        fs::write(&settings, r#"{"shortest":3}"#).expect("a setting");
         store
             .install(&package("com.example.roll", "2.0.0", b"module two"))
             .expect("it updates");
@@ -1271,6 +1275,11 @@ mod tests {
         assert!(
             updated.enabled,
             "the person's choice of on survives an update"
+        );
+        assert_eq!(
+            fs::read_to_string(&settings).expect("the settings are still there"),
+            r#"{"shortest":3}"#,
+            "and so do the person's settings"
         );
         assert_eq!(
             updated.previous.as_ref().expect("the version before").rev,

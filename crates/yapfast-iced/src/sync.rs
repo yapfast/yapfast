@@ -516,6 +516,10 @@ impl App {
             settings.plugins.forget();
         }
         let mut tasks = Vec::new();
+        // The marketplace arrived, or changed: its icons are asked for now.
+        if outbox.page {
+            tasks.push(self.ask());
+        }
         if let Some((url, plugin)) = outbox.open {
             self.leaving = Some(url);
             self.leaving_from = Some(plugin);
@@ -1222,6 +1226,10 @@ impl App {
             for url in crate::plugin_slots::cdn_pictures(slots) {
                 want(Some(&url));
             }
+        }
+        #[cfg(feature = "plugins")]
+        for url in crate::settings::marketplace_pictures(self) {
+            want(Some(&url));
         }
         let server_settings = self
             .server_screen
