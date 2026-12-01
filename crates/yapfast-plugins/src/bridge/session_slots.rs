@@ -16,12 +16,49 @@ impl Session {
         plugin: &PluginId,
         input: yapfast_plugin_api::message::InputEvent,
     ) {
+        if let yapfast_plugin_api::message::InputEvent::Dismissed { slot } = &input
+            && slot == Slot::Dialog.id()
+        {
+            let now = Instant::now();
+            let closed = self.dialog_dismissed.entry(plugin.clone()).or_default();
+            closed.retain(|at| now.duration_since(*at) < DIALOG_DISMISSALS_WINDOW);
+            closed.push_back(now);
+        }
         self.activate(shared, plugin);
         let message = ToHelper::Input {
             plugin: plugin.clone(),
             input,
         };
         self.send_message(&message, FrameKind::Request);
+    }
+
+    /// Why `plugin` can't open a dialog now, if it can't: the person closed
+    /// its last one under [`DIALOG_REOPEN_PAUSE`] ago, or closed
+    /// [`DIALOG_DISMISSALS`] of them inside a minute, and no click of theirs
+    /// stands behind this one. A dialog is modal and `ui.open_dialog` needs no
+    /// gesture, so without this a plugin could put one back the moment it was
+    /// closed and hold the window; with it, Escape always wins. A plugin whose
+    /// widget the person just used, or whose command they typed, is answering
+    /// them and opens as before.
+    fn dialog_refused(&mut self, shared: &Shared, plugin: &PluginId) -> Option<String> {
+        if shared.has_gesture(plugin) {
+            return None;
+        }
+        let closed = self.dialog_dismissed.get_mut(plugin)?;
+        let now = Instant::now();
+        closed.retain(|at| now.duration_since(*at) < DIALOG_DISMISSALS_WINDOW);
+        if closed.len() >= DIALOG_DISMISSALS {
+            return Some(format!(
+                "you closed this plugin's dialog {DIALOG_DISMISSALS} times in a minute, so it                  can't open another until you click something of its own"
+            ));
+        }
+        let last = closed.back()?;
+        (now.duration_since(*last) < DIALOG_REOPEN_PAUSE).then(|| {
+            format!(
+                "you just closed this plugin's dialog: another needs a click of yours, or {}                  seconds",
+                DIALOG_REOPEN_PAUSE.as_secs()
+            )
+        })
     }
 
     /// Draws a tree in a slot, or says why the interface has no place for it.
@@ -34,21 +71,28 @@ impl Session {
     /// is drawn as the one it asks for, or the first its slot has.
     pub(super) fn paint_slot(
         &mut self,
+        shared: &Shared,
         plugin: &PluginId,
         parts: &[PartDecl],
         request: SetSlot,
     ) -> HostReturn {
-        self.paint_slot_about(plugin, parts, request, None)
+        self.paint_slot_about(shared, plugin, parts, request, None)
     }
 
     /// [`Self::paint_slot`], with what the tree is about: a dialog's subject.
     pub(super) fn paint_slot_about(
         &mut self,
+        shared: &Shared,
         plugin: &PluginId,
         parts: &[PartDecl],
         request: SetSlot,
         subject: Option<String>,
     ) -> HostReturn {
+        if request.slot == Slot::Dialog.id()
+            && let Some(reason) = self.dialog_refused(shared, plugin)
+        {
+            return HostReturn::Denied { reason };
+        }
         let Some(slot) = Slot::from_id(&request.slot) else {
             let named: Vec<&str> = Slot::ALL
                 .into_iter()

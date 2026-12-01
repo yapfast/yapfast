@@ -115,6 +115,10 @@ pub(super) struct Session {
     /// change, by the guest's own call id. They belong to the instance that
     /// asked, so a discarded one takes them with it.
     pub(super) watchers: BTreeMap<PluginId, Vec<u64>>,
+    /// When the person closed each plugin's dialog, newest last, inside
+    /// [`DIALOG_DISMISSALS_WINDOW`]: what keeps a dialog from coming straight
+    /// back (`Session::dialog_allowed`).
+    pub(super) dialog_dismissed: BTreeMap<PluginId, VecDeque<Instant>>,
     /// Commands that arrived before the hello was answered.
     pub(super) queued: VecDeque<Request>,
     /// What a plugin's last `yf_deactivate` handed on, waiting for the swap that

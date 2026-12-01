@@ -104,3 +104,12 @@ pub(super) const DEV_POLL: Duration = Duration::from_secs(1);
 /// A swap is short, and the callers are waiting on it; a bound keeps a guest
 /// that asks in a loop from growing the queue while it waits.
 pub(super) const HELD_CALLS_MAX: usize = 64;
+
+/// How long after the person closes a plugin's dialog the plugin can't open
+/// another without a click of theirs: the window in which a dialog that comes
+/// straight back would be a trap, since `ui.open_dialog` needs no gesture.
+pub(super) const DIALOG_REOPEN_PAUSE: Duration = Duration::from_secs(3);
+/// Dialogs closed inside [`DIALOG_DISMISSALS_WINDOW`] after which the plugin
+/// needs a click before every dialog for the rest of the session.
+pub(super) const DIALOG_DISMISSALS: usize = 3;
+pub(super) const DIALOG_DISMISSALS_WINDOW: Duration = Duration::from_secs(60);
