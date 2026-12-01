@@ -38,7 +38,8 @@ pub(super) fn session_stub() -> (
     (
         directory,
         Session {
-            child,
+            child: child.into(),
+            job: spawn::Job::none(),
             writer,
             inbound,
             reader: None,
@@ -280,7 +281,7 @@ impl Spawn for TestTasks {
 pub(super) fn host() -> Host {
     Host {
         tasks: Arc::new(TestTasks(runtime())),
-        stderr: || std::process::Stdio::null(),
+        stderr: || spawn::Stderr::Null,
     }
 }
 

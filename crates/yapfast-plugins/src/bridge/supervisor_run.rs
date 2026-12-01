@@ -10,7 +10,7 @@ pub(super) async fn supervise(
     shared: Arc<Shared>,
     mut commands: tokio::sync::mpsc::UnboundedReceiver<Request>,
     data_dir: PathBuf,
-    stderr: fn() -> std::process::Stdio,
+    stderr: fn() -> spawn::Stderr,
 ) {
     // The last helper finishes stopping first, so this one's process never
     // runs beside it and its exit can't clear what this one set up.
@@ -34,7 +34,7 @@ pub(super) async fn supervise(
         if matches!(first, Request::Limits { .. }) {
             continue;
         }
-        let mut session = match Session::start(&data_dir, stderr) {
+        let mut session = match Session::start(&data_dir, stderr, shared.limits().bytes()) {
             Ok(session) => session,
             Err(error) => {
                 shared.give_up(format!("{error:#}"));

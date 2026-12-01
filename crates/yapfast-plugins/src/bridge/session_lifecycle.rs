@@ -15,13 +15,19 @@ impl Drop for Session {
 }
 
 impl Session {
-    /// Starts a helper and the threads that talk to it.
-    pub(super) fn start(data_dir: &Path, stderr: fn() -> std::process::Stdio) -> Result<Session> {
+    /// Starts a helper and the threads that talk to it, with `memory_bytes`
+    /// as the plugin budget the parent's walls enforce where they can.
+    pub(super) fn start(
+        data_dir: &Path,
+        stderr: fn() -> spawn::Stderr,
+        memory_bytes: u64,
+    ) -> Result<Session> {
         let Helper {
             child,
             stdin,
             stdout,
-        } = spawn::start(data_dir, stderr())?;
+            job,
+        } = spawn::start(data_dir, stderr(), memory_bytes)?;
         let (frames, inbound) = tokio::sync::mpsc::unbounded_channel();
         let reader = std::thread::Builder::new()
             .name("yapfast-plugins-read".to_owned())
@@ -64,6 +70,7 @@ impl Session {
             .context("could not start the thread writing to the plugin helper")?;
         Ok(Session {
             child,
+            job,
             writer,
             inbound,
             reader: Some(reader),

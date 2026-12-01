@@ -35,7 +35,6 @@ use crate::store::{Module, Store};
 use anyhow::{Context, Result};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::process::Child;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, Instant};
@@ -198,7 +197,7 @@ pub struct Host {
     /// The helper's standard error, which is the application's log: a helper
     /// that fails before its pipe is up still says why somewhere a person can
     /// read it. A function rather than a pipe, because each start needs one.
-    pub stderr: fn() -> std::process::Stdio,
+    pub stderr: fn() -> spawn::Stderr,
 }
 
 /// The parent's half of the plugin system.

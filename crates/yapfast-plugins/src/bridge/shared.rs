@@ -633,12 +633,13 @@ impl Shared {
         }
     }
 
-    /// Whether the helper runs without part of its OS sandbox: always on a
-    /// platform that has none yet (Windows and macOS), and on Linux when a
-    /// helper started this session said a part was missing. Before a Linux
-    /// helper starts nothing is known, so nothing is claimed.
+    /// Whether the helper runs without part of its OS sandbox: when a helper
+    /// started this session said in its `Ready` that a part was missing (on
+    /// Windows that includes the walls the parent builds, which the helper
+    /// reads back from the kernel). Before a helper starts nothing is known,
+    /// so nothing is claimed.
     pub(crate) fn sandbox_unavailable(&self) -> bool {
-        cfg!(not(target_os = "linux")) || self.sandbox.load(Ordering::Relaxed) == 2
+        self.sandbox.load(Ordering::Relaxed) == 2
     }
 
     /// Keeps what the helper said about its sandbox in its `Ready`.
