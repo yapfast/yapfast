@@ -87,6 +87,30 @@ impl Session {
             // its switch.
             call::method::PROFILE_SET => Capability::ProfileWrite,
             call::method::MICROPHONE_START => Capability::Microphone,
+            // The camera turned on and a share, as `caps::app_asks_first`
+            // reads the parsed call.
+            call::method::VOICE_SET_CAMERA
+                if request.payload.get("on") == Some(&serde_json::Value::Bool(true)) =>
+            {
+                Capability::VoiceCamera
+            }
+            call::method::VOICE_JOIN
+                if request.payload.get("video") == Some(&serde_json::Value::Bool(true)) =>
+            {
+                Capability::VoiceCamera
+            }
+            call::method::VOICE_GO_LIVE => {
+                let kind = request
+                    .payload
+                    .get("source")
+                    .and_then(|source| source.get("kind"))
+                    .and_then(serde_json::Value::as_str);
+                if kind == Some("camera") {
+                    Capability::VoiceCamera
+                } else {
+                    Capability::VoiceScreen
+                }
+            }
             // An unfurl of a host the manifest doesn't list goes through
             // `net.any`, as a fetch to one does.
             call::method::DISCORD_UNFURL if permissions.allows(Capability::NetAny) => {

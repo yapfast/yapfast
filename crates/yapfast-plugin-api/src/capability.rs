@@ -71,9 +71,19 @@ pub enum Capability {
     #[serde(rename = "voice.read")]
     VoiceRead,
     /// Change the microphone, the speakers, their volumes and noise
-    /// suppression.
+    /// suppression; join and leave calls; turn the camera off and stop a
+    /// share. Turning the camera on and sharing the screen are
+    /// [`Capability::VoiceCamera`] and [`Capability::VoiceScreen`].
     #[serde(rename = "voice.control")]
     VoiceControl,
+    /// Turn this account's camera on in a call, or share a camera as a
+    /// stream, without the person clicking: asked about the first time.
+    #[serde(rename = "voice.camera")]
+    VoiceCamera,
+    /// Share a screen or a window in a call without the person picking it:
+    /// asked about the first time.
+    #[serde(rename = "voice.screen")]
+    VoiceScreen,
     /// Play a sound.
     #[serde(rename = "audio.play")]
     AudioPlay,
@@ -220,7 +230,7 @@ impl Capability {
     /// older version wrote still parses, and the declared list is filtered where
     /// it is read, so a stored name reads back as itself. See
     /// [`Capability::is_implemented`].
-    pub const ALL: [Capability; 59] = [
+    pub const ALL: [Capability; 61] = [
         Capability::Storage,
         Capability::MessagesRead,
         Capability::MessagesIntercept,
@@ -240,6 +250,8 @@ impl Capability {
         Capability::FilesOpen,
         Capability::VoiceRead,
         Capability::VoiceControl,
+        Capability::VoiceCamera,
+        Capability::VoiceScreen,
         Capability::AudioPlay,
         Capability::AudioSpeak,
         Capability::Microphone,
@@ -314,11 +326,19 @@ impl Capability {
     }
 
     /// Whether the person is asked, the first time a plugin uses it, before
-    /// it does anything: the powerful tier, and `profile.write`, which changes
-    /// what everyone sees on the account. Only the powerful tier also waits
-    /// for the switch in Advanced.
+    /// it does anything: the powerful tier; `profile.write`, which changes
+    /// what everyone sees on the account; and the microphone, the camera and
+    /// the screen, which show what is around the person. Only the powerful
+    /// tier also waits for the switch in Advanced.
     pub fn asks_first(self) -> bool {
-        self.is_powerful() || matches!(self, Capability::ProfileWrite | Capability::Microphone)
+        self.is_powerful()
+            || matches!(
+                self,
+                Capability::ProfileWrite
+                    | Capability::Microphone
+                    | Capability::VoiceCamera
+                    | Capability::VoiceScreen
+            )
     }
 
     /// The name written in a manifest.
@@ -343,6 +363,8 @@ impl Capability {
             Capability::FilesOpen => "files.open",
             Capability::VoiceRead => "voice.read",
             Capability::VoiceControl => "voice.control",
+            Capability::VoiceCamera => "voice.camera",
+            Capability::VoiceScreen => "voice.screen",
             Capability::AudioPlay => "audio.play",
             Capability::AudioSpeak => "audio.speak",
             Capability::Microphone => "microphone",
@@ -419,6 +441,12 @@ impl Capability {
             Capability::VoiceRead => "Sees your calls",
             Capability::VoiceControl => {
                 "Changes your microphone, speakers and their volumes, and can join or leave calls for you"
+            }
+            Capability::VoiceCamera => {
+                "Can turn on your camera in calls without asking you each time; you're asked the first time"
+            }
+            Capability::VoiceScreen => {
+                "Can share your screen or a window in calls without asking you each time; you're asked the first time"
             }
             Capability::AudioPlay => "Plays sounds",
             Capability::AudioSpeak => "Speaks out loud",
@@ -503,6 +531,8 @@ impl Capability {
             Capability::MessagesIntercept
                 | Capability::MessagesSendBackground
                 | Capability::Microphone
+                | Capability::VoiceCamera
+                | Capability::VoiceScreen
                 | Capability::UiModify
                 | Capability::UiLock
         ) || self.is_powerful()
@@ -765,6 +795,16 @@ impl Permissions {
             Capability::ProfileWrite => {
                 "This plugin can change your bio, your pronouns and your custom status, which \
                  everyone who opens your profile sees"
+                    .into()
+            }
+            Capability::VoiceCamera => {
+                "This plugin can turn on your camera in calls, or stream it, whenever it wants, \
+                 without asking you again"
+                    .into()
+            }
+            Capability::VoiceScreen => {
+                "This plugin can share your screen or a window in calls whenever it wants, \
+                 without asking you again"
                     .into()
             }
             other => other.summary().to_owned(),

@@ -149,6 +149,19 @@ pub(super) fn app_also_allowed_by(call: &AppCall) -> Option<Capability> {
     }
 }
 
+/// The capability a call needs the person's answer to the first time,
+/// beyond what its manifest declares: the camera turned on, by
+/// `voice.set_camera`, by `voice.join`'s `video` or as a stream, and a
+/// screen or window shared. The call waits for the answer in the dialog the
+/// powerful tier's first use opens.
+pub(super) fn app_asks_first(call: &AppCall) -> Option<Capability> {
+    match call {
+        AppCall::More(call) => call.asks_first(),
+        AppCall::VoiceJoin { video: true, .. } => Some(Capability::VoiceCamera),
+        _ => None,
+    }
+}
+
 /// Whether a call stands behind a person's own gesture.
 ///
 /// §9.1: opening a room, jumping to a message, starting a reply, starting an

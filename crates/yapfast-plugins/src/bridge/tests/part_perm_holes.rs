@@ -1,5 +1,6 @@
-//! Holes a review found, each closed: `discord.unfurl` reaching any host with
-//! only `messages.read`, and `ui.mark_place` showing a picture from any host.
+//! Three holes a review found, each closed: the camera and the screen behind
+//! `voice.control` alone, `discord.unfurl` reaching any host with only
+//! `messages.read`, and `ui.mark_place` showing a picture from any host.
 //!
 //! The manifests and payloads are written as JSON, so each test reads the
 //! same against the build before the fix, where it fails.
@@ -48,6 +49,125 @@ fn refused_for(answer: &HostReturn, needs: &str) {
         panic!("should be refused for want of `{needs}`: {answer:?}");
     };
     assert!(reason.contains(needs), "{reason}");
+}
+
+/// A plugin written before the split: `voice.control` alone.
+const VOICE_ONLY: &str = r#"{"api":1,"id":"com.example.voiceonly","name":"Voice only",
+    "version":"1.0.0","wasm":"plugin.wasm",
+    "permissions":{"capabilities":["voice.control"]}}"#;
+
+/// The same plugin, updated to declare the camera and the screen.
+const CAMERA_AND_SCREEN: &str = r#"{"api":1,"id":"com.example.camera","name":"Camera",
+    "version":"1.1.0","wasm":"plugin.wasm",
+    "permissions":{"capabilities":["voice.control","voice.camera","voice.screen"]}}"#;
+
+/// With `voice.control` alone, a plugin no longer turns the camera on or
+/// shares the screen; it still turns the camera off and stops a share. One
+/// that declares `voice.camera` and `voice.screen` waits for the person's
+/// answer the first time, whatever picks the screen, and runs once they
+/// said yes.
+#[test]
+fn the_camera_and_a_share_need_their_own_permissions_and_ask_first() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let old = installed(directory.path(), VOICE_ONLY, b"not a real module");
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    shared.gesture(&old);
+    for (method, payload, needs) in [
+        (
+            call::method::VOICE_SET_CAMERA,
+            serde_json::json!({ "on": true }),
+            "voice.camera",
+        ),
+        (
+            call::method::VOICE_GO_LIVE,
+            serde_json::json!({}),
+            "voice.screen",
+        ),
+        (
+            call::method::VOICE_GO_LIVE,
+            serde_json::json!({ "source": { "kind": "window", "name": "Firefox" } }),
+            "voice.screen",
+        ),
+        (
+            call::method::VOICE_GO_LIVE,
+            serde_json::json!({ "source": { "kind": "camera" } }),
+            "voice.camera",
+        ),
+        (
+            call::method::VOICE_JOIN,
+            serde_json::json!({ "room": "room-1", "video": true }),
+            "voice.camera",
+        ),
+    ] {
+        refused_for(&ask_now(&shared, &old, method, payload), needs);
+    }
+    let (handed, asked) = told(&notices);
+    assert!(handed.is_empty(), "nothing reached the call: {handed:?}");
+    assert!(asked.is_empty(), "nothing to ask about: {asked:?}");
+    // Off and stop take nothing away from the person.
+    for (method, payload) in [
+        (
+            call::method::VOICE_SET_CAMERA,
+            serde_json::json!({ "on": false }),
+        ),
+        (call::method::VOICE_STOP_LIVE, serde_json::json!({})),
+        (
+            call::method::VOICE_JOIN,
+            serde_json::json!({ "room": "room-1" }),
+        ),
+    ] {
+        let answer = ask_now(&shared, &old, method, payload);
+        assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
+    }
+    let (handed, _) = told(&notices);
+    assert_eq!(handed.len(), 3, "{handed:?}");
+
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let new = installed(directory.path(), CAMERA_AND_SCREEN, b"not a real module");
+    let (wake, notices) = notice_channel();
+    let shared = super::shared(directory.path(), wake);
+    let on = serde_json::json!({ "on": true });
+    let answer = ask_now(&shared, &new, call::method::VOICE_SET_CAMERA, on.clone());
+    assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
+    let (handed, asked) = told(&notices);
+    assert!(
+        handed.is_empty(),
+        "the camera waits for the answer: {handed:?}"
+    );
+    let [camera] = asked[..] else {
+        panic!("the person is asked once: {asked:?}");
+    };
+    assert_eq!(camera.as_str(), "voice.camera");
+    let answer = ask_now(
+        &shared,
+        &new,
+        call::method::VOICE_GO_LIVE,
+        serde_json::json!({}),
+    );
+    assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
+    let (handed, asked) = told(&notices);
+    assert!(
+        handed.is_empty(),
+        "the share waits for the answer: {handed:?}"
+    );
+    let [screen] = asked[..] else {
+        panic!("the person is asked once: {asked:?}");
+    };
+    assert_eq!(screen.as_str(), "voice.screen");
+
+    shared.powerful.allow(&new, camera, None).expect("saved");
+    shared.powerful.allow(&new, screen, None).expect("saved");
+    for (method, payload) in [
+        (call::method::VOICE_SET_CAMERA, on),
+        (call::method::VOICE_GO_LIVE, serde_json::json!({})),
+    ] {
+        let answer = ask_now(&shared, &new, method, payload);
+        assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
+    }
+    let (handed, asked) = told(&notices);
+    assert_eq!(handed.len(), 2, "both run once allowed: {handed:?}");
+    assert!(asked.is_empty(), "and nothing is asked again: {asked:?}");
 }
 
 /// `discord.unfurl` has Discord's servers open the links as the account, so

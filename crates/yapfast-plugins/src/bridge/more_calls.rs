@@ -899,10 +899,16 @@ impl MoreCall {
             // (`network` and the listed hosts, or `net.any`), checked again
             // link by link in `session_calls`.
             MoreCall::Unfurl { .. } => Some(Capability::Network),
-            MoreCall::SetPersonVolume { .. }
-            | MoreCall::Camera { .. }
-            | MoreCall::GoLive { .. }
-            | MoreCall::StopLive => Some(Capability::VoiceControl),
+            MoreCall::SetPersonVolume { .. } => Some(Capability::VoiceControl),
+            // The camera and the screen show what is around the person: each
+            // a permission of its own. Turning them off and stopping takes
+            // nothing, and `voice.control` still does it (`also_allowed_by`).
+            MoreCall::Camera { .. } => Some(Capability::VoiceCamera),
+            MoreCall::GoLive {
+                source: Some(source),
+                ..
+            } if source.kind == "camera" => Some(Capability::VoiceCamera),
+            MoreCall::GoLive { .. } | MoreCall::StopLive => Some(Capability::VoiceScreen),
             MoreCall::Overwrites { .. } | MoreCall::HiddenRooms { .. } => {
                 Some(Capability::ServersRead)
             }
@@ -921,10 +927,22 @@ impl MoreCall {
     }
 
     /// Another capability that does as well as [`Self::capability`]:
-    /// `net.any` reaches any host an unfurl names.
+    /// `voice.control` turns the camera off and stops a share, as it did
+    /// before the camera and the screen were split from it, and `net.any`
+    /// reaches any host an unfurl names.
     pub fn also_allowed_by(&self) -> Option<Capability> {
         match self {
+            MoreCall::Camera { on: false } | MoreCall::StopLive => Some(Capability::VoiceControl),
             MoreCall::Unfurl { .. } => Some(Capability::NetAny),
+            _ => None,
+        }
+    }
+
+    /// The capability the person is asked about the first time this call
+    /// uses it, before it does anything: the camera turned on, a share.
+    pub fn asks_first(&self) -> Option<Capability> {
+        match self {
+            MoreCall::Camera { on: true } | MoreCall::GoLive { .. } => self.capability(),
             _ => None,
         }
     }

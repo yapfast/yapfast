@@ -2115,6 +2115,77 @@ fn reviewing(app: &mut App, review: yapfast_core::plugins::page::Review) {
     }
 }
 
+/// The camera and the screen are a kind of their own in the review, in the
+/// danger tone, and `network` says Discord's link previews reach its hosts.
+#[test]
+fn the_review_names_the_camera_the_screen_and_link_previews() {
+    use yapfast_core::plugins::page::Review;
+
+    let (mut app, _data) = super::preview();
+    reviewing(
+        &mut app,
+        Review {
+            id: "org.example.sample-1".into(),
+            name: "Random Voice".into(),
+            version: "1.1.1".into(),
+            capabilities: vec![
+                "voice.control".into(),
+                "voice.camera".into(),
+                "voice.screen".into(),
+                "network".into(),
+            ],
+            network: vec!["example.com".into()],
+            reviewed: true,
+            source: "https://codeberg.org/ada/random-voice".into(),
+            ..Review::default()
+        },
+    );
+    assert!(present(&app, "Camera and screen"), "a kind of its own");
+    for line in [
+        "Can turn on your camera in calls without asking you each time; you're asked the first time",
+        "Can share your screen or a window in calls without asking you each time; you're asked the first time",
+        "Connects to the sites it lists, and can have Discord open links to them as you",
+        "Connects to example.com",
+    ] {
+        assert!(present(&app, line), "{line}");
+    }
+    assert!(!present(&app, "Uses network"));
+}
+
+/// The first time a plugin turns the camera on, the person is asked in the
+/// red dialog, with what it could do from then on.
+#[test]
+fn the_camera_is_asked_about_the_first_time() {
+    use yapfast_plugin_api::capability::{Capability, Permissions};
+
+    let (mut app, _data) = super::preview();
+    let permissions = Permissions {
+        capabilities: vec![Capability::VoiceCamera],
+        ..Permissions::default()
+    };
+    super::change(&mut app, |state| {
+        state.plugin_powerful = Some(yapfast_core::application::plugins::PowerfulAsk {
+            plugin: yapfast_plugin_api::PluginId::parse("org.example.camera").expect("an id"),
+            name: "Camera".into(),
+            capability: Capability::VoiceCamera,
+            sentence: permissions.powerful_sentence(Capability::VoiceCamera),
+        });
+    });
+    assert!(
+        present(&app, "Allow this permission?"),
+        "not the powerful tier's title"
+    );
+    assert!(present(
+        &app,
+        "Camera (org.example.camera) wants to use voice.camera for the first time."
+    ));
+    assert!(present(
+        &app,
+        "This plugin can turn on your camera in calls, or stream it, whenever it wants, without asking you again"
+    ));
+    assert!(present(&app, "Don't allow") && present(&app, "Allow"));
+}
+
 /// A review is a dialog over Settings: the plugin, who made it, what it can do
 /// and where it's from, with Cancel and Install; an update's says Update and
 /// what changed; Escape cancels it.

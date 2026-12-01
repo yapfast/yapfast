@@ -549,6 +549,14 @@ impl Session {
                 return Some(answer);
             }
         }
+        // The camera turned on and a share are asked about the first time,
+        // in the dialog `profile.write` and the microphone open, whatever
+        // picks the screen.
+        if let Some(capability) = app_asks_first(&app)
+            && let Err(answer) = self.powerful_gate(shared, plugin, &permissions, capability)
+        {
+            return Some(answer);
+        }
         // The desktop's notifications are the one surface a plugin posts to
         // that isn't Yapfast's own: a burst is held to a rate the daemon takes.
         if matches!(app, AppCall::Notify { .. }) && !shared.may_notify(plugin) {

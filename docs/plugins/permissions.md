@@ -42,7 +42,9 @@ audio capabilities, which share one line.
 | `files.save` | Hand the person a file to save, through the system's save dialog | Saves files where you choose |
 | `files.open` | Read a file the person picks in the system's open dialog, up to 64 MB, copied for it | Reads files you pick for it |
 | `voice.read` | The call: who is in it, who speaks, mute, deafen, screens and cameras; the person's microphone, speakers, volumes and noise suppression | Sees your calls |
-| `voice.control` | Change the microphone and speakers, their volumes and noise suppression, as the Voice & video page does, how loud each person and their stream sound (`voice.set_person_volume`), and this account's camera and screen share in a call (`voice.set_camera`, `voice.go_live`, `voice.stop_live`), which can start with nobody at the keyboard; join a call (`voice.join`, on a click) and leave it | Changes your microphone, speakers, their volumes and noise suppression, and can join or leave calls for you |
+| `voice.control` | Change the microphone and speakers, their volumes and noise suppression, as the Voice & video page does, how loud each person and their stream sound (`voice.set_person_volume`); join a call (`voice.join`, on a click) and leave it; turn this account's camera off and stop its share (`voice.set_camera` with `on: false`, `voice.stop_live`). Turning the camera on and sharing are `voice.camera` and `voice.screen` | Changes your microphone, speakers, their volumes and noise suppression, and can join or leave calls for you |
+| `voice.camera` | Turn this account's camera on in its call (`voice.set_camera`, `voice.join` with `video`) or share a camera as a stream (`voice.go_live` with a `camera` source), with nobody at the keyboard; asked about the first time, in the dialog the powerful tier's first use opens | Can turn on your camera in calls without asking you each time; you're asked the first time |
+| `voice.screen` | Share a screen or a window in its call (`voice.go_live`), with nobody at the keyboard, picking it by id or name where the system's own dialog doesn't; stop it (`voice.stop_live`); asked about the first time, in the same dialog | Can share your screen or a window in calls without asking you each time; you're asked the first time |
 | `audio.play`, `audio.speak` | Play a sound, speak text through the OS | Plays sounds and speech |
 | `microphone` | Record the microphone as Ogg Opus or PCM, asked about the first time, with a red bar while it does | Records your microphone when it asks: you're asked the first time, and a red bar shows while it does, with Stop |
 | `notifications` | OS notifications | Shows notifications |
@@ -77,9 +79,13 @@ audio capabilities, which share one line.
 | `channels.decorate` | `ui.mark_row` and `ui.clear_rows`: badges, a tooltip and buttons on the channel list's rows and on the people under a voice channel, and rows kept out of the list; and the manifest's `row_clicks`, the Ctrl, Shift, Alt and middle clicks on a channel or DM row it takes in place of the room opening | Marks, explains or hides rows in your channel list and the people in voice channels |
 | `privacy.override` | `privacy.request` with `on: false`: streamer mode kept off while the screen is shared, a capture app runs or another plugin holds it on, so what it covers shows on stream | Can keep streamer mode off, even while you share your screen |
 
-Two of those sentences are shown in the dialog's danger tone:
+Four of those sentences are shown in the dialog's danger tone, red and heavier:
 `messages.send.background`, the one that lets a plugin act as the person without
-them, and `microphone`. The lines that reach something people care about are a step below it, in
+them, `microphone`, `voice.camera` and `voice.screen`. The last three show what
+is around the person, so each is also asked about the first time a plugin uses
+it, in the red dialog the powerful tier's first use opens (below), without the
+powerful tier's switch; the answer is kept, and the plugin's page has a Revoke
+for it. The lines that reach something people care about are a step below it, in
 bold: `messages.read`, `messages.intercept`, `messages.send`, `messages.retain`,
 `servers.manage`, `uploads.intercept`, `ui.modify`, `messages.attach`,
 `profile.write`, `messages.search`, `drafts.read` and `account.sessions`.
@@ -353,13 +359,16 @@ using another plugin's button, is no gesture for this one.
 | `discord.open_room`, `start_reply`, `start_edit` | none, and a recent user gesture: without one they answer `denied` |
 | `ui.open_beside`, `ui.swap_beside` | none, and a recent user gesture |
 | `ui.close_beside` | none |
-| `voice.join` | `voice.control`, and a recent user gesture |
+| `voice.join` | `voice.control`, and a recent user gesture; with `video`, `voice.camera` too, asked about the first time |
 | `discord.invite` | `servers.read` |
 | `discord.moderate` | `servers.manage`, and the account's own Discord permissions in that server |
 | `servers.folders` | `servers.read` |
 | `servers.arrange` | `servers.arrange` |
 | `ui.open_invite` | none, and a recent user gesture |
 | `voice.leave` | `voice.control` |
+| `voice.set_camera` | `voice.camera` to turn it on, asked about the first time; `voice.camera` or `voice.control` to turn it off |
+| `voice.go_live` | `voice.screen` for a screen or a window, `voice.camera` for a camera, asked about the first time |
+| `voice.stop_live` | `voice.screen` or `voice.control` |
 | `discord.unfurl` | `network`, and every link on a host the manifest's `network` lists, as `http.fetch` reaches; or `net.any`, with the switch and the person's first yes, for any host |
 | `ui.mark_place` | Nothing for `badges` and a `tooltip`; `ui.modify` to hide, rename, picture, dot, tint or order; an `https://` `icon` off Discord's CDN also needs `images.web` and its host in `network` |
 | `ui.mark_row`, `ui.clear_rows` | `channels.decorate` |
@@ -653,6 +662,8 @@ servers" for more, and no line at all when none is allowed. Reading here means
 `messages.read` and nothing else, so a plugin that holds `messages.send` or
 `messages.intercept` without it gets no such line either.
 
-The second is the danger tone's sentence, above: a plugin that sends without the
-person says so in a line that doesn't look like the others, and the bold lines
-below it are the ones that reach something people care about.
+The second is the danger tone's sentences, above: a plugin that sends without the
+person, records the microphone, turns the camera on or shares the screen says so
+in a red line that doesn't look like the others, under its own heading, *Camera
+and screen* for the last two, and the bold lines below it are the ones that
+reach something people care about.
