@@ -736,7 +736,7 @@ impl<'a> View<'a> {
         if self.s.header.server.is_some() && links(&self.s.header) > 0.0 {
             top = top.push(self.guild_links());
         }
-        let corner = self.cx.look.theme.radius(12.0);
+        let corner = corner(self.cx.look.theme);
         container(column![top, list])
             .width(width(self.cx.layout, self.cx.look.theme))
             .height(list_height)
@@ -745,5 +745,16 @@ impl<'a> View<'a> {
             // Slint's `Look.radius`.
             .style(move |_| rounded(ground, corners([corner, 0.0, 0.0, 0.0])))
             .into()
+    }
+}
+
+/// The sidebar's top-left corner: the theme's radius, or square while the
+/// window is see-through, as no ground lies under the corner then for the
+/// rounding to show against, and the desktop would show through it whole.
+pub fn corner(theme: &crate::theme::Theme) -> f32 {
+    if theme.clear > 0.0 {
+        0.0
+    } else {
+        theme.radius(12.0)
     }
 }
