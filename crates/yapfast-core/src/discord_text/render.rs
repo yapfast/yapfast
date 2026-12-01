@@ -164,6 +164,7 @@ pub(super) fn found(
             .collect(),
         mentions,
         emoji: custom_emoji(message),
+        left_out: message.left_out.clone().unwrap_or_default(),
         // Shown, not voted in: its author can't end it from here either.
         poll: message.poll.as_ref().map(|poll| chat_poll(poll, false)),
         voice: chat_voice(message),

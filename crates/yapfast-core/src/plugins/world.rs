@@ -845,9 +845,13 @@ fn message_view(message: &ChatMessage, room: &str) -> MessageView {
 /// its mention notes, and each custom emoji it shows as `:name:` as
 /// `<:name:id>` or `<a:name:id>`. `@everyone` and `@here` read the same
 /// either way, and a Matrix room's body is what it is. A `<t:…>` time is the
-/// date the timeline shows: Yapfast keeps no other.
+/// date the timeline shows: Yapfast keeps no other. A picture's link that is
+/// all the text there is, which the timeline leaves out, is the body.
 pub fn raw_body(message: &ChatMessage, room: &str) -> String {
     use crate::mention::Target;
+    if message.body.is_empty() && !message.left_out.is_empty() {
+        return message.left_out.clone();
+    }
     if crate::discord::parse_room(room).is_none()
         || (message.mentions.is_empty() && message.emoji.is_empty())
     {

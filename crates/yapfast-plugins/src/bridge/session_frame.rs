@@ -119,6 +119,8 @@ impl Session {
                 emoji,
                 replace,
                 reactions,
+                hide_links,
+                sticker_links,
             } => {
                 self.pending.remove(&frame.id);
                 self.on_decorated(
@@ -143,6 +145,8 @@ impl Session {
                         emoji,
                         replace,
                         reactions,
+                        hide_links,
+                        sticker_links,
                     },
                 );
                 None

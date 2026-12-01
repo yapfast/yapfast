@@ -2153,6 +2153,14 @@ pub struct ChatMessage {
     /// None for anyone else; it may have ended since.
     pub author_timed_out_until: Option<u64>,
     pub body: String,
+    /// The link Discord leaves out of the text when it's all the text there
+    /// is (an image linked on its own, whose picture shows instead): `body`
+    /// is empty then, and this is what Discord holds.
+    pub left_out: String,
+    /// Each picture linked on its own, by its place in `attachments`, with
+    /// the link it came from: what a plugin names to hide one, or show it as
+    /// a sticker.
+    pub linked: Vec<(usize, String)>,
     /// The body is Markdown source whose sender also sent formatting.
     pub formatted: bool,
     pub time: String,

@@ -515,6 +515,10 @@ pub struct Inline {
     /// What the cover over the row's pictures says, in place of "SPOILER";
     /// empty for the spoiler's own word.
     pub cover: String,
+    /// Links whose previews (a card, a linked picture) are hidden.
+    pub hide_links: Vec<String>,
+    /// Links whose pictures show as the row's stickers.
+    pub sticker_links: Vec<String>,
 }
 
 impl Inline {
@@ -529,6 +533,8 @@ impl Inline {
             && self.replace.is_empty()
             && self.reactions.is_empty()
             && self.cover.is_empty()
+            && self.hide_links.is_empty()
+            && self.sticker_links.is_empty()
     }
 }
 

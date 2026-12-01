@@ -424,6 +424,14 @@ pub struct Decoration {
     /// Pictures and words added to the message's reaction chips (who
     /// reacted): checked with [`ReactionChip::check_all`].
     pub reactions: Option<serde_json::Value>,
+    /// Links of the message whose previews (a card, or a linked picture) are
+    /// hidden for the person alone, as FakeNitro hides an emoji link's
+    /// picture: checked with [`check_links`]. Needs `messages.filter` too.
+    pub hide_links: Option<serde_json::Value>,
+    /// Links of the message whose pictures show as its stickers, on their own
+    /// at a sticker's size, rather than as linked pictures: checked with
+    /// [`check_links`]. Needs `messages.filter` too.
+    pub sticker_links: Option<serde_json::Value>,
 }
 
 impl Decoration {
@@ -472,6 +480,8 @@ impl Decoration {
             emoji: present("emoji"),
             replace: present("replace"),
             reactions: present("reactions"),
+            hide_links: present("hide_links"),
+            sticker_links: present("sticker_links"),
         };
         if decoration.tree.is_none()
             && !decoration.hide
@@ -486,6 +496,8 @@ impl Decoration {
             && decoration.emoji.is_none()
             && decoration.replace.is_none()
             && decoration.reactions.is_none()
+            && decoration.hide_links.is_none()
+            && decoration.sticker_links.is_none()
         {
             return None;
         }
@@ -1102,6 +1114,32 @@ impl TextReplace {
     }
 }
 
+/// The most links one plugin names in one message for `hide_links` or
+/// `sticker_links`.
+pub const MAX_LINKS: usize = 16;
+/// The longest link it may name.
+pub const LINK_CHARS: usize = 2048;
+
+/// A plugin's `hide_links` or `sticker_links`, checked: at most
+/// [`MAX_LINKS`] web addresses (`http` or `https`), each one line.
+pub fn check_links(value: &serde_json::Value) -> Result<Vec<String>, String> {
+    let links: Vec<String> =
+        serde_json::from_value(value.clone()).map_err(|error| format!("its links: {error}"))?;
+    if links.len() > MAX_LINKS {
+        return Err(format!(
+            "it named {} links of a message, and a message takes {MAX_LINKS}",
+            links.len()
+        ));
+    }
+    for link in &links {
+        let web = link.starts_with("https://") || link.starts_with("http://");
+        if !web || link.chars().count() > LINK_CHARS || link.chars().any(char::is_whitespace) {
+            return Err(format!("`{link}` isn't a web address of one line"));
+        }
+    }
+    Ok(links)
+}
+
 /// { "emoji": "\u2764" }
 /// { "emoji": ":kekw:", "with": "lol" }
 /// { "emoji": "1234", "with_emoji": "5678" }
@@ -1615,6 +1653,12 @@ pub enum FromHelper {
         /// Pictures and words on its reaction chips, unchecked.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reactions: Option<serde_json::Value>,
+        /// Links whose previews are hidden, unchecked.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hide_links: Option<serde_json::Value>,
+        /// Links whose pictures show as stickers, unchecked.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sticker_links: Option<serde_json::Value>,
     },
     /// How a plugin answered about one person, as `yf_identity` returned it, or
     /// nothing when it said nothing. The parent checks the answer, and keeps it

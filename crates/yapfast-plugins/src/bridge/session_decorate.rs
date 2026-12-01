@@ -135,6 +135,8 @@ impl Session {
             emoji,
             replace,
             reactions,
+            hide_links,
+            sticker_links,
         } = said;
         let tree = match tree {
             Some(value) => match serde_json::to_string(&value)
@@ -281,6 +283,30 @@ impl Session {
                     .ok()
             })
             .unwrap_or_default();
+        // Hiding a link's preview, or showing its picture as a sticker, changes
+        // what the row shows, as hiding its embeds does: `messages.filter`.
+        if hide_links.is_some() || sticker_links.is_some() {
+            if filters {
+                let links = |value: Option<serde_json::Value>| {
+                    value
+                        .and_then(|value| {
+                            yapfast_plugin_api::message::check_links(&value)
+                                .inspect_err(|refusal| {
+                                    tracing::warn!(%plugin, %refusal, "a plugin's links were refused");
+                                })
+                                .ok()
+                        })
+                        .unwrap_or_default()
+                };
+                inline.hide_links = links(hide_links);
+                inline.sticker_links = links(sticker_links);
+            } else {
+                tracing::warn!(
+                    %plugin,
+                    "a plugin hid a link's preview or showed it as a sticker without `messages.filter`"
+                );
+            }
+        }
         // The cover's words ride with the decoration, and only with a cover.
         if hide.blur {
             inline.cover = blur_label;
@@ -420,4 +446,8 @@ pub(super) struct Said {
     pub replace: Option<serde_json::Value>,
     /// Pictures and words on the message's reaction chips.
     pub reactions: Option<serde_json::Value>,
+    /// Links whose previews are hidden.
+    pub hide_links: Option<serde_json::Value>,
+    /// Links whose pictures show as stickers.
+    pub sticker_links: Option<serde_json::Value>,
 }

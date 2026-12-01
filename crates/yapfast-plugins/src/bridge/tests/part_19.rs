@@ -380,6 +380,8 @@ fn a_decoration_replaces_words_only_with_messages_filter() {
                 emoji: None,
                 replace: Some(serde_json::json!([{ "from": "teh", "to": "the" }])),
                 reactions: None,
+                hide_links: None,
+                sticker_links: None,
             },
         );
         session.paint(&shared, Instant::now());
@@ -393,5 +395,64 @@ fn a_decoration_replaces_words_only_with_messages_filter() {
             usize::from(kept),
             "{capabilities}"
         );
+    }
+}
+
+/// Links whose previews a decoration hides, or shows as stickers (as
+/// FakeNitro does for an emoji's or a sticker's link), reach the interface
+/// only from a plugin with `messages.filter`, and a link that isn't a web
+/// address is refused.
+#[test]
+fn a_decoration_names_links_only_with_messages_filter() {
+    for (capabilities, kept) in [
+        (r#"["messages.read"]"#, false),
+        (r#"["messages.read","messages.filter"]"#, true),
+    ] {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let plugin = installed(
+            directory.path(),
+            &format!(
+                r#"{{"api":1,"id":"com.example.fake","name":"Fake","version":"1.0.0",
+                    "wasm":"plugin.wasm","activation":{{"on":["decorate"]}},
+                    "permissions":{{"capabilities":{capabilities}}}}}"#
+            ),
+            b"not a real module",
+        );
+        let (wake, notices) = notice_channel();
+        let shared = shared(directory.path(), wake);
+        let (_session_directory, mut session, _written, _inbound) = session_stub();
+        session.on_decorated(
+            &shared,
+            &plugin,
+            "message-1",
+            None,
+            slots::Hidden::default(),
+            crate::bridge::session_decorate::Said {
+                blur_label: String::new(),
+                annotation: None,
+                marks: None,
+                author: None,
+                pictures: None,
+                tooltips: None,
+                emoji: None,
+                replace: None,
+                reactions: None,
+                hide_links: Some(serde_json::json!([
+                    "https://cdn.discordapp.com/emojis/1.webp?size=48&name=pog"
+                ])),
+                sticker_links: Some(serde_json::json!(["not a link"])),
+            },
+        );
+        session.paint(&shared, Instant::now());
+        let inline =
+            std::iter::from_fn(|| notices.try_recv().ok()).find_map(|notice| match notice {
+                Notice::Slot(slots::Output::Decorate { inline, .. }) => Some(inline),
+                _ => None,
+            });
+        let (hidden, stickers) = inline
+            .map(|inline| (inline.hide_links.len(), inline.sticker_links.len()))
+            .unwrap_or_default();
+        assert_eq!(hidden, usize::from(kept), "{capabilities}");
+        assert_eq!(stickers, 0, "a link that isn't a web address is refused");
     }
 }

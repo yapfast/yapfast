@@ -148,6 +148,15 @@ pub struct Message {
     pub webhook_id: Option<String>,
     /// Discord Markdown with mentions still as `<@id>`.
     pub content: String,
+    /// The link Discord leaves out of the text when it's all the text there
+    /// is, an image or GIF linked on its own ([`crate::embed::Parsed::hides`]):
+    /// `content` is empty then, and this is what Discord holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_out: Option<String>,
+    /// Each picture linked on its own, by its place in `attachments`, with
+    /// the link in the text it came from.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub linked: Vec<(usize, String)>,
     /// Shown after the author's name instead of content, for joins, pins
     /// and calls.
     pub system: Option<String>,
@@ -929,8 +938,9 @@ pub fn parse(value: &Value) -> Option<Message> {
     } else {
         embed::parse(&Value::Null)
     };
+    let mut left_out = None;
     if embeds.hides.iter().any(|link| link == content.trim()) {
-        content.clear();
+        left_out = Some(std::mem::take(&mut content));
     }
     // A message of components alone shows its files only where its
     // components place them.
@@ -943,6 +953,11 @@ pub fn parse(value: &Value) -> Option<Message> {
         };
     // A link in a spoiler spoils its preview too.
     let spoiled = spoils_links(&content);
+    let linked: Vec<(usize, String)> = embeds
+        .linked
+        .into_iter()
+        .map(|(at, link)| (attachments.len() + at, link))
+        .collect();
     attachments.extend(embeds.pictures.into_iter().map(|mut picture| {
         picture.spoiler |= spoiled;
         picture
@@ -989,6 +1004,8 @@ pub fn parse(value: &Value) -> Option<Message> {
         bot: author["bot"].as_bool().unwrap_or(false),
         webhook_id: value["webhook_id"].as_str().map(str::to_owned),
         content,
+        left_out,
+        linked,
         notice: system.as_ref().and_then(|_| match kind {
             PINNED => Some(Notice::Pinned(
                 value["message_reference"]["message_id"]
