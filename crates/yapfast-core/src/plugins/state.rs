@@ -71,6 +71,10 @@ pub struct PluginState {
     /// Activities held while `activity_pre_publish` answers: the chain's id,
     /// the session's, and the activities as they were.
     pub held_presence: Vec<(u64, u64, serde_json::Value)>,
+    /// This run's safe-mode record (`crate::plugins::safe_mode`): which
+    /// plugins are on and what changed, for the next start to read if this
+    /// one doesn't close properly. None until the application begins it.
+    session: Option<crate::plugins::safe_mode::Session>,
 }
 
 /// What a picture from the web is while a drawing shows it.
@@ -200,6 +204,7 @@ impl PluginState {
             web_pictures: WebPictures::default(),
             held_alerts: Vec::new(),
             held_presence: Vec::new(),
+            session: None,
         })
     }
 
@@ -969,7 +974,47 @@ impl PluginState {
     /// Turns a plugin on or off: the registry entry, the helper's instances and
     /// the interface all follow, without a restart.
     pub fn set_enabled(&mut self, plugin: &PluginId, enabled: bool) -> anyhow::Result<()> {
-        self.bridge.set_enabled(plugin, enabled)
+        self.bridge.set_enabled(plugin, enabled)?;
+        if enabled {
+            self.noted(plugin, crate::plugins::safe_mode::How::TurnedOn);
+        }
+        self.note_on();
+        Ok(())
+    }
+
+    /// Starts this run's safe-mode record under `plugins_dir`, with the
+    /// plugins on now.
+    pub fn begin_session(&mut self, plugins_dir: &Path) {
+        self.session = Some(crate::plugins::safe_mode::Session::begin(
+            plugins_dir,
+            self.bridge.on_named(),
+        ));
+    }
+
+    /// This run's safe-mode record, once begun.
+    pub fn session(&self) -> Option<&crate::plugins::safe_mode::Session> {
+        self.session.as_ref()
+    }
+
+    /// The plugins on now, by id, with their names.
+    pub fn on_named(&self) -> std::collections::BTreeMap<String, String> {
+        self.bridge.on_named()
+    }
+
+    /// The record follows what is on.
+    fn note_on(&self) {
+        if let Some(session) = &self.session {
+            session.set_on(self.bridge.on_named());
+        }
+    }
+
+    /// The record notes what this run did to a plugin: the evidence a start
+    /// after a crash reads.
+    fn noted(&self, plugin: &PluginId, how: crate::plugins::safe_mode::How) {
+        if let Some(session) = &self.session {
+            let name = self.bridge.name(plugin).unwrap_or_default();
+            session.changed(plugin.as_str(), &name, how);
+        }
     }
 
     /// Every plugin's state, for the page that lists them.
@@ -1022,7 +1067,10 @@ impl PluginState {
     /// Installs a plugin from a folder and watches it, which is the development
     /// loop: a save in that folder reloads it.
     pub fn load_folder(&mut self, folder: &Path) -> anyhow::Result<PluginId> {
-        self.bridge.load_folder(folder)
+        let plugin = self.bridge.load_folder(folder)?;
+        self.noted(&plugin, crate::plugins::safe_mode::How::Loaded);
+        self.note_on();
+        Ok(plugin)
     }
 
     /// Reads a plugin out of its repository, for the page: the answer comes back
@@ -1040,17 +1088,33 @@ impl PluginState {
     /// Writes a fetched plugin into the store, once the person accepted its
     /// review, and tells the page what the store holds now.
     pub fn install(&mut self, package: &crate::plugins::store::Package) -> anyhow::Result<()> {
-        self.bridge.install(package)
+        let update = self.bridge.name(&package.id).is_some();
+        self.bridge.install(package)?;
+        self.noted(
+            &package.id,
+            if update {
+                crate::plugins::safe_mode::How::Updated
+            } else {
+                crate::plugins::safe_mode::How::Installed
+            },
+        );
+        self.note_on();
+        Ok(())
     }
 
     /// Removes a plugin, and its storage and settings when `delete_data`.
     pub fn uninstall(&mut self, plugin: &PluginId, delete_data: bool) -> anyhow::Result<()> {
-        self.bridge.uninstall(plugin, delete_data)
+        self.bridge.uninstall(plugin, delete_data)?;
+        self.note_on();
+        Ok(())
     }
 
     /// Goes back to the version the last install replaced.
     pub fn roll_back(&mut self, plugin: &PluginId) -> anyhow::Result<()> {
-        self.bridge.roll_back(plugin)
+        self.bridge.roll_back(plugin)?;
+        self.noted(plugin, crate::plugins::safe_mode::How::RolledBack);
+        self.note_on();
+        Ok(())
     }
 
     /// What Settings → Plugins shows: a copy of what the runtime knows, so

@@ -68,6 +68,12 @@ pub enum Message {
     /// page opened, or a second passed, which closes it after a while.
     #[cfg(feature = "plugins")]
     PluginRate(crate::plugin_slots::RateAct),
+    /// An answer to "Yapfast didn't close properly" (`plugin_safe`).
+    #[cfg(feature = "plugins")]
+    PluginCrash(yapfast_core::application::plugins::CrashAnswer),
+    /// That question closed without an answer (`plugin_safe::later`).
+    #[cfg(feature = "plugins")]
+    PluginCrashLater,
     /// What happened to plugins' toasts: the pointer on one, its X, a
     /// click, the "+N more" chip, a tick of their clocks or a frame of their
     /// motion (`plugin_toasts`).
