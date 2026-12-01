@@ -1202,6 +1202,14 @@ impl<'a> View<'a> {
             })
             .height(Length::Fill)
             .style(scrollbar(theme));
+        // A plugin's column is its rows alone: no home tile, divider, plugin
+        // buttons or theme foot, which are the rail's.
+        if self.column {
+            return container(list)
+                .width(rail_width)
+                .padding(iced::Padding::ZERO.top(GAP))
+                .into();
+        }
         // As Slint lays a theme's tiles: the home tile in a slot of its own
         // (the tile and `pad` round it), the theme's divider in its height
         // and 8 px, then the servers, each with the gap above its slot.
