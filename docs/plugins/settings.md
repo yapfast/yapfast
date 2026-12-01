@@ -14,13 +14,28 @@ conversations and the plugins a person installed aren't part of them.
 
 It has four tabs at the top:
 
-- **Marketplace**: a search field, a category filter and a list of the
-  registry's plugins (its themes, `kind: "theme"`, aren't listed here), each with its icon, *Reviewed* when a maintainer read
-  its source, what it reaches (`messages, 1 host`) and Install, or Open for one
-  already installed, which goes to its page under Installed. The list is
-  a `ListView` in a `SettingsFrame` with `fill`, so only the rows in sight
-  exist, and a row's icon goes through `PictureStore` only while the row
-  does.
+- **Marketplace**: a search field with the list/cards switch beside it (the
+  switch the Themes page has, kept in `layout.json` as `plugin_market_cards`),
+  the count with a **Tags** dropdown and a **Sort by** dropdown, as the Installed
+  tab has them, and the registry's plugins (its themes, `kind: "theme"`,
+  aren't listed here). Tags is the plugins' tags and categories as one list,
+  each with how many carry it and a checkbox: several can be on at once, a plugin
+  shows when it has any of them, those on lead the list under a Clear row, and
+  the button says how many are on (`Tags · 2`); they are kept in `layout.json`
+  (`plugin_market_tags`). Sort by is Name, Author or Fewest permissions
+  (`plugin_market_sort`). Rows are the default, one line of the page each: the
+  plugin's icon, its name with who made it and its tags beside it, one line of
+  its description cut with "…", and Install at the end (an installed plugin shows
+  Installed, which goes to its page under Installed, and its on/off switch). Small icons say what it can do (reads your
+  messages, sends or changes what you send, uses the network, sound, files), each
+  with the review's own sentences in a tooltip, in the danger tone when one is;
+  a plugin with a powerful permission also has a *Powerful* chip. Cards are the Themes marketplace's card, two
+  across in a wide window and one in a narrow one: icon, name and author, two
+  lines of the description, Install. The whole description is in the review
+  Install opens. A plugin that has an update shows *Update* instead of
+  Installed. A row's icon is the registry's `icons/<id>.webp`, which the
+  page asks for once the catalog is read, for the plugins the search shows, and
+  which the page lets go of when it closes.
 - **Installed**: a search field over the list, which filters it as it's
   typed by each plugin's name, description and id (ignoring case), with how
   many show of how many are installed ("12 of 120"), a button in the field
@@ -28,8 +43,10 @@ It has four tabs at the top:
   does; Ctrl+F on the tab puts the keys in it. Then a row per plugin: the
   kit's `form::switch` under its name and
   description, which takes effect at once, its version and status (*Idle*,
-  *Running*, *Suspended: ran out of memory*), *Version 1.2 is available* when
-  there is one, and its buttons: **Restart** while it is suspended, which
+  *Running*, *Suspended: ran out of memory*), *UPDATE 1.0 to 1.2* with what
+  the registry says changed when there is one, and its buttons: **Update** then
+  (above a list with updates, a line says how many, with **Update all (N)** for
+  those that ask for nothing new), **Restart** while it is suspended, which
   starts it again (`Request::Restart`: a development folder is read again,
   anything else is turned off and on, which clears the suspension); **Settings**
   when it declares settings or draws a page of its own
@@ -44,14 +61,61 @@ It has four tabs at the top:
 - **Add from URL**: a git repository's address and *Find plugin*. Progress and
   errors are said plainly, as *That repository has no yapfast-plugin.json.*
 - **Advanced**: local plugin installation, development folders, the memory
-  budget and idle eviction. These controls don't appear below the other tabs.
+  budget and idle eviction, and **Skip the review for plugins that ask for
+  nothing risky** (off; `plugin_skip_review`): a marketplace plugin that asks
+  for no powerful permission, no host and nothing that reads or sends messages,
+  reads or saves files or shares what is yours (`Review::risky`; it can keep its
+  own data, change the look, play sounds, notify) installs on the click. Updates,
+  and everything from a URL, are always reviewed. These controls don't appear below the other tabs.
 
-Install, from either the marketplace or a URL, first shows the review: the
-plugin's name, icon, source and commit, what it can do in plain words, its
-memory cap and what it depends on, *Unreviewed source* for a URL, and Install
-or Cancel. Reading messages with any host to connect to gets a sentence of its
-own, saying the plugin could send your messages there, and
-`messages.send.background` shows its warning in the danger tone.
+Install, from either the marketplace or a URL, first shows the review, a
+dialog over Settings (the Themes marketplace's review is one too): the
+plugin's icon, name, version and author, what it is, what it can do as the
+rows' small icons with their sentences, in the danger tone for one that is, a
+red box for a powerful permission with a box to tick that you understand, its
+memory cap and what it depends on, and where it comes from, a small muted line
+(*reviewed by its maintainers*, or *an unreviewed source* for a URL), with
+Cancel and Install. An update's says *Update from 1.0.0 to 1.1.0* with *What
+changed*, and its button says Update. Escape or a click outside cancels it.
+Reading messages with any host to connect to gets a sentence of its own, saying
+the plugin could send your messages there, and `messages.send.background` shows
+its warning in the danger tone.
+
+**Installing never moves the page.** The review is over it, so the list keeps its
+place; confirming closes it and the row's button says *Installing…* at once
+(the write follows as its own request, `Request::Write`, after that has been
+drawn), then the row shows *Installed* with its switch. Nothing changes the tab:
+only Add from URL's field is cleared. Each install keeps its own state by plugin
+id (`View::progress`: fetching, waiting for its review, installing, installed or
+why not), so several run while the person browses, and their reviews come one at
+a time. A row that is fetching says *Fetching…*, one whose review waits says
+*Reviewing…*, and one that failed says why where its description is.
+
+**Select**, beside the list/cards switch (and on the Installed tab), puts a box
+on each row or card that can be ticked (a plugin that is installed, or on its
+way, isn't); Shift with a click ticks the range from the last one touched, in
+the order the list shows them; **Select all shown (N)** ticks what the search
+and the tags leave. While anything is ticked a bar at the foot of the page, which
+stays as the list scrolls, says *N selected* with:
+
+- on the marketplace, **Install N**, which opens one dialog for them all: each
+  plugin with its small icons, each powerful permission said under the plugin
+  that asks for it with one box to tick that you understand, and *Turn them on
+  after installing* (on unless unticked). **Install all** then installs them one
+  after another (`Request::InstallMany`) with no review of their own: each is
+  fetched, checked against the commit and hash its listing pins, and refused if
+  its manifest asks for more than the listing says. The dialog stays, each row
+  saying *Waiting*, *Fetching…*, *Installing…*, *Installed* (*and on*),
+  *Skipped: already installed* or *Failed: why*, and ends with a summary
+  (*3 installed · 1 skipped · 1 failed*). **Stop** leaves the rest unstarted;
+  **Done** dismisses the summary.
+- on Installed, **Turn on**, **Turn off**, **Update N** (those that ask for
+  nothing new, as Update all does) and **Uninstall**, which asks first, with or
+  without their data.
+
+Escape closes the dialog on top, then pick mode. Closing Settings closes the
+plugin page, as another section does, so the marketplace's registry is read
+again the next time.
 
 The Advanced tab offers **Install a plugin** and **Load development
 folder**, alongside the memory budget and how long an idle plugin is kept.
