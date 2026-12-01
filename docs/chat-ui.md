@@ -810,15 +810,26 @@ none of the system's emoji fonts. DM Sans then Twemoji are the fallbacks
 every text tries. So an emoji in any text, a name, a status, a reaction or
 the composer's draft, draws Twemoji's picture, a flag, a keycap or a skin
 tone joined into its one picture by the font's ligatures; symbols the UI
-typeface lacks that have an emoji form, such as ♥, show as Twemoji's.
+typeface lacks that have an emoji form, such as ♥, show as Twemoji's. A
+cluster that asks to be an emoji, one by default (⚽, 🌸) or with variation
+selector 16 (©️, ↔️), a keycap (1️⃣), a flag or a skin tone, takes Twemoji's
+picture ahead of DM Sans and the script's font (`is_emoji` in `fonts.rs`,
+`vendor/cosmic-text` patch 5): DM Sans has ©, ®, ™, ↔, ↕ and the digits as
+text. Without a selector those stay text, as Unicode has them.
 
 A character DM Sans and Twemoji lack, such as the styled letters of Unicode's
 mathematical alphabets that Discord names use (𝓯𝓪𝓷𝓬𝔂), takes the system's
 font for it, loaded the first time the shaper can't draw it (`char_fonts` in
-`fonts.rs`): fontconfig's best match on Linux; on Windows, which has no
-fontconfig, the first of Segoe UI, Segoe UI Symbol, Cambria Math, Segoe UI
-Historic, Gadugi, Ebrima, Microsoft Himalaya, MS Gothic, SimSun-ExtB and
-Segoe UI Emoji whose character map has it. A Han ideograph, kana or hangul
+`fonts.rs`): fontconfig's best match on Linux, or, when that lacks one of a
+cluster's characters, the first of its ranked list that has them all; on
+Windows, which has no fontconfig, the first of Segoe UI, Segoe UI Symbol,
+Cambria Math, Segoe UI Historic, Gadugi, Ebrima, Microsoft Himalaya, Nirmala
+UI, Leelawadee UI, Myanmar Text, Mongolian Baiti, Microsoft Yi Baiti,
+Microsoft Tai Le, Microsoft New Tai Lue, Microsoft PhagsPa, Javanese Text,
+Sylfaen, MV Boli, MS Gothic, SimSun-ExtB and Segoe UI Emoji whose character
+map has it, then the fonts the person installed for themselves. The
+characters a page brings are looked up side by side, not one after
+another. A Han ideograph, kana or hangul
 tries Microsoft YaHei, Microsoft JhengHei, Yu Gothic, Malgun Gothic and SimSun
 before those, as do the vertical and CJK compatibility forms (︱ and ︲, which
 Discord channel names put between an emoji and the name; Common script, and in
