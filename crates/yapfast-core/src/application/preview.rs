@@ -207,6 +207,7 @@ pub(super) fn preview_room(id: &str, name: &str, direct: bool, members: u64) -> 
         person: (direct && members <= 2).then(|| format!("@{id}:preview.local")),
         people: vec![],
         ringing: vec![],
+        call_region: None,
         incoming: false,
         avatar: None,
         group_avatars: None,

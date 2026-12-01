@@ -1,5 +1,5 @@
-//! The sidebar's top: a server's banner and name, its boost goal and
-//! events, or the DMs' search.
+//! The sidebar's top: a server's banner and name, its boost goal and its
+//! Events and Server Boosts rows, or the DMs' search.
 
 use iced::{
     Alignment, Background, Color, Element, Length, Padding,
@@ -17,9 +17,13 @@ use crate::{
 };
 
 use super::{
-    BANNER, BOOST_GOAL, BOOST_PILL, BOOST_PINK, BOOST_ROW, EVENTS_ROW, Event, FILTER, HEADER,
-    INSET, INVITE,
+    BANNER, BOOST_GOAL, BOOST_PILL, BOOST_PINK, BOOST_ROW, Event, FILTER, HEADER, INSET, INVITE,
+    LINKS_GAP, LINKS_PAD,
 };
+
+/// The boost goal's words: 8 px in from the pill's ends, 6 px apart.
+const BOOST_PAD: f32 = 8.0;
+const BOOST_GAP: f32 = 6.0;
 
 /// The number in a server's Boost level badge, measured (237, 237, 239).
 const TIER_INK: Color = Color::from_rgb(237.0 / 255.0, 237.0 / 255.0, 239.0 / 255.0);
@@ -154,6 +158,8 @@ impl<'a> super::View<'a> {
     pub(super) fn boost_goal(self, boosts: u32) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let share = (boosts as f32 / BOOST_GOAL as f32).min(1.0);
+        // The fill sits inside the pill behind the words, 2 px in, as
+        // Discord's progress bar draws it.
         let fill = Background::Gradient(
             iced::gradient::Linear::new(iced::Degrees(270.0))
                 .add_stop(
@@ -173,7 +179,6 @@ impl<'a> super::View<'a> {
                 .into(),
         );
         let inner = BOOST_PILL - 4.0;
-        // The fill takes its share of the pill's inside, 2 px in.
         let filled = (share * 1000.0).round() as u16;
         let mut track = row![];
         if filled > 0 {
@@ -192,32 +197,61 @@ impl<'a> super::View<'a> {
             track = track.push(Space::new().width(Length::FillPortion(1000 - filled)));
         }
         // The stack's first layer sets its size: the whole pill.
-        let pill = container(track)
+        let track = container(track)
             .padding(2)
             .width(Length::Fill)
             .height(Length::Fill);
-        let words = row![
-            text("Boost Goal")
-                .size(14.0)
-                .font(SEMIBOLD)
-                .color(theme.text)
-                .wrapping(text::Wrapping::None)
-                .width(Length::Fill),
-            text(format!("{boosts}/{BOOST_GOAL} Boosts"))
-                .size(theme.type_size("small", 14.0))
-                .font(theme.font("small", MEDIUM))
-                .color(faded(theme.text, 0.7))
-                .wrapping(text::Wrapping::None),
-            self.cx.look.glyph(Icon::ChevronRight, 16, theme.muted),
-        ]
-        .spacing(10)
-        .padding([0, 8])
-        .height(BOOST_PILL)
-        .align_y(Alignment::Center);
+        let goal_font = SEMIBOLD;
+        let count_font = theme.font("small", MEDIUM);
+        let count_size = theme.type_size("small", 14.0);
+        let chevron_ink = theme.muted;
+        let ink = theme.text;
+        let look = self.cx.look;
+        // In a row, as Discord's: the goal, its count, then the chevron.
+        // Where the pill is narrow, "Boost Goal" stays whole: the count
+        // drops "Boosts" first, then the chevron goes, and only then is
+        // the goal cut.
+        let words = iced::widget::responsive(move |size| {
+            let room = size.width - 2.0 * BOOST_PAD;
+            let measure = |words: &str, font, size| crate::elide::natural_width(words, size, font);
+            let goal = measure("Boost Goal", goal_font, 14.0);
+            let long = format!("{boosts}/{BOOST_GOAL} Boosts");
+            let short = format!("{boosts}/{BOOST_GOAL}");
+            let fits = |count: &str, chevron: bool| {
+                goal + BOOST_GAP
+                    + measure(count, count_font, count_size)
+                    + if chevron { BOOST_GAP + 16.0 } else { 0.0 }
+                    <= room
+            };
+            let (count, chevron) = if fits(&long, true) {
+                (long, true)
+            } else if fits(&short, true) {
+                (short, true)
+            } else {
+                (short, false)
+            };
+            let mut line = row![
+                elide("Boost Goal").size(14.0).font(goal_font).color(ink),
+                text(count)
+                    .size(count_size)
+                    .font(count_font)
+                    .color(faded(ink, 0.7))
+                    .wrapping(text::Wrapping::None),
+            ]
+            .spacing(BOOST_GAP)
+            .padding([0.0, BOOST_PAD])
+            .height(BOOST_PILL)
+            .align_y(Alignment::Center);
+            if chevron {
+                line = line.push(look.glyph(Icon::ChevronRight, 16, chevron_ink));
+            }
+            line.into()
+        })
+        .height(BOOST_PILL);
         // Discord's (32,32,36) on its dark theme: the field colour, a step
         // above the sheet.
         let ground = theme.field;
-        let pill = container(stack![pill, words])
+        let pill = container(stack![track, words])
             .width(Length::Fill)
             .height(BOOST_PILL)
             .style(move |_| rounded(ground, BOOST_PILL / 2.0));
@@ -239,46 +273,45 @@ impl<'a> super::View<'a> {
         .into()
     }
 
-    /// Discord's "N Events" row under the server's name, which opens the
-    /// server's scheduled events under it.
-    pub(super) fn events_row(self, events: usize) -> Element<'a, Message> {
+    /// Discord's Events and Server Boosts rows under the server's name,
+    /// those that show, drawn as its channel rows are, then a line:
+    /// Events opens the server's scheduled events under it, Server Boosts
+    /// its boosts.
+    pub(super) fn guild_links(self) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
-        let label = match events {
-            0 => "Events".to_owned(),
-            1 => "1 Event".to_owned(),
-            count => format!("{count} Events"),
-        };
-        let (hover, ink) = (theme.hover, theme.channel_read);
-        let face = button(
-            row![
-                self.cx.look.glyph(Icon::CalendarFilled, 20, ink),
-                text(label)
-                    .size(theme.type_size("body", 14.0))
-                    .font(theme.font("body", MEDIUM))
-                    .color(ink)
-                    .wrapping(text::Wrapping::None)
-            ]
-            .spacing(8)
-            .height(Length::Fill)
-            .align_y(Alignment::Center),
-        )
-        .padding(Padding {
-            left: INSET,
-            right: INSET,
-            ..Padding::ZERO
-        })
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .on_press(Message::Side(Event::Events))
-        .style(lit_style(None, hover, 6.0));
-        column![
-            container(face)
-                .padding(INSET)
-                .height(EVENTS_ROW - 1.0)
-                .width(Length::Fill),
-            container(bar(theme.outline, Length::Fill, 1)).padding([0.0, 16.0])
-        ]
-        .into()
+        let head = &self.s.header;
+        let mut rows = column![].spacing(LINKS_GAP).padding([LINKS_PAD, 0.0]);
+        if let Some(events) = head.events {
+            let label = match events {
+                0 => "Events".to_owned(),
+                1 => "1 Event".to_owned(),
+                count => format!("{count} Events"),
+            };
+            rows = rows.push(
+                container(self.link_row(
+                    ("screen:events", Icon::CalendarFilled, label),
+                    false,
+                    "",
+                    Message::Side(Event::Events),
+                    false,
+                ))
+                .padding([0.0, INSET]),
+            );
+        }
+        if head.boosts_row {
+            rows = rows.push(
+                container(self.link_row(
+                    ("screen:boosts", Icon::Gem, "Server Boosts"),
+                    self.s.boosts_open,
+                    "",
+                    Message::Side(Event::Boosts(true)),
+                    false,
+                ))
+                .padding([0.0, INSET]),
+            );
+        }
+        rows.push(container(bar(theme.outline, Length::Fill, 1)).padding([0.0, 16.0]))
+            .into()
     }
 
     /// A server's name at the top of its channels: its Community badge,

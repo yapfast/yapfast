@@ -1590,6 +1590,16 @@ async fn calls_in_dms() {
     )
     .await;
 
+    let regions = discord.voice_regions(None).await.unwrap();
+    assert!(regions.iter().any(|region| region.id == "us-east"));
+    discord.set_call_region(&dm, "us-east").await.unwrap();
+    snapshot_where(&discord, |snapshot| {
+        snapshot.conversations.iter().any(|conversation| {
+            conversation.id == dm && conversation.call_region.as_deref() == Some("us-east")
+        })
+    })
+    .await;
+
     // Going live in a DM call names the stream by the call.
     let mine = discord.go_live(PRIVATE, &dm).await.unwrap();
     assert_eq!(mine.stream_key, format!("call:{dm}:{me}"));

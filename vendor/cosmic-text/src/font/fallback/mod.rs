@@ -81,6 +81,18 @@ pub trait Fallback: Send + Sync {
     /// to `families`, which are tried next, before every other font in the
     /// database, and may look for a font for the rest.
     fn missing(&self, _cluster: &str, _families: &mut Vec<&'static str>) {}
+
+    /// Yapfast port: the families that draw emoji. A cluster [`Self::is_emoji`]
+    /// accepts takes their glyph when they have one, ahead of the default
+    /// font's and its script's, which may draw it as text.
+    fn emoji_fallback(&self) -> &[&'static str] {
+        &[]
+    }
+
+    /// Yapfast port: whether `cluster` asks to be drawn as an emoji.
+    fn is_emoji(&self, _cluster: &str) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Default)]
@@ -290,6 +302,31 @@ impl<'a> FontFallbackIter<'a> {
                     .missing(&line[glyph.start..glyph.end], &mut self.chosen);
             }
         }
+    }
+
+    /// Yapfast port: whether `cluster` asks to be drawn as an emoji
+    /// ([`Fallback::is_emoji`]).
+    pub fn is_emoji(&self, cluster: &str) -> bool {
+        self.font_system.dyn_fallback.is_emoji(cluster)
+    }
+
+    /// Yapfast port: the fonts of [`Fallback::emoji_fallback`]'s families,
+    /// each at the face nearest the text's weight.
+    pub fn emoji_fonts(&mut self) -> Vec<Arc<Font>> {
+        let families = self.font_system.dyn_fallback.emoji_fallback().to_vec();
+        let mut fonts = Vec::with_capacity(families.len());
+        for family in families {
+            let key = self
+                .font_match_keys
+                .iter()
+                .find(|m_key| self.face_contains_family(m_key.id, family));
+            if let Some(font) =
+                key.and_then(|m_key| self.font_system.get_font(m_key.id, self.ideal_weight))
+            {
+                fonts.push(font);
+            }
+        }
+        fonts
     }
 
     pub fn face_name(&self, id: fontdb::ID) -> &str {

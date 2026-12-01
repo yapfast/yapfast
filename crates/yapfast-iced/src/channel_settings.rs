@@ -358,6 +358,52 @@ impl<'a> View<'a> {
                     .into(),
             ]),
         ];
+        if core.region_override {
+            let regions = draft.voice_regions.clone();
+            let mut names = vec!["Automatic".to_owned()];
+            names.extend(regions.iter().map(|region| region.name.clone()));
+            let selected = match draft.rtc_region.as_deref() {
+                None => 0,
+                Some(id) => regions
+                    .iter()
+                    .position(|region| region.id == id)
+                    .map_or_else(
+                        || {
+                            names.push(id.to_owned());
+                            names.len() - 1
+                        },
+                        |index| index + 1,
+                    ),
+            };
+            let current_region = draft.rtc_region.clone();
+            parts.push(form::group([
+                form::heading(theme, "REGION OVERRIDE"),
+                form::dropdown(
+                    names,
+                    Some(selected),
+                    ready && core.region_picker,
+                    input(ChannelInput::ToggleRegionPicker),
+                    move |index| {
+                        let region = index.checked_sub(1).and_then(|index| {
+                            regions
+                                .get(index)
+                                .map(|region| region.id.clone())
+                                .or_else(|| current_region.clone())
+                        });
+                        input(ChannelInput::Region(region))
+                    },
+                )
+                .enabled(ready)
+                .view(self.cx.look),
+                form::note(
+                    theme,
+                    "Anyone in this channel will attempt to connect to the region you set, regardless of where they live. Regions affect voice and video quality. Leave it on Automatic and Discord will figure out what works best.",
+                ),
+            ]));
+            if draft.voice_regions_unavailable {
+                parts.push(form::note(theme, "Couldn’t load available voice regions."));
+            }
+        }
         if core.kind == ChannelKind::Text {
             let step = SLOWMODES
                 .iter()

@@ -22,6 +22,10 @@ pub struct Sticker {
     /// Discord's client leaves it out of the picker.
     #[serde(default)]
     pub unavailable: bool,
+    /// What Discord's search matches besides the name: a server sticker's
+    /// related emoji, a pack sticker's comma-separated keywords.
+    #[serde(default)]
+    pub tags: String,
 }
 
 impl Sticker {
@@ -39,6 +43,10 @@ pub struct Collection {
     pub id: String,
     pub name: String,
     pub stickers: Vec<Sticker>,
+    /// A pack's cover sticker's id (`cover_sticker_id`), whose picture is the
+    /// pack's on the rail; empty for a server's.
+    #[serde(default)]
+    pub cover: String,
 }
 
 /// One sticker, as a sticker pack lists it.
@@ -51,6 +59,7 @@ pub fn parse(sticker: &Value) -> Option<Sticker> {
             .or_else(|| sticker["format_type"].as_str()?.parse().ok())
             .unwrap_or(1),
         unavailable: sticker["available"].as_bool() == Some(false),
+        tags: sticker["tags"].as_str().unwrap_or_default().to_owned(),
     })
 }
 
@@ -77,6 +86,10 @@ pub fn packs(answer: &Value) -> Vec<Collection> {
                 id: pack["id"].as_str()?.to_owned(),
                 name: pack["name"].as_str()?.to_owned(),
                 stickers,
+                cover: pack["cover_sticker_id"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
             })
             .filter(|pack| !pack.stickers.is_empty())
         })
@@ -93,7 +106,7 @@ mod tests {
     #[test]
     fn reads_a_packs_stickers_and_their_pictures() {
         let answer = json!({"sticker_packs": [
-            {"id": "1", "name": "Wumpus", "stickers": [
+            {"id": "1", "name": "Wumpus", "cover_sticker_id": "11", "stickers": [
                 {"id": "10", "name": "Wave", "format_type": 1},
                 {"id": "11", "name": "Bounce", "format_type": 4},
             ]},
@@ -102,6 +115,7 @@ mod tests {
         let packs = packs(&answer);
         assert_eq!(packs.len(), 1, "a pack with no sticker isn't listed");
         assert_eq!(packs[0].name, "Wumpus");
+        assert_eq!(packs[0].cover, "11");
         assert_eq!(
             packs[0].stickers[0].picture(),
             sticker_at("10", 1, TILE_SIZE)

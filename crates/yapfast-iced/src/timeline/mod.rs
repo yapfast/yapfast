@@ -36,7 +36,8 @@ pub mod view;
 
 pub use clocks::{Clock, Clocks};
 pub use rows::{
-    Edge, EmbedText, Intro, Laid, Marks, RowLook, body_of, row_height, row_looks, same_text,
+    Edge, EmbedText, Intro, Laid, Marks, RowLook, body_of, continues, row_height, row_looks,
+    same_text,
 };
 
 /// The timeline's scrollable, for the app's scroll tasks.

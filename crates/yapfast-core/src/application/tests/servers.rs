@@ -448,6 +448,7 @@ fn a_discord_servers_menu_and_header_offer_its_notifications() {
     assert_eq!(
         app.header_choices("discord:10"),
         [
+            ServerBoost,
             ServerSettings,
             ServerNotifications,
             EditServerProfile,
@@ -575,7 +576,7 @@ fn discord_invites_go_to_a_channel_this_account_may_invite_to() {
         );
     });
     assert_eq!(app.menu_choices("discord:10")[1], Invite);
-    assert_eq!(app.header_choices("discord:10")[0], Invite);
+    assert_eq!(app.header_choices("discord:10")[..2], [ServerBoost, Invite]);
     assert_eq!(
         app.menu_choices("discord:10:11"),
         [
