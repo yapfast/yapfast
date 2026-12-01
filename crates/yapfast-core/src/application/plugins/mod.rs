@@ -1005,8 +1005,9 @@ impl Application {
         if let Some(slots) = &mut self.state.plugin_slots {
             slots.forget_decorations(plugin.as_str());
         }
-        // The member list's badges are asked for again too.
-        self.badges_rooms = None;
+        // The member list's badges are asked for again too; the other
+        // plugins' stay drawn until they answer.
+        self.badges_again = true;
         if let Some(room) = self.state.selected.clone()
             && !self.visible_messages.is_empty()
         {

@@ -790,6 +790,17 @@ impl PluginState {
         self.identities.forget_person(person)
     }
 
+    /// Asks again about one person, or everyone kept (`identity.refresh`),
+    /// keeping what was said drawn until each new answer replaces it: a
+    /// refresh never draws a name plain in between. True when anything was
+    /// kept to ask about.
+    pub fn refresh_identities(&mut self, person: Option<&str>) -> bool {
+        match person {
+            Some(person) => self.identities.refresh_person(person),
+            None => self.identities.refresh(),
+        }
+    }
+
     /// What a recording answers its plugin through, once the plugin system
     /// runs.
     pub fn answerer(&mut self) -> Option<crate::plugins::bridge::Answerer> {

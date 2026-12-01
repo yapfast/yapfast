@@ -206,17 +206,15 @@ impl Application {
                 }
                 vec![]
             }
-            // A plugin said how someone looks changed: what was kept goes, and
-            // a card that shows them asks again.
+            // A plugin said how someone looks changed: what was kept is asked
+            // for again, and stays drawn until the new answer replaces it (a
+            // forget here drew every name plain until the plugins answered).
             News::Notice(Notice::IdentityRefresh { person, .. }) => {
                 if let Some(plugins) = self.state.plugins.as_mut() {
-                    match &person {
-                        Some(person) => plugins.forget_identity(person),
-                        None => plugins.forget_identities(),
-                    };
+                    plugins.refresh_identities(person.as_deref());
                 }
-                // What was forgotten is asked for again, or the names on screen
-                // stay plain until the room's messages or members change.
+                // The people on screen are asked again now, or they keep the
+                // old answer until the room's messages or members change.
                 self.plugin_identity_reask = true;
                 let room = self.state.selected.clone().unwrap_or_default();
                 for panel in [false, true] {
@@ -1403,17 +1401,20 @@ impl Application {
         let Some(plugins) = self.state.plugins.as_mut() else {
             return;
         };
-        if let Some(identity) = plugins.identity(&person, server.as_deref()) {
-            decorate_profile(profile, &identity);
-            return;
-        }
-        plugins.ask_identity(yapfast_plugin_api::identity::IdentityRequest {
+        // Asked about as Yapfast made them, before an answer dresses them.
+        let request = yapfast_plugin_api::identity::IdentityRequest {
             person,
             server,
             name: profile.name.clone(),
             username: Some(profile.handle.clone()).filter(|handle| !handle.is_empty()),
             own,
-        });
+        };
+        // What is kept is drawn, even a stale answer, and the person is asked
+        // again when it is due: asking costs nothing while it is fresh.
+        if let Some(identity) = plugins.identity(&request.person, request.server.as_deref()) {
+            decorate_profile(profile, &identity);
+        }
+        plugins.ask_identity(request);
     }
 
     /// A plugin answered about somebody: the surfaces on screen that show them
@@ -1520,6 +1521,20 @@ impl Application {
     /// so scrolling back up costs nothing after the first pass. The cache goes
     /// when the member list's snapshot changes.
     pub(in crate::application) fn plugins_decorate_members(&mut self, room: &str, ids: &[String]) {
+        // What the list draws follows the list whether or not a plugin runs to
+        // answer: another room's list is another set of people, and what a
+        // plugin said about the last one's is dropped here rather than asked
+        // about again; the same room's new snapshot keeps every badge drawn
+        // until its plugin answers again, so no frame shows the rows bare.
+        if let Some(slots) = self.state.plugin_slots.as_deref_mut() {
+            if self.badges_rooms.as_deref() != Some(room) {
+                slots.members_changed();
+                self.badges_rooms = Some(room.to_owned());
+                self.badges_again = false;
+            } else if std::mem::take(&mut self.badges_again) {
+                slots.members_refreshed();
+            }
+        }
         if !self.plugins_on() {
             return;
         }
@@ -1541,12 +1556,6 @@ impl Application {
         let Some(slots) = self.state.plugin_slots.as_deref_mut() else {
             return;
         };
-        // Another room's list is another set of people: what a plugin said
-        // about the last one's is dropped here rather than asked about again.
-        if self.badges_rooms.as_deref() != Some(room) {
-            slots.members_changed();
-            self.badges_rooms = Some(room.to_owned());
-        }
         let Some(plugins) = self.state.plugins.as_ref() else {
             return;
         };

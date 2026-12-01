@@ -2938,9 +2938,15 @@ pub struct Application {
     /// the same asks nobody and a new one asks only what changed.
     visible_members: Vec<String>,
     /// The room the member badges in `state.plugin_slots` were answered for.
-    /// `None` asks again for everything in sight, which a new snapshot does.
+    /// `None` forgets them and asks again for everything in sight, which
+    /// another room's list does.
     #[cfg(feature = "plugins")]
     badges_rooms: Option<String>,
+    /// A new snapshot of the same room's member list came: the badges are
+    /// asked again for the rows in sight and stay drawn until each answer
+    /// replaces them.
+    #[cfg(feature = "plugins")]
+    badges_again: bool,
     /// The people whose open profiles (the card or full one, and the one
     /// beside a DM) plugins were last told of with `profile_open`.
     #[cfg(feature = "plugins")]
@@ -5380,10 +5386,10 @@ impl Application {
                     self.state.members = Some(members.map(Arc::new));
                     // A new snapshot: someone's roles or name may have changed,
                     // so what a plugin badged them with is asked again for the
-                    // rows in sight.
+                    // rows in sight, and drawn until the answers replace it.
                     #[cfg(feature = "plugins")]
                     {
-                        self.badges_rooms = None;
+                        self.badges_again = true;
                         self.visible_members.clear();
                     }
                 }
