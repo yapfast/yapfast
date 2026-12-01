@@ -149,7 +149,7 @@ impl App {
                 sidebar_content,
                 self.theme.outline,
                 layout.outline_width.unwrap_or(1.0),
-                self.theme.radius(12.0),
+                crate::sidebar::corner(&self.theme),
             ),
             _ => sidebar_content,
         };
