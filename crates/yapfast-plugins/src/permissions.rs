@@ -138,7 +138,8 @@ pub fn event_capability(kind: EventKind) -> Option<Capability> {
         | EventKind::ServerRemove
         | EventKind::GroupDmRemove
         | EventKind::BesideChange
-        | EventKind::FoldersChange => Some(Capability::ServersRead),
+        | EventKind::FoldersChange
+        | EventKind::FolderToggle => Some(Capability::ServersRead),
         EventKind::GameStart | EventKind::GameStop => Some(Capability::ActivityRead),
         EventKind::ComposerChange | EventKind::ExpressionPick => Some(Capability::DraftsRead),
         EventKind::VoiceState
@@ -466,6 +467,7 @@ mod tests {
             (EventKind::ProfileOpen, Capability::PeopleRead),
             (EventKind::ExpressionPick, Capability::DraftsRead),
             (EventKind::MediaOpen, Capability::MediaRead),
+            (EventKind::FolderToggle, Capability::ServersRead),
             (EventKind::IdleChange, Capability::PresenceWrite),
             (EventKind::CallIncoming, Capability::VoiceRead),
             (EventKind::ReplyStart, Capability::MessagesRead),

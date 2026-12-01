@@ -172,7 +172,7 @@ kinds of trigger are read:
 
 The event kinds are `message_create`, `message_update`, `message_delete`,
 `reaction_add`, `reaction_remove`, `room_selected`, `voice_state`, `app_focus`,
-`account_ready`, `spotify_state`, `call_incoming`, `reply_start`, and the opt-in coalesced ones, `typing`,
+`account_ready`, `spotify_state`, `folder_toggle`, `call_incoming`, `reply_start`, and the opt-in coalesced ones, `typing`,
 `account_ready`, `spotify_state`, `privacy_change`, `reply_start`, and the opt-in coalesced ones, `typing`,
 `account_ready`, `spotify_state`, `idle_change`, `call_incoming`, `reply_start`, and the opt-in coalesced ones, `typing`,
 `presence`, `speaking`, `member_join`, `member_leave` and `profile_open`. A plugin that holds `messages.intercept` is activated at startup
@@ -231,7 +231,7 @@ value of its declared type and not a string it has to parse.
 Menus are data, so a row appears without loading any WebAssembly: the row's
 label and `when` are all the interface needs. `target` is one of `message`,
 `user`, `user_profile`, `channel`, `thread`, `dm`, `group_dm`, `server`,
-`server_header`, `folder`, `category`, `role`, `emoji`, `sticker`, `image`, `voice_message`, `stream`, `game`,
+`server_header`, `folder`, `category`, `role`, `emoji`, `sticker`, `image`, `voice_message`, `tab`, `stream`, `game`,
 `forum_tag`, `composer` and `attach`, and Yapfast draws the rows of the menus it
 has. `action` names what the plugin receives when the row is chosen, with the
 menu's subject as its `target`:
@@ -248,6 +248,7 @@ menu's subject as its `target`:
 | `image` | A picture's menu in a message | Its attachment, `<message>:<index>` |
 | `sticker` | A sticker's menu in a message | The sticker's id |
 | `voice_message` | A voice message's menu, after the `message` rows | Its recording, `<message>:0`, whose address and name `messages.get` gives in the message's attachments |
+| `tab` | A right click on a tab or bookmark of the plugin's own strip (`ui.set_tabs`); only the plugin whose strip it is sees its rows, and the menu is theirs alone | The tab's `id`, as the plugin named it |
 | `emoji` | A reaction's right-click | The reaction's key, as `messages.react` takes it |
 | `role` | A role's right-click on a profile | `<server>:<role>`, the server the profile shows (the open conversation's) and the role's id; the role's id alone outside a server |
 | `composer` | The composer's menu | The room |

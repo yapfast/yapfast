@@ -922,6 +922,104 @@ plugin questions, Settings > Plugins) keep the person's theme.
 over them, so a plugin derives its own set from the theme the person chose.
 It needs no capability.
 
+### The tab strip
+
+`ui.set_tabs`, with `ui.modify`, gives the window a row of tabs over the
+conversation's header (or under its composer, `position: "bottom"`), as a
+browser's and as ChannelTabs draws them, which the window draws in Yapfast's
+own look (`plugin_tabs.rs`, `Slot::Tabs`, id `tabs`): the plugin lists the
+tabs and the window does the rest.
+
+```json
+{ "tabs": [
+    { "id": "t1", "label": "general", "room": "discord:1:2", "active": true },
+    { "id": "t2", "label": "Ann", "room": "discord:@me:9", "compact": true },
+    { "id": "t3", "label": "Quests", "icon": "star", "mentions": 2 }
+  ],
+  "bookmarks": [{ "id": "b1", "label": "rules", "room": "discord:1:3" }],
+  "add_button": true, "numbers": "left" }
+```
+
+- **A tab** is `id` (the plugin's own, what its inputs name), `label`,
+  `room`, `icon` (one of the kit's icons or a picture's `https://` address
+  from the plugin's `images.web` hosts or Discord's CDN), `unread`,
+  `mentions`, `compact` (the face alone, as the original's compact tabs),
+  `active` (one at a time, lit on the raised ground with the accent round
+  it), `closable` (false leaves its close button out), `tooltip` and
+  `colour` (`#rrggbb`, its words and dot). A tab that names a `room` takes
+  the room's own face (a channel's hash, a voice channel's speaker, a DM's
+  avatar), unread dot and mention count from the window unless the plugin
+  gives its own, so a strip of rooms is live without the plugin watching
+  them.
+- **The strip** is 36 px on the chat's ground with the header's line under
+  it, its tabs 184 px wide at `width_percent: 100` (50 to 200; a compact tab
+  is 44 px), and scrolls sideways when they outgrow the window (the wheel
+  scrolls it). `add_button` puts a plus after the tabs; `close_buttons:
+  false` leaves the X off every tab (a middle click still closes);
+  `numbers` puts 1 to 9 on the first nine tabs, `left` of the face or
+  `right` of the words, for the plugin's keybinds; `opens_rooms: false`
+  leaves the opening of a tab's room to the plugin.
+- **Bookmarks** are a second, lower row of pills (28 px) under the tabs, the
+  same shape as a tab; their clicks are `tab_select` with `bookmark: true`.
+- **What the person does** reaches the plugin as inputs of its own, each a
+  gesture: `tab_select { id, bookmark }` (the window opened the tab's
+  room already, unless `opens_rooms` is false), `tab_close { id }` (its X
+  or a middle click; the strip keeps the tab until the plugin sets the
+  strip again without it), `tab_reorder { id, to }` (dragged and dropped at
+  index `to` among the tabs, before the strip changes; the drop's slot is
+  marked in the accent while the drag is on) and `tab_add {}` (the plus
+  button). A right click on a tab or bookmark opens the plugin's rows on
+  the `tab` menu target, the tab's `id` as the target; the strip has no
+  rows of Yapfast's own. Keybinds (Ctrl+W, Ctrl+Tab, Ctrl+1...) are the
+  plugin's manifest `keybinds`, with their suggested keys, as any plugin's.
+- One plugin's strip shows at a time, the first to set one; a plugin
+  turned off where the person is shows none. The strip is the plugin's
+  until `ui.clear_tabs`, a strip with nothing in it, or the plugin stops.
+  `ui.set_slot` refuses the `tabs` slot: it takes tabs, not a tree.
+
+### The column by the rail
+
+`ui.set_column`, with `ui.modify`, gives the window a narrow column of the
+plugin's own between the server rail and the channel list, as wide as the
+rail and on its ground, drawn with the rail's own tiles (`plugin_column.rs`,
+`rail::column_view`, `Slot::Column`, id `rail.column`), as BetterFolders
+puts an open folder's servers in a bar of their own.
+
+```json
+{ "items": [
+    { "kind": "folder", "id": "discord-folder:1" },
+    { "kind": "divider" },
+    { "kind": "server", "id": "1600000000000000001" },
+    { "kind": "item", "id": "all-read", "label": "Mark all read", "icon": "check", "badge": "3" }
+  ] }
+```
+
+- **A folder** entry draws the folder's face, open, over its servers as the
+  rail nests them (its strip in the folder's colour), with every server's
+  own icon, unread dot, mention count and voice speaker from the window.
+  The folder stays closed in the rail while the column lists it (the rail
+  reads its open folders less the column's), so its servers show once.
+  `folder_faces: false` leaves the faces out and stands the servers as the
+  rail's own (the original's "show the folder icon" choice).
+- **A server** entry is one server's tile, by its bare id; **`divider`** a
+  line; **an item** the plugin's own tile: its `label` (the initials on the
+  raised ground), an `icon` as a picture's `https://` address, a `badge` of
+  a few characters at its corner, `unread`, `selected` and `tooltip`.
+- **Clicks** do what the rail's do and are told to the plugin: a server's
+  opens the server (`column_click { entry: "server", id }`, the id bare),
+  a folder's face toggles the folder as the rail's does (`entry:
+  "folder"`), an item's does nothing but tell the plugin (`entry: "item"`).
+  A server's right-click menu and middle click (mark read) are the rail's
+  own. Nothing in the column drags.
+- The folders the person has open are told to plugins as `folder_toggle`
+  events (`servers.read`), and `servers.folders` says which are `open`, so
+  a plugin that keeps open folders' servers in its column hears each
+  toggle and sets the column again.
+- The column hides with no entries unless `keep_open`; one plugin's shows
+  at a time. It is the plugin's until `ui.clear_column` or it stops.
+  `ui.set_slot` refuses the `rail.column` slot: it takes entries, not a
+  tree.
+
 ## Slots
 
 [`plugins/slots.rs`](../../crates/yapfast-plugins/src/slots.rs) keeps what
@@ -948,6 +1046,8 @@ count of changes moved, and only the message rows whose decorations changed.
 | Account panel | `account.panel` | Over the account at the sidebar's foot, always shown, in or out of a call: on the voice panel's ground, 12 px in with a line under it, as Vencord's players there, the plugin named in a tooltip beside it: a small player, a status, buttons | Any widget | 2 | 64 |
 | Side panel | `aside` | Beside the conversation, where a thread or the member list shows, as wide as the thread's panel and on its ground and edge (so a theme and the see-through window colour it the same): a head with the drawing's first row when that is a title or heading (else the plugin's name) and Close, whose tooltip names the plugin, over the drawing, which scrolls. Yapfast's search, a thread and a room beside come first; closing it sends `dismissed`. Its widgets' subject is the open conversation | Any widget | 1 | 256 |
 | Add Friend | `friends.add` | On the friends list's Add Friend page, under the username's box, as Discord's own sections there: a line over each, its title (the drawing's first row when that is a title, heading or caption alone, else the plugin's name) in the page's heading ink, over the drawing; the page scrolls once they outgrow it. Its widgets' subject is empty | Any widget | 4 | 256 |
+| Tab strip | `tabs` | Over the conversation's header (or under its composer): the tabs a plugin lists with `ui.set_tabs`, drawn by the window ([the tab strip](#the-tab-strip)); `ui.set_slot` refuses it | Tabs | 1 | — |
+| Column | `rail.column` | Between the rail and the channel list: the folders, servers and items a plugin lists with `ui.set_column`, drawn as the rail's tiles ([the column by the rail](#the-column-by-the-rail)); `ui.set_slot` refuses it | Entries | 1 | — |
 | Channel rows | `channel.rows` | Marks on the channel list's rows and the people under a voice channel, from `ui.mark_row` and not a tree ([Marking the channel list](#marking-the-channel-list)); `ui.set_slot` refuses it, and its buttons' presses come from it | Badges, a tooltip, 3 buttons | — | — |
 | Call controls | `call.actions` | In a call's controls, after a line, before Leave, an icon button drawn as Mute is (`controls::round_button`: 52 px round, a 22 px glyph in the text's ink, the live wash while `selected`) | 2 buttons | 2 | 64 |
 | Picker tab | `picker.tab` | A tab of the composer's emoji and sticker picker, named by the plugin, after Yapfast's three, its drawing from the panel's edge | Any widget | 4 | 256 |

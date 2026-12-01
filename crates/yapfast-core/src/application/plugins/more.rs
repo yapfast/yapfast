@@ -689,6 +689,26 @@ impl Application {
                 let effects = self.retell_discord_away();
                 (effects, HostReturn::Ok(Value::Bool(true)))
             }
+            // A plugin's tab strip and column are kept with its other asks,
+            // which go when it stops; the window draws them from there.
+            MoreCall::UiSetTabs(asked) => self.plugins_set_look(
+                plugin,
+                crate::plugins::prefs::Pref::Tabs(Some(
+                    crate::plugins::prefs::TabStrip::from_call(&asked),
+                )),
+            ),
+            MoreCall::UiClearTabs(_) => {
+                self.plugins_set_look(plugin, crate::plugins::prefs::Pref::Tabs(None))
+            }
+            MoreCall::UiSetColumn(asked) => self.plugins_set_look(
+                plugin,
+                crate::plugins::prefs::Pref::Column(Some(
+                    crate::plugins::prefs::SideColumn::from_call(&asked),
+                )),
+            ),
+            MoreCall::UiClearColumn(_) => {
+                self.plugins_set_look(plugin, crate::plugins::prefs::Pref::Column(None))
+            }
             _ => (
                 Vec::new(),
                 HostReturn::Error {

@@ -152,6 +152,7 @@ pub enum Target {
     Folder,
     Category,
     VoiceMessage,
+    Tab,
 }
 
 impl Target {

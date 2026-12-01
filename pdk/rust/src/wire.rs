@@ -245,6 +245,28 @@ pub enum InputEvent {
     /// manifest's `row_clicks` takes (`ctrl`, `shift`, `alt`, `ctrl+shift`,
     /// `middle`), in place of the room opening. It is the person's gesture.
     RowClick { room: String, click: String },
+    /// A tab of this plugin's strip (`ui.set_tabs`) was clicked, or a
+    /// bookmark under it when `bookmark` is true. The window opened the
+    /// tab's room already unless the strip said `opens_rooms: false`. A
+    /// gesture.
+    TabSelect {
+        id: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        bookmark: bool,
+    },
+    /// A tab was closed: its X or a middle click. The strip keeps the tab
+    /// until the plugin sets the strip again without it. A gesture.
+    TabClose { id: String },
+    /// A tab was dragged to index `to` among the tabs, before the strip
+    /// changes. A gesture.
+    TabReorder { id: String, to: usize },
+    /// The strip's plus button was clicked. A gesture.
+    TabAdd {},
+    /// An entry of this plugin's column (`ui.set_column`) was clicked:
+    /// `entry` is `server`, `folder` or `item`, `id` the entry's (a server's
+    /// bare). A server's click opened it and a folder's toggled it already.
+    /// A gesture.
+    ColumnClick { entry: String, id: String },
 }
 
 /// What `yf_event` is given, in one call.
@@ -513,6 +535,10 @@ pub mod method {
     pub const UI_COLORS: &str = "ui.colors";
     pub const PRESENCE_IDLE_OPTIONS: &str = "presence.idle_options";
     pub const PRESENCE_WAKE: &str = "presence.wake";
+    pub const UI_SET_TABS: &str = "ui.set_tabs";
+    pub const UI_CLEAR_TABS: &str = "ui.clear_tabs";
+    pub const UI_SET_COLUMN: &str = "ui.set_column";
+    pub const UI_CLEAR_COLUMN: &str = "ui.clear_column";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.

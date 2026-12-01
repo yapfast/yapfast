@@ -1888,6 +1888,44 @@ impl Application {
         ));
     }
 
+    /// The rail's open folders changed (`Action::OpenFolders`): each folder
+    /// that opened or closed since `before` is told as `folder_toggle`, with
+    /// its servers in the rail's order.
+    pub(in crate::application) fn plugins_folders_toggled(
+        &mut self,
+        before: &std::collections::BTreeSet<String>,
+    ) {
+        if !self.plugins_want(EventKind::FolderToggle) {
+            return;
+        }
+        let toggled: Vec<(String, bool)> = before
+            .symmetric_difference(&self.state.open_folders)
+            .map(|folder| (folder.clone(), self.state.open_folders.contains(folder)))
+            .collect();
+        for (folder, open) in toggled {
+            let servers: Vec<String> = self
+                .state
+                .servers
+                .iter()
+                .filter(|server| server.folder.as_ref().is_some_and(|held| held.id == folder))
+                .map(|server| yapfast_plugin_api::shapes::server(&server.id).to_owned())
+                .collect();
+            let payload = serde_json::json!({
+                "folder": folder,
+                "open": open,
+                "servers": servers,
+            });
+            self.plugins_observe(envelope(
+                EventKind::FolderToggle,
+                yapfast_plugin_api::event::Network::Discord,
+                None,
+                None,
+                false,
+                payload,
+            ));
+        }
+    }
+
     /// The account opened a conversation, or the same one again to retry it.
     /// What the sidebar shows of it goes along, so a plugin can tell a DM from
     /// a channel without asking.

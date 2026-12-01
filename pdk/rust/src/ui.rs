@@ -271,3 +271,198 @@ pub fn colors() -> Result<std::collections::BTreeMap<String, String>> {
     let answer = call::ok(method::UI_COLORS, serde_json::json!({}))?;
     Ok(serde_json::from_value(answer)?)
 }
+
+/// One tab, or bookmark, of this plugin's strip (`ui.set_tabs`): `id` is the
+/// plugin's own, what the `tab_*` inputs name; a tab that names a `room`
+/// takes the room's face, unread dot and mention count from the window
+/// unless given here; `icon` is a kit icon or a picture's `https://`
+/// address; `compact` shows the face alone; one tab is `active`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tab {
+    pub id: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mentions: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub compact: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub active: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tooltip: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+}
+
+impl Tab {
+    /// A tab for a room, labelled.
+    pub fn room(id: impl Into<String>, label: impl Into<String>, room: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            room: Some(room.into()),
+            ..Self::default()
+        }
+    }
+
+    pub fn active(mut self, active: bool) -> Self {
+        self.active = active;
+        self
+    }
+
+    pub fn compact(mut self, compact: bool) -> Self {
+        self.compact = compact;
+        self
+    }
+
+    pub fn icon(mut self, icon: impl Into<String>) -> Self {
+        self.icon = Some(icon.into());
+        self
+    }
+}
+
+/// This plugin's tab strip: the tabs, a lower row of bookmarks, where it
+/// sits (`top` over the header, the default, or `bottom` under the
+/// composer), the plus button, the close buttons (on unless `Some(false)`),
+/// number badges (`none`, `left` or `right`), whether a click opens the
+/// tab's room (yes unless `Some(false)`) and the tabs' width in percent (50
+/// to 200). At most 64 tabs and 64 bookmarks, ids unique.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TabStrip {
+    #[serde(default)]
+    pub tabs: Vec<Tab>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bookmarks: Vec<Tab>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add_button: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub close_buttons: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub numbers: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opens_rooms: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width_percent: Option<u16>,
+}
+
+/// The slot the strip is, for `off_here` and the like.
+pub const TABS: &str = "tabs";
+
+/// Shows this plugin's tab strip over the conversation, in place of its last
+/// (`ui.modify`). The window draws it and answers the person's clicks as
+/// `tab_select`, `tab_close`, `tab_reorder` and `tab_add` inputs; a right
+/// click opens this plugin's `tab` menu rows.
+pub fn set_tabs(strip: &TabStrip) -> Result<()> {
+    call::ok(method::UI_SET_TABS, strip)?;
+    Ok(())
+}
+
+/// Takes this plugin's strip away.
+pub fn clear_tabs() -> Result<()> {
+    call::ok(method::UI_CLEAR_TABS, serde_json::json!({}))?;
+    Ok(())
+}
+
+/// One entry of this plugin's column by the rail (`ui.set_column`): `kind`
+/// is `folder` (its `id` the folder's, `discord-folder:<n>`; drawn open
+/// over its servers), `server` (a server's bare id), `divider`, or `item`
+/// (the plugin's own tile: `label`, an `icon` as a picture's address, a
+/// `badge` of a few characters, `unread`, `selected`, `tooltip`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColumnEntry {
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badge: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub selected: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tooltip: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+}
+
+impl ColumnEntry {
+    /// A folder, open over its servers.
+    pub fn folder(id: impl Into<String>) -> Self {
+        Self {
+            kind: "folder".into(),
+            id: Some(id.into()),
+            ..Self::default()
+        }
+    }
+
+    /// One server, by its bare id.
+    pub fn server(id: impl Into<String>) -> Self {
+        Self {
+            kind: "server".into(),
+            id: Some(id.into()),
+            ..Self::default()
+        }
+    }
+
+    pub fn divider() -> Self {
+        Self {
+            kind: "divider".into(),
+            ..Self::default()
+        }
+    }
+
+    /// The plugin's own tile.
+    pub fn item(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            kind: "item".into(),
+            id: Some(id.into()),
+            label: Some(label.into()),
+            ..Self::default()
+        }
+    }
+}
+
+/// This plugin's column: its entries (at most 256), whether a folder's face
+/// shows over its servers (yes unless `Some(false)`), and whether the
+/// column stays with no entries.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Column {
+    #[serde(default)]
+    pub items: Vec<ColumnEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_faces: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_open: Option<bool>,
+}
+
+/// The slot the column is.
+pub const COLUMN: &str = "rail.column";
+
+/// Shows this plugin's column between the rail and the channel list, in
+/// place of its last (`ui.modify`): a folder listed stays closed in the
+/// rail, its servers shown in the column; clicks come back as
+/// `column_click` inputs.
+pub fn set_column(column: &Column) -> Result<()> {
+    call::ok(method::UI_SET_COLUMN, column)?;
+    Ok(())
+}
+
+/// Takes this plugin's column away.
+pub fn clear_column() -> Result<()> {
+    call::ok(method::UI_CLEAR_COLUMN, serde_json::json!({}))?;
+    Ok(())
+}

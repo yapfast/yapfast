@@ -331,6 +331,29 @@ pub enum InputEvent {
     /// and the plugin does what it means. `click` is `ctrl`, `shift`, `alt`,
     /// `ctrl+shift` or `middle`. It is the person's gesture.
     RowClick { room: String, click: String },
+    /// The person clicked a tab of the plugin's strip (`ui.set_tabs`), or
+    /// a bookmark under it when `bookmark` is true. The window opened the
+    /// tab's room already unless the strip said `opens_rooms: false`. It is
+    /// the person's gesture.
+    TabSelect {
+        id: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        bookmark: bool,
+    },
+    /// The person closed a tab: its close button or a middle click. The
+    /// strip keeps the tab until the plugin sets the strip again without it.
+    /// A gesture.
+    TabClose { id: String },
+    /// The person dragged a tab to a new place: `to` is the index it was
+    /// dropped at among the tabs, before the strip changes. A gesture.
+    TabReorder { id: String, to: usize },
+    /// The person clicked the strip's plus button. A gesture.
+    TabAdd {},
+    /// The person clicked an entry of the plugin's column (`ui.set_column`):
+    /// `entry` is `server`, `folder` or `item`, `id` the entry's. A server's
+    /// click opened it and a folder's toggled it already; an item's does
+    /// nothing but this. A gesture.
+    ColumnClick { entry: String, id: String },
 }
 
 /// What `yf_decorate` may answer: what to draw under a message, a line beside
