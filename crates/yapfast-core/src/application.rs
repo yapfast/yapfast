@@ -40,6 +40,7 @@ mod messages;
 mod mfa;
 mod new_post;
 mod oauth;
+mod onboarding;
 mod peek;
 mod place_search;
 mod places;
@@ -78,6 +79,7 @@ pub use members::{member_server, with_clubs};
 pub use mfa::MfaPrompt;
 pub use new_post::{NewPost, POST_TAGS, POST_TITLE_LIMIT};
 pub use oauth::OAuthDialog;
+pub use onboarding::OnboardingScreen;
 pub use place_search::Place;
 pub use places::{
     ChannelAsk, ChannelDialog, INVITE_AGES, INVITE_USES, InviteDialog, LeaveDialog, ListedCategory,
@@ -648,6 +650,9 @@ pub struct AppState {
     pub dm_screen: Option<DmScreen>,
     /// Browse Channels, open in place of a server's conversation.
     pub browse: Option<BrowseChannels>,
+    /// Server onboarding / membership verification flow, open in place of a
+    /// server's conversation.
+    pub onboarding: Option<OnboardingScreen>,
     /// Whether a one-to-one DM shows its other person's profile beside it.
     pub profile_panel: bool,
     /// That profile, for the open DM. Shared, so a client can tell a
@@ -2092,6 +2097,39 @@ pub enum Action {
         room: String,
         follow: bool,
     },
+    /// Open a server's onboarding prompts and/or membership verification form.
+    OpenOnboarding {
+        server: String,
+        edit_prompts: bool,
+    },
+    /// Toggle an answer option in the open onboarding prompt.
+    ToggleOnboardingOption {
+        prompt: String,
+        option: String,
+    },
+    /// Move to the next onboarding step, or submit on the final step.
+    OnboardingNext,
+    /// Move back to the previous onboarding question.
+    OnboardingBack,
+    /// Submit the onboarding answers and/or membership verification form.
+    SubmitOnboarding,
+    /// Close the onboarding screen for now, leaving the banner available.
+    DismissOnboarding,
+    /// Update a TERMS checkbox on the verification step.
+    SetVerificationTerms {
+        index: usize,
+        agreed: bool,
+    },
+    /// Update a TEXT_INPUT or PARAGRAPH field on the verification step.
+    SetVerificationText {
+        index: usize,
+        text: String,
+    },
+    /// Update a MULTIPLE_CHOICE field on the verification step.
+    SetVerificationChoice {
+        index: usize,
+        choice: usize,
+    },
     /// Open the DM with someone, by Discord user id or Matrix ID, starting
     /// one with a Discord friend or a Matrix user if there's none.
     MessagePerson(String),
@@ -2342,14 +2380,12 @@ pub enum Action {
     /// Open Join a Server; look up the invite in what was typed or pasted
     /// into it; open it for a clicked invite link, by its code; join by
     /// the invite it shows, or open the server for a member; open the
-    /// captcha Discord asked for again; open the server's form in the
-    /// browser; or close it.
+    /// captcha Discord asked for again; or close it.
     OpenJoinServer,
     FindInvite(String),
     OpenInviteLink(String),
     JoinServer,
     OpenJoinCaptcha,
-    OpenJoinForm,
     CloseJoin,
     /// Open a clicked authorization link, by its query; pick the
     /// server it installs to, by its Discord id; authorize it; or
@@ -2807,6 +2843,12 @@ pub struct Application {
     searched: HashSet<String>,
     /// A conversation to open once it's listed, such as a DM just started.
     pending_open: Option<String>,
+    /// A server just joined whose onboarding/verification form should open
+    /// once Discord lists it.
+    pending_onboarding: Option<String>,
+    /// Servers whose onboarding screen the user dismissed this session so it
+    /// does not re-open automatically on every click (the banner stays).
+    dismissed_onboarding: HashSet<String>,
     /// A message to jump to once its conversation (`pending_open`) is listed.
     pending_jump: Option<(String, String)>,
     /// A thread to show beside the selected channel once it's listed.
@@ -3337,6 +3379,14 @@ impl Application {
         {
             effects.extend(self.dispatch(Action::OpenAside(room)));
         }
+        if let Some(server) = self
+            .pending_onboarding
+            .take_if(|server| self.state.servers.iter().any(|listed| &listed.id == server))
+        {
+            effects.extend(self.open_onboarding(server, true));
+        } else if let Navigation::Server(server) = self.state.navigation.clone() {
+            effects.extend(self.maybe_open_onboarding(&server));
+        }
         effects.extend(self.send_pending_message());
         effects.extend(self.show_panel_profile());
         effects.extend(self.request_pictures());
@@ -3712,6 +3762,36 @@ impl Application {
             Action::OpenDmScreen(screen) => self.open_dm_screen(screen),
             Action::BrowseChannels => self.open_browse(),
             Action::BrowseFollow { room, follow } => self.browse_follow(room, follow),
+            Action::OpenOnboarding {
+                server,
+                edit_prompts,
+            } => self.open_onboarding(server, edit_prompts),
+            Action::ToggleOnboardingOption { prompt, option } => {
+                self.toggle_onboarding_option(prompt, option);
+                vec![]
+            }
+            Action::OnboardingNext => self.onboarding_next(),
+            Action::OnboardingBack => {
+                self.onboarding_back();
+                vec![]
+            }
+            Action::SubmitOnboarding => self.submit_onboarding(),
+            Action::DismissOnboarding => {
+                self.dismiss_onboarding();
+                vec![]
+            }
+            Action::SetVerificationTerms { index, agreed } => {
+                self.set_verification_terms(index, agreed);
+                vec![]
+            }
+            Action::SetVerificationText { index, text } => {
+                self.set_verification_text(index, text);
+                vec![]
+            }
+            Action::SetVerificationChoice { index, choice } => {
+                self.set_verification_choice(index, choice);
+                vec![]
+            }
             Action::MessagePerson(user) => self.message_person(user),
             Action::MessageFromProfile { user, text } => self.message_from_profile(user, text),
             Action::ShowProfilePanel(shown) => {
@@ -4179,7 +4259,6 @@ impl Application {
             Action::OpenInviteLink(code) => self.open_invite_link(code),
             Action::JoinServer => self.join_server(),
             Action::OpenJoinCaptcha => self.open_join_captcha(),
-            Action::OpenJoinForm => self.open_join_form(),
             Action::CloseJoin => {
                 self.state.join = None;
                 vec![]
@@ -5026,6 +5105,10 @@ impl Application {
             Event::InviteResolved { code, result } => return self.invite_resolved(code, result),
             Event::JoinCaptcha { code, page } => return self.join_captcha(code, page),
             Event::ServerJoined { code, result } => return self.server_joined(code, result),
+            Event::OnboardingLoaded { server, result } => self.onboarding_loaded(server, result),
+            Event::OnboardingSubmitted { server, result } => {
+                self.onboarding_submitted(server, result);
+            }
             Event::OAuthResolved { query, result } => return self.oauth_resolved(query, result),
             Event::OAuthAuthorized { query, result } => {
                 return self.oauth_authorized(query, result);

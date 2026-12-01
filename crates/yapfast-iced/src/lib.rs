@@ -87,6 +87,7 @@ mod members;
 mod menus;
 mod message;
 mod mfa;
+mod onboarding;
 mod paint;
 mod peek;
 mod people;

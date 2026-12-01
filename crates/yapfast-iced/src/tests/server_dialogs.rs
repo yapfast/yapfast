@@ -368,3 +368,53 @@ fn browse_channels_join_joins_a_voice_channels_call() {
     });
     assert!(joins, "the Lounge's call joined");
 }
+
+#[test]
+fn onboarding_screen_shows_questions_and_verification_banner_when_dismissed() {
+    use yapfast_core::{
+        application::{Action, Navigation},
+        chat::{Event as ChatEvent, OnboardingData, OnboardingOption, OnboardingPrompt},
+    };
+    let (mut app, _folder) = discord_server(0, |server, marks| {
+        server.community = true;
+        server.onboarding = true;
+        marks.onboarding_needed = true;
+    });
+    app.client
+        .dispatch(Action::Navigate(Navigation::Server(SERVER.into())));
+    app.client.apply(ChatEvent::OnboardingLoaded {
+        server: SERVER.into(),
+        result: Ok(OnboardingData {
+            prompts: vec![OnboardingPrompt {
+                id: "p1".into(),
+                title: "Which system do you use?".into(),
+                single_select: false,
+                required: false,
+                in_onboarding: true,
+                options: vec![
+                    OnboardingOption {
+                        id: "o1".into(),
+                        title: "Windows".into(),
+                        ..Default::default()
+                    },
+                    OnboardingOption {
+                        id: "o2".into(),
+                        title: "Linux".into(),
+                        ..Default::default()
+                    },
+                ],
+            }],
+            responses: vec![],
+            verification: None,
+        }),
+    });
+    let _ = app.sync();
+    assert!(shows(&app, "Which system do you use?"));
+    assert!(shows(&app, "Windows"));
+    assert!(shows(&app, "Linux"));
+
+    interact(&mut app, |ui| {
+        ui.click("Dismiss").expect("Dismiss button");
+    });
+    assert!(shows(&app, "Start"), "banner offers to resume onboarding");
+}

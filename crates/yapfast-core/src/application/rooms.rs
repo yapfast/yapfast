@@ -488,10 +488,14 @@ impl Application {
         self.state.navigation = navigation;
         // A room restored records the screen it replaces in the history, so
         // they go once it has.
-        let effects = self.restore_selection();
+        let mut effects = self.restore_selection();
         self.state.dm_screen = None;
         self.state.add_friend = None;
         self.state.browse = None;
+        self.state.onboarding = None;
+        if let Navigation::Server(id) = self.state.navigation.clone() {
+            effects.extend(self.maybe_open_onboarding(&id));
+        }
         effects
     }
 
@@ -1011,6 +1015,7 @@ impl Application {
         self.state.dm_screen = None;
         self.state.add_friend = None;
         self.state.browse = None;
+        self.dismiss_onboarding();
         // Showing another room forgets a stream to watch in another call.
         self.state.pending_watch.take_if(|(room, _)| *room != id);
         // Discord's client counts each conversation opened.

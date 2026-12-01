@@ -905,6 +905,9 @@ impl Application {
         self.state.server_settings = None;
         self.state.channel_settings = None;
         self.state.browse = None;
+        self.state.onboarding = None;
+        self.pending_onboarding = None;
+        self.dismissed_onboarding.clear();
         self.state.mfa.clear();
         self.state.friends.clear();
         self.state.friend_requests.clear();

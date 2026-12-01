@@ -271,6 +271,13 @@
 // the next join ask for an hCaptcha, as the QR ticket's does, and POST
 // /_control/invite-form makes it answer that the server has a form to fill
 // in first.
+// GET /guilds/{id}/onboarding returns a server's onboarding prompts and
+// POST/PUT /guilds/{id}/onboarding-responses records Alice's answers and
+// dispatches GUILD_MEMBER_UPDATE with COMPLETED_ONBOARDING; GET
+// /_control/onboarding-responses lists them. GET
+// /guilds/{id}/member-verification returns the rules form and PUT
+// /guilds/{id}/requests/@me records the submission and clears `pending` via
+// GUILD_MEMBER_UPDATE; GET /_control/member-verifications lists them.
 // Authorizing Alien App from its link previews and authorizes the same
 // way: GET /oauth2/authorize shows it, POST /oauth2/authorize makes it and
 // answers the `location` to go to next, and GET
@@ -2120,6 +2127,10 @@ const polls: unknown[] = [];
 const reactorRemovals: string[] = [];
 /** Each search of a channel's threads, as GET /_control/thread-searches lists them. */
 const threadSearches: string[] = [];
+/** Onboarding responses submitted by Alice, as GET /_control/onboarding-responses lists them. */
+const onboardingResponses: unknown[] = [];
+/** Membership verification forms submitted by Alice, as GET /_control/member-verifications lists them. */
+const memberVerifications: unknown[] = [];
 /** Each time Alice joined or left a thread, as GET /_control/thread-members
  *  lists them: the method, then the `location` Discord's client sends. */
 const threadMemberRequests: string[] = [];
@@ -6146,6 +6157,76 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     return json(incidents() ?? {});
   }
 
+  // Server onboarding prompts and membership verification (rules screening).
+  if ((m = path.match(/^\/guilds\/(\d+)\/onboarding$/)) && method === "GET") {
+    if (m[1] !== GUILD) return notFound("Unknown Guild", 10004);
+    return json({
+      guild_id: GUILD,
+      enabled: true,
+      default_channel_ids: [GENERAL],
+      prompts: [
+        {
+          id: "9001",
+          type: 0,
+          title: "Which system do you use?",
+          single_select: false,
+          required: false,
+          in_onboarding: true,
+          options: [
+            { id: "9011", title: "Windows", description: "", emoji: { id: null, name: "🪟" }, role_ids: [], channel_ids: [] },
+            { id: "9012", title: "Linux", description: "", emoji: { id: null, name: "🐧" }, role_ids: [], channel_ids: [] },
+          ],
+        },
+      ],
+    });
+  }
+  if ((m = path.match(/^\/guilds\/(\d+)\/onboarding-responses$/)) && (method === "POST" || method === "PUT")) {
+    if (m[1] !== GUILD) return notFound("Unknown Guild", 10004);
+    const body: any = await req.json().catch(() => ({}));
+    onboardingResponses.push({ method, ...body });
+    dispatch("GUILD_MEMBER_UPDATE", {
+      guild_id: GUILD,
+      user: users.alice,
+      roles: [...(memberRoles.get(ALICE) ?? [])],
+      pending: false,
+      flags: 2,
+    });
+    return json({
+      guild_id: GUILD,
+      onboarding_responses: body.onboarding_responses ?? [],
+      onboarding_prompts_seen: body.onboarding_prompts_seen ?? {},
+      onboarding_responses_seen: body.onboarding_responses_seen ?? {},
+    });
+  }
+  if ((m = path.match(/^\/guilds\/(\d+)\/member-verification$/)) && method === "GET") {
+    if (m[1] !== GUILD) return notFound("Unknown Guild", 10004);
+    return json({
+      version: "2026-01-01T00:00:00.000000+00:00",
+      description: "Read the rules before chatting.",
+      form_fields: [
+        {
+          field_type: "TERMS",
+          label: "Read and agree to the server rules",
+          required: true,
+          values: ["Be respectful.", "Keep channels on topic."],
+        },
+      ],
+    });
+  }
+  if ((m = path.match(/^\/guilds\/(\d+)\/requests\/@me$/)) && method === "PUT") {
+    if (m[1] !== GUILD) return notFound("Unknown Guild", 10004);
+    const body: any = await req.json().catch(() => ({}));
+    memberVerifications.push(body);
+    dispatch("GUILD_MEMBER_UPDATE", {
+      guild_id: GUILD,
+      user: users.alice,
+      roles: [...(memberRoles.get(ALICE) ?? [])],
+      pending: false,
+      flags: 2,
+    });
+    return json({ guild_id: GUILD, application_status: "APPROVED" });
+  }
+
   // Discord's default sticker packs, which its client offers beside a
   // server's own; the CDN serves their stickers like any other.
   if (method === "GET" && path === "/sticker-packs") return json(STICKER_PACKS);
@@ -9882,6 +9963,12 @@ const server = Bun.serve<SocketData>({
     }
     if (req.method === "GET" && path === "/_control/thread-searches") {
       return Response.json(threadSearches);
+    }
+    if (req.method === "GET" && path === "/_control/onboarding-responses") {
+      return Response.json(onboardingResponses);
+    }
+    if (req.method === "GET" && path === "/_control/member-verifications") {
+      return Response.json(memberVerifications);
     }
     if (req.method === "GET" && path === "/_control/thread-creates") {
       return Response.json(threadCreates);

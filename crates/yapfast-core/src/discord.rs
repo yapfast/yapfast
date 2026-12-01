@@ -1056,6 +1056,9 @@ fn server_rooms(
         folder: None,
         hide_muted: server.marks.notifications.hide_muted_channels,
         community: server.community,
+        onboarding: server.onboarding,
+        onboarding_needed: server.marks.onboarding_needed,
+        pending_verification: server.marks.pending,
         afk_channel: server
             .afk_channel
             .as_deref()
