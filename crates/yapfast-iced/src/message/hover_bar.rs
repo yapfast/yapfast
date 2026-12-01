@@ -37,6 +37,13 @@ pub fn kept(ctx: crate::ctx::Ctx<'_>, item: &str) -> bool {
     opened_from(ctx, item) || ctx.state.confirm_delete.as_deref() == Some(item)
 }
 
+/// Whether the message `item` looks as it does under the pointer, its tint
+/// and its bar: while pointed at, and while what it opened is open, so a
+/// right click's menu shows which message it's for.
+pub fn lit(ctx: crate::ctx::Ctx<'_>, item: &str) -> bool {
+    ctx.pointed.message.as_deref() == Some(item) || kept(ctx, item)
+}
+
 /// A message's hover bar: the three reactions this device uses most and Add
 /// reaction, Edit on one's own message or Reply on someone else's, Forward,
 /// and More, which opens its menu. Holding Shift swaps the reactions for
