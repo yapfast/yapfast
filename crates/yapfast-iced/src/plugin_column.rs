@@ -156,7 +156,7 @@ pub fn items(app: &App) -> Vec<RailItem> {
 
 /// What an item's id starts with in the column's rows, so a click on one
 /// is told apart from a server's.
-pub const ITEM: &str = "plugin-item:";
+pub const ITEM: &str = crate::rail::PLUGIN_ITEM;
 
 /// Hands the plugin a click on its column.
 pub fn tell(app: &mut App, kind: &str, id: &str) {

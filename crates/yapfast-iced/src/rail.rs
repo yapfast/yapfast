@@ -110,6 +110,10 @@ impl Rail {
 
 pub const WIDTH: f32 = 72.0;
 
+/// What a plugin's own item in its column starts its id with
+/// (`plugin_column`), so a click on one is told apart from a server's.
+pub const PLUGIN_ITEM: &str = "plugin-item:";
+
 /// The rail's resolved width. An installed package may need a little more
 /// room for card, ticket or tall tiles; stock and colour-only themes keep
 /// Wired's exact 72 px rail.
@@ -2381,7 +2385,7 @@ impl<'a> View<'a> {
         let server_event = |id: String| {
             Message::Rail(if !self.column {
                 Event::Server(id)
-            } else if id.starts_with(crate::plugin_column::ITEM) {
+            } else if id.starts_with(PLUGIN_ITEM) {
                 Event::ColumnItem(id)
             } else {
                 Event::ColumnServer(id)
@@ -2443,7 +2447,7 @@ impl<'a> View<'a> {
             pointed,
             folder: matches!(item.kind, Kind::Folder { .. }),
             open_folder,
-            menu: item.kind != Kind::Add && !item.id.starts_with(crate::plugin_column::ITEM),
+            menu: item.kind != Kind::Add && !item.id.starts_with(PLUGIN_ITEM),
             draggable: !self.column
                 && self.can_drag()
                 && !self.cx.state.preview
@@ -2452,7 +2456,7 @@ impl<'a> View<'a> {
                     || (matches!(item.kind, Kind::Server | Kind::Nested { .. })
                         && discord::parse_server(&item.id).is_some())),
             read: !matches!(item.kind, Kind::Add | Kind::Dm | Kind::Divider)
-                && !item.id.starts_with(crate::plugin_column::ITEM),
+                && !item.id.starts_with(PLUGIN_ITEM),
         };
         // A server out of reach in a Discord outage says so, besides
         // fading.
