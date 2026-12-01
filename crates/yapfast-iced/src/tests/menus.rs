@@ -1062,8 +1062,13 @@ fn a_dms_menu_takes_the_dm_and_group_dm_rows() {
     assert!(dm.contains(&"Pin DM".to_owned()), "{dm:?}");
     assert!(dm.contains(&"Any DM thing".to_owned()), "{dm:?}");
     assert!(!dm.contains(&"Groups only".to_owned()), "{dm:?}");
+    // The preview gives a group DM no rows of its own, and plugin rows only
+    // follow a menu Yapfast has: out of the preview the group has Pin.
+    app.win.menu = None;
+    app.client.app.state.preview = false;
     let _ = crate::place_menus::open_place_menu(&mut app, &group, Point::new(100.0, 100.0), false);
     let grouped = labels(&app);
+    assert!(!grouped.is_empty(), "the group DM's menu opened");
     assert!(!grouped.contains(&"Pin DM".to_owned()), "{grouped:?}");
     assert!(grouped.contains(&"Any DM thing".to_owned()), "{grouped:?}");
     assert!(grouped.contains(&"Groups only".to_owned()), "{grouped:?}");
