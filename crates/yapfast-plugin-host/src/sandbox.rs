@@ -23,8 +23,15 @@
 //! A part that can't be applied (an old kernel, an architecture without a
 //! filter here, a store that isn't there) is left out and named in the
 //! [`Report`]; the helper still runs under wasmtime's sandbox, and the
-//! Plugins page says what is missing. Windows and macOS have no code here
-//! yet; see the audit's sketch.
+//! Plugins page says what is missing.
+//!
+//! Windows has no call a process confines itself with, so there the strong
+//! walls (an AppContainer token, a job object with a memory ceiling that ends
+//! with Yapfast) are built by the parent when it starts the helper, and the
+//! helper reads them back from the kernel and reports them, then does to
+//! itself what it can: Low integrity, no privileges, the process mitigation
+//! policies ([`windows`]). The report's shape is the same on both, so the
+//! parent and the Plugins page read it the same way. macOS isn't supported.
 
 use std::path::{Path, PathBuf};
 
@@ -65,7 +72,11 @@ pub unsafe fn apply(paths: &Paths) -> Report {
     {
         linux::apply(paths)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        windows::apply(paths)
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = paths;
         Report {
@@ -74,6 +85,9 @@ pub unsafe fn apply(paths: &Paths) -> Report {
         }
     }
 }
+
+/// The job and AppContainer read back, and what a process does to itself.
+mod windows;
 
 /// Folders a dynamically linked helper may read libraries from, if they exist.
 #[cfg(target_os = "linux")]
@@ -405,8 +419,8 @@ mod linux {
 
 /// `yapfast-plugins sandbox-check STORE CACHE OUTSIDE`: applies the sandbox
 /// as `run` would and reports, one `key=value` line each, whether the store
-/// can be read, the cache written, `OUTSIDE` read, a socket opened, and a
-/// program started. The tests run it in a process of its own, because a
+/// can be read, the cache written, `OUTSIDE` read, a socket opened and used,
+/// a program started, and a thread made. The tests run it in a process of its own, because a
 /// sandbox can't be taken off the test runner again.
 pub fn check(arguments: Vec<String>) -> i32 {
     let [store, cache, outside] = arguments.as_slice() else {
@@ -427,16 +441,46 @@ pub fn check(arguments: Vec<String>) -> i32 {
     let write_cache = std::fs::write(Path::new(cache).join("probe"), b"ok").is_ok();
     let read_outside = std::fs::read(outside).is_ok();
     let socket = std::net::UdpSocket::bind("127.0.0.1:0").is_ok();
-    let exec = std::process::Command::new("/bin/sh")
-        .arg("-c")
-        .arg("true")
-        .status()
+    // A second probe for a sandbox that lets a socket exist but not speak
+    // (an AppContainer without the network capability): a connect to a port
+    // nobody listens on is refused at once outside a sandbox, and refused
+    // for want of a capability inside one; both read as an error, so what is
+    // reported is whether the socket could be made at all and whether a
+    // datagram left it.
+    let sent = std::net::UdpSocket::bind("127.0.0.1:0")
+        .and_then(|socket| socket.send_to(b"probe", "127.0.0.1:9"))
         .is_ok();
+    let exec = if cfg!(windows) {
+        std::process::Command::new("cmd.exe")
+            .args(["/c", "exit"])
+            .status()
+            .is_ok()
+    } else {
+        std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg("true")
+            .status()
+            .is_ok()
+    };
+    // A thread, as the pipe, the workers and the log relay start right after
+    // the sandbox is on: a lockdown that refused one would take the helper
+    // with it.
+    let thread = std::thread::Builder::new()
+        .name("probe".to_owned())
+        .spawn(|| 1 + 1)
+        .and_then(|handle| {
+            handle
+                .join()
+                .map_err(|_| std::io::Error::other("the probe thread panicked"))
+        })
+        .is_ok_and(|sum| sum == 2);
     println!("read_store={read_store}");
     println!("write_cache={write_cache}");
     println!("read_outside={read_outside}");
     println!("socket={socket}");
+    println!("sent={sent}");
     println!("exec={exec}");
+    println!("thread={thread}");
     0
 }
 

@@ -51,6 +51,7 @@ impl Bridge {
             helper_installed: spawn::program().is_ok(),
             helper: AtomicU32::new(0),
             sandbox: std::sync::atomic::AtomicU8::new(0),
+            sandbox_report: Mutex::new(String::new()),
             limits: Mutex::new(limits),
             world,
             uploads: Mutex::new(crate::uploads::Uploads::new(

@@ -19,9 +19,10 @@
 //! own; the data is copied in at instantiation instead, which for a plugin's
 //! few hundred kilobytes is well under a millisecond.
 //!
-//! Linux only: the reservation is `mmap` and `mprotect`, through the `libc` the
-//! sandbox already uses. Elsewhere the config is wasmtime's own and a plugin's
-//! memory reads as unknown.
+//! On Linux the reservation is `mmap` and `mprotect`, through the `libc` the
+//! sandbox already uses; on Windows it is `VirtualAlloc`, reserved whole and
+//! committed as the guest grows. Elsewhere the config is wasmtime's
+//! own and a plugin's memory reads as unknown.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -37,16 +38,22 @@ impl Counter {
     }
 
     #[cfg_attr(
-        not(target_os = "linux"),
-        allow(dead_code, reason = "only Linux makes the memories it counts")
+        not(any(target_os = "linux", windows)),
+        allow(
+            dead_code,
+            reason = "only these platforms make the memories they count"
+        )
     )]
     fn add(&self, bytes: usize) {
         self.0.fetch_add(bytes as u64, Ordering::Relaxed);
     }
 
     #[cfg_attr(
-        not(target_os = "linux"),
-        allow(dead_code, reason = "only Linux makes the memories it counts")
+        not(any(target_os = "linux", windows)),
+        allow(
+            dead_code,
+            reason = "only these platforms make the memories they count"
+        )
     )]
     fn sub(&self, bytes: usize) {
         // Saturating: a counter can't go below what was added to it, but a
@@ -83,12 +90,12 @@ impl Drop for Attributed {
     }
 }
 
-/// The wasmtime config every plugin is compiled with on Linux: the counting
-/// memories. Elsewhere Extism's own default stands.
-#[cfg(target_os = "linux")]
+/// The wasmtime config every plugin is compiled with where memory is measured:
+/// the counting memories. Elsewhere Extism's own default stands.
+#[cfg(any(target_os = "linux", windows))]
 pub fn config() -> wasmtime::Config {
     let mut config = wasmtime::Config::new();
-    config.with_host_memory(Arc::new(linux::Creator));
+    config.with_host_memory(Arc::new(counted::Creator));
     // wasmtime maps a module's data copy-on-write only into memories it made
     // itself; with these it copies the data in instead.
     config.memory_init_cow(false);
@@ -96,11 +103,142 @@ pub fn config() -> wasmtime::Config {
 }
 
 /// Whether memory is measured on this system at all.
-pub const MEASURED: bool = cfg!(target_os = "linux");
+pub const MEASURED: bool = cfg!(any(target_os = "linux", windows));
 
+/// The reservation under a counted memory, one way per platform: a region of
+/// address space that is taken whole, opened for reading and writing page by
+/// page as the guest grows, and given back at the end.
 #[cfg(target_os = "linux")]
-mod linux {
-    use super::{CURRENT, Counter};
+mod reservation {
+    /// The system's page size.
+    pub(super) fn page() -> usize {
+        // SAFETY: sysconf reads a constant of the system and has no
+        // preconditions; a failure is -1, which is replaced below.
+        let size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+        usize::try_from(size)
+            .ok()
+            .filter(|size| *size > 0)
+            .unwrap_or(4096)
+    }
+
+    /// Reserves `mapped` bytes nobody may touch yet.
+    pub(super) fn reserve(mapped: usize) -> Result<*mut u8, String> {
+        // SAFETY: an anonymous private mapping with no address asked for; the
+        // result is checked before use.
+        let base = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                mapped,
+                libc::PROT_NONE,
+                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
+                -1,
+                0,
+            )
+        };
+        if base == libc::MAP_FAILED {
+            return Err(format!(
+                "couldn't reserve the memory: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(base.cast())
+    }
+
+    /// Makes `[base + from, base + to)` readable and writable, page-aligned.
+    pub(super) fn open(base: *mut u8, from: usize, to: usize) -> Result<(), String> {
+        // SAFETY: the caller passes a range inside a reservation it owns,
+        // page-aligned at both ends.
+        let failed = unsafe {
+            libc::mprotect(
+                base.add(from).cast(),
+                to - from,
+                libc::PROT_READ | libc::PROT_WRITE,
+            )
+        } != 0;
+        if failed {
+            return Err(format!(
+                "the memory couldn't grow: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(())
+    }
+
+    /// Gives the whole reservation back.
+    pub(super) fn release(base: *mut u8, mapped: usize) {
+        // SAFETY: `base` and `mapped` are exactly what `reserve` returned and
+        // was asked for.
+        unsafe {
+            libc::munmap(base.cast(), mapped);
+        }
+    }
+}
+
+#[cfg(windows)]
+mod reservation {
+    use windows_sys::Win32::System::Memory::{
+        MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_NOACCESS, PAGE_READWRITE, VirtualAlloc,
+        VirtualFree,
+    };
+    use windows_sys::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
+
+    pub(super) fn page() -> usize {
+        // SAFETY: a zeroed structure the call fills; it cannot fail.
+        let info = unsafe {
+            let mut info: SYSTEM_INFO = std::mem::zeroed();
+            GetSystemInfo(&raw mut info);
+            info
+        };
+        usize::try_from(info.dwPageSize)
+            .ok()
+            .filter(|size| *size > 0)
+            .unwrap_or(4096)
+    }
+
+    /// Reserves address space without committing any of it: a reservation is
+    /// free, and the job's commit limit counts only what `open` commits.
+    pub(super) fn reserve(mapped: usize) -> Result<*mut u8, String> {
+        // SAFETY: a reservation of address space with no address asked for;
+        // the result is checked before use.
+        let base = unsafe { VirtualAlloc(std::ptr::null(), mapped, MEM_RESERVE, PAGE_NOACCESS) };
+        if base.is_null() {
+            return Err(format!(
+                "couldn't reserve the memory: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(base.cast())
+    }
+
+    /// Commits `[base + from, base + to)` readable and writable, zero-filled
+    /// as newly committed pages are.
+    pub(super) fn open(base: *mut u8, from: usize, to: usize) -> Result<(), String> {
+        // SAFETY: the caller passes a range inside a reservation it owns,
+        // page-aligned at both ends; committing inside a reservation is
+        // what MEM_COMMIT on a reserved range does.
+        let committed =
+            unsafe { VirtualAlloc(base.add(from).cast(), to - from, MEM_COMMIT, PAGE_READWRITE) };
+        if committed.is_null() {
+            return Err(format!(
+                "the memory couldn't grow: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn release(base: *mut u8, _mapped: usize) {
+        // SAFETY: `base` is what `reserve` returned; MEM_RELEASE takes the
+        // whole reservation and wants a size of zero.
+        unsafe {
+            VirtualFree(base.cast(), 0, MEM_RELEASE);
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", windows))]
+mod counted {
+    use super::{CURRENT, Counter, reservation};
     use std::sync::Arc;
 
     use wasmtime::{LinearMemory, MemoryCreator, MemoryType};
@@ -111,16 +249,6 @@ mod linux {
     /// The most a memory with no reservation and no maximum can grow to: the
     /// whole 32-bit address space, which is what a wasm32 guest can index.
     const UNBOUNDED: usize = 4 << 30;
-
-    fn page() -> usize {
-        // SAFETY: sysconf reads a constant of the system and has no
-        // preconditions; a failure is -1, which is replaced below.
-        let size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-        usize::try_from(size)
-            .ok()
-            .filter(|size| *size > 0)
-            .unwrap_or(4096)
-    }
 
     fn round_up(bytes: usize, page: usize) -> Option<usize> {
         bytes.checked_add(page - 1).map(|bytes| bytes / page * page)
@@ -152,11 +280,8 @@ mod linux {
 
     impl Drop for Counted {
         fn drop(&mut self) {
-            // SAFETY: `base` and `mapped` are exactly what mmap returned and was
-            // asked for, and nothing uses the mapping after its memory drops.
-            unsafe {
-                libc::munmap(self.base.cast(), self.mapped);
-            }
+            // Nothing uses the mapping after its memory drops.
+            reservation::release(self.base, self.mapped);
             if let Some(counter) = &self.counter {
                 counter.sub(self.size);
             }
@@ -181,20 +306,10 @@ mod linux {
                 wasmtime::bail!("the memory can't grow past its reservation");
             };
             if open > self.open {
-                // SAFETY: the range is inside the reservation this value owns,
+                // The range is inside the reservation this value owns,
                 // page-aligned at both ends.
-                let failed = unsafe {
-                    libc::mprotect(
-                        self.base.add(self.open).cast(),
-                        open - self.open,
-                        libc::PROT_READ | libc::PROT_WRITE,
-                    )
-                } != 0;
-                if failed {
-                    wasmtime::bail!(
-                        "the memory couldn't grow: {}",
-                        std::io::Error::last_os_error()
-                    );
+                if let Err(reason) = reservation::open(self.base, self.open, open) {
+                    wasmtime::bail!("{reason}");
                 }
                 self.open = open;
             }
@@ -223,7 +338,7 @@ mod linux {
             reserved_size_in_bytes: Option<usize>,
             guard_size_in_bytes: usize,
         ) -> Result<Box<dyn LinearMemory>, String> {
-            let page = page();
+            let page = reservation::page();
             let capacity = reserved_size_in_bytes
                 .unwrap_or_else(|| maximum.unwrap_or(UNBOUNDED))
                 .max(minimum);
@@ -231,26 +346,9 @@ mod linux {
             let mapped = capacity
                 .checked_add(guard_size_in_bytes)
                 .ok_or("the memory is too large")?;
-            // SAFETY: an anonymous private mapping with no address asked for;
-            // the result is checked before use.
-            let base = unsafe {
-                libc::mmap(
-                    std::ptr::null_mut(),
-                    mapped,
-                    libc::PROT_NONE,
-                    libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
-                    -1,
-                    0,
-                )
-            };
-            if base == libc::MAP_FAILED {
-                return Err(format!(
-                    "couldn't reserve the memory: {}",
-                    std::io::Error::last_os_error()
-                ));
-            }
+            let base = reservation::reserve(mapped)?;
             let mut memory = Counted {
-                base: base.cast(),
+                base,
                 size: 0,
                 open: 0,
                 capacity,

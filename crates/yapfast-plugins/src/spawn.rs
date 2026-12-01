@@ -14,13 +14,30 @@
 //! kept too, because parts of Win32 (Winsock's providers, some of the DLLs the
 //! loader finds by it) look for it and fail without it.
 //!
+//! On Linux the helper confines itself (`yapfast-plugin-host`'s `sandbox`), so
+//! it is started like any process. Windows has no call a process
+//! confines itself with, so there the parent builds the walls before the first
+//! instruction runs ([`windows`]): the helper is created suspended inside an
+//! **AppContainer**, a token that reaches only the files its SID is granted (the
+//! store to read, the compile cache to write, the helper's own folder to run
+//! from) and no network, and inside a **job object** that ends with Yapfast's
+//! handle to it, allows one process, refuses the desktop, and caps committed
+//! memory at the plugin budget plus [`JOB_HEADROOM_BYTES`]; then it is resumed.
+//! The budget moves with the setting ([`Job::set_memory_budget`]). When the
+//! AppContainer can't be made (an old Windows, a folder whose ACL the person
+//! can't change) the helper is started the ordinary way and still put in the
+//! job; the helper reports what it got in its `Ready`, so nothing is claimed
+//! that isn't on.
+//!
 //! Every helper process, the long-lived `run` and the short `fetch` and
 //! `catalog`, is started through [`command`]: Yapfast is a windowed program and
 //! the helper a console one, so on Windows each start would otherwise open a
 //! console window of its own.
 
+use std::ffi::OsString;
+use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -33,22 +50,156 @@ const PROGRAM: &str = if cfg!(windows) {
     "yapfast-plugins"
 };
 
+/// What the job object's commit limit allows the helper above the plugin
+/// budget: wasmtime's compiled code, its runtime, the pipe's buffers and the
+/// helper's own heap. 256 MiB, which a helper running 128 plugins stays well
+/// under; the budget itself counts only the guests' linear memories.
+pub const JOB_HEADROOM_BYTES: u64 = 256 << 20;
+
+/// The job's commit limit for a plugin budget.
+pub fn job_memory_limit(budget_bytes: u64) -> u64 {
+    budget_bytes.saturating_add(JOB_HEADROOM_BYTES)
+}
+
 /// A helper process and the two pipes it speaks on.
 ///
 /// Its standard error is the app's to say ([`start`] takes it): a helper that
 /// fails before its pipe is up still says why somewhere a person can read it.
 pub struct Helper {
-    pub child: Child,
-    pub stdin: ChildStdin,
-    pub stdout: ChildStdout,
+    pub child: Process,
+    /// The helper's standard input, which the parent writes frames to.
+    pub stdin: File,
+    /// The helper's standard output, which the parent reads frames from.
+    pub stdout: File,
+    /// The job the helper runs in on Windows; nothing elsewhere.
+    pub job: Job,
 }
 
-/// Starts the helper, telling it where to keep compiled modules.
+/// Where the helper's standard error goes: the app's log file when there is
+/// one, else the app's own standard error.
+pub enum Stderr {
+    Inherit,
+    Null,
+    File(File),
+}
+
+impl Stderr {
+    /// The log file when Yapfast writes one, else the app's standard error.
+    pub fn from_log(file: Option<File>) -> Self {
+        file.map_or(Stderr::Inherit, Stderr::File)
+    }
+
+    fn into_stdio(self) -> Stdio {
+        match self {
+            Stderr::Inherit => Stdio::inherit(),
+            Stderr::Null => Stdio::null(),
+            Stderr::File(file) => Stdio::from(file),
+        }
+    }
+}
+
+/// A running helper, however it was started: `std`'s child on Linux and on a
+/// Windows that fell back to it, else the raw process handle the
+/// AppContainer launch gave.
+pub struct Process(Inner);
+
+enum Inner {
+    Std(Child),
+    #[cfg(windows)]
+    Raw(windows::RawProcess),
+}
+
+impl From<Child> for Process {
+    /// A process `std` started, for a test's stand-in helper.
+    fn from(child: Child) -> Self {
+        Process(Inner::Std(child))
+    }
+}
+
+impl Process {
+    pub fn id(&self) -> u32 {
+        match &self.0 {
+            Inner::Std(child) => child.id(),
+            #[cfg(windows)]
+            Inner::Raw(process) => process.id(),
+        }
+    }
+
+    /// Whether the helper has exited, without waiting.
+    pub fn try_wait(&mut self) -> std::io::Result<Option<ExitStatus>> {
+        match &mut self.0 {
+            Inner::Std(child) => child.try_wait(),
+            #[cfg(windows)]
+            Inner::Raw(process) => process.try_wait(),
+        }
+    }
+
+    /// Ends the helper now.
+    pub fn kill(&mut self) -> std::io::Result<()> {
+        match &mut self.0 {
+            Inner::Std(child) => child.kill(),
+            #[cfg(windows)]
+            Inner::Raw(process) => process.kill(),
+        }
+    }
+
+    /// Waits for the helper to exit.
+    pub fn wait(&mut self) -> std::io::Result<ExitStatus> {
+        match &mut self.0 {
+            Inner::Std(child) => child.wait(),
+            #[cfg(windows)]
+            Inner::Raw(process) => process.wait(),
+        }
+    }
+}
+
+/// The job object a Windows helper runs in, kept for its life: closing the
+/// handle ends the helper, and the memory ceiling is moved through it.
+pub struct Job(#[cfg(windows)] Option<windows::JobHandle>);
+
+impl Job {
+    /// No job: a test's stand-in helper, or a platform without one.
+    pub fn none() -> Self {
+        Job(
+            #[cfg(windows)]
+            None,
+        )
+    }
+
+    /// Moves the job's commit limit to `budget_bytes` plus the headroom. A no-op
+    /// where there is no job.
+    pub fn set_memory_budget(&self, budget_bytes: u64) {
+        #[cfg(windows)]
+        if let Some(job) = &self.0
+            && let Err(error) = job.set_memory(job_memory_limit(budget_bytes))
+        {
+            tracing::warn!(%error, "the plugin helper's memory ceiling could not be moved");
+        }
+        #[cfg(not(windows))]
+        let _ = budget_bytes;
+    }
+}
+
+/// What the helper's process is confined to: the folders the sandbox grants,
+/// and the memory budget. On Windows the parent builds the walls from it;
+/// elsewhere the helper does, from its arguments.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Confine {
+    /// Read only: the plugin store.
+    pub store: PathBuf,
+    /// Read and write: the compile cache.
+    pub cache: PathBuf,
+    /// The plugin budget in bytes, as the person set it.
+    pub memory_bytes: u64,
+}
+
+/// Starts the helper, telling it where to keep compiled modules and what it
+/// may hold.
 ///
 /// The cache directory is created here because the helper treats it as given:
 /// it belongs to this app's data directory, and a plugin that is enabled at
 /// startup must run even on the first launch.
-pub fn start(data_dir: &Path, stderr: Stdio) -> Result<Helper> {
+pub fn start(data_dir: &Path, stderr: Stderr, memory_bytes: u64) -> Result<Helper> {
     let program = program()?;
     let cache = data_dir.join("plugins").join("cache");
     if let Err(error) = std::fs::create_dir_all(&cache) {
@@ -56,28 +207,78 @@ pub fn start(data_dir: &Path, stderr: Stdio) -> Result<Helper> {
         // is worth a line in the log, not the end of the plugin system.
         tracing::warn!(%error, path = %cache.display(), "could not create the plugin compile cache");
     }
-    let mut command = command(&program);
-    command
-        .arg("run")
-        .arg("--cache")
-        .arg(&cache)
+    let store = data_dir.join("plugins").join("store");
+    let arguments = [
+        OsString::from("run"),
+        OsString::from("--cache"),
+        cache.clone().into_os_string(),
         // The one other folder the helper's OS sandbox lets it read.
-        .arg("--store")
-        .arg(data_dir.join("plugins").join("store"))
-        .env_clear()
-        // Wasmtime's compile pool would otherwise size itself to the machine:
-        // plugins are a side feature and must not take every core.
-        .env("RAYON_NUM_THREADS", "2")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(stderr);
+        OsString::from("--store"),
+        store.clone().into_os_string(),
+    ];
+    let confine = Confine {
+        store,
+        cache,
+        memory_bytes,
+    };
+    launch(&program, &arguments, &environment(), stderr, &confine)
+}
+
+/// The helper's environment: nothing of the parent's but what it needs.
+pub fn environment() -> Vec<(OsString, OsString)> {
+    // Wasmtime's compile pool would otherwise size itself to the machine:
+    // plugins are a side feature and must not take every core.
+    let mut pairs = vec![(OsString::from("RAYON_NUM_THREADS"), OsString::from("2"))];
     if let Some(level) = std::env::var_os("YAPFAST_LOG") {
-        command.env("YAPFAST_LOG", level);
+        pairs.push((OsString::from("YAPFAST_LOG"), level));
     }
     #[cfg(windows)]
     if let Some(root) = std::env::var_os("SystemRoot") {
-        command.env("SystemRoot", root);
+        pairs.push((OsString::from("SystemRoot"), root));
     }
+    pairs
+}
+
+/// Starts `program` with `arguments` and exactly `environment`, its stdin and
+/// stdout as pipes, confined as this platform's parent can.
+///
+/// Public so a Windows test can run `yapfast-plugins sandbox-check` through
+/// the same walls the real helper gets.
+pub fn launch(
+    program: &Path,
+    arguments: &[OsString],
+    environment: &[(OsString, OsString)],
+    stderr: Stderr,
+    confine: &Confine,
+) -> Result<Helper> {
+    #[cfg(windows)]
+    match windows::launch(program, arguments, environment, &stderr, confine) {
+        Ok(helper) => return Ok(helper),
+        Err(error) => tracing::warn!(
+            %error,
+            "the plugin helper could not be started in an AppContainer; it runs in the job alone"
+        ),
+    }
+    plain(program, arguments, environment, stderr, confine)
+}
+
+/// The ordinary start: `std`'s `Command`, which is the whole story on Linux,
+/// and on Windows the fallback that still gets the job object.
+fn plain(
+    program: &Path,
+    arguments: &[OsString],
+    environment: &[(OsString, OsString)],
+    stderr: Stderr,
+    confine: &Confine,
+) -> Result<Helper> {
+    let mut command = command(program);
+    command
+        .args(arguments)
+        .env_clear()
+        .envs(environment.iter().map(|(key, value)| (key, value)))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(stderr.into_stdio());
     let mut child = command
         .spawn()
         .with_context(|| format!("could not start {}", program.display()))?;
@@ -89,11 +290,47 @@ pub fn start(data_dir: &Path, stderr: Stdio) -> Result<Helper> {
         .stdout
         .take()
         .context("the plugin helper has no standard output")?;
+    let job = job_for(&child, confine);
     Ok(Helper {
-        child,
-        stdin,
-        stdout,
+        child: Process(Inner::Std(child)),
+        stdin: into_file(stdin),
+        stdout: into_file(stdout),
+        job,
     })
+}
+
+/// A pipe end as a plain file, which reads and writes the same bytes.
+#[cfg(unix)]
+fn into_file<P: Into<std::os::fd::OwnedFd>>(pipe: P) -> File {
+    File::from(pipe.into())
+}
+
+#[cfg(windows)]
+fn into_file<P: Into<std::os::windows::io::OwnedHandle>>(pipe: P) -> File {
+    File::from(pipe.into())
+}
+
+/// The job for a helper `std` started: made and assigned after the fact on
+/// Windows, which leaves the helper's first milliseconds outside it. Those
+/// run the helper's own code (no guest exists before the parent's first
+/// frame, which waits for `Ready`), so nothing untrusted runs unconfined.
+#[cfg(windows)]
+fn job_for(child: &Child, confine: &Confine) -> Job {
+    use std::os::windows::io::AsRawHandle;
+    match windows::JobHandle::new(job_memory_limit(confine.memory_bytes))
+        .and_then(|job| job.assign(child.as_raw_handle()).map(|()| job))
+    {
+        Ok(job) => Job(Some(job)),
+        Err(error) => {
+            tracing::warn!(%error, "the plugin helper runs outside a job object");
+            Job(None)
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn job_for(_child: &Child, _confine: &Confine) -> Job {
+    Job()
 }
 
 /// A command that runs the helper at `program`, with no console window.
@@ -112,9 +349,7 @@ pub fn command(program: &Path) -> Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        /// `CREATE_NO_WINDOW`, from `WinBase.h`.
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
+        command.creation_flags(windows::CREATE_NO_WINDOW);
     }
     command
 }
@@ -212,6 +447,9 @@ impl Restarts {
     }
 }
 
+/// The Windows walls: the AppContainer, the job object and the raw launch.
+pub mod windows;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -256,5 +494,57 @@ mod tests {
         let directory = running_dir().expect("the test binary has a directory");
         assert!(directory.is_dir(), "{}", directory.display());
         assert!(directory.join(PROGRAM).starts_with(&directory));
+    }
+
+    #[test]
+    fn the_job_ceiling_is_the_budget_plus_the_headroom() {
+        assert_eq!(job_memory_limit(2048 << 20), (2048 + 256) << 20);
+        assert_eq!(job_memory_limit(u64::MAX), u64::MAX, "it saturates");
+    }
+
+    #[test]
+    fn the_environment_holds_only_what_the_helper_needs() {
+        let pairs = environment();
+        let keys: Vec<&str> = pairs.iter().map(|(key, _)| key.to_str().unwrap()).collect();
+        assert_eq!(keys[0], "RAYON_NUM_THREADS");
+        for key in &keys {
+            assert!(
+                ["RAYON_NUM_THREADS", "YAPFAST_LOG", "SystemRoot"].contains(key),
+                "{key} leaked into the helper's environment"
+            );
+        }
+    }
+
+    /// A helper that is given a real program and a budget comes up with the two
+    /// pipes and a process id, on this platform's ordinary path.
+    #[test]
+    fn a_launched_process_has_pipes_and_an_id() {
+        let (program, arguments): (&str, &[&str]) = if cfg!(windows) {
+            ("cmd.exe", &["/c", "exit"])
+        } else {
+            ("/bin/sh", &["-c", "exit 0"])
+        };
+        let folder = tempfile::tempdir().expect("a folder");
+        let confine = Confine {
+            store: folder.path().join("store"),
+            cache: folder.path().join("cache"),
+            memory_bytes: 256 << 20,
+        };
+        std::fs::create_dir_all(&confine.store).unwrap();
+        std::fs::create_dir_all(&confine.cache).unwrap();
+        let arguments: Vec<OsString> = arguments.iter().map(OsString::from).collect();
+        let mut helper = plain(
+            Path::new(program),
+            &arguments,
+            &environment(),
+            Stderr::Null,
+            &confine,
+        )
+        .expect("a shell starts");
+        assert!(helper.child.id() > 0);
+        let status = helper.child.wait().expect("it ends");
+        assert!(status.success(), "{status:?}");
+        drop(helper.stdin);
+        drop(helper.stdout);
     }
 }

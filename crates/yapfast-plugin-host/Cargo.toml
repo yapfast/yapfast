@@ -35,11 +35,21 @@ extism.workspace = true
 # it.
 gix.workspace = true
 
-# Landlock and seccomp for `run`'s sandbox, through raw syscalls.
+# Landlock and seccomp for `run`'s sandbox, through raw syscalls; and the mmap
+# the counted memories are made of.
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2.189"
+
+# The job object and token the helper reads back, what it does to its own token,
+# and the mitigation policies (sandbox/windows.rs); VirtualAlloc for the counted
+# memories (runtime/memory.rs); a thread's own clock (scheduler.rs). The same
+# version and crate the app already builds with.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+
 # The memories each plugin's instances are made in, counted (runtime/memory.rs).
 # The same wasmtime Extism is built on: its `Config` is the one Extism takes.
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
 wasmtime = { version = "49", default-features = false, features = ["runtime"] }
 
 [dev-dependencies]

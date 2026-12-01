@@ -311,9 +311,9 @@ fn changing_the_limits_starts_no_helper() {
 #[test]
 fn a_limits_change_waiting_after_an_exit_starts_no_helper() {
     static STARTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    fn stderr() -> std::process::Stdio {
+    fn stderr() -> spawn::Stderr {
         STARTS.fetch_add(1, Ordering::Relaxed);
-        std::process::Stdio::null()
+        spawn::Stderr::Null
     }
 
     let directory = tempfile::tempdir().expect("a temporary directory");

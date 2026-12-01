@@ -539,6 +539,9 @@ pub struct Advanced {
     /// The helper can't apply the OS sandbox here, and runs under
     /// wasmtime's alone.
     pub sandbox_unavailable: bool,
+    /// What the helper reported of its sandbox, written out as lines, for the
+    /// Sandbox check. Empty while no helper has started this session.
+    pub sandbox_report: String,
     /// The switch that lets any plugin use a powerful capability, off until
     /// the person turns it on.
     pub powerful: bool,
@@ -554,6 +557,7 @@ impl Default for Advanced {
             memory_budget: limits.memory_mib,
             idle_minutes: limits.idle_minutes,
             sandbox_unavailable: false,
+            sandbox_report: String::new(),
             powerful: false,
         }
     }

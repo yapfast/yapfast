@@ -1,0 +1,728 @@
+//! Windows: what the helper does to itself, and what it checks the parent did.
+//!
+//! Windows has no call that confines the calling process the way Landlock
+//! does; the strong walls are built by whoever starts the process. The
+//! parent (`yapfast-plugins`' `spawn`) starts the helper inside an
+//! **AppContainer** (a token that reaches only the files its SID was granted:
+//! the store to read, the cache to write, the helper's own folder to run from;
+//! no network without a capability, and it is given none) and inside a **job
+//! object** (killed when Yapfast's handle closes, one process only, a commit
+//! limit of the plugin budget plus headroom, every UI restriction). The helper
+//! can't make either of those for itself, so here it reads them back from the
+//! kernel and reports them, the way the Linux side reports the Landlock ABI it
+//! got: `Ready.sandbox` says what is really on, not what the parent meant.
+//!
+//! What a process can do to itself, it does:
+//!
+//! * **Low integrity**, when the token is not an AppContainer's (which is Low
+//!   already): a Low process can't write a file or key that isn't labelled Low,
+//!   which is the whole user profile. The cache is labelled Low first (the
+//!   parent does it in the AppContainer path; here it is done for a helper that
+//!   runs on its own), so it stays writable.
+//! * **Privileges removed** from the token, every one.
+//! * **Mitigation policies**: no child process (seccomp's `execve` refusal), no
+//!   extension points (AppInit DLLs, IMEs, Winsock providers), image loading
+//!   from the system only (no remote, no Low-labelled DLLs), Microsoft-signed
+//!   images only, and no win32k system calls (the helper has no window and
+//!   no console). Dynamic code (ACG) is the one policy left off: Cranelift
+//!   writes the machine code wasmtime runs, and ACG would refuse it.
+//!
+//! Memory is the job's: the parent sets `JOB_OBJECT_LIMIT_JOB_MEMORY` to the
+//! budget it was given plus headroom, and moves it when the budget changes.
+//! Past the limit an allocation fails, the helper aborts, and the parent's
+//! restart logic takes over, as on any crash.
+//!
+//! The describers ([`describe_job`], [`MITIGATIONS`]) are plain data and build
+//! everywhere, so their tests run wherever the crate is tested; the calls into
+//! Win32 are Windows's.
+
+#![cfg_attr(
+    not(windows),
+    allow(
+        dead_code,
+        reason = "the describers are only called on Windows; their tests run everywhere"
+    )
+)]
+
+/// What the kernel says about the job the helper runs in, read back with
+/// `QueryInformationJobObject` on the calling process's own job.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct JobState {
+    /// Whether the process is in a job at all.
+    pub in_job: bool,
+    /// `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`.
+    pub kill_on_close: bool,
+    /// `JOB_OBJECT_LIMIT_ACTIVE_PROCESS`, and its count.
+    pub active_processes: Option<u32>,
+    /// `JOB_OBJECT_LIMIT_JOB_MEMORY`, in bytes.
+    pub memory_bytes: Option<u64>,
+    /// `JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION`.
+    pub die_on_exception: bool,
+    /// The `JOB_OBJECT_UILIMIT_*` bits.
+    pub ui_restrictions: u32,
+}
+
+/// `JOB_OBJECT_UILIMIT_ALL`: every UI restriction a job has.
+pub(super) const UI_ALL: u32 = 0x1ff;
+
+/// Turns the job's state into the report's lines: what is on, and a sentence
+/// for each wall that isn't.
+pub(super) fn describe_job(state: &JobState) -> (Vec<String>, Vec<String>) {
+    let mut applied = Vec::new();
+    let mut missing = Vec::new();
+    if !state.in_job {
+        missing.push(
+            "the helper runs outside a job object, so it would outlive a Yapfast that crashed and has no memory ceiling"
+                .to_owned(),
+        );
+        return (applied, missing);
+    }
+    if state.kill_on_close {
+        applied.push("job".to_owned());
+    } else {
+        missing.push(
+            "the helper's job doesn't end with Yapfast, so it would outlive a Yapfast that crashed"
+                .to_owned(),
+        );
+    }
+    match state.active_processes {
+        Some(1) => applied.push("one process".to_owned()),
+        Some(count) => missing.push(format!(
+            "the helper's job allows {count} processes, so an escaped guest could start another"
+        )),
+        None => missing.push(
+            "the helper's job has no process count, so an escaped guest could start another"
+                .to_owned(),
+        ),
+    }
+    match state.memory_bytes {
+        Some(bytes) => applied.push(format!("job memory {} MiB", bytes >> 20)),
+        None => missing.push(
+            "the helper's job has no memory ceiling, so a leak could take the machine's memory"
+                .to_owned(),
+        ),
+    }
+    if state.die_on_exception {
+        applied.push("no error dialogs".to_owned());
+    }
+    if state.ui_restrictions & UI_ALL == UI_ALL {
+        applied.push("no desktop".to_owned());
+    } else {
+        missing.push(
+            "the helper's job lets it reach the desktop (clipboard, windows, display settings)"
+                .to_owned(),
+        );
+    }
+    (applied, missing)
+}
+
+/// One `SetProcessMitigationPolicy` call: the policy's class, the flag bits,
+/// and the report's name for it. In the order they are applied; the win32k
+/// lockdown last, so a helper that dies on it has everything else on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Mitigation {
+    pub name: &'static str,
+    /// `PROCESS_MITIGATION_POLICY`.
+    pub policy: i32,
+    /// The first `u32` of the policy's structure: its flag bits.
+    pub flags: u32,
+}
+
+/// The policies the helper sets on itself, from `<winnt.h>`.
+pub(super) const MITIGATIONS: &[Mitigation] = &[
+    // ProcessChildProcessPolicy: NoChildProcessCreation.
+    Mitigation {
+        name: "no child processes",
+        policy: 13,
+        flags: 1,
+    },
+    // ProcessExtensionPointDisablePolicy: DisableExtensionPoints.
+    Mitigation {
+        name: "no extension points",
+        policy: 6,
+        flags: 1,
+    },
+    // ProcessImageLoadPolicy: NoRemoteImages | NoLowMandatoryLabelImages |
+    // PreferSystem32Images.
+    Mitigation {
+        name: "system images only",
+        policy: 10,
+        flags: 1 | 2 | 4,
+    },
+    // ProcessSignaturePolicy: MicrosoftSignedOnly.
+    Mitigation {
+        name: "signed images only",
+        policy: 8,
+        flags: 1,
+    },
+    // ProcessSystemCallDisablePolicy: DisallowWin32kSystemCalls.
+    Mitigation {
+        name: "no win32k",
+        policy: 4,
+        flags: 1,
+    },
+];
+
+/// The mandatory label that marks a folder Low, so a Low-integrity process may
+/// write it: `ML` ace, inherited by folders and files, `NW` (no write up) for
+/// `LW` (the Low level). The same string the parent writes on the cache.
+pub(super) const LOW_LABEL_SDDL: &str = "S:(ML;OICI;NW;;;LW)";
+
+/// The Low integrity level's SID.
+pub(super) const LOW_INTEGRITY_SID: &str = "S-1-16-4096";
+
+/// `SECURITY_MANDATORY_LOW_RID`.
+pub(super) const LOW_RID: u32 = 0x1000;
+
+#[cfg(windows)]
+pub(super) use live::apply;
+
+#[cfg(windows)]
+mod live {
+    use std::path::Path;
+
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, ERROR_SUCCESS, GetLastError, HANDLE, HLOCAL, LocalFree,
+    };
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW,
+        SE_FILE_OBJECT, SetNamedSecurityInfoW,
+    };
+    use windows_sys::Win32::Security::{
+        AdjustTokenPrivileges, GetSecurityDescriptorSacl, GetSidSubAuthority,
+        GetSidSubAuthorityCount, GetTokenInformation, LABEL_SECURITY_INFORMATION, PSID,
+        SE_PRIVILEGE_REMOVED, SetTokenInformation, TOKEN_ADJUST_DEFAULT, TOKEN_ADJUST_PRIVILEGES,
+        TOKEN_MANDATORY_LABEL, TOKEN_PRIVILEGES, TOKEN_QUERY, TokenIntegrityLevel,
+        TokenIsAppContainer, TokenPrivileges,
+    };
+    use windows_sys::Win32::System::JobObjects::{
+        IsProcessInJob, JOB_OBJECT_LIMIT_ACTIVE_PROCESS,
+        JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION, JOB_OBJECT_LIMIT_JOB_MEMORY,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_BASIC_UI_RESTRICTIONS,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicUIRestrictions,
+        JobObjectExtendedLimitInformation, QueryInformationJobObject,
+    };
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, GetProcessMitigationPolicy, OpenProcessToken, SetProcessMitigationPolicy,
+    };
+
+    use super::super::{Paths, Report};
+    use super::{JobState, LOW_INTEGRITY_SID, LOW_LABEL_SDDL, LOW_RID, MITIGATIONS};
+
+    /// `SE_GROUP_INTEGRITY`, from `<winnt.h>`: the attribute a mandatory label's
+    /// SID carries.
+    const SE_GROUP_INTEGRITY: u32 = 0x20;
+
+    /// A Win32 error as text: the code, which the log reader can look up.
+    fn last_error() -> std::io::Error {
+        std::io::Error::last_os_error()
+    }
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn wide_path(path: &Path) -> Vec<u16> {
+        use std::os::windows::ffi::OsStrExt;
+        path.as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    }
+
+    pub(in super::super) fn apply(paths: &Paths) -> Report {
+        let mut report = Report::default();
+        // What the parent made, read back.
+        let (applied, missing) = super::describe_job(&job_state());
+        report.applied.extend(applied);
+        report.missing.extend(missing);
+
+        let token = match open_token() {
+            Ok(token) => token,
+            Err(reason) => {
+                report.missing.push(reason);
+                mitigations(&mut report);
+                return report;
+            }
+        };
+        let in_container = is_app_container(token.0);
+        if in_container {
+            report.applied.push("appcontainer".to_owned());
+        } else {
+            report.missing.push(
+                "the helper runs outside an AppContainer, so it can read any file the person can"
+                    .to_owned(),
+            );
+            // A helper on its own holds a Medium token, which may label the
+            // cache; done before the token drops to Low, which couldn't.
+            for cache in &paths.write {
+                if let Err(reason) = label_low(cache) {
+                    report.missing.push(reason);
+                }
+            }
+            match lower_integrity(token.0) {
+                Ok(()) => report.applied.push("low integrity".to_owned()),
+                Err(reason) => report.missing.push(reason),
+            }
+        }
+        match remove_privileges(token.0) {
+            Ok(()) => report.applied.push("no privileges".to_owned()),
+            Err(reason) => report.missing.push(reason),
+        }
+        drop(token);
+        mitigations(&mut report);
+        report
+    }
+
+    /// The job the calling process is in, if any, and its limits.
+    fn job_state() -> JobState {
+        let mut state = JobState::default();
+        let mut in_job = 0;
+        // SAFETY: a null job handle asks about the calling process's own job;
+        // `in_job` is written by the call.
+        let asked =
+            unsafe { IsProcessInJob(GetCurrentProcess(), std::ptr::null_mut(), &raw mut in_job) };
+        if asked == 0 || in_job == 0 {
+            return state;
+        }
+        state.in_job = true;
+        // SAFETY: zeroed plain-data structures of the sizes passed; a null job
+        // handle names the calling process's job.
+        unsafe {
+            let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            let size = std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32;
+            if QueryInformationJobObject(
+                std::ptr::null_mut(),
+                JobObjectExtendedLimitInformation,
+                (&raw mut limits).cast(),
+                size,
+                std::ptr::null_mut(),
+            ) != 0
+            {
+                let flags = limits.BasicLimitInformation.LimitFlags;
+                state.kill_on_close = flags & JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE != 0;
+                state.die_on_exception = flags & JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION != 0;
+                if flags & JOB_OBJECT_LIMIT_ACTIVE_PROCESS != 0 {
+                    state.active_processes = Some(limits.BasicLimitInformation.ActiveProcessLimit);
+                }
+                if flags & JOB_OBJECT_LIMIT_JOB_MEMORY != 0 {
+                    state.memory_bytes = Some(limits.JobMemoryLimit as u64);
+                }
+            }
+            let mut ui: JOBOBJECT_BASIC_UI_RESTRICTIONS = std::mem::zeroed();
+            if QueryInformationJobObject(
+                std::ptr::null_mut(),
+                JobObjectBasicUIRestrictions,
+                (&raw mut ui).cast(),
+                std::mem::size_of::<JOBOBJECT_BASIC_UI_RESTRICTIONS>() as u32,
+                std::ptr::null_mut(),
+            ) != 0
+            {
+                state.ui_restrictions = ui.UIRestrictionsClass;
+            }
+        }
+        state
+    }
+
+    /// A handle that closes with it.
+    struct Owned(HANDLE);
+
+    impl Drop for Owned {
+        fn drop(&mut self) {
+            // SAFETY: a handle this process opened and owns.
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    /// Memory `LocalAlloc` gave, freed with it.
+    struct Local(*mut core::ffi::c_void);
+
+    impl Drop for Local {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                // SAFETY: a block a Win32 call allocated for us with LocalAlloc.
+                unsafe { LocalFree(self.0 as HLOCAL) };
+            }
+        }
+    }
+
+    fn open_token() -> Result<Owned, String> {
+        let mut token: HANDLE = std::ptr::null_mut();
+        // SAFETY: the pseudo-handle for the current process; `token` is
+        // written on success.
+        let opened = unsafe {
+            OpenProcessToken(
+                GetCurrentProcess(),
+                TOKEN_QUERY | TOKEN_ADJUST_DEFAULT | TOKEN_ADJUST_PRIVILEGES,
+                &raw mut token,
+            )
+        };
+        if opened == 0 {
+            return Err(format!(
+                "the helper's token could not be opened ({}), so its integrity level and privileges stay as they are",
+                last_error()
+            ));
+        }
+        Ok(Owned(token))
+    }
+
+    fn is_app_container(token: HANDLE) -> bool {
+        let mut flag: u32 = 0;
+        let mut written = 0;
+        // SAFETY: `flag` is the DWORD this class writes.
+        let asked = unsafe {
+            GetTokenInformation(
+                token,
+                TokenIsAppContainer,
+                (&raw mut flag).cast(),
+                std::mem::size_of::<u32>() as u32,
+                &raw mut written,
+            )
+        };
+        asked != 0 && flag != 0
+    }
+
+    /// The token's integrity RID, if it can be read.
+    fn integrity_rid(token: HANDLE) -> Option<u32> {
+        let mut needed = 0;
+        // SAFETY: a size query; the buffer may be null when its size is zero.
+        unsafe {
+            GetTokenInformation(
+                token,
+                TokenIntegrityLevel,
+                std::ptr::null_mut(),
+                0,
+                &raw mut needed,
+            );
+        }
+        if needed == 0 {
+            return None;
+        }
+        let mut buffer = vec![0u8; needed as usize];
+        // SAFETY: a buffer of the size the first call asked for.
+        let read = unsafe {
+            GetTokenInformation(
+                token,
+                TokenIntegrityLevel,
+                buffer.as_mut_ptr().cast(),
+                needed,
+                &raw mut needed,
+            )
+        };
+        if read == 0 {
+            return None;
+        }
+        // SAFETY: the buffer holds a TOKEN_MANDATORY_LABEL whose SID the
+        // two calls read inside it.
+        unsafe {
+            let label = buffer.as_ptr().cast::<TOKEN_MANDATORY_LABEL>();
+            let sid = (*label).Label.Sid;
+            let count = *GetSidSubAuthorityCount(sid);
+            if count == 0 {
+                return None;
+            }
+            Some(*GetSidSubAuthority(sid, u32::from(count) - 1))
+        }
+    }
+
+    /// Drops the token to Low integrity. A process may lower its own level
+    /// and never raise it again.
+    fn lower_integrity(token: HANDLE) -> Result<(), String> {
+        if integrity_rid(token).is_some_and(|rid| rid <= LOW_RID) {
+            return Ok(());
+        }
+        let mut sid: PSID = std::ptr::null_mut();
+        let text = wide(LOW_INTEGRITY_SID);
+        // SAFETY: a NUL-terminated SID string; `sid` is LocalAlloc'd on success.
+        if unsafe { ConvertStringSidToSidW(text.as_ptr(), &raw mut sid) } == 0 {
+            return Err(format!(
+                "the Low integrity SID could not be made ({}), so the helper keeps its integrity level",
+                last_error()
+            ));
+        }
+        let sid = Local(sid);
+        let label = TOKEN_MANDATORY_LABEL {
+            Label: windows_sys::Win32::Security::SID_AND_ATTRIBUTES {
+                Sid: sid.0,
+                Attributes: SE_GROUP_INTEGRITY,
+            },
+        };
+        // SAFETY: `label` is complete and its SID lives for the call; the
+        // length is the structure's plus the SID's, as the class wants.
+        let set = unsafe {
+            let length = std::mem::size_of::<TOKEN_MANDATORY_LABEL>() as u32
+                + windows_sys::Win32::Security::GetLengthSid(sid.0);
+            SetTokenInformation(
+                token,
+                TokenIntegrityLevel,
+                (&raw const label).cast(),
+                length,
+            )
+        };
+        if set == 0 {
+            return Err(format!(
+                "the helper could not drop to Low integrity ({})",
+                last_error()
+            ));
+        }
+        Ok(())
+    }
+
+    /// Labels `path` Low, so a Low-integrity process may write under it.
+    /// Public to the crate's Windows tests through `sandbox-check`; the
+    /// parent has the same code for the AppContainer path.
+    fn label_low(path: &Path) -> Result<(), String> {
+        let sddl = wide(LOW_LABEL_SDDL);
+        let mut descriptor = std::ptr::null_mut();
+        // SAFETY: a NUL-terminated SDDL string; the descriptor is LocalAlloc'd
+        // on success and freed by `Local`.
+        if unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl.as_ptr(),
+                1,
+                &raw mut descriptor,
+                std::ptr::null_mut(),
+            )
+        } == 0
+        {
+            return Err(format!(
+                "the Low label could not be made ({}), so `{}` may not be writable once the helper drops to Low",
+                last_error(),
+                path.display()
+            ));
+        }
+        let descriptor = Local(descriptor);
+        let mut present = 0;
+        let mut defaulted = 0;
+        let mut sacl = std::ptr::null_mut();
+        // SAFETY: a descriptor the call above made; the out-parameters are
+        // written by the call.
+        if unsafe {
+            GetSecurityDescriptorSacl(
+                descriptor.0,
+                &raw mut present,
+                &raw mut sacl,
+                &raw mut defaulted,
+            )
+        } == 0
+            || present == 0
+        {
+            return Err(format!(
+                "the Low label has no SACL ({}), so `{}` may not be writable once the helper drops to Low",
+                last_error(),
+                path.display()
+            ));
+        }
+        let name = wide_path(path);
+        // SAFETY: a NUL-terminated path and a SACL inside a live descriptor.
+        let error = unsafe {
+            SetNamedSecurityInfoW(
+                name.as_ptr(),
+                SE_FILE_OBJECT,
+                LABEL_SECURITY_INFORMATION,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                sacl,
+            )
+        };
+        if error != ERROR_SUCCESS {
+            return Err(format!(
+                "`{}` could not be labelled Low (error {error}), so it may not be writable once the helper drops to Low",
+                path.display()
+            ));
+        }
+        Ok(())
+    }
+
+    /// Removes every privilege the token holds.
+    fn remove_privileges(token: HANDLE) -> Result<(), String> {
+        let mut needed = 0;
+        // SAFETY: a size query.
+        unsafe {
+            GetTokenInformation(
+                token,
+                TokenPrivileges,
+                std::ptr::null_mut(),
+                0,
+                &raw mut needed,
+            );
+        }
+        if needed == 0 {
+            return Err(format!(
+                "the helper's privileges could not be read ({})",
+                last_error()
+            ));
+        }
+        let mut buffer = vec![0u8; needed as usize];
+        // SAFETY: a buffer of the size the first call asked for.
+        let read = unsafe {
+            GetTokenInformation(
+                token,
+                TokenPrivileges,
+                buffer.as_mut_ptr().cast(),
+                needed,
+                &raw mut needed,
+            )
+        };
+        if read == 0 {
+            return Err(format!(
+                "the helper's privileges could not be read ({})",
+                last_error()
+            ));
+        }
+        // SAFETY: the buffer holds a TOKEN_PRIVILEGES whose array runs on past
+        // the structure's one declared element, inside the buffer.
+        unsafe {
+            let privileges = buffer.as_mut_ptr().cast::<TOKEN_PRIVILEGES>();
+            let count = (*privileges).PrivilegeCount as usize;
+            if count == 0 {
+                return Ok(());
+            }
+            let first = (*privileges).Privileges.as_mut_ptr();
+            for index in 0..count {
+                (*first.add(index)).Attributes = SE_PRIVILEGE_REMOVED;
+            }
+            if AdjustTokenPrivileges(
+                token,
+                0,
+                privileges,
+                0,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            ) == 0
+                || GetLastError() != ERROR_SUCCESS
+            {
+                return Err(format!(
+                    "the helper's privileges could not be removed ({})",
+                    last_error()
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Sets every policy in [`MITIGATIONS`], naming each that took. One the
+    /// parent already set at creation (extension points, image loading) is
+    /// read back and named without being set again.
+    fn mitigations(report: &mut Report) {
+        for mitigation in MITIGATIONS {
+            // Every policy structure starts with its flags as one u32, which
+            // is all these set; the rest of each structure is zero.
+            let mut flags: [u32; 4] = [0, 0, 0, 0];
+            // SAFETY: the buffer is at least as large as any of these policy
+            // structures (each is one or two u32s), and outlives the call.
+            let already = unsafe {
+                GetProcessMitigationPolicy(
+                    GetCurrentProcess(),
+                    mitigation.policy,
+                    flags.as_mut_ptr().cast(),
+                    std::mem::size_of::<u32>(),
+                )
+            } != 0
+                && flags[0] & mitigation.flags == mitigation.flags;
+            if already {
+                report.applied.push(mitigation.name.to_owned());
+                continue;
+            }
+            flags = [mitigation.flags, 0, 0, 0];
+            // SAFETY: as above.
+            let set = unsafe {
+                SetProcessMitigationPolicy(
+                    mitigation.policy,
+                    flags.as_ptr().cast(),
+                    std::mem::size_of::<u32>(),
+                )
+            };
+            if set != 0 {
+                report.applied.push(mitigation.name.to_owned());
+            } else {
+                report.missing.push(format!(
+                    "the `{}` policy could not be set ({})",
+                    mitigation.name,
+                    last_error()
+                ));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_job_is_reported_whole() {
+        let state = JobState {
+            in_job: true,
+            kill_on_close: true,
+            active_processes: Some(1),
+            memory_bytes: Some((2048 + 256) << 20),
+            die_on_exception: true,
+            ui_restrictions: UI_ALL,
+        };
+        let (applied, missing) = describe_job(&state);
+        assert_eq!(
+            applied,
+            [
+                "job",
+                "one process",
+                "job memory 2304 MiB",
+                "no error dialogs",
+                "no desktop"
+            ]
+        );
+        assert!(missing.is_empty(), "{missing:?}");
+    }
+
+    #[test]
+    fn no_job_is_one_sentence() {
+        let (applied, missing) = describe_job(&JobState::default());
+        assert!(applied.is_empty());
+        assert_eq!(missing.len(), 1);
+        assert!(missing[0].contains("outside a job object"), "{missing:?}");
+    }
+
+    #[test]
+    fn each_missing_limit_is_named() {
+        let state = JobState {
+            in_job: true,
+            kill_on_close: false,
+            active_processes: Some(4),
+            memory_bytes: None,
+            die_on_exception: false,
+            ui_restrictions: UI_ALL & !0x4,
+        };
+        let (applied, missing) = describe_job(&state);
+        assert!(applied.is_empty(), "{applied:?}");
+        assert_eq!(missing.len(), 4, "{missing:?}");
+        assert!(missing.iter().any(|line| line.contains("4 processes")));
+        assert!(
+            missing
+                .iter()
+                .any(|line| line.contains("no memory ceiling"))
+        );
+        assert!(missing.iter().any(|line| line.contains("desktop")));
+    }
+
+    #[test]
+    fn the_mitigations_end_with_the_win32k_lockdown_and_set_known_bits() {
+        assert_eq!(MITIGATIONS.last().map(|m| m.name), Some("no win32k"));
+        for mitigation in MITIGATIONS {
+            assert!(
+                mitigation.flags != 0 && mitigation.flags < 8,
+                "{mitigation:?}"
+            );
+        }
+        // The classes, from winnt.h's PROCESS_MITIGATION_POLICY.
+        let classes: Vec<i32> = MITIGATIONS.iter().map(|m| m.policy).collect();
+        assert_eq!(classes, [13, 6, 10, 8, 4]);
+    }
+
+    #[test]
+    fn the_low_label_is_no_write_up_for_low() {
+        assert_eq!(LOW_LABEL_SDDL, "S:(ML;OICI;NW;;;LW)");
+        assert_eq!(LOW_INTEGRITY_SID, "S-1-16-4096");
+        assert_eq!(LOW_RID, 4096);
+    }
+}

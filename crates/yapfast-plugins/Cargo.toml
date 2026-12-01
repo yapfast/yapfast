@@ -41,3 +41,9 @@ tokio-rustls = { version = "0.26", default-features = false }
 tokio-tungstenite = { version = "0.26", default-features = false, features = ["handshake", "__rustls-tls"] }
 # A guest's call carries a picture or a sound as base64.
 base64 = "0.22"
+
+# The walls the parent builds around the helper on Windows (spawn/windows.rs):
+# the AppContainer profile and its file grants, the job object, the raw launch
+# with inherited pipes. The same version and crate the app already builds with.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Threading"] }

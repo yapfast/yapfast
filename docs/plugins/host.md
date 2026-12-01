@@ -253,9 +253,12 @@ the number that is measured.
 Wasmtime keeps a guest away from files and sockets; the OS sandbox is the wall
 behind it, for a wasmtime bug that lets guest code run as the helper. `run`
 applies it first thing, while it still has one thread, because Landlock binds
-only the calling thread and those it starts.
+only the calling thread and those it starts. The shape is the same on every
+platform: the helper may read `--store` (and `--dev`), read and write
+`--cache`, load the system's libraries, and nothing else; no socket, no second
+process, no reaching into another process.
 
-On Linux:
+On Linux (the helper confines itself):
 
 - **Landlock** leaves the helper `--store` and the system's library folders
   (`/usr`, `/lib`, `/lib64`, `/nix/store`) to read, `--cache` to read and
@@ -267,12 +270,44 @@ On Linux:
   `process_vm_writev`, `execve`, `execveat` and the io_uring calls, and kills
   the process on a syscall from a foreign architecture (`int 0x80`, x32).
 
-What is on travels in `Ready` as `sandbox: { applied, missing }`. Each missing
-part is a warning in the log, and once such a helper has started, the Plugins
-page's Advanced tab says the OS sandbox is unavailable. Windows and macOS have no
-OS sandbox yet, so the tab always says so there. `yapfast-plugins sandbox-check STORE CACHE OUTSIDE`
-applies the same sandbox and prints what the process can still reach; the
-tests run it.
+On Windows the strong walls are the parent's, since no call confines the
+calling process. `yapfast-plugins`' `spawn` starts the helper created
+suspended, puts it in its walls, then resumes it:
+
+- An **AppContainer** token (profile `Yapfast.PluginHelper`, one per Windows
+  user). The token reaches only objects whose ACL names its SID: the parent
+  grants the helper's own folder (read, execute), the store (read) and the
+  cache (read, write, delete; also labelled Low so the Low-integrity token may
+  write it). The user's profile, Yapfast's token file and the rest of its data
+  are unreadable. No network capability is given, so every socket is refused,
+  loopback included.
+- A **job object** with `KILL_ON_JOB_CLOSE` (Yapfast's handle is the helper's
+  lease; a Yapfast that crashes takes its helper with it), one active process,
+  `DIE_ON_UNHANDLED_EXCEPTION` (no error dialog holding a dead helper open),
+  every UI restriction, and `JOB_MEMORY`: a commit limit of the plugin budget
+  plus 256 MiB for the helper's own code and runtime, moved when the budget
+  setting changes. Past it an allocation fails and the helper aborts, which the
+  parent treats as any crash (back off, restart, three in a minute and plugins
+  go off).
+- The helper then does to itself what a process can: **Low integrity** when the
+  token isn't an AppContainer's already, every **privilege removed**, and the
+  **mitigation policies** no child process, no extension points, system and
+  Microsoft-signed images only, and no win32k system calls. Dynamic code (ACG)
+  stays off: Cranelift writes the code wasmtime runs.
+- When the AppContainer can't be made (an older Windows, a folder whose ACL the
+  person can't change), the helper is started the ordinary way and still put
+  in the job after the fact; its first milliseconds run its own code, before
+  any frame and so before any guest.
+
+What is on travels in `Ready` as `sandbox: { applied, missing }`. On Windows the
+helper reads the job and the token back from the kernel for it, so the report
+is what is really on, not what the parent meant. Each missing part is a warning
+in the log, and once such a helper has started, the Plugins page's Advanced tab
+says the OS sandbox is unavailable. `yapfast-plugins sandbox-check STORE CACHE
+OUTSIDE` applies the helper's own part of the sandbox and prints what the
+process can still reach; the tests run it, on Windows through the parent's
+launch too (`yapfast-plugins`' `tests/sandbox_windows.rs`, with
+`YAPFAST_PLUGINS` naming the built helper). macOS isn't supported.
 
 ## The compile cache
 
