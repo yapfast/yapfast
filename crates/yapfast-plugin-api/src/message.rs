@@ -1376,6 +1376,19 @@ pub struct DecorateRequest {
     /// The ids of the stickers it carries.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stickers: Vec<String>,
+    /// The row above it in the timeline, by message and by its author's id
+    /// (bare), as the timeline Yapfast keeps has them; empty for the first
+    /// row kept, or when the row above is a notice (a join, a pin).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub previous_message: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub previous_author: String,
+    /// The row starts a group: it shows its author's name and avatar, rather
+    /// than following one of the same author's within seven minutes (a reply
+    /// and a message with an app's `used` line start one too). What
+    /// BetterBlockedUsers folds a run of blocked rows by.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub first_of_group: bool,
 }
 
 /// What `yf_member_decorate` is given: someone in the open room's member list,

@@ -469,7 +469,7 @@ pub enum News {
 mod account;
 pub(crate) mod calls;
 mod compose;
-mod events;
+pub(in crate::application) mod events;
 mod more;
 pub(crate) mod page;
 
@@ -3066,7 +3066,7 @@ mod tests {
             usable: true,
             picture: String::new(),
         }];
-        let request = super::events::decorate_request("discord:1:2", &message);
+        let request = super::events::decorate_request("discord:1:2", &message, None);
         assert_eq!(request.author, "2222", "never the name");
         assert_eq!(request.author_name, "Bob");
         assert_eq!(request.body, "hi :pog:");

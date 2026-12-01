@@ -378,7 +378,7 @@ and in Do Not Disturb too:
       "author_name": "Ann", "title": "Ann in #general (Friends)", "body": "hi",
       "mention": false, "direct": false, "dnd": false, "status": "online",
       "silent": false, "reply_author": "5", "reply_author_name": "Bob",
-      "show": true, "quiet": false } } }
+      "avatar": true, "show": true, "quiet": false } } }
 ```
 
 `status` is the account's status on Discord (`online`, `idle`, `dnd`,
@@ -387,8 +387,9 @@ was sent @silent, and `reply_author` and `reply_author_name` name who the
 message it replies to is by, by their name where it was sent (empty for no
 reply, or one whose original Discord didn't send). The answer is `unchanged`
 (it shows as Yapfast would, and not in Do Not Disturb), `changed` with the
-notification as it should be (its `title` and `body`, `show`: `false` keeps it
-from showing, `true` shows it through Do Not Disturb, `quiet`: `true`
+notification as it should be (its `title` and `body` as they should read, an
+empty one blank; `avatar`: `false` leaves the author's picture out; `show`:
+`false` keeps it from showing, `true` shows it through Do Not Disturb, `quiet`: `true`
 shows it without its sound, and `volume`, 0 to 100, plays its sound at that
 percent of how loud the settings would, as NotificationVolume does), or
 `block` to keep it from showing. A chain that
@@ -411,9 +412,10 @@ than a table's worth of them ([the helper](host.md#deadlines)).
 
 `upload` names the file while the chain holds it. A plugin in the chain may read
 it, inside its hook, and a plugin that wants more time answers `changed` with
-the same `attachment` and `"hold": true`: the chain ends there, the composer
+the same `attachment` and `"hold": true`: the plugins after it in the chain
+still see the file (and may rename it, but not let go of the hold), the composer
 says "*Name* is working on cat.JPG." and goes on without the file, and the file
-is that plugin's until it says what goes. Nothing about the file is ever whole
+is the holding plugin's until it says what goes, whoever answered after it. Nothing about the file is ever whole
 in memory: a read is one piece off the disk, a write goes straight to a file of
 its own, and an upload to another host is streamed from the disk by the network
 gate.

@@ -1361,8 +1361,13 @@ impl Application {
         let rows: Vec<yapfast_plugin_api::message::DecorateRequest> = items
             .iter()
             .filter_map(|item| {
-                let message = timeline.iter().find(|message| &message.item == item)?;
-                Some(decorate_request(room, message))
+                let at = timeline.iter().position(|message| &message.item == item)?;
+                let before = at.checked_sub(1).and_then(|before| timeline.get(before));
+                Some(decorate_request(
+                    room,
+                    &timeline[at],
+                    before.map(std::sync::Arc::as_ref),
+                ))
             })
             .collect();
         if rows.is_empty() {
@@ -2160,8 +2165,20 @@ pub(in crate::application) fn plugin_account(
 pub(in crate::application) fn decorate_request(
     room: &str,
     message: &crate::chat::ChatMessage,
+    before: Option<&crate::chat::ChatMessage>,
 ) -> yapfast_plugin_api::message::DecorateRequest {
+    // The row above, when it is a message of its own; a notice is nobody's.
+    let before = before.filter(|before| before.notice.is_none());
+    let bare = |message: &crate::chat::ChatMessage| -> String {
+        crate::discord::sender_user(&message.sender)
+            .unwrap_or(&message.sender)
+            .to_owned()
+    };
     yapfast_plugin_api::message::DecorateRequest {
+        previous_message: before.map(|before| before.item.clone()).unwrap_or_default(),
+        previous_author: before.map(bare).unwrap_or_default(),
+        first_of_group: message.notice.is_some()
+            || before.is_none_or(|before| !continues_group(before, message)),
         room: room.to_owned(),
         message: message.item.clone(),
         author: crate::discord::sender_user(&message.sender)
@@ -2177,4 +2194,21 @@ pub(in crate::application) fn decorate_request(
             .map(|sticker| sticker.id)
             .collect(),
     }
+}
+
+/// Whether `message` follows `before` in one group of the timeline, as the
+/// window groups rows: the same sender within seven minutes, and no reply or
+/// app line of its own.
+fn continues_group(before: &crate::chat::ChatMessage, message: &crate::chat::ChatMessage) -> bool {
+    let sender = |message: &crate::chat::ChatMessage| -> String {
+        if message.sender.is_empty() {
+            message.author.clone()
+        } else {
+            message.sender.clone()
+        }
+    };
+    let close = before.timestamp == 0
+        || message.timestamp == 0
+        || message.timestamp.abs_diff(before.timestamp) <= 7 * 60;
+    message.reply.is_none() && message.used.is_none() && sender(before) == sender(message) && close
 }

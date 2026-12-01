@@ -449,8 +449,12 @@ activation:
 When a row comes on screen, the parent asks the plugin for that row with
 `yf_decorate`, naming its author by id (`author`, the person id every other
 surface sends) and by the name the row shows (`author_name`), with its text as
-the row shows it (`body`) and as Discord holds it (`body_raw`). The answer may
-carry four things, each optional:
+the row shows it (`body`) and as Discord holds it (`body_raw`), with the row
+above it (`previous_message`, `previous_author`, empty for the first row kept or
+under a notice) and `first_of_group`, whether the row starts a group of its
+author's rows (shows the name and avatar) rather than following one within
+seven minutes: what BetterBlockedUsers folds a run of blocked rows by. The
+answer may carry these, each optional:
 
 | Part | What it does | Needs |
 | --- | --- | --- |

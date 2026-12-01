@@ -506,6 +506,7 @@ impl Application {
             silent: notification.silent,
             reply_author: notification.reply_author_id.clone(),
             reply_author_name: notification.reply_author.clone(),
+            avatar: true,
             show: !dnd,
             quiet: false,
             volume: None,
@@ -565,16 +566,17 @@ impl Application {
                     Shown::AsIs => vec![AppEffect::Notify(alert)],
                     Shown::Dropped => Vec::new(),
                     Shown::Changed(changed) if !changed.show => Vec::new(),
+                    // The words as the plugin answered them, an empty one
+                    // blank (a plugin that hides who wrote it says nothing
+                    // in the title); the picture only while it keeps it.
                     Shown::Changed(changed) => {
-                        let words = |text: &str, most: usize| -> Option<String> {
-                            let text = text.trim();
-                            (!text.is_empty()).then(|| text.chars().take(most).collect())
+                        let words = |text: &str, most: usize| -> String {
+                            text.trim().chars().take(most).collect()
                         };
-                        if let Some(title) = words(&changed.title, NotificationPending::MAX_TITLE) {
-                            alert.title = title;
-                        }
-                        if let Some(body) = words(&changed.body, NotificationPending::MAX_BODY) {
-                            alert.body = body;
+                        alert.title = words(&changed.title, NotificationPending::MAX_TITLE);
+                        alert.body = words(&changed.body, NotificationPending::MAX_BODY);
+                        if !changed.avatar {
+                            alert.picture = None;
                         }
                         alert.quiet = changed.quiet;
                         alert.volume = changed.volume.map(|volume| volume.min(100));

@@ -1099,6 +1099,10 @@ impl<B: Backend + 'static> Shared<B> {
             .map(|ms| Instant::now() + Duration::from_millis(ms));
         let mut asked = request.clone();
         let mut run = HookRun::unchanged();
+        // The plugin that held an upload (`hold`), if one did: the plugins
+        // after it still see the file and may rename it, and the hold is its
+        // whoever answered last.
+        let mut holder: Option<PluginId> = None;
         for (index, (slot, plugin)) in chain.iter().enumerate() {
             // This plugin's own budget, and no more than what is left of the
             // chain's: the last plugin of a chain that has nearly spent it gets
@@ -1135,7 +1139,16 @@ impl<B: Backend + 'static> Shared<B> {
                 // The next plugin sees what this one produced, and the chain
                 // answers with the last subject anyone produced: a later
                 // plugin that leaves it alone doesn't take that back.
-                Ok(HookOutcome::Changed(subject)) => {
+                Ok(HookOutcome::Changed(mut subject)) => {
+                    if let yapfast_plugin_api::hook::HookSubject::Attachment(attachment) =
+                        &mut subject
+                    {
+                        if attachment.hold && holder.is_none() {
+                            holder = Some((**plugin).clone());
+                        }
+                        // A later plugin can't let go of another's hold.
+                        attachment.hold |= holder.is_some();
+                    }
                     asked.subject = subject.clone();
                     run.outcome = Some(HookOutcome::Changed(subject));
                     run.by = Some((**plugin).clone());
@@ -1153,6 +1166,9 @@ impl<B: Backend + 'static> Shared<B> {
                     run.failures.push(((**plugin).clone(), fault));
                 }
             }
+        }
+        if let Some(holder) = holder {
+            run.by = Some(holder);
         }
         let _ = self.reply(
             task.id,

@@ -205,3 +205,102 @@ fn the_windows_folded_categories_reach_a_plugins_rooms() {
     assert!(open.get("category_collapsed").is_none());
     assert!(open.get("collapsed").is_none());
 }
+
+/// A decorator is told the row above each row and whether the row starts a
+/// group of its author's, as the timeline groups them; a notice above counts
+/// as nothing.
+#[test]
+fn a_decorate_request_names_the_row_above_and_the_groups_start() {
+    use crate::application::plugins::events::decorate_request;
+    let said = |item: &str, sender: &str, at: u64| ChatMessage {
+        id: item.into(),
+        item: item.into(),
+        sender: format!("discord:{sender}"),
+        author: sender.into(),
+        body: "hi".into(),
+        timestamp: at,
+        ..Default::default()
+    };
+    let first = said("d:1", "7", 1_000);
+    let second = said("d:2", "7", 1_000 + 60);
+    let later = said("d:3", "7", 1_000 + 60 + 8 * 60);
+    let other = said("d:4", "8", 1_000 + 60 + 8 * 60 + 5);
+    let alone = decorate_request("discord:1:2", &first, None);
+    assert!(alone.first_of_group && alone.previous_message.is_empty());
+    let follows = decorate_request("discord:1:2", &second, Some(&first));
+    assert!(!follows.first_of_group);
+    assert_eq!(
+        (
+            follows.previous_message.as_str(),
+            follows.previous_author.as_str()
+        ),
+        ("d:1", "7")
+    );
+    assert!(decorate_request("discord:1:2", &later, Some(&second)).first_of_group);
+    let changed = decorate_request("discord:1:2", &other, Some(&later));
+    assert!(changed.first_of_group);
+    assert_eq!(changed.previous_author, "7");
+    let notice = ChatMessage {
+        notice: Some(crate::chat::Notice {
+            kind: crate::chat::NoticeKind::Joined,
+            text: "joined the server.".into(),
+        }),
+        ..said("d:5", "9", 1_000)
+    };
+    let under_notice = decorate_request("discord:1:2", &second, Some(&notice));
+    assert!(under_notice.first_of_group && under_notice.previous_message.is_empty());
+}
+
+/// A gating plugin's answer sets the notification's title and body as it
+/// wrote them, blank included, and `avatar: false` leaves the picture out.
+#[test]
+fn a_gating_plugin_blanks_a_notifications_words_and_drops_its_picture() {
+    use crate::plugins::bridge::more_calls::{MoreNotice, Shown};
+    use yapfast_plugin_api::hook::NotificationPending;
+    let data = tempfile::tempdir().expect("a data folder");
+    let mut app = connected();
+    let wake: std::sync::Arc<dyn Fn(crate::plugins::state::Notice) + Send + Sync> =
+        std::sync::Arc::new(|_| {});
+    let plugins =
+        crate::plugins::state::PluginState::open(data.path(), "0.1.0", wake).expect("plugins");
+    app.state.plugins = Some(Box::new(plugins));
+    let picture = Arc::new(crate::chat::Picture {
+        width: 1,
+        height: 1,
+        rgba: crate::chat::Pixels::new(1, 1, vec![0; 4]),
+        ..Default::default()
+    });
+    let alert = chat::Alert {
+        room: "dm".into(),
+        title: "Ann".into(),
+        body: "hi".into(),
+        picture: Some(picture),
+        call: false,
+        mention: false,
+        quiet: false,
+        volume: None,
+        plugin: None,
+    };
+    app.state
+        .plugins
+        .as_mut()
+        .expect("plugins")
+        .held_alerts
+        .push((1, alert, false));
+    let effects = app.plugins_more_notice(MoreNotice::Notification {
+        id: 1,
+        shown: Shown::Changed(Box::new(NotificationPending {
+            show: true,
+            title: String::new(),
+            body: "  someone wrote  ".into(),
+            avatar: false,
+            ..NotificationPending::default()
+        })),
+    });
+    let [Effect::Notify(shown)] = effects.as_slice() else {
+        panic!("one notification");
+    };
+    assert_eq!(shown.title, "");
+    assert_eq!(shown.body, "someone wrote");
+    assert!(shown.picture.is_none());
+}
