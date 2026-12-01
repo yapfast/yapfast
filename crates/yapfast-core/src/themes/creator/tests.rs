@@ -371,7 +371,7 @@ fn the_default_spec_is_a_plain_theme() {
     let text = manifest(&spec, "Mine", "custom:4", &derive(&spec));
     let value: Value = serde_json::from_str(&text).expect("JSON");
     assert_eq!(value["id"], "local.creator.custom-4");
-    for layer in ["shape", "type", "spacing", "layout", "art"] {
+    for layer in ["shape", "type", "spacing", "layout", "art", "window"] {
         assert!(value.get(layer).is_none(), "{layer} set by default");
     }
     assert_eq!(refused(&spec), None);
@@ -658,4 +658,33 @@ fn hovers_are_washes_that_keep_text_readable_on_every_ground() {
         }
     }
     assert!(tried >= 700);
+}
+
+#[test]
+fn a_see_through_spec_writes_a_window_layer_that_resolves() {
+    use crate::themes::package::{Mode, Package};
+    use crate::themes::window::{Look, Window};
+    let spec = Spec {
+        window: Window {
+            amount: 40,
+            look: Look::Frosted,
+            grain: false,
+            ..Window::default()
+        },
+        ..Spec::default()
+    };
+    let text = manifest(&spec, "Mine", "custom:4", &derive(&spec));
+    let package = Package::parse(&text).expect("a package");
+    let window = package
+        .resolve(Mode::Dark)
+        .expect("resolved")
+        .window
+        .expect("a window");
+    assert_eq!(
+        (window.amount, window.look, window.grain),
+        (40, Look::Frosted, false)
+    );
+    // It still installs: the contrast over a white desktop is a warning, not
+    // a refusal.
+    assert_eq!(refused(&spec), None);
 }

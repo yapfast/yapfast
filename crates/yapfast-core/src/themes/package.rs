@@ -1025,6 +1025,9 @@ pub struct Resolved {
     pub content: super::content::Content,
     /// The words and marks around the window: [`super::chrome`].
     pub chrome: super::chrome::Chrome,
+    /// How much of the desktop shows through the window, and how it's
+    /// blurred or frosted: [`super::window`]. None leaves it solid.
+    pub window: Option<super::window::Window>,
 }
 
 impl Resolved {
@@ -1141,7 +1144,7 @@ const TOP_KEYS: [&str; 17] = [
 ];
 
 /// The layers, at the top level or in a variant.
-const LAYER_KEYS: [&str; 13] = [
+const LAYER_KEYS: [&str; 14] = [
     "art",
     "chrome",
     "content",
@@ -1155,6 +1158,7 @@ const LAYER_KEYS: [&str; 13] = [
     "effects",
     "sounds",
     "icons",
+    "window",
 ];
 
 /// A layer older themes may carry that Yapfast no longer draws: custom
@@ -1568,6 +1572,9 @@ impl Package {
             }
             if let Some(chrome) = layers.get("chrome") {
                 super::chrome::read_chrome(chrome, &place("chrome"), &mut resolved.chrome, notes)?;
+            }
+            if let Some(window) = layers.get("window") {
+                super::window::read_window(window, &place("window"), &mut resolved.window, notes)?;
             }
         }
         super::lists::check_with(&resolved, [shared, variant], notes)?;

@@ -112,6 +112,10 @@ pub struct Spec {
     pub base: Option<String>,
     /// Every hairline outline's width in pixels, 0 to 4; 1 is Yapfast's own.
     pub outline: u8,
+    /// How much of the desktop shows through the window, and how it's
+    /// blurred or frosted: the theme's `window` layer, none while its
+    /// see-through is 0.
+    pub window: super::window::Window,
 }
 
 impl Default for Spec {
@@ -132,6 +136,7 @@ impl Default for Spec {
             fonts: Vec::new(),
             base: None,
             outline: 1,
+            window: super::window::Window::default(),
         }
     }
 }
@@ -1305,6 +1310,20 @@ pub fn manifest(spec: &Spec, name: &str, id: &str, derived: &Derived) -> String 
     };
     if let Some(layout) = layout {
         object.insert("layout".to_owned(), layout);
+    }
+    let window = spec.window;
+    if window.amount > 0 {
+        object.insert(
+            "window".to_owned(),
+            json!({
+                "see_through": window.amount.min(super::window::MOST),
+                "look": window.look.name(),
+                "frost": window.frost.min(100),
+                "edges": window.edges,
+                "grain": window.grain,
+                "each_pane": window.each_pane,
+            }),
+        );
     }
     let picture = spec.background == Background::Picture && spec.picture.is_some();
     let blur = (f64::from(spec.blur.min(100)) / 100.0 * 48.0).round();

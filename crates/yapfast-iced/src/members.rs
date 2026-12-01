@@ -1996,7 +1996,7 @@ impl<'a> View<'a> {
             .and_then(|headers| headers.colour)
             .map(crate::themes::argb)
             .or_else(|| theme.surface_text("label"))
-            .unwrap_or_else(|| hex(HEADING));
+            .unwrap_or_else(|| theme.legible(hex(HEADING)));
         let mut line = row![].spacing(8).align_y(Alignment::Center);
         if let Some(icon) = icon.and_then(|icon| self.cx.picture(icon, 20, 20, false)) {
             line = line.push(Pic::square(icon, 20.0));

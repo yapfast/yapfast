@@ -94,6 +94,8 @@ pub struct Shell {
     /// The window's own title bar is drawn (`window_bar.rs`), its frame left
     /// out.
     pub own_title_bar: bool,
+    /// The window was made transparent, as See-through was then.
+    pub transparent: bool,
     /// Under the desktop's own title bar, or none, Discord's bar still
     /// shows, without the window's buttons, unless Appearance turned it
     /// off; the tests lay the window out without it unless one asks.
@@ -140,6 +142,9 @@ pub enum Event {
     /// Whether the desktop asks for reduced motion, as read off the
     /// window's thread; none where it doesn't say.
     SystemMotion(Option<bool>),
+    /// Whether the desktop blurs behind the see-through window, as it said
+    /// when asked; none where it can't say.
+    Blur(Option<bool>),
 }
 
 /// Reads whether the desktop asks for reduced motion, off the window's
@@ -332,6 +337,10 @@ impl App {
                 if let Some(baked) = baked {
                     self.themes.glass_baked(baked);
                 }
+                Task::none()
+            }
+            Event::Blur(supported) => {
+                crate::see_through::heard_blur(supported);
                 Task::none()
             }
             Event::SystemMotion(reduce) => {
@@ -534,6 +543,7 @@ impl App {
                 self.activate(id, token),
             ]);
         }
+        self.shell.transparent = self.see_through().on();
         let (id, opened) = window::open(self.window_settings());
         self.shell.window = Some(id);
         opened.map(|id| Message::Shell(Event::Opened(id)))
@@ -552,6 +562,13 @@ impl App {
             decorations: !self.shell.own_title_bar,
             exit_on_close_request: false,
             icon: self.window_icon(),
+            // Made transparent only while See-through is on: X11 picks the
+            // window's visual as it's made, and a solid window costs the
+            // desktop nothing to draw. The blur flag is winit's own ask
+            // (KDE's blur protocol on Wayland); the desktop's other ways
+            // are asked once it's open ([`crate::Desktop::blur_behind`]).
+            transparent: self.see_through().on(),
+            blur: self.see_through().asked().is_some(),
             ..window::Settings::default()
         };
         #[cfg(target_os = "linux")]
@@ -562,6 +579,44 @@ impl App {
         }
         let _ = &mut settings;
         settings
+    }
+
+    /// See-through as it shows: the theme's window look while Appearance
+    /// follows it and it sets one, else the person's own.
+    pub(crate) fn see_through(&self) -> crate::see_through::SeeThrough {
+        self.layout
+            .see_through
+            .with_theme(self.themes.window(&self.theme.id))
+    }
+
+    /// Asks the desktop to blur behind the see-through window, or to stop,
+    /// as See-through has it, and hears whether it can.
+    pub(crate) fn ask_blur(&self, id: window::Id, fresh: bool) -> Task<Message> {
+        let see = self.see_through();
+        if !see.on() {
+            crate::see_through::heard_blur(None);
+            return Task::none();
+        }
+        let asked = see.asked();
+        window::run(id, move |window| {
+            desktop::desktop().blur_behind(window, asked, fresh)
+        })
+        .map(|supported| Message::Shell(Event::Blur(supported)))
+    }
+
+    /// See-through changed: the window is made again where it was if it
+    /// turned on or off (X11 picks a transparent window's visual as it's
+    /// made), and the desktop asked again for its blur.
+    pub(crate) fn see_through_changed(&mut self) -> Task<Message> {
+        let Some(id) = self.shell.window else {
+            return Task::none();
+        };
+        if self.shell.transparent != self.see_through().on() {
+            let closed = self.drop_window_keeping(crate::app::Keep { settings: true });
+            let opened = self.open_window();
+            return Task::batch([closed, opened]);
+        }
+        self.ask_blur(id, false)
     }
 
     /// The app's own icon, which its windows carry, a pop-out's too.
@@ -635,6 +690,7 @@ impl App {
             self.activate(id, token),
             self.open_pending_link(),
             crate::window_bar::read_window_state(self),
+            self.ask_blur(id, true),
             window::scale_factor(id).map(move |scale| Message::Shell(Event::Scaled(id, scale))),
             Self::read_monitor_scale(id),
         ];
