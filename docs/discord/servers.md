@@ -717,8 +717,10 @@ isn't offered it: Discord has them transfer or delete the server instead.
 ## Privacy settings
 
 Privacy settings, in a server's menu and header dropdown right after
-Notification settings, opens a dialog with four switches for that server:
-Direct Messages, Message Requests, Activity Status, and Activity Joining.
+Notification settings, opens a dialog with the four switches of Discord's
+server privacy dialog, in its words: Direct Messages, Message requests, Share
+my activity and Activity joining. As in Discord's client, Message requests
+shows off and can't be changed while Direct Messages is off.
 They live in `PreloadedUserSettings.privacy` (field 8), as four `repeated
 fixed64` restriction lists (`restricted_guild_ids` field 3,
 `activity_restricted_guild_ids` field 13,
@@ -726,5 +728,6 @@ fixed64` restriction lists (`restricted_guild_ids` field 3,
 `message_request_restricted_guild_ids` field 16): a server listed in one has
 that switch off. Toggling a switch reads `GET /users/@me/settings-proto/1`,
 updates only those lists while preserving every other field in `privacy`, and
-writes field 8 back with `PATCH /users/@me/settings-proto/1`; Discord broadcasts
+writes field 8 back whole with `PATCH /users/@me/settings-proto/1`, as
+Discord's client sends a settings group whole; Discord broadcasts
 `USER_SETTINGS_PROTO_UPDATE` back.

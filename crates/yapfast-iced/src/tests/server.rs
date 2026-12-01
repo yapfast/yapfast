@@ -1073,9 +1073,9 @@ fn server_privacy_dialog_opens_from_menu_and_saves_toggles() {
     });
     assert!(shows(&app, "Privacy settings"));
     assert!(shows(&app, "Direct Messages"));
-    assert!(shows(&app, "Message Requests"));
-    assert!(shows(&app, "Activity Status"));
-    assert!(shows(&app, "Activity Joining"));
+    assert!(shows(&app, "Message requests"));
+    assert!(shows(&app, "Share my activity"));
+    assert!(shows(&app, "Activity joining"));
 
     app.client.sent.clear();
     interact(&mut app, |ui| {
@@ -1100,6 +1100,12 @@ fn server_privacy_dialog_opens_from_menu_and_saves_toggles() {
         result: Ok(()),
     });
     let _ = app.sync();
+    // With DMs off, message requests stay off, as in Discord's client.
+    app.client.sent.clear();
+    interact(&mut app, |ui| {
+        let _ = ui.click("Message requests");
+    });
+    assert!(app.client.sent.is_empty(), "message requests stay locked");
     interact(&mut app, |ui| {
         ui.click("Done").expect("Done button");
     });

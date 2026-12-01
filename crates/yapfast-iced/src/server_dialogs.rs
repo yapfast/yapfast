@@ -762,18 +762,26 @@ impl<'a> View<'a> {
     }
 
     /// Per-server privacy settings: DMs, message requests, activity status,
-    /// and activity joining.
+    /// and activity joining, in Discord's client's words. Message requests
+    /// show off and can't change while DMs are off, as there.
     fn privacy_view(self) -> Option<Element<'a, Message>> {
         let dialog = self.cx.state.server_privacy.as_ref()?;
         let theme = self.cx.look.theme;
         let privacy = dialog.privacy;
         let ready = !dialog.saving;
-        let toggle =
-            |label: &'static str, description: &'static str, on: bool, next: ServerPrivacy| {
-                form::switch(label, on, ready.then(|| message(Event::SetPrivacy(next))))
-                    .description(description)
-                    .view(self.cx.look)
-            };
+        let toggle = |label: &'static str,
+                      description: &'static str,
+                      on: bool,
+                      enabled: bool,
+                      next: ServerPrivacy| {
+            form::switch(
+                label,
+                on,
+                (ready && enabled).then(|| message(Event::SetPrivacy(next))),
+            )
+            .description(description)
+            .view(self.cx.look)
+        };
         let mut body = vec![
             self.cx
                 .look
@@ -781,35 +789,40 @@ impl<'a> View<'a> {
             form::note(theme, dialog.name.as_str()),
             toggle(
                 "Direct Messages",
-                "Allow direct messages from server members.",
+                "Allow DMs from other members in this server",
                 privacy.direct_messages,
+                true,
                 ServerPrivacy {
                     direct_messages: !privacy.direct_messages,
                     ..privacy
                 },
             ),
             toggle(
-                "Message Requests",
+                "Message requests",
                 "Filter messages from server members you may not know.",
-                privacy.message_requests,
+                privacy.direct_messages && privacy.message_requests,
+                privacy.direct_messages,
                 ServerPrivacy {
                     message_requests: !privacy.message_requests,
                     ..privacy
                 },
             ),
             toggle(
-                "Activity Status",
-                "Share your activity status in this server.",
+                "Share my activity",
+                "Share activity information from games and connected apps I use, \
+                 including when and how I engage.",
                 privacy.activity_status,
+                true,
                 ServerPrivacy {
                     activity_status: !privacy.activity_status,
                     ..privacy
                 },
             ),
             toggle(
-                "Activity Joining",
-                "Allow server members to join your game without sending a request.",
+                "Activity joining",
+                "Allow users to join your activity in this server.",
                 privacy.activity_joining,
+                true,
                 ServerPrivacy {
                     activity_joining: !privacy.activity_joining,
                     ..privacy
