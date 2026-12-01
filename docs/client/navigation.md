@@ -12,7 +12,8 @@ as Discord's client marks it read as it comes; scrolled up, or with the window
 behind another, it shows. A server without an icon shows its
 initials, smaller the more letters it has, as Discord's server list sizes
 them (18 px for one or two, 16 for three). Each tile has its pill at the
-rail's edge (open, pointed at, unread), its mentions in a red badge, a
+rail's edge (open, pointed at, unread), its mentions in a red badge that
+briefly grows when its count increases, a
 speaker at its top right, and its name in a tooltip;
 a server out of reach in a Discord outage shows faded, its tooltip "Name
 (unavailable in a Discord outage)". The server's menu offers View Server

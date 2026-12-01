@@ -1178,7 +1178,12 @@ fn call_controls(app: &App) -> Element<'_, Message> {
     let face = |icon| app.look().glyph(icon, ROUND_GLYPH, theme.text);
     let mut controls = row![
         controls::round_button(
-            face(if mic_off { Icon::MicOff } else { Icon::Mic }),
+            app.look().device_glyph(
+                if mic_off { Icon::MicOff } else { Icon::Mic },
+                ROUND_GLYPH,
+                theme.text,
+                false
+            ),
             mic_label,
             if mic_off { alert } else { theme.raised },
             theme,
@@ -1186,17 +1191,22 @@ fn call_controls(app: &App) -> Element<'_, Message> {
         ),
         app.ctx().popup_on_right_click(
             controls::round_button(
-                face(if voice.deafened {
-                    Icon::HeadphoneOff
-                } else {
-                    Icon::Headphones
-                }),
+                app.look().device_glyph(
+                    if voice.deafened {
+                        Icon::HeadphoneOff
+                    } else {
+                        Icon::Headphones
+                    },
+                    ROUND_GLYPH,
+                    theme.text,
+                    false,
+                ),
                 if voice.deafened { "Undeafen" } else { "Deafen" },
                 if voice.deafened { alert } else { theme.raised },
                 theme,
                 when(Message::Call(Event::Deafen)),
             ),
-            Popup::Output
+            Popup::Output,
         ),
     ]
     .spacing(12)

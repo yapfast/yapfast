@@ -1181,10 +1181,8 @@ pub fn gel_call_button<'a>(
     };
     // In the button's own ink even where the icon pack keeps colours: a
     // gel-blue glyph would sink into the gel.
-    let face = ctx
-        .look
-        .tinted_glyph(icon, glyph, ink)
-        .boxed(Length::Fill)
+    let face = iced::widget::container(ctx.look.device_glyph(icon, glyph, ink, true))
+        .center(Length::Fill)
         .width(size.0.into())
         .height(size.1);
     let gel = gel_button(ctx, face, size.1 / 2.0, tone, 0.0, false)?;

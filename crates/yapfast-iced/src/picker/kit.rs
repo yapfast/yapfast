@@ -124,7 +124,7 @@ pub fn tabs<'a>(theme: &Theme, chosen: Tab) -> Element<'a, Message> {
         let on = tab == chosen;
         let (rest, lit) = (theme.secondary, theme.text);
         let (active, hover) = (theme.active, theme.hover);
-        button(
+        let tab = button(
             text(label)
                 .size(14.0)
                 .font(SEMIBOLD)
@@ -137,16 +137,36 @@ pub fn tabs<'a>(theme: &Theme, chosen: Tab) -> Element<'a, Message> {
         .style(move |_, status| {
             let lights = crate::controls::lights(status);
             button::Style {
-                background: if on {
-                    Some(active.into())
-                } else {
-                    lights.then(|| hover.into())
-                },
+                background: (!on && lights).then(|| hover.into()),
                 text_color: if on || lights { lit } else { rest },
                 border: crate::style::round(6),
                 ..Default::default()
             }
-        })
+        });
+        use crate::widgets::motion;
+        motion::transition(
+            tab,
+            f32::from(on),
+            motion::duration(!theme.reduced_motion, motion::SPRING),
+            crate::theme::Curve::Spring,
+            move |shown, renderer, at, draw| {
+                if shown > 0.0 {
+                    let width = at.bounds.width * shown.min(1.06);
+                    motion::rounded_quad(
+                        renderer,
+                        iced::Rectangle {
+                            x: at.bounds.center_x() - width / 2.0,
+                            width,
+                            ..at.bounds
+                        },
+                        6.0,
+                        active,
+                        shown.min(1.0),
+                    );
+                }
+                draw(renderer);
+            },
+        )
     };
     container(
         row![
