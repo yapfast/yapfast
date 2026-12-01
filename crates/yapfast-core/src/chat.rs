@@ -3264,12 +3264,15 @@ pub enum DiscordCommand {
     /// [`Event::RecentMentions`] follows.
     RecentMentions(MentionsQuery),
     /// A page of a Discord server channel's threads, by its room id, as its
-    /// list of threads shows them: the archived ones from the `offset`th,
-    /// or with a `query`, those of any kind whose name it finds.
+    /// list of threads or forum shows them: the archived ones from the
+    /// `offset`th, or with a `query`, those of any kind whose name it finds;
+    /// in a forum, those with some of its `tags`, or all with `match_all`.
     /// [`Event::Threads`] follows.
     Threads {
         room: String,
         query: Option<String>,
+        tags: Vec<String>,
+        match_all: bool,
         offset: u32,
     },
     /// The list of threads closed: forget what it found.
@@ -4773,6 +4776,7 @@ pub enum Event {
     Threads {
         room: String,
         query: Option<String>,
+        tags: Vec<String>,
         offset: u32,
         result: Result<(Vec<ListedThread>, bool), String>,
         /// In a forum, its posts' first messages.

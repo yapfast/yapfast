@@ -2242,6 +2242,15 @@ pub enum Action {
     MoreThreads,
     /// Search the forum's posts by title; an empty query shows them all.
     SearchPosts(String),
+    /// Toggle a tag filter on the forum on screen.
+    ToggleForumTag(String),
+    /// Clear all active tag filters on the forum on screen.
+    ClearForumTags,
+    /// Sort the forum on screen by when its posts were made (`true`) or by
+    /// their latest message (`false`).
+    SetForumSort(bool),
+    /// Switch the forum on screen between gallery grid (`true`) and list (`false`).
+    SetForumGallery(bool),
     /// The forum's list of posts scrolled near its end: load more of them.
     MorePosts,
     /// Open the form for a post in the forum on screen.
@@ -4123,6 +4132,13 @@ impl Application {
             Action::SearchThreads(query) => self.search_threads(query),
             Action::MoreThreads => self.more_threads(),
             Action::SearchPosts(query) => self.search_posts(query),
+            Action::ToggleForumTag(tag) => self.toggle_forum_tag(tag),
+            Action::ClearForumTags => self.clear_forum_tags(),
+            Action::SetForumSort(by_creation) => self.set_forum_sort(by_creation),
+            Action::SetForumGallery(gallery) => {
+                self.set_forum_gallery(gallery);
+                vec![]
+            }
             Action::MorePosts => self.more_posts(),
             Action::NewPost => {
                 self.open_new_post();
@@ -5049,10 +5065,11 @@ impl Application {
             Event::Threads {
                 room,
                 query,
+                tags,
                 offset,
                 result,
                 starters,
-            } => return self.threads_came(room, query, offset, result, starters),
+            } => return self.threads_came(room, query, tags, offset, result, starters),
             Event::Posts { room, result } => return self.posts_came(room, result),
             Event::ThreadStarted { room, result } => return self.thread_started(room, result),
             Event::ForumPosted { room, result } => return self.forum_posted(room, result),

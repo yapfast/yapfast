@@ -7144,12 +7144,20 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     }
     const archived = url.searchParams.get("archived");
     const words = (url.searchParams.get("name") ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+    // A forum's tags come joined by commas in one `tag`, as Discord's client
+    // sends them, kept by some of them or all as `tag_setting` says.
+    const tags = (url.searchParams.get("tag") ?? "").split(",").filter(Boolean);
+    const matchAll = url.searchParams.get("tag_setting") === "match_all";
     const limit = Math.min(25, Math.max(1, Number(url.searchParams.get("limit") ?? 25)));
     const offset = Number(url.searchParams.get("offset") ?? 0);
     const found = [...threads.values()]
       .filter((thread) => thread.parent === parent && visibleThread(thread))
       .filter((thread) => archived === null || thread.archived === (archived === "true"))
       .filter((thread) => words.every((word) => thread.name.toLowerCase().includes(word)))
+      .filter((thread) => {
+        const has = (tag: string) => (thread.tags ?? []).includes(tag);
+        return tags.length === 0 || (matchAll ? tags.every(has) : tags.some(has));
+      })
       .sort((a, b) => (threadActivity(b) > threadActivity(a) ? 1 : -1));
     const page = found.slice(offset, offset + limit);
     return json({
