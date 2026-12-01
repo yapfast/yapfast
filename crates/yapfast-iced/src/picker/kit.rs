@@ -176,15 +176,24 @@ pub fn tabs<'a>(
         } else {
             name.name.clone()
         };
-        tabs = tabs.push(iced::widget::tooltip(
-            tab(
-                label,
-                plugin == Some(name.id.as_str()),
-                Message::Picker(Event::PluginTab(name.id.clone())),
-            ),
-            crate::controls::tip(theme, crate::plugin_slots::from(name)),
-            iced::widget::tooltip::Position::Bottom,
-        ));
+        let cut = label != name.name;
+        let face = tab(
+            label,
+            plugin == Some(name.id.as_str()),
+            Message::Picker(Event::PluginTab(name.id.clone())),
+        );
+        // The credit with the credits on; else the whole name, if cut.
+        let tip =
+            crate::plugin_slots::credit_tip(cx, name).or_else(|| cut.then(|| name.name.clone()));
+        tabs = tabs.push(match tip {
+            Some(tip) => iced::widget::tooltip(
+                face,
+                crate::controls::tip(theme, tip),
+                iced::widget::tooltip::Position::Bottom,
+            )
+            .into(),
+            None => Element::from(face),
+        });
     }
     #[cfg(not(feature = "plugins"))]
     let _ = plugin;
