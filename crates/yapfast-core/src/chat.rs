@@ -22,6 +22,9 @@ pub const PREVIEW_HEIGHT: u32 = 400;
 pub const FOUND_PICTURES: usize = 4;
 /// How many of a channel's newest messages peeking at it shows.
 pub const PEEK_MESSAGES: usize = 6;
+/// How many of a channel's unread messages the inbox's Unreads tab shows,
+/// the oldest first, before its "View all unreads", as Discord's does.
+pub const INBOX_UNREADS: usize = 25;
 /// The image viewer shows pictures up to this size, so a full-size photo
 /// costs at most about 9 MiB while it's open.
 pub const VIEW_WIDTH: u32 = 1920;
@@ -583,6 +586,9 @@ pub struct ChatServer {
     /// Its boost level, 1 to 3, which its header shows as a badge; none
     /// below level 1.
     pub premium_tier: Option<u8>,
+    /// How many boosts it has, whether or not its progress bar shows,
+    /// which the Server Boosts row's dialog counts.
+    pub boost_count: u32,
 }
 
 /// A Discord server's scheduled event, as its events list shows it.
@@ -674,6 +680,9 @@ pub enum Permission {
     /// Create scheduled events, as Discord's client asks before showing its
     /// Events row: managing them all isn't enough on its own.
     CreateEvents,
+    /// Administrator, which Discord's client asks before showing its
+    /// Server Boosts row.
+    Administrator,
 }
 
 /// Which messages notify, in a Discord server or channel.
@@ -1436,6 +1445,14 @@ pub struct SearchHit {
     /// A thread it's in that isn't listed, as Discord sent it with the
     /// results: its name, and its channel's room id.
     pub thread: Option<(String, Option<String>)>,
+}
+
+/// A room's unread messages, as the inbox's Unreads tab shows them: the
+/// oldest first, and whether more came after them than it shows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UnreadPage {
+    pub messages: Vec<ChatMessage>,
+    pub more: bool,
 }
 
 /// What a request for this account's recent mentions asks Discord for, as
@@ -2634,6 +2651,10 @@ pub struct Sticker {
     /// This account may use it where it is looking: another server's sticker
     /// or Discord's own needs Nitro, which the picker marks with a lock.
     pub usable: bool,
+    /// What its search matches besides the name: a server sticker's related
+    /// emoji's name. A pack sticker's keywords are kept too, which Discord's
+    /// search doesn't match.
+    pub tags: String,
 }
 
 /// Stickers the picker lists under one heading: a server's own, or one of
@@ -2644,6 +2665,8 @@ pub struct StickerCollection {
     pub id: String,
     pub name: String,
     pub stickers: Vec<Sticker>,
+    /// A pack's cover sticker's id, whose picture is the pack's on the rail.
+    pub cover: String,
 }
 
 /// How often a Discord server or channel was used: in all, and when lately,
@@ -2665,6 +2688,10 @@ pub struct DiscordEmojis {
     pub used: Option<Vec<(String, PlaceUses)>>,
     /// Those it reacts with, which its clients count apart.
     pub reactions: Option<Vec<(String, PlaceUses)>>,
+    /// The favourite stickers' ids, in the order the account favourited them.
+    pub sticker_favorites: Option<Vec<String>>,
+    /// The stickers it uses, by id.
+    pub stickers_used: Option<Vec<(String, PlaceUses)>>,
 }
 
 /// A favourite GIF, as Discord's settings keep it.
@@ -3008,6 +3035,9 @@ pub enum DiscordCommand {
     /// Keep these as the account's favourite emoji, in place of the old: each
     /// a custom emoji's id or a Unicode emoji's Discord name.
     SetFavoriteEmojis(Vec<String>),
+    /// Keep these as the account's favourite stickers, in place of the old,
+    /// by id.
+    SetFavoriteStickers(Vec<String>),
     /// Download a GIF's picture and decode it to fit `width` by `height`;
     /// [`Event::GifPicture`] follows. A favourite's comes from a thumbnail
     /// kept on disk, made the first time.
@@ -3120,6 +3150,14 @@ pub enum DiscordCommand {
     /// for that many once, and nothing of them is kept.
     Peek {
         room: String,
+    },
+    /// A Discord DM's or channel's unread messages, for the inbox's
+    /// Unreads tab: the oldest [`INBOX_UNREADS`] after `after`, the last
+    /// item read there, or its newest that many without one;
+    /// [`Event::Unreads`] follows. Nothing is opened, read or kept.
+    Unreads {
+        room: String,
+        after: Option<String>,
     },
     /// This account's recent mentions, the newest first, of the kinds and
     /// from the server the query asks for: Discord's Mentions inbox;
@@ -4580,6 +4618,11 @@ pub enum Event {
     Peeked {
         room: String,
         result: Result<Vec<ChatMessage>, String>,
+    },
+    /// [`DiscordCommand::Unreads`]'s messages, or why they didn't come.
+    Unreads {
+        room: String,
+        result: Result<UnreadPage, String>,
     },
     /// [`DiscordCommand::Pins`]'s messages, the latest pinned first, or why
     /// they didn't come.

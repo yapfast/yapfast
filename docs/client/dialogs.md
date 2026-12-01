@@ -21,6 +21,9 @@ scrolls them when the window is shorter than they are.
   another profile request. Their artwork is requested only while open;
   the plain detected game remains a fallback when no rich activity exists.
   The menu scrolls when its cards and actions exceed the window's height.
+  As it opens, closes, lists its statuses or folds them away, the next three
+  frames redraw the window whole (`iced_tiny_skia::redraw_whole`), so no
+  part of where it was drawn stays over the account card.
   Its 40 px rows follow: Edit Profile, the Discord status (its row shows the
   four to choose), Set or Change custom status, Switch Accounts, Copy User ID
   and User Settings. Switch Accounts shows once a Discord account is linked:
