@@ -386,8 +386,7 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
     let area = if ctx.state.plugins.as_ref().is_some_and(|plugins| {
         plugins.subscribes(yapfast_plugin_api::event::EventKind::MessageClick)
     }) {
-        area.on_release(Message::Timeline(Event::RowClick(look.item.clone(), 1)))
-            .on_double_click(Message::Timeline(Event::RowClick(look.item.clone(), 2)))
+        area.on_release(Message::Timeline(Event::RowClick(look.item.clone())))
     } else {
         area
     };
