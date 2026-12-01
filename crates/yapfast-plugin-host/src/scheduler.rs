@@ -1167,7 +1167,11 @@ impl<B: Backend + 'static> Shared<B> {
                 }
             }
         }
-        if let Some(holder) = holder {
+        // The hold is the holder's, unless a later plugin stopped the upload
+        // outright: a block is named after the plugin that said it.
+        if let Some(holder) = holder
+            && !matches!(run.outcome, Some(HookOutcome::Block { .. }))
+        {
             run.by = Some(holder);
         }
         let _ = self.reply(
