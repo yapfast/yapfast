@@ -48,8 +48,11 @@ The call's views and what they do are in `call/`.
   about the pointer, from its fitted size up to 5 times, and a drag moves
   it while it's closer, never past its tile's edges (`media_zoom`). Its
   frames are then wanted that much larger, which a stream's worker holds
-  to the size the stream is sent at. The zoom holds into and out of full
-  screen and goes when another tile is shown large. A right click opens the person's voice
+  to the size the stream is sent at. Under the pointer it has Discord's
+  zoom controls: Zoom in, and while it's closer Zoom out and the zoom
+  level's slider between them, a magnifier stepping 0.25 about the
+  middle. The zoom holds into and out of full screen and goes when
+  another tile is shown large. A right click opens the person's voice
   menu, with the tile's Pop Out before Copy ID (below); this account's
   own screen opens this account's.
 - A tile pops out into a window of its own from its menu, as Discord's
@@ -58,10 +61,10 @@ The call's views and what they do are in `call/`.
   (`call/popout.rs`). The window opens at 854 by 480, named by whose it
   is (Bob, Bob's Stream), and shows that one tile filling it: the call's
   stage keeps the others, and the corner never shows it. A tile shown
-  large that pops out isn't large any more. A stream there has its own
-  zoom, the wheel and a drag as on the stage. Under the pointer it has
-  Stay On Top (Remove From Top while it is) and Return to Yapfast, which
-  closes it; a right click opens the person's voice menu
+  large that pops out isn't large any more. Under the pointer it has a
+  stream's zoom controls (its own zoom, the wheel and a drag as on the
+  stage), Stay On Top (Remove From Top while it is), and Return to
+  Yapfast, which closes it; a right click opens the person's voice menu
   in that window. A stream popped out that isn't watched is watched,
   beside any others, and one stopped elsewhere offers Watch Stream in the
   window. Someone sharing without a camera keeps their own tile, with

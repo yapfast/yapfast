@@ -847,6 +847,8 @@ fn stage_tile(
     let mut viewers = None;
     let mut on_press = Message::Call(Event::Focus(Some(place)));
     let right;
+    // A stream's picture shows, which the zoom controls bring closer.
+    let mut zooms = false;
     let mut tile = match slot {
         Slot::OwnScreen => {
             let sharing = voice.sharing.as_ref();
@@ -858,6 +860,7 @@ fn stage_tile(
                 .find(|person| person.local)
                 .map(|person| person.id.clone());
             let framed = stream_frame(app, OWN_SCREEN, corners, large);
+            zooms = framed.is_some();
             let note = (!live && framed.is_some()).then_some(status);
             viewers = sharing.and_then(|sharing| stream_viewers(app, &sharing.viewers, None));
             let content =
@@ -881,8 +884,9 @@ fn stage_tile(
             let content = if let Some(watching) = watched(&person.id) {
                 viewers = watch_viewers(watching);
                 stop = Some(person.id.clone());
-                stream_frame(app, &stream_key(&person.id), corners, large)
-                    .unwrap_or_else(|| tile::note(app.look(), None, watch_status(watching)))
+                let framed = stream_frame(app, &stream_key(&person.id), corners, large);
+                zooms = framed.is_some();
+                framed.unwrap_or_else(|| tile::note(app.look(), None, watch_status(watching)))
             } else {
                 on_press = Message::Call(Event::Watch(person.id.clone()));
                 let column = column![
@@ -919,8 +923,10 @@ fn stage_tile(
             } else if let Some(watching) = watching {
                 viewers = watch_viewers(watching);
                 stop = Some(person.id.clone());
-                let content = stream_frame(app, &stream_key(&person.id), corners, large)
-                    .unwrap_or_else(|| tile::note(app.look(), None, watch_status(watching)));
+                let framed = stream_frame(app, &stream_key(&person.id), corners, large);
+                zooms = framed.is_some();
+                let content =
+                    framed.unwrap_or_else(|| tile::note(app.look(), None, watch_status(watching)));
                 (content, Color::BLACK)
             } else {
                 // Their picture until their camera's first frame, as
@@ -1011,6 +1017,11 @@ fn stage_tile(
     if let Some(viewers) = viewers {
         tile = tile.top_right(viewers);
     }
+    // A large stream's zoom controls, under the pointer, as Discord's
+    // client has them over a focused stream.
+    if large && pointed && zooms {
+        tile = tile.top_right(zoom_controls(app, app.call.stream_zoom, None));
+    }
     // The stream's stop shows on the large tile, and on another while
     // the pointer is on it.
     if let Some(user) = stop
@@ -1058,6 +1069,53 @@ fn stage_tile(
             Message::Call(Event::Point(place, false)),
         )
         .into()
+}
+
+/// A large stream's zoom controls, as Discord's client has them over a
+/// focused stream: Zoom in, and while it's closer Zoom out and the zoom
+/// level's slider between them, from fitted to 5 times. `window` is the
+/// pop-out's whose stream they zoom, or none for the stage's.
+pub(crate) fn zoom_controls(
+    app: &App,
+    zoom: StreamZoom,
+    window: Option<iced::window::Id>,
+) -> Element<'_, Message> {
+    use crate::media_zoom::{STREAM_MOST, STREAM_STEP};
+    let scale = zoom.scale();
+    let step = |by: f32| Message::Call(Event::ZoomTo(window, scale + by));
+    let zoom_in = tile::glass_button(app.look(), Icon::ZoomIn, "Zoom in", step(STREAM_STEP));
+    if zoom.zoomed() {
+        let theme = &app.theme;
+        let (rail, filled, knob) = (theme.field, theme.accent, Color::WHITE);
+        let slider = iced::widget::slider(1.0..=STREAM_MOST, scale, move |scale| {
+            Message::Call(Event::ZoomTo(window, scale))
+        })
+        .step(0.01_f32)
+        .width(100)
+        .style(move |_, _| iced::widget::slider::Style {
+            rail: iced::widget::slider::Rail {
+                backgrounds: (filled.into(), rail.into()),
+                width: 4.0,
+                border: iced::Border::default().rounded(2),
+            },
+            handle: iced::widget::slider::Handle {
+                shape: iced::widget::slider::HandleShape::Circle { radius: 6.0 },
+                background: knob.into(),
+                border_width: 0.0,
+                border_color: Color::TRANSPARENT,
+            },
+        });
+        row![
+            tile::glass_button(app.look(), Icon::ZoomOut, "Zoom out", step(-STREAM_STEP)),
+            slider,
+            zoom_in,
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .into()
+    } else {
+        zoom_in
+    }
 }
 
 /// The pill on a stream not watched, which a click on its tile watches.

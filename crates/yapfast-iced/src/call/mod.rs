@@ -214,6 +214,9 @@ pub enum Event {
     /// stream's (`ZoomStream`, `PanStream`).
     PopoutZoom(iced::window::Id, f32, iced::Vector),
     PopoutPan(iced::window::Id, iced::Vector),
+    /// The zoom controls' magnifiers and slider: the stream in the
+    /// pop-out's window, or the stage's large one, at this scale.
+    ZoomTo(Option<iced::window::Id>, f32),
     /// Someone's stream from their LIVE in the sidebar.
     ShowPerson(String, String),
     /// Someone's row in a voice channel clicked: their card, at the
@@ -437,6 +440,17 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::PopoutPan(id, by) => {
             if let Some(popout) = popout::find_mut(app, id) {
                 popout.zoom.pan(by);
+            }
+            return Task::none();
+        }
+        Event::ZoomTo(window, scale) => {
+            match window {
+                Some(id) => {
+                    if let Some(popout) = popout::find_mut(app, id) {
+                        popout.zoom.set(scale);
+                    }
+                }
+                None => app.call.stream_zoom.set(scale),
             }
             return Task::none();
         }

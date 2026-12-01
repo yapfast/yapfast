@@ -279,7 +279,7 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
     let voice = &app.client.state().voice;
     let id = popout.id;
     let person_of = |user: &str| voice.participants.iter().find(|person| person.id == user);
-    // A stream's picture, closer with the wheel.
+    // A stream's picture, closer with the wheel and the zoom controls.
     let stream = |key: &str| {
         let framed = stage::zoomed_frame(app, key, None, popout.zoom)?;
         Some(popout.zoom.view(
@@ -288,6 +288,7 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
             move |by: Vector| Message::Call(Event::PopoutPan(id, by)),
         ))
     };
+    let mut zooms = false;
     let mut viewers = None;
     let mut on_press = None;
     let (tile, right) = match &popout.tile {
@@ -296,6 +297,7 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
             let live = sharing.is_some_and(|sharing| sharing.phase == SharePhase::Live);
             let status = stage::share_status(voice);
             let framed = stream(OWN_SCREEN);
+            zooms = framed.is_some();
             let note = (!live && framed.is_some()).then_some(status);
             viewers =
                 sharing.and_then(|sharing| stage::stream_viewers(app, &sharing.viewers, None));
@@ -322,8 +324,9 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
             {
                 Some(watching) => {
                     viewers = stage::stream_viewers(app, &watching.viewers, Some(&watching.user));
-                    stream(&stage::stream_key(user))
-                        .unwrap_or_else(|| tile::note(look, None, stage::watch_status(watching)))
+                    let framed = stream(&stage::stream_key(user));
+                    zooms = framed.is_some();
+                    framed.unwrap_or_else(|| tile::note(look, None, stage::watch_status(watching)))
                 }
                 // Not watched (stopped elsewhere): a click watches it, as
                 // Discord's pop-out does.
@@ -404,8 +407,12 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
     if let Some(viewers) = viewers {
         tile = tile.top_right(viewers);
     }
-    // Under the pointer, as Discord's: Stay On Top and Return.
+    // Under the pointer, as Discord's: a stream's zoom, Stay On Top and
+    // Return.
     if popout.pointed {
+        if zooms {
+            tile = tile.top_right(stage::zoom_controls(app, popout.zoom, Some(id)));
+        }
         let (icon, label) = if popout.on_top {
             (Icon::PinOff, "Remove From Top")
         } else {

@@ -1876,10 +1876,14 @@ fn a_stream_popped_out_takes_its_frames_and_zooms_on_its_own() {
         "the window's"
     );
 
-    // Its zoom is its own.
+    // Its zoom is its own: the wheel and the magnifiers' steps.
     let _ = crate::call::update(&mut app, Event::PopoutZoom(id, 1.0, iced::Vector::ZERO));
     assert!((app.call.popouts[0].zoom.scale() - 1.1).abs() < 1e-5);
+    let _ = crate::call::update(&mut app, Event::ZoomTo(Some(id), 2.0));
+    assert_eq!(app.call.popouts[0].zoom.scale(), 2.0);
     assert!(!app.call.stream_zoom.zoomed(), "the stage's is left alone");
+    let _ = crate::call::update(&mut app, Event::ZoomTo(None, 1.25));
+    assert_eq!(app.call.stream_zoom.scale(), 1.25);
 
     // Her stream ends: the window closes.
     super::change(&mut app, |state| {
