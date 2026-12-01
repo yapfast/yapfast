@@ -1195,19 +1195,19 @@ impl Api {
     }
 
     /// Discord's answer to a search of a channel's threads, as its client's
-    /// list of threads and forums ask: the archived ones, sorted by latest
-    /// message or creation time, [`THREAD_PAGE`] from the `offset`th; or with
-    /// a `name`, those of either kind it matches. Optional `tags` filter forum
-    /// posts with `tag_setting=match_some`.
+    /// list of threads and forums ask: the archived ones, the newest message
+    /// first, [`THREAD_PAGE`] from the `offset`th; or with a `name`, those of
+    /// either kind it matches. A forum's `tags` keep the posts with some of
+    /// them, or with all of them when `match_all`.
     pub async fn search_threads(
         &self,
         channel: &str,
         name: Option<&str>,
         tags: &[String],
-        by_creation: bool,
+        match_all: bool,
         offset: u32,
     ) -> Result<Value> {
-        let path = search_threads_path(channel, name, tags, by_creation, offset);
+        let path = search_threads_path(channel, name, tags, match_all, offset);
         self.json(self.request(Method::GET, &path)).await
     }
 
@@ -2907,35 +2907,32 @@ fn discord_file(url: &str) -> bool {
     proxy || host == "cdn.discordapp.com" || host == "media.discordapp.net"
 }
 
+/// The query of a search of a channel's threads, in the order Discord's
+/// client puts it: the forum's tags joined by commas in one `tag`, and its
+/// tag setting always, as the client sends them. Archived ones always come
+/// by their latest message; the client sorts them by creation itself.
 fn search_threads_path(
     channel: &str,
     name: Option<&str>,
     tags: &[String],
-    by_creation: bool,
+    match_all: bool,
     offset: u32,
 ) -> String {
-    let mut path = match name {
-        Some(name) => format!("/channels/{channel}/threads/search?name={}", encode(name)),
-        None => {
-            let sort_by = if by_creation {
-                "creation_time"
-            } else {
-                "last_message_time"
-            };
-            format!(
-                "/channels/{channel}/threads/search?archived=true&sort_by={sort_by}\
-                 &sort_order=desc&limit={THREAD_PAGE}&offset={offset}"
-            )
-        }
+    let tag = match tags {
+        [] => String::new(),
+        tags => format!("&tag={}", encode(&tags.join(","))),
     };
-    if !tags.is_empty() {
-        path.push_str("&tag_setting=match_all");
-        for tag in tags {
-            path.push_str("&tag=");
-            path.push_str(&encode(tag));
-        }
+    let setting = if match_all { "match_all" } else { "match_some" };
+    match name {
+        Some(name) => format!(
+            "/channels/{channel}/threads/search?name={}{tag}&tag_setting={setting}",
+            encode(name)
+        ),
+        None => format!(
+            "/channels/{channel}/threads/search?archived=true&sort_by=last_message_time\
+             &sort_order=desc&limit={THREAD_PAGE}{tag}&tag_setting={setting}&offset={offset}"
+        ),
     }
-    path
 }
 
 #[cfg(test)]
@@ -3214,18 +3211,18 @@ mod tests {
     }
 
     #[test]
-    fn thread_search_path_encodes_sort_and_tags() {
+    fn thread_search_path_asks_as_discords_client_does() {
         assert_eq!(
             super::search_threads_path("15", None, &[], false, 0),
-            "/channels/15/threads/search?archived=true&sort_by=last_message_time&sort_order=desc&limit=25&offset=0"
+            "/channels/15/threads/search?archived=true&sort_by=last_message_time&sort_order=desc&limit=25&tag_setting=match_some&offset=0"
         );
         assert_eq!(
             super::search_threads_path("15", None, &["7".into(), "8".into()], true, 25),
-            "/channels/15/threads/search?archived=true&sort_by=creation_time&sort_order=desc&limit=25&offset=25&tag_setting=match_all&tag=7&tag=8"
+            "/channels/15/threads/search?archived=true&sort_by=last_message_time&sort_order=desc&limit=25&tag=7%2C8&tag_setting=match_all&offset=25"
         );
         assert_eq!(
             super::search_threads_path("15", Some("dark mode"), &["7".into()], false, 0),
-            "/channels/15/threads/search?name=dark%20mode&tag_setting=match_all&tag=7"
+            "/channels/15/threads/search?name=dark%20mode&tag=7&tag_setting=match_some"
         );
     }
 }

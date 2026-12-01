@@ -77,10 +77,12 @@ pub struct NewThread {
 pub struct ThreadList {
     /// The channel's room id.
     pub room: String,
-    /// Tag ids filtering forum posts (`tag_setting=match_some`); empty for all.
+    /// The tags a forum's posts are filtered by, in the order picked;
+    /// empty for all of them.
     pub tags: Vec<String>,
-    /// Sort by creation time rather than latest message activity.
-    pub by_creation: bool,
+    /// A post must have all of them rather than some, as the forum's tag
+    /// setting says.
+    pub match_all: bool,
     /// The archived threads loaded, in Discord's order.
     pub archived: Vec<ListedThread>,
     /// Discord has more archived threads after them.
@@ -107,65 +109,53 @@ impl ThreadList {
     /// A list of a channel's threads, by room id, that loads its archived
     /// ones with `archived`, from the first page.
     pub(super) fn open(room: String, archived: bool) -> (Self, Vec<Effect>) {
-        Self::open_filtered(room, archived, Vec::new(), false)
+        Self::open_forum(room, archived, false)
     }
 
-    /// As [`Self::open`], with initial forum tag filters and sort order.
-    pub(super) fn open_filtered(
-        room: String,
-        archived: bool,
-        tags: Vec<String>,
-        by_creation: bool,
-    ) -> (Self, Vec<Effect>) {
+    /// As [`Self::open`], for a forum whose tags match as `match_all` says.
+    pub(super) fn open_forum(room: String, archived: bool, match_all: bool) -> (Self, Vec<Effect>) {
         let list = Self {
-            room: room.clone(),
-            tags: tags.clone(),
-            by_creation,
+            room,
+            match_all,
             loading: archived,
             ..Self::default()
         };
         let effects = match archived {
-            true => vec![Effect::Backend(Command::Discord(DiscordCommand::Threads {
-                room,
-                query: None,
-                tags,
-                by_creation,
-                offset: 0,
-            }))],
+            true => vec![list.ask(None, 0)],
             false => vec![],
         };
         (list, effects)
     }
 
-    /// Reloads archived pages (or re-runs the active search) after a forum's
-    /// sort order or tag filters change.
+    /// Asks for a page of threads with the tags picked.
+    fn ask(&self, query: Option<String>, offset: u32) -> Effect {
+        Effect::Backend(Command::Discord(DiscordCommand::Threads {
+            room: self.room.clone(),
+            query,
+            tags: self.tags.clone(),
+            match_all: self.match_all,
+            offset,
+        }))
+    }
+
+    /// Loads the archived threads again from the first page, and the search
+    /// that shows, as the tags picked change.
     pub(super) fn reload(&mut self, archived: bool) -> Vec<Effect> {
         self.archived.clear();
         self.more = false;
         self.next = 0;
         self.error = None;
+        self.loading = archived;
+        let mut effects = Vec::new();
+        if archived {
+            effects.push(self.ask(None, 0));
+        }
         if let Some(search) = self.search.as_mut() {
             search.found = None;
-            return vec![Effect::Backend(Command::Discord(DiscordCommand::Threads {
-                room: self.room.clone(),
-                query: Some(search.query.clone()),
-                tags: self.tags.clone(),
-                by_creation: self.by_creation,
-                offset: 0,
-            }))];
+            let query = search.query.clone();
+            effects.push(self.ask(Some(query), 0));
         }
-        self.loading = archived;
-        if archived {
-            vec![Effect::Backend(Command::Discord(DiscordCommand::Threads {
-                room: self.room.clone(),
-                query: None,
-                tags: self.tags.clone(),
-                by_creation: self.by_creation,
-                offset: 0,
-            }))]
-        } else {
-            vec![]
-        }
+        effects
     }
 
     /// Searches the threads' names; an empty query shows the list again.
@@ -179,13 +169,7 @@ impl ThreadList {
             query: query.clone(),
             found: None,
         });
-        vec![Effect::Backend(Command::Discord(DiscordCommand::Threads {
-            room: self.room.clone(),
-            query: Some(query),
-            tags: self.tags.clone(),
-            by_creation: self.by_creation,
-            offset: 0,
-        }))]
+        vec![self.ask(Some(query), 0)]
     }
 
     /// Loads the next page of archived threads, unless one is on its way,
@@ -196,25 +180,18 @@ impl ThreadList {
         }
         self.loading = true;
         self.error = None;
-        vec![Effect::Backend(Command::Discord(DiscordCommand::Threads {
-            room: self.room.clone(),
-            query: None,
-            tags: self.tags.clone(),
-            by_creation: self.by_creation,
-            offset: self.next,
-        }))]
+        vec![self.ask(None, self.next)]
     }
 
-    /// Takes a page, if it's the one asked for.
+    /// Takes a page, if it's the one asked for, with the tags picked now.
     pub(super) fn came(
         &mut self,
         query: Option<String>,
         tags: &[String],
-        by_creation: bool,
         offset: u32,
         result: Result<(Vec<ListedThread>, bool), String>,
     ) {
-        if self.tags != tags || self.by_creation != by_creation {
+        if self.tags != tags {
             return;
         }
         match query {
@@ -420,22 +397,20 @@ impl Application {
 
     /// Takes a page for the list on screen, or for the forum, if it's the
     /// one it asked for.
-    #[allow(clippy::too_many_arguments, reason = "mirrors Event::Threads fields")]
     pub(super) fn threads_came(
         &mut self,
         room: String,
         query: Option<String>,
         tags: Vec<String>,
-        by_creation: bool,
         offset: u32,
         result: Result<(Vec<ListedThread>, bool), String>,
         starters: chat::PostStarters,
     ) -> Vec<Effect> {
         if let Some(list) = self.state.threads.as_mut().filter(|list| list.room == room) {
-            list.came(query, &tags, by_creation, offset, result);
+            list.came(query, &tags, offset, result);
             return vec![];
         }
-        self.forum_page_came(room, query, &tags, by_creation, offset, result, starters)
+        self.forum_page_came(room, query, &tags, offset, result, starters)
     }
 
     /// The list of threads on screen, by section: the active ones from the

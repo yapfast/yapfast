@@ -308,7 +308,7 @@ pub fn forum_sync(app: &mut App) {
         return;
     };
     let room = forum.list.room.clone();
-    let by_creation = forum.by_creation();
+    let by_creation = forum.by_creation;
     let gallery = forum.gallery;
     let filtered = !forum.tags().is_empty();
     let filter_tags = forum.tags().to_vec();
@@ -615,7 +615,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
     let sort_menu = ctx
         .forum_post
         .sort_menu
-        .then(|| sort_view_menu(ctx, forum.by_creation(), forum.gallery, info.media));
+        .then(|| sort_view_menu(ctx, forum.by_creation, forum.gallery, info.media));
     let mut controls_bar = row![
         Popover::new(sort_button, sort_menu, Side::Below)
             .width(Width::Own(SORT_MENU))

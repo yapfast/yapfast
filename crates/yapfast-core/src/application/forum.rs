@@ -25,9 +25,13 @@ const STARTERS_PER_ASK: usize = 10;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ForumView {
     /// Its archived posts and a search, as a channel's list of threads keeps
-    /// them, along with the active tag filters and sort order.
+    /// them, and the tags they're filtered by.
     pub list: ThreadList,
-    /// Show posts in the gallery grid layout (media channels always do).
+    /// Its posts sort by when they were made, rather than by their latest
+    /// message.
+    pub by_creation: bool,
+    /// Its posts show as a gallery, rather than a list (a media channel's
+    /// always do).
     pub gallery: bool,
     /// Posts' first messages, by room id; none where it was deleted.
     pub starters: HashMap<String, Option<PostStarter>>,
@@ -48,7 +52,7 @@ pub struct ForumPosts {
     /// Its active posts, pinned ones first, then by their latest message,
     /// or by when they were made, as the forum sorts them.
     pub active: Vec<ForumPost>,
-    /// Older, archived ones, by their latest message.
+    /// Older, archived ones, in the same order.
     pub older: Vec<ForumPost>,
     /// What a search of their titles found, while one shows: `None` while
     /// it's on its way, or why it failed.
@@ -73,10 +77,12 @@ pub struct ForumPost {
 pub struct ForumInfo {
     pub tags: Vec<ForumTag>,
     pub by_creation: bool,
-    /// Defaults to gallery layout (`default_forum_layout == 2`, or a media channel).
+    /// Its posts show as a gallery by default; a media channel's always do.
     pub gallery: bool,
-    /// A media channel (type 16), which stays in gallery layout.
+    /// A media channel, which has no list view.
     pub media: bool,
+    /// Filtering by tags keeps the posts with all of them, not some.
+    pub match_all: bool,
     /// A post must take one of its tags.
     pub require_tag: bool,
     /// The emoji a post without reactions offers.
@@ -84,15 +90,11 @@ pub struct ForumInfo {
 }
 
 impl ForumView {
-    /// Active tag filter ids, in selection order.
+    /// The tags its posts are filtered by, in the order picked.
     pub fn tags(&self) -> &[String] {
         &self.list.tags
     }
 
-    /// Whether posts sort by creation time rather than latest message activity.
-    pub fn by_creation(&self) -> bool {
-        self.list.by_creation
-    }
     /// A page of posts, or first messages, is on its way.
     pub fn loading(&self) -> bool {
         self.list.loading || !self.asking.is_empty()
@@ -121,10 +123,10 @@ impl Application {
     pub(super) fn show_forum(&mut self, room: String) -> Vec<Effect> {
         let archived = self.may(&room, chat::Permission::ReadHistory);
         let info = self.forum_info(&room).unwrap_or_default();
-        let (list, mut effects) =
-            ThreadList::open_filtered(room.clone(), archived, Vec::new(), info.by_creation);
+        let (list, mut effects) = ThreadList::open_forum(room.clone(), archived, info.match_all);
         self.state.forum = Some(ForumView {
             list,
+            by_creation: info.by_creation,
             gallery: info.gallery,
             shown: CARDS,
             read: self.forum_read(&room),
@@ -137,26 +139,47 @@ impl Application {
         effects
     }
 
-    /// Toggles a tag filter on the forum on screen and reloads archived/search pages.
+    /// Picks a tag to filter the forum's posts by, or drops it, as its
+    /// tags above the posts do.
     pub(super) fn toggle_forum_tag(&mut self, tag: String) -> Vec<Effect> {
-        let Some(room) = self.state.forum().map(|forum| forum.list.room.clone()) else {
+        let known = self.state.forum().is_some_and(|forum| {
+            self.forum_info(&forum.list.room)
+                .is_some_and(|info| info.tags.iter().any(|known| known.id == tag))
+        });
+        if !known {
             return vec![];
-        };
-        if !self
-            .forum_info(&room)
-            .is_some_and(|info| info.tags.iter().any(|known| known.id == tag))
+        }
+        self.filter_forum(|tags| match tags.iter().position(|picked| *picked == tag) {
+            Some(at) => {
+                tags.remove(at);
+            }
+            None => tags.push(tag),
+        })
+    }
+
+    /// Drops the tags the forum's posts are filtered by.
+    pub(super) fn clear_forum_tags(&mut self) -> Vec<Effect> {
+        if self
+            .state
+            .forum()
+            .is_none_or(|forum| forum.list.tags.is_empty())
         {
             return vec![];
         }
+        self.filter_forum(Vec::clear)
+    }
+
+    /// Changes the tags the forum on screen filters its posts by, and loads
+    /// its older posts and the search that shows again with them.
+    fn filter_forum(&mut self, change: impl FnOnce(&mut Vec<String>)) -> Vec<Effect> {
+        let Some(room) = self.state.forum().map(|forum| forum.list.room.clone()) else {
+            return vec![];
+        };
         let archived = self.may(&room, chat::Permission::ReadHistory);
         let Some(forum) = self.state.forum.as_mut() else {
             return vec![];
         };
-        if let Some(at) = forum.list.tags.iter().position(|chosen| *chosen == tag) {
-            forum.list.tags.remove(at);
-        } else {
-            forum.list.tags.push(tag);
-        }
+        change(&mut forum.list.tags);
         forum.shown = CARDS;
         forum.stalled = false;
         let mut effects = forum.list.reload(archived);
@@ -164,49 +187,25 @@ impl Application {
         effects
     }
 
-    /// Clears all tag filters on the forum on screen.
-    pub(super) fn clear_forum_tags(&mut self) -> Vec<Effect> {
-        let Some(room) = self
-            .state
-            .forum()
-            .filter(|forum| !forum.list.tags.is_empty())
-            .map(|forum| forum.list.room.clone())
-        else {
-            return vec![];
-        };
-        let archived = self.may(&room, chat::Permission::ReadHistory);
-        let Some(forum) = self.state.forum.as_mut() else {
-            return vec![];
-        };
-        forum.list.tags.clear();
-        forum.shown = CARDS;
-        forum.stalled = false;
-        let mut effects = forum.list.reload(archived);
-        effects.extend(self.ask_starters());
-        effects
-    }
-
-    /// Changes the sort order of the forum on screen (`true` = Date Posted,
-    /// `false` = Recently Active).
+    /// Sorts the forum on screen by when its posts were made, or by their
+    /// latest message. Discord's client asks for the older ones the same
+    /// way either way and sorts those it has.
     pub(super) fn set_forum_sort(&mut self, by_creation: bool) -> Vec<Effect> {
-        let Some(room) = self
+        let room = self.state.selected.clone();
+        match self
             .state
-            .forum()
-            .filter(|forum| forum.list.by_creation != by_creation)
-            .map(|forum| forum.list.room.clone())
-        else {
-            return vec![];
-        };
-        let archived = self.may(&room, chat::Permission::ReadHistory);
-        let Some(forum) = self.state.forum.as_mut() else {
-            return vec![];
-        };
-        forum.list.by_creation = by_creation;
-        forum.shown = CARDS;
-        forum.stalled = false;
-        let mut effects = forum.list.reload(archived);
-        effects.extend(self.ask_starters());
-        effects
+            .forum
+            .as_mut()
+            .filter(|forum| Some(&forum.list.room) == room.as_ref())
+        {
+            Some(forum) if forum.by_creation != by_creation => {
+                forum.by_creation = by_creation;
+                forum.shown = CARDS;
+                forum.stalled = false;
+                self.ask_starters()
+            }
+            _ => vec![],
+        }
     }
 
     /// Switches between list view and gallery view for the open forum
@@ -260,13 +259,11 @@ impl Application {
 
     /// Takes a page of posts for the forum, if it's the one it asked for,
     /// with their first messages.
-    #[allow(clippy::too_many_arguments, reason = "mirrors Event::Threads fields")]
     pub(super) fn forum_page_came(
         &mut self,
         room: String,
         query: Option<String>,
         tags: &[String],
-        by_creation: bool,
         offset: u32,
         result: Result<(Vec<ListedThread>, bool), String>,
         starters: PostStarters,
@@ -280,7 +277,7 @@ impl Application {
             return vec![];
         };
         forum.starters.extend(starters);
-        forum.list.came(query, tags, by_creation, offset, result);
+        forum.list.came(query, tags, offset, result);
         self.ask_starters()
     }
 
@@ -361,14 +358,18 @@ impl Application {
             new: !thread.archived && !thread.opened && created(thread) > forum.read,
             thread: thread.clone(),
         };
+        // The tags picked keep the posts with some of them, or all, as the
+        // forum's tag setting says, as Discord's client filters its posts.
+        let picked = &forum.list.tags;
         let matches_tags = |post: &ForumPost| {
-            forum.list.tags.is_empty()
-                || post
-                    .tags
-                    .iter()
-                    .any(|tag| forum.list.tags.contains(&tag.id))
+            let has = |tag: &String| post.thread.tags.contains(tag);
+            picked.is_empty()
+                || match forum.list.match_all {
+                    true => picked.iter().all(has),
+                    false => picked.iter().any(has),
+                }
         };
-        let order = |post: &ForumPost| match forum.list.by_creation {
+        let order = |post: &ForumPost| match forum.by_creation {
             true => created(&post.thread),
             false => post.thread.last,
         };
@@ -435,6 +436,7 @@ impl Application {
                 by_creation: forum.by_creation,
                 gallery: forum.gallery || channel.media,
                 media: channel.media,
+                match_all: forum.match_all,
                 require_tag: forum.require_tag,
                 reaction: forum.reaction.as_ref().map(discord::shown_emoji),
             });

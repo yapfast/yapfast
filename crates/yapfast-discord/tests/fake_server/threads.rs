@@ -147,7 +147,10 @@ async fn shows_a_forum_as_discords_client_does() {
     );
 
     // Older posts come a page at a time, with their first messages.
-    let page = discord.threads(guild, &forum.id, None, 0).await.unwrap();
+    let page = discord
+        .threads(guild, &forum.id, None, &[], false, 0)
+        .await
+        .unwrap();
     let older: Vec<_> = page
         .threads
         .iter()
@@ -166,6 +169,29 @@ async fn shows_a_forum_as_discords_client_does() {
             Some("Idea 2, done long ago."),
             Some("Idea 3, done long ago.")
         ]
+    );
+    // Tags keep the posts with some of them, or all with the forum's tag
+    // setting, asked for as Discord's client asks.
+    let tag = |index: usize| forum.forum.as_deref().unwrap().tags[index].id.clone();
+    let done_or_bug = [tag(3), tag(1)];
+    let some = discord
+        .threads(guild, &forum.id, None, &done_or_bug, false, 0)
+        .await
+        .unwrap();
+    assert_eq!(some.threads.len(), 3);
+    let all = discord
+        .threads(guild, &forum.id, None, &done_or_bug, true, 0)
+        .await
+        .unwrap();
+    assert!(all.threads.is_empty());
+    let asked = self::control(server, "GET", "/_control/thread-searches", "");
+    assert!(
+        asked.contains(&format!(
+            "tag={}%2C{}&tag_setting=match_all",
+            tag(3),
+            tag(1)
+        )),
+        "{asked}"
     );
 
     // Read, the forum has nothing new until someone posts.
@@ -318,7 +344,10 @@ async fn lists_a_channels_threads_as_discords_client_does() {
     );
 
     // Archived threads come a page at a time, the newest first.
-    let first = discord.threads(&guild, &general, None, 0).await.unwrap();
+    let first = discord
+        .threads(&guild, &general, None, &[], false, 0)
+        .await
+        .unwrap();
     assert_eq!(first.threads.len(), 25);
     assert!(first.more);
     assert!(
@@ -336,12 +365,15 @@ async fn lists_a_channels_threads_as_discords_client_does() {
         .clone()
         .unwrap();
     assert_eq!(discord.name(&guild, &owner).as_deref(), Some("Bob"));
-    let second = discord.threads(&guild, &general, None, 25).await.unwrap();
+    let second = discord
+        .threads(&guild, &general, None, &[], false, 25)
+        .await
+        .unwrap();
     assert!(!second.more);
     assert!(second.threads.len() >= 5);
     // A search finds active and archived ones by name.
     let found = discord
-        .threads(&guild, &general, Some("night"), 0)
+        .threads(&guild, &general, Some("night"), &[], false, 0)
         .await
         .unwrap();
     assert!(found.threads.len() >= 5);

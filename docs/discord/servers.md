@@ -645,25 +645,30 @@ account is in list under the forum in the sidebar, the active ones come
 with THREAD_LIST_SYNC once the server is subscribed (with `threads`, but
 no channel, since a forum has no member list), and archived ones come a
 page of 25 at a time from `GET /channels/{id}/threads/search`, as a
-channel's list of threads asks (with `sort_by=last_message_time` or
-`sort_by=creation_time`, and repeated `tag=` parameters for selected tags).
+channel's list of threads asks, with the tags picked joined by commas in
+one `tag` and the forum's `tag_setting`, as Discord's client sends them.
 The service keeps the forum's tags
 (`available_tags`), whether a post must take one (flag 16), its default
-sort order, its default layout (`default_forum_layout`, 2 for gallery) and its
-default reaction, and each post's `applied_tags` and
+sort order, its default layout (`default_forum_layout`, 2 for gallery), its
+tag setting (`default_tag_setting`, `match_some` unless it says `match_all`)
+and its default reaction, and each post's `applied_tags` and
 whether it's pinned (flag 2). A post's first message has the post's own id
 and isn't counted in its `message_count`.
 
-Below the search bar, a controls row holds "Sort & View" ("Sort" in a media
-channel) and clickable tag pills for the forum's available tags, with a Clear
-button while any tag is active. Sort & View switches between "Recently Active"
-and "Date Posted", and (in a regular forum) between "List View" and "Gallery
-View". Switching sort order or toggling tags filters active posts in memory
-(posts must carry every selected tag) and reloads archived pages and active
-search results from Discord with the new sort and `tag` parameters.
+Below the search bar, a row holds "Sort & View" ("Sort" in a media
+channel) and the forum's tags, with Clear while any is picked. Sort & View
+switches between "Recently Active" and "Date Posted", and in a forum between
+"List View" and "Gallery View"; they start as the forum's defaults say and
+are forgotten as the forum is left. Picking tags keeps the posts with some
+of them, or with all of them when the forum's tag setting says
+`match_all`, as Discord's client filters its posts, and asks for the older
+posts, and the search that shows, again with them. Changing the sort asks
+for nothing: Discord's client asks for older posts by their latest message
+either way and sorts those it has. Discord's menu also lets a member switch
+the tag setting and reset all three; Yapfast doesn't yet.
 
 The forum shows its active posts, the pinned one first, then by latest
-message, or by when they were made when sorted by creation, then
+message, or by when they were made when sorted so, then
 "Older posts", the archived ones in the same order, then what a search of
 their titles finds while one shows. Each card shows, as Discord's list
 layout does: a pin for a pinned post and its first three tags, "+N" for

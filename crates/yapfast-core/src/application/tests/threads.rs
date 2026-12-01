@@ -391,7 +391,7 @@ fn a_channels_threads_list_as_discords_client_lists_them() {
             room,
             query: None,
             tags,
-            by_creation: false,
+            match_all: false,
             offset: 0,
         }))] if *room == general && tags.is_empty()
     ));
@@ -423,7 +423,6 @@ fn a_channels_threads_list_as_discords_client_lists_them() {
         room: general.clone(),
         query: None,
         tags: vec![],
-        by_creation: false,
         offset: 0,
         result: Ok((vec![listed("40", 250), listed("41", 150)], true)),
         starters: vec![],
@@ -451,7 +450,6 @@ fn a_channels_threads_list_as_discords_client_lists_them() {
         room: general.clone(),
         query: None,
         tags: vec![],
-        by_creation: false,
         offset: 25,
         result: Ok((vec![listed("42", 100)], false)),
         starters: vec![],
@@ -472,7 +470,6 @@ fn a_channels_threads_list_as_discords_client_lists_them() {
         room: general.clone(),
         query: Some("book".into()),
         tags: vec![],
-        by_creation: false,
         offset: 0,
         result: Ok((vec![listed("31", 310)], false)),
         starters: vec![],
@@ -852,7 +849,7 @@ fn a_forum_shows_its_posts_as_discords_client_does() {
             room,
             query: None,
             tags,
-            by_creation: false,
+            match_all: false,
             offset: 0,
         })) if *room == ideas && tags.is_empty()
     )));
@@ -911,7 +908,6 @@ fn a_forum_shows_its_posts_as_discords_client_does() {
         room: ideas.clone(),
         query: None,
         tags: vec![],
-        by_creation: false,
         offset: 0,
         result: Ok((
             vec![ListedThread {
@@ -953,7 +949,6 @@ fn a_forum_shows_its_posts_as_discords_client_does() {
         room: ideas,
         query: Some("Joined".into()),
         tags: vec![],
-        by_creation: false,
         offset: 0,
         result: Ok((
             vec![ListedThread {
@@ -1176,45 +1171,52 @@ fn a_forum_sorts_filters_by_tag_and_switches_to_gallery() {
     };
     assert_eq!(names(&app), ["Pinned", "OlderActive", "NewerPost"]);
 
-    // Sorting by creation date puts NewerPost (id 55) ahead of OlderActive (id 45)
-    // and reloads older posts with by_creation: true.
-    let effects = app.dispatch(Action::SetForumSort(true));
-    assert!(effects.iter().any(|effect| matches!(
-        effect,
-        Effect::Backend(Command::Discord(DiscordCommand::Threads {
-            room,
-            by_creation: true,
-            tags,
-            offset: 0,
-            ..
-        })) if *room == ideas && tags.is_empty()
-    )));
+    // Sorting by when they were made puts NewerPost (id 55) ahead of
+    // OlderActive (id 45), without asking again: Discord's client asks for
+    // the older posts the same way and sorts them itself.
+    assert!(app.dispatch(Action::SetForumSort(true)).is_empty());
     assert_eq!(names(&app), ["Pinned", "NewerPost", "OlderActive"]);
 
-    // Filtering by tag "8" keeps only posts that carry every chosen tag.
+    // A tag keeps the posts with it, and the older ones come again with it.
+    let asked = |effects: &[Effect], wanted: &[&str]| {
+        effects.iter().any(|effect| {
+            matches!(
+                effect,
+                Effect::Backend(Command::Discord(DiscordCommand::Threads {
+                    room,
+                    query: None,
+                    tags,
+                    match_all: false,
+                    offset: 0,
+                })) if *room == ideas && tags == wanted
+            )
+        })
+    };
     let effects = app.dispatch(Action::ToggleForumTag("8".into()));
-    assert!(effects.iter().any(|effect| matches!(
-        effect,
-        Effect::Backend(Command::Discord(DiscordCommand::Threads {
-            room,
-            by_creation: true,
-            tags,
-            offset: 0,
-            ..
-        })) if *room == ideas && tags == &["8"]
-    )));
+    assert!(asked(&effects, &["8"]));
     assert_eq!(names(&app), ["NewerPost"]);
+    // Two keep those with some of them, as the forum's tag setting says by
+    // default.
+    let effects = app.dispatch(Action::ToggleForumTag("7".into()));
+    assert!(asked(&effects, &["8", "7"]));
+    assert_eq!(names(&app), ["Pinned", "NewerPost", "OlderActive"]);
+    app.dispatch(Action::ToggleForumTag("7".into()));
 
-    // Clearing tags restores every active post and reloads without tag filters.
-    let effects = app.dispatch(Action::ClearForumTags);
+    // A search shows: a tag picked searches again, and the older posts come
+    // again too, for when the search is gone.
+    app.dispatch(Action::SearchPosts("Newer".into()));
+    let effects = app.dispatch(Action::ToggleForumTag("7".into()));
+    assert!(asked(&effects, &["8", "7"]));
     assert!(effects.iter().any(|effect| matches!(
         effect,
-        Effect::Backend(Command::Discord(DiscordCommand::Threads {
-            room,
-            tags,
-            ..
-        })) if *room == ideas && tags.is_empty()
+        Effect::Backend(Command::Discord(DiscordCommand::Threads { query: Some(query), .. }))
+            if query == "Newer"
     )));
+    app.dispatch(Action::SearchPosts(String::new()));
+
+    // Clear shows every post again and asks for the older ones without tags.
+    let effects = app.dispatch(Action::ClearForumTags);
+    assert!(asked(&effects, &[]));
     assert_eq!(names(&app), ["Pinned", "NewerPost", "OlderActive"]);
 
     // A regular forum can switch between gallery and list view.

@@ -2206,7 +2206,8 @@ pub enum Action {
     ToggleForumTag(String),
     /// Clear all active tag filters on the forum on screen.
     ClearForumTags,
-    /// Sort the forum on screen by creation date (`true`) or recent activity (`false`).
+    /// Sort the forum on screen by when its posts were made (`true`) or by
+    /// their latest message (`false`).
     SetForumSort(bool),
     /// Switch the forum on screen between gallery grid (`true`) and list (`false`).
     SetForumGallery(bool),
@@ -4973,13 +4974,10 @@ impl Application {
                 room,
                 query,
                 tags,
-                by_creation,
                 offset,
                 result,
                 starters,
-            } => {
-                return self.threads_came(room, query, tags, by_creation, offset, result, starters);
-            }
+            } => return self.threads_came(room, query, tags, offset, result, starters),
             Event::Posts { room, result } => return self.posts_came(room, result),
             Event::ThreadStarted { room, result } => return self.thread_started(room, result),
             Event::ForumPosted { room, result } => return self.forum_posted(room, result),

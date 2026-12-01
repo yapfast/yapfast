@@ -3739,34 +3739,24 @@ impl Discord {
     /// A page of a server channel's threads, as its list of threads shows
     /// them: the archived ones, [`api::THREAD_PAGE`] from the `offset`th,
     /// those with the newest messages first; or with a `name`, the active
-    /// and archived ones Discord finds by it. Their owners' names are
-    /// learnt, waiting a while for them. Discord indexes a channel the
+    /// and archived ones Discord finds by it. In a forum, `tags` keeps the
+    /// posts with some of them, or all with `match_all`. Their owners' names
+    /// are learnt, waiting a while for them. Discord indexes a channel the
     /// first time it's searched, and asks to be asked again until it has.
     pub async fn threads(
         &self,
         guild: &str,
         channel: &str,
         name: Option<&str>,
-        offset: u32,
-    ) -> Result<ThreadPage> {
-        self.threads_filtered(guild, channel, name, &[], false, offset)
-            .await
-    }
-
-    pub async fn threads_filtered(
-        &self,
-        guild: &str,
-        channel: &str,
-        name: Option<&str>,
         tags: &[String],
-        by_creation: bool,
+        match_all: bool,
         offset: u32,
     ) -> Result<ThreadPage> {
         let mut waited = Duration::ZERO;
         loop {
             let answer = self
                 .api
-                .search_threads(channel, name, tags, by_creation, offset)
+                .search_threads(channel, name, tags, match_all, offset)
                 .await?;
             if let Some(found) = answer["threads"].as_array() {
                 return Ok(self.thread_page(guild, &answer, found).await);
