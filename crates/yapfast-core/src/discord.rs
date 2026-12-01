@@ -298,6 +298,7 @@ fn voice_person(member: &yapfast_discord::service::VoiceMember) -> VoicePerson {
         streaming: member.streaming,
         video: member.video,
         elsewhere: member.elsewhere,
+        joined: member.joined,
         style: member.style.map(|style| Arc::new(style.into())),
         tag: server_tag(member.tag.clone()),
     }
@@ -2615,6 +2616,7 @@ mod tests {
             })
         };
         let ann = yapfast_discord::service::VoiceMember {
+            joined: None,
             user_id: "2".into(),
             name: "Ann".into(),
             avatar: "ann.png".into(),
@@ -2786,6 +2788,7 @@ mod tests {
         call.voice.insert(
             "20".into(),
             vec![VoiceMember {
+                joined: None,
                 user_id: "2".into(),
                 name: "Ann".into(),
                 avatar: String::new(),
@@ -2892,6 +2895,7 @@ mod tests {
             ..Default::default()
         };
         let ann = yapfast_discord::service::VoiceMember {
+            joined: None,
             user_id: "2".into(),
             name: "Ann".into(),
             avatar: String::new(),
@@ -2980,6 +2984,7 @@ mod tests {
                 (
                     "11".to_owned(),
                     vec![yapfast_discord::service::VoiceMember {
+                        joined: None,
                         user_id: "2".into(),
                         name: "Ann".into(),
                         avatar: "ann.png".into(),
@@ -2999,6 +3004,7 @@ mod tests {
                 (
                     "13".to_owned(),
                     vec![yapfast_discord::service::VoiceMember {
+                        joined: None,
                         user_id: "3".into(),
                         name: "Bea".into(),
                         avatar: "bea.png".into(),
