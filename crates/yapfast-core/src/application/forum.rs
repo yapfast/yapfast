@@ -25,8 +25,10 @@ const STARTERS_PER_ASK: usize = 10;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ForumView {
     /// Its archived posts and a search, as a channel's list of threads keeps
-    /// them.
+    /// them, along with the active tag filters and sort order.
     pub list: ThreadList,
+    /// Show posts in the gallery grid layout (media channels always do).
+    pub gallery: bool,
     /// Posts' first messages, by room id; none where it was deleted.
     pub starters: HashMap<String, Option<PostStarter>>,
     /// Posts whose first messages are on their way.
@@ -71,6 +73,10 @@ pub struct ForumPost {
 pub struct ForumInfo {
     pub tags: Vec<ForumTag>,
     pub by_creation: bool,
+    /// Defaults to gallery layout (`default_forum_layout == 2`, or a media channel).
+    pub gallery: bool,
+    /// A media channel (type 16), which stays in gallery layout.
+    pub media: bool,
     /// A post must take one of its tags.
     pub require_tag: bool,
     /// The emoji a post without reactions offers.
@@ -78,6 +84,15 @@ pub struct ForumInfo {
 }
 
 impl ForumView {
+    /// Active tag filter ids, in selection order.
+    pub fn tags(&self) -> &[String] {
+        &self.list.tags
+    }
+
+    /// Whether posts sort by creation time rather than latest message activity.
+    pub fn by_creation(&self) -> bool {
+        self.list.by_creation
+    }
     /// A page of posts, or first messages, is on its way.
     pub fn loading(&self) -> bool {
         self.list.loading || !self.asking.is_empty()
@@ -105,9 +120,12 @@ impl Application {
     /// any made while it shows, with the server's threads.
     pub(super) fn show_forum(&mut self, room: String) -> Vec<Effect> {
         let archived = self.may(&room, chat::Permission::ReadHistory);
-        let (list, mut effects) = ThreadList::open(room.clone(), archived);
+        let info = self.forum_info(&room).unwrap_or_default();
+        let (list, mut effects) =
+            ThreadList::open_filtered(room.clone(), archived, Vec::new(), info.by_creation);
         self.state.forum = Some(ForumView {
             list,
+            gallery: info.gallery,
             shown: CARDS,
             read: self.forum_read(&room),
             ..ForumView::default()
@@ -117,6 +135,90 @@ impl Application {
         )));
         effects.extend(self.ask_starters());
         effects
+    }
+
+    /// Toggles a tag filter on the forum on screen and reloads archived/search pages.
+    pub(super) fn toggle_forum_tag(&mut self, tag: String) -> Vec<Effect> {
+        let Some(room) = self.state.forum().map(|forum| forum.list.room.clone()) else {
+            return vec![];
+        };
+        if !self
+            .forum_info(&room)
+            .is_some_and(|info| info.tags.iter().any(|known| known.id == tag))
+        {
+            return vec![];
+        }
+        let archived = self.may(&room, chat::Permission::ReadHistory);
+        let Some(forum) = self.state.forum.as_mut() else {
+            return vec![];
+        };
+        if let Some(at) = forum.list.tags.iter().position(|chosen| *chosen == tag) {
+            forum.list.tags.remove(at);
+        } else {
+            forum.list.tags.push(tag);
+        }
+        forum.shown = CARDS;
+        forum.stalled = false;
+        let mut effects = forum.list.reload(archived);
+        effects.extend(self.ask_starters());
+        effects
+    }
+
+    /// Clears all tag filters on the forum on screen.
+    pub(super) fn clear_forum_tags(&mut self) -> Vec<Effect> {
+        let Some(room) = self
+            .state
+            .forum()
+            .filter(|forum| !forum.list.tags.is_empty())
+            .map(|forum| forum.list.room.clone())
+        else {
+            return vec![];
+        };
+        let archived = self.may(&room, chat::Permission::ReadHistory);
+        let Some(forum) = self.state.forum.as_mut() else {
+            return vec![];
+        };
+        forum.list.tags.clear();
+        forum.shown = CARDS;
+        forum.stalled = false;
+        let mut effects = forum.list.reload(archived);
+        effects.extend(self.ask_starters());
+        effects
+    }
+
+    /// Changes the sort order of the forum on screen (`true` = Date Posted,
+    /// `false` = Recently Active).
+    pub(super) fn set_forum_sort(&mut self, by_creation: bool) -> Vec<Effect> {
+        let Some(room) = self
+            .state
+            .forum()
+            .filter(|forum| forum.list.by_creation != by_creation)
+            .map(|forum| forum.list.room.clone())
+        else {
+            return vec![];
+        };
+        let archived = self.may(&room, chat::Permission::ReadHistory);
+        let Some(forum) = self.state.forum.as_mut() else {
+            return vec![];
+        };
+        forum.list.by_creation = by_creation;
+        forum.shown = CARDS;
+        forum.stalled = false;
+        let mut effects = forum.list.reload(archived);
+        effects.extend(self.ask_starters());
+        effects
+    }
+
+    /// Switches between list view and gallery view for the open forum
+    /// (media channels always stay in gallery view).
+    pub(super) fn set_forum_gallery(&mut self, gallery: bool) {
+        let Some(room) = self.state.forum().map(|forum| forum.list.room.clone()) else {
+            return;
+        };
+        let media = self.forum_info(&room).is_some_and(|info| info.media);
+        if let Some(forum) = self.state.forum.as_mut() {
+            forum.gallery = media || gallery;
+        }
     }
 
     /// Forgets the forum, as another room shows.
@@ -158,10 +260,13 @@ impl Application {
 
     /// Takes a page of posts for the forum, if it's the one it asked for,
     /// with their first messages.
+    #[allow(clippy::too_many_arguments, reason = "mirrors Event::Threads fields")]
     pub(super) fn forum_page_came(
         &mut self,
         room: String,
         query: Option<String>,
+        tags: &[String],
+        by_creation: bool,
         offset: u32,
         result: Result<(Vec<ListedThread>, bool), String>,
         starters: PostStarters,
@@ -175,7 +280,7 @@ impl Application {
             return vec![];
         };
         forum.starters.extend(starters);
-        forum.list.came(query, offset, result);
+        forum.list.came(query, tags, by_creation, offset, result);
         self.ask_starters()
     }
 
@@ -256,17 +361,32 @@ impl Application {
             new: !thread.archived && !thread.opened && created(thread) > forum.read,
             thread: thread.clone(),
         };
+        let matches_tags = |post: &ForumPost| {
+            forum.list.tags.is_empty()
+                || post
+                    .tags
+                    .iter()
+                    .any(|tag| forum.list.tags.contains(&tag.id))
+        };
+        let order = |post: &ForumPost| match forum.list.by_creation {
+            true => created(&post.thread),
+            false => post.thread.last,
+        };
         let mut active: Vec<_> = sections
             .joined
             .iter()
             .chain(&sections.other)
             .map(post)
+            .filter(matches_tags)
             .collect();
-        let order = |post: &ForumPost| match info.by_creation {
-            true => created(&post.thread),
-            false => post.thread.last,
-        };
         active.sort_by_key(|post| (!post.thread.pinned, std::cmp::Reverse(order(post))));
+        let mut older: Vec<_> = sections
+            .older
+            .iter()
+            .map(post)
+            .filter(matches_tags)
+            .collect();
+        older.sort_by_key(|post| std::cmp::Reverse(order(post)));
         let found = forum.list.search.as_ref().map(|search| {
             let found = search.found.as_ref()?;
             #[cfg(feature = "discord")]
@@ -298,7 +418,7 @@ impl Application {
         });
         Some(ForumPosts {
             active,
-            older: sections.older.iter().map(post).collect(),
+            older,
             found,
         })
     }
@@ -307,14 +427,14 @@ impl Application {
     pub fn forum_info(&self, room: &str) -> Option<ForumInfo> {
         #[cfg(feature = "discord")]
         if let Some((server, Some(channel), _)) = self.discord_place(room)
-            && let Some(forum) = server
-                .server
-                .channel(channel)
-                .and_then(|channel| channel.forum.as_deref())
+            && let Some(channel) = server.server.channel(channel)
+            && let Some(forum) = channel.forum.as_deref()
         {
             return Some(ForumInfo {
                 tags: discord::forum_tags(forum),
                 by_creation: forum.by_creation,
+                gallery: forum.gallery || channel.media,
+                media: channel.media,
                 require_tag: forum.require_tag,
                 reaction: forum.reaction.as_ref().map(discord::shown_emoji),
             });

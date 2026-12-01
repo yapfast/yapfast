@@ -755,6 +755,8 @@ pub(super) fn command(
     if let Command::Discord(DiscordCommand::Threads {
         room,
         query,
+        tags,
+        by_creation,
         offset,
     }) = command
     {
@@ -766,7 +768,14 @@ pub(super) fn command(
                 tokio::spawn(async move {
                     let mut starters = vec![];
                     let result = match discord
-                        .threads(&guild, &channel, query.as_deref(), offset)
+                        .threads_filtered(
+                            &guild,
+                            &channel,
+                            query.as_deref(),
+                            &tags,
+                            by_creation,
+                            offset,
+                        )
                         .await
                     {
                         Ok(page) => {
@@ -802,6 +811,8 @@ pub(super) fn command(
                     let _ = events.send(Event::Threads {
                         room,
                         query,
+                        tags,
+                        by_creation,
                         offset,
                         result,
                         starters,
@@ -812,6 +823,8 @@ pub(super) fn command(
                 let _ = events.send(Event::Threads {
                     room,
                     query,
+                    tags,
+                    by_creation,
                     offset,
                     result: Err(discord.err().unwrap_or(NOT_DISCORD).into()),
                     starters: vec![],

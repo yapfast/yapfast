@@ -3749,9 +3749,25 @@ impl Discord {
         name: Option<&str>,
         offset: u32,
     ) -> Result<ThreadPage> {
+        self.threads_filtered(guild, channel, name, &[], false, offset)
+            .await
+    }
+
+    pub async fn threads_filtered(
+        &self,
+        guild: &str,
+        channel: &str,
+        name: Option<&str>,
+        tags: &[String],
+        by_creation: bool,
+        offset: u32,
+    ) -> Result<ThreadPage> {
         let mut waited = Duration::ZERO;
         loop {
-            let answer = self.api.search_threads(channel, name, offset).await?;
+            let answer = self
+                .api
+                .search_threads(channel, name, tags, by_creation, offset)
+                .await?;
             if let Some(found) = answer["threads"].as_array() {
                 return Ok(self.thread_page(guild, &answer, found).await);
             }
