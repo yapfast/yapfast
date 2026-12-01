@@ -812,11 +812,12 @@ fn filter_tag_pill<'a>(
 /// Responsive multi-column gallery grid for forums and media channels.
 fn gallery_view<'a>(ctx: crate::ctx::Ctx<'a>, loading: bool, width: f32) -> Element<'a, Message> {
     let theme = ctx.look.theme;
-    let inner = (width - 32.0).max(GALLERY_MIN_WIDTH);
+    // The row's width inside its margins, and the cards' as the row
+    // shares it out, which is what their covers are made at.
+    let inner = (width - 32.0).max(1.0);
     let columns =
         (((inner + GALLERY_GAP) / (GALLERY_MIN_WIDTH + GALLERY_GAP)).floor() as usize).clamp(1, 4);
-    let card_width =
-        ((inner - GALLERY_GAP * (columns.saturating_sub(1) as f32)) / columns as f32).max(160.0);
+    let card_width = (inner - GALLERY_GAP * (columns - 1) as f32) / columns as f32;
 
     let mut list = column![];
     let cards = &ctx.forum_post.cards;
@@ -878,7 +879,8 @@ fn gallery_card<'a>(
 ) -> Element<'a, Message> {
     let theme = ctx.look.theme;
     let ink = if card.read { theme.muted } else { theme.text };
-    let cover_w = (card_width - 2.0).max(120.0);
+    // The cover sits 6 units in from the card's sides.
+    let cover_w = (card_width - 12.0).max(1.0);
     let cover: Element<'a, Message> = match &card.picture {
         Some((url, spoiler)) => {
             let ground = theme.raised;
