@@ -41,7 +41,10 @@ pub fn view<'a>(later: bool, ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
             .into(),
     ];
     if !crash.paused.is_empty() {
-        body.push(crate::form::note(theme, "Plugins stay off until you choose."));
+        body.push(crate::form::note(
+            theme,
+            "Plugins stay off until you choose.",
+        ));
     }
     let answer = |label: String, kind: ActionKind, answer: CrashAnswer| -> Element<'a, Message> {
         controls::action(theme, label, kind, Some(Message::PluginCrash(answer)))
