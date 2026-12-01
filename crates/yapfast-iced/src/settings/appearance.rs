@@ -1537,6 +1537,13 @@ impl<'a> Page<'a> {
         let message =
             |change: See| crate::app::settings(SettingsEvent::Pref(Pref::SeeThrough(change)));
         let mut rows: Vec<Element<'a, Message>> = vec![form::heading(theme, "SEE-THROUGH WINDOW")];
+        if !crate::see_through::AVAILABLE {
+            rows.push(form::note(
+                theme,
+                "The window can't be see-through on Windows yet.",
+            ));
+            return form::group(rows);
+        }
         if !crate::renderer::gpu() {
             rows.push(form::note(
                 theme,

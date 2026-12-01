@@ -140,18 +140,28 @@ own, which a stream hands to the event loop as messages; nothing polls.
   0%, the default, the window is made solid as before; above it, it's made
   transparent, so turning it on or off makes the window again (X11 picks a
   window's visual as it's made). It needs the GPU: the CPU renderer's
-  buffer has no alpha, and the slider gives way to a note there. Clear
+  buffer has no alpha, and the slider gives way to a note there. It's
+  hidden the same way on Windows for now (`see_through::AVAILABLE`):
+  wgpu 27 makes the Direct3D 12 surface from the window's HWND, iced_wgpu's
+  default `Dx12SwapchainKind::DxgiFromHwnd`, and that swapchain is only
+  ever opaque, so the faded grounds would show without their alpha rather
+  than the desktop. A swapchain from a DirectComposition visual
+  (`DxgiFromVisual`) takes alpha; once that is tried on real Windows, and
+  the backdrop below with it, See-through can come back there. Clear
   shows the desktop as it is; Blurred and Frosted glass ask the desktop to
   blur it (`Desktop::blur_behind`, `src/blur.rs`): on Wayland through
   `ext-background-effect-v1`, or KDE's `org_kde_kwin_blur`, which winit asks
   for the window's blur flag; on X11 through KWin's
   `_KDE_NET_WM_BLUR_BEHIND_REGION` where the window manager lists it; on
   Windows 11 through the system backdrop, Acrylic, Mica or Mica Alt,
-  which is the only blur setting a system lets an app choose. Where none
+  which is the only blur setting a system lets an app choose (written,
+  and built, but unused while See-through is hidden there). Where none
   answers, the setting says so and the frost shows alone. Frosted glass
   lays, as themes' glass panes do, a light wash (Frost) and still grain
   under each pane's content and a highlight, inset and rim over its edges,
-  each pane its own sheet or the whole window one.
+  each pane its own sheet or the whole window one. While see-through, the
+  sidebar's top-left corner is square: no ground lies under it then for
+  the rounding to show against.
 - The title bar (`window_bar.rs`): where the desktop doesn't frame windows
   (Windows, and desktops such as GNOME and KDE that `frame.rs` names),
   Yapfast draws its own; elsewhere it takes the system's.

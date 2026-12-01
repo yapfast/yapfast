@@ -324,7 +324,8 @@ level for every variant or in a variant, whose keys win
 `edges`, `grain` and `each_pane` dress the frosted look as Settings →
 Appearance's switches of the same names do. A theme without the layer leaves
 the window solid. The person follows the theme's look by default, or keeps
-their own (which can be solid) on every theme. `theme check` warns, without
+their own (which can be solid) on every theme. On Windows, and on the CPU
+renderer, the window stays solid for now ([the window](client/window.md)). `theme check` warns, without
 refusing, when text on the conversation's ground could read under 4.5:1 at
 that amount over a white desktop (black, for a light variant).
 

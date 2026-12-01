@@ -98,10 +98,11 @@ impl SeeThrough {
         }
     }
 
-    /// Whether the window is made transparent: the amount is above 0 and
-    /// the GPU draws it (the CPU renderer's buffer has no alpha).
+    /// Whether the window is made transparent: the amount is above 0, the
+    /// system can show it ([`AVAILABLE`]) and the GPU draws it (the CPU
+    /// renderer's buffer has no alpha).
     pub fn on(&self) -> bool {
-        self.amount > 0 && crate::renderer::gpu()
+        AVAILABLE && self.amount > 0 && crate::renderer::gpu()
     }
 
     /// The share of the desktop the grounds let through, 0 to 1.
@@ -123,6 +124,15 @@ impl SeeThrough {
         self.on() && self.look == Look::Frosted
     }
 }
+
+/// Whether the window can show the desktop through it on this system. Not
+/// on Windows yet: wgpu 27 makes the Direct3D 12 surface from the window's
+/// HWND (`Dx12SwapchainKind::DxgiFromHwnd`, iced_wgpu's default), and that
+/// swapchain is only ever opaque, so the faded grounds would show without
+/// their alpha instead of the desktop. A swapchain made from a
+/// DirectComposition visual (`DxgiFromVisual`) takes alpha; tried on real
+/// Windows, it would bring See-through back there.
+pub const AVAILABLE: bool = !cfg!(windows);
 
 /// What the desktop said of blurring behind the window, the last time it
 /// was asked: 0 not asked, 1 it blurs, 2 it can't.
