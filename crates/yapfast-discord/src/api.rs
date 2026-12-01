@@ -572,6 +572,17 @@ impl Api {
         }
     }
 
+    /// Up to `limit` of a channel's messages right after `after`, newest
+    /// first, as the inbox's unread messages take them: no read
+    /// acknowledgement goes with them.
+    pub async fn after(&self, channel: &str, after: &str, limit: usize) -> Result<Vec<Value>> {
+        let path = format!("/channels/{channel}/messages?limit={limit}&after={after}");
+        match self.json(self.request(Method::GET, &path)).await? {
+            Value::Array(messages) => Ok(messages),
+            _ => bail!("could not understand Discord's answer"),
+        }
+    }
+
     /// A message of a channel, or none once it's gone. User accounts can't
     /// ask for one message by its id, so this asks as Discord's client does,
     /// for the one around it, which is another message when it's gone.
@@ -2145,6 +2156,15 @@ impl Api {
         self.json(request).await
     }
 
+    /// Voice regions offered globally or for a particular guild.
+    pub async fn voice_regions(&self, guild: Option<&str>) -> Result<Value> {
+        let path = guild.map_or_else(
+            || "/voice/regions".to_owned(),
+            |guild| format!("/guilds/{guild}/regions"),
+        );
+        self.json(self.request(Method::GET, &path)).await
+    }
+
     /// A channel object, as `GET /channels/{id}` gives it.
     pub async fn channel(&self, channel: &str) -> Result<Value> {
         let path = format!("/channels/{channel}");
@@ -2207,6 +2227,16 @@ impl Api {
         self.empty(with_json(
             self.request(Method::DELETE, &path),
             &json!({"lurking": false}),
+        ))
+        .await
+    }
+
+    /// Changes the region of an active private call.
+    pub async fn set_call_region(&self, channel: &str, region: &str) -> Result<()> {
+        let path = format!("/channels/{channel}/call");
+        self.empty(with_json(
+            self.request(Method::PATCH, &path),
+            &json!({"region": region}),
         ))
         .await
     }

@@ -19,6 +19,8 @@ pub enum Shortcut {
     Deafen,
     Pins,
     Inbox,
+    /// Ctrl+Shift+E: the inbox's top unread room marked read.
+    MarkTopInbox,
     Members,
     Emoji,
     Stickers,
@@ -123,6 +125,7 @@ pub fn pressed(key: &Key, physical: key::Physical, modifiers: Modifiers) -> Opti
     match (modifiers, letter) {
         (m, 'p') if m == ctrl => Some(Pins),
         (m, 'i') if m == ctrl => Some(Inbox),
+        (m, 'e') if m == shift => Some(MarkTopInbox),
         (m, 'u') if m == ctrl => Some(Members),
         (m, 'e') if m == ctrl => Some(Emoji),
         (m, 's') if m == ctrl => Some(Stickers),
@@ -160,6 +163,7 @@ pub fn update(app: &mut App, shortcut: Shortcut) -> Task<Message> {
             crate::header_popovers::popover_event(app, crate::header_popovers::Event::Pins)
         }
         Inbox => crate::window_bar::update(app, crate::window_bar::Event::Inbox),
+        MarkTopInbox => crate::window_bar::mark_top(app),
         Members if app.header.voice_chat.is_some() => {
             let show = !app.header.voice_chat.unwrap_or(false);
             crate::sidebar::update(app, crate::sidebar::Event::VoiceChat(show))
@@ -263,11 +267,19 @@ pub const GROUPS: &[Group] = &[
             (crate::i18n::tr_mark!("Edit Message"), "E"),
             (crate::i18n::tr_mark!("Delete Message"), "Backspace"),
             (crate::i18n::tr_mark!("Pin Message"), "P"),
-            (crate::i18n::tr_mark!("Add Reaction"), "+"),
+            (
+                crate::i18n::tr_mark!("Add Reaction"),
+                crate::i18n::tr_mark!("A or +"),
+            ),
             (crate::i18n::tr_mark!("Reply"), "R"),
             (crate::i18n::tr_mark!("Forward Message"), "F"),
+            (crate::i18n::tr_mark!("Open or Create Thread"), "T"),
             (crate::i18n::tr_mark!("Copy Text"), "Ctrl + C"),
-            (crate::i18n::tr_mark!("Mark Unread"), "Alt + Enter"),
+            (crate::i18n::tr_mark!("Copy Message Link"), "L"),
+            (
+                crate::i18n::tr_mark!("Mark Unread"),
+                crate::i18n::tr_mark!("U or Alt + Enter"),
+            ),
             (crate::i18n::tr_mark!("Focus text area"), "Esc"),
         ],
     ),
@@ -300,6 +312,10 @@ pub const GROUPS: &[Group] = &[
         &[
             (crate::i18n::tr_mark!("Toggle pins popout"), "Ctrl + P"),
             (crate::i18n::tr_mark!("Toggle inbox popout"), "Ctrl + I"),
+            (
+                crate::i18n::tr_mark!("Mark top inbox channel read"),
+                "Ctrl + Shift + E",
+            ),
             (
                 crate::i18n::tr_mark!("Toggle channel member list or voice text chat"),
                 "Ctrl + U",

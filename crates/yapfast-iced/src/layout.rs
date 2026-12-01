@@ -103,6 +103,9 @@ pub struct Layout {
     /// Holding Alt over a channel or DM in the sidebar peeks at its newest
     /// messages; off unless turned on.
     pub peek_channels: bool,
+    /// With a message's menu open, 1 to 4 add its quick reactions, each
+    /// numbered in its corner; off unless turned on.
+    pub reaction_digits: bool,
     /// The DM list's search is Discord's "Find or start a conversation"
     /// button, which opens the quick switcher, instead of a filter; off
     /// unless turned on.
@@ -134,8 +137,9 @@ pub struct Layout {
     /// desktop's way decides.
     pub zoom: Option<f32>,
     pub system_title_bar: Option<bool>,
-    /// Under the desktop's title bar, Discord's bar (Back and Forward,
-    /// where you are, Inbox and Help) shows unless turned off.
+    /// Discord's bar (Back and Forward, where you are, Inbox and Help)
+    /// shows unless turned off: under the desktop's title bar, or in
+    /// Yapfast's own, which then keeps only the window's buttons.
     pub discord_bar: Option<bool>,
     /// The window's size, its place and whether it was maximized, for the
     /// next start.
@@ -156,6 +160,9 @@ pub struct Layout {
     pub search_history: HashMap<String, Vec<String>>,
     /// The inbox's last tab ("unreads" or "mentions").
     pub inbox_tab: Option<String>,
+    /// The rooms folded in the inbox's Unreads tab, which Discord keeps as
+    /// each channel's `collapsed_in_inbox`.
+    pub inbox_folded: Vec<String>,
     /// The Mentions tab's filter, kept as `recent_mention_filter`
     /// ([`crate::window_bar::MENTION_FILTER_KEY`]).
     #[serde(rename = "recent_mention_filter")]
@@ -229,6 +236,7 @@ impl KeptSticker {
             format: self.format,
             picture: self.picture.clone(),
             usable: true,
+            tags: String::new(),
         }
     }
 }
@@ -543,6 +551,7 @@ pub struct Voice {
     pub noise_strength: yapfast_core::noise::Strength,
     pub reduce_room_echo: bool,
     pub windows_microphone_effects: bool,
+    pub discord_voice_qos: bool,
     /// The quietest speech Discord calls send, in dBFS.
     pub input_sensitivity: Option<i32>,
     /// Push to talk, its keybind and its release delay in ms.
@@ -599,6 +608,7 @@ impl Voice {
         noise::set_strength(self.noise_strength);
         noise::set_dereverb(self.reduce_room_echo);
         yapfast_core::set_windows_effects(self.windows_microphone_effects);
+        yapfast_core::yapfast_discord::voice_qos::set_enabled(self.discord_voice_qos);
         let sensitivity = self
             .input_sensitivity
             .unwrap_or(noise::DEFAULT_SENSITIVITY as i32)

@@ -652,3 +652,69 @@ fn the_thread_beside_highlights_new_replies_from_its_own_read_point() {
     show(&mut app, &["d:4", "d:5", "d:6", "d:7", "d:8", "d:9"]);
     assert_eq!(highlighted(&app, true), ["d:4", "d:9"]);
 }
+
+#[test]
+#[cfg(feature = "discord")]
+fn the_inbox_asks_for_a_rooms_unread_messages_after_its_read_mark_without_reading_it() {
+    let general = "discord:10:21";
+    let mut app = connected();
+    app.apply(unread_channel(true, 103));
+    let open = app.state.selected.clone();
+    // Asked for once, from its last read message; nothing opens or reads.
+    let asked = app.dispatch(Action::LoadUnreads(vec![general.into()]));
+    assert!(matches!(
+        asked.as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::Unreads { room, after }))]
+            if room == general && after.as_deref() == Some("d:103")
+    ));
+    assert_eq!(app.state.unreads.get(general), Some(&None), "on its way");
+    assert!(
+        app.dispatch(Action::LoadUnreads(vec![general.into()]))
+            .is_empty(),
+        "asked for once"
+    );
+    assert_eq!(app.state.selected, open);
+    let page = chat::UnreadPage {
+        messages: discord_messages(104..=106, &[]),
+        more: false,
+    };
+    let effects = app.apply(Event::Unreads {
+        room: general.into(),
+        result: Ok(page.clone()),
+    });
+    assert!(
+        !effects.iter().any(|effect| matches!(
+            effect,
+            Effect::Backend(Command::MarkRead { .. } | Command::Open(_))
+        )),
+        "nothing opens or reads"
+    );
+    assert_eq!(app.state.unreads.get(general), Some(&Some(Ok(page))));
+    // Marking it read lets go of its messages; ones still on their way go
+    // too, and Undo makes it unread from where it was.
+    app.dispatch(Action::MarkRead(general.into()));
+    assert!(!app.state.unreads.contains_key(general));
+    app.apply(Event::Unreads {
+        room: general.into(),
+        result: Ok(chat::UnreadPage::default()),
+    });
+    assert!(!app.state.unreads.contains_key(general));
+    assert!(matches!(
+        app.dispatch(Action::UndoMarkRead {
+            room: general.into(),
+            last_read: "d:103".into(),
+            mentions: 1,
+        })
+        .as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::MarkUnread { room, last: 103, mentions: 1, .. }))]
+            if room == general
+    ));
+    // Closing the tab forgets them; only Discord's rooms are asked for.
+    app.dispatch(Action::LoadUnreads(vec![general.into()]));
+    app.dispatch(Action::ForgetUnreads);
+    assert!(app.state.unreads.is_empty());
+    assert!(
+        app.dispatch(Action::LoadUnreads(vec!["!m:example.org".into()]))
+            .is_empty()
+    );
+}

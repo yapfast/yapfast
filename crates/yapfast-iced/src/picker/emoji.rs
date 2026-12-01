@@ -487,6 +487,19 @@ impl Picker {
         match self.emoji_cell(index) {
             Some((face, true)) => {
                 let key = face.key();
+                // Shift and a click keeps the picker open for another, as
+                // in Discord's client, wherever more than one can go.
+                let many = matches!(
+                    self.target,
+                    Target::Composer | Target::Edit | Target::React(..)
+                );
+                if cx.modifiers.shift() && many {
+                    cx.request(Request::PlaceEmoji {
+                        target: self.target.clone(),
+                        key,
+                    });
+                    return Task::none();
+                }
                 self.place_emoji(key, cx)
             }
             _ => Task::none(),

@@ -2579,8 +2579,7 @@ fn a_theme_review_shows_the_whole_window_in_the_stock_look() {
 }
 
 /// Under the desktop's title bar, Appearance turns Discord's bar off and
-/// on again, and the content takes its room; Yapfast's own bar has no such
-/// switch.
+/// on again, and the content takes its room.
 #[test]
 fn discords_bar_under_the_desktops_can_be_turned_off() {
     let (mut app, folder) = preview();
@@ -2603,6 +2602,36 @@ fn discords_bar_under_the_desktops_can_be_turned_off() {
     });
     assert!(app.shell.bar_under_frame);
     assert_eq!(app.window.height, frame.height - crate::window_bar::HEIGHT);
+}
+
+/// In Yapfast's own title bar, Appearance turns Discord's parts off: a
+/// slim bar keeps the window's buttons, and the channel's header takes the
+/// Inbox and Help, whose inbox opens under it.
+#[test]
+fn discords_bar_in_yapfasts_own_can_be_turned_off() {
+    let (mut app, folder) = preview();
     app.shell.own_title_bar = true;
+    open(&mut app, Section::Appearance);
+    crate::window_bar::fit_window(&mut app);
+    let frame = app.shell.frame;
+    assert_eq!(app.window.height, frame.height - crate::window_bar::HEIGHT);
     assert!(!shows(&app, "Show Discord's bar under it"));
+    interact(&mut app, |ui| {
+        ui.click("Show Discord's bar in it").expect("the switch");
+    });
+    assert_eq!(stored(&folder)["discord_bar"], false);
+    assert_eq!(
+        app.window.height,
+        frame.height - crate::window_bar::SLIM,
+        "the slim bar keeps the window's buttons"
+    );
+    assert!(!crate::window_bar::discord_parts(&app));
+    let _ = app.update(crate::app::settings(crate::settings::Event::Close));
+    assert_eq!(crate::window_bar::header_tools(&app), Some(false));
+    let _ = app.update(Message::Bar(crate::window_bar::Event::Inbox));
+    assert!(
+        crate::window_bar::inbox_shown(&app),
+        "opened from the header"
+    );
+    assert_eq!(crate::window_bar::header_tools(&app), Some(true));
 }

@@ -175,8 +175,9 @@ pub fn watching_rows(watching: &WatchStats) -> Vec<(&'static str, String)> {
 }
 
 /// Everything the details show, as text for a bug report: `build`, the
-/// build's one-line summary, then the connection and each stream's rows.
-pub fn diagnostics(build: &str, stats: &LinkStats) -> String {
+/// build's one-line summary, then the connection (with a DM call's
+/// `region`) and each stream's rows.
+pub fn diagnostics(build: &str, stats: &LinkStats, region: Option<&str>) -> String {
     use std::fmt::Write as _;
     // Writing to a String can't fail.
     let mut text = String::new();
@@ -188,6 +189,9 @@ pub fn diagnostics(build: &str, stats: &LinkStats) -> String {
     }
     if let Some(loss) = loss(stats) {
         let _ = writeln!(text, "Outbound packet loss rate: {loss}");
+    }
+    if let Some(region) = region {
+        let _ = writeln!(text, "Region: {region}");
     }
     let sections = [
         ("Sharing", stats.stream.as_ref().map(sharing_rows)),
@@ -244,12 +248,13 @@ mod tests {
                 dropped: 2,
             }),
         };
-        let text = diagnostics("Yapfast 0.5.0 (abc1234)", &stats);
+        let text = diagnostics("Yapfast 0.5.0 (abc1234)", &stats, Some("Bucharest"));
         assert!(text.starts_with("Yapfast 0.5.0 (abc1234)\n"), "{text}");
         for line in [
             "Average ping: 60 ms",
             "Last ping: 80 ms",
             "Outbound packet loss rate: 1.5%",
+            "Region: Bucharest",
             "Watching",
             "Decoder: FFmpeg on the CPU",
             "Resolution: 1920×1080 at 30 fps",

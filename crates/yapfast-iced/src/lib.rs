@@ -136,6 +136,7 @@ use yapfast_iced_kit::tile;
 mod time_format;
 mod timeline;
 mod typing;
+mod unreads;
 mod updates;
 mod uploads;
 mod video;

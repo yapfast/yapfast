@@ -59,6 +59,7 @@ pub enum Pref {
     LinkPreviews(bool),
     CollapseLong(bool),
     PeekChannels(bool),
+    ReactionDigits(bool),
     DmSearchSwitcher(bool),
     BoostGems(bool),
     ShareTyping(bool),
@@ -234,6 +235,10 @@ impl Settings {
             Pref::PeekChannels(on) => {
                 cx.layout.peek_channels = on;
                 cx.keep("peek_channels", on);
+            }
+            Pref::ReactionDigits(on) => {
+                cx.layout.reaction_digits = on;
+                cx.keep("reaction_digits", on);
             }
             Pref::DmSearchSwitcher(on) => {
                 cx.layout.dm_search_switcher = on;

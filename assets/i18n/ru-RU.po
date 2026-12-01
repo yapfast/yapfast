@@ -4806,3 +4806,45 @@ msgstr "Показывает кнопки «Назад» и «Вперёд», т
 
 msgid "With a notification, until you come back to Yapfast. The window's title counts mentions and DMs waiting either way."
 msgstr "При уведомлении кнопка на панели задач мигает, пока вы не вернётесь в Yapfast. Число упоминаний и непрочитанных личных сообщений всегда видно в заголовке окна."
+
+msgid "Server Boost"
+msgstr "Буст сервера"
+
+msgid "Boosts"
+msgstr "бустов"
+
+msgid "Number keys for quick reactions"
+msgstr "Цифровые клавиши для быстрых реакций"
+
+msgid "With a message's menu open, 1 to 4 add the four reactions at its top, each numbered in its corner."
+msgstr "Когда меню сообщения открыто, клавиши 1–4 добавляют одну из четырёх реакций вверху меню. Номер указан в углу каждой реакции."
+
+msgid "Open or Create Thread"
+msgstr "Открыть или создать ветку"
+
+msgid "Mark top inbox channel read"
+msgstr "Отметить верхний канал во входящих как прочитанный"
+
+msgid "View Friend Requests"
+msgstr "Посмотреть запросы в друзья"
+
+msgid "Mark All as Read"
+msgstr "Отметить всё как прочитанное"
+
+msgid "Show Discord's bar in it"
+msgstr "Показывать панель Discord в заголовке окна"
+
+msgid "Back and Forward, where you are, the Inbox and Help, as Discord's app always shows them."
+msgstr "Кнопки «Назад» и «Вперёд», текущее место, входящие и справка, как в приложении Discord."
+
+msgid "Off, the desktop's title bar alone, and the Inbox and Help in the channel's header."
+msgstr "Если выключено, остаётся системный заголовок окна, а входящие и справка переходят в заголовок канала."
+
+msgid "Off, a slim bar keeps only the window's buttons, and the Inbox and Help go to the channel's header."
+msgstr "Если выключено, на узкой панели остаются только кнопки окна, а входящие и справка переходят в заголовок канала."
+
+msgid "A or +"
+msgstr "A или +"
+
+msgid "U or Alt + Enter"
+msgstr "U или Alt + Enter"

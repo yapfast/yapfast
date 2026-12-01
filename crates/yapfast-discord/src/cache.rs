@@ -1526,11 +1526,13 @@ mod tests {
         let packs = vec![crate::stickers::Collection {
             id: "1".into(),
             name: "Wumpus".into(),
+            cover: String::new(),
             stickers: vec![crate::stickers::Sticker {
                 id: "10".into(),
                 name: "Wave".into(),
                 format: 1,
                 unavailable: false,
+                tags: String::new(),
             }],
         }];
         write_packs(&file, packs.clone());

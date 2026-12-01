@@ -854,6 +854,18 @@ impl crate::look::Look<'_> {
         light: Light,
         press: M,
     ) -> Element<'a, M> {
+        self.context_item_keyed(item, None, light, press)
+    }
+
+    /// A context menu's row with the key that chooses it at its end, in the
+    /// muted ink, as Slack's message menu shows them.
+    pub fn context_item_keyed<'a, M: Clone + 'a>(
+        self,
+        item: Item<'a>,
+        keys: Option<std::borrow::Cow<'a, str>>,
+        light: Light,
+        press: M,
+    ) -> Element<'a, M> {
         let iconic = item.icon.is_some() || matches!(item.check, Check::Current | Check::Box(_));
         let height = if item.subtitle.is_some() {
             51.0
@@ -864,7 +876,7 @@ impl crate::look::Look<'_> {
         } else {
             ITEM
         };
-        let row = self.menu_item_sized(item, light, press, height);
+        let row = self.menu_row(item, None, keys, light, press, height);
         if iconic {
             row
         } else {
@@ -881,7 +893,7 @@ impl crate::look::Look<'_> {
         press: M,
         height: f32,
     ) -> Element<'a, M> {
-        self.menu_row(item, None, light, press, height)
+        self.menu_row(item, None, None, light, press, height)
     }
 
     /// A row that opens its choices, with the one chosen now after its
@@ -894,13 +906,14 @@ impl crate::look::Look<'_> {
         light: Light,
         press: M,
     ) -> Element<'a, M> {
-        self.menu_row(item, Some(value), light, press, ITEM)
+        self.menu_row(item, Some(value), None, light, press, ITEM)
     }
 
     fn menu_row<'a, M: Clone + 'a>(
         self,
         item: Item<'a>,
         value: Option<std::borrow::Cow<'a, str>>,
+        keys: Option<std::borrow::Cow<'a, str>>,
         light: Light,
         press: M,
         height: f32,
@@ -965,6 +978,15 @@ impl crate::look::Look<'_> {
                 .clip(true),
             ),
         };
+        if let Some(keys) = keys {
+            face = face.push(
+                text(keys)
+                    .size(12.0)
+                    .font(MEDIUM)
+                    .color(theme.muted)
+                    .wrapping(text::Wrapping::None),
+            );
+        }
         if let Check::Box(ticked) = item.check {
             face = face.push(self.checkbox(ticked, lit));
         }

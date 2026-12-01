@@ -27,6 +27,18 @@ on Linux and WASAPI on Windows, and libwebrtc's processing module; see the
 davey's change for Go Live groups is described in
 `vendor/davey/README.yapfast.md`.
 
+As Discord's client does, Yapfast fetches Discord's RTC probe addresses 1 to
+31 seconds after connecting and every 6 hours after, and measures UDP
+round-trip time in parallel when its ranking is missing, over an hour old,
+or the regions offered changed. It ranks responding regions by the median
+of up to three probes per region, for up to 8 regions, and keeps the ranking
+for the whole run. Each voice state update in a channel names the ranking,
+followed by unmeasured regions from READY's geographic order, or that order
+alone until there is a ranking, as `preferred_region` and
+`preferred_regions`. Joining never waits for measurements. Discord assigns
+the endpoint and applies channel overrides or an ongoing call's existing
+allocation.
+
 Discord may move a call to another voice server, saying so with a new
 `VOICE_SERVER_UPDATE` while the call is connected. Yapfast connects the call
 there and it goes on. The old server may drop the connection before that
@@ -248,6 +260,19 @@ that server assignment. Leaving or moving the call interrupts recovery.
 A connection that stays up for a minute resets the retry limit.
 
 ### Playing what others say
+
+In an active Discord DM or group DM call, the call's details (the signal)
+show its Region on the Connection tab: Automatic until someone changes the
+call's region, then that region, with a menu that lets participants choose
+another region for the entire call. Copy diagnostics includes it. Discord's
+client keeps this in the call's More menu, which Yapfast doesn't have.
+
+On Windows and Linux, Voice & Video settings can request network priority for
+outgoing Discord call packets. Voice and camera share this socket. Go Live
+uses a separate connection. The setting is off by default and takes effect
+when a new call connection opens. Windows uses qWAVE and Linux
+marks the packets with DSCP 46. The call continues normally if the OS
+rejects the request. Network equipment decides whether to honor the priority.
 
 Received audio waits in a jitter buffer per speaker (`Speaker` in
 `call_connection.rs`). Playing starts once 60 ms has arrived, and each 20 ms

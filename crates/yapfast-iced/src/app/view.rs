@@ -528,6 +528,10 @@ impl App {
                 Layer::LinkDialog,
                 crate::link_dialogs::view(&self.link_dialogs, self.ctx()),
             ),
+            (
+                Layer::Boosts,
+                crate::sidebar::boosts::view(&self.sidebar, self.ctx()),
+            ),
         ] {
             if let Some(dialog) = dialog {
                 layers = layers.push(self.popup(L(layer), dialog));

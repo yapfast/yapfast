@@ -739,7 +739,7 @@ impl<'a> super::View<'a> {
     /// screens' rows are `tall`, Discord's 38 px with its own greys.
     pub(super) fn link_row(
         self,
-        (id, icon, label): (&'static str, Icon, &'a str),
+        (id, icon, label): (&'static str, Icon, impl Into<std::borrow::Cow<'a, str>>),
         selected: bool,
         badge: &str,
         message: Message,
@@ -766,7 +766,7 @@ impl<'a> super::View<'a> {
         };
         let mut face = row![
             self.cx.look.glyph(icon, 20, icon_ink),
-            text(label)
+            text(label.into())
                 .size(theme.type_size("body", 15.0))
                 .font(theme.font("body", MEDIUM))
                 .color(ink)

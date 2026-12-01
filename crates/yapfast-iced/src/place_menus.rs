@@ -221,10 +221,16 @@ fn place_menu(
 /// The header's bell: the open channel's mute and levels, under the
 /// button.
 pub fn open_bell(app: &mut App, at: Point) -> Task<Message> {
-    let core = &app.client.app;
-    let Some(room) = core.state.selected.clone() else {
+    let Some(room) = app.client.app.state.selected.clone() else {
         return Task::none();
     };
+    open_bell_for(app, room, at)
+}
+
+/// A channel's mute and levels at `at`, as the header's bell and the
+/// inbox's Notification Settings open them.
+pub fn open_bell_for(app: &mut App, room: String, at: Point) -> Task<Message> {
+    let core = &app.client.app;
     let Some(settings) = core.notifications(&room) else {
         return Task::none();
     };
@@ -292,6 +298,10 @@ pub fn open_events_menu(app: &mut App, server: &str, at: Point) -> Task<Message>
 
 /// A place's menu row was chosen.
 pub fn choose_place(app: &mut App, place: String, choice: MenuChoice) -> Task<Message> {
+    // The header's server's boosts, which its dialog shows.
+    if choice == MenuChoice::ServerBoost {
+        return crate::sidebar::update(app, crate::sidebar::Event::Boosts(true));
+    }
     let action = match choice {
         MenuChoice::AddFavorite | MenuChoice::RemoveFavorite => Action::FavoriteChannel {
             room: place,
@@ -918,6 +928,8 @@ pub fn group_of(choice: MenuChoice) -> u8 {
         MenuChoice::DeleteChannel | MenuChoice::LeaveServer | MenuChoice::LeaveGroup => 7,
         // A group of its own, as in Discord's menus.
         MenuChoice::AddFavorite | MenuChoice::RemoveFavorite => 11,
+        // Above the rest, as in Discord's server dropdown.
+        MenuChoice::ServerBoost => 12,
         _ => 0,
     }
 }
@@ -941,6 +953,7 @@ pub fn icon(choice: MenuChoice) -> Icon {
         C::LeaveGroup | C::LeaveServer | C::LeaveThread => Icon::LogOut,
         C::Apps => Icon::Slash,
         C::ServerSettings => Icon::Settings,
+        C::ServerBoost => Icon::Gem,
         C::Unfriend => Icon::UserMinus,
         C::Ignore | C::Unignore | C::HideMuted | C::RemoveFromChannelList | C::UnfollowCategory => {
             Icon::EyeOff
@@ -1050,5 +1063,6 @@ pub fn label(choice: MenuChoice) -> &'static str {
         MenuChoice::LeaveThread => crate::i18n::tr_mark!("Leave thread"),
         MenuChoice::EditServerProfile => crate::i18n::tr_mark!("Edit server profile"),
         MenuChoice::ServerSettings => crate::i18n::tr_mark!("Server settings"),
+        MenuChoice::ServerBoost => crate::i18n::tr_mark!("Server Boost"),
     }
 }
