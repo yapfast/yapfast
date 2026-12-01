@@ -137,7 +137,22 @@ pub(super) fn command(
                         .iter()
                         .map(|held| {
                             let notifications = &held.marks.notifications;
+                            // What its rail icon would count unmuted: every
+                            // channel this account may read, threads too.
+                            let (unread, mentions) = held
+                                .channels()
+                                .filter(|channel| {
+                                    channel.marks.access != yapfast_discord::ready::Access::Hidden
+                                })
+                                .fold((0u64, 0u64), |(unread, mentions), channel| {
+                                    (
+                                        unread + u64::from(channel.marks.unread),
+                                        mentions + channel.marks.mentions,
+                                    )
+                                });
                             yapfast_plugin_api::call::ServerView {
+                                unread,
+                                mentions,
                                 id: held.server.id.clone(),
                                 name: held.server.name.clone(),
                                 icon: held.server.icon.as_ref().map(|icon| {

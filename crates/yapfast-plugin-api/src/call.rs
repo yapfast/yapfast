@@ -2194,6 +2194,19 @@ pub struct ServerView {
     /// aren't in it.
     #[serde(default)]
     pub permissions: String,
+    /// Its channels this account hasn't read, counted as its rail icon
+    /// counts them (a channel says 1 for any, as Discord says whether, not
+    /// how many), and the messages there that mention it, as the badge on
+    /// its icon counts them; each left out at none, and counted whether or
+    /// not the server is muted (a muted server's icon shows neither).
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub unread: u64,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub mentions: u64,
+}
+
+fn is_zero_u64(value: &u64) -> bool {
+    *value == 0
 }
 
 /// One of `people.friends`' or `people.blocked`' answers.
