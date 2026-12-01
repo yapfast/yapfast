@@ -430,9 +430,396 @@ impl<M> Hooks<M> for Dim {
     }
 }
 
+/// A scalar transition kept in the widget tree. Rebuilds only retarget it
+/// when the input changes. Redraws stop when it reaches the target.
+pub fn transition<'a, M: 'a>(
+    child: impl Into<Element<'a, M>>,
+    target: f32,
+    duration: Duration,
+    curve: crate::theme::Curve,
+    paint: impl Fn(f32, &mut Renderer, At, &mut dyn FnMut(&mut Renderer)) + 'a,
+) -> Element<'a, M> {
+    Wrap::new(
+        child,
+        Transition {
+            target,
+            duration,
+            curve,
+            paint,
+        },
+    )
+    .into()
+}
+
+#[derive(Default)]
+struct TransitionState {
+    from: f32,
+    target: Option<f32>,
+    start: Option<Instant>,
+}
+
+struct Transition<F> {
+    target: f32,
+    duration: Duration,
+    curve: crate::theme::Curve,
+    paint: F,
+}
+
+impl<F> Transition<F> {
+    fn value(&self, state: &TransitionState, now: Instant) -> f32 {
+        let Some(start) = state.start.filter(|_| !self.duration.is_zero()) else {
+            return state.target.unwrap_or(self.target);
+        };
+        let t = now.saturating_duration_since(start).as_secs_f32() / self.duration.as_secs_f32();
+        let target = state.target.unwrap_or(self.target);
+        if t >= 1.0 {
+            return target;
+        }
+        let progress = ThemeMotion {
+            curve: self.curve,
+            ..ThemeMotion::default()
+        }
+        .ease(t);
+        state.from + (target - state.from) * progress
+    }
+}
+
+impl<M, F> Hooks<M> for Transition<F>
+where
+    F: Fn(f32, &mut Renderer, At, &mut dyn FnMut(&mut Renderer)),
+{
+    type State = TransitionState;
+
+    fn diff(&self, state: &mut Self::State) {
+        if state.target != Some(self.target) {
+            let now = Instant::now();
+            state.from = self.value(state, now);
+            state.start = state.target.map(|_| now);
+            state.target = Some(self.target);
+        }
+        if self.duration.is_zero() {
+            state.start = None;
+        }
+    }
+
+    fn update(
+        &mut self,
+        state: &mut Self::State,
+        event: &iced::Event,
+        _at: At,
+        shell: &mut Shell<'_, M>,
+        child: &mut Inner<'_, '_, M>,
+    ) {
+        <Self as Hooks<M>>::diff(self, state);
+        if let iced::Event::Window(window::Event::RedrawRequested(now)) = event
+            && let Some(start) = state.start
+        {
+            if now.saturating_duration_since(start) < self.duration {
+                shell.request_redraw();
+            } else {
+                state.start = None;
+            }
+        }
+        child.update(shell);
+    }
+
+    fn draw(
+        &self,
+        state: &Self::State,
+        renderer: &mut Renderer,
+        at: At,
+        child: &mut dyn FnMut(&mut Renderer),
+    ) {
+        let value = if state.start.is_some() {
+            self.value(state, Instant::now())
+        } else {
+            self.target
+        };
+        (self.paint)(value, renderer, at, child);
+    }
+}
+
+pub const SPRING: Duration = Duration::from_millis(250);
+pub const FADE: Duration = Duration::from_millis(180);
+
+pub fn duration(enabled: bool, duration: Duration) -> Duration {
+    if enabled { duration } else { Duration::ZERO }
+}
+
+pub fn pop<'a, M: 'a>(
+    child: impl Into<Element<'a, M>>,
+    count: &str,
+    enabled: bool,
+) -> Element<'a, M> {
+    let count = count.trim_end_matches('+').parse().unwrap_or(0);
+    Wrap::new(child, Pop { count, enabled }).into()
+}
+
+struct Pop {
+    count: u64,
+    enabled: bool,
+}
+
+#[derive(Default)]
+struct PopState {
+    count: Option<u64>,
+    start: Option<Instant>,
+}
+
+impl<M> Hooks<M> for Pop {
+    type State = PopState;
+
+    fn diff(&self, state: &mut Self::State) {
+        if !self.enabled {
+            state.start = None;
+        } else if state.count.is_some_and(|old| self.count > old) {
+            state.start = Some(Instant::now());
+        }
+        state.count = Some(self.count);
+    }
+
+    fn update(
+        &mut self,
+        state: &mut Self::State,
+        event: &iced::Event,
+        _at: At,
+        shell: &mut Shell<'_, M>,
+        child: &mut Inner<'_, '_, M>,
+    ) {
+        <Self as Hooks<M>>::diff(self, state);
+        if let iced::Event::Window(window::Event::RedrawRequested(now)) = event
+            && let Some(start) = state.start
+        {
+            if now.saturating_duration_since(start) < FADE {
+                shell.request_redraw();
+            } else {
+                state.start = None;
+            }
+        }
+        child.update(shell);
+    }
+
+    fn draw(
+        &self,
+        state: &Self::State,
+        renderer: &mut Renderer,
+        at: At,
+        child: &mut dyn FnMut(&mut Renderer),
+    ) {
+        let Some(start) = state.start else {
+            child(renderer);
+            return;
+        };
+        let t = (start.elapsed().as_secs_f32() / FADE.as_secs_f32()).min(1.0);
+        let scale = 1.0 + 0.23 * (std::f32::consts::PI * t).sin();
+        let centre = at.child.center();
+        renderer.with_transformation(
+            Transformation::translate(centre.x, centre.y)
+                * Transformation::scale(scale)
+                * Transformation::translate(-centre.x, -centre.y),
+            child,
+        );
+    }
+}
+
+/// Reveals the new content after loading while preserving its layout.
+pub fn loaded<'a, M: 'a>(
+    child: impl Into<Element<'a, M>>,
+    ready: bool,
+    ground: Color,
+    enabled: bool,
+    placeholder: impl Fn(&mut Renderer, iced::Rectangle, f32) + 'a,
+) -> Element<'a, M> {
+    transition(
+        child,
+        f32::from(ready),
+        duration(enabled && ready, FADE),
+        crate::theme::Curve::EaseOut,
+        move |shown, renderer, at, child| {
+            child(renderer);
+            if ready && shown < 1.0 {
+                cover(renderer, at.bounds, at.viewport, ground, 1.0 - shown);
+                placeholder(renderer, at.bounds, 1.0 - shown);
+            }
+        },
+    )
+}
+
+/// A static skeleton uses the same paint as the outgoing placeholder.
+pub fn skeleton<'a, M: 'a>(
+    paint: impl Fn(&mut Renderer, iced::Rectangle, f32) + 'a,
+) -> Element<'a, M> {
+    transition(
+        iced::widget::Space::new()
+            .width(iced::Length::Fill)
+            .height(iced::Length::Fill),
+        1.0,
+        Duration::ZERO,
+        crate::theme::Curve::Linear,
+        move |_, renderer, at, _| paint(renderer, at.bounds, 1.0),
+    )
+}
+
+pub fn rounded_quad(
+    renderer: &mut Renderer,
+    bounds: iced::Rectangle,
+    radius: f32,
+    ink: Color,
+    opacity: f32,
+) {
+    renderer.fill_quad(
+        renderer::Quad {
+            bounds,
+            border: iced::Border::default().rounded(radius),
+            ..Default::default()
+        },
+        Color {
+            a: ink.a * opacity,
+            ..ink
+        },
+    );
+}
+
+/// `ground` over what's drawn in `bounds` so far, where `viewport` shows
+/// it, in a layer of its own: within a layer iced draws every quad before
+/// the pictures and text, and a list in a scrollable draws in a layer of
+/// its own, so a quad in the same layer would land under what it's meant
+/// to cover. A layer clips to its own bounds only, hence the viewport.
+pub fn cover(
+    renderer: &mut Renderer,
+    bounds: iced::Rectangle,
+    viewport: iced::Rectangle,
+    ground: Color,
+    opacity: f32,
+) {
+    let Some(shown) = bounds.intersection(&viewport) else {
+        return;
+    };
+    renderer.with_layer(shown, |renderer| {
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds,
+                ..Default::default()
+            },
+            Color {
+                a: ground.a * opacity,
+                ..ground
+            },
+        );
+    });
+}
+
+/// A transition that starts when data changes rather than when a row enters
+/// the widget tree. Retiring rows stop taking events immediately.
+pub fn timed_fade<'a, M: Clone + 'a>(
+    child: impl Into<Element<'a, M>>,
+    started: Instant,
+    ground: Color,
+    leaving: bool,
+    finished: Option<M>,
+) -> Element<'a, M> {
+    Wrap::new(
+        child,
+        TimedFade {
+            started,
+            ground,
+            leaving,
+            finished,
+        },
+    )
+    .into()
+}
+
+struct TimedFade<M> {
+    started: Instant,
+    ground: Color,
+    leaving: bool,
+    finished: Option<M>,
+}
+
+impl<M: Clone> Hooks<M> for TimedFade<M> {
+    type State = Stateless;
+
+    fn update(
+        &mut self,
+        _: &mut Stateless,
+        event: &iced::Event,
+        _: At,
+        shell: &mut Shell<'_, M>,
+        child: &mut Inner<'_, '_, M>,
+    ) {
+        if let iced::Event::Window(window::Event::RedrawRequested(now)) = event {
+            if now.saturating_duration_since(self.started) < FADE {
+                shell.request_redraw();
+            } else if let Some(finished) = self.finished.take() {
+                shell.publish(finished);
+            }
+        }
+        if !self.leaving {
+            child.update(shell);
+        }
+    }
+
+    fn draw(
+        &self,
+        _: &Stateless,
+        renderer: &mut Renderer,
+        at: At,
+        draw: &mut dyn FnMut(&mut Renderer),
+    ) {
+        let t = (self.started.elapsed().as_secs_f32() / FADE.as_secs_f32()).min(1.0);
+        if self.leaving && t >= 1.0 {
+            return;
+        }
+        draw(renderer);
+        let opacity = if self.leaving { t } else { (1.0 - t).powi(2) };
+        if opacity > 0.0 && self.ground.a > 0.0 {
+            cover(renderer, at.bounds, at.viewport, self.ground, opacity);
+        }
+    }
+
+    fn interaction(&self, _: &Stateless, _: At, child: mouse::Interaction) -> mouse::Interaction {
+        if self.leaving {
+            mouse::Interaction::None
+        } else {
+            child
+        }
+    }
+
+    fn overlays(&self) -> bool {
+        !self.leaving
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scalar_remembers_its_target_and_snaps_with_reduce_motion() {
+        let mut transition = Transition {
+            target: 0.0,
+            duration: SPRING,
+            curve: crate::theme::Curve::Spring,
+            paint: |_: f32, _: &mut Renderer, _: At, _: &mut dyn FnMut(&mut Renderer)| {},
+        };
+        let mut state = TransitionState::default();
+        <_ as Hooks<()>>::diff(&transition, &mut state);
+        assert!(state.start.is_none());
+
+        transition.target = 1.0;
+        <_ as Hooks<()>>::diff(&transition, &mut state);
+        let start = state.start.expect("a changed target starts motion");
+        assert_eq!(transition.value(&state, start), 0.0);
+        assert!(transition.value(&state, start + SPRING * 2 / 3) > 1.0);
+        assert_eq!(transition.value(&state, start + SPRING), 1.0);
+        <_ as Hooks<()>>::diff(&transition, &mut state);
+        assert_eq!(state.start, Some(start), "same target keeps its clock");
+
+        transition.duration = Duration::ZERO;
+        <_ as Hooks<()>>::diff(&transition, &mut state);
+        assert!(state.start.is_none());
+    }
 
     #[test]
     fn a_popup_opens_eased_out_over_its_duration() {

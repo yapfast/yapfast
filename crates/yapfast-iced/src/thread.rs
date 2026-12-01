@@ -886,7 +886,12 @@ pub fn aside_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> 
     ];
     let body = column![
         panel_head(ctx, head),
-        aside_list(ctx, aside),
+        crate::timeline::view::reveal_messages(
+            ctx,
+            aside_list(ctx, aside),
+            aside.ready || !aside.messages.is_empty(),
+            true,
+        ),
         aside_composer(ctx, aside),
     ];
     Some(panel(ctx, body.into()))

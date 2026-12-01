@@ -98,6 +98,7 @@ pub mod voice;
 pub mod voice_demo;
 #[cfg(feature = "discord")]
 mod voice_message;
+pub mod voice_modules;
 pub mod voice_roster;
 pub mod volume;
 pub mod zoom;

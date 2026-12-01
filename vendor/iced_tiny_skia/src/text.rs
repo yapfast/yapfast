@@ -25,7 +25,7 @@ impl Pipeline {
         Pipeline {
             glyph_cache: GlyphCache::new(),
             cache: RefCell::new(Cache::new()),
-            swash: cosmic_text::SwashCache::new(),
+            swash: cosmic_text::SwashCache::for_window(true),
         }
     }
 
@@ -213,9 +213,10 @@ fn draw(
                 transformation.scale_factor(),
             );
 
+            let glyph_color = glyph.color_opt.map(from_color).unwrap_or(color);
             if let Some((buffer, placement)) = glyph_cache.allocate(
                 physical_glyph.cache_key,
-                glyph.color_opt.map(from_color).unwrap_or(color),
+                glyph_color,
                 font_system,
                 swash,
             ) {
@@ -225,22 +226,40 @@ fn draw(
                         .map(|c| c.a() as f32 / 255.0)
                         .unwrap_or(1.0);
 
-                // Yapfast port: copied in directly; see `crate::blit`.
-                crate::blit::blit(
-                    buffer,
-                    placement.width,
-                    placement.height,
-                    physical_glyph.x + placement.left,
-                    physical_glyph.y - placement.top
-                        + (run.line_y * transformation.scale_factor()).round()
-                            as i32,
-                    clip_bounds,
-                    None,
-                    [0.0; 4],
-                    (opacity.clamp(0.0, 1.0) * 256.0) as u32,
-                    false,
-                    pixels,
-                );
+                let x = physical_glyph.x + placement.left;
+                let y = physical_glyph.y - placement.top
+                    + (run.line_y * transformation.scale_factor()).round() as i32;
+                let opacity = (opacity.clamp(0.0, 1.0) * 256.0) as u32;
+
+                match buffer {
+                    GlyphPixels::Premultiplied(data) => crate::blit::blit(
+                        bytemuck::cast_slice(data),
+                        placement.width,
+                        placement.height,
+                        x,
+                        y,
+                        clip_bounds,
+                        None,
+                        [0.0; 4],
+                        opacity,
+                        false,
+                        pixels,
+                    ),
+                    GlyphPixels::Subpixel(mask) => {
+                        let [r, g, b, _] = glyph_color.into_rgba8();
+                        crate::blit::subpixel(
+                            mask,
+                            placement.width,
+                            placement.height,
+                            x,
+                            y,
+                            clip_bounds,
+                            [b, g, r],
+                            opacity,
+                            pixels,
+                        );
+                    }
+                }
             }
         }
     }
@@ -252,11 +271,18 @@ fn from_color(color: cosmic_text::Color) -> Color {
     Color::from_rgba8(r, g, b, a as f32 / 255.0)
 }
 
+#[derive(Debug, Clone)]
+enum GlyphPixels {
+    Premultiplied(Vec<u32>),
+    Subpixel(Vec<u8>),
+}
+
 #[derive(Debug, Clone, Default)]
 struct GlyphCache {
+    subpixel: bool,
     entries: FxHashMap<
         (cosmic_text::CacheKey, [u8; 3]),
-        (Vec<u32>, cosmic_text::Placement),
+        (GlyphPixels, cosmic_text::Placement),
     >,
     recently_used: FxHashSet<(cosmic_text::CacheKey, [u8; 3])>,
     trim_count: usize,
@@ -267,7 +293,10 @@ impl GlyphCache {
     const CAPACITY_LIMIT: usize = 16 * 1024;
 
     fn new() -> Self {
-        GlyphCache::default()
+        Self {
+            subpixel: cosmic_text::window_font_smoothing() == cosmic_text::FontSmoothing::Subpixel,
+            ..Self::default()
+        }
     }
 
     fn allocate(
@@ -276,9 +305,10 @@ impl GlyphCache {
         color: Color,
         font_system: &mut cosmic_text::FontSystem,
         swash: &mut cosmic_text::SwashCache,
-    ) -> Option<(&[u8], cosmic_text::Placement)> {
+    ) -> Option<(&GlyphPixels, cosmic_text::Placement)> {
         let [r, g, b, _a] = color.into_rgba8();
-        let key = (cache_key, [r, g, b]);
+        // In LCD mode, cached masks and color glyphs are independent of text color.
+        let key = (cache_key, if self.subpixel { [0; 3] } else { [r, g, b] });
 
         if let hash_map::Entry::Vacant(entry) = self.entries.entry(key) {
             // TODO: Outline support
@@ -291,10 +321,9 @@ impl GlyphCache {
                 return None;
             }
 
-            let mut buffer = vec![0u32; glyph_size];
-
-            match image.content {
+            let buffer = match image.content {
                 cosmic_text::SwashContent::Mask => {
+                    let mut buffer = vec![0u32; glyph_size];
                     let mut i = 0;
 
                     // TODO: Blend alpha
@@ -314,8 +343,10 @@ impl GlyphCache {
                             i += 1;
                         }
                     }
+                    GlyphPixels::Premultiplied(buffer)
                 }
                 cosmic_text::SwashContent::Color => {
+                    let mut buffer = vec![0u32; glyph_size];
                     let mut i = 0;
 
                     for _y in 0..image.placement.height {
@@ -334,11 +365,10 @@ impl GlyphCache {
                             i += 4;
                         }
                     }
+                    GlyphPixels::Premultiplied(buffer)
                 }
-                cosmic_text::SwashContent::SubpixelMask => {
-                    // TODO
-                }
-            }
+                cosmic_text::SwashContent::SubpixelMask => GlyphPixels::Subpixel(image.data),
+            };
 
             let _ = entry.insert((buffer, image.placement));
         }
@@ -346,7 +376,7 @@ impl GlyphCache {
         let _ = self.recently_used.insert(key);
 
         self.entries.get(&key).map(|(buffer, placement)| {
-            (bytemuck::cast_slice(buffer.as_slice()), *placement)
+            (buffer, *placement)
         })
     }
 
