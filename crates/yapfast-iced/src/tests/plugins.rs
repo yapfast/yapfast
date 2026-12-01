@@ -2115,6 +2115,112 @@ fn reviewing(app: &mut App, review: yapfast_core::plugins::page::Review) {
     }
 }
 
+/// The window as drawn now, and what of it lies in `area` (RGBA, rows
+/// of the picture drawn at twice the size).
+fn drawn_area(app: &App, area: iced::Rectangle) -> Vec<u8> {
+    // A card grows open for a moment after its layer appears: drawn once,
+    // then again when it is open.
+    let mut ui = Simulator::with_size(Settings::default(), app.shell.frame, app.view());
+    let _ = super::drawn(&mut ui);
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    let mut ui = Simulator::with_size(Settings::default(), app.shell.frame, app.view());
+    let (width, _, rgba) = super::drawn(&mut ui);
+    let scale = 2.0;
+    let rows = (area.y * scale) as usize..((area.y + area.height) * scale) as usize;
+    let columns = (area.x * scale) as usize..((area.x + area.width) * scale) as usize;
+    rows.flat_map(|y| columns.clone().map(move |x| (y * width as usize + x) * 4))
+        .flat_map(|at| rgba[at..at + 4].to_vec())
+        .collect()
+}
+
+/// Every plugin dialog has its own ground, the raised one, whatever the
+/// theme: under a theme that sets its own raised colour as under the stock
+/// look, the install review and the permission question are cards, not
+/// words over the settings and chat behind them.
+#[test]
+fn plugin_dialogs_have_a_ground_under_every_theme() {
+    use crate::settings::Event;
+    use yapfast_core::plugins::page::Review;
+    let review = || Review {
+        id: "org.example.sample-1".into(),
+        name: "Word Filter".into(),
+        version: "1.1.0".into(),
+        authors: vec!["Ada".into()],
+        description: "Hides words you'd rather not read.".into(),
+        capabilities: vec!["messages.read".into()],
+        reviewed: true,
+        source: "https://codeberg.org/ada/word-filter".into(),
+        ..Review::default()
+    };
+    let ask = || yapfast_core::application::plugins::PowerfulAsk {
+        plugin: yapfast_plugin_api::PluginId::parse("com.example.voice").expect("an id"),
+        name: "Voice Messages".into(),
+        capability: yapfast_plugin_api::capability::Capability::Microphone,
+        sentence: "Records your microphone when it asks.".into(),
+    };
+    let themes = [
+        ("stock", super::preview()),
+        (
+            "installed",
+            super::themed(
+                serde_json::json!({ "colours": { "raised": "#7a2a3a", "accent": "#5cff85" } }),
+                &[],
+            ),
+        ),
+    ];
+    for (name, (mut app, _folder)) in themes {
+        for dialog in ["review", "ask", "delete"] {
+            if dialog == "review" {
+                reviewing(&mut app, review());
+            } else if dialog == "delete" {
+                // A dialog of the window's own, drawn by the kit alone.
+                app.client.app.state.plugin_powerful = None;
+                app.client.app.state.confirm_delete = Some("a-message".into());
+                let _ = app.sync();
+            } else {
+                if let Some(settings) = app.win.settings.get() {
+                    settings.plugins.forget();
+                }
+                app.client.app.plugin_page.find = yapfast_core::plugins::page::Find::Idle;
+                let _ = app.update(crate::app::settings(Event::Close));
+                app.client
+                    .dispatch(yapfast_core::application::Action::SelectRoom(
+                        "general".into(),
+                    ));
+                let _ = app.sync();
+                app.client.app.state.plugin_powerful = Some(ask());
+            }
+            // A strip down the card's left padding, clear of words once the
+            // card is open: all of it is the raised ground, none of what
+            // lies behind the dialog.
+            let frame = app.shell.frame;
+            // Where the card ends and how tall it is differ with the
+            // dialog.
+            let (inside, half) = match dialog {
+                "review" => (255.0, 90.0),
+                "ask" => (215.0, 90.0),
+                _ => (215.0, 30.0),
+            };
+            let area = iced::Rectangle {
+                x: frame.width / 2.0 - inside,
+                y: frame.height / 2.0 - half,
+                width: 6.0,
+                height: half * 2.0,
+            };
+            let strip = drawn_area(&app, area);
+            let raised = app.ctx().look.theme.raised;
+            let want = [raised.r, raised.g, raised.b].map(|c| (c * 255.0).round() as u8);
+            assert!(
+                strip
+                    .chunks(4)
+                    .all(|pixel| pixel[..3].iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 2)),
+                "{name} {dialog}: the dialog's ground isn't the raised {want:?} (first {:?})",
+                &strip[..4]
+            );
+        }
+    }
+}
+
 /// A review is a dialog over Settings: the plugin, who made it, what it can do
 /// and where it's from, with Cancel and Install; an update's says Update and
 /// what changed; Escape cancels it.
