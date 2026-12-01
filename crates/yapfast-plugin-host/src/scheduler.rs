@@ -2278,8 +2278,8 @@ fn deadline_fault(what: &str) -> Fault {
 const USAGE_EVERY: Duration = Duration::from_secs(1);
 
 /// The processor time this thread has taken, which is the guest's while a
-/// worker runs one call: on Linux the thread's own clock, elsewhere the wall
-/// clock since the helper started.
+/// worker runs one call: the thread's own clock on Linux and Windows,
+/// elsewhere the wall clock since the helper started.
 fn thread_cpu() -> Duration {
     #[cfg(target_os = "linux")]
     {
@@ -2299,7 +2299,37 @@ fn thread_cpu() -> Duration {
             u32::try_from(now.tv_nsec).unwrap_or(0),
         )
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::FILETIME;
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadTimes};
+        let mut times: [FILETIME; 4] = [FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        }; 4];
+        let [creation, exit, kernel, user] = &mut times;
+        // SAFETY: four FILETIMEs the call writes, for the pseudo-handle of
+        // the calling thread; a failure leaves them zero, which charges
+        // nothing.
+        let failed = unsafe {
+            GetThreadTimes(
+                GetCurrentThread(),
+                &raw mut *creation,
+                &raw mut *exit,
+                &raw mut *kernel,
+                &raw mut *user,
+            )
+        } == 0;
+        if failed {
+            return Duration::ZERO;
+        }
+        let ticks = |time: &FILETIME| {
+            (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime)
+        };
+        // Both in 100-nanosecond units.
+        Duration::from_nanos((ticks(kernel) + ticks(user)).saturating_mul(100))
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         static STARTED: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
         STARTED.elapsed()

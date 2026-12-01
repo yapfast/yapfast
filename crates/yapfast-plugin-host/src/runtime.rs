@@ -186,7 +186,7 @@ impl ExtismBackend {
             None => builder.with_cache_disabled(),
         };
         // Memories that count themselves, for the plugin's page.
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         {
             builder = builder.with_wasmtime_config(memory::config());
         }
