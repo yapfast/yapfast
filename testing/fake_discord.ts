@@ -264,13 +264,6 @@
 // /users/@me/guilds/{id} leaves "Server", owned by Bob, with GUILD_DELETE and
 // GUILD_MEMBER_REMOVE, and READY leaves it out until POST /_control/rejoin
 // brings her back with its GUILD_CREATE. So does joining by an invite: GET
-// GET /guilds/{id}/onboarding returns a server's onboarding prompts and
-// POST/PUT /guilds/{id}/onboarding-responses records Alice's answers and
-// dispatches GUILD_MEMBER_UPDATE with COMPLETED_ONBOARDING; GET
-// /_control/onboarding-responses lists them. GET
-// /guilds/{id}/member-verification returns the rules form and PUT
-// /guilds/{id}/requests/@me records the submission and clears `pending` via
-// GUILD_MEMBER_UPDATE; GET /_control/member-verifications lists them.
 // /invites/{code} resolves one Alice made, or "server", which lands in
 // "Server"'s #general as a vanity code would, and POST /invites/{code} joins
 // from her gateway session. GET /_control/invite-joins lists each join with
@@ -278,6 +271,13 @@
 // the next join ask for an hCaptcha, as the QR ticket's does, and POST
 // /_control/invite-form makes it answer that the server has a form to fill
 // in first.
+// GET /guilds/{id}/onboarding returns a server's onboarding prompts and
+// POST/PUT /guilds/{id}/onboarding-responses records Alice's answers and
+// dispatches GUILD_MEMBER_UPDATE with COMPLETED_ONBOARDING; GET
+// /_control/onboarding-responses lists them. GET
+// /guilds/{id}/member-verification returns the rules form and PUT
+// /guilds/{id}/requests/@me records the submission and clears `pending` via
+// GUILD_MEMBER_UPDATE; GET /_control/member-verifications lists them.
 // Authorizing Alien App from its link previews and authorizes the same
 // way: GET /oauth2/authorize shows it, POST /oauth2/authorize makes it and
 // answers the `location` to go to next, and GET
