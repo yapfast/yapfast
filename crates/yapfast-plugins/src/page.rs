@@ -862,7 +862,7 @@ pub fn capability(name: &str) -> (String, Tone) {
             Tone::Normal,
         ),
         "startup.open" => (
-            "Opens a conversation of its choice when Yapfast starts",
+            "Opens a conversation or page of its choice when Yapfast starts",
             Tone::Normal,
         ),
         "servers.arrange" => (

@@ -19,10 +19,49 @@ pub fn join(room: &str, video: bool) -> Result<()> {
     Ok(())
 }
 
+/// Mutes or unmutes this account's own microphone, as the Mute button does
+/// (unmuting undeafens too). `voice.control`.
+pub fn set_muted(muted: bool) -> Result<()> {
+    call::ok(method::VOICE_SET, serde_json::json!({ "muted": muted }))?;
+    Ok(())
+}
+
+/// Deafens or undeafens this account, as the Deafen button does (deafening
+/// mutes as well). `voice.control`.
+pub fn set_deafened(deafened: bool) -> Result<()> {
+    call::ok(
+        method::VOICE_SET,
+        serde_json::json!({ "deafened": deafened }),
+    )?;
+    Ok(())
+}
+
 /// Leaves the call this account is in; false when it was in none.
 /// `voice.control`.
 pub fn leave() -> Result<bool> {
     Ok(call::ok(method::VOICE_LEAVE, serde_json::json!({}))?
         .as_bool()
         .unwrap_or(false))
+}
+
+/// `voice.decline`, with `voice.control`: declines the call ringing in
+/// `room`, as the Decline button does. An error when nothing rings there.
+pub fn decline(room: &str) -> Result<bool> {
+    Ok(
+        call::ok(method::VOICE_DECLINE, serde_json::json!({ "room": room }))?
+            .as_bool()
+            .unwrap_or(false),
+    )
+}
+
+/// `voice.ignore_call`, with `voice.control`: `room`'s calls neither ring
+/// nor notify on this device while Yapfast runs (`ignore`), or do again. The
+/// room still shows its call and `call_incoming` is still told.
+pub fn ignore_call(room: &str, ignore: bool) -> Result<bool> {
+    Ok(call::ok(
+        method::VOICE_IGNORE_CALL,
+        serde_json::json!({ "room": room, "ignore": ignore }),
+    )?
+    .as_bool()
+    .unwrap_or(false))
 }

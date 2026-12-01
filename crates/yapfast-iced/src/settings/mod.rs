@@ -137,6 +137,28 @@ pub enum Section {
 }
 
 impl Section {
+    /// The section by the name plugins give it (`ui.open_page`'s
+    /// `settings/<section>`), none for a name that isn't one.
+    pub fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "account" => Section::Account,
+            "voice" => Section::Voice,
+            "messages" => Section::Messages,
+            "accessibility" => Section::Accessibility,
+            "notifications" => Section::Notifications,
+            "discord" => Section::Discord,
+            "sounds" => Section::Sounds,
+            "advanced" => Section::Advanced,
+            "appearance" => Section::Appearance,
+            "themes" => Section::Themes,
+            "games" => Section::Games,
+            "keybinds" => Section::Keybinds,
+            "plugins" => Section::Plugins,
+            "about" => Section::About,
+            _ => return None,
+        })
+    }
+
     /// The page as NEW tags name it, for those with tagged settings.
     fn page(self) -> Option<NewPage> {
         match self {

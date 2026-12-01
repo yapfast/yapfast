@@ -134,6 +134,7 @@ impl Session {
             tooltips,
             emoji,
             replace,
+            reactions,
         } = said;
         let tree = match tree {
             Some(value) => match serde_json::to_string(&value)
@@ -260,6 +261,18 @@ impl Session {
                 yapfast_plugin_api::message::AuthorBadge::check_all(&value)
                     .inspect_err(|refusal| {
                         tracing::warn!(%plugin, %refusal, "a plugin's author badges were refused");
+                    })
+                    .ok()
+            })
+            .unwrap_or_default();
+        // What goes on a reaction chip is about who reacted, which the plugin
+        // learned from the reactions it may already read: no capability of
+        // its own, as the author's badges have none.
+        inline.reactions = reactions
+            .and_then(|value| {
+                yapfast_plugin_api::message::ReactionChip::check_all(&value)
+                    .inspect_err(|refusal| {
+                        tracing::warn!(%plugin, %refusal, "a plugin's reaction chips were refused");
                     })
                     .ok()
             })
@@ -401,4 +414,6 @@ pub(super) struct Said {
     pub tooltips: Option<serde_json::Value>,
     pub emoji: Option<serde_json::Value>,
     pub replace: Option<serde_json::Value>,
+    /// Pictures and words on the message's reaction chips.
+    pub reactions: Option<serde_json::Value>,
 }

@@ -177,6 +177,10 @@ pub enum Effect {
     /// (`voice.set`): the window keeps and plays them as its Voice & video
     /// page does.
     VoiceSettings(VoiceChange),
+    /// A plugin opens Settings on a section, by the names `ui.open_page`
+    /// takes (`account`, `voice`, ... `about`): the window opens it as its
+    /// own button does.
+    OpenSettings(String),
 }
 
 /// What `voice.set` changed that the window keeps: each named one, the rest
@@ -468,7 +472,7 @@ pub enum News {
 mod account;
 pub(crate) mod calls;
 mod compose;
-mod events;
+pub(in crate::application) mod events;
 mod more;
 pub(crate) mod page;
 mod safe;
@@ -3072,7 +3076,7 @@ mod tests {
             usable: true,
             picture: String::new(),
         }];
-        let request = super::events::decorate_request("discord:1:2", &message);
+        let request = super::events::decorate_request("discord:1:2", &message, None);
         assert_eq!(request.author, "2222", "never the name");
         assert_eq!(request.author_name, "Bob");
         assert_eq!(request.body, "hi :pog:");

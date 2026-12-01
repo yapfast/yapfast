@@ -131,6 +131,8 @@ pub struct ChatRoom {
     pub people: Vec<VoicePerson>,
     /// Whom a Discord DM call here is ringing, other than this account.
     pub ringing: Vec<VoicePerson>,
+    /// Everyone else in a Discord group DM, by user id.
+    pub recipients: Vec<String>,
     /// A Discord DM call here is ringing this account.
     pub incoming: bool,
     /// The address of a Discord DM's picture: the other person's avatar or

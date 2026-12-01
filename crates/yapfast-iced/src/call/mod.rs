@@ -594,7 +594,13 @@ pub(crate) fn choose_suppressor(app: &mut App, suppressor: yapfast_core::noise::
 /// A call ringing this account rings until it's answered or stops.
 fn ring(app: &mut App) {
     let state = app.client.state();
-    if ringing(state).next().is_none() || state.do_not_disturb() {
+    // A room whose calls a plugin keeps quiet (`voice.ignore_call`) rings
+    // nothing; the call still shows.
+    #[cfg(feature = "plugins")]
+    let rings = ringing(state).any(|room| !state.plugin_quiet_calls.contains(&room.id));
+    #[cfg(not(feature = "plugins"))]
+    let rings = ringing(state).next().is_some();
+    if !rings || state.do_not_disturb() {
         app.call.ringer = None;
     } else if app.call.ringer.is_none() {
         app.call.ringer = yapfast_core::ring::Ringer::start(

@@ -340,7 +340,31 @@ pub fn cdn_pictures(slots: &Slots) -> Vec<String> {
             Some(source @ Source::Web { url, .. }) if source.discord_cdn() => Some(url.to_owned()),
             _ => None,
         })
+        // The avatars plugins stack on reaction chips are Discord's already.
+        .chain(slots.reaction_pictures())
         .collect()
+}
+
+/// What plugins added to one reaction chip of a message, in the order they
+/// answered: the pictures and words of each, with the plugin's name for the
+/// tooltip.
+pub fn reaction_chips<'a>(
+    slots: &'a Slots,
+    item: &'a str,
+    key: &'a str,
+) -> impl Iterator<Item = (&'a str, &'a yapfast_plugin_api::message::ReactionChip)> {
+    let names = slots.names();
+    slots.decorations(item).flat_map(move |decoration| {
+        let plugin = names
+            .get(decoration.plugin)
+            .map_or("", |name| name.name.as_str());
+        decoration
+            .inline
+            .reactions
+            .iter()
+            .filter(move |chip| chip.key == key)
+            .map(move |chip| (plugin, chip))
+    })
 }
 
 thread_local! {
@@ -1397,6 +1421,39 @@ pub fn row_line(state: &yapfast_core::application::AppState, room: &str) -> Opti
         .marks_rows()
         .then(|| slots.row_line(room).map(str::to_owned))
         .flatten()
+}
+
+/// The colour a plugin draws a row's or a category's name in (`ui.mark_row`
+/// `colour`).
+pub fn row_colour(state: &yapfast_core::application::AppState, room: &str) -> Option<u32> {
+    let slots = state.plugin_slots.as_deref()?;
+    slots.marks_rows().then(|| slots.row_colour(room)).flatten()
+}
+
+/// Whether a plugin draws a room's row as a muted channel's (`ui.mark_row`
+/// `muted`).
+pub fn row_muted(state: &yapfast_core::application::AppState, room: &str) -> bool {
+    state
+        .plugin_slots
+        .as_deref()
+        .is_some_and(|slots| slots.marks_rows() && slots.row_muted(room))
+}
+
+/// The heading a plugin groups a DM's row under on the DM home (`ui.mark_row`
+/// `section`), and whether any plugin groups DMs at all.
+pub fn row_section(state: &yapfast_core::application::AppState, room: &str) -> Option<String> {
+    let slots = state.plugin_slots.as_deref()?;
+    slots
+        .marks_rows()
+        .then(|| slots.row_section(room).map(str::to_owned))
+        .flatten()
+}
+
+pub fn sections_rows(state: &yapfast_core::application::AppState) -> bool {
+    state
+        .plugin_slots
+        .as_deref()
+        .is_some_and(|slots| slots.marks_rows() && slots.sections_rows())
 }
 
 /// Whether a plugin keeps a room's row, or someone's under it, out of the

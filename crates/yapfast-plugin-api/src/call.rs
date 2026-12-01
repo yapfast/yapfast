@@ -280,6 +280,15 @@ pub mod method {
     pub const PEOPLE_PLATFORMS: &str = "people.platforms";
     /// How links open: `ui.modify`.
     pub const UI_LINK_OPTIONS: &str = "ui.link_options";
+    /// Declines a call ringing this account, as its Decline button does:
+    /// `voice.control`.
+    pub const VOICE_DECLINE: &str = "voice.decline";
+    /// Keeps a room's calls from ringing or notifying here, for this run:
+    /// `voice.control`.
+    pub const VOICE_IGNORE_CALL: &str = "voice.ignore_call";
+    /// Opens one of Yapfast's own pages (friends, requests, DMs, favourites,
+    /// Settings): behind a click, or once at start with `startup.open`.
+    pub const UI_OPEN_PAGE: &str = "ui.open_page";
 
     /// Every name above, in the order they are declared.
     ///
@@ -288,7 +297,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 169] = [
+    pub const ALL: [&str; 172] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -458,6 +467,9 @@ pub mod method {
         COMPOSER_REPLY_PING,
         PEOPLE_PLATFORMS,
         UI_LINK_OPTIONS,
+        VOICE_DECLINE,
+        VOICE_IGNORE_CALL,
+        UI_OPEN_PAGE,
     ];
 
     /// The Spotify calls, which share one capability.
@@ -1624,6 +1636,14 @@ pub struct VoiceSet {
     /// `deepfilternet`, `rnnoise` or `off`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub noise_suppression: Option<String>,
+    /// This account's own microphone mute, as the Mute button sets it:
+    /// unmuting undeafens too, as the button does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub muted: Option<bool>,
+    /// This account's own deafen, as the Deafen button sets it: deafening
+    /// mutes as well.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deafened: Option<bool>,
 }
 
 impl VoiceSet {
@@ -1786,8 +1806,12 @@ impl SetSlot {
 /// row too, and `order` sorts it there, lowest first, before the DMs no plugin
 /// orders (it needs `ui.modify`). `name` shows in place of the room's or a
 /// category's name in the list (`ui.modify`), and `line` is the plugin's own
-/// words under a DM's name, in place of what the person is up to. A row
-/// marked with nothing at all takes the plugin's mark away.
+/// words under a DM's name, in place of what the person is up to. `colour`
+/// (`#rrggbb`, `ui.modify`) is the colour the row's or a category's name is
+/// drawn in; `muted` draws the row as a muted channel's, faded; `section`
+/// (`ui.modify`) groups a DM's row under a heading of that name on the DM
+/// home, as PinDMs' categories. A row marked with nothing at all takes the
+/// plugin's mark away.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MarkRow {
@@ -1808,11 +1832,19 @@ pub struct MarkRow {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
 }
 
 impl MarkRow {
     /// The longest name, in characters, as Discord's channel names.
     pub const NAME_CHARS: usize = 100;
+    /// The longest section heading on the DM home, in characters.
+    pub const SECTION_CHARS: usize = 32;
     /// The longest line under a DM's name, in characters.
     pub const LINE_CHARS: usize = 128;
     /// How many badges one plugin puts on one row.
@@ -2182,6 +2214,19 @@ pub struct ServerView {
     /// aren't in it.
     #[serde(default)]
     pub permissions: String,
+    /// Its channels this account hasn't read, counted as its rail icon
+    /// counts them (a channel says 1 for any, as Discord says whether, not
+    /// how many), and the messages there that mention it, as the badge on
+    /// its icon counts them; each left out at none, and counted whether or
+    /// not the server is muted (a muted server's icon shows neither).
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub unread: u64,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub mentions: u64,
+}
+
+fn is_zero_u64(value: &u64) -> bool {
+    *value == 0
 }
 
 /// One of `people.friends`' or `people.blocked`' answers.

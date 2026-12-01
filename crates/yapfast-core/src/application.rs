@@ -745,6 +745,10 @@ pub struct AppState {
     /// so under it.
     #[cfg(feature = "plugins")]
     pub plugin_sent_by: HashMap<String, String>,
+    /// The rooms whose calls plugins keep quiet on this device
+    /// (`voice.ignore_call`): no ring, no notification, the call still shown.
+    #[cfg(feature = "plugins")]
+    pub plugin_quiet_calls: std::collections::BTreeSet<String>,
     pub switch_voice: Option<String>,
     /// A stream to watch once its call connects and they show sharing in
     /// it, as clicking them in the channel list asks: the voice channel and
@@ -832,6 +836,10 @@ pub struct AppState {
     /// can tell when its own copies of them are out of date. Whatever
     /// changes either counts it.
     pub list_changes: u64,
+    /// The channel categories folded shut in the window's channel list, by
+    /// room id, as the window reports them ([`Action::FoldedCategories`]):
+    /// what plugins read as a room's `collapsed`.
+    pub folded_categories: std::collections::BTreeSet<String>,
     /// Counts changes to the people lists: [`Self::friends`],
     /// [`Self::friend_requests`], [`Self::discord_friends`],
     /// [`Self::discord_blocked`] and [`Self::pinned`], so a client can
@@ -2618,6 +2626,10 @@ pub enum Action {
         server: Option<String>,
         sound: Option<String>,
     },
+    /// The channel categories the window's list has folded shut, by room id,
+    /// every one of them: told at start and whenever one is toggled, so
+    /// plugins read the folds as a room's `collapsed`.
+    FoldedCategories(Vec<String>),
     /// Nobody has used Yapfast since then, in Unix milliseconds, or someone is
     /// using it again; and whether that may show Discord idle.
     Inactive {
@@ -4823,6 +4835,16 @@ impl Application {
                 vec![Effect::Backend(Command::Discord(
                     DiscordCommand::SetJoinSound { server, sound },
                 ))]
+            }
+            Action::FoldedCategories(folded) => {
+                let folded: std::collections::BTreeSet<String> = folded.into_iter().collect();
+                if folded != self.state.folded_categories {
+                    self.state.folded_categories = folded;
+                    // Plugins read the folds with the rooms, so the rooms
+                    // are published again.
+                    self.state.list_changes += 1;
+                }
+                vec![]
             }
             Action::Inactive { since, show_idle } => {
                 // Discord keeps it through reconnecting, so it goes even

@@ -118,6 +118,7 @@ impl Session {
                 tooltips,
                 emoji,
                 replace,
+                reactions,
             } => {
                 self.pending.remove(&frame.id);
                 self.on_decorated(
@@ -141,6 +142,7 @@ impl Session {
                         tooltips,
                         emoji,
                         replace,
+                        reactions,
                     },
                 );
                 None

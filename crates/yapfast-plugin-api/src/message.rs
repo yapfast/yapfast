@@ -398,6 +398,9 @@ pub struct Decoration {
     /// Words of the text shown as other words, on this screen only: checked
     /// with [`TextReplace::check_all`]. Needs `messages.filter` too.
     pub replace: Option<serde_json::Value>,
+    /// Pictures and words added to the message's reaction chips (who
+    /// reacted): checked with [`ReactionChip::check_all`].
+    pub reactions: Option<serde_json::Value>,
 }
 
 impl Decoration {
@@ -445,6 +448,7 @@ impl Decoration {
             tooltips: present("tooltips"),
             emoji: present("emoji"),
             replace: present("replace"),
+            reactions: present("reactions"),
         };
         if decoration.tree.is_none()
             && !decoration.hide
@@ -458,6 +462,7 @@ impl Decoration {
             && decoration.tooltips.is_none()
             && decoration.emoji.is_none()
             && decoration.replace.is_none()
+            && decoration.reactions.is_none()
         {
             return None;
         }
@@ -798,6 +803,111 @@ fn emoji_address(id: &str) -> Option<String> {
         .then(|| format!("https://cdn.discordapp.com/emojis/{id}.webp?size=48"))
 }
 
+/// `src` as a picture Yapfast fetches through its own session: a Discord CDN
+/// address as it is, `emoji:<id>` as the emoji's picture, anything else
+/// `None`.
+fn discord_picture(src: &str) -> Option<String> {
+    if let Some(id) = src.strip_prefix("emoji:") {
+        return emoji_address(id);
+    }
+    let lower = src.to_ascii_lowercase();
+    [
+        "https://cdn.discordapp.com/",
+        "https://media.discordapp.net/",
+    ]
+    .iter()
+    .any(|host| lower.starts_with(host))
+    .then(|| src.to_owned())
+    .filter(|src| web_address(src))
+}
+
+/// What a plugin adds to one of a message's reaction chips: the pictures of
+/// some of the people who reacted, drawn small and round after the count as
+/// WhoReacted draws them, a few words after those, and a line on hover.
+///
+/// ```json
+/// { "key": "👍", "avatars": ["https://cdn.discordapp.com/avatars/1/a.png"], "text": "+3", "tooltip": "Ada, Bob and 3 others" }
+/// ```
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReactionChip {
+    /// The reaction, as the message's `reactions` name it: the emoji itself
+    /// for a unicode one, `name:id` for a custom one.
+    pub key: String,
+    /// Pictures drawn in the chip, each a Discord CDN address or
+    /// `emoji:<id>`, at most [`Self::MAX_AVATARS`], overlapping as a stack of
+    /// avatars does.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub avatars: Vec<String>,
+    /// A few words after the pictures ("+3"), at most [`Self::TEXT_CHARS`].
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    /// A line shown while the pointer is on the pictures: the names.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tooltip: String,
+}
+
+impl ReactionChip {
+    /// The most chips one plugin adds to on one message.
+    pub const MAX: usize = 20;
+    /// The most pictures in one chip.
+    pub const MAX_AVATARS: usize = 8;
+    /// The most characters of a chip's words.
+    pub const TEXT_CHARS: usize = 24;
+
+    /// The addresses its pictures are fetched from, in order.
+    pub fn addresses(&self) -> impl Iterator<Item = String> + '_ {
+        self.avatars.iter().filter_map(|src| discord_picture(src))
+    }
+
+    /// A plugin's chips, checked: at most [`Self::MAX`], each naming a
+    /// reaction, with pictures from Discord addresses, short words and a
+    /// tooltip of one line.
+    pub fn check_all(value: &serde_json::Value) -> Result<Vec<Self>, String> {
+        let chips: Vec<ReactionChip> = serde_json::from_value(value.clone())
+            .map_err(|error| format!("its reaction chips: {error}"))?;
+        if chips.len() > Self::MAX {
+            return Err(format!(
+                "it decorated {} reactions, and a message takes {}",
+                chips.len(),
+                Self::MAX
+            ));
+        }
+        for chip in &chips {
+            if chip.key.is_empty() || chip.key.chars().count() > 64 {
+                return Err("a reaction chip names the reaction by its key".to_owned());
+            }
+            if chip.avatars.len() > Self::MAX_AVATARS {
+                return Err(format!(
+                    "a reaction chip holds {} pictures at most",
+                    Self::MAX_AVATARS
+                ));
+            }
+            if let Some(src) = chip
+                .avatars
+                .iter()
+                .find(|src| discord_picture(src).is_none())
+            {
+                return Err(format!(
+                    "a reaction chip's picture `{src}` isn't a Discord address or emoji:<id>"
+                ));
+            }
+            if chip.avatars.is_empty() && chip.text.is_empty() {
+                return Err("a reaction chip adds pictures or words".to_owned());
+            }
+            if chip.text.chars().count() > Self::TEXT_CHARS {
+                return Err("a reaction chip's words are too long".to_owned());
+            }
+            crate::text::check(&chip.text).map_err(|why| format!("a reaction chip: {why}"))?;
+            if !chip.tooltip.is_empty() {
+                check_tip(&chip.tooltip)
+                    .map_err(|why| format!("a reaction chip's tooltip: {why}"))?;
+            }
+        }
+        Ok(chips)
+    }
+}
+
 impl InlinePicture {
     /// The most pictures one plugin sets into one message.
     pub const MAX: usize = 16;
@@ -805,18 +915,7 @@ impl InlinePicture {
     /// The address the picture is fetched from, or `None` for a source that
     /// isn't Discord's.
     pub fn address(&self) -> Option<String> {
-        if let Some(id) = self.src.strip_prefix("emoji:") {
-            return emoji_address(id);
-        }
-        let lower = self.src.to_ascii_lowercase();
-        [
-            "https://cdn.discordapp.com/",
-            "https://media.discordapp.net/",
-        ]
-        .iter()
-        .any(|host| lower.starts_with(host))
-        .then(|| self.src.clone())
-        .filter(|src| web_address(src))
+        discord_picture(&self.src)
     }
 
     /// A plugin's pictures, checked: at most [`Self::MAX`], each from a
@@ -1044,6 +1143,33 @@ impl EmojiSwap {
 mod decoration_tests {
     use super::*;
 
+    /// A chip names a reaction and adds pictures from Discord or short words;
+    /// a wrong one is refused with the others.
+    #[test]
+    fn reaction_chips_name_a_reaction_and_hold_a_few_discord_pictures() {
+        let parsed = Decoration::parse(serde_json::json!({
+            "reactions": [{ "key": "\u{1f44d}", "avatars": ["https://cdn.discordapp.com/avatars/1/a.png", "emoji:12"], "text": "+3" }]
+        }))
+        .expect("an answer");
+        let chips = ReactionChip::check_all(parsed.reactions.as_ref().unwrap()).unwrap();
+        assert_eq!(chips.len(), 1);
+        assert_eq!(chips[0].addresses().count(), 2);
+        for wrong in [
+            serde_json::json!([{ "key": "", "text": "+3" }]),
+            serde_json::json!([{ "key": "x" }]),
+            serde_json::json!([{ "key": "x", "avatars": ["https://example.com/a.png"] }]),
+            serde_json::json!([{ "key": "x", "avatars": vec!["emoji:1"; 9] }]),
+            serde_json::json!([{ "key": "x", "text": "a".repeat(25) }]),
+            serde_json::json!([{ "key": "x", "text": "+1", "extra": 1 }]),
+        ] {
+            assert!(ReactionChip::check_all(&wrong).is_err(), "{wrong}");
+        }
+        let many: Vec<_> = (0..21)
+            .map(|n| serde_json::json!({ "key": n.to_string(), "text": "+1" }))
+            .collect();
+        assert!(ReactionChip::check_all(&serde_json::json!(many)).is_err());
+    }
+
     #[test]
     fn author_badges_are_short_and_few() {
         let parsed = Decoration::parse(serde_json::json!({ "author": [{ "text": "MOD" }] }))
@@ -1250,6 +1376,19 @@ pub struct DecorateRequest {
     /// The ids of the stickers it carries.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stickers: Vec<String>,
+    /// The row above it in the timeline, by message and by its author's id
+    /// (bare), as the timeline Yapfast keeps has them; empty for the first
+    /// row kept, or when the row above is a notice (a join, a pin).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub previous_message: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub previous_author: String,
+    /// The row starts a group: it shows its author's name and avatar, rather
+    /// than following one of the same author's within seven minutes (a reply
+    /// and a message with an app's `used` line start one too). What
+    /// BetterBlockedUsers folds a run of blocked rows by.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub first_of_group: bool,
 }
 
 /// What `yf_member_decorate` is given: someone in the open room's member list,
@@ -1435,6 +1574,9 @@ pub enum FromHelper {
         /// Emoji hidden or swapped, unchecked.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         emoji: Option<serde_json::Value>,
+        /// Pictures and words on its reaction chips, unchecked.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reactions: Option<serde_json::Value>,
     },
     /// How a plugin answered about one person, as `yf_identity` returned it, or
     /// nothing when it said nothing. The parent checks the answer, and keeps it

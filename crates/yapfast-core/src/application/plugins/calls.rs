@@ -18,7 +18,7 @@ impl Application {
     /// Each one wraps something Yapfast already does: the token, the rate
     /// limiter and the confirmation of a link stay where they are, and the
     /// plugin only names what it wants.
-    pub(super) fn plugins_call(
+    pub(in crate::application) fn plugins_call(
         &mut self,
         plugin: &yapfast_plugin_api::PluginId,
         request: crate::plugins::state::AppCall,
@@ -697,6 +697,15 @@ impl Application {
             );
         }
         let mut effects = Vec::new();
+        // Mute and deafen as the call bar's buttons do, sounds included; the
+        // deafen last, so `{ muted: false, deafened: true }` ends deafened.
+        if let Some(muted) = set.muted {
+            effects.extend(self.dispatch(AppAction::Voice(crate::voice::Command::Mute(muted))));
+        }
+        if let Some(deafened) = set.deafened {
+            effects
+                .extend(self.dispatch(AppAction::Voice(crate::voice::Command::Deafen(deafened))));
+        }
         if let Some(id) = set.microphone {
             effects.extend(self.dispatch(AppAction::Voice(crate::voice::Command::Microphone(id))));
         }

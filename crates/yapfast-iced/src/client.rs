@@ -319,6 +319,7 @@ impl Client {
             Plugin::SaveFile(ask) => self.plugin_outbox.save.push(ask),
             Plugin::OpenFile(ask) => self.plugin_outbox.open_file.push(ask),
             Plugin::VoiceSettings(change) => self.plugin_outbox.voice.push(change),
+            Plugin::OpenSettings(section) => self.plugin_outbox.open_settings.push(section),
         }
     }
 
@@ -422,4 +423,6 @@ pub struct PluginOutbox {
     /// Volumes and noise suppression plugins changed, kept and played as the
     /// Voice & video page keeps them.
     pub voice: Vec<yapfast_core::application::plugins::VoiceChange>,
+    /// Settings sections plugins asked to open (`ui.open_page`), by name.
+    pub open_settings: Vec<String>,
 }

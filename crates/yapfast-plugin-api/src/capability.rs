@@ -459,7 +459,9 @@ impl Capability {
             Capability::NotificationsIntercept => {
                 "Sees your notifications about messages and can change them, keep them back or show them through Do Not Disturb"
             }
-            Capability::StartupOpen => "Opens a conversation of its choice when Yapfast starts",
+            Capability::StartupOpen => {
+                "Opens a conversation or page of its choice when Yapfast starts"
+            }
             Capability::ServersArrange => {
                 "Can rearrange your server list and its folders, on every device you use"
             }

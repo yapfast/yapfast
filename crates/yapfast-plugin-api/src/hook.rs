@@ -203,10 +203,15 @@ pub struct NotificationPending {
     pub author: String,
     #[serde(default)]
     pub author_name: String,
+    /// What it says: in an answer, as it should say it, an empty one blank.
     #[serde(default)]
     pub title: String,
     #[serde(default)]
     pub body: String,
+    /// It shows the author's avatar; an answer's `false` leaves the picture
+    /// out, as a notification about someone unnamed should.
+    #[serde(default = "on")]
+    pub avatar: bool,
     /// It mentions the account, rather than notifying as any message there
     /// does.
     #[serde(default)]
@@ -240,6 +245,10 @@ pub struct NotificationPending {
     /// would play it, 0 to 100; none is as loud as they say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume: Option<u8>,
+}
+
+fn on() -> bool {
+    true
 }
 
 impl NotificationPending {

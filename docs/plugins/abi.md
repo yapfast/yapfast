@@ -274,6 +274,7 @@ one call with several events rather than one call each.
 | `expression_pick` | `{ "kind": "emoji"\|"sticker"\|"gif", "id": …, "name": …, "url"?: …, "inserted": … }` | `drafts.read`. The person picked an emoji, a sticker or a GIF in the picker or the `:` suggestions, in the room the event names: `id` an emoji's picker key (the emoji, or `name:id`), a sticker's or GIF's id, `url` a sticker's or GIF's address, and `inserted` whether it went into the composer rather than being sent or reacted with. A gesture for the plugins told |
 | `media_open` | `{ "kind": "image"\|"video"\|"audio"\|"voice", "message": …, "index": …, "name"?: …, "url"?: …, "width"?: …, "height"?: … }` | `media.read`. A message's picture opened in the viewer, or its video, sound file or voice message started playing (a voice message from its start), `index` the attachment's place in the message and `url` its address |
 | `message_click` | `{ "message": …, "clicks": 1\|2, "own": …, "ctrl": …, "shift": …, "alt": …, "meta": … }` | `messages.read`. The person clicked a message's row (`clicks` 1, as the button comes up) or double-clicked it (2, sent as the second button comes up, then that release as a 1 again: 1, 2, 1), on its text too, with the keys they held, `own` when it is theirs. A gesture for the plugins told, so a double-click may start an edit or a reply. The timeline listens only while a plugin does, and a click on a link, a button or a picture is that one's own |
+| `call_incoming` | `{ "room": …, "caller": "<user id>", "caller_name": …, "group": true\|false }` | A DM's or group DM's call started ringing this account; told once per call, whether or not Do Not Disturb or `voice.ignore_call` keeps it quiet, so a plugin may `voice.decline` it. `voice.read` |  |
 | `reply_start` | `{ room, message, author, author_name, own, ping }`: the message replied to (`d:<id>`), its author by id and name, whether it is the account's own, and the reply bar's @ as the reply starts | `messages.read`. The person started a reply, with Reply or a plugin's `discord.start_reply`; `composer.reply_ping` sets the @ for that reply as a click on it does |  |
 
 `voice_state` isn't coalesced: it is sent when the call changes as a whole —
@@ -377,7 +378,7 @@ and in Do Not Disturb too:
       "author_name": "Ann", "title": "Ann in #general (Friends)", "body": "hi",
       "mention": false, "direct": false, "dnd": false, "status": "online",
       "silent": false, "reply_author": "5", "reply_author_name": "Bob",
-      "show": true, "quiet": false } } }
+      "avatar": true, "show": true, "quiet": false } } }
 ```
 
 `status` is the account's status on Discord (`online`, `idle`, `dnd`,
@@ -386,8 +387,9 @@ was sent @silent, and `reply_author` and `reply_author_name` name who the
 message it replies to is by, by their name where it was sent (empty for no
 reply, or one whose original Discord didn't send). The answer is `unchanged`
 (it shows as Yapfast would, and not in Do Not Disturb), `changed` with the
-notification as it should be (its `title` and `body`, `show`: `false` keeps it
-from showing, `true` shows it through Do Not Disturb, `quiet`: `true`
+notification as it should be (its `title` and `body` as they should read, an
+empty one blank; `avatar`: `false` leaves the author's picture out; `show`:
+`false` keeps it from showing, `true` shows it through Do Not Disturb, `quiet`: `true`
 shows it without its sound, and `volume`, 0 to 100, plays its sound at that
 percent of how loud the settings would, as NotificationVolume does), or
 `block` to keep it from showing. A chain that
@@ -410,9 +412,10 @@ than a table's worth of them ([the helper](host.md#deadlines)).
 
 `upload` names the file while the chain holds it. A plugin in the chain may read
 it, inside its hook, and a plugin that wants more time answers `changed` with
-the same `attachment` and `"hold": true`: the chain ends there, the composer
+the same `attachment` and `"hold": true`: the plugins after it in the chain
+still see the file (and may rename it, but not let go of the hold), the composer
 says "*Name* is working on cat.JPG." and goes on without the file, and the file
-is that plugin's until it says what goes. Nothing about the file is ever whole
+is the holding plugin's until it says what goes, whoever answered after it. Nothing about the file is ever whole
 in memory: a read is one piece off the disk, a write goes straight to a file of
 its own, and an upload to another host is streamed from the disk by the network
 gate.
@@ -697,13 +700,15 @@ answer says the voice was asked to speak, not that it finished.
 | `voice.settings` | none | `{ input_volume, output_volume, microphone?, speaker?, microphones: [{ id, name }], speakers: [{ id, name }], noise_suppression }`: volumes 0 to 200 as the Voice & video page's sliders, `noise_suppression` one of `deepfilternet`, `rnnoise`, `off` | `voice.read` |
 | `voice.join` | `{ room, video? }` | `true`: the call is joining, as a click on a voice channel or a DM's call button does, with the camera on once connected for `video`; in another call already, the person is asked to switch. An error for a room with no call to join now | `voice.control`, and a recent click |
 | `voice.leave` | none | `true`, or `false` outside a call | `voice.control` |
-| `voice.set` | any of `{ input_volume?, output_volume?, microphone?, speaker?, noise_suppression? }`, a device by an id from `voice.settings` | `true`: changed as the person changing it on the page would, kept for next time, shown on the page | `voice.control` |
+| `voice.set` | any of `{ input_volume?, output_volume?, microphone?, speaker?, noise_suppression?, muted?, deafened? }`, a device by an id from `voice.settings`; `muted` and `deafened` are this account's own Mute and Deafen buttons (unmuting undeafens, deafening mutes, each with its sound in a call), in or out of a call | `true`: changed as the person changing it on the page would, kept for next time, shown on the page | `voice.control` |
 | `voice.set_person_volume` | `{ person, stream?, percent }`, with `voice.control` | `true`: how loud a person sounds in calls, or their stream's sound with `stream`, on Yapfast's own slider's scale, 0 to 400 percent and 100 as they come; their slider in the call shows it, and it lasts until Yapfast closes, a plugin keeping its own choices to set again |
 | `voice.person_volume` | `{ person, stream? }`, with `voice.read` | `{ percent, muted }`: how loud they sound now, and whether this account muted them |
 | `voice.set_camera` | `{ on }`, with `voice.control` | `true`: this account's camera on or off in the call it is in; an error out of one |
 | `voice.go_live` | `{ resolution?, fps?, source?: { kind, id?, name? }, audio? }`, with `voice.control` | `true`: shares in the call, `resolution` `480`, `720`, `1080`, `1440` or `source` and `fps` 1 to 120, as the encoder takes them, each left out the person's last. `source` is what: `kind` `screen`, `window` or `camera`, and which by the `id` Go Live's menu lists it with or a `name` its title (a window's, or its program's) or a camera's name holds, any case; a screen with neither is the whole screen, a camera the first. Left out, the screen or window picked last; in a Wayland session the system's dialog picks a screen or window whatever is named. `audio` is the share's sound, `all`, `off` or `window` (the shared window's program's, only with a window source), remembered as Go Live's menu remembers it; left out, the one chosen last. An error, and nothing starts, for a source that isn't there |
 | `voice.stop_live` | `{}`, with `voice.control` | `true`: stops sharing |
 | `voice.hide_video` | `{ all?, people? }`, with `voice.control` | `true`: other people's cameras in the call stop showing and stop coming while the plugin runs, everyone's with `all`, else those of the `people` listed by id (bare or `discord:`, at most 256); they show as with their camera off. Each call takes the place of the plugin's last; `{}` shows them again, as turning the plugin off does. This account's own camera and screen shares stay |
+| `voice.decline` | `{ "room": … }`, a room `call_incoming` named, with `voice.control` | `true`: declined as the Decline button does; an error when nothing rings there |
+| `voice.ignore_call` | `{ "room": …, "ignore": true\|false }` (`true` when left out), with `voice.control` | `true`: the room's calls neither ring nor notify on this device while Yapfast runs (the room still shows the call, `call_incoming` is still told); `false` takes it back. The list is the plugin's to keep across runs |
 | `files.save` | `{ name, text }` or `{ name, bytes_base64 }` | `pending`, then `{ saved, name? }` | `files.save`, and a recent user gesture |
 | `files.open` | `{ title?, extensions? }` | `pending`, then `{ opened, body?, name?, bytes?, type? }` | `files.open`, and a recent user gesture |
 | `window.set_title` | `{ suffix }`, or `{}` to take it away | `true` | `window.title` |
@@ -878,7 +883,7 @@ the services' own, and the sources).
 | `messages.retain_style` | `{ red_text?, red_ground?, strike?, faded?, tag? }`, with `messages.retain` | `true`: how a kept deleted message is drawn, any of these together, each left out staying as it was; red text, a soft red ground and a `deleted` tag beside the time (its deletion time on hover) until a plugin says. A kept row's menu has Copy text, Copy Message ID and Hide this deleted message |
 | `settings.set` | `{ key, value }` | `true`: writes one of the plugin's own settings, checked as the page checks the person's typing, a select by its option's value; a list or widget setting isn't written whole. The page shows it and `settings.on_change` hears of it |
 | `people.profile` | `{ person, server? }`, with `people.read` | `{ id, name, username, pronouns?, bio?, banner?, accent?, theme_colours?, created_ms, joined_ms?, friend_since_ms?, role_names, mutual_servers: [{ id, nick? }], mutual_friends, connections: [{ kind, name, verified, url? }], activities: [{ kind, name, details?, state?, start_ms?, end_ms?, url?, large_image?, application_id? }] }`, answered later. Activities are the open member list's; Discord sends other people's activity buttons as labels only, so no button address is there to give |
-| `servers.list` | `{}`, with `servers.read` | `[{ id, name, icon?, muted, muted_channels, permissions }]`: the account's servers, each icon's address, whether the account muted it, its channels and categories muted now, and what the account may do there (Discord's bit field as a decimal string, its roles' together, every bit for the owner or an administrator, none while timed out) |
+| `servers.list` | `{}`, with `servers.read` | `[{ id, name, icon?, muted, muted_channels, permissions, unread?, mentions? }]`: the account's servers, each icon's address, whether the account muted it, its channels and categories muted now, what the account may do there (Discord's bit field as a decimal string, its roles' together, every bit for the owner or an administrator, none while timed out), and what its rail icon would count unmuted: `unread` channels (1 each, threads too) and the `mentions` in them, each left out at none and counted whether or not the server is muted, so a plugin can badge a muted server's icon (`ui.mark_place`) as MutedServersActivityBadge does |
 | `people.members` | `{}`, with `people.read` | `[{ person, server?, roles, presence?, colour?, activity?, timed_out_until? }]`, the open conversation's member list as Yapfast made it, `server` the id of the server it is (none in a DM or a group), answered at once |
 | `people.friends`, `people.blocked` | `{}`, with `people.read` | `[{ id, name, username?, avatar, since? }]`: the account's friends, or those it blocked; a friend's `since` is when the friendship began, in Unix milliseconds, from Discord's relationship `since` when it sent one |
 | `relationships.add` | `{ person }` or `{ username }`, with `relationships.write` and a click | `true`: a friend request to them, or accepting theirs, as the Add Friend page and a profile do |
@@ -1004,10 +1009,20 @@ several people (a group chat), `nsfw`, `unread` (messages this account hasn't
 read there, as its row counts them: a Discord room says 1 for any, since
 Discord says whether, not how many), `mentions` (those that mention it, its
 row's badge) and `muted`, each left out at none, so a server's count is its
-rooms' added up, and for a Discord channel listed under a
-category its `category_id` and `category_name`; `rooms.get` of a category's id
+rooms' added up, `kind` (`text`, `voice`, `stage`, `announcement`, `forum`,
+`media`, `rules`, `thread`, `dm`, `group` or `category`, as its sidebar icon
+says), a thread's `parent` channel, a voice channel's `user_limit` when it
+has one, `locked` (this account may not read it or join its call, the lock on
+its icon), `read_only` (readable, but it may not send there), and for a group
+DM `members`, everyone else in it by bare id (`people.get` says who they are;
+how MutualGroupDMs finds the groups two people share), and for a Discord
+channel listed under a category its `category_id` and `category_name`, and
+`category_collapsed` when that category is folded shut in the channel list on
+this device; `rooms.get` of a category's id
 answers the category itself, `category: true` with its name and server (the id
-the `category` menu target names it with); `messages.get` and `messages.history` the
+the `category` menu target names it with) and `collapsed` when it is folded
+shut here (the fold is the window's, not Discord's; the rooms are published
+again, and `rooms.list` changes, whenever one is toggled); `messages.get` and `messages.history` the
 conversation on screen from the timeline Yapfast keeps, and any other Discord
 conversation the account can read by asking Discord as its client asks (a page
 of at most 100, `before` a message's id), answered later; `messages.history`
@@ -1025,7 +1040,7 @@ The `ui` calls take a widget tree, the rows of cells
 | --- | --- | --- |
 | `ui.set_slot` | `{ "slot": "banner", "tree": { … } }`, and `"part": "now-playing"` for one of the names the manifest's `parts` gives that slot | `{ "drawn": true }`, or `{ "drawn": false, "reason": … }` for a slot this build has no place for, a tree over its cap, one that isn't a tree, or a part the manifest doesn't give that slot |
 | `ui.clear_slot` | `{ "slot": "banner" }` | `{ "drawn": true }` |
-| `ui.mark_row` | `{ room, person?, badges?, tooltip?, hidden?, buttons?, order?, name?, line? }`: a channel list row or a DM's row on the DM home, or with `person` someone's row under a voice channel; `order` sorts a DM's row before the DMs no plugin orders, lowest first, and `name` (up to 100 characters, one line) shows in place of a room's or, by the category's id, a category's name in the list (both need `ui.modify`); `line` (up to 128 characters) is said under a DM's name in place of what the person is up to; up to 3 `badges` in a member badge's shape, a `tooltip` of up to 200 characters on 4 lines, `hidden` to keep the row out of the list (an open room, and the call this account is in, still show), up to 3 `buttons` `{ id, icon?, label? }` shown under the pointer; nothing at all takes the plugin's mark away. `channels.decorate` | `{ "drawn": true }`, or an `error` saying what can't be used, refused whole |
+| `ui.mark_row` | `{ room, person?, badges?, tooltip?, hidden?, buttons?, order?, name?, line? }`: a channel list row or a DM's row on the DM home, or with `person` someone's row under a voice channel; `order` sorts a DM's row before the DMs no plugin orders, lowest first, and `name` (up to 100 characters, one line) shows in place of a room's or, by the category's id, a category's name in the list (both need `ui.modify`); `line` (up to 128 characters) is said under a DM's name in place of what the person is up to; `colour` (`#rrggbb`) draws the name in that colour and `section` (up to 32 characters) groups a DM under a heading of that name (both `ui.modify`); `muted` draws the row as a muted channel's; up to 3 `badges` in a member badge's shape, a `tooltip` of up to 200 characters on 4 lines, `hidden` to keep the row out of the list (an open room, and the call this account is in, still show), up to 3 `buttons` `{ id, icon?, label? }` shown under the pointer; nothing at all takes the plugin's mark away. `channels.decorate` | `{ "drawn": true }`, or an `error` saying what can't be used, refused whole |
 | `ui.clear_rows` | `{ room? }`: what the plugin marked on that room's rows and the people under it, or on every row | `{ "drawn": true }` |
 | `ui.notice` | `{ "text": "…", "icon"? }`, markdown; `icon` one of Yapfast's icons (`ui::ICONS`), which leads the line in the notice mark's place | `{ "drawn": true }`; an empty line is an error |
 | `ui.toast` | `{ "text": "…", "title"?, "from"?, "avatar"?, "person"?, "icon"?, "room"?, "message"?, "id"?, "timeout_ms"?, "sticky"?, "key"? }`, plain text | `{ "drawn": true }`; each call adds a card of its own in the window's corner (one with the `key` of a toast still showing changes that one). `title` is bold over the words, `from` small and muted under it (left out with a `room`, the room's place: "Server › #channel", a group's name or "Direct message"), `avatar` (an `https://` address or an asset) or `person` (an id: their avatar, and their name for a missing title) the round picture, `icon` one of Yapfast's icons in its place. It goes after the person's chosen time (6 s unless changed), held while the pointer is on the toasts; `timeout_ms` (at most 60000) or `sticky` replaces that. With `room` or `id`, a click on the toast (not on its X) opens `room` (at `message`) while this account can see it, takes the toast away, is the person's gesture for the plugin and arrives as `{ "kind": "clicked", "from": "toast", "id": … }`. The plugin hears `{ "kind": "dismissed", "slot": "toast" }` once its last toast has gone. A `ui.notice` with any of a toast's fields is an error |
@@ -1044,6 +1059,7 @@ The `ui` calls take a widget tree, the rows of cells
 | `ui.time_options` | `{ same_day?, last_day?, last_week?, other? }`, with `ui.modify` | `true`: a message's time on its author line in the plugin's own pattern, by its day (the same day, the one before, the six before that, any other), in moment.js's tokens: `YYYY`, `YY`, `MMMM`, `MMM`, `MM`, `M`, `DD`, `D`, `Do`, `dddd`, `ddd`, `HH`, `H`, `hh`, `h`, `mm`, `m`, `ss`, `s`, `A`, `a`, and words in `[brackets]` as written; a day left out keeps Yapfast's words, `{}` takes them back, and the first plugin to give patterns wins. The reply line's time and Discord's `<t:…>` stamps aren't these yet |
 | `ui.media_options` | `{ viewer_zoom?, zoom_speed?, max_zoom?, invert_scroll?, video_loop?, voice_loop?, voice_speed? }`, with `ui.modify` | `true`: how the picture viewer and the players behave while it runs, in place of its last; `{}` takes them back ([the viewer and the players](interface.md#the-picture-viewer-and-the-players)) |
 | `ui.link_options` | `{ ask_masked? }`, with `ui.modify` | `true`: with `ask_masked: false` a masked link opens at once instead of asking first, while the plugin runs ([how links open](interface.md#how-links-open)); `{}` takes it back |
+| `ui.open_page` | `{ "page": "friends" \| "requests" \| "dms" \| "favorites" \| "settings" \| "settings/<section>" }`, a section one of `account`, `voice`, `messages`, `accessibility`, `notifications`, `discord`, `sounds`, `advanced`, `appearance`, `themes`, `games`, `keybinds`, `plugins`, `about`; behind a click as `discord.open_room` is, or once in the first minute with `startup.open` | `true`: opened as its own button opens it; an error for a page Yapfast has none of (there is no Discover, Shop or Quests page) |
 
 A drawing doesn't wait for the interface: the call is answered as soon as the
 tree is checked, and what reaches the screen is coalesced to a frame and capped

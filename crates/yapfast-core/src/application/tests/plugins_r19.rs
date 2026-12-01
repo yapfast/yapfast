@@ -15,9 +15,13 @@ fn a_room_says_its_unread_and_mentions() {
         muted: true,
         ..preview_room("discord:1:2", "general", false, 3)
     };
-    let view = room_view(&busy, None);
+    let view = room_view(&busy, None, &Default::default());
     assert_eq!((view.unread, view.mentions, view.muted), (1, 3, true));
-    let quiet = room_view(&preview_room("discord:1:3", "quiet", false, 3), None);
+    let quiet = room_view(
+        &preview_room("discord:1:3", "quiet", false, 3),
+        None,
+        &Default::default(),
+    );
     let json = serde_json::to_value(&quiet).expect("json");
     assert!(json.get("unread").is_none() && json.get("mentions").is_none());
     assert!(json.get("muted").is_none());

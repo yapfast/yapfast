@@ -449,6 +449,19 @@ pub(super) fn row_mark(request: &call::MarkRow) -> Result<slots::RowMark, String
         order: request.order,
         name: words(request.name.as_deref(), "name", call::MarkRow::NAME_CHARS)?,
         line: words(request.line.as_deref(), "line", call::MarkRow::LINE_CHARS)?,
+        colour: match request.colour.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(code) => Some(
+                yapfast_plugin_api::text::colour(code)
+                    .ok_or_else(|| format!("its colour `{code}` isn't `#rrggbb`"))?,
+            ),
+        },
+        muted: request.muted,
+        section: words(
+            request.section.as_deref(),
+            "section",
+            call::MarkRow::SECTION_CHARS,
+        )?,
     })
 }
 

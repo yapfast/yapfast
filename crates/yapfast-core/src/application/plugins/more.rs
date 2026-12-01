@@ -273,7 +273,7 @@ fn not_in_a_call() -> HostReturn {
 impl Application {
     /// One of round 14b's calls the application answers now; those Discord
     /// answers go by `plugins_ask`.
-    pub(super) fn plugins_more_call(
+    pub(in crate::application) fn plugins_more_call(
         &mut self,
         plugin: &PluginId,
         call: crate::plugins::bridge::more_calls::MoreCall,
@@ -411,6 +411,53 @@ impl Application {
                 }
                 (Vec::new(), HostReturn::Ok(Value::Bool(true)))
             }
+            // As the Decline button: only a call ringing this account.
+            MoreCall::VoiceDecline(asked) => {
+                let ringing = self
+                    .state
+                    .rooms
+                    .iter()
+                    .any(|room| room.id == asked.room && room.incoming);
+                if !ringing {
+                    return (
+                        Vec::new(),
+                        HostReturn::Error {
+                            message: format!("no call rings this account in {}", asked.room),
+                        },
+                    );
+                }
+                let effects = self.dispatch(super::super::Action::DeclineCall(asked.room));
+                (effects, HostReturn::Ok(Value::Bool(true)))
+            }
+            // Quiet on this device alone: the window's ringer and the
+            // notification skip the room; the room still shows its call.
+            MoreCall::VoiceIgnoreCall(asked) => {
+                if asked.ignore {
+                    self.state.plugin_quiet_calls.insert(asked.room);
+                } else {
+                    self.state.plugin_quiet_calls.remove(&asked.room);
+                }
+                (Vec::new(), HostReturn::Ok(Value::Bool(true)))
+            }
+            // As a click on the page's own button; Settings is the window's,
+            // so it opens by an effect.
+            MoreCall::UiOpenPage(asked) => {
+                use super::super::{Action, DmScreen, Navigation};
+                if let Some(section) = asked.settings_section() {
+                    return (
+                        vec![AppEffect::Plugin(Effect::OpenSettings(section.to_owned()))],
+                        HostReturn::Ok(Value::Bool(true)),
+                    );
+                }
+                let action = match asked.page.as_str() {
+                    "friends" => Action::OpenDmScreen(DmScreen::Friends),
+                    "requests" => Action::OpenDmScreen(DmScreen::Requests),
+                    "dms" => Action::Navigate(Navigation::DirectMessages),
+                    _ => Action::Navigate(Navigation::Favorites),
+                };
+                let effects = self.dispatch(action);
+                (effects, HostReturn::Ok(Value::Bool(true)))
+            }
             _ => (
                 Vec::new(),
                 HostReturn::Error {
@@ -459,6 +506,7 @@ impl Application {
             silent: notification.silent,
             reply_author: notification.reply_author_id.clone(),
             reply_author_name: notification.reply_author.clone(),
+            avatar: true,
             show: !dnd,
             quiet: false,
             volume: None,
@@ -518,16 +566,17 @@ impl Application {
                     Shown::AsIs => vec![AppEffect::Notify(alert)],
                     Shown::Dropped => Vec::new(),
                     Shown::Changed(changed) if !changed.show => Vec::new(),
+                    // The words as the plugin answered them, an empty one
+                    // blank (a plugin that hides who wrote it says nothing
+                    // in the title); the picture only while it keeps it.
                     Shown::Changed(changed) => {
-                        let words = |text: &str, most: usize| -> Option<String> {
-                            let text = text.trim();
-                            (!text.is_empty()).then(|| text.chars().take(most).collect())
+                        let words = |text: &str, most: usize| -> String {
+                            text.trim().chars().take(most).collect()
                         };
-                        if let Some(title) = words(&changed.title, NotificationPending::MAX_TITLE) {
-                            alert.title = title;
-                        }
-                        if let Some(body) = words(&changed.body, NotificationPending::MAX_BODY) {
-                            alert.body = body;
+                        alert.title = words(&changed.title, NotificationPending::MAX_TITLE);
+                        alert.body = words(&changed.body, NotificationPending::MAX_BODY);
+                        if !changed.avatar {
+                            alert.picture = None;
                         }
                         alert.quiet = changed.quiet;
                         alert.volume = changed.volume.map(|volume| volume.min(100));
