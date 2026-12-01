@@ -467,6 +467,7 @@ macro_rules! declare_theme {
             /// The theme's id, as `layout.json` names it.
             pub id: String,
             pub dark: bool,
+            pub reduced_motion: bool,
             /// Bonfire or a theme made from it, which draws a few things in
             /// Discord's measured dark-theme inks instead of its palette's.
             pub bonfire: bool,
@@ -518,6 +519,7 @@ macro_rules! declare_theme {
                 Self {
                     id: id.to_owned(),
                     dark,
+                    reduced_motion: false,
                     bonfire: false,
                     $($name: Color::TRANSPARENT,)*
                     menu: Color::TRANSPARENT,

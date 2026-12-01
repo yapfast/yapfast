@@ -254,10 +254,12 @@ pub fn run(
     let saved = layout::Layout::read(&root);
     // The network settings before the client connects anywhere.
     saved.network.apply_at_start();
+    iced::advanced::graphics::text::cosmic_text::set_window_font_smoothing(
+        saved.prefs.font_smoothing().renderer_mode(),
+    );
     // The font the person chose to draw the window in, if any.
-    let own_font = saved.prefs.ui_font_files;
-    if !own_font.is_empty() {
-        custom_font::set(&own_font);
+    if !saved.prefs.ui_font_files.is_empty() {
+        custom_font::set(&saved.prefs.ui_font_files);
     }
     EXECUTOR
         .set(runtime.block_on(async { tokio::runtime::Handle::current() }))

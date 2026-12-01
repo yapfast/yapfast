@@ -40,7 +40,9 @@ recording. Each change is kept at once in
   keeps it; the slider follows a drag and what it's left at is sent), the entrance sound for every server or one (Choose, with
   Nitro, opens the sounds Discord has as the call's soundboard does,
   `soundboard::sound_board`, a click choosing one), the room's echo and, on Windows,
-  Windows' own effects; the input mode, and either the gate's sensitivity
+  Windows' own effects (the processing ones hidden while the microphone
+  goes raw), and the voice modules (raw, stereo, bitrate and boost; see
+  [Voice modules](../discord/voice.md#voice-modules)); the input mode, and either the gate's sensitivity
   over the microphone's level as the gate hears it (read as it's drawn,
   twenty times a second, only while it shows) or push to talk's keybind and release delay. Where no global key works
   (the root crate's `keybinds` says why), the window's own key events
@@ -167,9 +169,13 @@ recording. Each change is kept at once in
   that isn't a font is left out with the reason under the list, and Reset to
   default goes back to DM Sans. The paths are kept as `ui_font_files` in
   `layout.json` and loaded at startup; the rows are measured again as the
-  text size's change does. Application icon shows the colours of the
-  built-in themes as preview tiles, with Yap selected by default. The tray
-  uses the application icon's selection by default. Turning off “Use the
+  text size's change does. Font smoothing offers None, Grayscale
+  and Subpixel (the default). Changes take effect after restarting Yapfast.
+  Subpixel uses horizontal RGB rendering in software and on GPUs that
+  support dual-source blending. Unsupported GPUs use Grayscale. Application
+  icon shows the colours of the built-in themes as preview tiles, with Yap
+  selected by default. The tray uses the application icon's selection by
+  default. Turning off “Use the
   application icon in the tray” reveals the tray's own choices. A previously
   saved different preset or separate custom image starts with the switch
   off. The tray keeps its separate choice while the switch is on.

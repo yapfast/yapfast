@@ -159,6 +159,7 @@ const_panic = { git = "https://github.com/jplatte/const_panic", rev = "e0b317a9a
 # iced 0.14's renderers with Yapfast's patches; see docs/building.md.
 iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
 iced_wgpu = { path = "vendor/iced_wgpu" }
+cryoglyph = { path = "vendor/cryoglyph" }
 # cosmic-text with a hook for characters no loaded font has; see
 # vendor/cosmic-text/README.yapfast.md.
 cosmic-text = { path = "vendor/cosmic-text" }

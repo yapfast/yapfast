@@ -7,7 +7,7 @@ use std::{
     collections::{HashMap, VecDeque},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering},
         mpsc as channel,
     },
     time::Duration,
@@ -276,7 +276,47 @@ pub struct Input {
     dropped: Arc<AtomicU64>,
 }
 
-/// Where Yapfast writes the processed microphone, as mono f32 at 48 kHz.
+/// The microphone's Opus bit rate unless changed: 128 kbit/s, as songbird
+/// sent when it ran calls, and as Yapfast's voice processing was tuned with.
+/// Discord's own app sends a voice channel's bitrate, 64 kbit/s unless a
+/// server changes it, up to 384 with boosts.
+pub const DEFAULT_BITRATE: i32 = 128_000;
+/// The least and most a call's microphone is encoded at: Discord's client
+/// lets a voice channel's bitrate go from 8 kbit/s up to its server's
+/// limit, at most 384 kbit/s with three boosts, and sends the channel's.
+pub const LEAST_BITRATE: i32 = 8_000;
+pub const MOST_BITRATE: i32 = 384_000;
+
+static BITRATE: AtomicI32 = AtomicI32::new(DEFAULT_BITRATE);
+static CONSTANT_BITRATE: AtomicBool = AtomicBool::new(false);
+
+/// Sets the bit rate every call's microphone is encoded at, in bit/s,
+/// within [`LEAST_BITRATE`] and [`MOST_BITRATE`]; a call going on takes it
+/// at its next frame.
+pub fn set_bitrate(bits: i32) {
+    BITRATE.store(within_bitrate(bits), Ordering::Relaxed);
+}
+
+fn within_bitrate(bits: i32) -> i32 {
+    bits.clamp(LEAST_BITRATE, MOST_BITRATE)
+}
+
+pub fn bitrate() -> i32 {
+    BITRATE.load(Ordering::Relaxed)
+}
+
+/// Spends the bit rate on every frame, silence too, rather than on average,
+/// as stereo patches to Discord's own voice module do.
+pub fn set_constant_bitrate(on: bool) {
+    CONSTANT_BITRATE.store(on, Ordering::Relaxed);
+}
+
+pub fn constant_bitrate() -> bool {
+    CONSTANT_BITRATE.load(Ordering::Relaxed)
+}
+
+/// Where Yapfast writes the microphone at 48 kHz, mono or interleaved
+/// stereo; it waits as interleaved stereo, which the call encodes as it is.
 #[derive(Clone)]
 pub struct Microphone {
     buffer: Arc<Mutex<VecDeque<f32>>>,
@@ -284,19 +324,37 @@ pub struct Microphone {
     dropped: Arc<AtomicU64>,
 }
 
-/// At most this much microphone audio waits to be sent; older audio is dropped
-/// so a stall never turns into lasting delay. It leaves room for the 100 ms
-/// Yapfast sends from just before its voice gate opens.
+/// At most this much microphone audio waits to be sent, in samples of each
+/// channel; older audio is dropped so a stall never turns into lasting
+/// delay. It leaves room for the 100 ms Yapfast sends from just before its
+/// voice gate opens.
 const MICROPHONE_BACKLOG: usize = SAMPLE_RATE as usize / 4;
+/// The same in interleaved samples.
+const BACKLOG_SAMPLES: usize = MICROPHONE_BACKLOG * CHANNELS as usize;
 
 impl Microphone {
+    /// Mono samples, which go out the same in both channels.
     pub fn push(&self, samples: &[f32]) {
         let mut buffer = lock(&self.buffer);
+        buffer.extend(samples.iter().flat_map(|sample| [*sample, *sample]));
+        self.trim(&mut buffer);
+    }
+
+    /// Interleaved stereo samples, left first, as they go out.
+    pub fn push_stereo(&self, samples: &[f32]) {
+        let mut buffer = lock(&self.buffer);
         buffer.extend(samples);
-        let excess = buffer.len().saturating_sub(MICROPHONE_BACKLOG);
+        self.trim(&mut buffer);
+    }
+
+    fn trim(&self, buffer: &mut VecDeque<f32>) {
+        // Whole pairs go, so the channels stay in their places.
+        let excess = buffer.len().saturating_sub(BACKLOG_SAMPLES) & !1;
         if excess > 0 {
             buffer.drain(..excess);
-            self.dropped.fetch_add(excess as u64, Ordering::Relaxed);
+            // Counted in samples of each channel, as before stereo.
+            self.dropped
+                .fetch_add((excess / 2) as u64, Ordering::Relaxed);
         }
     }
 
@@ -310,7 +368,7 @@ impl Microphone {
 /// tick when less than that waits, as when the writer is behind.
 pub fn live_microphone() -> (Microphone, Input) {
     let buffer: Arc<Mutex<VecDeque<f32>>> =
-        Arc::new(Mutex::new(VecDeque::with_capacity(MICROPHONE_BACKLOG)));
+        Arc::new(Mutex::new(VecDeque::with_capacity(BACKLOG_SAMPLES)));
     let dropped = Arc::new(AtomicU64::new(0));
     (
         Microphone {
@@ -331,8 +389,38 @@ mod tests {
         microphone.push(&vec![0.0; MICROPHONE_BACKLOG]);
         microphone.push(&[1.0]);
         let buffer = lock(&input.buffer);
-        assert_eq!(buffer.len(), MICROPHONE_BACKLOG);
+        assert_eq!(buffer.len(), BACKLOG_SAMPLES);
         assert_eq!(buffer.back(), Some(&1.0));
+    }
+
+    #[test]
+    fn the_bitrate_stays_within_what_discords_app_sends() {
+        // Calls going on in other tests read the setting, so this reads
+        // what it would keep rather than setting it.
+        assert_eq!(within_bitrate(512_000), MOST_BITRATE);
+        assert_eq!(within_bitrate(500), LEAST_BITRATE);
+        assert_eq!(within_bitrate(DEFAULT_BITRATE), DEFAULT_BITRATE);
+    }
+
+    #[test]
+    fn mono_goes_out_in_both_channels_and_stereo_as_it_came() {
+        let (microphone, input) = live_microphone();
+        microphone.push(&[0.5, -0.5]);
+        microphone.push_stereo(&[0.1, 0.9, 0.2, 0.8]);
+        let buffer: Vec<f32> = lock(&input.buffer).iter().copied().collect();
+        assert_eq!(buffer, [0.5, 0.5, -0.5, -0.5, 0.1, 0.9, 0.2, 0.8]);
+    }
+
+    #[test]
+    fn a_full_stereo_backlog_drops_whole_pairs() {
+        let (microphone, input) = live_microphone();
+        let stereo: Vec<f32> = (0..BACKLOG_SAMPLES / 2).flat_map(|_| [-1.0, 1.0]).collect();
+        microphone.push_stereo(&stereo);
+        microphone.push_stereo(&[-1.0, 1.0, -1.0, 1.0]);
+        let buffer = lock(&input.buffer);
+        assert_eq!(buffer.len(), BACKLOG_SAMPLES);
+        // Left samples stay on even places, right on odd.
+        assert_eq!((buffer.front(), buffer.back()), (Some(&-1.0), Some(&1.0)));
     }
 
     #[test]

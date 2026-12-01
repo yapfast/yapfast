@@ -52,8 +52,8 @@ it as the screenshot. It can go once those releases are out of use.
 ## Dependencies
 
 Yapfast pins Rust 1.100.1 and iced 0.14.0. Cargo.lock pins the complete Rust
-graph. iced's two renderers and its text shaper, cosmic-text, are patched in
-`vendor/`; see [dependency sources](#dependency-sources) and [the vendored
+graph. iced's two renderers, its text shaper and its GPU glyph atlas are
+patched in `vendor/`. See [dependency sources](#dependency-sources) and [the vendored
 toolkit](client/toolkit.md).
 
 The Matrix SDK revision follows the pinned MatrixRTC revision. Keep those two
@@ -150,6 +150,8 @@ dependency in Cargo.toml:
   the quad shader puts them, each corner's own radius, pictures up to 4K
   uploaded in the frame that draws them, so a stream's frames show, and a
   layer inside another cut to it.
+- `cryoglyph`: cryoglyph 0.1.0, iced's GPU glyph atlas, with an RGB mask
+  texture and dual-source blending for subpixel text.
 - `cosmic-text`: cosmic-text 0.15.0, the text shaper, telling
   the client which characters no loaded font has, so it can load a system
   font that covers them.
