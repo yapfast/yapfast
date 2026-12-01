@@ -1111,6 +1111,8 @@ pub fn decor(slots: &Slots, item: &str) -> (u64, crate::markdown::Decor) {
     let mut any = false;
     let mention =
         |id: &str| yapfast_core::mention::link(&yapfast_core::mention::Target::User(id.to_owned()));
+    let role =
+        |id: &str| yapfast_core::mention::link(&yapfast_core::mention::Target::Role(id.to_owned()));
     for decoration in slots.decorations(item) {
         any = true;
         decoration.plugin.hash(&mut hasher);
@@ -1159,7 +1161,9 @@ pub fn decor(slots: &Slots, item: &str) -> (u64, crate::markdown::Decor) {
             .extend(inline.pictures.iter().filter_map(|picture| {
                 Some(Picture {
                     url: picture.address()?,
-                    beside: if picture.mention.is_empty() {
+                    beside: if !picture.role.is_empty() {
+                        Beside::Link(role(&picture.role))
+                    } else if picture.mention.is_empty() {
                         Beside::Words(picture.text.clone())
                     } else {
                         Beside::Link(mention(&picture.mention))

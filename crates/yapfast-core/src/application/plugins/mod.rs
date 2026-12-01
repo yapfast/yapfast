@@ -1329,6 +1329,9 @@ fn decorate_profile(
     if let Some(pronouns) = &identity.pronouns {
         profile.pronouns.clone_from(pronouns);
     }
+    if let Some(theme) = identity.theme_colours {
+        profile.theme = Some(theme);
+    }
 }
 
 /// The interface redraws the slots plugins draw in, or nothing does.

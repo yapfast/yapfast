@@ -546,7 +546,8 @@ the answer is a description of a person and not of a row:
   "avatar": "https://example.test/ada.png",
   "banner": "https://example.test/banner.png",
   "decoration": "https://example.test/decoration.png",
-  "pronouns": "she/her", "badges": ["early", "bug-hunter"] }
+  "pronouns": "she/her", "badges": ["early", "bug-hunter"],
+  "theme_colours": [1122867, 4474111] }
 ```
 
 Every field of the answer is optional: a plugin that changes only the name
@@ -554,8 +555,10 @@ answers only the name, and the rest stays as Yapfast had it. `null`, or an
 answer with nothing in it, says nobody changed this person, which the parent
 keeps as an answer so it isn't asked again. A name, a pronoun line or a badge
 is one line of at most 64 characters, there are at most 8 badges, a colour is
-`0xRRGGBB`, and a picture address is `https` and at most 2048 characters: a
-field that isn't is dropped, and the rest of the answer still applies.
+`0xRRGGBB` (`theme_colours` two of them, the top and bottom of their profile
+card's theme, in place of theirs, as FakeProfileThemes decodes from a bio), and
+a picture address is `https` and at most 2048 characters: a field that isn't
+is dropped, and the rest of the answer still applies.
 
 An answer applies wherever Yapfast draws the person unless it says where:
 `places` lists them (`message`, the author line and its badges; `mention`;

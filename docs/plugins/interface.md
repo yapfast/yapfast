@@ -550,8 +550,9 @@ and needs `people.read`:
 The parent asks with `yf_identity` **once per (person, server)** and not once
 per message, because a channel shows one author twenty times and a member list
 shows a hundred people. What comes back is a description of a person: a display
-name, a name colour, an avatar, a banner, a decoration, a pronouns line and
-badges, every one of them optional. The fields and their caps are in
+name, a name colour, an avatar, a banner, a decoration, a pronouns line,
+badges and the two colours of their profile's theme, every one of them
+optional. The fields and their caps are in
 [`abi.md`](abi.md#the-payloads); a field Yapfast won't draw is dropped and the
 rest of the answer still applies.
 
