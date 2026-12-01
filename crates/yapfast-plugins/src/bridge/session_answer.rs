@@ -555,7 +555,7 @@ impl Session {
                         ),
                     };
                 }
-                self.paint_slot(plugin, &entry.manifest.parts, request)
+                self.paint_slot(shared, plugin, &entry.manifest.parts, request)
             }
             call::method::UI_MARK_ROW | call::method::UI_CLEAR_ROWS => {
                 if let Err(denial) =
@@ -651,6 +651,7 @@ impl Session {
                     };
                 }
                 self.paint_slot_locked(
+                    shared,
                     plugin,
                     &entry.manifest.parts,
                     SetSlot {

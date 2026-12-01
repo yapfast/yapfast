@@ -326,7 +326,7 @@ using another plugin's button, is no gesture for this one.
 | `messages.send`, `edit`, `delete`, `react` | `messages.send`; without a recent gesture any of them also needs `messages.send.background`, and together they share the limit of five in ten seconds |
 | `composer.get_draft` | none: the person's own composer |
 | `messages.jump_to`, `composer.set_draft`, `composer.insert` | none, and a recent user gesture: without one they answer `denied` |
-| `notify.send` | `notifications` |
+| `notify.send` | `notifications`; at most 10 in any 10 seconds per plugin, the rest answer `denied` |
 | `clipboard.write` | `clipboard.write`, and a recent user gesture (the one rule sends use): without one it answers `denied` |
 | `open.url` | `open.app`, and a recent user gesture; each link then waits in the leaving-link dialog, with the theme unmodified, until the person chooses to open it |
 | `discord.set_status`, `set_custom_status`, `set_activity`, `clear_activity` | `presence.write` |

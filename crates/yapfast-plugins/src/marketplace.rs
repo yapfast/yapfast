@@ -473,7 +473,9 @@ fn fetchable(url: &str) -> bool {
 /// Whether the source link names the repository the plugin comes from, which
 /// is the code a maintainer read: `repo`, or `repo` with the folder or ref
 /// the entry pins.
-fn names(source: &str, repo: &str) -> bool {
+/// Whether `source`, a URL a plugin was installed from, is `repo` or a
+/// commit, reference or folder inside it.
+pub fn names(source: &str, repo: &str) -> bool {
     let source = source.trim();
     if !fetchable(source) {
         return false;

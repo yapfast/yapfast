@@ -1181,6 +1181,81 @@ mod tests {
             .expect("its entry")
     }
 
+    /// What the lock file costs on the interface thread with a catalog's worth
+    /// installed: an install, a switch and an uninstall each rewrite
+    /// `lock.json` whole, and the thread that asked waits for the write. A
+    /// measurement rather than a check, so it is ignored by default:
+    ///
+    /// ```sh
+    /// cargo test -p yapfast-plugins store::tests::perf_lock_file_with_two_hundred_plugins -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "a measurement; run with --ignored --nocapture"]
+    fn perf_lock_file_with_two_hundred_plugins() {
+        let (_directory, mut store) = store();
+        let module = vec![0x5a_u8; 64 << 10];
+        let started = std::time::Instant::now();
+        for index in 0..200 {
+            let package = package(&format!("com.example.plugin-{index:03}"), "1.0.0", &module);
+            store.install(&package).expect("it installs");
+        }
+        let installs = started.elapsed();
+        let lock = fs::metadata(store.lock_path()).map_or(0, |meta| meta.len());
+        type Step = Box<dyn FnMut(&mut Store, u32)>;
+        let mut time = |what: &str, rounds: u32, mut step: Step| {
+            let started = std::time::Instant::now();
+            for round in 0..rounds {
+                step(&mut store, round);
+            }
+            let each = started.elapsed() / rounds;
+            println!("{what:<44} {:>8.2} ms each", each.as_secs_f64() * 1000.0);
+        };
+        println!(
+            "200 installs: {:.0} ms total, {:.2} ms each; lock.json is {} KiB",
+            installs.as_secs_f64() * 1000.0,
+            installs.as_secs_f64() * 1000.0 / 200.0,
+            lock >> 10
+        );
+        time(
+            "set_enabled with 200 installed",
+            20,
+            Box::new(|store, round| {
+                let plugin = id(&format!("com.example.plugin-{:03}", round % 200));
+                store
+                    .set_enabled(&plugin, round % 2 == 0)
+                    .expect("switched");
+            }),
+        );
+        let updated = module.clone();
+        time(
+            "install (an update) with 200 installed",
+            10,
+            Box::new(move |store, round| {
+                let package = package(
+                    &format!("com.example.plugin-{:03}", round % 200),
+                    &format!("1.0.{}", round + 1),
+                    &updated,
+                );
+                store.install(&package).expect("it installs");
+            }),
+        );
+        time(
+            "read the lock with 200 installed",
+            20,
+            Box::new(|store, _| {
+                std::hint::black_box(store.lock().expect("the lock file"));
+            }),
+        );
+        time(
+            "uninstall with 200 installed",
+            10,
+            Box::new(|store, round| {
+                let plugin = id(&format!("com.example.plugin-{:03}", 190 + round));
+                store.uninstall(&plugin, true).expect("gone");
+            }),
+        );
+    }
+
     /// A module is stored at the name its manifest uses, because that is the
     /// name the registry reads it back by: a plugin installed from `Ping.wasm`
     /// declares `ping.wasm`, and writing `plugin.wasm` left it installed and

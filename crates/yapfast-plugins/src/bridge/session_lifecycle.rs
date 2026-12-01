@@ -75,6 +75,7 @@ impl Session {
             painting: Painting::default(),
             timers: BTreeMap::new(),
             watchers: BTreeMap::new(),
+            dialog_dismissed: BTreeMap::new(),
             queued: VecDeque::new(),
             handoff: BTreeMap::new(),
             swap: None,

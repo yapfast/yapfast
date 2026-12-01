@@ -63,9 +63,10 @@ impl Bridge {
                 // screen every 50 ms: a row that stayed on it is looked at
                 // once a second, so a pass over a still screen costs a hash
                 // per row and no notice at all.
+                let generation = self.decorate_generation.get(plugin).copied().unwrap_or(0);
                 if !due(
                     &mut self.decorate_asked,
-                    question(enabled, plugin, row, *reads),
+                    question(enabled, generation, plugin, row, *reads),
                     now,
                 ) {
                     continue;
@@ -95,11 +96,20 @@ impl Bridge {
         }
     }
 
-    /// Lets the rows on screen be asked again at once, for a plugin that said
-    /// its decorations changed: the once-a-second window can't be told apart
-    /// by plugin, so it all goes, as a settings change does.
+    /// Lets the rows on screen be asked again at once, as a settings change
+    /// does: the once-a-second window goes for every plugin.
     pub fn decorate_again(&mut self) {
         self.decorate_asked.clear();
+    }
+
+    /// Lets the rows on screen ask `plugin` again at once, for one that said
+    /// its decorations changed (`ui.redecorate`). Its questions change, so
+    /// only its own window goes: the other plugins' rows stay answered for the
+    /// rest of their second, and a plugin that says so in a loop costs them
+    /// nothing.
+    pub fn decorate_again_for(&mut self, plugin: &PluginId) {
+        let generation = self.decorate_generation.entry(plugin.clone()).or_default();
+        *generation = generation.wrapping_add(1);
     }
 
     /// How many decorations the cache answered without asking a plugin, and
@@ -242,6 +252,7 @@ impl Bridge {
 /// plugin turned off and on again is a new question, asked at once.
 fn question(
     enabled: u64,
+    generation: u64,
     plugin: &PluginId,
     row: &yapfast_plugin_api::message::DecorateRequest,
     reads: bool,
@@ -249,6 +260,7 @@ fn question(
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     enabled.hash(&mut hasher);
+    generation.hash(&mut hasher);
     plugin.as_str().hash(&mut hasher);
     row.room.hash(&mut hasher);
     row.message.hash(&mut hasher);
@@ -303,7 +315,7 @@ mod tests {
         let plugin = PluginId::parse("com.example.badge").unwrap();
         let mut asked = std::collections::HashMap::new();
         let start = Instant::now();
-        let key = question(1, &plugin, &row("hi"), true);
+        let key = question(1, 0, &plugin, &row("hi"), true);
         assert!(due(&mut asked, key, start), "the first time is asked");
         for step in 1..20 {
             let now = start + Duration::from_millis(50 * step);
@@ -320,14 +332,16 @@ mod tests {
     fn an_edit_an_update_or_another_plugin_is_a_new_question() {
         let plugin = PluginId::parse("com.example.badge").unwrap();
         let other = PluginId::parse("com.example.other").unwrap();
-        let key = question(1, &plugin, &row("hi"), true);
-        assert_ne!(key, question(1, &plugin, &row("hi, edited"), true));
-        assert_ne!(key, question(2, &plugin, &row("hi"), true));
-        assert_ne!(key, question(1, &other, &row("hi"), true));
+        let key = question(1, 0, &plugin, &row("hi"), true);
+        assert_ne!(key, question(1, 0, &plugin, &row("hi, edited"), true));
+        assert_ne!(key, question(2, 0, &plugin, &row("hi"), true));
+        assert_ne!(key, question(1, 0, &other, &row("hi"), true));
+        // A plugin that said its decorations changed asks a new question.
+        assert_ne!(key, question(1, 1, &plugin, &row("hi"), true));
         // Without messages.read the body isn't sent, so it isn't the question.
         assert_eq!(
-            question(1, &plugin, &row("hi"), false),
-            question(1, &plugin, &row("hi, edited"), false)
+            question(1, 0, &plugin, &row("hi"), false),
+            question(1, 0, &plugin, &row("hi, edited"), false)
         );
     }
 }

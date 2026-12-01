@@ -169,7 +169,7 @@ impl Application {
             // asked again.
             News::Notice(Notice::Redecorate { plugin }) => {
                 if let Some(plugins) = self.state.plugins.as_mut() {
-                    plugins.decorate_again();
+                    plugins.decorate_again_for(&plugin);
                 }
                 if let Some(room) = self.state.selected.clone() {
                     let mut items = self.visible_messages.clone();

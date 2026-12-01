@@ -49,6 +49,7 @@ mod part_16;
 mod part_17;
 mod part_18;
 mod part_19;
+mod part_hardening;
 mod part_ids;
 mod part_next;
 mod part_privacy;
