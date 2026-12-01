@@ -80,6 +80,10 @@ pub struct Block {
     pub unread: u64,
     pub order: Order,
     pub last_read: Option<String>,
+    /// Whether its messages can be asked for: a Discord channel or DM (or
+    /// the preview's) but not a forum. Another shows its header alone, so
+    /// it can still be opened and marked read.
+    pub fetches: bool,
 }
 
 /// A room's unread messages as the tab shows them, made once as they came.
@@ -179,7 +183,8 @@ fn block(
         Some(server) => (server.icon.clone(), server.name.clone(), server.id.clone()),
         None => (room.avatar.clone(), room.name.clone(), room.id.clone()),
     };
-    let _ = app;
+    let fetches = !room.forum
+        && (app.client.state().preview || yapfast_core::discord::parse_room(&room.id).is_some());
     Block {
         room: room.id.clone(),
         // The channel's glyph says what it is, as Discord's header does.
@@ -195,6 +200,7 @@ fn block(
         unread: room.unread,
         order,
         last_read: room.last_read.clone(),
+        fetches,
     }
 }
 
@@ -255,16 +261,15 @@ pub fn shown(app: &App, page: &Result<UnreadPage, String>, kept: Option<Shown>) 
 }
 
 /// The rooms of `blocks` the tab shows: those whose messages came (or
-/// why not), and folded ones, which need none.
+/// why not), and folded ones and those it can't ask for, which need none.
 pub fn visible<'a>(
     blocks: &'a [Block],
     shown: &'a HashMap<String, Shown>,
     folded: &'a std::collections::HashSet<String>,
 ) -> impl Iterator<Item = (usize, &'a Block)> + 'a {
-    blocks
-        .iter()
-        .enumerate()
-        .filter(move |(_, block)| folded.contains(&block.room) || shown.contains_key(&block.room))
+    blocks.iter().enumerate().filter(move |(_, block)| {
+        !block.fetches || folded.contains(&block.room) || shown.contains_key(&block.room)
+    })
 }
 
 /// Whether the tab should ask for more rooms on its own: what it asked for

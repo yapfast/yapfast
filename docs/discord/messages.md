@@ -623,7 +623,8 @@ time, around the read mark (`limit=30&around={last read}`), and keeps those
 after it; asking after it gives the unread ones alone. Nothing of them is
 kept in the channel's history, and none of them acknowledged; they go when
 the tab closes. As in Discord's, a room's messages are asked for once while
-the tab is open: those that come after show the next time it opens.
+the tab is open: those that come after show the next time it opens. A forum,
+or a room that isn't Discord's, shows its header alone.
 Mark As Read acknowledges the room as its menu does (through the batched
 `POST /read-states/ack-bulk`), Mark All as Read every room listed, and
 Ctrl+Z after Mark As Read marks the room unread from where it was read up

@@ -762,7 +762,7 @@ fn unreads_sync(app: &mut App) {
         let state = app.client.state();
         blocks[..asked]
             .iter()
-            .filter(|block| !state.unreads.contains_key(&block.room))
+            .filter(|block| block.fetches && !state.unreads.contains_key(&block.room))
             .map(|block| block.room.clone())
             .collect()
     };

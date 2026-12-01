@@ -321,6 +321,40 @@ fn the_inbox_unreads_tab_lists_rooms_in_discords_order_with_their_messages() {
 }
 
 #[test]
+fn the_inbox_shows_a_room_it_cant_ask_messages_of_by_its_header() {
+    let (mut app, _folder) = preview();
+    own_bar(&mut app);
+    unread(&mut app, "games", 0);
+    change(&mut app, |state| {
+        let room = state
+            .rooms
+            .iter_mut()
+            .map(Arc::make_mut)
+            .find(|room| room.id == "games")
+            .expect("the room");
+        room.forum = true;
+    });
+    let _ = app.update(Message::Bar(window_bar::Event::Inbox));
+    let inbox = app.inbox.as_ref().expect("open");
+    let (index, block) = inbox
+        .blocks
+        .iter()
+        .enumerate()
+        .find(|(_, block)| block.room == "games")
+        .expect("listed");
+    assert!(!block.fetches);
+    assert!(
+        !app.client.state().unreads.contains_key("games"),
+        "not asked"
+    );
+    assert!(
+        crate::unreads::visible(&inbox.blocks, &inbox.shown, &inbox.folded)
+            .any(|(shown, _)| shown == index),
+        "its header shows"
+    );
+}
+
+#[test]
 fn the_inbox_opens_at_once_with_hundreds_of_unread_rooms() {
     let (mut app, _folder) = preview();
     own_bar(&mut app);
