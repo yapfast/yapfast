@@ -635,9 +635,9 @@ ordinary message in it.
 
 A forum (type 15) lists among the text channels, by its position, with its
 own icon, and shows its posts in place of messages, as Discord's client
-does (`application/forum.rs`, `ForumPanel`). A media channel (type 16) has
-a forum's fields and is one here, with its own icon and a forum's list of
-cards, where Discord's client shows a gallery. Its posts are public threads
+does (`application/forum.rs`, `forum.rs`). A media channel (type 16) has
+a forum's fields and is one here, with its own icon, always in gallery layout.
+Its posts are public threads
 whose parent is the forum, so everything above holds for them: the forum's row
 counts its unread posts, and a post's messages tag the post's author "OP";
 posts the
@@ -645,15 +645,31 @@ account is in list under the forum in the sidebar, the active ones come
 with THREAD_LIST_SYNC once the server is subscribed (with `threads`, but
 no channel, since a forum has no member list), and archived ones come a
 page of 25 at a time from `GET /channels/{id}/threads/search`, as a
-channel's list of threads asks. The service keeps the forum's tags
+channel's list of threads asks, with the tags picked joined by commas in
+one `tag` and the forum's `tag_setting`, as Discord's client sends them.
+The service keeps the forum's tags
 (`available_tags`), whether a post must take one (flag 16), its default
-sort order and its default reaction, and each post's `applied_tags` and
+sort order, its default layout (`default_forum_layout`, 2 for gallery), its
+tag setting (`default_tag_setting`, `match_some` unless it says `match_all`)
+and its default reaction, and each post's `applied_tags` and
 whether it's pinned (flag 2). A post's first message has the post's own id
 and isn't counted in its `message_count`.
 
+Below the search bar, a row holds "Sort & View" ("Sort" in a media
+channel) and the forum's tags, with Clear while any is picked. Sort & View
+switches between "Recently Active" and "Date Posted", and in a forum between
+"List View" and "Gallery View"; they start as the forum's defaults say and
+are forgotten as the forum is left. Picking tags keeps the posts with some
+of them, or with all of them when the forum's tag setting says
+`match_all`, as Discord's client filters its posts, and asks for the older
+posts, and the search that shows, again with them. Changing the sort asks
+for nothing: Discord's client asks for older posts by their latest message
+either way and sorts those it has. Discord's menu also lets a member switch
+the tag setting and reset all three; Yapfast doesn't yet.
+
 The forum shows its active posts, the pinned one first, then by latest
-message, or by when they were made if the forum sorts by creation, then
-"Older posts", the archived ones by latest message, then what a search of
+message, or by when they were made when sorted so, then
+"Older posts", the archived ones in the same order, then what a search of
 their titles finds while one shows. Each card shows, as Discord's list
 layout does: a pin for a pinned post and its first three tags, "+N" for
 more; its title and first message's author and preview, bright only for
@@ -663,8 +679,12 @@ since the forum was last read that has no read state of its own; the
 reaction most given, with super reactions, or the
 forum's default reaction without a count; the replies; how long ago it was
 last active, or made; and its first picture, a 72px thumbnail from a file
-or an embed. Clicking a card opens the post beside the forum, as Discord's
-does, and Shift-click in its place.
+or an embed. In gallery layout (default for forums with
+`default_forum_layout == 2` and always for media channels), posts lay out in
+responsive columns of cards topped by a larger cover image (or a spoiler
+placeholder, or a text preview box when the post has no picture), followed by
+the title, tags, and reaction/reply/time footer. Clicking a card opens the
+post beside the forum, as Discord's does, and Shift-click in its place.
 
 The author keeps their role colour on read cards too. A deleted first
 message shows "Original message was deleted" in the preview.
