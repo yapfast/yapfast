@@ -22,9 +22,19 @@ pub struct View {
     /// The installed plugins, in the order they're listed.
     pub installed: Vec<Installed>,
     pub catalog: Catalog,
-    /// Installing from a git URL, or from a marketplace entry.
+    /// Installing from a git URL, or the review of a marketplace entry that
+    /// is open.
     pub find: Find,
+    /// Where each marketplace install or update stands, by plugin id: they
+    /// run side by side, and a row says its own.
+    pub progress: std::collections::BTreeMap<String, Progress>,
+    /// The installs a selection asked for in one go, and how each ended.
+    pub bulk: Option<Bulk>,
     pub advanced: Advanced,
+    /// The plugins that were on when "Turn all plugins off" was pressed, by
+    /// id, which "Turn them back on" restores; empty when nothing is
+    /// remembered.
+    pub all_off: Vec<String>,
 }
 
 impl View {
@@ -181,6 +191,9 @@ impl Status {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Update {
     pub version: String,
+    /// What the registry says this version changed, in a line; empty when it
+    /// says nothing.
+    pub changes: String,
     /// Capabilities it adds, which need the user's consent again: updating
     /// then shows the review, and is otherwise one click.
     pub adds: Vec<String>,
@@ -300,6 +313,71 @@ pub enum Find {
     },
 }
 
+/// Where one marketplace install or update stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Progress {
+    /// Its repository is being read.
+    Fetching,
+    /// Read, and its review waits behind another that is open.
+    Waiting,
+    /// Said yes to, and being written.
+    Installing,
+    /// Written. The row then lists it as installed.
+    Installed,
+    /// Why it wasn't, in words a person reads.
+    Failed(String),
+}
+
+/// A run of installs started from a selection, and what became of each.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Bulk {
+    pub rows: Vec<BulkRow>,
+    /// Each one that goes in is turned on.
+    pub turn_on: bool,
+}
+
+impl Bulk {
+    /// Whether every row has an answer.
+    pub fn finished(&self) -> bool {
+        self.rows.iter().all(|row| {
+            matches!(
+                row.state,
+                BulkState::Installed | BulkState::Skipped(_) | BulkState::Failed(_)
+            )
+        })
+    }
+
+    /// How many installed, were passed over and failed.
+    pub fn counts(&self) -> (usize, usize, usize) {
+        let count = |wanted: fn(&BulkState) -> bool| {
+            self.rows.iter().filter(|row| wanted(&row.state)).count()
+        };
+        (
+            count(|state| matches!(state, BulkState::Installed)),
+            count(|state| matches!(state, BulkState::Skipped(_))),
+            count(|state| matches!(state, BulkState::Failed(_))),
+        )
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BulkRow {
+    pub id: String,
+    pub name: String,
+    pub state: BulkState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BulkState {
+    Waiting,
+    Fetching,
+    Installing,
+    Installed,
+    /// Not tried, and why: already installed, or stopped.
+    Skipped(String),
+    Failed(String),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Fetching,
@@ -373,6 +451,13 @@ pub struct Review {
     pub id: String,
     pub name: String,
     pub version: String,
+    /// Who made it, as the manifest or the marketplace says.
+    pub authors: Vec<String>,
+    /// What it is, in the manifest's own words and whole: the marketplace's
+    /// rows show only a line of it.
+    pub description: String,
+    /// What the registry says this version changed, for an update's review.
+    pub changes: String,
     pub icon: Option<String>,
     pub source: String,
     /// The folder in that repository, empty when the manifest is at its root:
@@ -397,6 +482,38 @@ pub struct Review {
     /// Its powerful permissions, a plain sentence each, which the review shows
     /// in red and asks the person to confirm before it installs.
     pub powerful: Vec<String>,
+}
+
+/// The capabilities that reach nothing past Yapfast's own window: what a
+/// plugin may ask for and still be called one that asks for nothing risky.
+const HARMLESS: [&str; 12] = [
+    "storage",
+    "ui.modify",
+    "notifications",
+    "clipboard.write",
+    "audio.play",
+    "window.title",
+    "switcher.rank",
+    "app.timing",
+    "channels.decorate",
+    "servers.arrange",
+    "keybinds",
+    "overlay",
+];
+
+impl Review {
+    /// Whether it asks for anything risky: a powerful permission, a host to
+    /// connect to, or any capability that reads, sends, shares or saves what
+    /// is yours (every one that isn't in [`HARMLESS`]).
+    pub fn risky(&self) -> bool {
+        !self.powerful.is_empty()
+            || !self.network.is_empty()
+            || self.blocks
+            || self
+                .capabilities
+                .iter()
+                .any(|capability| !HARMLESS.contains(&capability.as_str()))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -473,8 +590,28 @@ pub enum Request {
     Find {
         url: String,
     },
-    /// Install what the review shows.
+    /// Say yes to what the review shows: the row says it is installing, and
+    /// [`Request::Write`] stores it, so the page draws that first.
     Confirm,
+    /// Stores what was confirmed.
+    Write,
+    /// Install these marketplace plugins one after another with no review of
+    /// their own: the person read all of them in one. Each is fetched, checked
+    /// against its listing, and turned on afterwards when `turn_on`.
+    InstallMany {
+        plugins: Vec<String>,
+        turn_on: bool,
+    },
+    /// Stops what a bulk install has not started, or dismisses its summary.
+    EndBulk,
+    /// Whether a marketplace plugin that asks for nothing risky installs
+    /// without its review (Advanced). Sent when the page opens and when the
+    /// switch moves; a review that shows anything risky is never skipped.
+    SkipReview(bool),
+    /// Update these installed plugins, as Update all does for every one.
+    UpdateMany {
+        plugins: Vec<String>,
+    },
     /// Close the review, or stop a fetch; nothing is kept.
     Cancel,
     Uninstall {
@@ -492,6 +629,10 @@ pub enum Request {
     Update {
         plugin: String,
     },
+    /// Update every plugin that has an update, one after another, those that
+    /// ask for nothing new. One that asks for more shows its review, and the
+    /// rest wait for the person to update them from their rows.
+    UpdateAll,
     /// Go back to [`Installed::previous`].
     RollBack {
         plugin: String,
@@ -520,6 +661,12 @@ pub enum Request {
     LoadFolder(PathBuf),
     SetMemoryBudget(u32),
     SetIdleMinutes(u32),
+    /// Turns every plugin off and remembers which were on: safe mode's way to
+    /// tell whether a problem is a plugin's.
+    TurnAllOff,
+    /// Restores the set [`Request::TurnAllOff`] remembered: exactly those on,
+    /// and the rest off.
+    TurnBackOn,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -617,6 +764,11 @@ pub fn capability(name: &str) -> (String, Tone) {
         "media.read" => ("Reads attachments and pictures", Tone::Normal),
         "files.save" => ("Saves files where you choose", Tone::Normal),
         "files.open" => ("Reads files you pick for it", Tone::Normal),
+        // What streamer mode hides would then show on stream.
+        "privacy.override" => (
+            "Can keep streamer mode off, even while you share your screen",
+            Tone::Strong,
+        ),
         "relationships.write" => (
             "Adds and removes friends, answers friend requests and makes friend invites",
             Tone::Normal,
@@ -715,8 +867,12 @@ pub fn capability(name: &str) -> (String, Tone) {
             Tone::Normal,
         ),
         "startup.open" => (
-            "Opens a conversation of its choice when Yapfast starts",
+            "Opens a conversation or page of its choice when Yapfast starts",
             Tone::Normal,
+        ),
+        "ui.lock" => (
+            "Can cover Yapfast with a dialog you can't close until it lets you (turning the plugin off in Settings > Plugins always does)",
+            Tone::Strong,
         ),
         "servers.arrange" => (
             "Can rearrange your server list and its folders, on every device you use",
@@ -1018,6 +1174,7 @@ impl Fixture {
                 status: Status::Running,
                 update: Some(Update {
                     version: "1.5.0".into(),
+                    changes: "Hides whole phrases, and no longer misses words in bold.".into(),
                     adds: Vec::new(),
                 }),
                 previous: Some("1.3.2".into()),
@@ -1253,6 +1410,13 @@ impl Fixture {
             id: listing.id.clone(),
             name: listing.name.clone(),
             version: listing.version.clone(),
+            authors: if listing.author.is_empty() {
+                Vec::new()
+            } else {
+                vec![listing.author.clone()]
+            },
+            description: listing.description.clone(),
+            changes: String::new(),
             icon: listing.icon.clone(),
             source: format!("https://codeberg.org/{}", listing.author.to_lowercase()),
             path: String::new(),
@@ -1310,6 +1474,9 @@ impl Fixture {
                 title
             },
             version: "0.3.0".into(),
+            authors: Vec::new(),
+            description: String::new(),
+            changes: String::new(),
             icon: None,
             source: url.to_owned(),
             path: url
@@ -1410,6 +1577,38 @@ impl Source for Fixture {
                 });
             }
             Request::Cancel => self.view.find = Find::Idle,
+            Request::Write | Request::EndBulk | Request::SkipReview(_) => {}
+            Request::InstallMany { plugins, turn_on } => {
+                for id in plugins {
+                    let Some(listing) = self.listings.iter().find(|listing| listing.id == id)
+                    else {
+                        continue;
+                    };
+                    let review = Self::review_of(listing);
+                    self.view.installed.retain(|plugin| plugin.id != review.id);
+                    self.view.installed.push(Installed {
+                        id: review.id,
+                        name: review.name,
+                        version: review.version,
+                        enabled: turn_on,
+                        status: if turn_on { Status::Idle } else { Status::Off },
+                        origin: Origin::Marketplace,
+                        capabilities: review.capabilities,
+                        memory_pages: review.memory_pages,
+                        ..Installed::default()
+                    });
+                }
+            }
+            Request::UpdateMany { plugins } => {
+                for plugin in &mut self.view.installed {
+                    if plugins.contains(&plugin.id)
+                        && let Some(update) = plugin.update.take_if(|update| update.adds.is_empty())
+                    {
+                        plugin.previous =
+                            Some(std::mem::replace(&mut plugin.version, update.version));
+                    }
+                }
+            }
             Request::Uninstall { plugin, .. } => {
                 self.view
                     .installed
@@ -1433,6 +1632,14 @@ impl Source for Fixture {
                     plugin.capabilities.extend(update.adds);
                 }
             }
+            Request::UpdateAll => {
+                for plugin in &mut self.view.installed {
+                    if let Some(update) = plugin.update.take_if(|update| update.adds.is_empty()) {
+                        plugin.previous =
+                            Some(std::mem::replace(&mut plugin.version, update.version));
+                    }
+                }
+            }
             Request::RollBack { plugin } => {
                 if let Some(plugin) = self.plugin_mut(&plugin)
                     && let Some(previous) = plugin.previous.take()
@@ -1440,6 +1647,7 @@ impl Source for Fixture {
                     let newer = std::mem::replace(&mut plugin.version, previous);
                     plugin.update = Some(Update {
                         version: newer,
+                        changes: String::new(),
                         adds: Vec::new(),
                     });
                 }
@@ -1472,6 +1680,26 @@ impl Source for Fixture {
             }
             Request::SetMemoryBudget(mib) => self.view.advanced.memory_budget = mib,
             Request::SetIdleMinutes(minutes) => self.view.advanced.idle_minutes = minutes,
+            Request::TurnAllOff => {
+                for plugin in &mut self.view.installed {
+                    if plugin.enabled {
+                        self.view.all_off.push(plugin.id.clone());
+                        plugin.enabled = false;
+                        plugin.status = Status::Off;
+                    }
+                }
+            }
+            Request::TurnBackOn => {
+                let wanted = std::mem::take(&mut self.view.all_off);
+                for plugin in &mut self.view.installed {
+                    plugin.enabled = wanted.contains(&plugin.id);
+                    plugin.status = if plugin.enabled {
+                        Status::Idle
+                    } else {
+                        Status::Off
+                    };
+                }
+            }
         }
     }
 }
@@ -1507,6 +1735,51 @@ mod tests {
             Tone::Strong,
             "what you click reaches it"
         );
+    }
+
+    #[test]
+    fn a_review_that_asks_for_nothing_risky_says_so() {
+        let review = |capabilities: &[&str], network: &[&str]| Review {
+            capabilities: capabilities.iter().map(ToString::to_string).collect(),
+            network: network.iter().map(ToString::to_string).collect(),
+            ..Review::default()
+        };
+        assert!(!review(&[], &[]).risky());
+        assert!(!review(&["storage", "ui.modify", "audio.play"], &[]).risky());
+        assert!(review(&["messages.read"], &[]).risky(), "it reads");
+        assert!(review(&["storage"], &["api.example.com"]).risky(), "a host");
+        assert!(review(&["files.save"], &[]).risky(), "your files");
+        assert!(
+            review(&["somethingnew"], &[]).risky(),
+            "what isn't known harmless is not"
+        );
+        let mut powerful = review(&["storage"], &[]);
+        powerful.powerful.push("Reads any folder".into());
+        assert!(powerful.risky());
+    }
+
+    #[test]
+    fn a_selections_run_is_over_when_every_row_has_its_answer() {
+        let row = |state| BulkRow {
+            id: "a".into(),
+            name: "A".into(),
+            state,
+        };
+        let bulk = Bulk {
+            rows: vec![
+                row(BulkState::Installed),
+                row(BulkState::Skipped("already installed".into())),
+                row(BulkState::Failed("why".into())),
+            ],
+            turn_on: true,
+        };
+        assert!(bulk.finished());
+        assert_eq!(bulk.counts(), (1, 1, 1));
+        let running = Bulk {
+            rows: vec![row(BulkState::Installed), row(BulkState::Fetching)],
+            turn_on: false,
+        };
+        assert!(!running.finished());
     }
 
     #[test]
@@ -1679,6 +1952,66 @@ mod tests {
             ("Uses up to 16 MiB of memory".into(), Tone::Normal)
         );
         assert_eq!(memory(512).1, Tone::Warning);
+    }
+
+    /// Update all brings every plugin with an update to it, except one that
+    /// would ask for more than it had, which stays for its own review; the
+    /// plugin's switch is as it was.
+    #[test]
+    fn update_all_updates_those_that_ask_for_nothing_new() {
+        let mut fixture = Fixture::new();
+        let asking = Installed {
+            id: "com.example.asks".into(),
+            version: "1.0.0".into(),
+            update: Some(Update {
+                version: "2.0.0".into(),
+                changes: String::new(),
+                adds: vec!["net.any".into()],
+            }),
+            ..Installed::default()
+        };
+        fixture.view.installed.push(asking);
+        let before: Vec<(String, bool)> = fixture
+            .view
+            .installed
+            .iter()
+            .map(|plugin| (plugin.id.clone(), plugin.enabled))
+            .collect();
+        assert!(
+            fixture
+                .view
+                .installed
+                .iter()
+                .filter(|plugin| plugin.update.is_some())
+                .count()
+                >= 2
+        );
+        fixture.request(Request::UpdateAll);
+        let waiting: Vec<&str> = fixture
+            .view
+            .installed
+            .iter()
+            .filter(|plugin| plugin.update.is_some())
+            .map(|plugin| plugin.id.as_str())
+            .collect();
+        assert_eq!(
+            waiting,
+            ["com.example.asks"],
+            "only the one that asks is left"
+        );
+        let word_filter = fixture
+            .view
+            .plugin("com.example.word-filter")
+            .expect("installed");
+        assert_eq!(word_filter.version, "1.5.0");
+        assert_eq!(word_filter.previous.as_deref(), Some("1.4.0"));
+        let after: Vec<(String, bool)> = fixture
+            .view
+            .installed
+            .iter()
+            .map(|plugin| (plugin.id.clone(), plugin.enabled))
+            .collect();
+        assert_eq!(before, after, "no switch moved");
     }
 
     #[test]

@@ -134,6 +134,7 @@ impl Session {
             tooltips,
             emoji,
             replace,
+            reactions,
         } = said;
         let tree = match tree {
             Some(value) => match serde_json::to_string(&value)
@@ -186,9 +187,20 @@ impl Session {
         // A line under the text and styles over its words are about what the
         // message says, which is `messages.read`'s: a plugin without it was
         // asked with the body left out, and has no words to style.
-        let mut inline = crate::slots::Inline::default();
-        let about_text = annotation.is_some()
-            || marks.is_some()
+        // An annotation is a line of the plugin's own under the text, as a
+        // tree is: a plugin that read no words can still say "2 more
+        // hidden" under a row, so it takes `decorate` alone.
+        let mut inline = crate::slots::Inline {
+            annotation: annotation.and_then(|value| {
+                yapfast_plugin_api::message::Annotation::check(&value)
+                    .inspect_err(|refusal| {
+                        tracing::warn!(%plugin, %refusal, "a plugin's annotation was refused");
+                    })
+                    .ok()
+            }),
+            ..Default::default()
+        };
+        let about_text = marks.is_some()
             || pictures.is_some()
             || tooltips.is_some()
             || emoji.is_some()
@@ -230,13 +242,6 @@ impl Session {
                         yapfast_plugin_api::message::TextReplace::check_all,
                     );
                 }
-                inline.annotation = annotation.and_then(|value| {
-                    yapfast_plugin_api::message::Annotation::check(&value)
-                        .inspect_err(|refusal| {
-                            tracing::warn!(%plugin, %refusal, "a plugin's annotation was refused");
-                        })
-                        .ok()
-                });
                 inline.marks = marks
                     .and_then(|value| {
                         yapfast_plugin_api::message::Mark::check_all(&value)
@@ -249,7 +254,7 @@ impl Session {
             } else {
                 tracing::warn!(
                     %plugin,
-                    "a plugin annotated, styled or set pictures into a message without `messages.read`"
+                    "a plugin styled or set pictures into a message without `messages.read`"
                 );
             }
         }
@@ -260,6 +265,18 @@ impl Session {
                 yapfast_plugin_api::message::AuthorBadge::check_all(&value)
                     .inspect_err(|refusal| {
                         tracing::warn!(%plugin, %refusal, "a plugin's author badges were refused");
+                    })
+                    .ok()
+            })
+            .unwrap_or_default();
+        // What goes on a reaction chip is about who reacted, which the plugin
+        // learned from the reactions it may already read: no capability of
+        // its own, as the author's badges have none.
+        inline.reactions = reactions
+            .and_then(|value| {
+                yapfast_plugin_api::message::ReactionChip::check_all(&value)
+                    .inspect_err(|refusal| {
+                        tracing::warn!(%plugin, %refusal, "a plugin's reaction chips were refused");
                     })
                     .ok()
             })
@@ -401,4 +418,6 @@ pub(super) struct Said {
     pub tooltips: Option<serde_json::Value>,
     pub emoji: Option<serde_json::Value>,
     pub replace: Option<serde_json::Value>,
+    /// Pictures and words on the message's reaction chips.
+    pub reactions: Option<serde_json::Value>,
 }

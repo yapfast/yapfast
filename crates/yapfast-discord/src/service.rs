@@ -166,6 +166,9 @@ pub struct Conversation {
     pub empty: bool,
     /// Everyone in it, this account included.
     pub people: usize,
+    /// Everyone else in a group DM, by user id, as Discord lists them.
+    #[serde(default)]
+    pub members: Vec<String>,
     /// Who made a group DM; its member list crowns them.
     #[serde(default)]
     pub owner: Option<String>,
@@ -866,7 +869,7 @@ enum Request {
     PresenceFilter(Option<crate::presence_filter::Filter>),
     /// Nobody has used Yapfast since then, in Unix milliseconds, or someone
     /// is using it again; and whether it may show idle.
-    Inactive(Option<u64>, bool),
+    Inactive(Option<u64>, bool, Option<u64>),
     /// This gateway session's id, from READY.
     Session(oneshot::Sender<Option<String>>),
     /// Asks for these servers' soundboard sounds.
@@ -3055,8 +3058,10 @@ impl Discord {
     /// sends notifications to the phone, and shows idle after 10 minutes
     /// if `show_idle`. Only this session's presence changes, not the status
     /// setting.
-    pub fn set_inactive(&self, since: Option<u64>, show_idle: bool) {
-        let _ = self.requests.send(Request::Inactive(since, show_idle));
+    pub fn set_inactive(&self, since: Option<u64>, show_idle: bool, idle_after_ms: Option<u64>) {
+        let _ = self
+            .requests
+            .send(Request::Inactive(since, show_idle, idle_after_ms));
     }
 
     /// The GIF picker's home: trending terms with a GIF each.
@@ -4299,6 +4304,12 @@ impl Discord {
     /// A user's name in a server: their nickname, display name or username.
     pub fn name(&self, guild: &str, user: &str) -> Option<String> {
         self.read_names().name(guild, user).map(str::to_owned)
+    }
+
+    /// Where a user is signed in, as the last presence Discord sent about
+    /// them said.
+    pub fn platforms(&self, user: &str) -> Option<crate::message::Platforms> {
+        self.read_names().platforms(user)
     }
 
     /// A user's username, such as `ann`.

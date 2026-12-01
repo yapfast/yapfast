@@ -533,6 +533,17 @@ impl Session {
                 reason: denial.reason().to_owned(),
             });
         }
+        // The desktop's notifications are the one surface a plugin posts to
+        // that isn't Yapfast's own: a burst is held to a rate the daemon takes.
+        if matches!(app, AppCall::Notify { .. }) && !shared.may_notify(plugin) {
+            return Some(HostReturn::Denied {
+                reason: format!(
+                    "{plugin} is posting more than {NOTIFY_LIMIT} notifications in {window} \
+                     seconds",
+                    window = NOTIFY_WINDOW.as_secs()
+                ),
+            });
+        }
         // A plugin's files go with a send, under the send's own rails below.
         if let AppCall::Send { made, .. } = &app
             && !made.is_empty()
@@ -646,8 +657,12 @@ impl Session {
         // person's own hand behind it: a plugin must not move the window or
         // start a reply while nobody is there.
         // A plugin with `startup.open` opens its room once as Yapfast starts.
-        let at_start = matches!(app, AppCall::OpenRoom { .. } | AppCall::OpenBeside { .. })
-            && permissions.allows(Capability::StartupOpen)
+        let at_start = matches!(
+            app,
+            AppCall::OpenRoom { .. }
+                | AppCall::OpenBeside { .. }
+                | AppCall::More(super::more_calls::MoreCall::UiOpenPage(_))
+        ) && permissions.allows(Capability::StartupOpen)
             && !shared.has_gesture(plugin)
             && shared.startup_open(plugin);
         if needs_gesture(&app) && !at_start && !shared.has_gesture(plugin) {
@@ -909,16 +924,22 @@ fn elsewhere(shared: &Shared, request: &HostCall) -> Option<AppCall> {
                 room: asked.room,
                 message: Some(asked.message),
                 before: None,
+                after: None,
                 limit: None,
             })
         }
         call::method::MESSAGES_HISTORY => {
             let asked: call::MessageHistory = request.parse().ok()?;
-            let wanted = discord(&asked.room) && !held(&asked.room);
+            // A page going forward is Discord's: the timeline on screen holds
+            // the newest messages, not those after an old one.
+            let wanted = discord(&asked.room)
+                && (!held(&asked.room) || asked.after.is_some())
+                && !(asked.before.is_some() && asked.after.is_some());
             wanted.then_some(AppCall::Messages {
                 room: asked.room,
                 message: None,
                 before: asked.before,
+                after: asked.after,
                 limit: asked.limit,
             })
         }

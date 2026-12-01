@@ -86,6 +86,9 @@ pub(crate) struct Shared {
     /// When each plugin last sent a message, for the 5-per-10-s the plan puts
     /// on `messages.send`.
     pub(super) sends: Mutex<BTreeMap<PluginId, Vec<Instant>>>,
+    /// When each plugin last posted desktop notifications, inside
+    /// [`NOTIFY_WINDOW`]: what `may_notify` counts.
+    pub(super) alerts: Mutex<BTreeMap<PluginId, Vec<Instant>>>,
     /// Why plugins are off, when they are.
     pub(super) off: Mutex<Option<String>>,
     /// The one place a plugin's HTTP request can be made, once the application
@@ -116,6 +119,11 @@ pub(crate) struct Shared {
     /// The files `attachment_pre_upload` holds while plugins read or replace
     /// their bytes.
     pub(super) uploads: Mutex<crate::uploads::Uploads>,
+    /// The toasts `toast_pre_show` holds while the plugins that gate them
+    /// answer, by the chain's id; the ids count down from the top so they
+    /// never meet the supervisor's.
+    pub(super) toasts: Mutex<BTreeMap<u64, super::session_slots::HeldToast>>,
+    pub(super) next_toast: AtomicU64,
     /// Answers too large for one frame, kept on disk for `http.read`: by
     /// number, whose they are, where, how large, and since when.
     pub(super) bodies: Mutex<BTreeMap<u64, KeptBody>>,
@@ -157,6 +165,12 @@ pub(crate) struct KeptBody {
 
 /// How long a large answer's body is kept unread.
 const KEEP_BODY: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+/// The most one plugin's unread answers may hold on disk, and the most all of
+/// them may: past either the oldest unread answer goes, so a plugin fetching
+/// large files in a loop can't fill the disk inside the ten minutes. A
+/// recording and a file the person picked are theirs to keep and don't count.
+pub(crate) const KEPT_BODIES_PLUGIN: u64 = 64 << 20;
+pub(crate) const KEPT_BODIES_ALL: u64 = 256 << 20;
 
 impl Shared {
     /// Keeps a large answer's body for `http.read`, and lets go of any kept
@@ -184,6 +198,39 @@ impl Shared {
                 held: false,
             },
         );
+        // Over the plugin's share or the whole, the oldest unread answer goes
+        // first; the one just kept stays, since its plugin is about to read it.
+        loop {
+            let unread = |kept: &&KeptBody| kept.voice.is_none() && !kept.held;
+            let (mine, all) = bodies
+                .values()
+                .filter(unread)
+                .fold((0, 0), |(mine, all), kept| {
+                    let own = if kept.plugin == *plugin {
+                        kept.bytes
+                    } else {
+                        0
+                    };
+                    (mine + own, all + kept.bytes)
+                });
+            if mine <= KEPT_BODIES_PLUGIN && all <= KEPT_BODIES_ALL {
+                break;
+            }
+            let oldest = bodies
+                .iter()
+                .filter(|(number, kept)| **number != id && unread(kept))
+                .filter(|(_, kept)| {
+                    mine > KEPT_BODIES_PLUGIN && kept.plugin == *plugin || all > KEPT_BODIES_ALL
+                })
+                .min_by_key(|(_, kept)| kept.at)
+                .map(|(number, _)| *number);
+            let Some(oldest) = oldest else {
+                break;
+            };
+            if let Some(kept) = bodies.remove(&oldest) {
+                let _ = std::fs::remove_file(&kept.path);
+            }
+        }
         id
     }
 
@@ -342,6 +389,20 @@ impl Shared {
         let since = Instant::now() - SEND_WINDOW;
         held.retain(|at| *at > since);
         if held.len() >= SEND_LIMIT {
+            return false;
+        }
+        held.push(Instant::now());
+        true
+    }
+
+    /// Whether `plugin` may post a desktop notification now: [`NOTIFY_LIMIT`]
+    /// in any [`NOTIFY_WINDOW`].
+    pub(super) fn may_notify(&self, plugin: &PluginId) -> bool {
+        let mut alerts = self.alerts.lock().unwrap_or_else(PoisonError::into_inner);
+        let held = alerts.entry(plugin.clone()).or_default();
+        let since = Instant::now() - NOTIFY_WINDOW;
+        held.retain(|at| *at > since);
+        if held.len() >= NOTIFY_LIMIT {
             return false;
         }
         held.push(Instant::now());
@@ -520,6 +581,26 @@ impl Shared {
     /// The held uploads.
     pub(super) fn uploads(&self) -> std::sync::MutexGuard<'_, crate::uploads::Uploads> {
         self.uploads.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Holds a toast while the plugins that gate toasts answer; the id its
+    /// chain runs under. At most 64 wait: the oldest goes unshown past that.
+    pub(super) fn hold_toast(&self, toast: super::session_slots::HeldToast) -> u64 {
+        let id = u64::MAX - self.next_toast.fetch_add(1, Ordering::Relaxed);
+        let mut toasts = self.toasts.lock().unwrap_or_else(PoisonError::into_inner);
+        if toasts.len() >= 64 {
+            toasts.pop_last();
+        }
+        toasts.insert(id, toast);
+        id
+    }
+
+    /// The toast held under `id`, if the bridge holds one.
+    pub(super) fn take_toast(&self, id: u64) -> Option<super::session_slots::HeldToast> {
+        self.toasts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id)
     }
 
     /// Why plugins are off, when they are.

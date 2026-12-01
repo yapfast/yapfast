@@ -221,6 +221,8 @@ fn place_menu(
             } else {
                 Target::Server
             }
+        } else if room.is_some_and(|room| room.direct && room.person.is_some()) {
+            Target::Dm
         } else if room.is_some_and(|room| room.direct) {
             Target::GroupDm
         } else if room.is_some_and(|room| room.parent.is_some()) {
@@ -234,8 +236,11 @@ fn place_menu(
                 _ => NetworkName::Matrix,
             },
             own: false,
-            dm: room.is_some_and(|room| room.direct),
+            // One-to-one, as `when.dm` says: a group DM's menu is `group_dm`.
+            dm: room.is_some_and(|room| room.direct && room.person.is_some()),
             has_attachment: false,
+            has_embeds: false,
+            voice: room.is_some_and(|room| room.voice),
             is_bot: false,
             roles: &[],
             granted: &granted,

@@ -57,4 +57,45 @@ impl Bridge {
             &room,
         )
     }
+
+    /// Whether an enabled plugin other than `from` gates toasts and plugin
+    /// notifications (`toast_pre_show`).
+    pub fn gates_toasts(&self, from: &PluginId) -> bool {
+        self.shared.enabled.load(Ordering::Relaxed)
+            && self
+                .shared
+                .registry()
+                .chain(HookKind::ToastPreShow)
+                .iter()
+                .any(|gate| gate != from)
+    }
+
+    /// Holds a plugin's notification (`notify.send`) while the plugins that
+    /// gate toasts answer, the poster `from` left out of the chain; the id
+    /// its answer comes back under as [`MoreNotice::Toast`], or `None` when
+    /// no other plugin gates them.
+    ///
+    /// [`MoreNotice::Toast`]: super::more_calls::MoreNotice::Toast
+    pub fn toast(
+        &mut self,
+        pending: yapfast_plugin_api::hook::ToastPending,
+        from: &PluginId,
+    ) -> Option<u64> {
+        self.next_send += 1;
+        let id = self.next_send;
+        let mut held =
+            super::types_session::held_hook(&self.shared, id, HookKind::ToastPreShow, "")?;
+        held.chain.retain(|gate| gate != from);
+        if held.chain.is_empty() {
+            return None;
+        }
+        self.send(Request::Hook {
+            held,
+            request: Box::new(HookRequest {
+                hook: HookKind::ToastPreShow,
+                subject: HookSubject::Toast(pending),
+            }),
+        })
+        .then_some(id)
+    }
 }

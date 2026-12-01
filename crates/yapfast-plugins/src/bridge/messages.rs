@@ -401,6 +401,8 @@ pub enum AppCall {
         /// One message, by id; a page when none.
         message: Option<String>,
         before: Option<String>,
+        /// A page from after this message, going forward in time.
+        after: Option<String>,
         limit: Option<usize>,
     },
     /// A person's whole profile: `people.profile`.

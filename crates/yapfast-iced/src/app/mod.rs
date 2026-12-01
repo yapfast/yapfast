@@ -55,6 +55,16 @@ pub struct Pointed {
 /// menu or the modal does while it's open.
 pub const NOBODY: &str = "nobody";
 
+/// The window's panes a plugin may hide (`ui.hide_parts`: `rail`,
+/// `sidebar`, `header`, `account.panel`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HiddenPane {
+    Rail,
+    Sidebar,
+    Header,
+    Account,
+}
+
 pub struct App {
     pub client: Client,
     pub window: Size,
@@ -96,6 +106,9 @@ pub struct App {
     /// once ([`App::refresh_plugins`]).
     #[cfg(feature = "plugins")]
     plugin_previews: bool,
+    /// The folded categories last told to the core (`App::report_folds`),
+    /// none before the first.
+    pub folds_reported: Option<Vec<String>>,
     /// What the window keeps of what plugins draw between their draws: the
     /// text typed in their fields, their open tabs, their pictures.
     #[cfg(feature = "plugins")]
@@ -110,6 +123,10 @@ pub struct App {
     /// What the person typed or pasted into a plugin's sign-in dialog.
     #[cfg(feature = "plugins")]
     pub sign_in_paste: String,
+    /// Safe mode's question was closed without an answer: it stays hidden
+    /// for this run and is asked again at the next start.
+    #[cfg(feature = "plugins")]
+    pub crash_later: bool,
     /// The thread beside's width as its edge was pressed, while it's dragged.
     pub aside_drag: Option<f32>,
     /// The minute now, as the clocks that show minutes read it, and the
@@ -213,6 +230,8 @@ pub struct App {
     pub link_dialogs: crate::link_dialogs::LinkDialogs,
     /// Whether Discord heard nobody is using Yapfast.
     pub away: crate::away::Away,
+    /// What streamer mode found and holds (`privacy.rs`).
+    pub privacy: crate::privacy::Privacy,
     pub channel_screen: crate::slot::Slot<crate::channel_settings::Screen>,
     /// The account's popover, and the custom status's dialog's draft.
     pub status: crate::status::Status,
@@ -362,6 +381,7 @@ impl App {
             plugin_ui: None,
             #[cfg(feature = "plugins")]
             plugin_previews: false,
+            folds_reported: None,
             #[cfg(feature = "plugins")]
             plugin_kept: Default::default(),
             #[cfg(feature = "plugins")]
@@ -370,6 +390,8 @@ impl App {
             consent_since: None,
             #[cfg(feature = "plugins")]
             sign_in_paste: String::new(),
+            #[cfg(feature = "plugins")]
+            crash_later: false,
             aside_drag: None,
             minute: yapfast_core::clock::now_ms() / 1000 / 60 * 60,
             header: Default::default(),
@@ -417,6 +439,7 @@ impl App {
             server_dialogs: Default::default(),
             link_dialogs: Default::default(),
             away: Default::default(),
+            privacy: Default::default(),
             channel_screen: Default::default(),
             status: Default::default(),
             quick: Default::default(),
@@ -559,7 +582,12 @@ impl App {
                 .and_then(|ui| ui.size(yapfast_core::plugins::ui::Size::TextSize)),
             crate::plugins_ui::group_gap(),
         );
-        self.plugin_ui = crate::plugins_ui::overrides(&manifests);
+        self.plugin_ui = crate::plugins_ui::with_asked(
+            crate::plugins_ui::overrides(&manifests),
+            &self.client.app.plugin_hidden_parts(),
+            &self.client.app.plugin_colours(),
+            &self.layout.plugin_looks_off,
+        );
         crate::plugins_ui::keep_sizes(self.plugin_ui.as_deref(), &mut self.layout);
         // The sidebar's header is built again, with or without its banner.
         self.lists_shown = None;
@@ -711,6 +739,10 @@ impl App {
             }
             #[cfg(feature = "plugins")]
             Message::PluginRate(act) => crate::plugin_slots::rate_act(self, act),
+            #[cfg(feature = "plugins")]
+            Message::PluginCrash(answer) => crate::plugin_safe::act(self, answer),
+            #[cfg(feature = "plugins")]
+            Message::PluginCrashLater => crate::plugin_safe::later(self),
             #[cfg(feature = "plugins")]
             Message::PluginToast(act) => {
                 crate::plugin_toasts::act(self, act);
@@ -992,6 +1024,7 @@ impl App {
                 Task::none()
             }
             Message::Call(event) => crate::call::update(self, event),
+            Message::Privacy(event) => crate::privacy::update(self, event),
             Message::Settings(event) => self.settings_event(*event),
             Message::Updates(event) => crate::updates::update(self, event),
             Message::Keybinds(count, told) => crate::keybinds::keybinds_told(self, count, told),

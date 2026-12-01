@@ -109,6 +109,7 @@ fn a_plugin_that_may_not_read_people_is_never_asked_how_they_look() {
         page_cache: Mutex::default(),
         next_send: 0,
         decorate_asked: std::collections::HashMap::new(),
+        decorate_generation: std::collections::HashMap::new(),
         dev_folders: BTreeMap::new(),
     };
     assert!(!bridge.identifies());

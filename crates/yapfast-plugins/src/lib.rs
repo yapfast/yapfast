@@ -40,6 +40,7 @@ pub mod powerful;
 pub mod prefs;
 pub mod rates;
 pub mod registry;
+pub mod safe_mode;
 pub mod scopes;
 pub mod settings;
 pub mod slots;
@@ -361,6 +362,8 @@ mod wire {
                 permission: clause.permission,
                 dm: clause.dm,
                 has_attachment: clause.has_attachment,
+                has_embeds: clause.has_embeds,
+                voice: clause.voice,
                 is_bot: clause.is_bot,
                 role: clause.role,
                 setting: clause.setting.map(Box::new),
@@ -377,6 +380,7 @@ mod wire {
                 MenuTarget::Channel => ui::Target::Channel,
                 MenuTarget::Thread => ui::Target::Thread,
                 MenuTarget::GroupDm => ui::Target::GroupDm,
+                MenuTarget::Dm => ui::Target::Dm,
                 MenuTarget::Server => ui::Target::Server,
                 MenuTarget::ServerHeader => ui::Target::ServerHeader,
                 MenuTarget::Role => ui::Target::Role,

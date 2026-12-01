@@ -253,6 +253,10 @@ impl App {
     /// Takes in what changed in the client's state; returns the work that
     /// follows (a scroll, pictures to ask for, rows to report).
     pub fn sync(&mut self) -> Task<Message> {
+        self.report_folds();
+        // Streamer mode follows what turns it on by itself (a share ended
+        // lets go of a hand's off) and tells plugins of a change.
+        crate::privacy::settle(self);
         // Discord's Mentions inbox fills the inbox's tab as it first shows
         // (`window_bar.rs`), again after Discord went away and came back,
         // and while only one server's list, once another room opened, as
@@ -339,6 +343,10 @@ impl App {
             self.composer.editing = None;
             self.composer.edit.reset("");
         }
+        // An edit the core began that the window did not (a plugin's
+        // `discord.start_edit`, as a double click on a message may ask)
+        // opens in its row as the pencil's does.
+        let edit_begun = self.composer.editing.is_none() && state.edit().is_some();
         if switched {
             self.selected = state.selected.clone();
             // Spoilers cover what they hid again, as Discord's client's do
@@ -484,6 +492,9 @@ impl App {
         #[cfg(feature = "plugins")]
         crate::dialogs::follow_consent(self);
         tasks.push(crate::timeline::clocks::arm_clocks(self));
+        if edit_begun {
+            tasks.push(crate::edit::take_edit(self));
+        }
         Task::batch(tasks)
     }
 
@@ -502,6 +513,27 @@ impl App {
 
     /// Does what the plugin system asked of the window since the last sync:
     /// builds the enabled plugins' changes again, forgets the plugins page's
+    /// Tells the core which Discord categories the channel list has folded
+    /// shut, once at start and again whenever one is toggled, so plugins read
+    /// a room's `collapsed`; the folds of headings that aren't categories
+    /// (voice, a plugin's DM sections) are the window's alone.
+    pub(crate) fn report_folds(&mut self) {
+        let folded: Vec<String> = self
+            .layout
+            .collapsed
+            .values()
+            .flatten()
+            .filter(|fold| yapfast_core::discord::parse_room(fold).is_some())
+            .cloned()
+            .collect();
+        if self.folds_reported.as_ref() == Some(&folded) {
+            return;
+        }
+        self.folds_reported = Some(folded.clone());
+        self.client
+            .dispatch(yapfast_core::application::Action::FoldedCategories(folded));
+    }
+
     /// copy, asks before a plugin's link opens, and puts a plugin's text on
     /// the clipboard.
     #[cfg(feature = "plugins")]
@@ -516,6 +548,10 @@ impl App {
             settings.plugins.forget();
         }
         let mut tasks = Vec::new();
+        // The marketplace arrived, or changed: its icons are asked for now.
+        if outbox.page {
+            tasks.push(self.ask());
+        }
         if let Some((url, plugin)) = outbox.open {
             self.leaving = Some(url);
             self.leaving_from = Some(plugin);
@@ -529,6 +565,11 @@ impl App {
         }
         for ask in outbox.open_file {
             tasks.push(open_for_plugin(ask));
+        }
+        for name in outbox.open_settings {
+            if let Some(section) = crate::settings::Section::named(&name) {
+                tasks.push(self.open_settings(section));
+            }
         }
         for change in outbox.voice {
             let root = self.client.root().to_owned();
@@ -1222,6 +1263,10 @@ impl App {
             for url in crate::plugin_slots::cdn_pictures(slots) {
                 want(Some(&url));
             }
+        }
+        #[cfg(feature = "plugins")]
+        for url in crate::settings::marketplace_pictures(self) {
+            want(Some(&url));
         }
         let server_settings = self
             .server_screen

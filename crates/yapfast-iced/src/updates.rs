@@ -107,6 +107,7 @@ fn announce_update(app: &mut App, offered: Option<desktop::Offered>) {
                 call: false,
                 mention: false,
                 quiet: false,
+                volume: None,
                 plugin: None,
             },
             true,

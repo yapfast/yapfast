@@ -339,7 +339,7 @@ fn embeds_are_suppressed_behind_a_click_and_links_unfurled() {
 
 /// A chain's answer about one held hook, as the session announces it: the
 /// helper of `part_15`, for the round's hooks.
-fn answer_more_hook(
+pub(super) fn answer_more_hook(
     manifest: &str,
     hook: HookKind,
     subject: HookSubject,
@@ -368,7 +368,7 @@ fn answer_more_hook(
         &shared,
         Request::Hook {
             held,
-            request: HookRequest { hook, subject },
+            request: Box::new(HookRequest { hook, subject }),
         },
     ));
     let _activate = next_frame(&written);
@@ -760,4 +760,127 @@ fn a_channel_is_made_with_discords_body() {
             AppCall::More(MoreCall::InviteGet { code: "abc".into() }),
         ]
     );
+}
+
+/// `voice.decline` and `voice.ignore_call` name a room and need
+/// `voice.control`; `ignore` is true when left out.
+#[test]
+fn declining_and_ignoring_a_call_name_a_room() {
+    use super::super::more_calls::{self, MoreCall};
+    use yapfast_plugin_api::capability::Capability;
+    for method in [call::method::VOICE_DECLINE, call::method::VOICE_IGNORE_CALL] {
+        let bare = HostCall::new(method, serde_json::json!({})).expect("a call");
+        assert!(
+            more_calls::parse(method, &bare).is_err(),
+            "{method} needs a room"
+        );
+        let request =
+            HostCall::new(method, serde_json::json!({ "room": "discord:@me:30" })).expect("a call");
+        let parsed = more_calls::parse(method, &request).expect("it parses");
+        assert_eq!(parsed.capability(), Some(Capability::VoiceControl));
+        assert!(more_calls::is_method(method));
+        match parsed {
+            MoreCall::VoiceDecline(asked) => assert_eq!(asked.room, "discord:@me:30"),
+            MoreCall::VoiceIgnoreCall(asked) => assert!(asked.ignore),
+            other => panic!("{other:?}"),
+        }
+    }
+    let request = HostCall::new(
+        call::method::VOICE_IGNORE_CALL,
+        serde_json::json!({ "room": "discord:@me:30", "ignore": false }),
+    )
+    .expect("a call");
+    let MoreCall::VoiceIgnoreCall(asked) =
+        more_calls::parse(call::method::VOICE_IGNORE_CALL, &request).expect("it parses")
+    else {
+        panic!("ignore_call");
+    };
+    assert!(!asked.ignore);
+}
+
+/// `ui.open_page` names one of Yapfast's pages, or a Settings section, and
+/// is a navigation: no capability, a click (or `startup.open` at start).
+#[test]
+fn opening_a_page_names_one_yapfast_has() {
+    use super::super::more_calls::{self, MoreCall};
+    for page in [
+        "friends",
+        "requests",
+        "dms",
+        "favorites",
+        "settings",
+        "settings/plugins",
+    ] {
+        let request = HostCall::new(
+            call::method::UI_OPEN_PAGE,
+            serde_json::json!({ "page": page }),
+        )
+        .expect("a call");
+        let parsed = more_calls::parse(call::method::UI_OPEN_PAGE, &request).expect("it parses");
+        assert!(matches!(parsed, MoreCall::UiOpenPage(_)), "{page}");
+        assert_eq!(parsed.capability(), None);
+        assert!(parsed.needs_gesture());
+    }
+    for page in ["", "shop", "settings/shop", "discover"] {
+        let request = HostCall::new(
+            call::method::UI_OPEN_PAGE,
+            serde_json::json!({ "page": page }),
+        )
+        .expect("a call");
+        assert!(
+            more_calls::parse(call::method::UI_OPEN_PAGE, &request).is_err(),
+            "{page} isn't a page"
+        );
+    }
+    assert!(more_calls::is_method(call::method::UI_OPEN_PAGE));
+}
+
+/// `presence.idle_options` takes minutes within a day and `stay`, both
+/// optional, and `presence.wake` nothing; both need `presence.write`.
+#[test]
+fn idle_options_and_wake_parse_and_need_presence_write() {
+    use super::super::more_calls::{self, MoreCall};
+    let request = HostCall::new(
+        call::method::PRESENCE_IDLE_OPTIONS,
+        serde_json::json!({ "after_minutes": 2, "stay": true }),
+    )
+    .expect("a call");
+    let parsed =
+        more_calls::parse(call::method::PRESENCE_IDLE_OPTIONS, &request).expect("it parses");
+    assert!(matches!(
+        &parsed,
+        MoreCall::PresenceIdleOptions(asked) if asked.after_minutes == Some(2) && asked.stay
+    ));
+    assert_eq!(
+        parsed.capability(),
+        Some(yapfast_plugin_api::capability::Capability::PresenceWrite)
+    );
+    let bare =
+        HostCall::new(call::method::PRESENCE_IDLE_OPTIONS, serde_json::json!({})).expect("a call");
+    assert!(matches!(
+        more_calls::parse(call::method::PRESENCE_IDLE_OPTIONS, &bare),
+        Ok(MoreCall::PresenceIdleOptions(asked)) if asked == call::PresenceIdleOptions::default()
+    ));
+    for wrong in [
+        serde_json::json!({ "after_minutes": 1441 }),
+        serde_json::json!({ "after_minutes": -1 }),
+        serde_json::json!({ "minutes": 5 }),
+    ] {
+        let request =
+            HostCall::new(call::method::PRESENCE_IDLE_OPTIONS, wrong.clone()).expect("a call");
+        assert!(
+            more_calls::parse(call::method::PRESENCE_IDLE_OPTIONS, &request).is_err(),
+            "{wrong}"
+        );
+    }
+    let request =
+        HostCall::new(call::method::PRESENCE_WAKE, serde_json::json!({})).expect("a call");
+    let parsed = more_calls::parse(call::method::PRESENCE_WAKE, &request).expect("it parses");
+    assert!(matches!(parsed, MoreCall::PresenceWake(_)));
+    assert_eq!(
+        parsed.capability(),
+        Some(yapfast_plugin_api::capability::Capability::PresenceWrite)
+    );
+    assert!(more_calls::is_method(call::method::PRESENCE_IDLE_OPTIONS));
+    assert!(more_calls::is_method(call::method::PRESENCE_WAKE));
 }

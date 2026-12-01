@@ -276,6 +276,37 @@ pub mod method {
     pub const VOICE_HIDE_VIDEO: &str = "voice.hide_video";
     /// The reply bar's @, on or off: `messages.intercept`.
     pub const COMPOSER_REPLY_PING: &str = "composer.reply_ping";
+    /// Where people are signed in: `people.read`.
+    pub const PEOPLE_PLATFORMS: &str = "people.platforms";
+    /// How links open: `ui.modify`.
+    pub const UI_LINK_OPTIONS: &str = "ui.link_options";
+    /// Declines a call ringing this account, as its Decline button does:
+    /// `voice.control`.
+    pub const VOICE_DECLINE: &str = "voice.decline";
+    /// Keeps a room's calls from ringing or notifying here, for this run:
+    /// `voice.control`.
+    pub const VOICE_IGNORE_CALL: &str = "voice.ignore_call";
+    /// Opens one of Yapfast's own pages (friends, requests, DMs, favourites,
+    /// Settings): behind a click, or once at start with `startup.open`.
+    pub const UI_OPEN_PAGE: &str = "ui.open_page";
+    /// Streamer mode held on (`ui.modify`) or kept off
+    /// (`privacy.override`).
+    pub const PRIVACY_REQUEST: &str = "privacy.request";
+    /// Whether streamer mode is on, why, and what it covers how: no
+    /// capability.
+    pub const PRIVACY_STATE: &str = "privacy.state";
+    /// Hides parts of the window while the plugin runs: `ui.modify`.
+    pub const UI_HIDE_PARTS: &str = "ui.hide_parts";
+    /// Lays colours over the person's theme while the plugin runs:
+    /// `ui.modify`.
+    pub const UI_SET_COLORS: &str = "ui.set_colors";
+    /// The person's theme's colours, as they are.
+    pub const UI_COLORS: &str = "ui.colors";
+    /// When the account shows idle, and whether it stays idle once the
+    /// person is back: `presence.write`.
+    pub const PRESENCE_IDLE_OPTIONS: &str = "presence.idle_options";
+    /// Lets an idle the plugin kept go: `presence.write`.
+    pub const PRESENCE_WAKE: &str = "presence.wake";
 
     /// Every name above, in the order they are declared.
     ///
@@ -284,7 +315,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 167] = [
+    pub const ALL: [&str; 179] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -452,6 +483,18 @@ pub mod method {
         VOICE_STOP_LIVE,
         VOICE_HIDE_VIDEO,
         COMPOSER_REPLY_PING,
+        PEOPLE_PLATFORMS,
+        UI_LINK_OPTIONS,
+        VOICE_DECLINE,
+        VOICE_IGNORE_CALL,
+        UI_OPEN_PAGE,
+        PRIVACY_REQUEST,
+        PRIVACY_STATE,
+        UI_HIDE_PARTS,
+        UI_SET_COLORS,
+        UI_COLORS,
+        PRESENCE_IDLE_OPTIONS,
+        PRESENCE_WAKE,
     ];
 
     /// The Spotify calls, which share one capability.
@@ -1618,6 +1661,14 @@ pub struct VoiceSet {
     /// `deepfilternet`, `rnnoise` or `off`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub noise_suppression: Option<String>,
+    /// This account's own microphone mute, as the Mute button sets it:
+    /// unmuting undeafens too, as the button does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub muted: Option<bool>,
+    /// This account's own deafen, as the Deafen button sets it: deafening
+    /// mutes as well.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deafened: Option<bool>,
 }
 
 impl VoiceSet {
@@ -1776,8 +1827,16 @@ impl SetSlot {
 /// a member badge's shape (`text`, `tone`, `look`, `icon`, `colour`,
 /// `text_colour`); `tooltip` shows while the pointer rests on the row;
 /// `hidden` keeps the row out of the list; `buttons` are icon buttons shown on
-/// the row while the pointer is on it. A row marked with nothing at all takes
-/// the plugin's mark away.
+/// the row while the pointer is on it. A DM's row on the DM home is a room's
+/// row too, and `order` sorts it there, lowest first, before the DMs no plugin
+/// orders (it needs `ui.modify`). `name` shows in place of the room's or a
+/// category's name in the list (`ui.modify`), and `line` is the plugin's own
+/// words under a DM's name, in place of what the person is up to. `colour`
+/// (`#rrggbb`, `ui.modify`) is the colour the row's or a category's name is
+/// drawn in; `muted` draws the row as a muted channel's, faded; `section`
+/// (`ui.modify`) groups a DM's row under a heading of that name on the DM
+/// home, as PinDMs' categories. A row marked with nothing at all takes the
+/// plugin's mark away.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MarkRow {
@@ -1792,9 +1851,32 @@ pub struct MarkRow {
     pub hidden: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub buttons: Vec<RowButton>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
+    /// The colour the section's heading is drawn in, `#rrggbb`, as PinDMs
+    /// shows a category's name in its colour; the first mark that names one
+    /// for a section wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section_colour: Option<String>,
 }
 
 impl MarkRow {
+    /// The longest name, in characters, as Discord's channel names.
+    pub const NAME_CHARS: usize = 100;
+    /// The longest section heading on the DM home, in characters.
+    pub const SECTION_CHARS: usize = 32;
+    /// The longest line under a DM's name, in characters.
+    pub const LINE_CHARS: usize = 128;
     /// How many badges one plugin puts on one row.
     pub const BADGES: usize = 3;
     /// How many buttons one plugin puts on one row: a row is a line, and its
@@ -1961,6 +2043,11 @@ pub struct OpenDialog {
     /// The open conversation when left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subject: Option<String>,
+    /// A dialog the person can't close: no close button, and Escape and a
+    /// click outside do nothing, until the plugin takes it back
+    /// (`ui.clear_slot` on `dialog`) or is turned off. Needs `ui.lock`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lock: bool,
 }
 
 /// `app.version` and `app.locale`'s answer.
@@ -2036,6 +2123,11 @@ pub struct MessageHistory {
     /// The message to stop before; the newest page when it is absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<String>,
+    /// The message to start after, for a page going forward in time from
+    /// it: `"0"` reads the conversation's first messages. Asked of Discord,
+    /// never of the timeline on screen; not with `before`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<usize>,
 }
@@ -2157,6 +2249,19 @@ pub struct ServerView {
     /// aren't in it.
     #[serde(default)]
     pub permissions: String,
+    /// Its channels this account hasn't read, counted as its rail icon
+    /// counts them (a channel says 1 for any, as Discord says whether, not
+    /// how many), and the messages there that mention it, as the badge on
+    /// its icon counts them; each left out at none, and counted whether or
+    /// not the server is muted (a muted server's icon shows neither).
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub unread: u64,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub mentions: u64,
+}
+
+fn is_zero_u64(value: &u64) -> bool {
+    *value == 0
 }
 
 /// One of `people.friends`' or `people.blocked`' answers.

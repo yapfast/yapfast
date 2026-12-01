@@ -102,6 +102,14 @@ pub struct Layout {
     /// The Installed tab's order: `name` (or nothing), `cpu` (the last ten
     /// seconds), `memory` or `total` (processor time since Yapfast started).
     pub plugin_sort: String,
+    /// The marketplace lists plugins as tiles (cards) rather than as rows;
+    /// rows until turned on.
+    pub plugin_market_cards: bool,
+    /// The marketplace's tags switched on, lowercase: a plugin shows when it
+    /// has any of them (its tags, or its category); none shows every one.
+    pub plugin_market_tags: BTreeSet<String>,
+    /// The marketplace's order: `name` (or nothing), `author` or `reach`.
+    pub plugin_market_sort: String,
     /// What marks a plugin heavy on its row: more than this share of one core
     /// over the last ten seconds, in percent, or more than this much memory,
     /// in MiB. Nothing chosen is the default; `u32::MAX` never marks one.
@@ -116,6 +124,9 @@ pub struct Layout {
     /// under styled words), as well as on hover. Off by default: plugins'
     /// drawings look as Yapfast's own, and say whose they are on hover.
     pub plugin_credits: bool,
+    /// A marketplace plugin that asks for nothing risky installs without its
+    /// review (Settings → Plugins → Advanced); reviewed first until turned on.
+    pub plugin_skip_review: bool,
     /// How many plugins' rows a menu shows before the rest fold under More
     /// from plugins (`menus::PLUGIN_ROWS` when nothing's chosen, 0 for all),
     /// and the rows pinned to show whatever the count, by plugin and words
@@ -207,6 +218,8 @@ pub struct Layout {
     /// ([`crate::window_bar::MENTION_FILTER_KEY`]).
     #[serde(rename = "recent_mention_filter")]
     pub mention_filter: crate::window_bar::MentionFilter,
+    /// Streamer mode's choices; see [`crate::privacy::Prefs`].
+    pub streamer_mode: crate::privacy::Prefs,
     /// What calls send and play; see [`Voice`].
     #[serde(flatten)]
     pub voice: Voice,
@@ -708,8 +721,18 @@ impl Voice {
 
     /// Plays the user's file for `sound`, else the theme's sound or the set's.
     pub fn play_sound(&self, sound: yapfast_core::sounds::Sound, speaker: Option<&str>) {
+        self.play_sound_at(sound, speaker, 1.0);
+    }
+
+    /// [`Self::play_sound`] at `share` of its loudness.
+    pub fn play_sound_at(
+        &self,
+        sound: yapfast_core::sounds::Sound,
+        speaker: Option<&str>,
+        share: f32,
+    ) {
         use yapfast_core::sounds;
-        let gain = self.sound_gain(sound);
+        let gain = self.sound_gain(sound) * share.clamp(0.0, 1.0);
         if self.uses_custom_sounds() {
             let slot = SoundSlot::of_sound(sound);
             if self.sound_choice(slot) == Choice::File

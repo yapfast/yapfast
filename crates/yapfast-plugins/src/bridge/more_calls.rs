@@ -108,6 +108,34 @@ pub enum MoreCall {
     },
     /// `composer.reply_ping`: the reply bar's @ in a room.
     ComposerReplyPing(call::ComposerReplyPing),
+    /// `people.platforms`: where people are signed in, the ids bare.
+    PeoplePlatforms(call::PeoplePlatforms),
+    /// `ui.link_options`: how links open while the plugin runs.
+    UiLinkOptions(call::UiLinkOptions),
+    /// `voice.decline`: the ringing room to decline.
+    VoiceDecline(call::VoiceDecline),
+    /// `voice.ignore_call`: a room whose calls stay quiet here, or not.
+    VoiceIgnoreCall(call::VoiceIgnoreCall),
+    /// `ui.open_page`: one of Yapfast's pages, checked to be one.
+    UiOpenPage(call::UiOpenPage),
+    /// `privacy.request`: the plugin's say in streamer mode, its reason cut
+    /// to [`call::PrivacyRequest::REASON`] characters.
+    PrivacyRequest(call::PrivacyRequest),
+    /// `privacy.state`: streamer mode as it is.
+    PrivacyState(call::PrivacyState),
+    /// `ui.hide_parts`: the parts to hide, by id, at most 64; the
+    /// application checks the ids.
+    UiHideParts(call::UiHideParts),
+    /// `ui.set_colors`: colours by token, at most 64; the application checks
+    /// the tokens and values.
+    UiSetColors(call::UiSetColors),
+    /// `ui.colors`: the person's theme's colours.
+    UiColors(call::UiColors),
+    /// `presence.idle_options`: when idle shows and whether it stays, the
+    /// minutes within a day.
+    PresenceIdleOptions(call::PresenceIdleOptions),
+    /// `presence.wake`: an idle the plugin kept lets go.
+    PresenceWake(call::PresenceWake),
 }
 
 /// The methods [`MoreCall`] carries.
@@ -134,6 +162,18 @@ const METHODS: &[&str] = &[
     call::method::VOICE_GO_LIVE,
     call::method::VOICE_STOP_LIVE,
     call::method::COMPOSER_REPLY_PING,
+    call::method::PEOPLE_PLATFORMS,
+    call::method::UI_LINK_OPTIONS,
+    call::method::VOICE_DECLINE,
+    call::method::VOICE_IGNORE_CALL,
+    call::method::UI_OPEN_PAGE,
+    call::method::PRIVACY_REQUEST,
+    call::method::PRIVACY_STATE,
+    call::method::UI_HIDE_PARTS,
+    call::method::UI_SET_COLORS,
+    call::method::UI_COLORS,
+    call::method::PRESENCE_IDLE_OPTIONS,
+    call::method::PRESENCE_WAKE,
 ];
 
 /// Whether `method` is one of them.
@@ -363,6 +403,128 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             .parse::<call::ComposerReplyPing>()
             .map(MoreCall::ComposerReplyPing)
             .map_err(|error| wrong(method, error)),
+        call::method::PEOPLE_PLATFORMS => {
+            let mut asked = request
+                .parse::<call::PeoplePlatforms>()
+                .map_err(|error| wrong(method, error))?;
+            if asked.people.len() > call::PeoplePlatforms::MOST {
+                return Err(HostReturn::Error {
+                    message: format!(
+                        "`people.platforms` takes at most {} people at once",
+                        call::PeoplePlatforms::MOST
+                    ),
+                });
+            }
+            for person in &mut asked.people {
+                *person = person.strip_prefix("discord:").unwrap_or(person).to_owned();
+            }
+            Ok(MoreCall::PeoplePlatforms(asked))
+        }
+        call::method::UI_LINK_OPTIONS => request
+            .parse::<call::UiLinkOptions>()
+            .map(MoreCall::UiLinkOptions)
+            .map_err(|error| wrong(method, error)),
+        call::method::VOICE_DECLINE => {
+            let asked = request
+                .parse::<call::VoiceDecline>()
+                .map_err(|error| wrong(method, error))?;
+            if asked.room.is_empty() {
+                return Err(HostReturn::Error {
+                    message: "`voice.decline` names the ringing room".to_owned(),
+                });
+            }
+            Ok(MoreCall::VoiceDecline(asked))
+        }
+        call::method::VOICE_IGNORE_CALL => {
+            let asked = request
+                .parse::<call::VoiceIgnoreCall>()
+                .map_err(|error| wrong(method, error))?;
+            if asked.room.is_empty() {
+                return Err(HostReturn::Error {
+                    message: "`voice.ignore_call` names the room whose calls stay quiet".to_owned(),
+                });
+            }
+            Ok(MoreCall::VoiceIgnoreCall(asked))
+        }
+        call::method::UI_OPEN_PAGE => {
+            let asked = request
+                .parse::<call::UiOpenPage>()
+                .map_err(|error| wrong(method, error))?;
+            if !asked.known() {
+                return Err(HostReturn::Error {
+                    message: format!(
+                        "`{}` isn't a page Yapfast has: one of {}, or settings/<section>",
+                        asked.page,
+                        call::UiOpenPage::PAGES.join(", ")
+                    ),
+                });
+            }
+            Ok(MoreCall::UiOpenPage(asked))
+        }
+        call::method::PRIVACY_REQUEST => {
+            let mut asked = request
+                .parse::<call::PrivacyRequest>()
+                .map_err(|error| wrong(method, error))?;
+            // A reason is a line in Settings: cut, not refused.
+            if let Some(reason) = asked.reason.as_mut() {
+                let trimmed = reason.trim();
+                *reason = trimmed.chars().take(call::PrivacyRequest::REASON).collect();
+            }
+            asked.reason = asked.reason.filter(|reason| !reason.is_empty());
+            Ok(MoreCall::PrivacyRequest(asked))
+        }
+        call::method::PRIVACY_STATE => request
+            .parse::<call::PrivacyState>()
+            .map(MoreCall::PrivacyState)
+            .map_err(|error| wrong(method, error)),
+        call::method::UI_HIDE_PARTS => {
+            let asked: call::UiHideParts = request.parse().map_err(|error| wrong(method, error))?;
+            if asked.parts.len() > call::UiHideParts::MAX_PARTS {
+                return Err(HostReturn::Error {
+                    message: format!(
+                        "a plugin hides at most {} parts at once",
+                        call::UiHideParts::MAX_PARTS
+                    ),
+                });
+            }
+            Ok(MoreCall::UiHideParts(asked))
+        }
+        call::method::UI_SET_COLORS => {
+            let asked: call::UiSetColors = request.parse().map_err(|error| wrong(method, error))?;
+            if asked.colors.len() > crate::ui::COLOURS.len() {
+                return Err(HostReturn::Error {
+                    message: format!(
+                        "Yapfast has {} colours; a plugin sets at most those",
+                        crate::ui::COLOURS.len()
+                    ),
+                });
+            }
+            Ok(MoreCall::UiSetColors(asked))
+        }
+        call::method::UI_COLORS => request
+            .parse::<call::UiColors>()
+            .map(MoreCall::UiColors)
+            .map_err(|error| wrong(method, error)),
+        call::method::PRESENCE_IDLE_OPTIONS => {
+            let asked: call::PresenceIdleOptions =
+                request.parse().map_err(|error| wrong(method, error))?;
+            if asked
+                .after_minutes
+                .is_some_and(|minutes| minutes > call::PresenceIdleOptions::MAX_MINUTES)
+            {
+                return Err(HostReturn::Error {
+                    message: format!(
+                        "after_minutes is 0 (never idle) to {}",
+                        call::PresenceIdleOptions::MAX_MINUTES
+                    ),
+                });
+            }
+            Ok(MoreCall::PresenceIdleOptions(asked))
+        }
+        call::method::PRESENCE_WAKE => request
+            .parse::<call::PresenceWake>()
+            .map(MoreCall::PresenceWake)
+            .map_err(|error| wrong(method, error)),
         _ => Err(HostReturn::Unsupported),
     }
 }
@@ -428,6 +590,30 @@ impl MoreCall {
     /// The capability it needs.
     pub fn capability(&self) -> Option<Capability> {
         match self {
+            MoreCall::PresenceWake(_) | MoreCall::PresenceIdleOptions(_) => {
+                Some(Capability::PresenceWrite)
+            }
+            // The theme's colours are on every screen: reading them costs
+            // nobody anything.
+            MoreCall::UiColors(_) => None,
+            MoreCall::UiSetColors(_) | MoreCall::UiHideParts(_) => Some(Capability::UiModify),
+            // Opening a page is a navigation: a click's, or startup.open's
+            // once at start (`session_calls`), as `discord.open_room` is.
+            MoreCall::UiOpenPage(_) => None,
+            MoreCall::VoiceIgnoreCall(_) | MoreCall::VoiceDecline(_) => {
+                Some(Capability::VoiceControl)
+            }
+            // Whether streamer mode is on is told to every plugin.
+            MoreCall::PrivacyState(_) => None,
+            // Keeping it off shows on stream what it hides: a capability of
+            // its own. Holding it on, or taking the say back, changes only
+            // how the window looks.
+            MoreCall::PrivacyRequest(asked) if asked.on == Some(false) => {
+                Some(Capability::PrivacyOverride)
+            }
+            MoreCall::PrivacyRequest(_) => Some(Capability::UiModify),
+            MoreCall::UiLinkOptions(_) => Some(Capability::UiModify),
+            MoreCall::PeoplePlatforms(_) => Some(Capability::PeopleRead),
             MoreCall::ComposerReplyPing(_) => Some(Capability::MessagesIntercept),
             // As an edit is: the person's own message, or one they may
             // manage, which Discord's permissions decide.
@@ -463,7 +649,8 @@ impl MoreCall {
     pub fn needs_gesture(&self) -> bool {
         matches!(
             self,
-            MoreCall::SuppressEmbeds { .. }
+            MoreCall::UiOpenPage(_)
+                | MoreCall::SuppressEmbeds { .. }
                 | MoreCall::Pin { .. }
                 | MoreCall::Befriend { .. }
                 | MoreCall::Unfriend { .. }
@@ -480,7 +667,8 @@ impl MoreCall {
     pub fn answered_later(&self) -> bool {
         matches!(
             self,
-            MoreCall::SuppressEmbeds { .. }
+            MoreCall::PeoplePlatforms(_)
+                | MoreCall::SuppressEmbeds { .. }
                 | MoreCall::Unfurl { .. }
                 | MoreCall::Pin { .. }
                 | MoreCall::ReactionUsers { .. }
@@ -502,6 +690,18 @@ impl MoreCall {
     /// The message it is about, for the timeline's form of its id.
     pub fn message_mut(&mut self) -> Option<(&str, &mut String)> {
         match self {
+            MoreCall::PresenceWake(_) => None,
+            MoreCall::PresenceIdleOptions(_) => None,
+            MoreCall::UiColors(_) => None,
+            MoreCall::UiSetColors(_) => None,
+            MoreCall::UiHideParts(_) => None,
+            MoreCall::UiOpenPage(_) => None,
+            MoreCall::VoiceIgnoreCall(_) => None,
+            MoreCall::VoiceDecline(_) => None,
+            MoreCall::PrivacyState(_) => None,
+            MoreCall::PrivacyRequest(_) => None,
+            MoreCall::UiLinkOptions(_) => None,
+            MoreCall::PeoplePlatforms(_) => None,
             MoreCall::ComposerReplyPing(_) => None,
             MoreCall::SuppressEmbeds { room, message, .. }
             | MoreCall::Pin { room, message, .. }
@@ -540,6 +740,20 @@ pub enum MoreNotice {
         id: u64,
         activities: Option<serde_json::Value>,
     },
+    /// The `toast_pre_show` chain answered a plugin's notification
+    /// (`notify.send`) the application holds under `id`.
+    Toast { id: u64, shown: ToastShown },
+}
+
+/// What becomes of a held toast or plugin notification.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ToastShown {
+    /// As its plugin posted it.
+    AsIs,
+    /// As a plugin rewrote it, shown when its `show` says.
+    Changed(Box<yapfast_plugin_api::hook::ToastPending>),
+    /// Not at all.
+    Dropped,
 }
 
 /// What becomes of a held notification.

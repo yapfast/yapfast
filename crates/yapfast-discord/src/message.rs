@@ -1528,6 +1528,46 @@ impl serde::Serialize for Text {
     }
 }
 
+/// Where a person is signed in: their status on each of Discord's clients,
+/// as a presence's `client_status` gives it, none where they aren't.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Platforms {
+    pub desktop: Option<&'static str>,
+    pub mobile: Option<&'static str>,
+    pub web: Option<&'static str>,
+    /// A console or another app Discord runs inside.
+    pub embedded: Option<&'static str>,
+}
+
+impl Platforms {
+    /// The clients, as `client_status` names them.
+    pub const NAMES: [&'static str; 4] = ["desktop", "mobile", "web", "embedded"];
+
+    pub fn parse(client_status: &Value) -> Self {
+        let status = |name: &str| match client_status[name].as_str() {
+            Some("online") => Some("online"),
+            Some("idle") => Some("idle"),
+            Some("dnd") => Some("dnd"),
+            _ => None,
+        };
+        Self {
+            desktop: status("desktop"),
+            mobile: status("mobile"),
+            web: status("web"),
+            embedded: status("embedded"),
+        }
+    }
+
+    /// Each client they are on with their status there, in [`Self::NAMES`]'
+    /// order.
+    pub fn each(self) -> impl Iterator<Item = (&'static str, &'static str)> {
+        Self::NAMES
+            .into_iter()
+            .zip([self.desktop, self.mobile, self.web, self.embedded])
+            .filter_map(|(name, status)| Some((name, status?)))
+    }
+}
+
 /// Who is who, learned from the gateway and from messages.
 #[derive(Default)]
 pub struct Names {
@@ -1577,6 +1617,9 @@ pub struct Names {
     /// user id, where Discord's member objects say; none for one who left
     /// and rejoined.
     joins: HashMap<(Id, Id), u64>,
+    /// Where people are signed in, from a presence's `client_status`, by user
+    /// id: only those a presence named while Yapfast runs.
+    platforms: HashMap<Id, Platforms>,
     /// Changes whenever a name, avatar or role of someone known changes, so
     /// what was shown with them can tell it's out of date. Someone new
     /// changes nothing shown, which was rendered after learning them.
@@ -1768,6 +1811,31 @@ impl Names {
         self.timeouts.retain(|(_, user), _| seen.contains_key(user));
         self.boosts.retain(|(_, user), _| seen.contains_key(user));
         self.joins.retain(|(_, user), _| seen.contains_key(user));
+        self.platforms.retain(|user, _| seen.contains_key(user));
+    }
+
+    /// Learns where `user` is signed in from a presence's `client_status`:
+    /// `{ "desktop": "online", "mobile": "idle" }`. An empty one, or a
+    /// presence without it, says they are on none.
+    pub fn learn_platforms(&mut self, user: &str, client_status: &Value) {
+        let Some(id) = id(user) else {
+            return;
+        };
+        self.saw(id);
+        let platforms = Platforms::parse(client_status);
+        if platforms == Platforms::default() {
+            self.platforms.remove(&id);
+        } else {
+            self.platforms.insert(id, platforms);
+        }
+    }
+
+    /// Where `user` is signed in, as the last presence Discord sent about
+    /// them said; none when no presence said.
+    pub fn platforms(&self, user: &str) -> Option<Platforms> {
+        let id = id(user)?;
+        self.touch(id);
+        self.platforms.get(&id).copied()
     }
 
     /// Changes whenever what [`Names::name`], [`Names::avatar`],
@@ -3906,5 +3974,24 @@ mod tests {
             Reply::quoting(&original),
             Reply::Message { content, .. } if content == "<:AMkiss:123> and <a:party:7>"
         ));
+    }
+
+    /// A presence's `client_status` is kept per person, an empty one forgets
+    /// them, and a status Discord doesn't send on a client isn't one.
+    #[test]
+    fn platforms_come_from_client_status() {
+        let mut names = Names::default();
+        names.learn_platforms(
+            "7",
+            &json!({ "desktop": "online", "mobile": "idle", "web": "x" }),
+        );
+        let platforms = names.platforms("7").expect("learned");
+        assert_eq!(
+            platforms.each().collect::<Vec<_>>(),
+            [("desktop", "online"), ("mobile", "idle")]
+        );
+        names.learn_platforms("7", &json!({}));
+        assert_eq!(names.platforms("7"), None);
+        assert_eq!(names.platforms("not an id"), None);
     }
 }

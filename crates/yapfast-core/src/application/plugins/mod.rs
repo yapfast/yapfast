@@ -72,6 +72,9 @@ pub enum Action {
     SetScopeOnly { plugin: PluginId, only: bool },
     /// The person closed the warning about a plugin and Discord's limits.
     DismissRateWarning,
+    /// The person answered "Yapfast didn't close properly"
+    /// ([`super::AppState::plugin_crash`]).
+    Crash(CrashAnswer),
     /// The person clicked Show Message on a message a plugin hid behind a
     /// placeholder: it draws as a message again.
     ShowBlocked { message: String },
@@ -174,6 +177,10 @@ pub enum Effect {
     /// (`voice.set`): the window keeps and plays them as its Voice & video
     /// page does.
     VoiceSettings(VoiceChange),
+    /// A plugin opens Settings on a section, by the names `ui.open_page`
+    /// takes (`account`, `voice`, ... `about`): the window opens it as its
+    /// own button does.
+    OpenSettings(String),
 }
 
 /// What `voice.set` changed that the window keeps: each named one, the rest
@@ -465,9 +472,11 @@ pub enum News {
 mod account;
 pub(crate) mod calls;
 mod compose;
-mod events;
+pub(in crate::application) mod events;
 mod more;
 pub(crate) mod page;
+mod safe;
+pub use safe::{CrashAnswer, SafeState};
 
 impl Application {
     /// Reads the plugin store and starts what must run at the start of a
@@ -501,6 +510,9 @@ impl Application {
         if !crate::cli::plugins_allowed() {
             return vec![];
         }
+        // What the last run left, before anything reads the store: a run that
+        // didn't close properly may hold plugins off until the person answers.
+        self.plugins_safe_start(data_dir);
         // The bridge's work runs on a runtime of its own, made on first use
         // (`crate::plugins::tasks`), and nothing here blocks on a runtime, so
         // this may be called with another runtime's handle entered, as iced
@@ -524,6 +536,7 @@ impl Application {
         let statuses = plugins.statuses();
         let watching = plugins.enabled();
         self.state.plugins = Some(Box::new(plugins));
+        self.plugins_safe_begin(data_dir);
         self.watch_gateway(watching);
         let mut effects: Vec<AppEffect> = statuses
             .into_iter()
@@ -591,6 +604,7 @@ impl Application {
                 scope.set(&crate::plugins::scopes::Place::named(&place), on);
                 self.plugins_set_scope(plugin, scope)
             }
+            Action::Crash(answer) => self.plugins_crash_answer(answer),
             Action::DismissRateWarning => {
                 self.state.plugin_rate_warning = None;
                 Vec::new()
@@ -1324,6 +1338,9 @@ fn decorate_profile(
     }
     if let Some(pronouns) = &identity.pronouns {
         profile.pronouns.clone_from(pronouns);
+    }
+    if let Some(theme) = identity.theme_colours {
+        profile.theme = Some(theme);
     }
 }
 
@@ -3062,7 +3079,7 @@ mod tests {
             usable: true,
             picture: String::new(),
         }];
-        let request = super::events::decorate_request("discord:1:2", &message);
+        let request = super::events::decorate_request("discord:1:2", &message, None);
         assert_eq!(request.author, "2222", "never the name");
         assert_eq!(request.author_name, "Bob");
         assert_eq!(request.body, "hi :pog:");

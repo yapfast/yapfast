@@ -1022,3 +1022,54 @@ fn a_categorys_menu_takes_the_category_targets_rows() {
     assert!(channel.contains(&"Channel thing".to_owned()));
     assert!(!channel.contains(&"Duplicate category".to_owned()));
 }
+
+/// A one-to-one DM's row takes the `dm` target's rows and the `group_dm`
+/// ones (every DM's menu was `group_dm` before `dm` came); a group DM's takes
+/// `group_dm` alone, and `when.dm` tells the two apart there.
+#[cfg(feature = "plugins")]
+#[test]
+fn a_dms_menu_takes_the_dm_and_group_dm_rows() {
+    let (mut app, _data) = preview();
+    let manifest = yapfast_core::plugins::Manifest::parse(
+        r#"{ "api": 1, "id": "local.dms", "name": "DMs", "version": "1.0.0",
+            "menus": [
+                { "target": "dm", "label": "Pin DM", "action": "pin" },
+                { "target": "group_dm", "label": "Any DM thing", "action": "any" },
+                { "target": "group_dm", "label": "Groups only", "action": "group",
+                  "when": { "dm": false } }
+            ] }"#,
+    )
+    .expect("a manifest");
+    app.plugin_ui = crate::plugins_ui::overrides(&[manifest]);
+    let (one, group) = {
+        let rooms = &app.client.state().rooms;
+        let one = rooms
+            .iter()
+            .find(|room| room.direct && !room.request && room.person.is_some())
+            .expect("a one-to-one DM")
+            .id
+            .clone();
+        let group = rooms
+            .iter()
+            .find(|room| room.direct && !room.request && room.person.is_none())
+            .expect("a group DM")
+            .id
+            .clone();
+        (one, group)
+    };
+    let _ = crate::place_menus::open_place_menu(&mut app, &one, Point::new(100.0, 100.0), false);
+    let dm = labels(&app);
+    assert!(dm.contains(&"Pin DM".to_owned()), "{dm:?}");
+    assert!(dm.contains(&"Any DM thing".to_owned()), "{dm:?}");
+    assert!(!dm.contains(&"Groups only".to_owned()), "{dm:?}");
+    // The preview gives a group DM no rows of its own, and plugin rows only
+    // follow a menu Yapfast has: out of the preview the group has Pin.
+    app.win.menu = None;
+    app.client.app.state.preview = false;
+    let _ = crate::place_menus::open_place_menu(&mut app, &group, Point::new(100.0, 100.0), false);
+    let grouped = labels(&app);
+    assert!(!grouped.is_empty(), "the group DM's menu opened");
+    assert!(!grouped.contains(&"Pin DM".to_owned()), "{grouped:?}");
+    assert!(grouped.contains(&"Any DM thing".to_owned()), "{grouped:?}");
+    assert!(grouped.contains(&"Groups only".to_owned()), "{grouped:?}");
+}

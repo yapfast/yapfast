@@ -1037,7 +1037,7 @@ pub fn trial_banner(cx: crate::ctx::Ctx<'_>) -> Option<Element<'_, Message>> {
 /// `words` cut to about two lines `width` wide at 13 px, at a word, with
 /// "…" where they go on: iced draws no ellipsis of its own, and a card's
 /// description stopped mid-sentence.
-fn two_lines(words: &str, width: f32) -> String {
+pub(super) fn two_lines(words: &str, width: f32) -> String {
     // About 7 px a character at 13 px, a little short so the "…" shows.
     let fits = ((width / 7.2).floor().max(8.0) as usize) * 2 - 4;
     if words.chars().count() <= fits {
@@ -1053,7 +1053,7 @@ fn two_lines(words: &str, width: f32) -> String {
 
 /// A theme's card or row: on the sidebar's ground, an accent ring while
 /// applied.
-fn card<'a>(
+pub(super) fn card<'a>(
     theme: &crate::theme::Theme,
     applied: bool,
     body: Element<'a, Message>,

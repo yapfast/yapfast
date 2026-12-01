@@ -81,6 +81,15 @@ impl HeldSend {
                     shown: super::more_calls::Shown::AsIs,
                 }));
             }
+            // The toast shows as its plugin posted it: one the bridge holds
+            // is drawn, one the application holds is told of.
+            HookKind::ToastPreShow => match shared.take_toast(self.id) {
+                Some(toast) => toast.show(shared, self.id),
+                None => shared.announce(Notice::More(super::more_calls::MoreNotice::Toast {
+                    id: self.id,
+                    shown: super::more_calls::ToastShown::AsIs,
+                })),
+            },
         }
     }
 }
@@ -115,6 +124,10 @@ pub(super) struct Session {
     /// change, by the guest's own call id. They belong to the instance that
     /// asked, so a discarded one takes them with it.
     pub(super) watchers: BTreeMap<PluginId, Vec<u64>>,
+    /// When the person closed each plugin's dialog, newest last, inside
+    /// [`DIALOG_DISMISSALS_WINDOW`]: what keeps a dialog from coming straight
+    /// back (`Session::dialog_allowed`).
+    pub(super) dialog_dismissed: BTreeMap<PluginId, VecDeque<Instant>>,
     /// Commands that arrived before the hello was answered.
     pub(super) queued: VecDeque<Request>,
     /// What a plugin's last `yf_deactivate` handed on, waiting for the swap that

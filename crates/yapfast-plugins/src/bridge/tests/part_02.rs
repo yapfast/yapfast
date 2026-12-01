@@ -107,7 +107,13 @@ fn a_send_goes_out_unchanged_when_the_process_ends() {
         hook: HookKind::MessagePreSend,
         subject: HookSubject::Draft(draft("hi")),
     };
-    runtime().block_on(session.on_command(&shared, Request::Hook { held, request }));
+    runtime().block_on(session.on_command(
+        &shared,
+        Request::Hook {
+            held,
+            request: Box::new(request),
+        },
+    ));
     let activate = next_frame(&written);
     assert!(matches!(
         message(&activate),
@@ -159,6 +165,17 @@ fn a_read_is_answered_from_what_the_application_published() {
             category_id: None,
             category_name: None,
             voice: Vec::new(),
+            unread: 0,
+            mentions: 0,
+            muted: false,
+            kind: String::new(),
+            parent: None,
+            user_limit: None,
+            locked: false,
+            read_only: false,
+            members: Vec::new(),
+            collapsed: false,
+            category_collapsed: false,
         }],
     );
     world.publish_selected(Some("discord:1:2"));
@@ -257,6 +274,7 @@ fn a_read_is_answered_from_what_the_application_published() {
             MessageHistory {
                 room: "discord:1:2".to_owned(),
                 before: None,
+                after: None,
                 limit: None,
             },
         )

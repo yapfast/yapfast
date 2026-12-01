@@ -169,7 +169,7 @@ impl Application {
             // asked again.
             News::Notice(Notice::Redecorate { plugin }) => {
                 if let Some(plugins) = self.state.plugins.as_mut() {
-                    plugins.decorate_again();
+                    plugins.decorate_again_for(&plugin);
                 }
                 if let Some(room) = self.state.selected.clone() {
                     let mut items = self.visible_messages.clone();
@@ -372,8 +372,9 @@ impl Application {
             // A command's answer is a line in the conversation it was typed in,
             // and a failure says why where the person is looking.
             News::Notice(Notice::Fetched { url, result }) => {
-                self.plugins_fetched(url, result);
-                vec![AppEffect::Plugin(Effect::Page)]
+                let mut effects = self.plugins_fetched(url, result);
+                effects.push(AppEffect::Plugin(Effect::Page));
+                effects
             }
             // The marketplace was read: its listings and their icons are held
             // until the page closes, which drops them.
@@ -524,7 +525,11 @@ impl Application {
                     .rooms
                     .iter()
                     .map(|room| {
-                        crate::plugins::world::room_view(room, state.discord_user.as_deref())
+                        crate::plugins::world::room_view(
+                            room,
+                            state.discord_user.as_deref(),
+                            &state.folded_categories,
+                        )
                     })
                     .collect(),
             );
@@ -1357,8 +1362,13 @@ impl Application {
         let rows: Vec<yapfast_plugin_api::message::DecorateRequest> = items
             .iter()
             .filter_map(|item| {
-                let message = timeline.iter().find(|message| &message.item == item)?;
-                Some(decorate_request(room, message))
+                let at = timeline.iter().position(|message| &message.item == item)?;
+                let before = at.checked_sub(1).and_then(|before| timeline.get(before));
+                Some(decorate_request(
+                    room,
+                    &timeline[at],
+                    before.map(std::sync::Arc::as_ref),
+                ))
             })
             .collect();
         if rows.is_empty() {
@@ -1698,6 +1708,58 @@ impl Application {
         }
     }
 
+    /// Nobody has used Yapfast since `since` (Unix milliseconds), or someone
+    /// is using it again: the plugins with `presence.write` hear
+    /// `idle_change` as Discord is told.
+    pub(in crate::application) fn plugins_idle_change(&mut self, since: Option<u64>) {
+        if !self.plugins_want(EventKind::IdleChange) {
+            return;
+        }
+        let payload = serde_json::json!({
+            "idle": since.is_some(),
+            "since_ms": since,
+        });
+        let event = envelope(
+            EventKind::IdleChange,
+            yapfast_plugin_api::event::Network::Discord,
+            None,
+            None,
+            true,
+            payload,
+        );
+        self.plugins_observe(event);
+    }
+
+    /// A DM's or group DM's call started ringing this account: the plugins
+    /// with `voice.read` are told the room and the caller, once per call,
+    /// whether or not anything rings for it here.
+    pub(in crate::application) fn plugins_call_incoming(
+        &mut self,
+        room: String,
+        caller: Option<(String, String)>,
+        group: bool,
+    ) {
+        if !self.plugins_want(EventKind::CallIncoming) {
+            return;
+        }
+        let (caller, caller_name) = caller.unwrap_or_default();
+        let payload = serde_json::json!({
+            "room": room,
+            "caller": caller,
+            "caller_name": caller_name,
+            "group": group,
+        });
+        let event = envelope(
+            EventKind::CallIncoming,
+            yapfast_plugin_api::event::Network::Discord,
+            Some(room),
+            Some(caller).filter(|caller| !caller.is_empty()),
+            false,
+            payload,
+        );
+        self.plugins_observe(event);
+    }
+
     /// Who came into or left any voice channel or DM call the sidebar lists,
     /// not only the call this account is in, compared each time the lists
     /// change. The first lists after a plugin wants it say nothing, as the
@@ -1845,7 +1907,11 @@ impl Application {
         let view = RoomView {
             network,
             server,
-            ..crate::plugins::world::room_view(listed, self.state.discord_user.as_deref())
+            ..crate::plugins::world::room_view(
+                listed,
+                self.state.discord_user.as_deref(),
+                &self.state.folded_categories,
+            )
         };
         self.plugins_observe(envelope(
             EventKind::RoomSelected,
@@ -2122,8 +2188,20 @@ pub(in crate::application) fn plugin_account(
 pub(in crate::application) fn decorate_request(
     room: &str,
     message: &crate::chat::ChatMessage,
+    before: Option<&crate::chat::ChatMessage>,
 ) -> yapfast_plugin_api::message::DecorateRequest {
+    // The row above, when it is a message of its own; a notice is nobody's.
+    let before = before.filter(|before| before.notice.is_none());
+    let bare = |message: &crate::chat::ChatMessage| -> String {
+        crate::discord::sender_user(&message.sender)
+            .unwrap_or(&message.sender)
+            .to_owned()
+    };
     yapfast_plugin_api::message::DecorateRequest {
+        previous_message: before.map(|before| before.item.clone()).unwrap_or_default(),
+        previous_author: before.map(bare).unwrap_or_default(),
+        first_of_group: message.notice.is_some()
+            || before.is_none_or(|before| !continues_group(before, message)),
         room: room.to_owned(),
         message: message.item.clone(),
         author: crate::discord::sender_user(&message.sender)
@@ -2139,4 +2217,21 @@ pub(in crate::application) fn decorate_request(
             .map(|sticker| sticker.id)
             .collect(),
     }
+}
+
+/// Whether `message` follows `before` in one group of the timeline, as the
+/// window groups rows: the same sender within seven minutes, and no reply or
+/// app line of its own.
+fn continues_group(before: &crate::chat::ChatMessage, message: &crate::chat::ChatMessage) -> bool {
+    let sender = |message: &crate::chat::ChatMessage| -> String {
+        if message.sender.is_empty() {
+            message.author.clone()
+        } else {
+            message.sender.clone()
+        }
+    };
+    let close = before.timestamp == 0
+        || message.timestamp == 0
+        || message.timestamp.abs_diff(before.timestamp) <= 7 * 60;
+    message.reply.is_none() && message.used.is_none() && sender(before) == sender(message) && close
 }

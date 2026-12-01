@@ -198,8 +198,36 @@ pub(super) async fn run(discord: &Discord, call: MoreCall) -> HostReturn {
         }
         MoreCall::Overwrites { room } => overwrites(discord, &room),
         MoreCall::HiddenRooms { server } => hidden_rooms(discord, &server),
+        MoreCall::PeoplePlatforms(asked) => {
+            // From the presences the gateway already sent: nothing is asked.
+            let people: Vec<serde_json::Value> = asked
+                .people
+                .iter()
+                .map(|person| {
+                    let platforms: serde_json::Map<String, serde_json::Value> = discord
+                        .platforms(person)
+                        .unwrap_or_default()
+                        .each()
+                        .map(|(name, status)| (name.to_owned(), status.into()))
+                        .collect();
+                    serde_json::json!({ "id": person, "platforms": platforms })
+                })
+                .collect();
+            listed(people)
+        }
         // The application answers these itself, at once.
-        MoreCall::ComposerReplyPing(_)
+        MoreCall::PresenceWake(_)
+        | MoreCall::PresenceIdleOptions(_)
+        | MoreCall::UiColors(_)
+        | MoreCall::UiSetColors(_)
+        | MoreCall::UiHideParts(_)
+        | MoreCall::UiOpenPage(_)
+        | MoreCall::VoiceIgnoreCall(_)
+        | MoreCall::VoiceDecline(_)
+        | MoreCall::PrivacyState(_)
+        | MoreCall::PrivacyRequest(_)
+        | MoreCall::UiLinkOptions(_)
+        | MoreCall::ComposerReplyPing(_)
         | MoreCall::SetPersonVolume { .. }
         | MoreCall::PersonVolume { .. }
         | MoreCall::Camera { .. }

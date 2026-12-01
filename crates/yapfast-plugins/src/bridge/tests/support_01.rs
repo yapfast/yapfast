@@ -50,6 +50,7 @@ pub(super) fn session_stub() -> (
             painting: Painting::default(),
             timers: BTreeMap::new(),
             watchers: BTreeMap::new(),
+            dialog_dismissed: BTreeMap::new(),
             queued: VecDeque::new(),
             handoff: BTreeMap::new(),
             swap: None,
@@ -201,6 +202,7 @@ pub(super) fn shared_with_world(
         startup_opens: Mutex::new((Instant::now(), Vec::new())),
         sent_through: crate::permissions::Gestures::default(),
         sends: Mutex::new(BTreeMap::new()),
+        alerts: Mutex::new(BTreeMap::new()),
         off: Mutex::new(None),
         gate: Mutex::new(None),
         pictures: Mutex::new(None),
@@ -213,6 +215,8 @@ pub(super) fn shared_with_world(
         uploads: Mutex::new(crate::uploads::Uploads::new(
             directory.join("plugins-attach").join("uploads"),
         )),
+        toasts: Mutex::new(BTreeMap::new()),
+        next_toast: AtomicU64::new(0),
         bodies: Mutex::new(BTreeMap::new()),
         overlay_waiting: Mutex::new(BTreeMap::new()),
         silenced: Mutex::new(std::collections::BTreeSet::new()),
@@ -314,7 +318,7 @@ pub(super) fn hold(
         shared,
         Request::Hook {
             held,
-            request: HookRequest { hook, subject },
+            request: Box::new(HookRequest { hook, subject }),
         },
     ));
     Some(id)

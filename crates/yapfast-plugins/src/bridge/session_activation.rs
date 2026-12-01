@@ -201,7 +201,7 @@ impl Session {
     }
 
     /// Runs a hook chain, or holds the send until it answers.
-    pub(super) fn hold(&mut self, shared: &Arc<Shared>, mut held: HeldSend, request: HookRequest) {
+    pub(super) fn hold(&mut self, shared: &Shared, mut held: HeldSend, request: HookRequest) {
         // Whatever is left of the person's patience: the helper's start, the
         // hello and a module's first compile all came out of the same budget.
         // A message the person sends is their gesture, for what the chain's

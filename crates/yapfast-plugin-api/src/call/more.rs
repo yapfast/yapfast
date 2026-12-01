@@ -545,6 +545,211 @@ pub struct ComposerReplyPing {
     pub ping: bool,
 }
 
+/// `people.platforms`, with `people.read`: where each person is signed in
+/// (desktop, mobile, web or a console), as the last presence Discord sent
+/// about them said, answered later as `[{ id, platforms: { desktop?: status,
+/// mobile?, web?, embedded? } }]`; someone no presence named answers `{}`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PeoplePlatforms {
+    /// Person ids, bare or `discord:<id>`, at most [`PeoplePlatforms::MOST`].
+    pub people: Vec<String>,
+}
+
+impl PeoplePlatforms {
+    /// People asked about at once: a member list's screenful and more.
+    pub const MOST: usize = 200;
+}
+
+/// `ui.link_options`, with `ui.modify`: how links open while the plugin
+/// runs. `ask_masked: false` opens a masked link (words that aren't its
+/// address) at once rather than asking first, as Vencord's AlwaysTrust does;
+/// `{}` takes the plugin's ask back. Answers `true`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiLinkOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask_masked: Option<bool>,
+}
+
+/// `voice.decline`, with `voice.control`: declines the call ringing this
+/// account in `room` (a DM or group DM, as `call_incoming` named it), as the
+/// Decline button does; the room's call goes on for the others. Answers
+/// `true`, or an error when nothing rings there.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VoiceDecline {
+    pub room: String,
+}
+
+/// `voice.ignore_call`, with `voice.control`: with `ignore` (the default), a
+/// call in `room` neither rings nor notifies on this device while Yapfast
+/// runs (the room still shows the call, and `call_incoming` is still told,
+/// so the plugin may decline it); `false` takes it back. The list is the
+/// plugin's to keep across runs. Answers `true`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VoiceIgnoreCall {
+    pub room: String,
+    #[serde(default = "yes", skip_serializing_if = "std::ops::Not::not")]
+    pub ignore: bool,
+}
+
+/// `ui.open_page`: opens one of Yapfast's own pages, as a click on it does.
+/// `page` is one of [`Self::PAGES`], or `settings/<section>` with a section
+/// of [`Self::SETTINGS`]. Behind a click, as `discord.open_room` is; a plugin
+/// with `startup.open` opens one page once as Yapfast starts (what
+/// StartUpPage does). Answers `true`. Yapfast has no Discover, Shop or Quests
+/// page.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiOpenPage {
+    pub page: String,
+}
+
+impl UiOpenPage {
+    /// The pages: the friends list, friend and message requests, the DM home,
+    /// Favorites, and Settings on its first section.
+    pub const PAGES: [&str; 5] = ["friends", "requests", "dms", "favorites", "settings"];
+    /// Settings' sections, for `settings/<section>`.
+    pub const SETTINGS: [&str; 14] = [
+        "account",
+        "voice",
+        "messages",
+        "accessibility",
+        "notifications",
+        "discord",
+        "sounds",
+        "advanced",
+        "appearance",
+        "themes",
+        "games",
+        "keybinds",
+        "plugins",
+        "about",
+    ];
+
+    /// The Settings section it names, if it names one: `settings` is the
+    /// first, `settings/<section>` that one.
+    pub fn settings_section(&self) -> Option<&str> {
+        match self.page.as_str() {
+            "settings" => Some(Self::SETTINGS[0]),
+            page => page
+                .strip_prefix("settings/")
+                .filter(|section| Self::SETTINGS.contains(section)),
+        }
+    }
+
+    /// Whether `page` is one Yapfast has.
+    pub fn known(&self) -> bool {
+        self.page == "favourites"
+            || Self::PAGES.contains(&self.page.as_str())
+            || self.settings_section().is_some()
+    }
+}
+/// `privacy.request`: the plugin's say in streamer mode while it runs.
+/// `on: true` holds it on (as a capture app running does), with
+/// `ui.modify`; `on: false` keeps it off even while the screen is shared or
+/// other plugins hold it on, with `privacy.override` (the person's own
+/// switch still wins); `{}` or `on: null` takes the plugin's say back. A
+/// stopped plugin's say goes with it. `reason` is what Settings shows as
+/// why (at most [`PrivacyRequest::REASON`] characters). Answers `true`;
+/// the window takes the say up as it next draws, and `privacy_change`
+/// tells what came of it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrivacyRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+impl PrivacyRequest {
+    /// The longest reason kept, in characters; longer is cut.
+    pub const REASON: usize = 120;
+}
+
+/// `privacy.state`, no capability: whether streamer mode is on, why
+/// (`hand`, `sharing`, `capture_app`, `plugin`), the level each covered
+/// surface has (1 Soft, 2 Strong, 3 Hidden, 4 Redacted; a surface it
+/// leaves alone is absent), and whether sounds and notifications are
+/// silenced. The same object `privacy_change` carries. Takes `{}`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrivacyState {}
+
+/// `ui.hide_parts`, with `ui.modify`: the parts of the window the plugin
+/// hides while it runs, by the ids a manifest's `ui.parts.hide` takes
+/// (`composer.gif`, `composer.sticker`, `composer.emoji`, `composer.plus`,
+/// `timeline.typing`, `sidebar.banner`, `message.actions.reply`,
+/// `message.actions.react`, `message.actions.more`, and the window's panes
+/// `rail`, `sidebar`, `header`, `account.panel`), in place of its last list;
+/// `{}` or an empty list shows them again, as the plugin stopping does. Answers `true`; an id that isn't a part, or one no plugin may hide,
+/// is an error naming it, and nothing changes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiHideParts {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<String>,
+}
+
+impl UiHideParts {
+    /// The most parts one call names: more than the window has.
+    pub const MAX_PARTS: usize = 64;
+}
+
+/// `ui.set_colors`, with `ui.modify`: the theme's colours by token, as a
+/// manifest's `ui.colors` writes them (`#rgb`, `#rrggbb` or `#rrggbbaa`),
+/// laid over the person's theme while the plugin runs, in place of its last;
+/// `{}` takes them back. A colour that would leave text hard to read is left
+/// out as a manifest's is, and the screens no plugin may restyle keep the
+/// person's own. Answers `true`; a token Yapfast has no colour by, a locked
+/// one (the danger tones) or a value that isn't a colour is an error naming
+/// it, and nothing changes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiSetColors {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub colors: std::collections::BTreeMap<String, String>,
+}
+
+/// `ui.colors`, with no capability: the person's theme's colours by token,
+/// each `#rrggbb` (`#rrggbbaa` when it has an alpha), as the theme has them
+/// without any plugin's over it, so a plugin derives its own from them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiColors {}
+
+/// `presence.idle_options`, with `presence.write`: how the account goes
+/// idle while the plugin runs, as Vencord's CustomIdle has it.
+/// `after_minutes` is how long after the person's last input Discord shows
+/// them idle (Discord's client: 10; `0` never shows idle; left out keeps
+/// Yapfast's), and `stay` keeps them shown idle once they're back until the
+/// plugin calls `presence.wake` (or its options go). `{}` takes the options
+/// back. Answers `true`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PresenceIdleOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_minutes: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stay: bool,
+}
+
+impl PresenceIdleOptions {
+    /// The longest a plugin may put off idle: a day, as a number that no
+    /// longer means anything.
+    pub const MAX_MINUTES: u32 = 24 * 60;
+}
+
+/// `presence.wake`, with `presence.write`: the account stops showing idle
+/// as `presence.idle_options`'s `stay` kept it, and shows as the window
+/// sees the person. Answers `true` (also when nothing was kept).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PresenceWake {}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;

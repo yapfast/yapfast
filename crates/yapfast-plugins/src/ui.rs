@@ -137,6 +137,7 @@ pub enum Target {
     Channel,
     Thread,
     GroupDm,
+    Dm,
     Server,
     ServerHeader,
     Role,
@@ -151,6 +152,16 @@ pub enum Target {
     Folder,
     Category,
     VoiceMessage,
+}
+
+impl Target {
+    /// Whether a row named for `self` belongs on the menu `shown`: its own,
+    /// and a `group_dm` row on a one-to-one DM's too, as every DM's menu was
+    /// `group_dm` before `dm` came (a row for groups alone says
+    /// `"when": { "dm": false }`).
+    pub fn covers(self, shown: Target) -> bool {
+        self == shown || (self == Target::GroupDm && shown == Target::Dm)
+    }
 }
 
 /// When a menu row applies: each field given must match, and an empty one
@@ -168,6 +179,12 @@ pub struct When {
     pub dm: Option<bool>,
     #[serde(default)]
     pub has_attachment: Option<bool>,
+    /// The message shows link previews or bots' embeds.
+    #[serde(default)]
+    pub has_embeds: Option<bool>,
+    /// The conversation the menu is about is a voice channel.
+    #[serde(default)]
+    pub voice: Option<bool>,
     #[serde(default)]
     pub is_bot: Option<bool>,
     /// The person the menu is about has the role with this id.
@@ -200,6 +217,8 @@ pub struct Subject<'a> {
     pub own: bool,
     pub dm: bool,
     pub has_attachment: bool,
+    pub has_embeds: bool,
+    pub voice: bool,
     pub is_bot: bool,
     pub roles: &'a [String],
     /// The Discord permissions the account holds where the menu is, by
@@ -247,6 +266,8 @@ impl When {
             && self
                 .has_attachment
                 .is_none_or(|has| has == subject.has_attachment)
+            && self.has_embeds.is_none_or(|has| has == subject.has_embeds)
+            && self.voice.is_none_or(|voice| voice == subject.voice)
             && self.is_bot.is_none_or(|bot| bot == subject.is_bot)
             && self
                 .role
@@ -276,10 +297,25 @@ pub enum Part {
     AccountIdentity,
     /// The welcome block at the start of a channel's history.
     TimelineIntro,
+    /// The composer's own buttons: GIFs, stickers and emoji after the field,
+    /// and the + (attach and more) before it. Its field and Send stay.
+    ComposerGif,
+    ComposerSticker,
+    ComposerEmoji,
+    ComposerPlus,
+    /// The window's panes, for a plugin that folds the window down to the
+    /// conversation (CollapsibleUI): the server rail, the channel list, the
+    /// conversation's header and the account panel. Mute and deafen keep
+    /// their shortcuts without the panel; the plugin turning off, or its look
+    /// turned off on its page, brings every pane back.
+    Rail,
+    Sidebar,
+    Header,
+    AccountPanel,
 }
 
 impl Part {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 15] = [
         Self::SidebarBanner,
         Self::TimelineTyping,
         Self::MessageReply,
@@ -287,6 +323,14 @@ impl Part {
         Self::MessageMore,
         Self::AccountIdentity,
         Self::TimelineIntro,
+        Self::ComposerGif,
+        Self::ComposerSticker,
+        Self::ComposerEmoji,
+        Self::ComposerPlus,
+        Self::Rail,
+        Self::Sidebar,
+        Self::Header,
+        Self::AccountPanel,
     ];
 
     pub const fn id(self) -> &'static str {
@@ -298,6 +342,14 @@ impl Part {
             Self::MessageMore => "message.actions.more",
             Self::AccountIdentity => "account.identity",
             Self::TimelineIntro => "timeline.intro",
+            Self::ComposerGif => "composer.gif",
+            Self::ComposerSticker => "composer.sticker",
+            Self::ComposerEmoji => "composer.emoji",
+            Self::ComposerPlus => "composer.plus",
+            Self::Rail => "rail",
+            Self::Sidebar => "sidebar",
+            Self::Header => "header",
+            Self::AccountPanel => "account.panel",
         }
     }
 
@@ -315,6 +367,14 @@ impl Part {
             Self::MessageMore => "a message's More button",
             Self::AccountIdentity => "your name in the account panel",
             Self::TimelineIntro => "a channel's welcome",
+            Self::ComposerGif => "the composer's GIF button",
+            Self::ComposerSticker => "the composer's sticker button",
+            Self::ComposerEmoji => "the composer's emoji button",
+            Self::ComposerPlus => "the composer's + button",
+            Self::Rail => "the server rail",
+            Self::Sidebar => "the channel list",
+            Self::Header => "the conversation's header",
+            Self::AccountPanel => "the account panel",
         }
     }
 
@@ -329,7 +389,8 @@ impl Part {
         )
     }
 
-    const fn bit(self) -> u16 {
+    /// Its bit in a set of parts, as [`UiOverrides::hides`] keeps them.
+    pub const fn bit(self) -> u16 {
         1 << self as u16
     }
 }
@@ -351,7 +412,9 @@ const PROTECTED_PARTS: [&str; 12] = [
     "link.confirm",
 ];
 
-fn protected_part(id: &str) -> bool {
+/// Whether `id` names a part no plugin may hide or replace, as
+/// [`PROTECTED_PARTS`] lists them.
+pub fn protected_part(id: &str) -> bool {
     PROTECTED_PARTS.iter().any(|name| {
         id == name.trim_end_matches('.') || (name.ends_with('.') && id.starts_with(name))
     })
@@ -822,14 +885,14 @@ fn label(text: &str) -> Result<String, String> {
     Ok(text.to_owned())
 }
 
-/// An action's or widget's id: letters, digits, `-`, `_`, `.` and `:`, as it
-/// travels inside `plugin/<index>/<action>`, so an id may name what it is
-/// about (`vote:d:123`).
+/// An action's or widget's id: letters, digits, `-`, `_`, `.`, `:` and `@`,
+/// as it travels inside `plugin/<index>/<action>`, so an id may name what it
+/// is about (`vote:d:123`, a DM's `discord:@me:123`).
 fn plain_id(id: &str) -> bool {
     (1..=LABEL_CHARS).contains(&id.len())
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':'))
+        && id.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':' | b'@')
+        })
 }
 
 /// Checks a plugin's interface changes and menu rows against what Yapfast
@@ -1103,6 +1166,11 @@ pub struct UiOverrides {
 impl UiOverrides {
     pub fn hides(&self, part: Part) -> bool {
         self.hidden & part.bit() != 0
+    }
+
+    /// Hides `part` too, as a plugin's `ui.hide_parts` asks while it runs.
+    pub fn hide(&mut self, part: Part) {
+        self.hidden |= part.bit();
     }
 
     pub fn size(&self, size: Size) -> Option<f32> {
@@ -1393,6 +1461,11 @@ pub struct Tree {
     /// bridge from `ui.open_dialog`'s `subject`.
     #[serde(skip)]
     pub subject: Option<String>,
+    /// A dialog the person can't close (`ui.open_dialog` `lock`, under
+    /// `ui.lock`): the window draws no close button and ignores Escape and
+    /// clicks outside it. Set by the bridge, never by the tree's JSON.
+    #[serde(skip)]
+    pub lock: bool,
     /// What a click on a toast does, when `ui.toast` named a room or an id:
     /// set by the bridge, never by the tree's JSON.
     #[serde(skip)]
@@ -1615,6 +1688,95 @@ pub struct Cell {
     pub hover_src: String,
     #[serde(default)]
     pub hover_crop: Option<[u32; 4]>,
+    /// The pictures of the custom emoji the `text` names by Discord's markup
+    /// (`<:name:id>`, `<a:name:id>`), as [`emoji_markup`] finds them: the
+    /// window fetches these and draws each in the words' place. Filled when
+    /// the tree is checked, never read from a plugin.
+    #[serde(skip)]
+    pub emoji_pictures: Vec<String>,
+    /// Streamer mode covers it: `true` as what plugins mark private, or a
+    /// surface's name ([`PRIVATE_SURFACES`]) to follow that surface's
+    /// switch and level; `false` or none leaves it as it is.
+    #[serde(default, deserialize_with = "private_cover")]
+    pub private: Option<String>,
+}
+
+/// One custom emoji named in a text by Discord's markup: where its markup
+/// sits in the text, its name, and its picture's address.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EmojiMarkup {
+    pub range: std::ops::Range<usize>,
+    pub name: String,
+    pub url: String,
+}
+
+/// The custom emoji `text` names by Discord's markup (`<:name:id>`,
+/// `<a:name:id>`), in order: what a text cell draws as pictures.
+pub fn emoji_markup(text: &str) -> Vec<EmojiMarkup> {
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(open) = text[from..].find('<') {
+        let start = from + open;
+        let Some(close) = text[start..].find('>') else {
+            break;
+        };
+        let end = start + close + 1;
+        let markup = &text[start..end];
+        if (markup.starts_with("<:") || markup.starts_with("<a:"))
+            && let Some(emoji) =
+                yapfast_plugin_api::shapes::emoji(markup).filter(|emoji| emoji.id.is_some())
+        {
+            found.push(EmojiMarkup {
+                range: start..end,
+                name: emoji.name,
+                url: emoji.url.unwrap_or_default(),
+            });
+        }
+        from = end;
+    }
+    found
+}
+
+/// The details a cell's `private` may name, as streamer mode's settings
+/// and `privacy.state` name them; `true` is `plugins`.
+pub const PRIVATE_SURFACES: [&str; 12] = [
+    "usernames",
+    "display_names",
+    "avatars",
+    "messages",
+    "profiles",
+    "statuses",
+    "account",
+    "invites",
+    "servers",
+    "dm_previews",
+    "notifications",
+    "plugins",
+];
+
+/// A cell's `private`: `true` is `plugins`, `false` none, a name one of
+/// [`PRIVATE_SURFACES`]; any other name is `plugins` too, so a name from a
+/// later version still covers.
+fn private_cover<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Private {
+        Flag(bool),
+        Name(String),
+    }
+    Ok(match Option::<Private>::deserialize(deserializer)? {
+        None | Some(Private::Flag(false)) => None,
+        Some(Private::Flag(true)) => Some("plugins".to_owned()),
+        Some(Private::Name(name)) => Some(
+            PRIVATE_SURFACES
+                .iter()
+                .find(|surface| **surface == name.trim())
+                .map_or("plugins", |surface| surface)
+                .to_owned(),
+        ),
+    })
 }
 
 /// The largest an image's or a tile's picture is drawn, either way.
@@ -1639,6 +1801,7 @@ impl Cell {
                     .filter(move |_| options),
             )
             .filter(|src| !src.is_empty())
+            .chain(self.emoji_pictures.iter().map(String::as_str))
     }
 
     /// A picture that is a button: an image or a tile with an id.
@@ -1763,6 +1926,8 @@ impl Default for Cell {
             round: false,
             hover_src: String::new(),
             hover_crop: None,
+            emoji_pictures: Vec::new(),
+            private: None,
         }
     }
 }
@@ -1890,6 +2055,9 @@ fn words(text: &str) -> String {
     kept
 }
 
+/// The most custom emoji pictures one text cell fetches.
+const EMOJI_PICTURES: usize = 16;
+
 fn check_cell(cell: &mut Cell, depth: usize, most: usize) -> Result<(), String> {
     // A progress bar is shown when it has no id, and seeked when it has one.
     let seekable = cell.kind == Kind::Progress && !cell.id.is_empty();
@@ -1904,6 +2072,20 @@ fn check_cell(cell: &mut Cell, depth: usize, most: usize) -> Result<(), String> 
     cell.description = words(&cell.description);
     cell.value = words(&cell.value);
     cell.tooltip = line(&cell.tooltip, TOOLTIP_CHARS);
+    // Custom emoji the words name draw as their pictures, which the window
+    // fetches with the cell's own; a few at most, as a message's emoji are.
+    cell.emoji_pictures = if matches!(cell.kind, Kind::Text | Kind::Muted | Kind::Heading) {
+        let mut urls: Vec<String> = emoji_markup(&cell.text)
+            .into_iter()
+            .map(|emoji| emoji.url)
+            .collect();
+        urls.sort();
+        urls.dedup();
+        urls.truncate(EMOJI_PICTURES);
+        urls
+    } else {
+        Vec::new()
+    };
     // A colour that isn't one is left out, as an icon that isn't is.
     if yapfast_plugin_api::text::colour(&cell.colour).is_none() {
         cell.colour.clear();
@@ -2393,6 +2575,30 @@ mod tests {
         assert!(!when(r#"{ "has_attachment": true }"#).matches(&subject));
     }
 
+    /// `has_embeds` tests a message's previews and `voice` the conversation
+    /// being a voice channel, as a manifest writes them.
+    #[test]
+    fn when_tests_embeds_and_voice() {
+        let embeds = Subject {
+            has_embeds: true,
+            ..Subject::default()
+        };
+        let voice = Subject {
+            voice: true,
+            ..Subject::default()
+        };
+        let clause = |json: &str| -> When {
+            serde_json::from_str::<yapfast_plugin_api::manifest::WhenClause>(json)
+                .expect("a clause")
+                .into()
+        };
+        assert!(clause(r#"{ "has_embeds": true }"#).matches(&embeds));
+        assert!(!clause(r#"{ "has_embeds": true }"#).matches(&voice));
+        assert!(clause(r#"{ "has_embeds": false }"#).matches(&voice));
+        assert!(clause(r#"{ "voice": true }"#).matches(&voice));
+        assert!(!clause(r#"{ "voice": true }"#).matches(&embeds));
+    }
+
     fn plugin(id: &str, ui: &str) -> Checked {
         let mut checked = check(&with_ui(ui));
         checked.id = id.into();
@@ -2717,6 +2923,29 @@ mod tests {
         );
     }
 
+    /// A widget's id may carry `:` and `@`, so it can name a DM's room
+    /// (`discord:@me:123`); a space or a slash isn't an id.
+    #[test]
+    fn an_id_may_name_a_dm() {
+        let tree = Tree::parse(
+            r#"{ "rows": [{ "cells": [{ "kind": "button", "id": "open:discord:@me:123", "text": "Open" }] }] }"#,
+        )
+        .expect("an id with a DM's room in it");
+        assert_eq!(tree.rows[0].cells[0].id, "open:discord:@me:123");
+        for bad in ["open discord", "open/123", ""] {
+            let text = format!(
+                r#"{{ "rows": [{{ "cells": [{{ "kind": "button", "id": "{bad}", "text": "Open" }}] }}] }}"#
+            );
+            let refused = Tree::parse(&text).err();
+            assert!(
+                refused
+                    .as_deref()
+                    .is_some_and(|why| why.contains("plain id")),
+                "{bad:?}: {refused:?}"
+            );
+        }
+    }
+
     #[test]
     fn trees_are_capped() {
         let tree = Tree::parse(
@@ -2862,5 +3091,29 @@ mod tests {
         .unwrap();
         assert!(tree.rows[0].cells[0].items.is_empty());
         assert!(tree.rows[0].cells[0].rows.is_empty());
+    }
+
+    /// A text cell's custom emoji markup names pictures the window fetches
+    /// with the cell's own, and draws in the words' place.
+    #[test]
+    fn a_text_cells_custom_emoji_are_pictures_of_the_tree() {
+        let tree = Tree::parse(
+            r#"{ "rows": [{ "cells": [{ "kind": "text", "text": "hi <:kek:123> and <a:wave:456> <:kek:123> <:bad:x>" }] }] }"#,
+        )
+        .expect("a tree");
+        let cell = &tree.rows[0].cells[0];
+        let pictures: Vec<&str> = cell.pictures().collect();
+        assert_eq!(
+            pictures,
+            [
+                "https://cdn.discordapp.com/emojis/123.png",
+                "https://cdn.discordapp.com/emojis/456.gif",
+            ]
+        );
+        let found = emoji_markup(&cell.text);
+        assert_eq!(found.len(), 3);
+        assert_eq!(&cell.text[found[0].range.clone()], "<:kek:123>");
+        assert_eq!(found[1].name, "wave");
+        assert!(emoji_markup("plain <b> words").is_empty());
     }
 }

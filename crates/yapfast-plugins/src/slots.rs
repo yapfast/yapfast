@@ -304,19 +304,45 @@ pub const ROW_MARKS: usize = 4096;
 
 /// What a plugin puts on one row of the channel list: badges after the name,
 /// as a member's, words for a tooltip, icon buttons shown under the pointer,
-/// and whether the row is kept out of the list.
+/// whether the row is kept out of the list, and where a DM sorts in the DM
+/// list.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RowMark {
     pub badges: Vec<Badge>,
     pub tooltip: String,
     pub hidden: bool,
     pub buttons: Vec<RowButton>,
+    /// Where a DM's row sorts on the DM home, lowest first; DMs no plugin
+    /// orders keep Yapfast's order after them.
+    pub order: Option<i32>,
+    /// The name shown in place of the room's, or a category's.
+    pub name: Option<String>,
+    /// Words under a DM's name, in place of what the person is up to.
+    pub line: Option<String>,
+    /// The colour the row's or a category's name is drawn in, `0xRRGGBB`.
+    pub colour: Option<u32>,
+    /// Drawn as a muted channel's row is.
+    pub muted: bool,
+    /// The heading a DM's row is grouped under on the DM home.
+    pub section: Option<String>,
+    /// The colour that heading is drawn in, `0xRRGGBB`.
+    pub section_colour: Option<u32>,
 }
 
 impl RowMark {
     /// A mark that shows nothing, which is a mark taken away.
     pub fn is_empty(&self) -> bool {
-        self.badges.is_empty() && self.tooltip.is_empty() && !self.hidden && self.buttons.is_empty()
+        self.badges.is_empty()
+            && self.tooltip.is_empty()
+            && !self.hidden
+            && self.buttons.is_empty()
+            && self.order.is_none()
+            && self.name.is_none()
+            && self.line.is_none()
+            && self.colour.is_none()
+            && !self.muted
+            && self.section.is_none()
+            && self.section_colour.is_none()
     }
 }
 
@@ -469,6 +495,8 @@ pub struct Inline {
     pub emoji: Vec<yapfast_plugin_api::message::EmojiSwap>,
     /// Words of its text shown as other words.
     pub replace: Vec<yapfast_plugin_api::message::TextReplace>,
+    /// Pictures and words on its reaction chips.
+    pub reactions: Vec<yapfast_plugin_api::message::ReactionChip>,
     /// What the cover over the row's pictures says, in place of "SPOILER";
     /// empty for the spoiler's own word.
     pub cover: String,
@@ -484,6 +512,7 @@ impl Inline {
             && self.tooltips.is_empty()
             && self.emoji.is_empty()
             && self.replace.is_empty()
+            && self.reactions.is_empty()
             && self.cover.is_empty()
     }
 }
@@ -1008,6 +1037,15 @@ impl Slots {
         self.decorations.iter()
     }
 
+    /// The pictures plugins put on messages' reaction chips, for the window to
+    /// fetch with the avatars on screen.
+    pub fn reaction_pictures(&self) -> impl Iterator<Item = String> + '_ {
+        self.decorations
+            .iter()
+            .flat_map(|kept| kept.inline.reactions.iter())
+            .flat_map(yapfast_plugin_api::message::ReactionChip::addresses)
+    }
+
     /// What plugins draw under a message, in the order they drew it.
     pub fn decorations<'a>(&'a self, message: &'a str) -> impl Iterator<Item = &'a Decoration> {
         self.decorations
@@ -1259,6 +1297,59 @@ impl Slots {
         self.prefs.media(&self.off_here)
     }
 
+    /// How links open, as plugins asked (`ui.link_options`).
+    pub fn link_options(&self) -> crate::prefs::LinkOptions {
+        self.prefs.links(&self.off_here)
+    }
+
+    /// What running plugins say of streamer mode (`privacy.request`), by
+    /// their names.
+    pub fn privacy_asks(&self) -> crate::prefs::PrivacyAsks {
+        let mut asks = crate::prefs::PrivacyAsks::default();
+        for (plugin, ask) in self.prefs.privacy(&self.off_here) {
+            let name = self
+                .names
+                .get(plugin)
+                .map_or_else(String::new, |name| name.name.clone());
+            let said = (name, ask.reason);
+            if ask.on {
+                asks.on.push(said);
+            } else {
+                asks.off.push(said);
+            }
+        }
+        asks
+    }
+
+    /// How the account goes idle, as a plugin asked (`presence.idle_options`).
+    pub fn idle_options(&self) -> Option<crate::prefs::IdleOptions> {
+        self.prefs.idle(&self.off_here)
+    }
+
+    /// The parts of the window plugins hide while they run
+    /// (`ui.hide_parts`), each with its plugin's id.
+    pub fn hidden_parts(&self) -> Vec<(crate::ui::Part, String)> {
+        self.prefs
+            .hidden_parts(&self.off_here)
+            .into_iter()
+            .filter_map(|(part, plugin)| self.names.get(plugin).map(|name| (part, name.id.clone())))
+            .collect()
+    }
+
+    /// The colours plugins lay over the theme while they run
+    /// (`ui.set_colors`): token, colour and the plugin's id.
+    pub fn colours(&self) -> Vec<(&'static str, u32, String)> {
+        self.prefs
+            .colours(&self.off_here)
+            .into_iter()
+            .filter_map(|(token, colour, plugin)| {
+                self.names
+                    .get(plugin)
+                    .map(|name| (token, colour, name.id.clone()))
+            })
+            .collect()
+    }
+
     /// Whose cameras plugins keep from showing in the call
     /// (`voice.hide_video`).
     pub fn hidden_video(&self) -> crate::prefs::HiddenVideo {
@@ -1405,6 +1496,59 @@ impl Slots {
     /// the channel list.
     pub fn row_hidden(&self, room: &str, person: Option<&str>) -> bool {
         self.row_marks(room, person).any(|(_, mark)| mark.hidden)
+    }
+
+    /// Where a plugin sorts a room's row, the first plugin's that orders it.
+    pub fn row_order(&self, room: &str) -> Option<i32> {
+        self.row_marks(room, None).find_map(|(_, mark)| mark.order)
+    }
+
+    /// The name a plugin shows for a room's or a category's row, the first
+    /// plugin's that renames it.
+    pub fn row_name(&self, room: &str) -> Option<&str> {
+        self.row_marks(room, None)
+            .find_map(|(_, mark)| mark.name.as_deref())
+    }
+
+    /// The words a plugin puts under a DM's name, the first plugin's.
+    pub fn row_line(&self, room: &str) -> Option<&str> {
+        self.row_marks(room, None)
+            .find_map(|(_, mark)| mark.line.as_deref())
+    }
+
+    /// The colour a plugin draws a row's or a category's name in, the first
+    /// plugin's that colours it.
+    pub fn row_colour(&self, room: &str) -> Option<u32> {
+        self.row_marks(room, None).find_map(|(_, mark)| mark.colour)
+    }
+
+    /// Whether a plugin draws a room's row as a muted channel's.
+    pub fn row_muted(&self, room: &str) -> bool {
+        self.row_marks(room, None).any(|(_, mark)| mark.muted)
+    }
+
+    /// The heading a plugin groups a DM's row under, the first plugin's.
+    pub fn row_section(&self, room: &str) -> Option<&str> {
+        self.row_marks(room, None)
+            .find_map(|(_, mark)| mark.section.as_deref())
+    }
+
+    /// The colour a plugin draws the heading of `section` in, the first
+    /// mark naming one.
+    pub fn section_colour(&self, section: &str) -> Option<u32> {
+        self.rows.values().flatten().find_map(|kept| {
+            (kept.mark.section.as_deref() == Some(section) && !self.off_here.contains(&kept.plugin))
+                .then_some(kept.mark.section_colour)
+                .flatten()
+        })
+    }
+
+    /// Whether any plugin groups DMs under headings of its own.
+    pub fn sections_rows(&self) -> bool {
+        self.rows
+            .values()
+            .flatten()
+            .any(|kept| kept.mark.section.is_some() && !self.off_here.contains(&kept.plugin))
     }
 
     /// Whether any plugin marked any row: a list nobody marks pays one test.

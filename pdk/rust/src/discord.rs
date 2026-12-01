@@ -82,8 +82,26 @@ pub fn room(id: &str) -> Result<Option<crate::wire::RoomView>> {
     serde_json::from_value(value).map_err(|error| crate::Error::msg(error.to_string()))
 }
 
+/// A page of a conversation's messages, oldest first, at most `limit` (100
+/// at most): `messages.history`, with `messages.read`. `before` a message's
+/// id pages back; `after` one pages forward from it, asked of Discord, and
+/// `after` `"0"` gives the conversation's first messages. The answer is `Ok`
+/// with the page, or `Pending` for a page Discord answers later.
+pub fn history(
+    room: &str,
+    before: Option<&str>,
+    after: Option<&str>,
+    limit: Option<usize>,
+) -> Result<crate::wire::HostReturn> {
+    call::send(
+        method::MESSAGES_HISTORY,
+        serde_json::json!({ "room": room, "before": before, "after": after, "limit": limit }),
+    )
+}
+
 /// The rooms the sidebar lists, in its order, at most `limit` (200 at most):
-/// `rooms.list`, with `group`, `category_id` and `category_name`.
+/// `rooms.list`, with `group`, `category_id`, `category_name`, `unread`,
+/// `mentions` and `muted`.
 pub fn rooms(limit: Option<usize>) -> Result<Vec<crate::wire::RoomView>> {
     let value = call::ok(method::ROOMS_LIST, serde_json::json!({ "limit": limit }))?;
     serde_json::from_value(value).map_err(|error| crate::Error::msg(error.to_string()))
@@ -493,4 +511,25 @@ mod tests {
         assert_eq!(timestamp(1_700_000_000, Some('x')), "<t:1700000000>");
         assert_eq!(snowflake_ms("175928847299117063"), Some(1_462_015_105_796));
     }
+}
+
+/// How the account goes idle while the plugin runs (`presence.idle_options`,
+/// `presence.write`): `after_minutes` after the person's last input Discord
+/// shows them idle (Discord's client: 10; `Some(0)` never; up to 1440; `None`
+/// keeps Yapfast's), and `stay` keeps them shown idle once they're back until
+/// [`wake`]. `(None, false)` takes the options back. Discord hears the
+/// absence again under the new options at once.
+pub fn idle_options(after_minutes: Option<u32>, stay: bool) -> Result<()> {
+    call::ok(
+        method::PRESENCE_IDLE_OPTIONS,
+        serde_json::json!({ "after_minutes": after_minutes, "stay": stay }),
+    )?;
+    Ok(())
+}
+
+/// The account stops showing idle as [`idle_options`]' `stay` kept it, and
+/// shows as the window sees the person (`presence.wake`, `presence.write`).
+pub fn wake() -> Result<()> {
+    call::ok(method::PRESENCE_WAKE, serde_json::json!({}))?;
+    Ok(())
 }

@@ -362,6 +362,7 @@ fn decorated_with(capabilities: &[&str], annotation: serde_json::Value) -> Optio
                 tooltips: Some(serde_json::json!([{ "mention": "7", "text": "Ada" }])),
                 emoji: Some(serde_json::json!([{ "emoji": ":kekw:", "with": "lol" }])),
                 replace: None,
+                reactions: None,
             })
             .expect("it serializes"),
         ),
@@ -381,12 +382,23 @@ fn decorated_with(capabilities: &[&str], annotation: serde_json::Value) -> Optio
 }
 
 #[test]
-fn a_line_and_marks_need_messages_read_and_are_kept_for_the_row() {
+fn a_line_needs_decorate_alone_and_the_marks_need_messages_read() {
     let line = serde_json::json!({ "text": "hello, translated" });
+    // The line is the plugin's own words under the row and draws without
+    // `messages.read` (round 20); what styles the text's words doesn't.
+    let Some(slots::Output::Decorate { inline, .. }) = decorated_with(&[], line.clone()) else {
+        panic!("the line draws without `messages.read`");
+    };
     assert_eq!(
-        decorated_with(&[], line.clone()),
-        None,
-        "without `messages.read` there is nothing to draw"
+        inline.annotation.map(|line| line.text).as_deref(),
+        Some("hello, translated")
+    );
+    assert!(
+        inline.marks.is_empty()
+            && inline.pictures.is_empty()
+            && inline.tooltips.is_empty()
+            && inline.emoji.is_empty(),
+        "without `messages.read` nothing styles the words"
     );
     let Some(slots::Output::Decorate { plugin, inline, .. }) =
         decorated_with(&["messages.read"], line)

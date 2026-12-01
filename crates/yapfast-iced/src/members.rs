@@ -2475,21 +2475,33 @@ impl<'a> View<'a> {
         } else if !look.status.is_empty()
             && themed.and_then(|rows| rows.sub) != Some(yapfast_core::themes::lists::SubLine::None)
         {
-            person = person.sub(self.cx.status_line(
-                &look.status,
-                StatusInk::under_name(self.cx.look.theme, opacity),
+            person = person.sub(self.cx.cover(
+                crate::privacy::Detail::Statuses,
+                self.cx.status_line(
+                    &look.status,
+                    StatusInk::under_name(self.cx.look.theme, opacity),
+                ),
             ));
         }
-        let plate = look.nameplate.as_ref().and_then(|(url, _)| {
-            nameplate(
-                self.cx,
-                url,
-                (row_height(self.cx.look.theme), 8.0),
-                pointed,
-                selected,
-                opacity,
-            )
-        });
+        // Streamer mode covers the row's face, name and status as each is
+        // chosen; its ground stays, and the nameplate (whose art may say
+        // who) goes with the face or the name.
+        let covered = self.cx.privacy.covers(crate::privacy::Detail::Avatars)
+            || self.cx.privacy.covers(crate::privacy::Detail::DisplayNames);
+        let plate = look
+            .nameplate
+            .as_ref()
+            .filter(|_| !covered)
+            .and_then(|(url, _)| {
+                nameplate(
+                    self.cx,
+                    url,
+                    (row_height(self.cx.look.theme), 8.0),
+                    pointed,
+                    selected,
+                    opacity,
+                )
+            });
         let (left, right) = themed.and_then(|rows| rows.inset).unwrap_or((8.0, 8.0));
         let mut person = self.cx.person(person).width(Length::Fill);
         if let Some(rows) = themed {
@@ -2581,6 +2593,7 @@ impl<'a> View<'a> {
             self.cx,
             look.nameplate
                 .as_ref()
+                .filter(|_| !covered)
                 .and_then(|(_, palette)| *palette)
                 .map(hex),
         );

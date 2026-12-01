@@ -284,6 +284,7 @@ fn waits_for_answer(name: &str) -> bool {
             | method::SETTINGS_ON_CHANGE
             | method::FILES_SAVE
             | method::FILES_OPEN
+            | method::PEOPLE_PLATFORMS
             | method::SERVERS_SET_INVITES_DISABLED
             | method::INVITES_GET
             | method::INVITES_CREATE
@@ -340,7 +341,7 @@ fn waits_for_answer(name: &str) -> bool {
 /// Every name `call::method` has belongs here: a method left out is one no
 /// guest can reach, and a test compares the two lists to keep that from
 /// happening.
-const FORWARDED: [&str; 167] = [
+const FORWARDED: [&str; 179] = [
     method::APP_VERSION,
     method::APP_NOW,
     method::APP_LOCALE,
@@ -525,6 +526,18 @@ const FORWARDED: [&str; 167] = [
     method::VOICE_STOP_LIVE,
     method::VOICE_HIDE_VIDEO,
     method::COMPOSER_REPLY_PING,
+    method::PEOPLE_PLATFORMS,
+    method::UI_LINK_OPTIONS,
+    method::VOICE_DECLINE,
+    method::VOICE_IGNORE_CALL,
+    method::UI_OPEN_PAGE,
+    method::PRIVACY_REQUEST,
+    method::PRIVACY_STATE,
+    method::UI_HIDE_PARTS,
+    method::UI_SET_COLORS,
+    method::UI_COLORS,
+    method::PRESENCE_IDLE_OPTIONS,
+    method::PRESENCE_WAKE,
 ];
 
 /// Whether this build has a method, and so whether it is worth a round trip.

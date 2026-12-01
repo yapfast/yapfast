@@ -47,6 +47,26 @@ pub const TIMELINE: &str = "timeline";
 pub const ASK_EVERY: Duration = Duration::from_millis(50);
 /// How long a message jumped to stays tinted.
 const JUMP_LIT: Duration = Duration::from_secs(2);
+/// How soon after one release on a message a second makes a double click: a
+/// little over iced's 300 ms between two presses, as a release comes after
+/// its press.
+#[cfg(feature = "plugins")]
+const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+
+/// Whether a release on `item` at `now` is the second of a double click,
+/// after `last`, the release before it. Told by the releases, not by iced's
+/// double click on the row, which a press on the message's text never
+/// reaches: the text takes the press to start a selection.
+#[cfg(feature = "plugins")]
+fn is_double_click(
+    last: Option<(Arc<str>, iced::time::Instant)>,
+    item: &str,
+    now: iced::time::Instant,
+) -> bool {
+    last.is_some_and(|(before, at)| {
+        &*before == item && now.saturating_duration_since(at) <= DOUBLE_CLICK
+    })
+}
 
 /// The timeline's Discord look: 15 px text on lines 1.3 times that, the
 /// author's line 20 px and 2 more under it, 40 px avatars in a 72 px
@@ -176,6 +196,13 @@ pub struct Timeline {
     /// The link a right press was on, and where the press was: the menu
     /// that press opens offers it.
     pub pressed_link: Option<(String, Point)>,
+    /// The message the button last came up on and when, which a second
+    /// release on it soon after makes a double click.
+    #[cfg_attr(
+        not(feature = "plugins"),
+        allow(dead_code, reason = "only plugins hear of a double click")
+    )]
+    pub last_release: Option<(Arc<str>, iced::time::Instant)>,
     /// The "New" divider's message and the last read, as the looks were
     /// worked out for.
     pub marks_for: (Option<String>, Option<String>),
@@ -275,6 +302,7 @@ impl Timeline {
             unread_jumped: 0,
             jump_lit: None,
             pressed_link: None,
+            last_release: None,
             marks_for: (None, None),
             edge_changed: false,
             from_end: 0.0,
@@ -414,9 +442,10 @@ pub enum Event {
     ShowBlocked(Arc<str>),
     /// The pointer came onto or left a message, by its item.
     PointRow(Arc<str>, bool),
-    /// A message was clicked (1) or double-clicked (2), for the plugins that
-    /// listen (`message_click`).
-    RowClick(Arc<str>, u8),
+    /// A message was clicked, by its item: the button came up on its row.
+    /// For the plugins that listen (`message_click`), which are told a
+    /// double click as the second release finds it ([`is_double_click`]).
+    RowClick(Arc<str>),
     /// The pointer came onto or left the card of a message's thread, by
     /// the message's item.
     PointThread(Arc<str>, bool),
@@ -508,18 +537,25 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             crate::app::point(&mut app.pointed.message, item, entered);
             app.ask()
         }
-        Event::RowClick(item, clicks) => {
+        Event::RowClick(item) => {
             #[cfg(feature = "plugins")]
             {
                 let held = app.modifiers;
-                app.client.app.plugins_message_click(
-                    &item,
-                    clicks,
-                    [held.control(), held.shift(), held.alt(), held.logo()],
-                );
+                let keys = [held.control(), held.shift(), held.alt(), held.logo()];
+                let now = iced::time::Instant::now();
+                let double = is_double_click(app.timeline.last_release.take(), &item, now);
+                if !double {
+                    app.timeline.last_release = Some((item.clone(), now));
+                }
+                // A double click reaches a plugin as 1, 2, 1: the first
+                // release, then this one as a double and as a click.
+                if double {
+                    app.client.app.plugins_message_click(&item, 2, keys);
+                }
+                app.client.app.plugins_message_click(&item, 1, keys);
             }
             #[cfg(not(feature = "plugins"))]
-            let _ = (item, clicks);
+            let _ = item;
             Task::none()
         }
         Event::PointThread(item, entered) => {
@@ -714,5 +750,35 @@ impl<'a> crate::ctx::Ctx<'a> {
             + self
                 .row_look(row)
                 .map_or(0.0, |look| top_space(look, spacing))
+    }
+}
+
+#[cfg(all(test, feature = "plugins"))]
+mod click_tests {
+    use super::*;
+    use iced::time::Instant;
+
+    #[test]
+    fn two_releases_on_one_message_soon_after_each_other_are_a_double_click() {
+        let at = Instant::now();
+        let soon = at + Duration::from_millis(250);
+        let item: Arc<str> = Arc::from("d:1");
+        assert!(is_double_click(Some((item.clone(), at)), "d:1", soon));
+        assert!(
+            !is_double_click(None, "d:1", soon),
+            "the first release is alone"
+        );
+        assert!(
+            !is_double_click(Some((item.clone(), at)), "d:2", soon),
+            "another message"
+        );
+        assert!(
+            !is_double_click(
+                Some((item, at)),
+                "d:1",
+                at + DOUBLE_CLICK + Duration::from_millis(1)
+            ),
+            "too long after"
+        );
     }
 }

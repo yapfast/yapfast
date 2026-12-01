@@ -76,10 +76,18 @@ pub fn follow_link(app: &mut App, link: &str, at: iced::Point) -> Task<Message> 
             Err(task) => task,
         };
     }
-    // A masked link, whose words aren't where it goes, asks first.
+    // A masked link, whose words aren't where it goes, asks first, unless a
+    // plugin asked that it open at once (`ui.link_options`) and none offers
+    // to open it.
     if let Some(target) = yapfast_core::links::masked(link) {
         #[cfg(feature = "plugins")]
-        ask_plugins(app, target);
+        if !ask_plugins(app, target)
+            && app.client.app.plugin_links().ask_masked == Some(false)
+            && yapfast_core::links::openable(target)
+        {
+            crate::browser::open(target);
+            return Task::none();
+        }
         app.leaving = Some(target.to_owned());
         app.leaving_from = None;
         return operation::focus(crate::app::NOBODY);

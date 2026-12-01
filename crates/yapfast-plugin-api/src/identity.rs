@@ -96,6 +96,11 @@ pub struct Identity {
     /// What to show in place of their pronouns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pronouns: Option<String>,
+    /// The two colours of their profile's theme, `0xRRGGBB` each (the top
+    /// and bottom of the card), in place of theirs: what FakeProfileThemes
+    /// decodes from a bio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme_colours: Option<[u32; 2]>,
     /// Badges to show on their profile, in this order, in place of theirs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub badges: Vec<String>,
@@ -152,6 +157,7 @@ impl Identity {
                 .clone()
                 .filter(|_| keep(IdentityField::Rest)),
             pronouns: self.pronouns.clone().filter(|_| keep(IdentityField::Rest)),
+            theme_colours: self.theme_colours.filter(|_| keep(IdentityField::Rest)),
             badges: if keep(IdentityField::Rest) {
                 self.badges.clone()
             } else {
@@ -169,6 +175,7 @@ impl Identity {
             && self.banner.is_none()
             && self.decoration.is_none()
             && self.pronouns.is_none()
+            && self.theme_colours.is_none()
             && self.badges.is_empty()
     }
 
@@ -190,6 +197,9 @@ impl Identity {
             .take(MAX_BADGES)
             .collect();
         self.name_colour = self.name_colour.filter(|colour| *colour <= 0x00FF_FFFF);
+        self.theme_colours = self
+            .theme_colours
+            .filter(|colours| colours.iter().all(|colour| *colour <= 0x00FF_FFFF));
         self.avatar = self.avatar.filter(|url| address(url));
         self.banner = self.banner.filter(|url| address(url));
         self.decoration = self.decoration.filter(|url| address(url));
@@ -256,9 +266,20 @@ mod tests {
             banner: Some("https://example.test/b.png".into()),
             decoration: Some("data:image/png;base64,AAAA".into()),
             badges: (0..MAX_BADGES + 4).map(|n| format!("b{n}")).collect(),
+            theme_colours: Some([0x0100_0000, 0x123456]),
             ..Identity::default()
         }
         .sanitized();
+        assert_eq!(kept.theme_colours, None, "a theme colour past 0xffffff");
+        assert_eq!(
+            Identity {
+                theme_colours: Some([0x112233, 0x445566]),
+                ..Identity::default()
+            }
+            .sanitized()
+            .theme_colours,
+            Some([0x112233, 0x445566])
+        );
         assert_eq!(kept.display_name.as_deref(), Some("Ada"));
         assert_eq!(kept.pronouns, None);
         assert_eq!(kept.name_colour, None);

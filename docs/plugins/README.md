@@ -77,7 +77,10 @@ so anything that must survive goes in storage.
 
 A run started with `--no-plugins` reads no plugin and starts no helper, which is
 how someone gets their window back when a plugin has made it unusable; the next
-run without the flag has its plugins again, since nothing was uninstalled.
+run without the flag has its plugins again, since nothing was uninstalled. A
+run that didn't close properly with plugins on is asked about at the next
+start, naming the plugin the evidence points at, and the Plugins page can
+turn every plugin off and back on ([safe mode](settings.md#safe-mode)).
 
 ## Keeping it small
 
@@ -126,7 +129,7 @@ follow from them.
 | Updates | Asked for, never taken: a URL install always, a marketplace one until someone builds the setting ([the marketplace](marketplace.md#what-is-not-there-yet)) |
 | Installing from a URL | Open to anyone, with *Unreviewed source* said before anything runs ([permissions](permissions.md)) |
 | Changing built-in UI | Named rows and parts, never a selector or a patch; consent, attribution and call state are not touchable ([the interface](interface.md)) |
-| Recovering from an unusable interface | `--no-plugins` for one run ([the lifecycle](#the-lifecycle)) |
+| Recovering from an unusable interface | `--no-plugins` for one run ([the lifecycle](#the-lifecycle)), the question after a crash and Turn all plugins off ([safe mode](settings.md#safe-mode)) |
 
 ## What a plugin will never do
 

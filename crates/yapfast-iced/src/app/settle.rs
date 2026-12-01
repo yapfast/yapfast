@@ -85,6 +85,8 @@ impl App {
                 members: crate::header::members_shown(self),
                 aside: crate::thread::aside_shown(self),
             },
+            privacy: crate::privacy::shown(self),
+            toast: self.privacy.toast.as_ref(),
         }
     }
 
@@ -192,6 +194,7 @@ impl App {
         // A resize's glass or a sound choice's cues reach the theme shown.
         self.themes.refresh_metrics(&mut self.theme);
         self.sync_cues();
+        crate::privacy::settle(self);
         Task::batch(tasks)
     }
 

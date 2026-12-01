@@ -56,12 +56,16 @@ use crate::{
 use appearance::Editor;
 #[cfg(all(test, feature = "plugins"))]
 pub use pages::DevTab;
+#[cfg(all(test, feature = "plugins"))]
+pub use pages::MarketSort;
 #[cfg(feature = "plugins")]
 pub use pages::PluginEvent;
 #[cfg(feature = "plugins")]
 pub use pages::Tab as PluginTab;
+#[cfg(all(test, feature = "plugins"))]
+pub use pages::found_settings;
 #[cfg(feature = "plugins")]
-pub use pages::{PLUGIN_SEARCH, searches_installed};
+pub use pages::{PLUGIN_SEARCH, marketplace_pictures, searches_installed};
 
 #[cfg(test)]
 pub(crate) use appearance::{COLOUR_CODE as THEME_COLOUR_CODE, Event as ThemeEvent};
@@ -98,7 +102,10 @@ const HEADER: f32 = 48.0;
 const EDITOR_COLUMN: f32 = 960.0;
 /// The search's field, and the page's scrollable.
 pub const SEARCH: &str = "settings-search";
-const PAGE: &str = "settings-page";
+/// How many plugin settings the search lists before it says how many more.
+#[cfg(feature = "plugins")]
+const PLUGIN_RESULTS: usize = 40;
+pub(crate) const PAGE: &str = "settings-page";
 
 /// Scrolls the page's scrollable back to its top: a page that opens
 /// starts there, as Discord's do.
@@ -126,10 +133,34 @@ pub enum Section {
     Keybinds,
     /// The plugin system: the plugins installed, and running them.
     Plugins,
+    /// What streamer mode covers, how, and when it comes on.
+    StreamerMode,
     About,
 }
 
 impl Section {
+    /// The section by the name plugins give it (`ui.open_page`'s
+    /// `settings/<section>`), none for a name that isn't one.
+    pub fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "account" => Section::Account,
+            "voice" => Section::Voice,
+            "messages" => Section::Messages,
+            "accessibility" => Section::Accessibility,
+            "notifications" => Section::Notifications,
+            "discord" => Section::Discord,
+            "sounds" => Section::Sounds,
+            "advanced" => Section::Advanced,
+            "appearance" => Section::Appearance,
+            "themes" => Section::Themes,
+            "games" => Section::Games,
+            "keybinds" => Section::Keybinds,
+            "plugins" => Section::Plugins,
+            "about" => Section::About,
+            _ => return None,
+        })
+    }
+
     /// The page as NEW tags name it, for those with tagged settings.
     fn page(self) -> Option<NewPage> {
         match self {
@@ -154,6 +185,7 @@ impl Section {
             Section::Games => "Game Activity",
             Section::Keybinds => "Keybinds",
             Section::Plugins => "Plugins",
+            Section::StreamerMode => "Streamer Mode",
             Section::About => "About",
         }
     }
@@ -173,6 +205,7 @@ impl Section {
             Section::Games => Icon::Play,
             Section::Keybinds => Icon::Keyboard,
             Section::Plugins => Icon::Plugins,
+            Section::StreamerMode => Icon::EyeOff,
             Section::About => Icon::Help,
         }
     }
@@ -200,6 +233,7 @@ const GROUPS: [(&str, &[Section]); 3] = [
             Section::Games,
             Section::Themes,
             Section::Keybinds,
+            Section::StreamerMode,
             Section::Plugins,
             Section::Advanced,
             Section::About,
@@ -428,6 +462,19 @@ impl Settings {
                 if let Some(task) = pages::plugin_dialog(&event) {
                     return task;
                 }
+                // A plugin setting the search found: its plugin's page opens,
+                // at its top first and then at the setting once laid out.
+                #[cfg(feature = "plugins")]
+                if let pages::PluginEvent::OpenSetting { key, .. } = &event {
+                    let key = key.clone();
+                    let shown = if self.section != Some(Section::Plugins) {
+                        self.show(Section::Plugins, cx)
+                    } else {
+                        Task::none()
+                    };
+                    self.plugin(event, cx);
+                    return Task::batch([shown, to_top().chain(pages::reveal_setting(&key))]);
+                }
                 // A plugin's own page, the list, or another tab is another
                 // page: it starts at its top, not where the last one was.
                 let moves = matches!(
@@ -438,7 +485,18 @@ impl Settings {
                         | pages::PluginEvent::Uninstall { .. }
                         | pages::PluginEvent::Tab(_)
                 );
+                // Said yes to an install: the write follows once the row has said
+                // Installing.
+                #[cfg(feature = "plugins")]
+                let confirming = matches!(event, pages::PluginEvent::Confirm);
                 self.plugin(event, cx);
+                #[cfg(feature = "plugins")]
+                if confirming {
+                    return Task::perform(
+                        async { tokio::time::sleep(std::time::Duration::from_millis(40)).await },
+                        |()| crate::app::settings(Event::Plugin(pages::PluginEvent::Write)),
+                    );
+                }
                 if moves {
                     return to_top();
                 }
@@ -496,6 +554,30 @@ impl Settings {
     /// Escape closes an open dropdown or colour picker, stops recording a
     /// key, then closes Settings.
     pub fn escape(&mut self, cx: &mut Cx<'_>) {
+        // The plugin dialogs are over everything on the page, and Escape
+        // closes the top one: a review is cancelled, a run's last row waits.
+        #[cfg(feature = "plugins")]
+        if self.plugins.asking(&cx.client.app) {
+            let event = if matches!(
+                cx.client.app.plugin_page.find,
+                yapfast_core::plugins::page::Find::Review(_)
+            ) {
+                pages::PluginEvent::Cancel
+            } else if cx.client.app.plugin_page.bulk.is_some() {
+                pages::PluginEvent::EndBulk
+            } else if self.plugins.bulk_uninstalling {
+                pages::PluginEvent::AskBulkUninstall(false)
+            } else {
+                pages::PluginEvent::BulkReview(false)
+            };
+            self.plugin(event, cx);
+            return;
+        }
+        #[cfg(feature = "plugins")]
+        if self.plugins.selecting && self.section == Some(Section::Plugins) {
+            self.plugins.leave_picking();
+            return;
+        }
         if self.open.take().is_some() {
             return;
         }
@@ -572,6 +654,13 @@ impl Closes for Settings {
         if let Some(section) = self.section {
             leave_new(cx, section);
         }
+        // Closing Settings closes the plugin page too, as another section
+        // does: the marketplace's registry goes, so the next time the page
+        // opens it is read again rather than shown as it was.
+        #[cfg(feature = "plugins")]
+        if self.section == Some(Section::Plugins) {
+            self.plugin(pages::PluginEvent::Opened(false), cx);
+        }
         if self.preview.is_some() {
             cx.request(Request::Changed(ctx::Pref::Theme));
         }
@@ -646,6 +735,7 @@ impl<'a> Page<'a> {
             Section::Games => self.games_page(),
             Section::Keybinds => self.keybinds_page(),
             Section::Plugins => self.plugins_page(),
+            Section::StreamerMode => self.streamer_page(),
             Section::About => self.about_page(),
         };
         let line = bar(theme.line, Length::Fill, 1);
@@ -698,7 +788,11 @@ impl<'a> Page<'a> {
             scroll_view(
                 container(container(page).max_width(form::COLUMN))
                     .padding(iced::Padding {
-                        top: form::PAGE_TOP,
+                        top: if section == Section::Plugins {
+                            form::PAGE_TOP_LIST
+                        } else {
+                            form::PAGE_TOP
+                        },
                         right: form::PAGE_SIDE,
                         bottom: form::PAGE_BOTTOM,
                         left: form::PAGE_SIDE,
@@ -727,6 +821,13 @@ impl<'a> Page<'a> {
             .style(move |_| {
                 crate::style::rounded(panel, crate::style::corners([0.0, radius, radius, 0.0]))
             });
+        // The bar a pick mode puts at the page's foot stays as the list
+        // scrolls under it.
+        #[cfg(feature = "plugins")]
+        let content: Element<'a, Message> = match self.plugin_select_bar() {
+            Some(bar) => iced::widget::stack![content, bar].into(),
+            None => content.into(),
+        };
         // As Slint: the sections lie on the sidebar's paint unless the
         // settings are glass.
         let glass = self.cx.themes.glass(&theme.id, surface).is_some();
@@ -761,6 +862,8 @@ impl<'a> Page<'a> {
         };
         let shown = crate::sheet::backdrop(theme, card, MARGIN, crate::app::settings(Event::Close));
         let mut layers = vec![shown];
+        #[cfg(feature = "plugins")]
+        layers.extend(self.plugin_modals());
         if let Some(review) = settings.marketplace.review_dialog(self.cx.look) {
             let review = review.map(|event| crate::app::settings(Event::Marketplace(event)));
             let stock = settings.marketplace.protected_theme().unwrap_or(theme);
@@ -864,6 +967,10 @@ impl<'a> Page<'a> {
                 }
                 entries = entries.push(self.nav_row(section, settings.section() == section));
             }
+        }
+        #[cfg(feature = "plugins")]
+        if !query.trim().is_empty() {
+            entries = entries.extend(self.plugin_results(&query));
         }
         let list = scroll_view(container(entries).padding(iced::Padding {
             left: 16.0,
@@ -1016,6 +1123,70 @@ impl<'a> Page<'a> {
     }
 
     /// A section's row.
+    /// The installed plugins' settings the search finds, under each plugin's
+    /// name as their section, the plugins that are off muted and saying so.
+    /// A row opens its plugin's page at that setting. The list stops at
+    /// [`PLUGIN_RESULTS`] rows, saying how many more there are: a one-letter
+    /// search would otherwise draw every setting of every plugin.
+    #[cfg(feature = "plugins")]
+    fn plugin_results(self, query: &str) -> Vec<Element<'a, Message>> {
+        let theme = self.cx.look.theme;
+        let view = self.s.plugins.view(self.cx.app);
+        let found = pages::found_settings(&view, query);
+        let mut rows: Vec<Element<'a, Message>> = Vec::new();
+        let mut section: Option<&str> = None;
+        for each in found.iter().take(PLUGIN_RESULTS) {
+            if section != Some(each.plugin.as_str()) {
+                section = Some(each.plugin.as_str());
+                let heading = if each.on {
+                    each.name.clone()
+                } else {
+                    format!("{} \u{b7} off", each.name)
+                };
+                rows.push(
+                    container(
+                        text(heading)
+                            .size(theme.type_size("small", 12.0))
+                            .color(if each.on { theme.muted } else { theme.faint })
+                            .wrapping(text::Wrapping::None),
+                    )
+                    .padding(iced::Padding {
+                        top: form::GAP,
+                        left: form::TIGHT,
+                        ..iced::Padding::ZERO
+                    })
+                    .clip(true)
+                    .into(),
+                );
+            }
+            let open = crate::app::settings(Event::Plugin(pages::PluginEvent::OpenSetting {
+                id: each.plugin.clone(),
+                key: each.key.clone(),
+            }));
+            rows.push(pages::found_row(
+                self.cx.look,
+                each.label.clone(),
+                each.on,
+                NAV_ROW,
+                open,
+            ));
+        }
+        if found.len() > PLUGIN_RESULTS {
+            rows.push(
+                container(form::note(
+                    theme,
+                    format!(
+                        "{} more from plugins: type more to narrow it.",
+                        found.len() - PLUGIN_RESULTS
+                    ),
+                ))
+                .padding([form::TIGHT, form::TIGHT])
+                .into(),
+            );
+        }
+        rows
+    }
+
     fn nav_row(self, section: Section, selected: bool) -> Element<'a, Message> {
         if let Some(row) = self.themed_nav_row(section, selected) {
             return row;

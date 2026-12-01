@@ -68,6 +68,12 @@ pub enum Message {
     /// page opened, or a second passed, which closes it after a while.
     #[cfg(feature = "plugins")]
     PluginRate(crate::plugin_slots::RateAct),
+    /// An answer to "Yapfast didn't close properly" (`plugin_safe`).
+    #[cfg(feature = "plugins")]
+    PluginCrash(yapfast_core::application::plugins::CrashAnswer),
+    /// That question closed without an answer (`plugin_safe::later`).
+    #[cfg(feature = "plugins")]
+    PluginCrashLater,
     /// What happened to plugins' toasts: the pointer on one, its X, a
     /// click, the "+N more" chip, a tick of their clocks or a frame of their
     /// motion (`plugin_toasts`).
@@ -187,6 +193,9 @@ pub enum Message {
     Frames(Option<u64>),
     /// Something done to the call or in it (`call/`).
     Call(crate::call::Event),
+    /// Streamer mode: turned on or off, a choice in its settings, and the
+    /// look for capture programs (`privacy.rs`).
+    Privacy(crate::privacy::Event),
     /// Something done in Settings (`settings/`).
     Settings(Box<crate::settings::Event>),
     /// The update check's, which runs with Settings closed.

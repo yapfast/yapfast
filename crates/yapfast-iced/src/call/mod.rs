@@ -477,8 +477,18 @@ pub fn call_sync(app: &mut App) {
 /// One of Yapfast's sounds, as loud as Voice's settings say, unless a
 /// call is deafened.
 pub(crate) fn play(app: &App, sound: Sound) {
+    play_at(app, sound, 1.0);
+}
+
+/// [`play`] at `share` of its loudness, as a plugin gating a notification
+/// may ask (`notification_pre_show` `volume`).
+pub(crate) fn play_at(app: &App, sound: Sound, share: f32) {
     let voice = &app.client.state().voice;
     if voice.active() && voice.deafened && !matches!(sound, Sound::Deafen | Sound::Undeafen) {
+        return;
+    }
+    // Streamer mode's Disable Sounds, as Discord's: none of Yapfast's cues.
+    if crate::privacy::sounds_silenced(app) {
         return;
     }
     // A plugin with `sounds.replace` plays its own for the events it names,
@@ -493,12 +503,14 @@ pub(crate) fn play(app: &App, sound: Sound) {
     {
         yapfast_core::sounds::play_replaced(
             file,
-            app.layout.voice.sound_gain(sound),
+            app.layout.voice.sound_gain(sound) * share,
             voice.speaker.as_deref(),
         );
         return;
     }
-    app.layout.voice.play_sound(sound, voice.speaker.as_deref());
+    app.layout
+        .voice
+        .play_sound_at(sound, voice.speaker.as_deref(), share);
 }
 
 /// Out of a call, the account's toggles mute or deafen the next one, or
@@ -586,7 +598,13 @@ pub(crate) fn choose_suppressor(app: &mut App, suppressor: yapfast_core::noise::
 /// A call ringing this account rings until it's answered or stops.
 fn ring(app: &mut App) {
     let state = app.client.state();
-    if ringing(state).next().is_none() || state.do_not_disturb() {
+    // A room whose calls a plugin keeps quiet (`voice.ignore_call`) rings
+    // nothing; the call still shows.
+    #[cfg(feature = "plugins")]
+    let rings = ringing(state).any(|room| !state.plugin_quiet_calls.contains(&room.id));
+    #[cfg(not(feature = "plugins"))]
+    let rings = ringing(state).next().is_some();
+    if !rings || state.do_not_disturb() {
         app.call.ringer = None;
     } else if app.call.ringer.is_none() {
         app.call.ringer = yapfast_core::ring::Ringer::start(

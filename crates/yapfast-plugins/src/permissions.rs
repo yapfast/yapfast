@@ -144,7 +144,8 @@ pub fn event_capability(kind: EventKind) -> Option<Capability> {
         EventKind::VoiceState
         | EventKind::Speaking
         | EventKind::VoiceJoin
-        | EventKind::VoiceLeave => Some(Capability::VoiceRead),
+        | EventKind::VoiceLeave
+        | EventKind::CallIncoming => Some(Capability::VoiceRead),
         EventKind::Presence
         | EventKind::MemberJoin
         | EventKind::MemberLeave
@@ -155,7 +156,10 @@ pub fn event_capability(kind: EventKind) -> Option<Capability> {
         EventKind::RelationshipAdd
         | EventKind::RelationshipRemove
         | EventKind::RelationshipRequest => Some(Capability::RelationshipsRead),
-        EventKind::AppFocus | EventKind::AccountReady => None,
+        EventKind::IdleChange => Some(Capability::PresenceWrite),
+        // Whether streamer mode is on is the window's own state, as
+        // `privacy.state` answers it to any plugin.
+        EventKind::AppFocus | EventKind::AccountReady | EventKind::PrivacyChange => None,
     }
 }
 
@@ -462,6 +466,8 @@ mod tests {
             (EventKind::ProfileOpen, Capability::PeopleRead),
             (EventKind::ExpressionPick, Capability::DraftsRead),
             (EventKind::MediaOpen, Capability::MediaRead),
+            (EventKind::IdleChange, Capability::PresenceWrite),
+            (EventKind::CallIncoming, Capability::VoiceRead),
             (EventKind::ReplyStart, Capability::MessagesRead),
             (EventKind::MessageClick, Capability::MessagesRead),
             (EventKind::BesideChange, Capability::ServersRead),

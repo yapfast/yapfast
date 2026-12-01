@@ -168,6 +168,8 @@ pub enum Action {
     ToggleDeafen,
     /// Switches between push to talk and voice activity.
     ToggleVoiceMode,
+    /// Turns streamer mode on or off.
+    ToggleStreamerMode,
     /// Runs a plugin's action, which the binding's [`Binding::plugin`] names:
     /// the plugin hears that it ran, and never which keys.
     Plugin,
@@ -184,13 +186,14 @@ pub enum Action {
 
 impl Action {
     /// The actions settings offer, in Discord's order.
-    pub const OFFERED: [Action; 6] = [
+    pub const OFFERED: [Action; 7] = [
         Action::Unassigned,
         Action::PushToTalk,
         Action::PushToMute,
         Action::ToggleMute,
         Action::ToggleDeafen,
         Action::ToggleVoiceMode,
+        Action::ToggleStreamerMode,
     ];
 
     /// Its name, as Discord's settings give it; the portal shows it.
@@ -202,6 +205,7 @@ impl Action {
             Action::ToggleMute => "Toggle Mute",
             Action::ToggleDeafen => "Toggle Deafen",
             Action::ToggleVoiceMode => "Toggle VAD",
+            Action::ToggleStreamerMode => "Toggle Streamer Mode",
             Action::Plugin | Action::PluginBinding(_) => "Plugin",
         }
     }
@@ -225,6 +229,7 @@ impl Action {
             Action::ToggleVoiceMode => {
                 "Toggle to switch between Push To Talk and Voice Activity mode."
             }
+            Action::ToggleStreamerMode => "Toggle streamer mode on and off.",
             Action::Plugin | Action::PluginBinding(_) => {
                 "Runs a plugin's action. The plugin is told the action ran, and never which keys you pressed."
             }

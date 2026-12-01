@@ -201,6 +201,16 @@ pub enum Capability {
     /// without the person's click: `discord.open_room` and `ui.open_beside`.
     #[serde(rename = "startup.open")]
     StartupOpen,
+    /// Keep streamer mode off (`privacy.request` with `on: false`), even
+    /// while the screen is shared or a capture app runs: what streamer mode
+    /// covers then shows on stream. Holding it on needs only `ui.modify`.
+    #[serde(rename = "privacy.override")]
+    PrivacyOverride,
+    /// Keep a dialog of its own over the window until it takes the dialog
+    /// back: no close button, Escape and a click outside do nothing
+    /// (`ui.open_dialog` with `lock`).
+    #[serde(rename = "ui.lock")]
+    UiLock,
 }
 
 impl Capability {
@@ -210,7 +220,7 @@ impl Capability {
     /// older version wrote still parses, and the declared list is filtered where
     /// it is read, so a stored name reads back as itself. See
     /// [`Capability::is_implemented`].
-    pub const ALL: [Capability; 57] = [
+    pub const ALL: [Capability; 59] = [
         Capability::Storage,
         Capability::MessagesRead,
         Capability::MessagesIntercept,
@@ -268,6 +278,8 @@ impl Capability {
         Capability::ChannelsDecorate,
         Capability::ServersArrange,
         Capability::StartupOpen,
+        Capability::PrivacyOverride,
+        Capability::UiLock,
     ];
 
     /// Whether anything in this build looks at this capability.
@@ -369,6 +381,8 @@ impl Capability {
             Capability::ChannelsDecorate => "channels.decorate",
             Capability::ServersArrange => "servers.arrange",
             Capability::StartupOpen => "startup.open",
+            Capability::PrivacyOverride => "privacy.override",
+            Capability::UiLock => "ui.lock",
         }
     }
 
@@ -459,7 +473,15 @@ impl Capability {
             Capability::NotificationsIntercept => {
                 "Sees your notifications about messages and can change them, keep them back or show them through Do Not Disturb"
             }
-            Capability::StartupOpen => "Opens a conversation of its choice when Yapfast starts",
+            Capability::StartupOpen => {
+                "Opens a conversation or page of its choice when Yapfast starts"
+            }
+            Capability::PrivacyOverride => {
+                "Can keep streamer mode off, even while you share your screen"
+            }
+            Capability::UiLock => {
+                "Can cover Yapfast with a dialog you can't close until it lets you (turning the plugin off in Settings > Plugins always does)"
+            }
             Capability::ServersArrange => {
                 "Can rearrange your server list and its folders, on every device you use"
             }
@@ -480,6 +502,7 @@ impl Capability {
                 | Capability::MessagesSendBackground
                 | Capability::Microphone
                 | Capability::UiModify
+                | Capability::UiLock
         ) || self.is_powerful()
     }
 }

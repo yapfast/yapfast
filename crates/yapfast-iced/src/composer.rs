@@ -1096,6 +1096,36 @@ impl crate::widgets::Hooks<Message> for KeyCap {
     }
 }
 
+/// The composer's own buttons a plugin may hide (`composer.plus`,
+/// `composer.gif`, `composer.sticker`, `composer.emoji`).
+#[derive(Clone, Copy)]
+enum Hidden {
+    Plus,
+    Gif,
+    Sticker,
+    Emoji,
+}
+
+/// Whether a plugin hides one of the composer's own buttons.
+fn hides(ctx: crate::ctx::Ctx<'_>, which: Hidden) -> bool {
+    #[cfg(feature = "plugins")]
+    {
+        use yapfast_core::plugins::ui::Part;
+        let part = match which {
+            Hidden::Plus => Part::ComposerPlus,
+            Hidden::Gif => Part::ComposerGif,
+            Hidden::Sticker => Part::ComposerSticker,
+            Hidden::Emoji => Part::ComposerEmoji,
+        };
+        crate::plugins_ui::hides(ctx.plugins_ui, part)
+    }
+    #[cfg(not(feature = "plugins"))]
+    {
+        let _ = (ctx, which);
+        false
+    }
+}
+
 /// The box with the field and its buttons, and the suggestions over it.
 fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Message> {
     let theme = ctx.look.theme;
@@ -1106,6 +1136,9 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
     let name = &header.name;
     let placeholder = if replying {
         "Write a reply".to_owned()
+    } else if header.direct && ctx.privacy.covers(crate::privacy::Detail::DisplayNames) {
+        // Streamer mode keeps who a DM is with out of the field too.
+        "Message".to_owned()
     } else {
         match (header.direct, header.one_to_one, header.thread) {
             (true, true, _) => format!("Message @{name}"),
@@ -1167,19 +1200,25 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
             theme.secondary
         }
     };
-    let plus = keyed_button(
-        ctx,
-        KeySlot::Plus,
-        Icon::Add,
-        if look.plus {
-            "More options"
-        } else {
-            "Attach files"
-        },
-        27,
-        theme.secondary,
-        (look.attach || look.plus).then_some(Message::Write(Event::Plus)),
-    );
+    // A plugin may hide the composer's own buttons (`composer.plus`,
+    // `composer.gif`, `composer.sticker`, `composer.emoji`); the field and
+    // Send stay.
+    let hidden = |which: Hidden| hides(ctx, which);
+    let plus = (!hidden(Hidden::Plus)).then(|| {
+        keyed_button(
+            ctx,
+            KeySlot::Plus,
+            Icon::Add,
+            if look.plus {
+                "More options"
+            } else {
+                "Attach files"
+            },
+            27,
+            theme.secondary,
+            (look.attach || look.plus).then_some(Message::Write(Event::Plus)),
+        )
+    });
     let opens = |tab: Tab| {
         look.enabled
             .then_some(Message::OpenPicker(Target::Composer, tab))
@@ -1192,7 +1231,7 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
     // the preview, which has no GIFs or stickers, still shows a button
     // with a key of its own, greyed, so no key is left without its glyph.
     let keyed = |slot: KeySlot| state.preview && ctx.themes.composer_key(&theme.id, slot).is_some();
-    if state.can_pick_gifs() || keyed(KeySlot::Gif) {
+    if (state.can_pick_gifs() || keyed(KeySlot::Gif)) && !hidden(Hidden::Gif) {
         buttons = buttons.push(lift(keyed_button(
             ctx,
             KeySlot::Gif,
@@ -1203,7 +1242,7 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
             opens(Tab::Gifs).filter(|_| state.can_pick_gifs()),
         )));
     }
-    if state.can_pick_stickers() || keyed(KeySlot::Sticker) {
+    if (state.can_pick_stickers() || keyed(KeySlot::Sticker)) && !hidden(Hidden::Sticker) {
         buttons = buttons.push(lift(keyed_button(
             ctx,
             KeySlot::Sticker,
@@ -1226,15 +1265,18 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
             buttons = buttons.push(lift(plugins));
         }
     }
-    let emoji = buttons.push(lift(keyed_button(
-        ctx,
-        KeySlot::Emoji,
-        Icon::Smile,
-        "Add an emoji",
-        COMPOSER_GLYPH,
-        tint(Tab::Emoji),
-        opens(Tab::Emoji),
-    )));
+    if !hidden(Hidden::Emoji) {
+        buttons = buttons.push(lift(keyed_button(
+            ctx,
+            KeySlot::Emoji,
+            Icon::Smile,
+            "Add an emoji",
+            COMPOSER_GLYPH,
+            tint(Tab::Emoji),
+            opens(Tab::Emoji),
+        )));
+    }
+    let emoji = buttons;
     // A theme's prompt before the words, such as `$`.
     let prompt = ctx
         .themes
@@ -1250,7 +1292,10 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
             )
             .padding(Padding::ZERO.bottom(12))
         });
-    let mut line = row![lift(plus)];
+    let mut line = row![];
+    if let Some(plus) = plus {
+        line = line.push(lift(plus));
+    }
     if let Some(prompt) = prompt {
         line = line.push(prompt);
     }

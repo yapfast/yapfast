@@ -185,7 +185,13 @@ fn a_channel_names_its_category_and_a_group_dm_says_so() {
         ..preview_room("discord:@me:6", "Ann", true, 2)
     };
     let world = World::new("0.3.0");
-    world.publish_lists(1, vec![room_view(&general, None), room_view(&group, None)]);
+    world.publish_lists(
+        1,
+        vec![
+            room_view(&general, None, &Default::default()),
+            room_view(&group, None, &Default::default()),
+        ],
+    );
     let listed = world.room("discord:1:2").expect("the channel");
     assert_eq!(listed.category_id.as_deref(), Some("discord:1:9"));
     assert_eq!(listed.category_name.as_deref(), Some("Text Channels"));
@@ -195,7 +201,7 @@ fn a_channel_names_its_category_and_a_group_dm_says_so() {
     assert_eq!(category.name, "Text Channels");
     assert_eq!(category.server.as_deref(), Some("1"));
     assert!(world.room("discord:@me:5").expect("the group").group);
-    assert!(!room_view(&one, None).group);
+    assert!(!room_view(&one, None, &Default::default()).group);
 }
 
 /// A notification a plugin answers `quiet` shows without its sound, and
@@ -219,6 +225,7 @@ fn a_gating_plugin_may_show_a_notification_without_its_sound() {
         call: false,
         mention: false,
         quiet: false,
+        volume: None,
         plugin: None,
     };
     for (id, quiet) in [(1, true), (2, false)] {
@@ -299,4 +306,50 @@ fn a_plugins_voice_loop_plays_a_voice_message_again() {
         ..playing
     })));
     assert!(!again(&effects));
+}
+
+/// A gating plugin's `volume` carries to the notification's sound, cut to
+/// 100 percent; none leaves it as loud as the settings say.
+#[test]
+fn a_gating_plugin_sets_a_notifications_volume() {
+    use crate::plugins::bridge::more_calls::{MoreNotice, Shown};
+    use yapfast_plugin_api::hook::NotificationPending;
+    let data = tempfile::tempdir().expect("a data folder");
+    let mut app = discord_channel();
+    let wake: std::sync::Arc<dyn Fn(crate::plugins::state::Notice) + Send + Sync> =
+        std::sync::Arc::new(|_| {});
+    let plugins =
+        crate::plugins::state::PluginState::open(data.path(), "0.1.0", wake).expect("plugins");
+    app.state.plugins = Some(Box::new(plugins));
+    let alert = chat::Alert {
+        room: "discord:10:21".into(),
+        title: "Ann".into(),
+        body: "hi".into(),
+        picture: None,
+        call: false,
+        mention: false,
+        quiet: false,
+        volume: None,
+        plugin: None,
+    };
+    for (id, asked, shown) in [
+        (1, Some(30), Some(30)),
+        (2, Some(250), Some(100)),
+        (3, None, None),
+    ] {
+        let plugins = app.state.plugins.as_mut().expect("plugins");
+        plugins.held_alerts.push((id, alert.clone(), true));
+        let effects = app.plugins_more_notice(MoreNotice::Notification {
+            id,
+            shown: Shown::Changed(Box::new(NotificationPending {
+                show: true,
+                volume: asked,
+                ..NotificationPending::default()
+            })),
+        });
+        let [Effect::Notify(notified)] = effects.as_slice() else {
+            panic!("one notification");
+        };
+        assert_eq!(notified.volume, shown);
+    }
 }

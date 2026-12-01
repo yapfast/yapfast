@@ -704,6 +704,10 @@ pub struct AppState {
     /// reached them or went over, until the person closes it.
     #[cfg(feature = "plugins")]
     pub plugin_rate_warning: Option<crate::application::plugins::RateShown>,
+    /// The last run didn't close properly while plugins were on: what the
+    /// window asks about it, until the person answers.
+    #[cfg(feature = "plugins")]
+    pub plugin_crash: Option<crate::plugins::safe_mode::Crash>,
     /// How kept deleted rows are drawn, as the retaining plugin chose.
     #[cfg(feature = "plugins")]
     pub retained_look: crate::plugins::retention::Look,
@@ -741,6 +745,10 @@ pub struct AppState {
     /// so under it.
     #[cfg(feature = "plugins")]
     pub plugin_sent_by: HashMap<String, String>,
+    /// The rooms whose calls plugins keep quiet on this device
+    /// (`voice.ignore_call`): no ring, no notification, the call still shown.
+    #[cfg(feature = "plugins")]
+    pub plugin_quiet_calls: std::collections::BTreeSet<String>,
     pub switch_voice: Option<String>,
     /// A stream to watch once its call connects and they show sharing in
     /// it, as clicking them in the channel list asks: the voice channel and
@@ -828,6 +836,22 @@ pub struct AppState {
     /// can tell when its own copies of them are out of date. Whatever
     /// changes either counts it.
     pub list_changes: u64,
+    /// The channel categories folded shut in the window's channel list, by
+    /// room id, as the window reports them ([`Action::FoldedCategories`]):
+    /// what plugins read as a room's `collapsed`.
+    pub folded_categories: std::collections::BTreeSet<String>,
+    /// The person's theme's colours by token, `0xaarrggbb`, as the window
+    /// reports them ([`Action::ThemeColours`]) without any plugin's over
+    /// them: what `ui.colors` answers.
+    pub theme_colours: Vec<(String, u32)>,
+    /// What the window last said of the person's absence
+    /// ([`Action::Inactive`]): since when nobody has used Yapfast, or `None`
+    /// for someone using it, and whether idle may show.
+    pub away_told: Option<(Option<u64>, bool)>,
+    /// Since when Discord was told nobody is using Yapfast, as the plugins'
+    /// `presence.idle_options` left it: `stay` keeps it past the window's
+    /// return until `presence.wake`.
+    pub away_since: Option<u64>,
     /// Counts changes to the people lists: [`Self::friends`],
     /// [`Self::friend_requests`], [`Self::discord_friends`],
     /// [`Self::discord_blocked`] and [`Self::pinned`], so a client can
@@ -2614,6 +2638,14 @@ pub enum Action {
         server: Option<String>,
         sound: Option<String>,
     },
+    /// The channel categories the window's list has folded shut, by room id,
+    /// every one of them: told at start and whenever one is toggled, so
+    /// plugins read the folds as a room's `collapsed`.
+    FoldedCategories(Vec<String>),
+    /// The person's theme's colours by token, `0xaarrggbb`, as the window
+    /// shows them before any plugin's: told whenever the theme changes, so
+    /// `ui.colors` answers from them.
+    ThemeColours(Vec<(String, u32)>),
     /// Nobody has used Yapfast since then, in Unix milliseconds, or someone is
     /// using it again; and whether that may show Discord idle.
     Inactive {
@@ -2938,11 +2970,19 @@ pub struct Application {
     plugin_hidden_video: crate::plugins::prefs::HiddenVideo,
     #[cfg(feature = "plugins")]
     plugin_hidden_feeds: Vec<(String, crate::picture::Feed)>,
+    /// Streamer mode as the window last told it (`privacy.state`'s answer
+    /// and `privacy_change`'s payload); none until it has.
+    #[cfg(feature = "plugins")]
+    plugin_privacy: Option<serde_json::Value>,
     /// The enabled plugins' [`crate::plugins::PluginState::interface_key`]
     /// when the interface last built their changes, so a status that changes
     /// nothing it draws rebuilds nothing.
     #[cfg(feature = "plugins")]
     plugin_interface: u64,
+    /// Safe mode's part of the run: the question about the last one, and
+    /// what "Turn all plugins off" remembers.
+    #[cfg(feature = "plugins")]
+    plugin_safe: plugins::SafeState,
     /// The room the `typing.pre_send` chain was last asked about, and when, so
     /// a run of keystrokes asks once per indicator rather than once per key.
     #[cfg(feature = "plugins")]
@@ -4816,6 +4856,20 @@ impl Application {
                     DiscordCommand::SetJoinSound { server, sound },
                 ))]
             }
+            Action::FoldedCategories(folded) => {
+                let folded: std::collections::BTreeSet<String> = folded.into_iter().collect();
+                if folded != self.state.folded_categories {
+                    self.state.folded_categories = folded;
+                    // Plugins read the folds with the rooms, so the rooms
+                    // are published again.
+                    self.state.list_changes += 1;
+                }
+                vec![]
+            }
+            Action::ThemeColours(colours) => {
+                self.state.theme_colours = colours;
+                vec![]
+            }
             Action::Inactive { since, show_idle } => {
                 // Discord keeps it through reconnecting, so it goes even
                 // before Discord connects. On the sign-in screen nothing
@@ -4824,11 +4878,8 @@ impl Application {
                 if self.state.preview || signed_out {
                     return vec![];
                 }
-                let mut effects = self.feed_quiet_since(since);
-                effects.push(Effect::Backend(Command::Discord(
-                    DiscordCommand::Inactive { since, show_idle },
-                )));
-                effects
+                self.state.away_told = Some((since, show_idle));
+                self.tell_discord_away(since, show_idle)
             }
             Action::ConfirmVoiceSwitch => self.confirm_voice_switch(),
             Action::CancelVoiceSwitch => {
@@ -5011,6 +5062,7 @@ impl Application {
             call: false,
             mention,
             quiet: false,
+            volume: None,
             plugin: None,
         }
     }
@@ -5783,7 +5835,7 @@ impl Application {
             // The plugin system tells the application what a hook answered and
             // what a tap saw here, on the path every other event takes.
             #[cfg(feature = "plugins")]
-            Event::Plugin(news) => return self.plugins_news(news),
+            Event::Plugin(news) => return self.plugins_news_watched(news),
             #[cfg(feature = "plugins")]
             Event::PluginAnswered {
                 plugin,

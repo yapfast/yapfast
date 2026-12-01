@@ -303,6 +303,9 @@ impl App {
             Layer::Reactions => state.reactions.is_some(),
             Layer::AddFriend => state.add_friend.is_some(),
             Layer::Leaving => self.leaving.is_some(),
+            #[cfg(feature = "plugins")]
+            Layer::PluginConsent => plugin_consent_open(state) || crate::plugin_safe::asking(self),
+            #[cfg(not(feature = "plugins"))]
             Layer::PluginConsent => plugin_consent_open(state),
             Layer::PluginDialog => plugin_dialog_open(state),
             Layer::Menu => self.win.menu.is_some(),
@@ -642,6 +645,12 @@ impl App {
                 crate::search_filters::update(self, crate::search_filters::FiltersEvent::Close)
             }
             Layer::Leaving => crate::dialogs::leave(self, false),
+            // Escape leaves safe mode's question unanswered: it is asked again
+            // at the next start.
+            #[cfg(feature = "plugins")]
+            Layer::PluginConsent if crate::plugin_safe::asking(self) => {
+                crate::plugin_safe::later(self)
+            }
             // Escape denies the site this time; the plugin may ask again.
             #[cfg(feature = "plugins")]
             Layer::PluginConsent if self.client.state().plugin_consent.is_some() => {
@@ -656,7 +665,8 @@ impl App {
             Layer::PluginConsent if self.leaving.is_some() => crate::dialogs::leave(self, false),
             #[cfg(feature = "plugins")]
             Layer::PluginConsent => crate::dialogs::close_sign_in(self),
-            // Escape dismisses the first plugin's dialog.
+            // Escape dismisses the first plugin's dialog, unless the plugin
+            // locked it (`ui.lock`): that one stays until it lets go.
             #[cfg(feature = "plugins")]
             Layer::PluginDialog => {
                 let first = self
@@ -668,6 +678,7 @@ impl App {
                         slots
                             .drawn(yapfast_core::plugins::slots::Slot::Dialog)
                             .next()
+                            .filter(|drawn| !drawn.tree.lock)
                             .map(|drawn| slots.names()[drawn.plugin].id.clone())
                     });
                 match first {

@@ -116,9 +116,16 @@ pub struct Entry {
     pub license: String,
     /// The icon's path in the registry, `icons/<id>.webp`.
     pub icon: Option<String>,
+    /// What this version changed, in a line: optional, and what an update's
+    /// review and its row say; empty when the entry doesn't (the row then says
+    /// only the two versions).
+    pub changes: String,
     pub capabilities: Vec<String>,
     pub network: Vec<String>,
 }
+
+/// The most of an entry's `changes` that is kept, in characters.
+pub const CHANGES_AT_MOST: usize = 200;
 
 impl Entry {
     /// The address that installs exactly this entry: the commit it pins, and
@@ -166,6 +173,7 @@ impl Entry {
         }
         Some(Update {
             version: self.version.clone(),
+            changes: self.changes.clone(),
             adds: self
                 .capabilities
                 .iter()
@@ -322,6 +330,8 @@ struct Written {
     #[serde(default)]
     icon: Option<String>,
     #[serde(default)]
+    changes: Option<String>,
+    #[serde(default)]
     permissions: Permissions,
 }
 
@@ -419,6 +429,7 @@ impl Entry {
             source,
             license,
             icon,
+            changes: changes_line(written.changes),
             capabilities: written.permissions.capabilities,
             network: written.permissions.network,
         })
@@ -431,6 +442,20 @@ fn id_of(file: &str) -> Option<&str> {
     let name = file.rsplit('/').next()?;
     let id = name.strip_suffix(".json")?;
     (!id.is_empty()).then_some(id)
+}
+
+/// An entry's `changes` as one line of at most [`CHANGES_AT_MOST`] characters:
+/// its first line, trimmed, and cut with an ellipsis when longer.
+fn changes_line(text: Option<String>) -> String {
+    let line = text
+        .as_deref()
+        .and_then(|text| text.lines().map(str::trim).find(|line| !line.is_empty()))
+        .unwrap_or_default();
+    if line.chars().count() <= CHANGES_AT_MOST {
+        return line.to_owned();
+    }
+    let kept: String = line.chars().take(CHANGES_AT_MOST - 1).collect();
+    format!("{}\u{2026}", kept.trim_end())
 }
 
 fn non_empty(text: Option<String>) -> Option<String> {
@@ -448,7 +473,9 @@ fn fetchable(url: &str) -> bool {
 /// Whether the source link names the repository the plugin comes from, which
 /// is the code a maintainer read: `repo`, or `repo` with the folder or ref
 /// the entry pins.
-fn names(source: &str, repo: &str) -> bool {
+/// Whether `source`, a URL a plugin was installed from, is `repo` or a
+/// commit, reference or folder inside it.
+pub fn names(source: &str, repo: &str) -> bool {
     let source = source.trim();
     if !fetchable(source) {
         return false;
@@ -995,6 +1022,49 @@ mod tests {
         assert_eq!(
             entry.url(),
             "https://codeberg.org/ada/word-filter@051b765bb6abe4fe95d5e4f489f03ad7b137edbc"
+        );
+    }
+
+    /// `changes` is optional, one line and at most [`CHANGES_AT_MOST`]
+    /// characters: an entry that doesn't say has none, a longer one is cut,
+    /// and an update carries what the entry says.
+    #[test]
+    fn an_entry_may_say_what_a_version_changed_and_an_update_carries_it() {
+        let file = "plugins/com.example.word-filter.json";
+        let old = entry_text("com.example.word-filter");
+        let plain = Entry::parse(&old, file).expect("an entry without changes");
+        assert_eq!(plain.changes, "");
+
+        let with = |changes: &str| {
+            old.replacen(
+                "\"api\": 1,",
+                &format!("\"api\": 1, \"changes\": {},", serde_json::json!(changes)),
+                1,
+            )
+        };
+        let says =
+            Entry::parse(&with("\n  Hides whole phrases.\nAnd more."), file).expect("changes");
+        assert_eq!(says.changes, "Hides whole phrases.", "its first line");
+        let long = "x".repeat(CHANGES_AT_MOST + 50);
+        let cut = Entry::parse(&with(&long), file).expect("long changes");
+        assert_eq!(cut.changes.chars().count(), CHANGES_AT_MOST);
+        assert!(cut.changes.ends_with('\u{2026}'));
+
+        let installed = Installed {
+            commit: "b".repeat(40),
+            capabilities: vec!["messages.read".into()],
+            ..Installed::default()
+        };
+        let update = says.update_over(&installed).expect("another commit");
+        assert_eq!(update.changes, "Hides whole phrases.");
+        assert_eq!(update.version, says.version);
+        let same = Installed {
+            commit: says.rev.to_ascii_uppercase(),
+            ..Installed::default()
+        };
+        assert!(
+            says.update_over(&same).is_none(),
+            "this commit is installed"
         );
     }
 

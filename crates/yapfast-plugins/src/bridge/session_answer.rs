@@ -489,6 +489,13 @@ impl Session {
                 Err(answer) => answer,
             },
             call::method::MESSAGES_HISTORY => match parsed::<MessageHistory>(&call, method) {
+                Ok(request) if request.after.is_some() => HostReturn::Error {
+                    message: if request.before.is_some() {
+                        "`messages.history` takes `before` or `after`, not both".to_owned()
+                    } else {
+                        "`after` pages a Discord conversation's history".to_owned()
+                    },
+                },
                 Ok(request) => {
                     match shared.world.history(
                         &request.room,
@@ -548,7 +555,7 @@ impl Session {
                         ),
                     };
                 }
-                self.paint_slot(plugin, &entry.manifest.parts, request)
+                self.paint_slot(shared, plugin, &entry.manifest.parts, request)
             }
             call::method::UI_MARK_ROW | call::method::UI_CLEAR_ROWS => {
                 if let Err(denial) =
@@ -569,6 +576,20 @@ impl Session {
                         Ok(request) => request,
                         Err(error) => return wrong_payload(method, error),
                     };
+                    // Sorting the DM list or renaming a row changes Yapfast's
+                    // own list, which the review names as an interface change.
+                    if (request.order.is_some()
+                        || request.name.is_some()
+                        || request.colour.is_some()
+                        || request.section.is_some())
+                        && crate::permissions::check(permissions, Capability::UiModify).is_err()
+                    {
+                        return HostReturn::Denied {
+                            reason: "an order, a name, a colour or a section changes Yapfast's \
+                                     own list, which needs `ui.modify`"
+                                .to_owned(),
+                        };
+                    }
                     self.mark_row(plugin, request)
                 }
             }
@@ -613,14 +634,24 @@ impl Session {
                     .as_deref()
                     .filter(|person| !person.is_empty())
                     .and_then(|person| shared.world.person(person));
-                self.paint_toast(plugin, &entry.manifest.parts, request, person)
+                self.toast_or_hold(shared, plugin, &entry.manifest.parts, request, person)
             }
             call::method::UI_OPEN_DIALOG => {
                 let request: OpenDialog = match call.parse() {
                     Ok(request) => request,
                     Err(error) => return wrong_payload(method, error),
                 };
-                self.paint_slot_about(
+                // Keeping the person out of their own window is a grant of
+                // its own, red in the review.
+                if request.lock
+                    && let Err(denial) = crate::permissions::check(permissions, Capability::UiLock)
+                {
+                    return HostReturn::Denied {
+                        reason: denial.reason().to_owned(),
+                    };
+                }
+                self.paint_slot_locked(
+                    shared,
                     plugin,
                     &entry.manifest.parts,
                     SetSlot {
@@ -630,6 +661,7 @@ impl Session {
                         person: None,
                     },
                     request.subject,
+                    request.lock,
                 )
             }
             call::method::MEDIA_GET => {

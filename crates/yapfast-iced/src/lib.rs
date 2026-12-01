@@ -87,6 +87,7 @@ mod members;
 mod menus;
 mod message;
 mod mfa;
+mod nudge;
 mod paint;
 mod peek;
 mod people;
@@ -95,6 +96,8 @@ mod picker;
 mod pictures;
 #[cfg(feature = "plugins")]
 mod plugin_overlay;
+#[cfg(feature = "plugins")]
+mod plugin_safe;
 #[cfg(feature = "plugins")]
 mod plugin_slots;
 #[cfg(feature = "plugins")]
@@ -107,6 +110,8 @@ use yapfast_iced_kit::piece;
 mod place_menus;
 mod playback;
 mod polls;
+mod privacy;
+mod privacy_notice;
 use yapfast_iced_kit::popover;
 use yapfast_iced_kit::renderer;
 mod header_popovers;
@@ -252,6 +257,10 @@ pub fn run(
         themes::develop(folder);
     }
     renderer::choose(plan.gpu);
+    // Safe mode watches the run from here: a panic or a hang on a plugin is
+    // written down for the next start, which asks about it.
+    #[cfg(feature = "plugins")]
+    yapfast_core::plugins::watch_the_run();
     BUILD.set(options.build).ok();
     desktop::install(options.desktop);
     pictures::install();
@@ -320,6 +329,9 @@ pub fn run(
         .run();
     // What the window changed last is written before Yapfast ends.
     layout::flush_all();
+    // It ended on purpose, whichever way: nothing for the next start to ask.
+    #[cfg(feature = "plugins")]
+    yapfast_core::plugins::run_ended();
     match ran {
         Ok(()) => {}
         // Only the GPU may start when it's chosen (`renderer::choose`): the

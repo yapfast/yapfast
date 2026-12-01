@@ -17,10 +17,11 @@ pub(super) enum Request {
         plugin: PluginId,
         event: Arc<SharedEvent>,
     },
-    /// A send waiting on a hook chain.
+    /// A send waiting on a hook chain; the request boxed, since a hook's
+    /// subject (a notification's) is the largest thing a request carries.
     Hook {
         held: HeldSend,
-        request: HookRequest,
+        request: Box<HookRequest>,
     },
     /// A command a person typed.
     Command {

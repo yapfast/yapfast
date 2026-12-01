@@ -31,6 +31,9 @@ use crate::{
 pub const COLUMN: f32 = 696.0;
 pub const PAGE_SIDE: f32 = 24.0;
 pub const PAGE_TOP: f32 = 64.0;
+/// The room above the title of a page that is mostly a long list to browse
+/// (Plugins): the list gets the height a roomy top would take.
+pub const PAGE_TOP_LIST: f32 = 24.0;
 pub const PAGE_BOTTOM: f32 = 56.0;
 /// Between a page's groups, and between the parts of a group.
 pub const GAP: f32 = 16.0;
@@ -44,6 +47,12 @@ pub const BOX: f32 = 36.0;
 pub const DROPDOWN: f32 = 32.0;
 /// A dropdown's list at its tallest.
 const LIST: f32 = 320.0;
+/// The widest a dropdown's list grows to show its longest option whole.
+const LIST_WIDEST: f32 = 480.0;
+/// What a 14 px letter of an option's name takes, and what a row takes besides
+/// its name: its tick's slot, its sides, the list's padding and its scrollbar.
+const OPTION_LETTER: f32 = 8.0;
+const OPTION_SIDES: f32 = 64.0;
 
 /// A page's title: 24 px bold.
 pub fn title<'a, M: Clone + 'a>(
@@ -449,6 +458,11 @@ pub struct Dropdown<'a, M> {
     /// A picture before each option's name, by its place (a server's icon,
     /// a person's avatar), when any is given.
     pictures: Vec<Option<iced::widget::image::Handle>>,
+    /// A checkbox at the end of each option, by its place: ticked or not,
+    /// or none for a plain row. For choices that stack, as a list of tags.
+    ticks: Vec<Option<bool>>,
+    /// What the face says instead of the chosen option's name.
+    label: Option<String>,
 }
 
 pub fn dropdown<'a, M: Clone + 'a>(
@@ -468,6 +482,8 @@ pub fn dropdown<'a, M: Clone + 'a>(
         height: DROPDOWN,
         enabled: true,
         pictures: Vec::new(),
+        ticks: Vec::new(),
+        label: None,
     }
 }
 
@@ -499,14 +515,29 @@ impl<'a, M: Clone + 'a> Dropdown<'a, M> {
         self
     }
 
+    /// A checkbox at the end of each option, by its place (`None` for a row
+    /// with none): the options are on or off, several at once, and a pick
+    /// is a toggle the caller answers without closing the list.
+    pub fn ticks(mut self, ticks: Vec<Option<bool>>) -> Self {
+        self.ticks = ticks;
+        self
+    }
+
+    /// The face says `label` rather than the chosen option's name.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
     pub fn view(self, look: Look<'a>) -> Element<'a, M> {
         let theme = look.theme;
         let enabled = self.enabled && !self.options.is_empty();
-        let shown = self
-            .current
-            .and_then(|index| self.options.get(index))
-            .cloned()
-            .unwrap_or_default();
+        let shown = self.label.clone().unwrap_or_else(|| {
+            self.current
+                .and_then(|index| self.options.get(index))
+                .cloned()
+                .unwrap_or_default()
+        });
         let ink = if enabled { theme.text } else { theme.faint };
         let pictured = self.pictures.iter().any(Option::is_some);
         let picture_of = |index: Option<usize>| -> Option<Element<'a, M>> {
@@ -616,10 +647,10 @@ impl<'a, M: Clone + 'a> Dropdown<'a, M> {
                     slot: false,
                     disabled: false,
                     subtitle: None,
-                    check: if Some(index) == self.current {
-                        Check::Current
-                    } else {
-                        Check::None
+                    check: match self.ticks.get(index).copied().flatten() {
+                        Some(ticked) => Check::Box(ticked),
+                        None if Some(index) == self.current => Check::Current,
+                        None => Check::None,
                     },
                 };
                 rows = rows.push(look.menu_item(item, Light::Pointer, (self.pick)(index)));
@@ -636,8 +667,22 @@ impl<'a, M: Clone + 'a> Dropdown<'a, M> {
                 .style(controls::menu_panel(theme)),
             )
         });
+        // The list is as wide as the box, wider where a name is longer, so no
+        // name is cut off.
+        let longest = self
+            .options
+            .iter()
+            .map(|option| {
+                option
+                    .chars()
+                    .map(|letter| if letter.is_ascii() { 1.0 } else { 2.0 })
+                    .sum::<f32>()
+            })
+            .fold(0.0, f32::max);
+        let wanted =
+            longest * OPTION_LETTER + OPTION_SIDES + if pictured { PICTURE + 8.0 } else { 0.0 };
         Popover::new(base, list, Side::Below)
-            .width(Width::Same)
+            .width(Width::Fit(wanted.min(LIST_WIDEST)))
             .gap(4.0)
             .outside(self.toggle)
             .into()

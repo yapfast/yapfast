@@ -67,6 +67,41 @@ pub struct MediaOptions {
     pub voice_speed: Option<f32>,
 }
 
+/// How the account goes idle (`presence.idle_options`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct IdleOptions {
+    /// Minutes after the person's last input until Discord shows them idle;
+    /// `Some(0)` never, `None` Yapfast's own.
+    pub after_minutes: Option<u32>,
+    /// They stay shown idle once they're back, until `presence.wake`.
+    pub stay: bool,
+}
+
+/// How links open (`ui.link_options`); `None` leaves a thing as Yapfast has
+/// it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LinkOptions {
+    /// A masked link asks before it leaves (`Some(false)`: it opens at once).
+    pub ask_masked: Option<bool>,
+}
+
+/// A plugin's say in streamer mode (`privacy.request`): held on, or kept
+/// off, and the reason Settings shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PrivacyAsk {
+    pub on: bool,
+    pub reason: Option<String>,
+}
+
+/// Every running plugin's say in streamer mode, with the plugins' names.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PrivacyAsks {
+    /// Those holding it on: the plugin's name and its reason.
+    pub on: Vec<(String, Option<String>)>,
+    /// Those keeping it off.
+    pub off: Vec<(String, Option<String>)>,
+}
+
 /// Whose cameras a plugin keeps from showing in the call (`voice.hide_video`):
 /// everyone's, or these people's, by their bare ids.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -124,6 +159,14 @@ struct Asked {
     media: Option<MediaOptions>,
     time: Option<TimeOptions>,
     hidden_video: Option<HiddenVideo>,
+    links: Option<LinkOptions>,
+    privacy: Option<PrivacyAsk>,
+    /// The parts of the window it hides (`ui.hide_parts`).
+    hidden_parts: Vec<crate::ui::Part>,
+    /// The colours it lays over the theme (`ui.set_colors`), by token.
+    colours: Vec<(&'static str, u32)>,
+    /// How the account goes idle (`presence.idle_options`).
+    idle: Option<IdleOptions>,
 }
 
 /// Every plugin's asks.
@@ -144,6 +187,16 @@ pub enum Pref {
     Time(Option<TimeOptions>),
     /// Cameras kept from showing in the call; `None` shows them again.
     HideVideo(Option<HiddenVideo>),
+    /// How links open; `None` takes the ask back.
+    Links(Option<LinkOptions>),
+    /// Streamer mode held on or kept off; `None` takes the say back.
+    Privacy(Option<PrivacyAsk>),
+    /// The parts of the window to hide; an empty list shows them again.
+    HiddenParts(Vec<crate::ui::Part>),
+    /// Colours over the theme, by token; an empty list takes them back.
+    Colours(Vec<(&'static str, u32)>),
+    /// How the account goes idle; `None` takes the ask back.
+    Idle(Option<IdleOptions>),
     /// Show a message's spoilers, or every message's in a room: an act, not
     /// a setting, which the window takes once.
     Reveal {
@@ -195,6 +248,26 @@ impl Prefs {
                 asked.hidden_video = hidden;
                 true
             }
+            Pref::Links(links) if asked.links != links => {
+                asked.links = links;
+                true
+            }
+            Pref::Privacy(privacy) if asked.privacy != privacy => {
+                asked.privacy = privacy;
+                true
+            }
+            Pref::HiddenParts(parts) if asked.hidden_parts != parts => {
+                asked.hidden_parts = parts;
+                true
+            }
+            Pref::Colours(colours) if asked.colours != colours => {
+                asked.colours = colours;
+                true
+            }
+            Pref::Idle(idle) if asked.idle != idle => {
+                asked.idle = idle;
+                true
+            }
             _ => false,
         };
         self.asked.retain(|asked| {
@@ -203,6 +276,11 @@ impl Prefs {
                 || asked.media.is_some()
                 || asked.time.is_some()
                 || asked.hidden_video.is_some()
+                || asked.links.is_some()
+                || asked.privacy.is_some()
+                || !asked.hidden_parts.is_empty()
+                || !asked.colours.is_empty()
+                || asked.idle.is_some()
         });
         if changed {
             self.changes += 1;
@@ -276,6 +354,31 @@ impl Prefs {
         options
     }
 
+    /// Every say in streamer mode from plugins not in `off`, each with its
+    /// plugin's place in the names, in the order they asked.
+    pub fn privacy(&self, off: &[usize]) -> Vec<(usize, PrivacyAsk)> {
+        self.asked
+            .iter()
+            .filter(|asked| !off.contains(&asked.plugin))
+            .filter_map(|asked| Some((asked.plugin, asked.privacy.clone()?)))
+            .collect()
+    }
+
+    /// How links open, from every plugin not in `off`, the first to set each
+    /// thing winning.
+    pub fn links(&self, off: &[usize]) -> LinkOptions {
+        let mut options = LinkOptions::default();
+        for links in self
+            .asked
+            .iter()
+            .filter(|asked| !off.contains(&asked.plugin))
+            .filter_map(|asked| asked.links.as_ref())
+        {
+            options.ask_masked = options.ask_masked.or(links.ask_masked);
+        }
+        options
+    }
+
     /// Whose cameras plugins not in `off` keep from showing: everyone's if
     /// one hides all, else everyone any of them names.
     pub fn hidden_video(&self, off: &[usize]) -> HiddenVideo {
@@ -322,6 +425,50 @@ impl Prefs {
 
     pub fn changes(&self) -> u64 {
         self.changes
+    }
+
+    /// How the account goes idle, from the first plugin not in `off` that
+    /// said.
+    pub fn idle(&self, off: &[usize]) -> Option<IdleOptions> {
+        self.asked
+            .iter()
+            .filter(|asked| !off.contains(&asked.plugin))
+            .find_map(|asked| asked.idle)
+    }
+
+    /// The parts every plugin not in `off` hides, each with its plugin's
+    /// place in the names, so the window can leave out a plugin whose look
+    /// the person turned off.
+    pub fn hidden_parts(&self, off: &[usize]) -> Vec<(crate::ui::Part, usize)> {
+        self.asked
+            .iter()
+            .filter(|asked| !off.contains(&asked.plugin))
+            .flat_map(|asked| {
+                asked
+                    .hidden_parts
+                    .iter()
+                    .map(move |&part| (part, asked.plugin))
+            })
+            .collect()
+    }
+
+    /// The colours the plugins not in `off` lay over the theme, each token
+    /// once, the first plugin to set it winning, with that plugin's place in
+    /// the names.
+    pub fn colours(&self, off: &[usize]) -> Vec<(&'static str, u32, usize)> {
+        let mut colours: Vec<(&'static str, u32, usize)> = Vec::new();
+        for asked in self
+            .asked
+            .iter()
+            .filter(|asked| !off.contains(&asked.plugin))
+        {
+            for &(token, colour) in &asked.colours {
+                if !colours.iter().any(|(set, _, _)| *set == token) {
+                    colours.push((token, colour, asked.plugin));
+                }
+            }
+        }
+        colours
     }
 
     /// The spoilers plugins asked to show since the window last took them.

@@ -220,6 +220,9 @@ pub(super) fn profile_body<'a>(
         && (mode == Mode::Docked || profile.badges.len() <= 6);
     let under =
         badges && mode == Mode::Card && !ctx.state.preview && !beside && !profile.badges.is_empty();
+    // Streamer mode covers the name with the display names, or with the
+    // usernames when the name is the username.
+    let name = ctx.cover_name(&profile.name, Some(&profile.handle), name);
     let mut names = column![name].spacing(2);
     if let Some(line) = handle_line(ctx, shown, &inks, mode, beside) {
         names = names.push(line);
@@ -256,16 +259,25 @@ pub(super) fn profile_body<'a>(
         let menu = (mode == Mode::Card && !look.bot && !ctx.state.preview).then_some(look.own);
         let card =
             crate::profile::activity::activity_card_view(ctx, first, &inks, menu, false, look.bot);
-        body = body.push(activity_tiles(card, look.activities.len() > 1, &inks, mode));
+        body = body.push(ctx.cover(
+            crate::privacy::Detail::Statuses,
+            activity_tiles(card, look.activities.len() > 1, &inks, mode),
+        ));
     }
     if !mode.large() && !look.own && (!profile.friends.is_empty() || !profile.servers.is_empty()) {
-        body = body.push(mutual_line(ctx, shown, &inks, mode));
+        body = body.push(ctx.cover(
+            crate::privacy::Detail::Profiles,
+            mutual_line(ctx, shown, &inks, mode),
+        ));
     }
     if private {
         body = body.push(private_note(profile, &inks));
     }
     if let Some(bio) = &look.bio {
-        body = body.push(bio_view(ctx, bio, &inks, mode));
+        body = body.push(ctx.cover(
+            crate::privacy::Detail::Profiles,
+            bio_view(ctx, bio, &inks, mode),
+        ));
     }
     if mode.full() && (profile.created.is_some() || profile.joined.is_some()) {
         // The DM's panel writes the account's date as plain text in the
@@ -274,7 +286,10 @@ pub(super) fn profile_body<'a>(
         body = body.push(section_box(
             theme,
             "Member Since",
-            member_since(ctx, shown, &inks, panel),
+            ctx.cover(
+                crate::privacy::Detail::Profiles,
+                member_since(ctx, shown, &inks, panel),
+            ),
             inks.ink,
             true,
         ));
@@ -283,7 +298,10 @@ pub(super) fn profile_body<'a>(
         body = body.push(
             column![
                 title("Friends Since", inks.ink),
-                text(look.friends_since.as_str()).size(14).color(inks.ink2),
+                ctx.cover(
+                    crate::privacy::Detail::Profiles,
+                    text(look.friends_since.as_str()).size(14).color(inks.ink2),
+                ),
             ]
             .spacing(6),
         );
@@ -292,7 +310,10 @@ pub(super) fn profile_body<'a>(
         body = body.push(section_box(
             theme,
             "Roles",
-            role_chips(ctx, shown, &inks),
+            ctx.cover(
+                crate::privacy::Detail::Profiles,
+                role_chips(ctx, shown, &inks),
+            ),
             inks.ink,
             mode.full(),
         ));
@@ -304,10 +325,13 @@ pub(super) fn profile_body<'a>(
         body = body.push(connections(ctx, shown, &inks));
     }
     if mode.large() && look.note_editable {
-        body = body.push(note_editor(ctx, &inks));
+        body = body.push(ctx.cover(crate::privacy::Detail::Profiles, note_editor(ctx, &inks)));
     }
     if !look.note.is_empty() {
-        body = body.push(text(look.note.as_str()).size(13).color(inks.ink3));
+        body = body.push(ctx.cover(
+            crate::privacy::Detail::Profiles,
+            text(look.note.as_str()).size(13).color(inks.ink3),
+        ));
     }
     // The sections plugins add to a person's card and full profile
     // (`profile.section`), each a section as Member Since and Roles are,
@@ -511,7 +535,10 @@ fn profile_top<'a>(
         }),
     ];
     if !look.thought.is_empty() {
-        top = top.push(thought_bubble(ctx, shown, mode, width, inks));
+        top = top.push(ctx.cover(
+            crate::privacy::Detail::Statuses,
+            thought_bubble(ctx, shown, mode, width, inks),
+        ));
     }
     if mode != Mode::Side && (look.offer != Offer::None || !profile.id.is_empty()) {
         top = top.push(
@@ -616,7 +643,12 @@ pub(super) fn profile_avatar<'a>(
         );
         avatar = avatar.push(Pic::new(dot, ring_size).at(at));
     }
-    avatar.width(ring).height(ring).into()
+    // Streamer mode covers the picture whole, with the avatars.
+    ctx.private_shape(
+        crate::privacy::Detail::Avatars,
+        avatar.width(ring).height(ring),
+        ring / 2.0,
+    )
 }
 
 /// What they're up to, a thought beside the picture: two lines at most,
@@ -887,12 +919,36 @@ fn handle_line<'a>(
     }
     let mut line = row![].spacing(6).align_y(Alignment::Center);
     if !profile.handle.is_empty() {
-        let words: std::borrow::Cow<'a, str> = if profile.pronouns.is_empty() {
-            profile.handle.as_str().into()
+        let hides = |detail| ctx.privacy.covers(detail);
+        if profile.pronouns.is_empty() {
+            line = line.push(ctx.cover(
+                crate::privacy::Detail::Usernames,
+                selectable(ctx, profile.handle.as_str(), 14.0, REGULAR, inks.ink),
+            ));
+        } else if hides(crate::privacy::Detail::Usernames)
+            || hides(crate::privacy::Detail::Profiles)
+        {
+            // Each covered as it is chosen: the username, then the
+            // pronouns.
+            line = line
+                .push(ctx.cover(
+                    crate::privacy::Detail::Usernames,
+                    selectable(ctx, profile.handle.as_str(), 14.0, REGULAR, inks.ink),
+                ))
+                .push(selectable(ctx, "\u{2022}", 14.0, REGULAR, inks.ink))
+                .push(ctx.cover(
+                    crate::privacy::Detail::Profiles,
+                    selectable(ctx, profile.pronouns.as_str(), 14.0, REGULAR, inks.ink),
+                ));
         } else {
-            format!("{} \u{2022} {}", profile.handle, profile.pronouns).into()
-        };
-        line = line.push(selectable(ctx, words, 14.0, REGULAR, inks.ink));
+            line = line.push(selectable(
+                ctx,
+                format!("{} \u{2022} {}", profile.handle, profile.pronouns),
+                14.0,
+                REGULAR,
+                inks.ink,
+            ));
+        }
     }
     if badges {
         line = line.push(badge_rows(ctx, shown));
@@ -1425,6 +1481,9 @@ fn connections<'a>(
         let entry = row![ctx.look.glyph(Icon::Chain, 24, inks.ink2), words]
             .spacing(8)
             .align_y(Alignment::Center);
+        // Streamer mode covers each account, as Discord's Hide Personal
+        // Information hides connections; a click still opens it.
+        let entry = ctx.cover(crate::privacy::Detail::Profiles, entry);
         list = list.push(match &connection.url {
             Some(url) => Element::from(
                 button(entry)
@@ -1432,7 +1491,7 @@ fn connections<'a>(
                     .on_press(Message::Link(url.clone(), Point::ORIGIN))
                     .style(|_, _| iced::widget::button::Style::default()),
             ),
-            None => entry.into(),
+            None => entry,
         });
     }
     list.into()

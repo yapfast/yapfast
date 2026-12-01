@@ -432,6 +432,26 @@ impl Store {
         write_atomically(&path, &text)
     }
 
+    /// Edits the lock file as JSON and writes it back in one step, leaving
+    /// every field `edit` doesn't touch as it was: how safe mode keeps what it
+    /// remembers beside what is installed. A missing file is an empty lock, and
+    /// one `edit` leaves unchanged isn't written at all.
+    pub(crate) fn edit_lock(&self, edit: impl FnOnce(&mut Value) -> Result<()>) -> Result<()> {
+        let mut lock = self.lock_json()?;
+        let before = lock.clone();
+        edit(&mut lock)?;
+        if lock == before {
+            return Ok(());
+        }
+        let text = serde_json::to_vec_pretty(&lock).context("could not write the lock file")?;
+        write_atomically(&self.root.join(LOCK), &text)
+    }
+
+    /// The lock file as JSON, for safe mode's reads (`edit_lock` writes).
+    pub(crate) fn lock_value(&self) -> Result<Value> {
+        self.lock_json()
+    }
+
     /// The icon a plugin's manifest names, read from the store: what the page
     /// draws beside it, and `None` when it declares none or the file is gone.
     pub fn icon(&self, entry: &LockEntry, manifest: &PluginManifest) -> Option<Vec<u8>> {
@@ -1161,6 +1181,81 @@ mod tests {
             .expect("its entry")
     }
 
+    /// What the lock file costs on the interface thread with a catalog's worth
+    /// installed: an install, a switch and an uninstall each rewrite
+    /// `lock.json` whole, and the thread that asked waits for the write. A
+    /// measurement rather than a check, so it is ignored by default:
+    ///
+    /// ```sh
+    /// cargo test -p yapfast-plugins store::tests::perf_lock_file_with_two_hundred_plugins -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "a measurement; run with --ignored --nocapture"]
+    fn perf_lock_file_with_two_hundred_plugins() {
+        let (_directory, mut store) = store();
+        let module = vec![0x5a_u8; 64 << 10];
+        let started = std::time::Instant::now();
+        for index in 0..200 {
+            let package = package(&format!("com.example.plugin-{index:03}"), "1.0.0", &module);
+            store.install(&package).expect("it installs");
+        }
+        let installs = started.elapsed();
+        let lock = fs::metadata(store.lock_path()).map_or(0, |meta| meta.len());
+        type Step = Box<dyn FnMut(&mut Store, u32)>;
+        let mut time = |what: &str, rounds: u32, mut step: Step| {
+            let started = std::time::Instant::now();
+            for round in 0..rounds {
+                step(&mut store, round);
+            }
+            let each = started.elapsed() / rounds;
+            println!("{what:<44} {:>8.2} ms each", each.as_secs_f64() * 1000.0);
+        };
+        println!(
+            "200 installs: {:.0} ms total, {:.2} ms each; lock.json is {} KiB",
+            installs.as_secs_f64() * 1000.0,
+            installs.as_secs_f64() * 1000.0 / 200.0,
+            lock >> 10
+        );
+        time(
+            "set_enabled with 200 installed",
+            20,
+            Box::new(|store, round| {
+                let plugin = id(&format!("com.example.plugin-{:03}", round % 200));
+                store
+                    .set_enabled(&plugin, round % 2 == 0)
+                    .expect("switched");
+            }),
+        );
+        let updated = module.clone();
+        time(
+            "install (an update) with 200 installed",
+            10,
+            Box::new(move |store, round| {
+                let package = package(
+                    &format!("com.example.plugin-{:03}", round % 200),
+                    &format!("1.0.{}", round + 1),
+                    &updated,
+                );
+                store.install(&package).expect("it installs");
+            }),
+        );
+        time(
+            "read the lock with 200 installed",
+            20,
+            Box::new(|store, _| {
+                std::hint::black_box(store.lock().expect("the lock file"));
+            }),
+        );
+        time(
+            "uninstall with 200 installed",
+            10,
+            Box::new(|store, round| {
+                let plugin = id(&format!("com.example.plugin-{:03}", 190 + round));
+                store.uninstall(&plugin, true).expect("gone");
+            }),
+        );
+    }
+
     /// A module is stored at the name its manifest uses, because that is the
     /// name the registry reads it back by: a plugin installed from `Ping.wasm`
     /// declares `ping.wasm`, and writing `plugin.wasm` left it installed and
@@ -1263,6 +1358,10 @@ mod tests {
         let first = package("com.example.roll", "1.0.0", b"module one");
         store.install(&first).expect("it installs");
         store.set_enabled(&plugin, true).expect("it is on");
+        // What the person set sits in its data folder, which an update leaves.
+        let settings = store.settings_path(&plugin);
+        fs::create_dir_all(settings.parent().expect("its folder")).expect("the data folder");
+        fs::write(&settings, r#"{"shortest":3}"#).expect("a setting");
         store
             .install(&package("com.example.roll", "2.0.0", b"module two"))
             .expect("it updates");
@@ -1271,6 +1370,11 @@ mod tests {
         assert!(
             updated.enabled,
             "the person's choice of on survives an update"
+        );
+        assert_eq!(
+            fs::read_to_string(&settings).expect("the settings are still there"),
+            r#"{"shortest":3}"#,
+            "and so do the person's settings"
         );
         assert_eq!(
             updated.previous.as_ref().expect("the version before").rev,

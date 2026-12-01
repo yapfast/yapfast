@@ -501,6 +501,18 @@ pub mod method {
     pub const VOICE_STOP_LIVE: &str = "voice.stop_live";
     pub const VOICE_HIDE_VIDEO: &str = "voice.hide_video";
     pub const COMPOSER_REPLY_PING: &str = "composer.reply_ping";
+    pub const PEOPLE_PLATFORMS: &str = "people.platforms";
+    pub const UI_LINK_OPTIONS: &str = "ui.link_options";
+    pub const VOICE_DECLINE: &str = "voice.decline";
+    pub const VOICE_IGNORE_CALL: &str = "voice.ignore_call";
+    pub const UI_OPEN_PAGE: &str = "ui.open_page";
+    pub const PRIVACY_REQUEST: &str = "privacy.request";
+    pub const PRIVACY_STATE: &str = "privacy.state";
+    pub const UI_HIDE_PARTS: &str = "ui.hide_parts";
+    pub const UI_SET_COLORS: &str = "ui.set_colors";
+    pub const UI_COLORS: &str = "ui.colors";
+    pub const PRESENCE_IDLE_OPTIONS: &str = "presence.idle_options";
+    pub const PRESENCE_WAKE: &str = "presence.wake";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.
@@ -676,6 +688,9 @@ pub enum HookKind {
     /// A notification about a message, before it shows
     /// (`notifications.intercept`).
     NotificationPreShow,
+    /// A toast or notification another plugin posts, before it shows
+    /// (`notifications.intercept`).
+    ToastPreShow,
 }
 
 /// The thing a hook is about.
@@ -697,6 +712,53 @@ pub enum HookSubject {
     /// `body`, `show` (true shows it through Do Not Disturb) and `quiet`
     /// (no sound), or `block`.
     Notification(NotificationPending),
+    /// A toast or notification another plugin posts, about to show: answer
+    /// `changed` with its `title`, `text`, `from`, `avatar`, `icon`,
+    /// `timeout_ms`, `sticky` and `show`, or `block`.
+    Toast(ToastPending),
+}
+
+/// A toast (`ui.toast`) or notification (`notify.send`) another plugin
+/// posts, before it shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToastPending {
+    /// The plugin posting it, by id.
+    pub plugin: String,
+    /// `toast` for a `ui.toast` card, `notification` for a `notify.send`
+    /// system notification.
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub text: String,
+    /// A toast's small line under the title.
+    #[serde(default)]
+    pub from: String,
+    /// A toast's picture, by address; empty for none.
+    #[serde(default)]
+    pub avatar: String,
+    /// One of Yapfast's icons by name, leading a toast with no picture.
+    #[serde(default)]
+    pub icon: String,
+    /// The room a click opens and the message it jumps to; empty for none.
+    #[serde(default)]
+    pub room: String,
+    #[serde(default)]
+    pub message: String,
+    /// A toast's own time on screen in milliseconds, none for the person's
+    /// choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
+    /// A toast that stays until it is closed.
+    #[serde(default)]
+    pub sticky: bool,
+    /// A toast's own name, under which a later one replaces it.
+    #[serde(default)]
+    pub key: String,
+    /// Whether it shows; `false` in an answer keeps it from showing.
+    #[serde(default = "on")]
+    pub show: bool,
 }
 
 /// A notification about a message, before it shows.
@@ -714,6 +776,10 @@ pub struct NotificationPending {
     pub title: String,
     #[serde(default)]
     pub body: String,
+    /// It shows the author's avatar; `false` in an answer leaves the
+    /// picture out.
+    #[serde(default = "on")]
+    pub avatar: bool,
     #[serde(default)]
     pub mention: bool,
     /// In a DM or a group DM.
@@ -738,6 +804,10 @@ pub struct NotificationPending {
     /// Shown without its sound.
     #[serde(default)]
     pub quiet: bool,
+    /// Its sound's loudness, in percent of what the settings say (0 to 100);
+    /// none is as loud as they say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume: Option<u8>,
 }
 
 /// A link on its way to the leaving dialog. Answer with the same `url` and an
@@ -810,6 +880,10 @@ pub struct AttachmentPending {
     /// In an answer: keep the file past the chain, and finish it later.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hold: bool,
+}
+
+fn on() -> bool {
+    true
 }
 
 fn is_zero(value: &u64) -> bool {
@@ -930,6 +1004,212 @@ pub struct RoomView {
     pub category_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category_name: Option<String>,
+    /// Messages this account hasn't read there (a Discord room says 1 for
+    /// any), those that mention it, and whether it is muted.
+    #[serde(default)]
+    pub unread: u64,
+    #[serde(default)]
+    pub mentions: u64,
+    #[serde(default)]
+    pub muted: bool,
+    /// `text`, `voice`, `stage`, `announcement`, `forum`, `media`, `rules`,
+    /// `thread`, `dm`, `group` or `category`; empty from an older build.
+    #[serde(default)]
+    pub kind: String,
+    /// A thread's channel, by room id.
+    #[serde(default)]
+    pub parent: Option<String>,
+    /// A voice channel's user limit, when it has one.
+    #[serde(default)]
+    pub user_limit: Option<u8>,
+    /// This account may not read it or join its call.
+    #[serde(default)]
+    pub locked: bool,
+    /// This account may not send here.
+    #[serde(default)]
+    pub read_only: bool,
+    /// Everyone else in a group DM, by id.
+    #[serde(default)]
+    pub members: Vec<String>,
+    /// A category folded shut in the channel list on this device.
+    #[serde(default)]
+    pub collapsed: bool,
+    /// A channel whose category is folded shut on this device.
+    #[serde(default)]
+    pub category_collapsed: bool,
+}
+
+/// A server, as `servers.list` answers each.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerView {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// The account muted the whole server.
+    #[serde(default)]
+    pub muted: bool,
+    /// Its channels and categories the account muted, by id, now.
+    #[serde(default)]
+    pub muted_channels: Vec<String>,
+    /// What the account may do there, Discord's bit field as a decimal string.
+    #[serde(default)]
+    pub permissions: String,
+    /// Its channels this account hasn't read (1 each, threads too) and the
+    /// messages there that mention it, as its rail icon would count them
+    /// unmuted; left out at none, counted whether or not the server is muted.
+    #[serde(default)]
+    pub unread: u64,
+    #[serde(default)]
+    pub mentions: u64,
+}
+
+/// A row on screen, as `yf_decorate` is asked about it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DecorateRequest {
+    pub room: String,
+    pub message: String,
+    /// The author's id (a bare Discord snowflake), never their name.
+    pub author: String,
+    /// The name the row shows for them.
+    pub author_name: String,
+    /// What it says as the row shows it; empty without `messages.read`.
+    pub body: String,
+    /// What it says as Discord holds it (`<@id>`, `<:name:id>`); empty
+    /// without `messages.read`.
+    pub body_raw: String,
+    /// Whether this account wrote it.
+    pub own: bool,
+    /// Among its conversation's pinned messages.
+    pub pinned: bool,
+    /// The ids of the stickers it carries.
+    pub stickers: Vec<String>,
+    /// The row above it, by message and by its author's id; empty for the
+    /// first row kept, or under a notice (a join, a pin).
+    pub previous_message: String,
+    pub previous_author: String,
+    /// The row starts a group: it shows its author's name and avatar rather
+    /// than following one of the same author's within seven minutes.
+    pub first_of_group: bool,
+}
+
+/// What `yf_decorate` answers; every part is optional, and `null` is none.
+/// `marks`, `pictures`, `tooltips`, `emoji` and `replace` need
+/// `messages.read`; `hide`, `hide_media`, `blur_media`, `collapse`,
+/// `hide_embeds` and `replace` need `messages.filter`; the rest `decorate`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Decoration {
+    /// A small widget tree drawn under the message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tree: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub annotation: Option<Annotation>,
+    /// `[{ "from", "to", "style" }]` over the text's characters.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub marks: Option<Value>,
+    /// Badges on the author's line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub author: Option<Value>,
+    /// Pictures beside mentions: `[{ "mention", "url", "tooltip"? }]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pictures: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tooltips: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub emoji: Option<Value>,
+    /// Words shown as other words on this screen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replace: Option<Value>,
+    /// Pictures and words on the message's reaction chips.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<ReactionChip>,
+    pub hide: bool,
+    pub hide_media: bool,
+    pub blur_media: bool,
+    /// What the cover says in place of "SPOILER", with `blur_media`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub blur_label: String,
+    /// With `hide`: a muted "blocked message" line in the row's place.
+    pub collapse: bool,
+    pub hide_embeds: bool,
+}
+
+/// One (person, server), as `yf_identity` is asked about it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct IdentityRequest {
+    pub person: String,
+    pub server: Option<String>,
+    pub name: String,
+    pub username: Option<String>,
+    pub own: bool,
+}
+
+/// What `yf_identity` answers: how a person looks everywhere Yapfast draws
+/// them, every field optional, `null` for nobody changed them. A text is one
+/// line of at most 64 characters, a colour `0xRRGGBB`, an address `https`;
+/// `places`, `name_places`, `colour_places` and `avatar_places` name where
+/// it applies (`message`, `mention`, `member_list`, `voice`, `typing`,
+/// `profile`), empty for everywhere.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Identity {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name_colour: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub banner: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decoration: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pronouns: Option<String>,
+    /// The two colours of their profile card's theme, top and bottom.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme_colours: Option<[u32; 2]>,
+    /// Up to 8 badges on their profile, in place of theirs.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub badges: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub name_places: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub colour_places: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub avatar_places: Vec<String>,
+}
+
+/// One line under a message's text, a plugin's own words: at most 280
+/// characters, in `normal`, `muted`, `accent`, `success` or `warning`, or a
+/// `#rrggbb` colour of its own. Takes `decorate` alone.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Annotation {
+    pub text: String,
+    #[serde(default)]
+    pub tone: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+}
+
+/// What a decoration adds to one reaction chip: `key` the reaction as the
+/// message's reactions name it (the emoji, or `name:id` for a custom one),
+/// `avatars` up to 8 Discord CDN addresses or `emoji:<id>` drawn round after
+/// the count, `text` up to 24 characters after them, `tooltip` one line on
+/// hover. A chip whose key no reaction has draws nothing; 20 chips at most.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReactionChip {
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub avatars: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tooltip: String,
 }
 
 /// Base64, standard alphabet with padding.

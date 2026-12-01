@@ -381,6 +381,11 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
             app.theme.outline,
         ));
     }
+    // A plugin may hide the header (`ui.hide_parts` `header`): the line
+    // under it goes with it.
+    if app.plugin_hides_pane(crate::app::HiddenPane::Header) {
+        return body.width(Length::Fill).height(Length::Fill).into();
+    }
     let header = iced::widget::container(crate::theme_art::surface(
         crate::header::view(app.ctx()),
         app.ctx(),

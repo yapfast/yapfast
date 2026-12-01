@@ -81,6 +81,12 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 # their 30-second lifetime, without installing them.
 tempfile.workspace = true
 
+# Streamer mode looks for capture programs by name; Linux reads /proc
+# itself. The same version and features yapfast-discord's game detection
+# builds, so nothing new is compiled.
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+sysinfo = { version = "0.39.6", default-features = false, features = ["system"] }
+
 # What build.rs packs Twemoji's pictures into a font with.
 [build-dependencies]
 emojis = "0.9"

@@ -141,6 +141,8 @@ pub fn open_person_menu(
                 || state.account.as_deref() == Some(user),
             dm: state.selected_room().is_some_and(|room| room.direct),
             has_attachment: false,
+            has_embeds: false,
+            voice: false,
             is_bot: member.as_ref().is_some_and(|person| person.bot),
             roles: member.as_ref().map_or(&[][..], |person| &person.roles[..]),
             granted: &granted,

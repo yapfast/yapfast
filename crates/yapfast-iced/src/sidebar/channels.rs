@@ -172,7 +172,7 @@ impl<'a> super::View<'a> {
                 left: 8.0,
                 ..Padding::ZERO
             })
-            .height(40)
+            .height(40.0)
             .align_y(Alignment::Center)
             .into(),
             SideRow::Browse { open } => container(self.link_row(
@@ -515,6 +515,18 @@ impl<'a> super::View<'a> {
                     .flatten()
             })
             .unwrap_or(stock_ink);
+        // A plugin's colour for the category's name (`ui.mark_row` `colour`
+        // on the category's id).
+        #[cfg(feature = "plugins")]
+        let ink =
+            crate::plugin_slots::row_colour(self.cx.state, fold).map_or(ink, crate::style::hex);
+        // A plugin's DM section heading in the section's colour
+        // (`section_colour`), as PinDMs' categories.
+        #[cfg(feature = "plugins")]
+        let ink = fold
+            .strip_prefix("plugin:")
+            .and_then(|section| crate::plugin_slots::section_colour(self.cx.state, section))
+            .map_or(ink, crate::style::hex);
         // While a drag is on, as a text channel's row.
         let ink = if self.s.arrange_dimmed(None, false) {
             faded(ink, crate::arrange::DIM)
@@ -1307,6 +1319,12 @@ impl<'a> super::View<'a> {
             })
             .map(crate::themes::argb)
             .unwrap_or(stock);
+        // A plugin's colour for the name (`ui.mark_row` `colour`), unless the
+        // row is open, where the selection's ink reads.
+        let ink = match room.name_colour {
+            Some(colour) if !room.selected => crate::style::hex(colour),
+            _ => ink,
+        };
         let opacity = if room.muted && !room.selected && !pointed {
             0.5
         } else {

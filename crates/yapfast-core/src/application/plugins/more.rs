@@ -62,6 +62,107 @@ impl Application {
             .unwrap_or_default()
     }
 
+    /// How links open, as plugins asked (`ui.link_options`).
+    pub fn plugin_links(&self) -> crate::plugins::prefs::LinkOptions {
+        self.state
+            .plugin_slots
+            .as_deref()
+            .map(crate::plugins::slots::Slots::link_options)
+            .unwrap_or_default()
+    }
+
+    /// What running plugins say of streamer mode (`privacy.request`).
+    pub fn plugin_privacy(&self) -> crate::plugins::prefs::PrivacyAsks {
+        self.state
+            .plugin_slots
+            .as_deref()
+            .map(crate::plugins::slots::Slots::privacy_asks)
+            .unwrap_or_default()
+    }
+
+    /// Streamer mode as the window last told it, or off.
+    pub(in crate::application) fn plugin_privacy_state(&self) -> Value {
+        self.plugin_privacy.clone().unwrap_or_else(|| {
+            serde_json::json!({
+                "on": false,
+                "why": [],
+                "surfaces": {},
+                "sounds_silenced": false,
+                "notifications_silenced": false,
+            })
+        })
+    }
+
+    /// The window worked streamer mode out (`state` as `privacy.state`
+    /// answers it): kept, and when it differs from what was told last, the
+    /// plugins subscribed to `privacy_change` are told. The first telling
+    /// says nothing unless it's on.
+    pub fn plugins_privacy(&mut self, state: Value) {
+        if self.plugin_privacy.as_ref() == Some(&state) {
+            return;
+        }
+        let quiet = self.plugin_privacy.is_none() && state["on"] != Value::Bool(true);
+        self.plugin_privacy = Some(state.clone());
+        if quiet
+            || !self.plugins_on()
+            || !self
+                .state
+                .plugins
+                .as_ref()
+                .is_some_and(|plugins| plugins.subscribes(EventKind::PrivacyChange))
+        {
+            return;
+        }
+        let event = envelope(
+            EventKind::PrivacyChange,
+            self.on_screen_network(),
+            None,
+            None,
+            true,
+            state,
+        );
+        self.plugins_observe(event);
+    }
+
+    /// How the account goes idle, as a plugin asked
+    /// (`presence.idle_options`).
+    pub fn plugin_idle_options(&self) -> Option<crate::plugins::prefs::IdleOptions> {
+        self.state
+            .plugin_slots
+            .as_deref()
+            .and_then(crate::plugins::slots::Slots::idle_options)
+    }
+
+    /// Tells Discord again of the absence the window last reported, as the
+    /// plugins' say changed.
+    fn retell_discord_away(&mut self) -> Vec<AppEffect> {
+        match self.state.away_told {
+            Some((since, show_idle)) => self.tell_discord_away(since, show_idle),
+            None => Vec::new(),
+        }
+    }
+
+    /// The parts of the window plugins hide while they run
+    /// (`ui.hide_parts`), over what their manifests hide, each with its
+    /// plugin's id.
+    pub fn plugin_hidden_parts(&self) -> Vec<(crate::plugins::ui::Part, String)> {
+        self.state
+            .plugin_slots
+            .as_deref()
+            .map(crate::plugins::slots::Slots::hidden_parts)
+            .unwrap_or_default()
+    }
+
+    /// The colours plugins lay over the theme while they run
+    /// (`ui.set_colors`): token, colour and the plugin's id.
+    pub fn plugin_colours(&self) -> Vec<(&'static str, u32, String)> {
+        self.state
+            .plugin_slots
+            .as_deref()
+            .map(crate::plugins::slots::Slots::colours)
+            .unwrap_or_default()
+    }
+
     /// A message's picture opened in the viewer, or its video, sound file or
     /// voice message (`kind`) started: the plugins subscribed to
     /// `media_open` are told which, with its address and size.
@@ -264,9 +365,9 @@ fn not_in_a_call() -> HostReturn {
 impl Application {
     /// One of round 14b's calls the application answers now; those Discord
     /// answers go by `plugins_ask`.
-    pub(super) fn plugins_more_call(
+    pub(in crate::application) fn plugins_more_call(
         &mut self,
-        _plugin: &PluginId,
+        plugin: &PluginId,
         call: crate::plugins::bridge::more_calls::MoreCall,
     ) -> (Vec<AppEffect>, HostReturn) {
         use crate::plugins::bridge::more_calls::MoreCall;
@@ -387,6 +488,207 @@ impl Application {
                 };
                 (Vec::new(), HostReturn::Ok(Value::Bool(set)))
             }
+            MoreCall::UiLinkOptions(asked) => {
+                // Kept with the plugin's other asks of Yapfast's surfaces,
+                // which go when it stops.
+                let links =
+                    (asked.ask_masked.is_some()).then_some(crate::plugins::prefs::LinkOptions {
+                        ask_masked: asked.ask_masked,
+                    });
+                if let Some(slots) = self.state.plugin_slots.as_mut() {
+                    slots.apply(crate::plugins::slots::Output::Pref {
+                        plugin: plugin.to_string(),
+                        pref: crate::plugins::prefs::Pref::Links(links),
+                    });
+                }
+                (Vec::new(), HostReturn::Ok(Value::Bool(true)))
+            }
+            // As the Decline button: only a call ringing this account.
+            MoreCall::VoiceDecline(asked) => {
+                let ringing = self
+                    .state
+                    .rooms
+                    .iter()
+                    .any(|room| room.id == asked.room && room.incoming);
+                if !ringing {
+                    return (
+                        Vec::new(),
+                        HostReturn::Error {
+                            message: format!("no call rings this account in {}", asked.room),
+                        },
+                    );
+                }
+                let effects = self.dispatch(super::super::Action::DeclineCall(asked.room));
+                (effects, HostReturn::Ok(Value::Bool(true)))
+            }
+            // Quiet on this device alone: the window's ringer and the
+            // notification skip the room; the room still shows its call.
+            MoreCall::VoiceIgnoreCall(asked) => {
+                if asked.ignore {
+                    self.state.plugin_quiet_calls.insert(asked.room);
+                } else {
+                    self.state.plugin_quiet_calls.remove(&asked.room);
+                }
+                (Vec::new(), HostReturn::Ok(Value::Bool(true)))
+            }
+            // As a click on the page's own button; Settings is the window's,
+            // so it opens by an effect.
+            MoreCall::UiOpenPage(asked) => {
+                use super::super::{Action, DmScreen, Navigation};
+                if let Some(section) = asked.settings_section() {
+                    return (
+                        vec![AppEffect::Plugin(Effect::OpenSettings(section.to_owned()))],
+                        HostReturn::Ok(Value::Bool(true)),
+                    );
+                }
+                let action = match asked.page.as_str() {
+                    "friends" => Action::OpenDmScreen(DmScreen::Friends),
+                    "requests" => Action::OpenDmScreen(DmScreen::Requests),
+                    "dms" => Action::Navigate(Navigation::DirectMessages),
+                    _ => Action::Navigate(Navigation::Favorites),
+                };
+                let effects = self.dispatch(action);
+                (effects, HostReturn::Ok(Value::Bool(true)))
+            }
+            MoreCall::PrivacyRequest(asked) => {
+                // Kept with the plugin's other asks, which go when it stops;
+                // the window works streamer mode out from them as it draws.
+                let ask = asked.on.map(|on| crate::plugins::prefs::PrivacyAsk {
+                    on,
+                    reason: asked.reason,
+                });
+                if let Some(slots) = self.state.plugin_slots.as_mut() {
+                    slots.apply(crate::plugins::slots::Output::Pref {
+                        plugin: plugin.to_string(),
+                        pref: crate::plugins::prefs::Pref::Privacy(ask),
+                    });
+                }
+                (Vec::new(), HostReturn::Ok(Value::Bool(true)))
+            }
+            MoreCall::PrivacyState(_) => (Vec::new(), HostReturn::Ok(self.plugin_privacy_state())),
+            // The parts are checked as a manifest's `ui.parts.hide` are: a
+            // closed list, and nothing protected. One wrong id refuses the
+            // call, so a plugin can't hide half of what it meant to.
+            MoreCall::UiHideParts(asked) => {
+                use crate::plugins::ui::Part;
+                let mut parts: Vec<Part> = Vec::new();
+                for id in &asked.parts {
+                    let part = if crate::plugins::ui::protected_part(id) {
+                        Err(format!("no plugin can hide `{id}`"))
+                    } else {
+                        match Part::from_id(id) {
+                            Some(part) if part.hideable() => Ok(part),
+                            Some(_) => Err(format!("`{id}` can't be hidden")),
+                            None => Err(format!(
+                                "`{id}` isn't a part of the window; the parts are {}",
+                                Part::ALL
+                                    .iter()
+                                    .filter(|part| part.hideable())
+                                    .map(|part| part.id())
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            )),
+                        }
+                    };
+                    match part {
+                        Ok(part) if !parts.contains(&part) => parts.push(part),
+                        Ok(_) => {}
+                        Err(message) => return (Vec::new(), HostReturn::Error { message }),
+                    }
+                }
+                self.plugins_set_look(plugin, crate::plugins::prefs::Pref::HiddenParts(parts))
+            }
+            // Colours are checked as a manifest's `ui.colors` are: Yapfast's
+            // tokens, none of the locked ones, `#rgb`, `#rrggbb` or
+            // `#rrggbbaa`. The window leaves out one that would make text
+            // hard to read, as it does a manifest's.
+            MoreCall::UiSetColors(asked) => {
+                use crate::plugins::ui::{COLOURS, LOCKED_COLOURS, parse_colour};
+                let mut colours: Vec<(&'static str, u32)> = Vec::new();
+                for (name, value) in &asked.colors {
+                    if LOCKED_COLOURS.contains(&name.as_str()) {
+                        return (
+                            Vec::new(),
+                            HostReturn::Error {
+                                message: format!(
+                                    "Yapfast's warnings use `{name}`, so no plugin can set it"
+                                ),
+                            },
+                        );
+                    }
+                    let Some(token) = COLOURS.into_iter().find(|token| token == name) else {
+                        return (
+                            Vec::new(),
+                            HostReturn::Error {
+                                message: format!(
+                                    "Yapfast has no colour named `{name}`; ui.colors lists them"
+                                ),
+                            },
+                        );
+                    };
+                    let Some(colour) = parse_colour(value) else {
+                        return (
+                            Vec::new(),
+                            HostReturn::Error {
+                                message: format!(
+                                    "`{value}` for `{name}` isn't #rgb, #rrggbb or #rrggbbaa"
+                                ),
+                            },
+                        );
+                    };
+                    colours.push((token, colour));
+                }
+                self.plugins_set_look(plugin, crate::plugins::prefs::Pref::Colours(colours))
+            }
+            // The person's own theme, as the window last reported it
+            // ([`Action::ThemeColours`]): what a plugin derives its colours
+            // from.
+            MoreCall::UiColors(_) => {
+                let colours: serde_json::Map<String, Value> = self
+                    .state
+                    .theme_colours
+                    .iter()
+                    .map(|(token, argb)| {
+                        let [alpha, red, green, blue] = argb.to_be_bytes();
+                        let text = if alpha == 0xff {
+                            format!("#{red:02x}{green:02x}{blue:02x}")
+                        } else {
+                            format!("#{red:02x}{green:02x}{blue:02x}{alpha:02x}")
+                        };
+                        (token.clone(), Value::String(text))
+                    })
+                    .collect();
+                (Vec::new(), HostReturn::Ok(Value::Object(colours)))
+            }
+            // Kept with the plugin's other asks, which go when it stops;
+            // Discord hears the absence again under the new options.
+            MoreCall::PresenceIdleOptions(asked) => {
+                let options = (asked.after_minutes.is_some() || asked.stay).then_some(
+                    crate::plugins::prefs::IdleOptions {
+                        after_minutes: asked.after_minutes,
+                        stay: asked.stay,
+                    },
+                );
+                let changed = self.state.plugin_slots.as_mut().is_some_and(|slots| {
+                    slots.apply(crate::plugins::slots::Output::Pref {
+                        plugin: plugin.to_string(),
+                        pref: crate::plugins::prefs::Pref::Idle(options),
+                    })
+                });
+                let effects = if changed {
+                    self.retell_discord_away()
+                } else {
+                    Vec::new()
+                };
+                (effects, HostReturn::Ok(Value::Bool(true)))
+            }
+            // The absence a plugin kept lets go: Discord hears what the
+            // window last said, as if nothing kept it.
+            MoreCall::PresenceWake(_) => {
+                self.state.away_since = None;
+                let effects = self.retell_discord_away();
+                (effects, HostReturn::Ok(Value::Bool(true)))
+            }
             _ => (
                 Vec::new(),
                 HostReturn::Error {
@@ -398,6 +700,28 @@ impl Application {
 }
 
 impl Application {
+    /// Keeps a plugin's ask about the window's look (its hidden parts, its
+    /// colours) with its other asks, which go when it stops, and has the
+    /// window build its overrides again when the ask changed anything.
+    fn plugins_set_look(
+        &mut self,
+        plugin: &PluginId,
+        pref: crate::plugins::prefs::Pref,
+    ) -> (Vec<AppEffect>, HostReturn) {
+        let changed = self.state.plugin_slots.as_mut().is_some_and(|slots| {
+            slots.apply(crate::plugins::slots::Output::Pref {
+                plugin: plugin.to_string(),
+                pref,
+            })
+        });
+        let effects = if changed {
+            vec![AppEffect::Plugin(Effect::Interface)]
+        } else {
+            Vec::new()
+        };
+        (effects, HostReturn::Ok(Value::Bool(true)))
+    }
+
     /// Whether a plugin gates notifications (`notification_pre_show`).
     pub(in crate::application) fn plugins_gate_notifications(&self) -> bool {
         self.plugins_on()
@@ -435,8 +759,10 @@ impl Application {
             silent: notification.silent,
             reply_author: notification.reply_author_id.clone(),
             reply_author_name: notification.reply_author.clone(),
+            avatar: true,
             show: !dnd,
             quiet: false,
+            volume: None,
         };
         let alert = self.alert(notification);
         let pending = yapfast_plugin_api::hook::NotificationPending {
@@ -470,11 +796,36 @@ impl Application {
         &mut self,
         notice: crate::plugins::bridge::more_calls::MoreNotice,
     ) -> Vec<AppEffect> {
-        use crate::plugins::bridge::more_calls::{MoreNotice, Shown};
+        use crate::plugins::bridge::more_calls::{MoreNotice, Shown, ToastShown};
         use yapfast_plugin_api::hook::NotificationPending;
         match notice {
             MoreNotice::Activity { id, activities } => {
                 self.plugins_activities_answered(id, activities)
+            }
+            MoreNotice::Toast { id, shown } => {
+                let Some(plugins) = self.state.plugins.as_mut() else {
+                    return Vec::new();
+                };
+                let Some(place) = plugins.held_toasts.iter().position(|(held, _)| *held == id)
+                else {
+                    return Vec::new();
+                };
+                let (_, mut alert) = plugins.held_toasts.remove(place);
+                match shown {
+                    ToastShown::AsIs => vec![AppEffect::Notify(alert)],
+                    ToastShown::Dropped => Vec::new(),
+                    ToastShown::Changed(changed) if !changed.show => Vec::new(),
+                    // The words as the gating plugin answered them, within
+                    // what a notification holds.
+                    ToastShown::Changed(changed) => {
+                        let words = |text: &str, most: usize| -> String {
+                            text.trim().chars().take(most).collect()
+                        };
+                        alert.title = words(&changed.title, NotificationPending::MAX_TITLE);
+                        alert.body = words(&changed.text, NotificationPending::MAX_BODY);
+                        vec![AppEffect::Notify(alert)]
+                    }
+                }
             }
             MoreNotice::Notification { id, shown } => {
                 let Some(plugins) = self.state.plugins.as_mut() else {
@@ -493,18 +844,20 @@ impl Application {
                     Shown::AsIs => vec![AppEffect::Notify(alert)],
                     Shown::Dropped => Vec::new(),
                     Shown::Changed(changed) if !changed.show => Vec::new(),
+                    // The words as the plugin answered them, an empty one
+                    // blank (a plugin that hides who wrote it says nothing
+                    // in the title); the picture only while it keeps it.
                     Shown::Changed(changed) => {
-                        let words = |text: &str, most: usize| -> Option<String> {
-                            let text = text.trim();
-                            (!text.is_empty()).then(|| text.chars().take(most).collect())
+                        let words = |text: &str, most: usize| -> String {
+                            text.trim().chars().take(most).collect()
                         };
-                        if let Some(title) = words(&changed.title, NotificationPending::MAX_TITLE) {
-                            alert.title = title;
-                        }
-                        if let Some(body) = words(&changed.body, NotificationPending::MAX_BODY) {
-                            alert.body = body;
+                        alert.title = words(&changed.title, NotificationPending::MAX_TITLE);
+                        alert.body = words(&changed.body, NotificationPending::MAX_BODY);
+                        if !changed.avatar {
+                            alert.picture = None;
                         }
                         alert.quiet = changed.quiet;
+                        alert.volume = changed.volume.map(|volume| volume.min(100));
                         vec![AppEffect::Notify(alert)]
                     }
                 }

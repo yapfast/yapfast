@@ -329,8 +329,13 @@ pub enum MenuTarget {
     UserProfile,
     Channel,
     Thread,
-    /// A conversation with several people and no server.
+    /// A conversation with several people and no server. Its rows show on
+    /// a one-to-one DM's menu too, as every DM was `group_dm` before `dm`
+    /// came; a row for group DMs alone says `"when": { "dm": false }`.
     GroupDm,
+    /// A conversation with one other person and no server: its row on the
+    /// DM home. `user` is the person's own menu.
+    Dm,
     Server,
     /// The dropdown in a server's header.
     ServerHeader,
@@ -387,6 +392,12 @@ pub struct WhenClause {
     pub dm: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub has_attachment: Option<bool>,
+    /// Whether the message shows link previews or bots' embeds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub has_embeds: Option<bool>,
+    /// Whether the conversation the menu is about is a voice channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is_bot: Option<bool>,
     /// A role id the person the menu is about has.

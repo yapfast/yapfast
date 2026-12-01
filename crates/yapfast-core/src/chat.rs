@@ -131,6 +131,8 @@ pub struct ChatRoom {
     pub people: Vec<VoicePerson>,
     /// Whom a Discord DM call here is ringing, other than this account.
     pub ringing: Vec<VoicePerson>,
+    /// Everyone else in a Discord group DM, by user id.
+    pub recipients: Vec<String>,
     /// A Discord DM call here is ringing this account.
     pub incoming: bool,
     /// The address of a Discord DM's picture: the other person's avatar or
@@ -2949,6 +2951,8 @@ pub enum PluginAsk {
         room: String,
         message: Option<String>,
         before: Option<String>,
+        /// A page from after this message, going forward in time.
+        after: Option<String>,
         limit: Option<usize>,
     },
     /// `servers.details`.
@@ -3524,10 +3528,12 @@ pub enum DiscordCommand {
     },
     /// Nobody has used Yapfast since then, in Unix milliseconds, or someone is
     /// using it again; Discord goes AFK, and idle if `show_idle`, as its web
-    /// client does.
+    /// client does, after `idle_after_ms` when a plugin set one
+    /// (`presence.idle_options`; 0 never shows idle).
     Inactive {
         since: Option<u64>,
         show_idle: bool,
+        idle_after_ms: Option<u64>,
     },
     /// Connect the Discord account that is active on this device, in place
     /// of the one running: after linking another, which becomes the active
@@ -5725,6 +5731,9 @@ pub struct Alert {
     pub mention: bool,
     /// It shows without its sound, as a plugin gating it asked.
     pub quiet: bool,
+    /// Its sound at this share of its loudness, in percent, as a plugin
+    /// gating it asked; none plays it as loud as the settings say.
+    pub volume: Option<u8>,
     /// The plugin that sent it with `notify.send`, which a click on it may
     /// be for.
     pub plugin: Option<PluginAlert>,

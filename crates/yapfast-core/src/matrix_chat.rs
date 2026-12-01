@@ -1212,6 +1212,7 @@ async fn room_index(client: &Client) -> RoomIndex {
             person,
             people: vec![],
             ringing: vec![],
+            recipients: Vec::new(),
             incoming: false,
             avatar: None,
             group_avatars: None,

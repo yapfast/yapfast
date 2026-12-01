@@ -904,14 +904,18 @@ impl App {
     fn alert(&mut self, mut alert: Alert) -> Task<Message> {
         let focused = self.shell.focused;
         let reading = focused && self.client.state().selected.as_ref() == Some(&alert.room);
+        // Streamer mode may keep notifications back, or let them say only
+        // that something came, and may silence their sounds.
+        let (kept_back, anonymous) = crate::privacy::notifications(self);
         if !alert.call && !reading && !alert.quiet {
-            crate::call::play(
+            crate::call::play_at(
                 self,
                 if alert.mention {
                     Sound::Mention
                 } else {
                     Sound::Message
                 },
+                alert.volume.map_or(1.0, |volume| f32::from(volume) / 100.0),
             );
         }
         let prefs = &self.layout.prefs;
@@ -921,8 +925,23 @@ impl App {
         {
             task = window::request_user_attention(id, Some(window::UserAttention::Informational));
         }
-        if prefs.notifications.unwrap_or(true) && !focused && self.shell.notifier.is_some() {
-            let text = prefs.notification_text.unwrap_or(true);
+        if prefs.notifications.unwrap_or(true)
+            && !kept_back
+            && !focused
+            && self.shell.notifier.is_some()
+        {
+            let mut text = prefs.notification_text.unwrap_or(true);
+            if anonymous {
+                text = false;
+                let title = if alert.call {
+                    "Incoming call"
+                } else {
+                    "New message"
+                };
+                title.clone_into(&mut alert.title);
+                alert.body.clear();
+                alert.picture = None;
+            }
             // A plugin's notification that asked for a click goes under a name
             // of its own, so its click reaches the plugin and not the room.
             if let Some(from) = alert.plugin.clone().filter(|from| from.click) {
