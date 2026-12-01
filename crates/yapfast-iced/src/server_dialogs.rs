@@ -226,9 +226,7 @@ impl Dialogs {
                 let Some(join) = cx.state().join.as_ref() else {
                     return Task::none();
                 };
-                if join.form.is_some() {
-                    Action::OpenJoinForm
-                } else if join.preview.is_some() {
+                if join.preview.is_some() {
                     Action::JoinServer
                 } else {
                     return self.update(Event::Find, cx);
@@ -493,9 +491,7 @@ impl<'a> View<'a> {
                 ),
             );
         }
-        let status = if join.form.is_some() {
-            "You joined. This server asks new members to fill in a form before they can talk, which Yapfast can't show yet. Finish it in Discord's web app."
-        } else if join.captcha.is_some() {
+        let status = if join.captcha.is_some() {
             "Discord asks for a captcha first. Solve it in your browser."
         } else if join.joining {
             "Joining..."
@@ -512,9 +508,7 @@ impl<'a> View<'a> {
         if let Some(error) = &join.error {
             body.push(form::note_in(error.as_str(), theme.danger));
         }
-        let confirm = if join.form.is_some() {
-            "Open in browser"
-        } else if join.member {
+        let confirm = if join.member {
             "Open Server"
         } else if preview.is_some() {
             "Join in Browser"
@@ -526,7 +520,7 @@ impl<'a> View<'a> {
         let mut row_ = vec![
             action(
                 theme,
-                if join.form.is_some() || confirm.is_empty() {
+                if confirm.is_empty() {
                     "Close"
                 } else {
                     "Cancel"
