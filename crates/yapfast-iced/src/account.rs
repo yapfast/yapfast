@@ -269,7 +269,10 @@ pub fn update(app: &mut App, event: Event) -> iced::Task<Message> {
     app.sync()
 }
 
-/// The card, inset from the rail's and the sidebar's edges.
+/// The card, inset from the rail's and the sidebar's edges: the avatar,
+/// the name over its status line, then the mic, the headphones and
+/// Settings. As Discord's, the buttons keep their carets at every width
+/// and the name is cut with "…" to what they leave.
 pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let theme = ctx.look.theme;
     let account = ctx.account;
@@ -320,23 +323,16 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         container(
             column![
                 // As Slint's dock: 15 px bold in the window's own face (a
-                // theme's body), not the theme's names.
-                if theme.packaged() {
-                    crate::elide::elide(account.name.as_str())
-                        .size(15.0)
-                        .font(theme.font("body", BOLD))
-                        .color(theme.text)
-                        .into()
-                } else {
-                    // The stock look, as main's.
-                    Element::from(
-                        text(account.name.as_str())
-                            .size(15)
-                            .font(BOLD)
-                            .color(theme.text)
-                            .wrapping(text::Wrapping::None),
-                    )
-                },
+                // theme's body), not the theme's names; cut with "…" where
+                // the card is narrow, as Discord's.
+                crate::elide::elide(account.name.as_str())
+                    .size(15.0)
+                    .font(if theme.packaged() {
+                        theme.font("body", BOLD)
+                    } else {
+                        BOLD
+                    })
+                    .color(theme.text),
                 second
             ]
             .width(Length::Fill),
@@ -478,7 +474,10 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         dimmed(
             account.shown_muted(join),
             row![
-                device(mic, mic_label, account.shown_muted(join), 20, Event::Mute),
+                ctx.popup_on_right_click(
+                    device(mic, mic_label, account.shown_muted(join), 20, Event::Mute),
+                    crate::call::Popup::Input
+                ),
                 caret("Input options", crate::call::Popup::Input),
             ]
             .align_y(Alignment::Center),
