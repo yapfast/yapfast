@@ -92,7 +92,7 @@ impl<'a> Page<'a> {
                 "Ignored accounts",
                 &state.discord_ignored_list,
                 settings.ignored_shown,
-                "Stop ignoring",
+                "Unignore",
                 AccountEvent::Unignore,
                 AccountEvent::MoreIgnored,
             ));

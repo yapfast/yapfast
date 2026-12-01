@@ -237,7 +237,7 @@ fn settings_discord_lists_ignored_accounts_and_stops_ignoring() {
 
     app.client.sent.clear();
     interact(&mut app, |ui| {
-        ui.click("Stop ignoring").expect("Stop ignoring");
+        ui.click("Unignore").expect("Unignore");
     });
     assert!(app.client.sent.iter().any(|command| matches!(
         command,
