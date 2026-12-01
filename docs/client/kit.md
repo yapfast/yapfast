@@ -233,10 +233,10 @@ and the app uses them with its one `Message`, so nothing is mapped:
   choices, one picked, that wraps onto even lines when its options' words
   don't fit; `controls::Check` and `Look::checkbox` a menu row's
   tick or checkbox, and `Item::subtitle` a second line under its label.
-- Switch knobs, shared tab underlines and volume slider tracks use short
-  spring transitions. The slider's input still uses the current value
-  while the track catches up. Reduce Motion applies to these transitions
-  and to the list, badge and call-control animations.
+- Switch knobs and shared tab underlines use short spring transitions.
+  Sliders have none: the knob stays under the pointer, as in Discord's
+  client. Reduce Motion applies to these transitions and to the list,
+  badge and call-control animations.
 - `widgets::Hover`: a layer shown over its child only under the pointer,
   over a shade of its own if it's given one (`shade`), drawn a pixel past
   the child and cut back by the layer's edge, so the child's last row keeps

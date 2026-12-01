@@ -206,7 +206,6 @@ pub(super) fn device_menu<'a>(ctx: crate::ctx::Ctx<'a>, input: bool) -> Element<
                 u32::from(MAX_PERCENT),
                 move |value| Message::Call(Event::DeviceVolume(input, value, false)),
             )
-            .spring()
             .on_release(Message::Call(Event::DeviceVolume(input, volume, true)))
             .view(theme),
         )
@@ -279,7 +278,6 @@ pub(crate) fn soundboard_slider<'a>(
         event(value, false)
     })
     .mark(false)
-    .spring()
     .on_release(release)
     .view(ctx.look.theme)
 }

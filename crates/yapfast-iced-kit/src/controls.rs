@@ -1453,86 +1453,6 @@ pub struct Slider<'a, M> {
     shown: Option<String>,
     mark: bool,
     marks: Vec<(u32, String)>,
-    spring: bool,
-}
-
-/// Paints a slider's spring-driven track while the standard iced widget
-/// owns dragging, keyboard input and value changes.
-pub struct SliderTrack {
-    pub filled: Color,
-    pub empty: Color,
-    pub knob: Color,
-    pub thickness: f32,
-    pub radius: f32,
-    pub vertical: bool,
-}
-
-impl SliderTrack {
-    pub fn spring<'a, M: 'a>(
-        self,
-        slider: impl Into<Element<'a, M>>,
-        value: f32,
-        reduced_motion: bool,
-    ) -> Element<'a, M> {
-        use crate::widgets::motion;
-        motion::transition(
-            slider,
-            value,
-            motion::duration(!reduced_motion, motion::SPRING),
-            crate::theme::Curve::Spring,
-            move |value, renderer, at, _| {
-                let bounds = at.bounds;
-                let thickness = self.thickness;
-                let radius = self.radius;
-                let value = if self.vertical { 1.0 - value } else { value }.clamp(0.0, 1.0);
-                let size = if self.vertical {
-                    bounds.height
-                } else {
-                    bounds.width
-                };
-                let middle = radius.min(size / 2.0) + (size - radius * 2.0).max(0.0) * value;
-                let rect = |along, across, length, breadth| {
-                    let (x, y, width, height) = if self.vertical {
-                        (across, along, breadth, length)
-                    } else {
-                        (along, across, length, breadth)
-                    };
-                    iced::Rectangle {
-                        x: bounds.x + x,
-                        y: bounds.y + y,
-                        width,
-                        height,
-                    }
-                };
-                let across = if self.vertical {
-                    bounds.width
-                } else {
-                    bounds.height
-                } / 2.0;
-                let rail = across - thickness / 2.0;
-                let (first, second) = if self.vertical {
-                    (self.empty, self.filled)
-                } else {
-                    (self.filled, self.empty)
-                };
-                for (bounds, corner, ink) in [
-                    (rect(0.0, rail, middle, thickness), thickness / 2.0, first),
-                    (
-                        rect(middle, rail, size - middle, thickness),
-                        thickness / 2.0,
-                        second,
-                    ),
-                    (
-                        rect(middle - radius, across - radius, radius * 2.0, radius * 2.0),
-                        radius,
-                        self.knob,
-                    ),
-                ] {
-                    motion::rounded_quad(renderer, bounds, corner, ink, 1.0);
-                }
-            },
-        )
-    }
 }
 
 /// A [`Slider`] for `value` out of `maximum`.
@@ -1552,17 +1472,10 @@ pub fn slider<'a, M: Clone + 'a>(
         shown: None,
         mark: maximum > 100,
         marks: Vec::new(),
-        spring: false,
     }
 }
 
 impl<'a, M: Clone + 'a> Slider<'a, M> {
-    /// Animate the track as its volume changes.
-    pub fn spring(mut self) -> Self {
-        self.spring = true;
-        self
-    }
-
     /// What's sent when the drag or the keys let go of it, when it's kept.
     pub fn on_release(mut self, message: M) -> Self {
         self.on_release = Some(message);
@@ -1606,7 +1519,6 @@ impl<'a, M: Clone + 'a> Slider<'a, M> {
             shown,
             mark,
             marks,
-            spring,
         } = self;
         let head = row![
             text(label)
@@ -1632,37 +1544,23 @@ impl<'a, M: Clone + 'a> Slider<'a, M> {
             on_change(value)
         })
         .step(step)
-        .height(18);
+        .height(18)
+        .style(move |_, _| iced::widget::slider::Style {
+            rail: iced::widget::slider::Rail {
+                backgrounds: (accent.into(), field.into()),
+                width: 4.0,
+                border: Border::default().rounded(2),
+            },
+            handle: iced::widget::slider::Handle {
+                shape: iced::widget::slider::HandleShape::Circle { radius: 7.0 },
+                background: knob.into(),
+                border_width: 0.0,
+                border_color: Color::TRANSPARENT,
+            },
+        });
         let track = match on_release {
             Some(message) => track.on_release(message),
             None => track,
-        };
-        let track = if spring && !theme.reduced_motion {
-            SliderTrack {
-                filled: accent,
-                empty: field,
-                knob,
-                thickness: 4.0,
-                radius: 7.0,
-                vertical: false,
-            }
-            .spring(track, value as f32 / maximum.max(1) as f32, false)
-        } else {
-            track
-                .style(move |_, _| iced::widget::slider::Style {
-                    rail: iced::widget::slider::Rail {
-                        backgrounds: (accent.into(), field.into()),
-                        width: 4.0,
-                        border: Border::default().rounded(2),
-                    },
-                    handle: iced::widget::slider::Handle {
-                        shape: iced::widget::slider::HandleShape::Circle { radius: 7.0 },
-                        background: knob.into(),
-                        border_width: 0.0,
-                        border_color: Color::TRANSPARENT,
-                    },
-                })
-                .into()
         };
         // The handle travels the track less its own width; a mark sits
         // where the handle's middle does at its value.
@@ -1674,7 +1572,7 @@ impl<'a, M: Clone + 'a> Slider<'a, M> {
             marks.iter().map(|(at, _)| *at).collect()
         };
         let track: Element<'a, M> = if ticks.is_empty() {
-            track
+            track.into()
         } else {
             let secondary = theme.secondary;
             iced::widget::stack![
