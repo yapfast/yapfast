@@ -223,3 +223,36 @@ fn a_plugin_hides_its_own_rail_button() {
     );
     assert!(!hidden(&app));
 }
+
+/// The second release soon after one on the same message is a double
+/// click, and is spent: a third starts over. (The plugin hears 1, then 2 and
+/// 1; the window tells it by the releases, as the message's text takes the
+/// press the row's double click would have come from.)
+#[test]
+fn two_releases_on_a_message_make_a_double_click_and_a_third_starts_over() {
+    use crate::{app::Message, timeline::Event as Row};
+
+    let (mut app, _data) = preview();
+    let item: std::sync::Arc<str> = app
+        .client
+        .state()
+        .messages
+        .first()
+        .expect("a message in the preview")
+        .item
+        .as_str()
+        .into();
+    let release = |app: &mut App| {
+        let _ = app.update(Message::Timeline(Row::RowClick(item.clone())));
+    };
+    assert!(app.timeline.last_release.is_none());
+    release(&mut app);
+    assert!(app.timeline.last_release.is_some(), "waiting for a second");
+    release(&mut app);
+    assert!(app.timeline.last_release.is_none(), "a double click, spent");
+    release(&mut app);
+    assert!(
+        app.timeline.last_release.is_some(),
+        "the third is a first again"
+    );
+}

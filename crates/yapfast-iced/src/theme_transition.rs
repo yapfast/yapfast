@@ -155,6 +155,7 @@ fn timeline_copy(timeline: &Timeline) -> Timeline {
         jump_lit: timeline.jump_lit.clone(),
         intro_drawn: std::cell::Cell::new(timeline.intro_drawn.get()),
         pressed_link: None,
+        last_release: None,
         marks_for: timeline.marks_for.clone(),
         edge_changed: false,
         from_end: timeline.from_end,
