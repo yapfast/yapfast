@@ -574,23 +574,26 @@ impl App {
                 &self.theme.id,
                 yapfast_core::themes::package::art::ArtSurface::Members,
             );
-        if !fades || members.is_none() || self.roster.room != state.selected {
-            self.roster.motion = None;
-        } else if self
+        // The same members made again (a theme, what this account shares)
+        // end a fade at once: its leaving rows' places were in the lines
+        // before.
+        let churned = self
             .roster
             .members
             .as_ref()
             .zip(members.as_ref())
-            .is_some_and(|(old, new)| !Arc::ptr_eq(old, new))
-        {
-            self.roster.motion = crate::members::RosterMotion::between(
+            .is_some_and(|(old, new)| !Arc::ptr_eq(old, new));
+        self.roster.motion = if fades && churned && self.roster.room == state.selected {
+            crate::members::RosterMotion::between(
                 &self.roster.lines,
                 &lines,
                 &self.theme,
                 self.themes.member_rows(&self.theme.id),
                 &self.roster.scroll,
-            );
-        }
+            )
+        } else {
+            None
+        };
         self.roster.lines = lines;
         if self.roster.room != state.selected {
             self.roster.room.clone_from(&state.selected);

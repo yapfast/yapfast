@@ -845,15 +845,32 @@ fn a_room_opened_during_the_member_lists_pause_shows_its_own_members() {
 
 #[test]
 fn roster_motion_keeps_visible_departures_until_the_fade_finishes() {
+    use crate::looks::MemberLine;
     let (mut app, _folder) = preview();
     app.show_roster(false);
+    let name = |line: &MemberLine| match line {
+        MemberLine::Member(look) => look.name.clone(),
+        MemberLine::Heading { text, .. } => text.clone(),
+    };
+    let riley = app
+        .roster
+        .lines
+        .iter()
+        .position(|line| name(line) == "Riley")
+        .expect("Riley listed");
+    let under = app.roster.lines.get(riley + 1).map(name);
     change(&mut app, |state| {
         let members = state.members.iter_mut().flatten().next().expect("members");
         Arc::make_mut(members).retain(|member| member.name != "Riley");
     });
     let _ = app.update(Message::Members(crate::members::Event::Due));
     assert!(!member_names(&app).iter().any(|name| name == "Riley"));
-    let started = app.roster.motion.as_ref().expect("departing row").started;
+    let motion = app.roster.motion.as_ref().expect("departing row");
+    // Riley's row keeps its place over the line that was under it, which
+    // stays a row lower until the fade ends instead of moving up under it.
+    assert_eq!(motion.held_places(), [(riley, "Riley")]);
+    assert_eq!(app.roster.lines.get(riley).map(name), under);
+    let started = motion.started;
     let _ = app.update(Message::Members(crate::members::Event::MotionDone(started)));
     assert!(app.roster.motion.is_none(), "the departing row is released");
 }

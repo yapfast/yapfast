@@ -82,13 +82,29 @@ pub struct Roster {
 pub(crate) struct RosterMotion {
     pub(crate) started: std::time::Instant,
     entering: std::collections::HashSet<u64>,
-    leaving: Vec<(f32, MemberLine)>,
+    /// Who left from near the view, in the list's order, each with the line
+    /// of the new list it keeps its place over. Until the fade ends, the
+    /// lines from there down stay a row lower: the row fades out where it
+    /// was, and no row moves up under it.
+    leaving: Vec<(usize, MemberLine)>,
 }
 
 fn member(line: &MemberLine) -> Option<&std::sync::Arc<MemberLook>> {
     match line {
         MemberLine::Member(look) => Some(look),
         MemberLine::Heading { .. } => None,
+    }
+}
+
+/// What a line is known by from one list to the next: a member by their
+/// id, a heading by its group, without the count that changes as people
+/// come and go.
+fn known_by(line: &MemberLine) -> (bool, &str) {
+    match line {
+        MemberLine::Member(look) => (true, look.id.as_str()),
+        MemberLine::Heading { text, .. } => {
+            (false, yapfast_core::themes::chrome::split_group(text).0)
+        }
     }
 }
 
@@ -100,7 +116,7 @@ impl RosterMotion {
         themed: Option<&yapfast_core::themes::lists::MemberRows>,
         scroll: &Scroll,
     ) -> Option<Self> {
-        use std::collections::HashSet;
+        use std::collections::{HashMap, HashSet};
         let old_tops = Tops::of(theme, themed, before);
         let new_tops = Tops::of(theme, themed, after);
         let (old_first, old_last) = old_tops.in_view(scroll);
@@ -130,18 +146,57 @@ impl RosterMotion {
         if entering.is_empty() && leaving.is_empty() {
             return None;
         }
+        // A leaving row keeps its place after the nearest line over it
+        // that stays (its group's heading, when it led the group), or
+        // before the nearest under it.
+        let places: HashMap<(bool, &str), usize> = if leaving.is_empty() {
+            HashMap::new()
+        } else {
+            after
+                .iter()
+                .enumerate()
+                .map(|(index, line)| (known_by(line), index))
+                .collect()
+        };
+        let mut held: Vec<(usize, MemberLine)> = (old_first..old_last)
+            .filter(|index| {
+                member(&before[*index]).is_some_and(|look| leaving.contains(look.id.as_str()))
+            })
+            .map(|index| {
+                let place = before[..index]
+                    .iter()
+                    .rev()
+                    .find_map(|line| places.get(&known_by(line)).map(|at| at + 1))
+                    .or_else(|| {
+                        before[index + 1..]
+                            .iter()
+                            .find_map(|line| places.get(&known_by(line)).copied())
+                    })
+                    .unwrap_or(after.len());
+                (place, before[index].clone())
+            })
+            .collect();
+        held.sort_by_key(|(place, _)| *place);
         Some(Self {
             started: std::time::Instant::now(),
             entering: entering.into_iter().map(key).collect(),
-            leaving: (old_first..old_last)
-                .filter_map(|index| {
-                    let look = member(&before[index])?;
-                    leaving
-                        .contains(look.id.as_str())
-                        .then(|| (old_tops.top(index), before[index].clone()))
-                })
-                .collect(),
+            leaving: held,
         })
+    }
+
+    /// The leaving rows' names, each with the line of the new list it
+    /// holds its place over.
+    #[cfg(test)]
+    pub(crate) fn held_places(&self) -> Vec<(usize, &str)> {
+        self.leaving
+            .iter()
+            .filter_map(|(place, line)| Some((*place, member(line)?.name.as_str())))
+            .collect()
+    }
+
+    /// How many leaving rows sit over line `index` of the new list.
+    fn held_over(&self, index: usize) -> usize {
+        self.leaving.partition_point(|(place, _)| *place <= index)
     }
 }
 
@@ -1157,12 +1212,17 @@ impl<'a> View<'a> {
             .map_or(0.0, |foot| {
                 foot.size.map_or(48.0, |(_, height)| height) + 8.0
             });
-        let total = total + foot_height;
         let motion = self.active_motion();
-        let drawn_height = motion
-            .and_then(|motion| motion.leaving.last())
-            .map_or(total, |(top, _)| total.max(top + row_height));
-        let mut rows = Rows::new(drawn_height);
+        // Leaving rows hold their places while they fade, each a member's
+        // pitch, and the lines under them stay that much lower.
+        let held_pitch = pitch(self.cx.look.theme, themed_rows.and_then(|rows| rows.gap));
+        let held = motion.map_or(0, |motion| motion.leaving.len());
+        let lower =
+            |index: usize| motion.map_or(0.0, |motion| motion.held_over(index) as f32 * held_pitch);
+        // Lines over the view come down into it by as much.
+        let first = first.saturating_sub(held);
+        let total = total + held as f32 * held_pitch + foot_height;
+        let mut rows = Rows::new(total);
         // A theme's file tree and marks by group: each member's group's
         // place, and whether it ends its group.
         let tree =
@@ -1187,7 +1247,7 @@ impl<'a> View<'a> {
             Walk::default()
         };
         for (index, line) in self.s.lines.iter().enumerate().take(last).skip(first) {
-            let top = tops.top(index);
+            let top = tops.top(index) + lower(index);
             let at = walk.step(line);
             let line_height = match line {
                 MemberLine::Heading { .. } => heading_height(themed_rows).unwrap_or(row_height),
@@ -1328,15 +1388,16 @@ impl<'a> View<'a> {
             rows.push(key(id), top, line_height.max(0.0), row);
         }
         if let Some(motion) = motion {
-            for (top, line) in &motion.leaving {
+            for (held, (place, line)) in motion.leaving.iter().enumerate() {
                 let Some(look) = member(line) else { continue };
+                let top = tops.top(*place) + held as f32 * held_pitch;
                 let row = container(self.member_row(look, None, "", 0))
                     .padding([0, 8])
                     .width(Length::Fill)
                     .height(row_height);
                 rows.push(
                     key(&look.id),
-                    *top,
+                    top,
                     row_height,
                     crate::widgets::motion::timed_fade(
                         row,

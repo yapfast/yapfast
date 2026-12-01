@@ -20,8 +20,10 @@ member list, the DMs, and the lists still to come build on it.
   note and placeholder rows show while the list loads. The rows fade into
   the roster when it arrives. The note also reports a failure or an empty
   roster. In the list layout, visible arrivals and departures fade as the
-  roster changes. Online and Do Not Disturb dots transition in colour and
-  shape. Hidden (its toggle off, a thread or search in its place), the
+  roster changes (Discord's list has no such fade). Someone who left
+  keeps their row's place while it fades out, and the rows under it move
+  up once it's gone, so no row slides under a fading one. Online and Do
+  Not Disturb dots transition in colour and shape. Hidden (its toggle off, a thread or search in its place), the
   list keeps no lines, cards or pictures and builds none as the roster
   changes; shown again, it's built as the roster is then.
 - A DM's row (`sidebar/dms.rs`) shows the person's face (or for a group DM
