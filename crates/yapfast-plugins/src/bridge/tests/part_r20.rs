@@ -8,6 +8,10 @@ const ROWS: &str = r#"{"api":1,"id":"com.example.rows","name":"Rows","version":"
 const ROWS_MODIFY: &str = r#"{"api":1,"id":"com.example.rows","name":"Rows","version":"1.0.0",
     "wasm":"plugin.wasm","permissions":{"capabilities":["channels.decorate","ui.modify"]}}"#;
 
+/// A plugin that decorates messages and declares nothing else.
+const DECORATOR: &str = r#"{"api":1,"id":"com.example.chips","name":"Chips","version":"1.0.0",
+    "wasm":"plugin.wasm","activation":{"on":["decorate"]},"permissions":{"capabilities":[]}}"#;
+
 fn mark_row(payload: serde_json::Value) -> HostCall {
     HostCall {
         method: call::method::UI_MARK_ROW.to_owned(),
@@ -93,5 +97,71 @@ fn a_rows_colour_and_section_need_ui_modify_and_muted_does_not() {
         )
         .expect("fine"),
         None
+    );
+}
+
+/// Hands the bridge a decorator's answer with `reactions`, and returns what
+/// the interface was told to draw, if anything.
+fn chips_drawn(reactions: serde_json::Value) -> Option<slots::Output> {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(directory.path(), DECORATOR, b"not a real module");
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let ask = decorate_ask(&mut session, &shared, &written, &plugin);
+    session.on_frame(
+        &shared,
+        Frame::new(
+            FrameKind::Report,
+            ask,
+            serde_json::to_vec(&FromHelper::Decorated {
+                plugin: plugin.clone(),
+                message: "message-1".to_owned(),
+                tree: None,
+                hide: false,
+                hide_media: false,
+                blur_media: false,
+                blur_label: String::new(),
+                collapse: false,
+                hide_embeds: false,
+                annotation: None,
+                marks: None,
+                author: None,
+                pictures: None,
+                tooltips: None,
+                emoji: None,
+                replace: None,
+                reactions: Some(reactions),
+            })
+            .expect("it serializes"),
+        ),
+    );
+    match notices.recv_timeout(Duration::from_millis(200)) {
+        Ok(Notice::Slot(output)) => Some(output),
+        Ok(other) => panic!("a decoration is a slot notice: {other:?}"),
+        Err(_) => None,
+    }
+}
+
+/// A decoration's `reactions` reaches the interface checked, with no
+/// capability beyond `decorate`: what goes on a chip is about who reacted. One
+/// wrong chip refuses the list.
+#[test]
+fn a_decoration_decorates_a_reaction_chip() {
+    let refused = chips_drawn(serde_json::json!([
+        { "key": "\u{1f44d}", "avatars": ["emoji:12"], "text": "+3" },
+        { "key": "bad", "avatars": ["https://example.com/x.png"] }
+    ]));
+    assert!(refused.is_none(), "{refused:?}");
+    let Some(slots::Output::Decorate { inline, .. }) = chips_drawn(serde_json::json!([
+        { "key": "\u{1f44d}", "avatars": ["emoji:12"], "text": "+3" }
+    ])) else {
+        panic!("a chip decoration draws");
+    };
+    assert_eq!(inline.reactions.len(), 1);
+    assert_eq!(inline.reactions[0].text, "+3");
+    assert_eq!(
+        inline.reactions[0].addresses().collect::<Vec<_>>(),
+        ["https://cdn.discordapp.com/emojis/12.webp?size=48"]
     );
 }

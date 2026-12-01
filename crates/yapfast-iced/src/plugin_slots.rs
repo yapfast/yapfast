@@ -338,7 +338,31 @@ pub fn cdn_pictures(slots: &Slots) -> Vec<String> {
             Some(source @ Source::Web { url, .. }) if source.discord_cdn() => Some(url.to_owned()),
             _ => None,
         })
+        // The avatars plugins stack on reaction chips are Discord's already.
+        .chain(slots.reaction_pictures())
         .collect()
+}
+
+/// What plugins added to one reaction chip of a message, in the order they
+/// answered: the pictures and words of each, with the plugin's name for the
+/// tooltip.
+pub fn reaction_chips<'a>(
+    slots: &'a Slots,
+    item: &'a str,
+    key: &'a str,
+) -> impl Iterator<Item = (&'a str, &'a yapfast_plugin_api::message::ReactionChip)> {
+    let names = slots.names();
+    slots.decorations(item).flat_map(move |decoration| {
+        let plugin = names
+            .get(decoration.plugin)
+            .map_or("", |name| name.name.as_str());
+        decoration
+            .inline
+            .reactions
+            .iter()
+            .filter(move |chip| chip.key == key)
+            .map(move |chip| (plugin, chip))
+    })
 }
 
 thread_local! {

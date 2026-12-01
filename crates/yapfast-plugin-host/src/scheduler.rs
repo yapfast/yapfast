@@ -1228,6 +1228,7 @@ impl<B: Backend + 'static> Shared<B> {
             tooltips: None,
             emoji: None,
             replace: None,
+            reactions: None,
         };
         if self.ensure_active(slot).is_none() {
             let _ = self.reply(task.id, &nothing());
@@ -1275,6 +1276,7 @@ impl<B: Backend + 'static> Shared<B> {
                 tooltips: decoration.tooltips,
                 emoji: decoration.emoji,
                 replace: decoration.replace,
+                reactions: decoration.reactions,
             },
         );
         match result {
@@ -1913,6 +1915,7 @@ impl<B: Backend + 'static> Shared<B> {
                         tooltips: None,
                         emoji: None,
                         replace: None,
+                        reactions: None,
                     },
                 );
             }

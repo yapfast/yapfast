@@ -492,6 +492,8 @@ pub struct Inline {
     pub emoji: Vec<yapfast_plugin_api::message::EmojiSwap>,
     /// Words of its text shown as other words.
     pub replace: Vec<yapfast_plugin_api::message::TextReplace>,
+    /// Pictures and words on its reaction chips.
+    pub reactions: Vec<yapfast_plugin_api::message::ReactionChip>,
     /// What the cover over the row's pictures says, in place of "SPOILER";
     /// empty for the spoiler's own word.
     pub cover: String,
@@ -507,6 +509,7 @@ impl Inline {
             && self.tooltips.is_empty()
             && self.emoji.is_empty()
             && self.replace.is_empty()
+            && self.reactions.is_empty()
             && self.cover.is_empty()
     }
 }
@@ -1029,6 +1032,15 @@ impl Slots {
     /// card's pictures from.
     pub fn all_decorations(&self) -> impl Iterator<Item = &Decoration> {
         self.decorations.iter()
+    }
+
+    /// The pictures plugins put on messages' reaction chips, for the window to
+    /// fetch with the avatars on screen.
+    pub fn reaction_pictures(&self) -> impl Iterator<Item = String> + '_ {
+        self.decorations
+            .iter()
+            .flat_map(|kept| kept.inline.reactions.iter())
+            .flat_map(yapfast_plugin_api::message::ReactionChip::addresses)
     }
 
     /// What plugins draw under a message, in the order they drew it.

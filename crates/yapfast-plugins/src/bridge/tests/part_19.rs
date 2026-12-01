@@ -379,6 +379,7 @@ fn a_decoration_replaces_words_only_with_messages_filter() {
                 tooltips: None,
                 emoji: None,
                 replace: Some(serde_json::json!([{ "from": "teh", "to": "the" }])),
+                reactions: None,
             },
         );
         session.paint(&shared, Instant::now());

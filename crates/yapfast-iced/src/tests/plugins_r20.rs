@@ -116,3 +116,99 @@ fn a_plugin_groups_dms_under_its_own_headings() {
         "no other heading: {keys:?}"
     );
 }
+
+/// A decoration's `reactions` adds a plugin's pictures and words to one of the
+/// message's reaction chips, by the reaction's key; another key's chip stays
+/// as it was.
+#[test]
+fn a_decoration_adds_words_to_a_reaction_chip() {
+    use yapfast_core::chat::{ChatMessage, Reaction};
+    use yapfast_core::plugins::slots::{Hidden, Inline};
+    use yapfast_plugin_api::message::ReactionChip;
+
+    let (mut app, _data) = preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    super::super::change(&mut app, |state| {
+        let template = state.messages.last().cloned().expect("a message");
+        state.messages = std::sync::Arc::new(vec![std::sync::Arc::new(ChatMessage {
+            id: "r1".into(),
+            item: "r1".into(),
+            body: "Reacted to".into(),
+            reactions: vec![
+                Reaction {
+                    key: "\u{1f44d}".into(),
+                    count: 2,
+                    mine: false,
+                },
+                Reaction {
+                    key: "\u{1f389}".into(),
+                    count: 1,
+                    mine: false,
+                },
+            ],
+            ..(*template).clone()
+        })]);
+    });
+    assert!(shows(&app, "Reacted to"));
+    assert!(!shows(&app, "+5 more"));
+    {
+        let slots = app.client.app.state.plugin_slots.as_mut().expect("slots");
+        assert!(slots.decorate_with(
+            PLUGIN,
+            "r1",
+            None,
+            Hidden::default(),
+            Inline {
+                reactions: vec![ReactionChip {
+                    key: "\u{1f44d}".into(),
+                    avatars: vec!["https://cdn.discordapp.com/avatars/1/a.png".into()],
+                    text: "+5 more".into(),
+                    tooltip: "Ada and 5 others".into(),
+                }],
+                ..Inline::default()
+            },
+        ));
+    }
+    super::super::change(&mut app, |state| {
+        state.messages = std::sync::Arc::new((*state.messages).clone());
+    });
+    assert!(shows(&app, "+5 more"), "the plugin's words sit in the chip");
+    // The chip's picture is one the window asks the core for.
+    let slots = app.client.app.state.plugin_slots.as_deref().expect("slots");
+    assert!(
+        crate::plugin_slots::cdn_pictures(slots)
+            .iter()
+            .any(|url| url.ends_with("/avatars/1/a.png"))
+    );
+}
+
+/// A text cell's custom emoji markup draws as `:name:` until the emoji's
+/// picture has come, and its picture is one the window fetches.
+#[test]
+fn a_plugins_text_draws_custom_emoji_by_their_markup() {
+    use yapfast_core::plugins::slots::Slot;
+    use yapfast_core::plugins::ui::Tree;
+
+    let (mut app, _data) = preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    let slots = app.client.app.state.plugin_slots.as_mut().expect("slots");
+    let toast =
+        Tree::parse(r#"{ "rows": [{ "cells": [{ "text": "Toasted <:kek:123> warm" }] }] }"#)
+            .expect("a tree");
+    assert!(slots.set(PLUGIN, Slot::Toast, toast));
+    let _ = app.sync();
+    assert!(shows(&app, "Toasted"));
+    assert!(
+        shows(&app, ":kek:"),
+        "the emoji's name until its picture comes"
+    );
+    assert!(shows(&app, "warm"));
+    let slots = app.client.app.state.plugin_slots.as_deref().expect("slots");
+    assert!(
+        crate::plugin_slots::cdn_pictures(slots)
+            .iter()
+            .any(|url| url == "https://cdn.discordapp.com/emojis/123.png")
+    );
+}

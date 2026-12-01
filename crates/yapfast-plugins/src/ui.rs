@@ -1625,6 +1625,48 @@ pub struct Cell {
     pub hover_src: String,
     #[serde(default)]
     pub hover_crop: Option<[u32; 4]>,
+    /// The pictures of the custom emoji the `text` names by Discord's markup
+    /// (`<:name:id>`, `<a:name:id>`), as [`emoji_markup`] finds them: the
+    /// window fetches these and draws each in the words' place. Filled when
+    /// the tree is checked, never read from a plugin.
+    #[serde(skip)]
+    pub emoji_pictures: Vec<String>,
+}
+
+/// One custom emoji named in a text by Discord's markup: where its markup
+/// sits in the text, its name, and its picture's address.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EmojiMarkup {
+    pub range: std::ops::Range<usize>,
+    pub name: String,
+    pub url: String,
+}
+
+/// The custom emoji `text` names by Discord's markup (`<:name:id>`,
+/// `<a:name:id>`), in order: what a text cell draws as pictures.
+pub fn emoji_markup(text: &str) -> Vec<EmojiMarkup> {
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(open) = text[from..].find('<') {
+        let start = from + open;
+        let Some(close) = text[start..].find('>') else {
+            break;
+        };
+        let end = start + close + 1;
+        let markup = &text[start..end];
+        if (markup.starts_with("<:") || markup.starts_with("<a:"))
+            && let Some(emoji) =
+                yapfast_plugin_api::shapes::emoji(markup).filter(|emoji| emoji.id.is_some())
+        {
+            found.push(EmojiMarkup {
+                range: start..end,
+                name: emoji.name,
+                url: emoji.url.unwrap_or_default(),
+            });
+        }
+        from = end;
+    }
+    found
 }
 
 /// The largest an image's or a tile's picture is drawn, either way.
@@ -1649,6 +1691,7 @@ impl Cell {
                     .filter(move |_| options),
             )
             .filter(|src| !src.is_empty())
+            .chain(self.emoji_pictures.iter().map(String::as_str))
     }
 
     /// A picture that is a button: an image or a tile with an id.
@@ -1773,6 +1816,7 @@ impl Default for Cell {
             round: false,
             hover_src: String::new(),
             hover_crop: None,
+            emoji_pictures: Vec::new(),
         }
     }
 }
@@ -1900,6 +1944,9 @@ fn words(text: &str) -> String {
     kept
 }
 
+/// The most custom emoji pictures one text cell fetches.
+const EMOJI_PICTURES: usize = 16;
+
 fn check_cell(cell: &mut Cell, depth: usize, most: usize) -> Result<(), String> {
     // A progress bar is shown when it has no id, and seeked when it has one.
     let seekable = cell.kind == Kind::Progress && !cell.id.is_empty();
@@ -1914,6 +1961,20 @@ fn check_cell(cell: &mut Cell, depth: usize, most: usize) -> Result<(), String> 
     cell.description = words(&cell.description);
     cell.value = words(&cell.value);
     cell.tooltip = line(&cell.tooltip, TOOLTIP_CHARS);
+    // Custom emoji the words name draw as their pictures, which the window
+    // fetches with the cell's own; a few at most, as a message's emoji are.
+    cell.emoji_pictures = if matches!(cell.kind, Kind::Text | Kind::Muted | Kind::Heading) {
+        let mut urls: Vec<String> = emoji_markup(&cell.text)
+            .into_iter()
+            .map(|emoji| emoji.url)
+            .collect();
+        urls.sort();
+        urls.dedup();
+        urls.truncate(EMOJI_PICTURES);
+        urls
+    } else {
+        Vec::new()
+    };
     // A colour that isn't one is left out, as an icon that isn't is.
     if yapfast_plugin_api::text::colour(&cell.colour).is_none() {
         cell.colour.clear();
@@ -2896,5 +2957,29 @@ mod tests {
         .unwrap();
         assert!(tree.rows[0].cells[0].items.is_empty());
         assert!(tree.rows[0].cells[0].rows.is_empty());
+    }
+
+    /// A text cell's custom emoji markup names pictures the window fetches
+    /// with the cell's own, and draws in the words' place.
+    #[test]
+    fn a_text_cells_custom_emoji_are_pictures_of_the_tree() {
+        let tree = Tree::parse(
+            r#"{ "rows": [{ "cells": [{ "kind": "text", "text": "hi <:kek:123> and <a:wave:456> <:kek:123> <:bad:x>" }] }] }"#,
+        )
+        .expect("a tree");
+        let cell = &tree.rows[0].cells[0];
+        let pictures: Vec<&str> = cell.pictures().collect();
+        assert_eq!(
+            pictures,
+            [
+                "https://cdn.discordapp.com/emojis/123.png",
+                "https://cdn.discordapp.com/emojis/456.gif",
+            ]
+        );
+        let found = emoji_markup(&cell.text);
+        assert_eq!(found.len(), 3);
+        assert_eq!(&cell.text[found[0].range.clone()], "<:kek:123>");
+        assert_eq!(found[1].name, "wave");
+        assert!(emoji_markup("plain <b> words").is_empty());
     }
 }
