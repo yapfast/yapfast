@@ -118,6 +118,11 @@ pub enum MoreCall {
     VoiceIgnoreCall(call::VoiceIgnoreCall),
     /// `ui.open_page`: one of Yapfast's pages, checked to be one.
     UiOpenPage(call::UiOpenPage),
+    /// `privacy.request`: the plugin's say in streamer mode, its reason cut
+    /// to [`call::PrivacyRequest::REASON`] characters.
+    PrivacyRequest(call::PrivacyRequest),
+    /// `privacy.state`: streamer mode as it is.
+    PrivacyState(call::PrivacyState),
 }
 
 /// The methods [`MoreCall`] carries.
@@ -149,6 +154,8 @@ const METHODS: &[&str] = &[
     call::method::VOICE_DECLINE,
     call::method::VOICE_IGNORE_CALL,
     call::method::UI_OPEN_PAGE,
+    call::method::PRIVACY_REQUEST,
+    call::method::PRIVACY_STATE,
 ];
 
 /// Whether `method` is one of them.
@@ -436,6 +443,22 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             }
             Ok(MoreCall::UiOpenPage(asked))
         }
+        call::method::PRIVACY_REQUEST => {
+            let mut asked = request
+                .parse::<call::PrivacyRequest>()
+                .map_err(|error| wrong(method, error))?;
+            // A reason is a line in Settings: cut, not refused.
+            if let Some(reason) = asked.reason.as_mut() {
+                let trimmed = reason.trim();
+                *reason = trimmed.chars().take(call::PrivacyRequest::REASON).collect();
+            }
+            asked.reason = asked.reason.filter(|reason| !reason.is_empty());
+            Ok(MoreCall::PrivacyRequest(asked))
+        }
+        call::method::PRIVACY_STATE => request
+            .parse::<call::PrivacyState>()
+            .map(MoreCall::PrivacyState)
+            .map_err(|error| wrong(method, error)),
         _ => Err(HostReturn::Unsupported),
     }
 }
@@ -507,6 +530,15 @@ impl MoreCall {
             MoreCall::VoiceIgnoreCall(_) | MoreCall::VoiceDecline(_) => {
                 Some(Capability::VoiceControl)
             }
+            // Whether streamer mode is on is told to every plugin.
+            MoreCall::PrivacyState(_) => None,
+            // Keeping it off shows on stream what it hides: a capability of
+            // its own. Holding it on, or taking the say back, changes only
+            // how the window looks.
+            MoreCall::PrivacyRequest(asked) if asked.on == Some(false) => {
+                Some(Capability::PrivacyOverride)
+            }
+            MoreCall::PrivacyRequest(_) => Some(Capability::UiModify),
             MoreCall::UiLinkOptions(_) => Some(Capability::UiModify),
             MoreCall::PeoplePlatforms(_) => Some(Capability::PeopleRead),
             MoreCall::ComposerReplyPing(_) => Some(Capability::MessagesIntercept),
@@ -588,6 +620,8 @@ impl MoreCall {
             MoreCall::UiOpenPage(_) => None,
             MoreCall::VoiceIgnoreCall(_) => None,
             MoreCall::VoiceDecline(_) => None,
+            MoreCall::PrivacyState(_) => None,
+            MoreCall::PrivacyRequest(_) => None,
             MoreCall::UiLinkOptions(_) => None,
             MoreCall::PeoplePlatforms(_) => None,
             MoreCall::ComposerReplyPing(_) => None,

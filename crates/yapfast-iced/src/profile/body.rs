@@ -1425,6 +1425,9 @@ fn connections<'a>(
         let entry = row![ctx.look.glyph(Icon::Chain, 24, inks.ink2), words]
             .spacing(8)
             .align_y(Alignment::Center);
+        // Streamer mode covers each account, as Discord's Hide Personal
+        // Information hides connections; a click still opens it.
+        let entry = ctx.cover(crate::privacy::Surface::Connections, entry);
         list = list.push(match &connection.url {
             Some(url) => Element::from(
                 button(entry)
@@ -1432,7 +1435,7 @@ fn connections<'a>(
                     .on_press(Message::Link(url.clone(), Point::ORIGIN))
                     .style(|_, _| iced::widget::button::Style::default()),
             ),
-            None => entry.into(),
+            None => entry,
         });
     }
     list.into()

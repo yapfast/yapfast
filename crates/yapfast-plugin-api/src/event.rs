@@ -103,6 +103,9 @@ pub enum EventKind {
     /// a group's call (`group`). Told whether or not the person is on Do Not
     /// Disturb or the plugin ignores the room's calls. `voice.read`.
     CallIncoming,
+    /// Streamer mode came on or went off, or its level or what it covers
+    /// changed: the object `privacy.state` answers. No capability.
+    PrivacyChange,
 }
 
 impl EventKind {
@@ -143,6 +146,7 @@ impl EventKind {
         EventKind::FoldersChange,
         EventKind::ReplyStart,
         EventKind::CallIncoming,
+        EventKind::PrivacyChange,
     ];
 
     /// The name written after `event:` in a manifest.
@@ -183,6 +187,7 @@ impl EventKind {
             EventKind::FoldersChange => "folders_change",
             EventKind::ReplyStart => "reply_start",
             EventKind::CallIncoming => "call_incoming",
+            EventKind::PrivacyChange => "privacy_change",
         }
     }
 

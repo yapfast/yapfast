@@ -354,6 +354,12 @@ a picture) is one such card as a whole; words and buttons alone are a line
 under the message; `indent` (0 to 3) steps a row in from the start, and `center` puts its
 cells in the middle of its width, as a player's buttons sit.
 
+Any cell takes `private`: streamer mode covers it as it covers Yapfast's own
+private things (blurred, as shapes or under a bar, by the level the person
+chose), `true` under the What plugins mark private switch, or a surface's name
+(`dms`, `dm_messages`, `members`, `account`, `notifications`, `servers`,
+`invites`, `connections`) to follow that switch and level instead. A cell under
+the cover still takes clicks; its tooltip shows only while the person peeks.
 Any cell takes a `tooltip`, plain text shown when the pointer rests on it, and
 `end`: the row's cells with `end` sit together at its end, in their order, and
 the rest wrap from its start, so a dialog's Cancel and Delete sit at its right

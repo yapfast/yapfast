@@ -506,6 +506,8 @@ pub mod method {
     pub const VOICE_DECLINE: &str = "voice.decline";
     pub const VOICE_IGNORE_CALL: &str = "voice.ignore_call";
     pub const UI_OPEN_PAGE: &str = "ui.open_page";
+    pub const PRIVACY_REQUEST: &str = "privacy.request";
+    pub const PRIVACY_STATE: &str = "privacy.state";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.

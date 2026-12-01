@@ -133,6 +133,8 @@ pub enum Section {
     Keybinds,
     /// The plugin system: the plugins installed, and running them.
     Plugins,
+    /// What streamer mode covers, how, and when it comes on.
+    StreamerMode,
     About,
 }
 
@@ -183,6 +185,7 @@ impl Section {
             Section::Games => "Game Activity",
             Section::Keybinds => "Keybinds",
             Section::Plugins => "Plugins",
+            Section::StreamerMode => "Streamer Mode",
             Section::About => "About",
         }
     }
@@ -202,6 +205,7 @@ impl Section {
             Section::Games => Icon::Play,
             Section::Keybinds => Icon::Keyboard,
             Section::Plugins => Icon::Plugins,
+            Section::StreamerMode => Icon::EyeOff,
             Section::About => Icon::Help,
         }
     }
@@ -229,6 +233,7 @@ const GROUPS: [(&str, &[Section]); 3] = [
             Section::Games,
             Section::Themes,
             Section::Keybinds,
+            Section::StreamerMode,
             Section::Plugins,
             Section::Advanced,
             Section::About,
@@ -728,6 +733,7 @@ impl<'a> Page<'a> {
             Section::Games => self.games_page(),
             Section::Keybinds => self.keybinds_page(),
             Section::Plugins => self.plugins_page(),
+            Section::StreamerMode => self.streamer_page(),
             Section::About => self.about_page(),
         };
         let line = bar(theme.line, Length::Fill, 1);

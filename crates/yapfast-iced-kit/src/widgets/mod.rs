@@ -102,6 +102,7 @@ pub fn moved_to(event: &iced::Event, cursor: mouse::Cursor) -> Option<Point> {
 mod autoscroll;
 mod colour;
 mod cosmetic;
+pub mod cover;
 mod drag;
 mod fold;
 mod glass;

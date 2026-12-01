@@ -254,17 +254,27 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
     } else {
         0.0
     };
-    let mut message_content = container(crate::message::message_content(ctx, index, look))
-        .width(Length::Fill)
-        .padding(Padding {
-            top: if head || look.first {
-                0.0
-            } else {
-                top_space(look, spacing)
-            },
-            bottom: message_gap,
-            ..Padding::ZERO
-        });
+    // Streamer mode covers what's said in a DM, with who said it.
+    let direct = if aside {
+        ctx.state.aside_room().is_some_and(|room| room.direct)
+    } else {
+        ctx.state.selected_room().is_some_and(|room| room.direct)
+    };
+    let said = crate::message::message_content(ctx, index, look);
+    let said = if direct {
+        ctx.cover(crate::privacy::Surface::DmMessages, said)
+    } else {
+        said
+    };
+    let mut message_content = container(said).width(Length::Fill).padding(Padding {
+        top: if head || look.first {
+            0.0
+        } else {
+            top_space(look, spacing)
+        },
+        bottom: message_gap,
+        ..Padding::ZERO
+    });
     // A theme's row inset (Slint's `row-inset-x`/`-y`): the band and its
     // edges sit that far in from the row, clear of a pane's rim
     // (Bubblegum's), over the message rather than its gap above.

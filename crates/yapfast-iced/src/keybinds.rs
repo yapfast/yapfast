@@ -198,6 +198,10 @@ fn toggled(app: &mut App, action: Action) -> Task<Message> {
             app.requests.push(Request::Changed(Pref::Keybinds));
             Task::none()
         }
+        Action::ToggleStreamerMode => {
+            crate::privacy::toggle(app);
+            Task::none()
+        }
         // A plugin's action: the plugin hears its name, never the keys. A
         // binding whose plugin went away does nothing.
         Action::PluginBinding(id) => {

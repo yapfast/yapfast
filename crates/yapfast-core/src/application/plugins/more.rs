@@ -71,6 +71,59 @@ impl Application {
             .unwrap_or_default()
     }
 
+    /// What running plugins say of streamer mode (`privacy.request`).
+    pub fn plugin_privacy(&self) -> crate::plugins::prefs::PrivacyAsks {
+        self.state
+            .plugin_slots
+            .as_deref()
+            .map(crate::plugins::slots::Slots::privacy_asks)
+            .unwrap_or_default()
+    }
+
+    /// Streamer mode as the window last told it, or off.
+    pub(in crate::application) fn plugin_privacy_state(&self) -> Value {
+        self.plugin_privacy.clone().unwrap_or_else(|| {
+            serde_json::json!({
+                "on": false,
+                "why": [],
+                "surfaces": {},
+                "sounds_silenced": false,
+                "notifications_silenced": false,
+            })
+        })
+    }
+
+    /// The window worked streamer mode out (`state` as `privacy.state`
+    /// answers it): kept, and when it differs from what was told last, the
+    /// plugins subscribed to `privacy_change` are told. The first telling
+    /// says nothing unless it's on.
+    pub fn plugins_privacy(&mut self, state: Value) {
+        if self.plugin_privacy.as_ref() == Some(&state) {
+            return;
+        }
+        let quiet = self.plugin_privacy.is_none() && state["on"] != Value::Bool(true);
+        self.plugin_privacy = Some(state.clone());
+        if quiet
+            || !self.plugins_on()
+            || !self
+                .state
+                .plugins
+                .as_ref()
+                .is_some_and(|plugins| plugins.subscribes(EventKind::PrivacyChange))
+        {
+            return;
+        }
+        let event = envelope(
+            EventKind::PrivacyChange,
+            self.on_screen_network(),
+            None,
+            None,
+            true,
+            state,
+        );
+        self.plugins_observe(event);
+    }
+
     /// A message's picture opened in the viewer, or its video, sound file or
     /// voice message (`kind`) started: the plugins subscribed to
     /// `media_open` are told which, with its address and size.
@@ -458,6 +511,22 @@ impl Application {
                 let effects = self.dispatch(action);
                 (effects, HostReturn::Ok(Value::Bool(true)))
             }
+            MoreCall::PrivacyRequest(asked) => {
+                // Kept with the plugin's other asks, which go when it stops;
+                // the window works streamer mode out from them as it draws.
+                let ask = asked.on.map(|on| crate::plugins::prefs::PrivacyAsk {
+                    on,
+                    reason: asked.reason,
+                });
+                if let Some(slots) = self.state.plugin_slots.as_mut() {
+                    slots.apply(crate::plugins::slots::Output::Pref {
+                        plugin: plugin.to_string(),
+                        pref: crate::plugins::prefs::Pref::Privacy(ask),
+                    });
+                }
+                (Vec::new(), HostReturn::Ok(Value::Bool(true)))
+            }
+            MoreCall::PrivacyState(_) => (Vec::new(), HostReturn::Ok(self.plugin_privacy_state())),
             _ => (
                 Vec::new(),
                 HostReturn::Error {

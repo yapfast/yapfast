@@ -166,11 +166,17 @@ impl<'a> super::View<'a> {
         }
         let select = Some(Message::Side(Event::Select(room.id.clone())));
         let height = room.row_height(theme);
-        let Some((url, palette)) = room.nameplate.as_ref().filter(|_| pointed || room.selected)
-        else {
+        // Streamer mode covers the row's face, name and line; its ground
+        // stays, and the nameplate behind (whose art may say who) goes.
+        let covered = self.cx.privacy.covers(crate::privacy::Surface::Dms);
+        let plate = room
+            .nameplate
+            .as_ref()
+            .filter(|_| (pointed || room.selected) && !covered);
+        let Some((url, palette)) = plate else {
             let row = self.row_face_listed(
                 room.id.clone(),
-                face.into(),
+                self.cx.cover(crate::privacy::Surface::Dms, face),
                 height,
                 room.selected,
                 select,

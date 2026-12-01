@@ -260,6 +260,21 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
                 }),
             ));
         }
+        // Streamer mode by hand, beside the share that may turn it on by
+        // itself; lit while it's on, whatever turned it on.
+        let private = ctx.privacy.on;
+        let label = if private {
+            "Turn off streamer mode"
+        } else {
+            "Turn on streamer mode"
+        };
+        let icon = if private { Icon::EyeOff } else { Icon::Eye };
+        let message = Some(Message::Privacy(crate::privacy::Event::Toggle));
+        buttons = buttons.push(
+            gel(icon, label, private, message.clone()).unwrap_or_else(|| {
+                controls::dock_button(face(icon), label, private, theme, message)
+            }),
+        );
         dock = dock.push(buttons);
     }
     // The buttons plugins add, on a line of their own under Yapfast's, about
