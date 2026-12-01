@@ -550,6 +550,77 @@ impl NamePicture {
 mod tests {
     use super::*;
 
+    /// Each glyph that draws something of `text` set in DM Sans, but
+    /// spaces, with the family of the font it's from.
+    fn drawn_by(text: &str) -> Vec<(String, String)> {
+        crate::tests::install_fonts();
+        let mut system = iced::advanced::graphics::text::font_system()
+            .write()
+            .expect("font system");
+        let system = system.raw();
+        let mut buffer = cosmic_text::Buffer::new(system, cosmic_text::Metrics::new(16.0, 20.0));
+        let attrs =
+            cosmic_text::Attrs::new().family(cosmic_text::Family::Name(crate::fonts::FAMILY));
+        buffer.set_text(system, text, &attrs, cosmic_text::Shaping::Advanced, None);
+        buffer.shape_until_scroll(system, false);
+        let run = buffer.layout_runs().next().expect("a line");
+        run.glyphs
+            .iter()
+            .filter(|glyph| glyph.w > 0.0 && !text[glyph.start..glyph.end].trim().is_empty())
+            .map(|glyph| {
+                let face = system.db().face(glyph.font_id).expect("a face");
+                (
+                    text[glyph.start..glyph.end].to_owned(),
+                    face.families[0].0.clone(),
+                )
+            })
+            .collect()
+    }
+
+    /// An emoji draws Twemoji's picture even where DM Sans has the
+    /// character as text (©, ↔, a keycap's digit): it asks to be an emoji
+    /// with its selector, or is one by default. Without one it stays text.
+    #[test]
+    fn an_emoji_is_twemojis_even_where_the_text_font_has_its_character() {
+        for emoji in ["©️", "®️", "™️", "↔️", "1️⃣", "#️⃣", "*️⃣", "⚽", "☀️", "❤"]
+        {
+            assert_eq!(
+                drawn_by(emoji),
+                [(emoji.to_owned(), TWEMOJI.to_owned())],
+                "{emoji}"
+            );
+        }
+        for text in ["©", "™", "↔", "1", "#"] {
+            assert_eq!(
+                drawn_by(text),
+                [(text.to_owned(), crate::fonts::FAMILY.to_owned())],
+                "{text}"
+            );
+        }
+        // In a line, only the emoji's cluster changes font.
+        let line = drawn_by("a1 1️⃣ ©©️");
+        let families: Vec<_> = line
+            .iter()
+            .map(|(text, family)| (text.as_str(), family == TWEMOJI))
+            .collect();
+        assert_eq!(
+            families,
+            [
+                ("a", false),
+                ("1", false),
+                ("1️⃣", true),
+                ("©", false),
+                ("©️", true)
+            ]
+        );
+        // So the picker has the keycaps, as Discord's does.
+        let mut system = iced::advanced::graphics::text::font_system()
+            .write()
+            .expect("font system");
+        assert!(has_emoji(system.raw(), "1️⃣"));
+        assert!(!has_emoji(system.raw(), "1"));
+    }
+
     #[test]
     fn a_picture_cut_to_cover_keeps_its_middle() {
         // Four columns, red, green, green, blue, made two wide: the cover

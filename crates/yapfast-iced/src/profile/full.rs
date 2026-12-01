@@ -51,9 +51,13 @@ fn list_row<'a>(
     let height = if detail.is_some() { 46.0 } else { 40.0 };
     mouse_area(
         button(
-            row![face, words.width(Length::Fill)]
-                .spacing(12)
-                .align_y(Alignment::Center),
+            container(
+                row![face, words.width(Length::Fill)]
+                    .spacing(12)
+                    .align_y(Alignment::Center),
+            )
+            .height(Length::Fill)
+            .align_y(Alignment::Center),
         )
         .padding([0, 8])
         .height(height)

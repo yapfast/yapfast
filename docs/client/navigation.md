@@ -194,11 +194,16 @@ A server's top: with a banner, the picture with a
 shade over its top and the name and chevron in white on it, the banner
 asked for only while the server is open; Invite people beside the name for
 those who may invite; under it, while the server shows its Boost progress
-bar, the Boost Goal pill (its boosts of 33, filled in pink); and, on a
-server with events or one where this account may create them, the
-"N Events" row, whose menu lists
+bar, the Boost Goal pill (its boosts of 33, filled in pink; in a narrow
+sidebar its count drops "Boosts", then its chevron, before "Boost Goal" is
+cut); then, drawn as channel rows (`sidebar/top.rs`), the Events row on a
+server with events or one where this account may create them, and the
+Server Boosts row for an administrator. Events' menu lists
 each event with "Happening now" or when it starts and where, or "No
-upcoming events" greyed; an event's row does nothing. A verified
+upcoming events" greyed; an event's row does nothing. Server Boosts, and
+Server Boost first in the server's dropdown, open the boosts dialog
+(`sidebar/boosts.rs`): the level, the boosts on a bar to Level 3, what the
+next level takes and each level's perks. A verified
 server's name has Discord's green badge before it
 (`Look::drawn`, an icon in its own colours), a Community server's the
 Community badge, and another at Boost level 1 to 3 has the level, its

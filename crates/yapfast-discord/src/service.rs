@@ -1570,6 +1570,36 @@ impl Discord {
         Ok(messages)
     }
 
+    /// A channel's unread messages for the inbox, oldest first: the oldest
+    /// `limit` after the message `after` (the last one read), or its newest
+    /// `limit` without one; and whether more are unread than those. A
+    /// server's channel, or with [`PRIVATE`] a DM. It reads nothing, and
+    /// keeps nothing of them but their authors' names.
+    pub async fn unreads(
+        &self,
+        guild: &str,
+        channel: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<(Vec<Message>, bool)> {
+        // One more than shown says whether there are more.
+        let values = match after {
+            Some(after) => self.api.after(channel, after, limit + 1).await?,
+            None => self.api.newest(channel, limit + 1).await?,
+        };
+        let more = values.len() > limit;
+        let mut messages = self.learn_authors(guild, &values).await;
+        messages.sort_by_key(Message::order);
+        if more {
+            if after.is_some() {
+                messages.truncate(limit);
+            } else {
+                messages.remove(0);
+            }
+        }
+        Ok((messages, more))
+    }
+
     /// A channel's pinned messages, the latest pinned first: a server's
     /// channel, or with [`PRIVATE`] a DM.
     pub async fn pins(&self, guild: &str, channel: &str) -> Result<Vec<Message>> {
@@ -3053,6 +3083,14 @@ impl Discord {
     pub async fn set_favorite_emojis(&self, favorites: &[String]) -> Result<()> {
         self.api
             .set_frecency_settings(&crate::frecency::write_favorite_emojis(favorites))
+            .await
+    }
+
+    /// Puts the account's favourite stickers (by id) in Discord's settings, as
+    /// its client's star in the sticker picker does.
+    pub async fn set_favorite_stickers(&self, favorites: &[String]) -> Result<()> {
+        self.api
+            .set_frecency_settings(&crate::frecency::write_favorite_stickers(favorites))
             .await
     }
 

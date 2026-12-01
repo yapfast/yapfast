@@ -321,6 +321,8 @@ fn detail_line<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let line = button(
         text(detail)
             .size(13)
+            .height(Length::Fill)
+            .align_y(Alignment::Center)
             .wrapping(text::Wrapping::None)
             .shaping(text::Shaping::Advanced),
     )

@@ -134,6 +134,7 @@ mod thread;
 use yapfast_iced_kit::tile;
 mod timeline;
 mod typing;
+mod unreads;
 mod updates;
 mod uploads;
 mod video;
