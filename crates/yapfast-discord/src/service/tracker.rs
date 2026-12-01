@@ -138,6 +138,10 @@ pub(super) struct Tracker {
     calls: HashMap<String, PrivateCall>,
     /// This account's roles, by server id.
     my_roles: HashMap<String, Vec<String>>,
+    /// This account's `pending` flag per server (membership verification gate).
+    my_pending: HashMap<String, bool>,
+    /// This account's guild member `flags` per server (onboarding completion).
+    my_member_flags: HashMap<String, u64>,
     pub(super) unreads: Unreads,
     /// DMs and group DMs.
     private: Vec<Private>,
@@ -254,6 +258,8 @@ impl Tracker {
             voice_started: Arc::default(),
             calls: HashMap::new(),
             my_roles: HashMap::new(),
+            my_pending: HashMap::new(),
+            my_member_flags: HashMap::new(),
             unreads: Unreads::from_ready(ready),
             private: Vec::new(),
             presences: HashMap::new(),
@@ -695,6 +701,9 @@ impl Tracker {
                     }
                 } else {
                     self.servers.retain(|server| server.id != id);
+                    self.my_roles.remove(id);
+                    self.my_pending.remove(id);
+                    self.my_member_flags.remove(id);
                 }
                 self.voice.retain(|(guild, _), _| guild != id);
                 true
@@ -1975,6 +1984,12 @@ impl Tracker {
             .or_else(|| member["user"]["id"].as_str());
         if user == Some(self.me.as_str()) {
             self.unreads.learn_own_member(guild, member);
+            if let Some(pending) = member["pending"].as_bool() {
+                self.my_pending.insert(guild.to_owned(), pending);
+            }
+            if let Some(flags) = member["flags"].as_u64() {
+                self.my_member_flags.insert(guild.to_owned(), flags);
+            }
         }
         if user == Some(self.me.as_str())
             && let Some(roles) = member["roles"].as_array()
@@ -2081,6 +2096,16 @@ impl Tracker {
         let now = now_ms();
         for server in &self.servers {
             let roles = self.my_roles.get(&server.id).map_or(&[][..], Vec::as_slice);
+            let owner = server.owner_id.as_deref() == Some(self.me.as_str());
+            let member_flags = self.my_member_flags.get(&server.id).copied();
+            let bypass = member_flags
+                .is_some_and(|flags| flags & crate::onboarding::BYPASSES_VERIFICATION != 0);
+            let pending =
+                !owner && !bypass && self.my_pending.get(&server.id).copied().unwrap_or(false);
+            let onboarding_needed = !owner
+                && server.onboarding
+                && member_flags
+                    .is_some_and(|flags| flags & crate::onboarding::COMPLETED_ONBOARDING == 0);
             let timeout = names
                 .timed_out_until(&server.id, &self.me)
                 .filter(|until| *until > now);
@@ -2091,10 +2116,12 @@ impl Tracker {
             let last = last.filter(|last| {
                 Arc::ptr_eq(&last.source, server)
                     && last.listed.marks.roles == roles
+                    && last.listed.marks.pending == pending
+                    && last.listed.marks.onboarding_needed == onboarding_needed
                     && last.timeout == timeout
             });
-            // What the account may do stays while the server, its roles
-            // and its timeout do.
+            // What the account may do stays while the server, its roles,
+            // onboarding/verification state, and its timeout do.
             let listed = match last {
                 Some(last) => {
                     let MarkedServer { server, marks } = last.listed;
@@ -2119,7 +2146,15 @@ impl Tracker {
                         }),
                         None => server.clone(),
                     };
-                    let marks = ServerMarks::new(&server, &self.me, roles, &self.unreads, now);
+                    let marks = ServerMarks::new(
+                        &server,
+                        &self.me,
+                        roles,
+                        pending,
+                        onboarding_needed,
+                        &self.unreads,
+                        now,
+                    );
                     MarkedServer {
                         server,
                         marks: Arc::new(marks),
@@ -2482,6 +2517,45 @@ mod tests {
         // Without `unavailable`, this account left the server.
         tracker.apply(&Event::GuildDelete, &json!({"id": "10"}));
         assert_eq!(listed(&mut tracker), [("Other".into(), false, 1)]);
+    }
+
+    #[test]
+    fn tracks_onboarding_and_pending_verification_through_member_updates() {
+        let ready = json!({
+            "user": {"id": "1", "username": "me"},
+            "guilds": [{
+                "id": "10",
+                "owner_id": "99",
+                "properties": {
+                    "name": "Community",
+                    "features": ["COMMUNITY", "GUILD_ONBOARDING", "GUILD_ONBOARDING_HAS_PROMPTS", "MEMBER_VERIFICATION_GATE_ENABLED"]
+                }
+            }],
+            "merged_members": [[{
+                "user_id": "1",
+                "roles": [],
+                "pending": true,
+                "flags": 0
+            }]]
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        let first = tracker.snapshot();
+        assert!(first.servers[0].marks.pending);
+        assert!(first.servers[0].marks.onboarding_needed);
+
+        tracker.apply(
+            &Event::GuildMemberUpdate,
+            &json!({
+                "guild_id": "10",
+                "user": {"id": "1"},
+                "roles": ["20"],
+                "pending": false,
+                "flags": crate::onboarding::COMPLETED_ONBOARDING
+            }),
+        );
+        let updated = tracker.snapshot();
+        assert!(!updated.servers[0].marks.pending);
+        assert!(!updated.servers[0].marks.onboarding_needed);
     }
 
     #[test]

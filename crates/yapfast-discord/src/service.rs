@@ -3496,6 +3496,45 @@ impl Discord {
         self.api.redeem_gift_code(code, channel).await.map(drop)
     }
 
+    /// A server's onboarding prompts and options.
+    pub async fn guild_onboarding(&self, guild: &str) -> Result<crate::onboarding::Onboarding> {
+        let answer = self.api.guild_onboarding(guild).await?;
+        Ok(crate::onboarding::Onboarding::parse(&answer))
+    }
+
+    /// Submits this account's onboarding answers for `guild`.
+    pub async fn submit_onboarding(
+        &self,
+        guild: &str,
+        responses: &[String],
+        prompts_seen: &std::collections::HashMap<String, u64>,
+        responses_seen: &std::collections::HashMap<String, u64>,
+        update: bool,
+    ) -> Result<()> {
+        let body = crate::onboarding::responses_body(responses, prompts_seen, responses_seen);
+        self.api.submit_onboarding(guild, update, &body).await
+    }
+
+    /// A server's membership verification form (rules / questions).
+    pub async fn member_verification(
+        &self,
+        guild: &str,
+    ) -> Result<crate::onboarding::VerificationForm> {
+        let answer = self.api.member_verification(guild).await?;
+        Ok(crate::onboarding::VerificationForm::parse(&answer))
+    }
+
+    /// Submits this account's completed membership verification form for `guild`.
+    pub async fn submit_member_verification(
+        &self,
+        guild: &str,
+        version: Option<&str>,
+        fields: &[crate::onboarding::VerificationField],
+    ) -> Result<()> {
+        let body = crate::onboarding::verification_body(version, fields);
+        self.api.submit_member_verification(guild, &body).await
+    }
+
     /// What authorizing the application `request` names would do; see
     /// [`Api::oauth_preview`].
     pub async fn oauth_preview(&self, request: &oauth::Request) -> Result<oauth::Preview> {

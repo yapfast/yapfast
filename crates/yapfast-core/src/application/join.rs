@@ -194,16 +194,7 @@ impl Application {
             }
         };
         if joined.form {
-            // The server lists once Discord sends it, and the dialog stays
-            // to send the form to the web app.
-            join.form = Some(match discord::parse_room(&joined.room) {
-                Some((guild, channel)) => {
-                    format!("https://discord.com/channels/{guild}/{channel}")
-                }
-                None => "https://discord.com/app".into(),
-            });
-            self.pending_open = Some(joined.room);
-            return vec![];
+            self.pending_onboarding = Some(joined.server.clone());
         }
         self.open_joined(&joined.server, joined.room)
     }

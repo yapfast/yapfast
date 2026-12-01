@@ -562,6 +562,12 @@ pub struct ChatServer {
     /// A Discord Community server, whose channel list opens Browse
     /// Channels.
     pub community: bool,
+    /// Server onboarding is enabled with prompts (`GUILD_ONBOARDING_HAS_PROMPTS`).
+    pub onboarding: bool,
+    /// This account has not yet completed the server's onboarding prompts.
+    pub onboarding_needed: bool,
+    /// This account is still pending membership verification (rules gate).
+    pub pending_verification: bool,
     /// The room id of its inactive (AFK) voice channel, which the rail
     /// leaves out of who is in voice, as Discord's server list does.
     pub afk_channel: Option<String>,
@@ -2796,6 +2802,80 @@ pub struct JoinedServer {
     pub form: bool,
 }
 
+/// What Discord returned for a server's onboarding and/or membership
+/// verification flow.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OnboardingData {
+    pub prompts: Vec<OnboardingPrompt>,
+    pub responses: Vec<String>,
+    pub verification: Option<VerificationForm>,
+}
+
+/// One onboarding question presented by a server.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OnboardingPrompt {
+    pub id: String,
+    pub title: String,
+    pub single_select: bool,
+    pub required: bool,
+    pub in_onboarding: bool,
+    pub options: Vec<OnboardingOption>,
+}
+
+/// One selectable answer to an [`OnboardingPrompt`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OnboardingOption {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub emoji: Option<ShownEmoji>,
+}
+
+/// A server's membership verification / rules screening form.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct VerificationForm {
+    pub version: Option<String>,
+    pub description: Option<String>,
+    pub fields: Vec<VerificationField>,
+}
+
+/// One field of a server's membership verification form.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerificationField {
+    pub kind: VerificationKind,
+    pub label: String,
+    pub required: bool,
+    pub values: Vec<String>,
+    pub choices: Vec<String>,
+    pub answer: Option<VerificationAnswer>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VerificationKind {
+    Terms,
+    TextInput,
+    Paragraph,
+    MultipleChoice,
+    Other(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VerificationAnswer {
+    Terms(bool),
+    Text(String),
+    Choice(usize),
+}
+
+/// Onboarding answers sent back to Discord when submitting.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OnboardingSubmission {
+    pub responses: Vec<String>,
+    pub prompts_seen: Vec<(String, u64)>,
+    pub responses_seen: Vec<(String, u64)>,
+    /// True when updating existing answers (`PUT`) rather than initial onboarding (`POST`).
+    pub update: bool,
+}
+
 /// What a Discord server's scheduled event shows from its link.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EventPreview {
@@ -3205,6 +3285,20 @@ pub enum DiscordCommand {
         tags: Vec<String>,
         body: String,
         files: Vec<OutgoingFile>,
+    },
+    /// Load a Discord server's onboarding prompts and/or membership
+    /// verification form; [`Event::OnboardingLoaded`] follows.
+    LoadOnboarding {
+        server: String,
+        prompts: bool,
+        verification: bool,
+    },
+    /// Submit onboarding answers and/or membership verification form for a
+    /// Discord server; [`Event::OnboardingSubmitted`] follows.
+    SubmitOnboarding {
+        server: String,
+        onboarding: Option<Box<OnboardingSubmission>>,
+        verification: Option<Box<VerificationForm>>,
     },
     /// Look for messages a search box's `query`, filters and all, finds: in
     /// a Discord DM, by its room id, or a server, by its server id; a page
@@ -4939,6 +5033,16 @@ pub enum Event {
     ServerJoined {
         code: String,
         result: Result<JoinedServer, String>,
+    },
+    /// What [`DiscordCommand::LoadOnboarding`] fetched for `server`.
+    OnboardingLoaded {
+        server: String,
+        result: Result<OnboardingData, String>,
+    },
+    /// Whether [`DiscordCommand::SubmitOnboarding`] succeeded for `server`.
+    OnboardingSubmitted {
+        server: String,
+        result: Result<(), String>,
     },
     /// What the scheduled event [`DiscordCommand::ResolveEvent`] looked
     /// up by its id shows, or why Discord showed nothing.

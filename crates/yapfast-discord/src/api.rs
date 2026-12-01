@@ -1556,6 +1556,36 @@ impl Api {
             .await
     }
 
+    /// A server's onboarding prompts and options (`GET /guilds/{id}/onboarding`).
+    pub async fn guild_onboarding(&self, guild: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/onboarding");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Submits this account's onboarding answers (`POST` on initial onboarding,
+    /// `PUT` when updating answers later).
+    pub async fn submit_onboarding(&self, guild: &str, update: bool, body: &Value) -> Result<()> {
+        let path = format!("/guilds/{guild}/onboarding-responses");
+        let method = if update { Method::PUT } else { Method::POST };
+        self.empty(with_json(self.request(method, &path), body))
+            .await
+    }
+
+    /// A server's membership verification / rules form
+    /// (`GET /guilds/{id}/member-verification?with_guild=false`).
+    pub async fn member_verification(&self, guild: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/member-verification?with_guild=false");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Submits this account's membership verification form
+    /// (`PUT /guilds/{id}/requests/@me`).
+    pub async fn submit_member_verification(&self, guild: &str, body: &Value) -> Result<()> {
+        let path = format!("/guilds/{guild}/requests/@me");
+        self.empty(with_json(self.request(Method::PUT, &path), body))
+            .await
+    }
+
     /// Turns a confirmation into the token a request held back for
     /// two-factor authentication goes again with: `data` is the code, the
     /// password or the backup code, by `method`.

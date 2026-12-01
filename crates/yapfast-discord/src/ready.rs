@@ -200,6 +200,14 @@ pub struct Server {
     /// [`crate::marked::MarkedServer::follows_only`].
     #[serde(default)]
     pub community: bool,
+    /// Server onboarding is active with prompts (`GUILD_ONBOARDING` and
+    /// `GUILD_ONBOARDING_HAS_PROMPTS`).
+    #[serde(default)]
+    pub onboarding: bool,
+    /// Membership verification / rules screening is enabled
+    /// (`MEMBER_VERIFICATION_GATE_ENABLED`).
+    #[serde(default)]
+    pub member_verification: bool,
     /// Its invites are paused with no end, a feature it lists as
     /// `INVITES_DISABLED`; see [`Server::invites_paused`].
     #[serde(default)]
@@ -1577,6 +1585,8 @@ pub fn server(guild: &Value) -> Option<Server> {
         forwarding_disabled: has("FORWARDING_DISABLED"),
         verified: has("VERIFIED") || has("PARTNERED"),
         community: has("COMMUNITY"),
+        onboarding: has("GUILD_ONBOARDING") && has("GUILD_ONBOARDING_HAS_PROMPTS"),
+        member_verification: has("MEMBER_VERIFICATION_GATE_ENABLED"),
         invites_disabled: has("INVITES_DISABLED"),
         invites_paused_until: crate::server_settings::parse_incidents(
             if guild["incidents_data"].is_null() {

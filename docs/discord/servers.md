@@ -234,8 +234,29 @@ refusal in the dialog.
 
 The in-app join stays in the code, unreached: `POST /invites/{code}` with
 `{"session_id": ...}` and Discord's `X-Context-Properties`, its captcha,
-its refusals, and a server form (`show_verification_form`) sent to
-Discord's web app (`application/join.rs`, `invite.rs`).
+and its refusals (`application/join.rs`, `invite.rs`).
+
+## Server onboarding and membership verification
+
+When a server enables onboarding prompts (`GUILD_ONBOARDING` and
+`GUILD_ONBOARDING_HAS_PROMPTS`) and this account's guild member flags lack
+`COMPLETED_ONBOARDING` (`1 << 1`), or when its member record is still
+`pending` under `MEMBER_VERIFICATION_GATE_ENABLED`, opening the server opens
+the onboarding and membership verification flow in place of the conversation
+(`yapfast-discord/src/onboarding.rs`, `application/onboarding.rs`,
+`yapfast-iced/src/onboarding.rs`).
+
+- `GET /guilds/{id}/onboarding` loads the server's prompts and options;
+  `POST /guilds/{id}/onboarding-responses` submits initial answers (or `PUT`
+  when re-editing answers later via Browse Channels → Questions) with
+  `onboarding_responses`, `onboarding_prompts_seen`, and
+  `onboarding_responses_seen`.
+- `GET /guilds/{id}/member-verification?with_guild=false` loads the server's
+  rules and verification fields (`TERMS`, `TEXT_INPUT`, `PARAGRAPH`,
+  `MULTIPLE_CHOICE`), and `PUT /guilds/{id}/requests/@me` submits the filled
+  form so Discord clears `pending` via `GUILD_MEMBER_UPDATE`.
+- Dismissing the flow keeps a banner above the server's channels so the user
+  can reopen and complete it at any time.
 
 ## Event links
 
