@@ -1631,6 +1631,11 @@ pub struct Cell {
     /// the tree is checked, never read from a plugin.
     #[serde(skip)]
     pub emoji_pictures: Vec<String>,
+    /// Streamer mode covers it: `true` as what plugins mark private, or a
+    /// surface's name ([`PRIVATE_SURFACES`]) to follow that surface's
+    /// switch and level; `false` or none leaves it as it is.
+    #[serde(default, deserialize_with = "private_cover")]
+    pub private: Option<String>,
 }
 
 /// One custom emoji named in a text by Discord's markup: where its markup
@@ -1667,11 +1672,6 @@ pub fn emoji_markup(text: &str) -> Vec<EmojiMarkup> {
         from = end;
     }
     found
-    /// Streamer mode covers it: `true` as what plugins mark private, or a
-    /// surface's name ([`PRIVATE_SURFACES`]) to follow that surface's
-    /// switch and level; `false` or none leaves it as it is.
-    #[serde(default, deserialize_with = "private_cover")]
-    pub private: Option<String>,
 }
 
 /// The surfaces a cell's `private` may name, as streamer mode's settings
