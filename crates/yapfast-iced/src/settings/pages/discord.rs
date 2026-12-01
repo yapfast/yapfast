@@ -1,5 +1,5 @@
-//! Discord: the linked account, the settings Discord keeps for it and
-//! the blocked accounts.
+//! Discord: the linked account, the settings Discord keeps for it, and
+//! the blocked and ignored accounts.
 
 use iced::{
     Alignment, Element, Length,
@@ -75,90 +75,120 @@ impl<'a> Page<'a> {
             self.cx.layout.hide_blocked,
             Pref::HideBlocked,
         ));
-        let blocked = &state.discord_blocked;
-        if !blocked.is_empty() {
-            let raised = theme.raised;
-            let count = blocked.len();
-            let mut list = column![
-                row![
-                    self.cx
-                        .look
-                        .glyph(Icon::Ban, 20, theme.secondary)
-                        .boxed(40)
-                        .style(move |_| crate::style::rounded(raised, 20)),
-                    column![
-                        text("Blocked accounts")
-                            .size(16)
-                            .font(crate::fonts::SEMIBOLD)
-                            .color(theme.text),
-                        text(format!(
-                            "{count} {}",
-                            if count == 1 { "account" } else { "accounts" }
-                        ))
-                        .size(14)
-                        .color(theme.secondary)
-                    ]
-                    .spacing(2)
-                ]
-                .spacing(12)
-                .padding(iced::Padding {
-                    top: 8.0,
-                    ..iced::Padding::ZERO
-                })
-                .align_y(Alignment::Center)
-            ]
-            .spacing(8);
-            let mut people = column![];
-            for person in blocked.iter().take(settings.blocked_shown) {
-                let mut names = column![
-                    text(person.name.as_str())
-                        .size(16)
-                        .font(crate::fonts::SEMIBOLD)
-                        .color(theme.text)
-                        .wrapping(text::Wrapping::None)
-                ]
-                .spacing(2);
-                if let Some(username) = person.username.as_deref() {
-                    names = names.push(
-                        text(username)
-                            .size(14)
-                            .color(theme.secondary)
-                            .wrapping(text::Wrapping::None),
-                    );
-                }
-                people = people.push(
-                    row![
-                        self.cx
-                            .avatar(person.avatar.as_deref(), &person.name, 40.0, 20.0, 1.0),
-                        container(names).width(Length::Fill).clip(true),
-                        action(
-                            theme,
-                            "Unblock",
-                            Kind::Plain,
-                            Some(account_message(AccountEvent::Unblock(person.id.clone()))),
-                        )
-                        .small()
-                    ]
-                    .spacing(12)
-                    .padding([6, 0])
-                    .align_y(Alignment::Center),
-                );
-            }
-            list = list.push(people);
-            if count > settings.blocked_shown {
-                let more = format!("See {} more", count - settings.blocked_shown);
-                list = list.push(Element::from(
-                    action(
-                        theme,
-                        more,
-                        Kind::Ghost,
-                        Some(account_message(AccountEvent::MoreBlocked)),
-                    )
-                    .small(),
-                ));
-            }
-            parts.push(list.into());
+        if !state.discord_blocked.is_empty() {
+            parts.push(self.account_list(
+                Icon::Ban,
+                "Blocked accounts",
+                &state.discord_blocked,
+                settings.blocked_shown,
+                "Unblock",
+                AccountEvent::Unblock,
+                AccountEvent::MoreBlocked,
+            ));
+        }
+        if !state.discord_ignored_list.is_empty() {
+            parts.push(self.account_list(
+                Icon::EyeOff,
+                "Ignored accounts",
+                &state.discord_ignored_list,
+                settings.ignored_shown,
+                "Stop ignoring",
+                AccountEvent::Unignore,
+                AccountEvent::MoreIgnored,
+            ));
         }
         form::page(parts)
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "shared list layout for blocked and ignored accounts"
+    )]
+    fn account_list(
+        self,
+        icon: Icon,
+        title: &'static str,
+        people_list: &'a [yapfast_core::chat::Blocked],
+        shown: usize,
+        button_label: &'static str,
+        on_action: fn(String) -> AccountEvent,
+        on_more: AccountEvent,
+    ) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        let raised = theme.raised;
+        let count = people_list.len();
+        let mut list = column![
+            row![
+                self.cx
+                    .look
+                    .glyph(icon, 20, theme.secondary)
+                    .boxed(40)
+                    .style(move |_| crate::style::rounded(raised, 20)),
+                column![
+                    text(title)
+                        .size(16)
+                        .font(crate::fonts::SEMIBOLD)
+                        .color(theme.text),
+                    text(format!(
+                        "{count} {}",
+                        if count == 1 { "account" } else { "accounts" }
+                    ))
+                    .size(14)
+                    .color(theme.secondary)
+                ]
+                .spacing(2)
+            ]
+            .spacing(12)
+            .padding(iced::Padding {
+                top: 8.0,
+                ..iced::Padding::ZERO
+            })
+            .align_y(Alignment::Center)
+        ]
+        .spacing(8);
+        let mut people = column![];
+        for person in people_list.iter().take(shown) {
+            let mut names = column![
+                text(person.name.as_str())
+                    .size(16)
+                    .font(crate::fonts::SEMIBOLD)
+                    .color(theme.text)
+                    .wrapping(text::Wrapping::None)
+            ]
+            .spacing(2);
+            if let Some(username) = person.username.as_deref() {
+                names = names.push(
+                    text(username)
+                        .size(14)
+                        .color(theme.secondary)
+                        .wrapping(text::Wrapping::None),
+                );
+            }
+            people = people.push(
+                row![
+                    self.cx
+                        .avatar(person.avatar.as_deref(), &person.name, 40.0, 20.0, 1.0),
+                    container(names).width(Length::Fill).clip(true),
+                    action(
+                        theme,
+                        button_label,
+                        Kind::Plain,
+                        Some(account_message(on_action(person.id.clone()))),
+                    )
+                    .small()
+                ]
+                .spacing(12)
+                .padding([6, 0])
+                .align_y(Alignment::Center),
+            );
+        }
+        list = list.push(people);
+        if count > shown {
+            let more = format!("See {} more", count - shown);
+            list = list.push(Element::from(
+                action(theme, more, Kind::Ghost, Some(account_message(on_more))).small(),
+            ));
+        }
+        list.into()
     }
 }

@@ -79,17 +79,19 @@ starts one. Yapfast opens it once its CHANNEL_CREATE lists it.
 
 "Friends", at the top of the DM list, opens the friends list in place of the
 conversation. It lists the account's friends from READY's relationships by
-name, each with their status dot and custom status or activity, under two tabs
-in the header: Online, for those online, idle or on do not disturb, and All. A
-search field filters it by name, and "Add Friend" in the header selects a tab
+name, each with their status dot and custom status or activity, under Online
+(for those online, idle or on do not disturb), All, Pending (which goes to the
+requests screen) and Blocked (which lists blocked accounts with search and
+Unblock). A
+search field filters the list by name, and "Add Friend" in the header selects a tab
 of that name, a pill tinted with the accent, and shows the add-friend page in
 place of the list: a title, and the username with "Send Friend Request" at the
-right in one 58px box. A Pending tab goes to the requests screen. The other
+right in one 58px box. The other
 tabs close the page, as does going to a conversation, a server or the requests
 screen (the core drops `add_friend` when the screen changes); where the
 friends list isn't showing, Add Friend opens the dialog. A button at the
 header's end starts a new group DM, as the pen does. Under it a note, "Looking
-for accounts you've blocked or ignored?", links to the settings and can be
+for accounts you've blocked or ignored?", opens the Discord settings page and can be
 closed. Each row has a message button and, beside it, a kebab that opens the
 friend's menu. Discord sends presence for friends in READY_SUPPLEMENTAL's
 `merged_presences` and in PRESENCE_UPDATE, so the list keeps up with them.
@@ -156,12 +158,14 @@ doesn't let a client send many requests quickly, and Yapfast only sends one when
 the person clicks. Requests Discord took for spam are listed too, marked
 "Maybe spam".
 
-Those this account blocked are listed at the end of Settings, Discord, as
-Discord's client lists them under Ignore & Block: "Blocked accounts" with
-the count, then each by avatar, name and, under a display name, username,
-five at first and five more with each "See N more". It comes from READY's
-relationships of type 2, kept current as above, and shows only while
-someone is blocked. Unblock on a row is the menu's `DELETE`.
+Those this account blocked or ignored are listed at the end of Settings, Discord, as
+Discord's client lists them under Ignore & Block: "Blocked accounts" and
+"Ignored accounts", each with the count, then each person by avatar, name and,
+under a display name, username, five at first and five more with each "See N
+more". Blocked accounts come from READY's relationships of type 2 and ignored
+accounts from relationships with `user_ignored`, kept current as above; each
+section shows only while it isn't empty. Unblock and Stop ignoring on a row
+send the same `DELETE` requests as the context menu.
 
 ## A DM's menu
 

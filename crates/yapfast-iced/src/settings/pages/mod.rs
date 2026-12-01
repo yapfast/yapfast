@@ -126,6 +126,8 @@ pub enum AccountEvent {
     Unlink,
     Unblock(String),
     MoreBlocked,
+    Unignore(String),
+    MoreIgnored,
     Open(&'static str),
 }
 

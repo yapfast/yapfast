@@ -595,6 +595,19 @@ impl Application {
                 .collect();
             self.state.people_changed();
         }
+        if changed(|a, b| Arc::ptr_eq(&a.ignored_list, &b.ignored_list)) {
+            self.state.discord_ignored_list = snapshot
+                .ignored_list
+                .iter()
+                .map(|ignored| chat::Blocked {
+                    id: ignored.user_id.clone(),
+                    name: ignored.name.clone(),
+                    username: ignored.username.clone(),
+                    avatar: Some(ignored.avatar.clone()),
+                })
+                .collect();
+            self.state.people_changed();
+        }
         if changed(|a, b| Arc::ptr_eq(&a.favorites, &b.favorites)) {
             self.state.channel_favorites = snapshot
                 .favorites
@@ -879,6 +892,7 @@ impl Application {
         self.state.discord_friends = Arc::default();
         self.state.discord_blocked.clear();
         self.state.discord_ignored = Arc::default();
+        self.state.discord_ignored_list.clear();
         self.state.recent_mentions = Arc::default();
         self.state.recent_mentions_query = None;
         self.forget_activity_feed();
