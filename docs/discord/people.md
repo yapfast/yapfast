@@ -103,10 +103,11 @@ its tooltip. Clicking it goes to the channel without joining it. It comes from
 the voice states the channel list already keeps, so it shows only servers both
 share and channels this account sees. DM calls stay out, as in Discord.
 
-When the friends page is at least 1000px wide, Active Now sits in a 360px
-column at its right, as on Discord's friends page, and the list keeps to the
-left of it. Its cards follow Discord's NowPlayingViewStore: friends in one
-server's voice channel share a card, then those in one game party (the
+In a window wider than 1200px, Active Now sits in a column at the friends
+page's right, taking 30% of the page, from 360px to 420px, as on Discord's,
+and the list keeps to the left of it; in a narrower window it isn't shown.
+Its cards follow Discord's NowPlayingViewStore: friends in one server's voice
+channel share a card, then those in one game party (the
 activity's `party.id`), and every other friend has their own; two friends
 playing one game apart get two cards. Each counts by their first activity,
 which gives a card when Discord can name it: Spotify, a Twitch or YouTube

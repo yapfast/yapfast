@@ -6,6 +6,8 @@
 
 #[cfg(feature = "desktop")]
 mod autostart;
+#[cfg(feature = "desktop")]
+mod blur;
 mod build_info;
 #[cfg(feature = "desktop")]
 mod copy;

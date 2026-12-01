@@ -279,7 +279,9 @@ impl App {
         let (width, height) = (size.0 as f32, size.1 as f32);
         let layout = crate::layout::Layout::open(client.root(), &crate::build().version);
         let themes = Themes::at_start(client.root(), &layout, size);
-        let theme = themes.shown();
+        let shown = themes.shown();
+        let see = layout.see_through.with_theme(themes.window(&shown.id));
+        let theme = shown.see_through(see.clear());
         crate::fonts::set_default_family(view::body_family(&theme));
         let theme_icons = themes.icons(&theme.id);
         crate::themes::register_cue_handler();

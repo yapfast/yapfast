@@ -1181,10 +1181,8 @@ pub fn gel_call_button<'a>(
     };
     // In the button's own ink even where the icon pack keeps colours: a
     // gel-blue glyph would sink into the gel.
-    let face = ctx
-        .look
-        .tinted_glyph(icon, glyph, ink)
-        .boxed(Length::Fill)
+    let face = iced::widget::container(ctx.look.device_glyph(icon, glyph, ink, true))
+        .center(Length::Fill)
         .width(size.0.into())
         .height(size.1);
     let gel = gel_button(ctx, face, size.1 / 2.0, tone, 0.0, false)?;
@@ -1630,37 +1628,46 @@ fn draw_overlay(
 ) {
     overlay_shapes(overlay, bounds, elapsed, runs, &mut |shape| match shape {
         Shape::Quad(at, colour, radius) => quad(renderer, at, colour, radius),
-        Shape::Grain { phase, colour } => {
-            // One noise picture a phase, tiled: a frame of grain is a few
-            // pictures, not 1,600 scattered specks (each its own damaged
-            // region, the whole window drawn again for each).
-            let tile = grain_tile(phase, colour);
-            let side = GRAIN_SIDE as f32;
-            let across = (bounds.width / side).ceil() as usize;
-            let down = (bounds.height / side).ceil() as usize;
-            iced::advanced::Renderer::with_layer(renderer, bounds, |renderer| {
-                use iced::advanced::image::Renderer as _;
-                for y in 0..down {
-                    for x in 0..across {
-                        let at = Rectangle::new(
-                            Point::new(bounds.x + x as f32 * side, bounds.y + y as f32 * side),
-                            Size::new(side, side),
-                        );
-                        renderer.draw_image(
-                            iced::advanced::image::Image {
-                                handle: tile.clone(),
-                                filter_method: iced::advanced::image::FilterMethod::Nearest,
-                                rotation: iced::Radians(0.0),
-                                border_radius: Default::default(),
-                                opacity: 1.0,
-                                snap: true,
-                            },
-                            at,
-                            at,
-                        );
-                    }
-                }
-            });
+        Shape::Grain { phase, colour } => grain_at(renderer, bounds, phase, colour),
+    });
+}
+
+/// Still grain over `bounds` in `colour`, as a theme's grain overlay draws
+/// it: for the see-through window's frost.
+pub fn grain(renderer: &mut iced::Renderer, bounds: Rectangle, colour: Color) {
+    grain_at(renderer, bounds, 0, colour);
+}
+
+/// One phase of grain, tiled over `bounds`.
+fn grain_at(renderer: &mut iced::Renderer, bounds: Rectangle, phase: u32, colour: Color) {
+    // One noise picture a phase, tiled: a frame of grain is a few
+    // pictures, not 1,600 scattered specks (each its own damaged
+    // region, the whole window drawn again for each).
+    let tile = grain_tile(phase, colour);
+    let side = GRAIN_SIDE as f32;
+    let across = (bounds.width / side).ceil() as usize;
+    let down = (bounds.height / side).ceil() as usize;
+    iced::advanced::Renderer::with_layer(renderer, bounds, |renderer| {
+        use iced::advanced::image::Renderer as _;
+        for y in 0..down {
+            for x in 0..across {
+                let at = Rectangle::new(
+                    Point::new(bounds.x + x as f32 * side, bounds.y + y as f32 * side),
+                    Size::new(side, side),
+                );
+                renderer.draw_image(
+                    iced::advanced::image::Image {
+                        handle: tile.clone(),
+                        filter_method: iced::advanced::image::FilterMethod::Nearest,
+                        rotation: iced::Radians(0.0),
+                        border_radius: Default::default(),
+                        opacity: 1.0,
+                        snap: true,
+                    },
+                    at,
+                    at,
+                );
+            }
         }
     });
 }
@@ -3703,7 +3710,11 @@ impl Under {
             // A glass pane's ground is the glass's own, laid over the art;
             // a solid ground under it would hide the art at the rounded
             // corners.
-            ground: !(glass || bare_header || bare_label || bare_composer),
+            // See-through, the panes' grounds are laid once, as the stock
+            // look lays them (`see_through`): a package's under them too
+            // would stack, window over pane over list, to near solid.
+            ground: !(glass || bare_header || bare_label || bare_composer)
+                && (ctx.look.theme.clear <= 0.0 || !window_pane(surface)),
         })
     }
 }
@@ -3718,6 +3729,26 @@ pub fn surface_content_index(ctx: crate::ctx::Ctx<'_>, surface: ArtSurface) -> O
             + usize::from(under.glass)
             + usize::from(under.ground)
     })
+}
+
+/// A surface the window's panes are, whose ground the see-through window
+/// lays once itself; what rises over them (Settings, cards, menus,
+/// popouts) keeps its own.
+fn window_pane(surface: ArtSurface) -> bool {
+    matches!(
+        surface,
+        ArtSurface::Window
+            | ArtSurface::Rail
+            | ArtSurface::Sidebar
+            | ArtSurface::Chat
+            | ArtSurface::Members
+            | ArtSurface::Account
+            | ArtSurface::ProfilePane
+            | ArtSurface::Header
+            | ArtSurface::Footer
+            | ArtSurface::Call
+            | ArtSurface::Aside
+    )
 }
 
 pub fn surface<'a>(
@@ -3748,6 +3779,14 @@ pub fn surface<'a>(
     // Put the effective theme ground below art and content. When no package
     // paint exists, `surface_paint` is exactly the prior Wired solid.
     let background = ctx.look.theme.surface_paint(surface.ground());
+    // What rises over a see-through window (Settings, cards, dialogs)
+    // stays solid on a ground the window's panes fade.
+    let background = match background {
+        Background::Color(colour) if !window_pane(surface) => {
+            Background::Color(ctx.look.theme.risen(colour))
+        }
+        background => background,
+    };
     // Inside a floating pane the ground takes the corners it shares with
     // the pane, as Slint's pane clips it.
     // A message's hover bar floats over the rows inside the conversation's

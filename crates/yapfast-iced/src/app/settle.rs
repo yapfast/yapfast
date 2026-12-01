@@ -163,6 +163,7 @@ impl App {
         if self.follow_protected() {
             tasks.push(self.settle_pass());
         }
+        self.theme.reduced_motion = self.layout.reduced_motion();
         let videos = self
             .win
             .settings
@@ -230,6 +231,7 @@ impl App {
                         tasks.push(crate::window_bar::choose_title_bar(self, system));
                     }
                     Request::DiscordBar(on) => crate::window_bar::show_discord_bar(self, on),
+                    Request::SeeThrough => tasks.push(self.see_through_changed()),
                     Request::LookForUpdates(announce) => {
                         crate::updates::look_for_updates(self, announce);
                     }
@@ -335,7 +337,12 @@ impl App {
             Pref::Idle => crate::away::idle_setting_changed(self),
             Pref::Theme => {
                 self.shown_protected = self.protected();
+                let before = self.theme.id.clone();
                 self.show_wanted_theme();
+                // Another theme may bring its own window look.
+                if self.theme.id != before {
+                    task = self.see_through_changed();
+                }
             }
             Pref::DesktopIcon(target) => task = self.change_desktop_icon(target),
             Pref::Noise => {

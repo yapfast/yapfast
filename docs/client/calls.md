@@ -56,7 +56,8 @@ The call's views and what they do are in `call/`.
   the account panel and the call stage.
 - The controls under the stage, in this order: mute and
   deafen (each with its device menu), the camera, Go Live, the soundboard,
-  and leave.
+  and leave. The mute and deafen glyphs draw their strike-through as
+  their state changes, both here and on the account panel.
 - The device menus (`call/popups/`: the device menus, the share menu,
   the soundboard and someone's voice menu each a file): the device to use (one chosen that
   went away shows as not connected), its volume, which plays while it's
@@ -105,8 +106,11 @@ The call's views and what they do are in `call/`.
 - The dock (`call/dock.rs`) at the sidebar's foot: the connection's state
   and the call's time, the channel line (underlined under the pointer)
   that shows the call, noise suppression's toggle, which turns back on the
-  kind last used, leave, and while sharing its state with a stop; the
-  soundboard, camera and Go Live buttons; an error with Dismiss.
+  kind last used, leave; who else is in the call, up to eight rows then
+  "and N more", each a click from their card and a right click from their
+  voice menu (Yapfast's own list, not Discord's; see `docs/discord/voice.md`);
+  while sharing its state with a stop; the soundboard, camera and Go Live
+  buttons; an error with Dismiss.
 - The connection's details (`call/details.rs`): once the call measures
   its connection, its signal (the
   dock's, and the header's in the call's conversation) shows the last ping
