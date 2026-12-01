@@ -444,9 +444,6 @@ pub struct HookRequest {
 /// What a plugin answers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-// The subject is the hook's whole payload; boxing it would put every step of
-// every chain through the heap for a lint's sake.
-#[allow(clippy::large_enum_variant)]
 #[allow(
     clippy::large_enum_variant,
     reason = "one answer per chain step, made and read once: a boxed subject would cost every reader a dereference for nothing"
