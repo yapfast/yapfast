@@ -1544,7 +1544,10 @@ impl AppState {
     }
 
     pub fn can_attach(&self) -> bool {
-        self.can_write() && !self.preview && self.staged().len() < chat::MAX_FILES
+        self.can_write()
+            && self.selected_room().is_some_and(|room| room.can_attach)
+            && !self.preview
+            && self.staged().len() < chat::MAX_FILES
     }
 
     /// Why files dropped on the window can't go with the next message, if
@@ -5441,21 +5444,23 @@ impl Application {
     /// not use greyed as Discord's does; everything else uses
     /// [`Application::usable_emoji`].
     pub fn emoji_sets(&self) -> Vec<chat::EmojiSet> {
+        self.emoji_sets_for(self.state.selected.as_deref())
+    }
+
+    /// Each server's custom emoji, each saying whether this account may use
+    /// it in `room`.
+    pub fn emoji_sets_for(&self, room: Option<&str>) -> Vec<chat::EmojiSet> {
         #[cfg(feature = "discord")]
         if let Some(snapshot) = &self.discord {
-            let here = self
-                .state
-                .selected
-                .as_deref()
-                .and_then(discord::parse_room)
-                .map(|(guild, _)| guild);
+            let here = room.and_then(discord::parse_room).map(|(guild, _)| guild);
             let nitro = snapshot
                 .account
                 .as_ref()
                 .is_some_and(|account| account.premium_type > 0);
             // Another server's emoji need Nitro, and in a server's channel
             // Use External Emojis too, as Discord's client has them.
-            let external = nitro && self.may_use_external(chat::Permission::UseExternalEmojis);
+            let external =
+                nitro && self.may_use_external_in(room, chat::Permission::UseExternalEmojis);
             let mut servers: Vec<_> = snapshot.servers.iter().collect();
             servers.sort_by_key(|server| Some(server.id.as_str()) != here);
             return servers
@@ -5491,6 +5496,8 @@ impl Application {
                 .filter(|set| !set.emoji.is_empty())
                 .collect();
         }
+        #[cfg(not(feature = "discord"))]
+        let _ = room;
         vec![]
     }
 
@@ -5520,21 +5527,28 @@ impl Application {
     /// time a row scrolls in, and making every server's emoji for that cost
     /// more than the scroll did.
     pub fn emoji_by_id(&self, ids: &HashSet<&str>) -> Vec<chat::CustomEmoji> {
+        self.emoji_by_id_in(self.state.selected.as_deref(), ids)
+    }
+
+    /// The custom emoji among `ids`, each saying whether this account may use
+    /// it in `room`.
+    pub fn emoji_by_id_in(
+        &self,
+        room: Option<&str>,
+        ids: &HashSet<&str>,
+    ) -> Vec<chat::CustomEmoji> {
         #[cfg(feature = "discord")]
         if let Some(snapshot) = &self.discord {
             if ids.is_empty() {
                 return Vec::new();
             }
-            let here = self
-                .state
-                .selected
-                .as_deref()
-                .and_then(discord::parse_room)
-                .map(|(guild, _)| guild);
+            let here = room.and_then(discord::parse_room).map(|(guild, _)| guild);
             let nitro = snapshot
                 .account
                 .as_ref()
                 .is_some_and(|account| account.premium_type > 0);
+            let external =
+                nitro && self.may_use_external_in(room, chat::Permission::UseExternalEmojis);
             return snapshot
                 .servers
                 .iter()
@@ -5544,7 +5558,14 @@ impl Application {
                         .emojis
                         .iter()
                         .filter(|emoji| emoji.available && ids.contains(emoji.id.as_str()))
-                        .map(move |emoji| (emoji, nitro || (ours && !emoji.animated)))
+                        .map(move |emoji| {
+                            let usable = if ours {
+                                nitro || !emoji.animated
+                            } else {
+                                external
+                            };
+                            (emoji, usable)
+                        })
                 })
                 .map(|(emoji, usable)| chat::CustomEmoji {
                     text: format!(":{}:", emoji.name),
@@ -5560,7 +5581,7 @@ impl Application {
                 .collect();
         }
         #[cfg(not(feature = "discord"))]
-        let _ = ids;
+        let _ = (room, ids);
         Vec::new()
     }
 
@@ -5587,15 +5608,15 @@ impl Application {
     /// are offered, as Discord's client filters its own; a custom emoji
     /// from a server this account left would be an empty square.
     pub fn frequent_reactions(&self, count: usize) -> Vec<String> {
+        self.frequent_reactions_in(self.state.selected.as_deref(), count)
+    }
+
+    /// As [`Self::frequent_reactions`], filtered for what may be used in `room`.
+    pub fn frequent_reactions_in(&self, room: Option<&str>, count: usize) -> Vec<String> {
         let mut used: Vec<_> = self.reaction_uses.iter().collect();
         used.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
         let local = used.into_iter().map(|(key, _)| key.clone());
-        let on_discord = self
-            .state
-            .selected
-            .as_deref()
-            .and_then(discord::parse_room)
-            .is_some();
+        let on_discord = room.and_then(discord::parse_room).is_some();
         let (synced, fallback): (Vec<String>, &[&str]) = if on_discord {
             let names = &self.state.discord_emojis.reactions;
             let names: Vec<String> = if names.is_empty() {
@@ -5607,7 +5628,7 @@ impl Application {
         } else {
             (Vec::new(), &DEFAULT_REACTIONS)
         };
-        // Custom emoji by id, as they may be used in the selected room.
+        // Custom emoji by id, as they may be used in `room`.
         let custom_ids: HashSet<&str> = synced
             .iter()
             .filter(|name| name.bytes().all(|byte| byte.is_ascii_digit()))
@@ -5618,7 +5639,7 @@ impl Application {
                     .filter_map(|key| key.rsplit_once(':').map(|(_, id)| id)),
             )
             .collect();
-        let custom = self.emoji_by_id(&custom_ids);
+        let custom = self.emoji_by_id_in(room, &custom_ids);
         let by_id: HashMap<&str, &chat::CustomEmoji> = custom
             .iter()
             .map(|emoji| (emoji.id.as_str(), emoji))

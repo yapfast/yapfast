@@ -109,6 +109,9 @@ pub struct ChatRoom {
     /// Readable, but this account may not send here, such as a Discord
     /// announcement channel.
     pub read_only: bool,
+    /// Whether this account may attach files here, which a Discord channel
+    /// decides by Attach Files.
+    pub can_attach: bool,
     /// What reacting this account may do here, which a Discord channel
     /// decides apart from sending: a read-only channel may still take
     /// reactions.
