@@ -654,6 +654,39 @@ fn the_input_menu_measures_the_microphone_only_while_it_shows() {
 }
 
 #[test]
+fn right_clicking_the_soundboard_opens_its_volume_alone() {
+    let (mut app, _folder, _) = in_call();
+    super::change(&mut app, |state| {
+        state.discord_linked = true;
+        state.soundboard_volume = 100.0;
+    });
+    // Discord's output menu has no soundboard slider.
+    let _ = app.update(crate::app::Message::Call(Event::Open(Popup::Output)));
+    assert!(!shows(&app, "Soundboard volume"));
+
+    let _ = app.update(crate::app::Message::Call(Event::Open(
+        Popup::SoundboardVolume,
+    )));
+    assert!(shows(&app, "Soundboard volume"));
+    assert!(!shows(&app, "Output Volume"));
+    let _ = app.update(crate::app::Message::Call(Event::SoundboardVolume(
+        37, false,
+    )));
+    assert!(shows(&app, "37%"));
+    let _ = app.update(crate::app::Message::Call(Event::SoundboardVolume(
+        100, true,
+    )));
+    assert_eq!(app.call.soundboard_volume, None);
+    assert!(!shows(&app, "37%"));
+    let _ = app.update(crate::app::Message::Call(Event::SoundboardVolume(
+        45, false,
+    )));
+    assert!(shows(&app, "45%"));
+    let _ = app.update(crate::app::Message::Call(Event::Close));
+    assert_eq!(app.call.soundboard_volume, None);
+}
+
+#[test]
 fn clicking_the_docks_channel_line_opens_the_call() {
     let (mut app, _folder, room) = in_call();
     app.client
@@ -868,6 +901,60 @@ fn the_signal_opens_the_connections_details_with_their_tabs() {
     let _ = crate::call::update(&mut app, Event::Close);
     assert!(app.call.details.stats.is_none());
     assert_eq!(app.call.details.tab, LinkTab::Connection);
+}
+
+/// A Discord DM call's region is in the call's details, not above the
+/// call: Automatic until someone in the call picks one, then its name,
+/// and its menu closes with the details.
+#[test]
+fn a_dm_calls_region_shows_in_its_details() {
+    let (mut app, _folder, _) = in_call();
+    let _ = crate::call::update(&mut app, Event::Open(Popup::Link));
+    assert!(!shows(&app, "Region:"), "a server's channel has none here");
+    let _ = crate::call::update(&mut app, Event::Close);
+    super::change(&mut app, |state| {
+        let riley = state
+            .rooms
+            .iter_mut()
+            .find(|room| room.id == "riley")
+            .expect("Riley's DM");
+        let riley = std::sync::Arc::make_mut(riley);
+        riley.capabilities.dm_calls = true;
+        assert!(riley.direct);
+        state.voice.room = Some("riley".into());
+        state.discord_online = true;
+        state.call_regions = Some(Ok(vec![
+            yapfast_core::chat::VoiceRegion {
+                id: "bucharest".into(),
+                name: "Bucharest".into(),
+            },
+            yapfast_core::chat::VoiceRegion {
+                id: "tel-aviv".into(),
+                name: "Tel Aviv".into(),
+            },
+        ]));
+    });
+    app.client.dispatch(Action::Open("riley".into()));
+    let _ = app.sync();
+    assert!(!shows(&app, "Region"), "nothing above the DM's call");
+    let _ = crate::call::update(&mut app, Event::Open(Popup::Link));
+    assert!(shows(&app, "Region:"));
+    assert!(shows(&app, "Automatic"));
+    super::change(&mut app, |state| {
+        let riley = state
+            .rooms
+            .iter_mut()
+            .find(|room| room.id == "riley")
+            .expect("Riley's DM");
+        std::sync::Arc::make_mut(riley).call_region = Some("bucharest".into());
+    });
+    assert!(shows(&app, "Bucharest"));
+    let _ = crate::call::update(&mut app, Event::ToggleRegionPicker("riley".into()));
+    assert_eq!(app.call.region_picker.as_deref(), Some("riley"));
+    assert!(shows(&app, "Tel Aviv"), "the menu lists Discord's regions");
+    let _ = crate::call::update(&mut app, Event::Close);
+    assert_eq!(app.call.region_picker, None, "closes with the details");
+    assert!(!shows(&app, "Region:"));
 }
 
 #[test]

@@ -186,6 +186,8 @@ pub struct Conversation {
     pub muted: bool,
     /// A call is going on here. Who is in it is in [`Snapshot::voice`].
     pub call: bool,
+    #[serde(skip)]
+    pub call_region: Option<Arc<str>>,
     /// Whom Discord is ringing for the call, this account perhaps among them.
     #[serde(skip)]
     pub ringing: Vec<VoiceMember>,
@@ -852,6 +854,17 @@ enum Request {
     },
 }
 
+/// A voice server region available for manual selection.
+#[derive(Clone, Debug, serde::Deserialize, PartialEq, Eq)]
+pub struct VoiceRegion {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    deprecated: bool,
+    #[serde(default)]
+    hidden: bool,
+}
+
 /// What a channel's dialog edits; see [`Discord::channel_settings`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChannelSettings {
@@ -859,6 +872,7 @@ pub struct ChannelSettings {
     pub topic: String,
     pub slowmode: u32,
     pub nsfw: bool,
+    pub rtc_region: Option<String>,
 }
 
 impl ChannelSettings {
@@ -871,6 +885,7 @@ impl ChannelSettings {
                 .and_then(|seconds| u32::try_from(seconds).ok())
                 .unwrap_or_default(),
             nsfw: channel["nsfw"].as_bool().unwrap_or(false),
+            rtc_region: channel["rtc_region"].as_str().map(str::to_owned),
         }
     }
 }
@@ -1553,6 +1568,36 @@ impl Discord {
         let mut messages = self.learn_authors(guild, &values).await;
         messages.sort_by_key(Message::order);
         Ok(messages)
+    }
+
+    /// A channel's unread messages for the inbox, oldest first: the oldest
+    /// `limit` after the message `after` (the last one read), or its newest
+    /// `limit` without one; and whether more are unread than those. A
+    /// server's channel, or with [`PRIVATE`] a DM. It reads nothing, and
+    /// keeps nothing of them but their authors' names.
+    pub async fn unreads(
+        &self,
+        guild: &str,
+        channel: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<(Vec<Message>, bool)> {
+        // One more than shown says whether there are more.
+        let values = match after {
+            Some(after) => self.api.after(channel, after, limit + 1).await?,
+            None => self.api.newest(channel, limit + 1).await?,
+        };
+        let more = values.len() > limit;
+        let mut messages = self.learn_authors(guild, &values).await;
+        messages.sort_by_key(Message::order);
+        if more {
+            if after.is_some() {
+                messages.truncate(limit);
+            } else {
+                messages.remove(0);
+            }
+        }
+        Ok((messages, more))
     }
 
     /// A channel's pinned messages, the latest pinned first: a server's
@@ -3041,6 +3086,14 @@ impl Discord {
             .await
     }
 
+    /// Puts the account's favourite stickers (by id) in Discord's settings, as
+    /// its client's star in the sticker picker does.
+    pub async fn set_favorite_stickers(&self, favorites: &[String]) -> Result<()> {
+        self.api
+            .set_frecency_settings(&crate::frecency::write_favorite_stickers(favorites))
+            .await
+    }
+
     /// Sends someone a friend request from their profile, or accepts theirs.
     /// The lists change when Discord confirms it.
     pub async fn befriend(&self, user: &str) -> Result<()> {
@@ -3529,19 +3582,36 @@ impl Discord {
             .ok_or_else(|| anyhow!("Discord made no channel."))
     }
 
+    /// The voice regions on offer, by name: a server's for its channels'
+    /// Region Override, which leaves out deprecated and hidden ones, or all
+    /// for a call's Region, as Discord's client lists them.
+    pub async fn voice_regions(&self, guild: Option<&str>) -> Result<Vec<VoiceRegion>> {
+        let mut regions: Vec<VoiceRegion> =
+            serde_json::from_value(self.api.voice_regions(guild).await?)?;
+        if guild.is_some() {
+            regions.retain(|region| !region.deprecated && !region.hidden);
+        }
+        regions.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(regions)
+    }
+
     /// Renames a channel or category, and for a text channel sets its
-    /// topic, slowmode and age restriction too.
+    /// topic, slowmode and age restriction. Sends the region only when changed.
     pub async fn edit_channel(
         &self,
         channel: &str,
         text: bool,
         settings: &ChannelSettings,
+        change_region: bool,
     ) -> Result<()> {
         let mut body = json!({"name": settings.name});
         if text {
             body["topic"] = json!(settings.topic);
             body["rate_limit_per_user"] = json!(settings.slowmode);
             body["nsfw"] = json!(settings.nsfw);
+        }
+        if change_region {
+            body["rtc_region"] = json!(settings.rtc_region);
         }
         self.api.edit_channel(channel, &body).await
     }
@@ -4027,6 +4097,11 @@ impl Discord {
     /// Snapshots drop it once its CHANNEL_DELETE comes.
     pub async fn leave_group(&self, channel: &str, silent: bool) -> Result<()> {
         self.api.leave_group(channel, silent).await
+    }
+
+    /// Changes the voice server region of an active private call.
+    pub async fn set_call_region(&self, channel: &str, region: &str) -> Result<()> {
+        self.api.set_call_region(channel, region).await
     }
 
     /// Declines a call ringing this account; the call goes on without it.

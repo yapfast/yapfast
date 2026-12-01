@@ -24,7 +24,8 @@ recording. Each change is kept at once in
 - My account (`pages/`, a file a page, with the preferences' changes in
   its `mod.rs`): the account's card, where its login is kept,
   Reconnect while offline, Edit profile, the custom status, and Sign out
-  (Back to sign in in the preview).
+  (Back to sign in in the preview). Clicking the account's avatar opens
+  it in the image viewer.
 - Voice & video (`voice.rs`): the microphone, speakers and camera, each a
   dropdown of the devices the core lists (listed again as the page shows),
   the microphone's and speakers' volumes, which play while dragged and are
@@ -101,8 +102,9 @@ recording. Each change is kept at once in
   far the mouse wheel or touchpad moves lists and message fields, 50% to
   300% (`flick::set_scroll_speed`), 100% by default and kept as
   `scroll_speed`. Then Reduced Motion: Enable Reduced Motion, the
-  `reduce_motion` the Themes page's switch keeps too, which stills
-  installed themes' animations, effects, hover motion and transitions
+  `reduce_motion` the Themes page's switch keeps too, which skips the
+  brief crossfade when applying a different theme and stills installed
+  themes' animations, effects, hover motion and transitions
   ([themes](../themes.md)) and, as Discord's client overrides its
   animation settings, GIFs, emoji and stickers (`animate_stilled`), with
   Discord's note under their choice, until they're chosen again or
@@ -134,19 +136,32 @@ recording. Each change is kept at once in
   there's no tray, and the renderer's switch: while it differs from the
   renderer drawing, when it takes effect and Restart Yapfast. Enhanced
   live preview quality lifts the local preview's 720p and 30 fps caps for the
-  next stream, up to its own size and frame rate.
+  next stream, up to its own size and frame rate. Its Network section, for
+  places where Discord is blocked, says first that it's off Discord's own path:
+  sending packets before joining a call, as Discord Drover does (the packets
+  in hex, a packet of the person's own, and the wait, applying from the next
+  call), and a proxy for Discord's HTTPS, WebSockets and captchas (`http://`,
+  `socks5://` or `socks5h://`, kept as `network` in `layout.json`), which
+  takes a restart and shows Restart Yapfast until then; see
+  [Voice](../discord/voice.md) and [linking](../discord/README.md#account-linking).
 - Appearance (`appearance.rs`): each theme as a small window in its own
-  colours, as many 150 px or wider across as fit; a click shows one and
-  keeps it. New theme opens the editor on a copy of the theme shown (Start
+  colours, as many 150 px or wider across as fit, grouped by family with
+  a separate group for custom themes. Each group is sorted by name, with
+  Yap pinned first.
+  Long names end in an ellipsis.
+  All, Dark and Light filter the tiles
+  and hide empty groups. A click shows and keeps the theme, and its preview
+  gains a check. Its full name stays beside the filter. New theme opens the
+  editor on a copy of the theme shown (Start
   from takes another, and its name unless it was renamed); each custom
   theme's pencil edits it. A colour's swatch opens its `ColourPad` card and
   its field shows its change at once, or says "Not a colour"; Save keeps the
   theme among the person's own and chooses it, Cancel (or leaving Appearance
   or Settings) shows the theme from before, and a saved one's Delete asks
-  once more. Import, beside New theme, and Export, in the editor beside Save
-  and Cancel, open the system's file dialog and share a theme as a file (see
-  [themes](../themes.md#sharing-themes)); Paste and Copy beside them do the
-  same through the clipboard. A line under the title says how it went. Then
+  once more. The Import menu accepts a theme from a file or the clipboard.
+  The editor's Export and Copy share a theme through a file or the clipboard
+  (see [themes](../themes.md#sharing-themes)). A line under the title says
+  how it went. Then
   Font (`font.rs`): Choose font files opens the system's file dialog for TTF,
   OTF, TTC and WOFF files, which draw the whole window in
   their font; each file is listed with the faces it gave and a Remove, a file

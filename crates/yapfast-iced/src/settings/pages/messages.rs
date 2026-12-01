@@ -101,6 +101,12 @@ impl<'a> Page<'a> {
                 Pref::PeekChannels,
             ),
             self.flip(
+                "Number keys for quick reactions",
+                "With a message's menu open, 1 to 4 add the four reactions at its top, each numbered in its corner.",
+                self.cx.layout.reaction_digits,
+                Pref::ReactionDigits,
+            ),
+            self.flip(
                 "Search DMs with the quick switcher",
                 "The box at the top of the DM list opens the quick switcher, as Discord's \"Find or start a conversation\" does, instead of filtering the list.",
                 self.cx.layout.dm_search_switcher,

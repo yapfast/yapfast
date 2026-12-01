@@ -306,15 +306,21 @@ Discord also shows the scallop at level 0 once a server has a boost ("No
 Level"); Yapfast doesn't.
 
 When the owner shows the boost progress bar (`premium_progress_bar_enabled`),
-a 26px pill under the header reads "Boost Goal" and "N/33 Boosts", with a pink
-fill for the share of the goal reached. `N` is `premium_subscription_count`
-from GUILD_CREATE and GUILD_UPDATE. The 33 is what Discord's own client
+a 26px pill under the header reads "Boost Goal" and "N/33 Boosts", then a
+chevron, in a row from its start as Discord's, over a pink fill inside the
+pill for the share of the goal reached, as Discord's progress bar draws it.
+In a narrow sidebar "Boost Goal" stays whole: the count drops "Boosts" first
+("7/33"), then the chevron goes, and only then is "Boost Goal" cut with "…".
+`N` is `premium_subscription_count` from GUILD_CREATE and GUILD_UPDATE. The 33 is what Discord's own client
 showed for a server without boosts; it has no per-level goals here.
 
-Under the header, in a server with events, or one where this account may
-create them (Create Events, or Administrator; Manage Events alone isn't
-enough in Discord's client, and a plain member sees no row), a 58px row reads
-"Events" or "N Events" with a calendar icon, where N
+Under the header, rows drawn as channel rows (32px, a 20px icon, 38px apart),
+then a line, head the channel list as in Discord's client: "Events", or "N
+Events", with a calendar icon, in a server with events or one where this
+account may create them (Create Events, or Administrator; Manage Events alone
+isn't enough in Discord's client, and a plain member sees no row); and
+"Server Boosts" with a gem, for an administrator only, as Discord's client
+asks. N
 counts the scheduled events that haven't ended (status 1 scheduled or 2
 active). They come from `guild_scheduled_events` in GUILD_CREATE and are kept
 current by GUILD_SCHEDULED_EVENT_CREATE, UPDATE and DELETE. Clicking the row
@@ -322,6 +328,15 @@ opens a menu (a single "No upcoming events" row when there are none) with one ro
 start time (12 or 24 hours as the clock is set) followed by its place.
 Yapfast doesn't fetch `/guilds/{id}/scheduled-events` and doesn't draw
 Discord's event cards, so interest counts aren't shown.
+
+Server Boosts, or Server Boost first in the header's dropdown (set apart by
+a line, while Discord is connected) as in Discord's client, opens a dialog
+with the server's level ("No Level" or "Level N", `premium_tier`) and its
+boosts (`premium_subscription_count`, kept whether or not the progress bar
+shows), a bar to Level 3 marked where each level starts, at Discord's 2, 7
+and 14 boosts, how many more the next level takes, and each level's perks,
+those reached marked. Boosting itself is left to Discord's client, which
+sells it, so the dialog offers no button for it.
 
 ## A chat's first message
 

@@ -27,6 +27,18 @@ on Linux and WASAPI on Windows, and libwebrtc's processing module; see the
 davey's change for Go Live groups is described in
 `vendor/davey/README.yapfast.md`.
 
+As Discord's client does, Yapfast fetches Discord's RTC probe addresses 1 to
+31 seconds after connecting and every 6 hours after, and measures UDP
+round-trip time in parallel when its ranking is missing, over an hour old,
+or the regions offered changed. It ranks responding regions by the median
+of up to three probes per region, for up to 8 regions, and keeps the ranking
+for the whole run. Each voice state update in a channel names the ranking,
+followed by unmeasured regions from READY's geographic order, or that order
+alone until there is a ranking, as `preferred_region` and
+`preferred_regions`. Joining never waits for measurements. Discord assigns
+the endpoint and applies channel overrides or an ongoing call's existing
+allocation.
+
 Discord may move a call to another voice server, saying so with a new
 `VOICE_SERVER_UPDATE` while the call is connected. Yapfast connects the call
 there and it goes on. The old server may drop the connection before that
@@ -249,6 +261,19 @@ A connection that stays up for a minute resets the retry limit.
 
 ### Playing what others say
 
+In an active Discord DM or group DM call, the call's details (the signal)
+show its Region on the Connection tab: Automatic until someone changes the
+call's region, then that region, with a menu that lets participants choose
+another region for the entire call. Copy diagnostics includes it. Discord's
+client keeps this in the call's More menu, which Yapfast doesn't have.
+
+On Windows and Linux, Voice & Video settings can request network priority for
+outgoing Discord call packets. Voice and camera share this socket. Go Live
+uses a separate connection. The setting is off by default and takes effect
+when a new call connection opens. Windows uses qWAVE and Linux
+marks the packets with DSCP 46. The call continues normally if the OS
+rejects the request. Network equipment decides whether to honor the priority.
+
 Received audio waits in a jitter buffer per speaker (`Speaker` in
 `call_connection.rs`). Playing starts once 60 ms has arrived, and each 20 ms
 tick of the call's thread decodes one frame from everyone and mixes them
@@ -332,6 +357,16 @@ After five asks without one, five seconds, the connection fails with "the
 voice server didn't answer address discovery". At the default log level, an
 answer to a later ask logs at info ("address discovery answered on attempt 3
 of 5"), and giving up logs a warning with the number of asks.
+
+Where Settings → Advanced → Network says to send packets before joining a
+call (`net::Prime`, off by default), the socket sends them to the voice server
+first, the person's own packet if they set one and then `00` and `01` by
+default, and waits 50 ms before the first ask, as Discord Drover does: a
+filter that blocks flows opening with the discovery ask sees another flow.
+The fake lists the short packets and each ask at `GET /_control/voice-primes`.
+Where the same section names a proxy (`net::Proxy`), the voice gateway's
+WebSocket opens through it, as the main gateway's, linking's and every HTTPS
+request do (`websocket.rs`); the call's UDP doesn't.
 
 ## Camera video
 
@@ -505,9 +540,11 @@ so does Yapfast, in its layout.
 
 ### Soundboard volume and entrance sounds
 
-Settings, Voice & video, has Discord's soundboard volume, a slider from 0%
-to 100%, and the account's entrance sounds, both kept by Discord for every
-client in the first settings, `PreloadedUserSettings`. The volume is
+Discord's soundboard volume is a slider from 0% to 100%. It is in Settings
+under Voice & video and in the menu that opens when you right-click Open
+Soundboard, as in Discord's client (its output device menu has no such
+slider). Voice & video also has the account's entrance sounds. Discord
+keeps both settings for every client in `PreloadedUserSettings`. The volume is
 `voice_and_video.soundboard_settings.volume` (fields 5, 9, 1), a float
 Discord stores on its slider's curve, (slider / 100)^2.8 × 100, the same
 curve as the volume sliders; sounds play at that over 100. Letting go of
