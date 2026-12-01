@@ -134,6 +134,8 @@ pub struct ChatRoom {
     pub people: Vec<VoicePerson>,
     /// Whom a Discord DM call here is ringing, other than this account.
     pub ringing: Vec<VoicePerson>,
+    /// The region of the ongoing Discord DM call.
+    pub call_region: Option<Arc<str>>,
     /// A Discord DM call here is ringing this account.
     pub incoming: bool,
     /// The address of a Discord DM's picture: the other person's avatar or
@@ -736,6 +738,13 @@ pub enum ChannelKind {
     Category,
 }
 
+/// A voice datacenter Discord offers for manual selection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VoiceRegion {
+    pub id: String,
+    pub name: String,
+}
+
 /// What a Discord channel's dialog sets: its name, and for a text channel
 /// its topic, how many seconds its slowmode makes each person wait between
 /// messages, and whether it's age-restricted.
@@ -745,6 +754,9 @@ pub struct ChannelSettings {
     pub topic: String,
     pub slowmode: u32,
     pub nsfw: bool,
+    pub rtc_region: Option<String>,
+    pub voice_regions: Arc<[VoiceRegion]>,
+    pub voice_regions_unavailable: bool,
 }
 
 /// A folder of servers on the rail, as Discord's server list keeps them.
@@ -3041,6 +3053,13 @@ pub enum DiscordCommand {
         room: String,
         accept: bool,
     },
+    /// Load the regions offered for private calls.
+    CallRegions,
+    /// Change the region of an ongoing private call.
+    SetCallRegion {
+        room: String,
+        region: String,
+    },
     /// Decline a Discord DM call ringing this account.
     DeclineCall {
         room: String,
@@ -3325,6 +3344,7 @@ pub enum DiscordCommand {
     /// dialog; [`Event::ChannelLoaded`] follows.
     ChannelSettings {
         room: String,
+        voice: bool,
     },
     /// Change a Discord channel's or category's settings, or delete it;
     /// [`Event::ChannelSaved`] follows.
@@ -3332,6 +3352,7 @@ pub enum DiscordCommand {
         room: String,
         kind: ChannelKind,
         settings: Box<ChannelSettings>,
+        change_region: bool,
     },
     DeleteChannel {
         room: String,
@@ -4617,6 +4638,7 @@ pub enum Event {
     /// The group [`DiscordCommand::AddToGroup`] made or added to, by room id,
     /// or why it couldn't.
     GroupChanged(Result<String, String>),
+    CallRegions(Result<Vec<VoiceRegion>, String>),
     /// A Discord channel's settings [`DiscordCommand::ChannelSettings`]
     /// asked for, by its room id, or why they didn't come.
     ChannelLoaded {

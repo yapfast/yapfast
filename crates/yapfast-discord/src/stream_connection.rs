@@ -536,7 +536,7 @@ async fn open(
         .and_then(|(_, _, streamer)| streamer.parse().ok())
         .into_iter()
         .collect();
-    let connection = Connection::open(&identity, codecs, &streamer).await?;
+    let connection = Connection::open(&identity, codecs, &streamer, false).await?;
     tracing::info!(rtc_server = %server.rtc_server_id, channel, "connected to a Discord stream");
     Ok(connection)
 }
