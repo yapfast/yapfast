@@ -1229,8 +1229,8 @@ pub fn resize_edges(app: &App) -> Option<Element<'_, Message>> {
     Some(column![top, sides, bottom].into())
 }
 
-/// Whether the inbox popout shows: open, under Yapfast's own bar, over the
-/// workspace.
+/// Whether the inbox popout shows: open, under its button in the bar or in
+/// the conversation's header, over the workspace.
 pub fn inbox_shown(app: &App) -> bool {
     app.inbox.is_some()
         && (bar_height(app) > 0.0 && discord_parts(app) || header_tools(app).is_some())
@@ -1247,6 +1247,13 @@ pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
     if !inbox_shown(app) {
         return None;
     }
+    // Its button in the conversation's header, rather than in the bar,
+    // puts it the header's height lower.
+    let header = if header_tools(app).is_some() {
+        crate::header::HEIGHT
+    } else {
+        0.0
+    };
     let theme = &app.theme;
     let tab = |label: &'static str, which: Tab, width: f32| -> Element<'_, Message> {
         let selected = inbox.tab == which;
@@ -1389,17 +1396,15 @@ pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
     ])
     .width(INBOX_WIDTH)
     // `window` is the room under the bar already: the panel starts 4 px
-    // under it and stops 12 px over the window's foot.
-    .height((app.window.height - 4.0 - 12.0).min(INBOX_MOST))
+    // under its button, in the bar or in the conversation's header, and
+    // stops 12 px over the window's foot.
+    .height((app.window.height - header - 4.0 - 12.0).min(INBOX_MOST))
     .style(move |_| crate::style::surface_panel(theme, "popout", raised, line, 8.0));
     let panel = crate::theme_art::surface(panel, app.ctx(), surface);
-    // Under its button: in the bar, or in the conversation's header.
-    let top = if header_tools(app).is_some() {
-        bar_height(app) + crate::header::HEIGHT
-    } else {
-        HEIGHT
-    };
-    let at = Point::new(app.window.width - INBOX_WIDTH - 8.0, top + 4.0);
+    let at = Point::new(
+        app.window.width - INBOX_WIDTH - 8.0,
+        bar_height(app) + header + 4.0,
+    );
     Some(
         stack![
             controls::outside(Message::Bar(Event::CloseInbox), false),
