@@ -437,21 +437,25 @@ impl<'a> View<'a> {
             ));
         }
         let (active, hover) = (theme.active, theme.hover);
-        button(line)
-            .padding([0, 8])
-            .height(PITCH)
-            .width(Length::Fill)
-            .on_press(message(Event::GoTo(found.id.clone())))
-            .style(move |_, status| button::Style {
-                background: if current {
-                    Some(active.into())
-                } else {
-                    lights(status).then(|| hover.into())
-                },
-                border: crate::style::round(6),
-                ..Default::default()
-            })
-            .into()
+        button(
+            container(line)
+                .height(Length::Fill)
+                .align_y(Alignment::Center),
+        )
+        .padding([0, 8])
+        .height(PITCH)
+        .width(Length::Fill)
+        .on_press(message(Event::GoTo(found.id.clone())))
+        .style(move |_, status| button::Style {
+            background: if current {
+                Some(active.into())
+            } else {
+                lights(status).then(|| hover.into())
+            },
+            border: crate::style::round(6),
+            ..Default::default()
+        })
+        .into()
     }
 
     /// New message: a search for people on Discord, each found with
@@ -564,13 +568,17 @@ impl<'a> View<'a> {
         .spacing(12)
         .align_y(Alignment::Center);
         let hover = theme.hover;
-        button(line)
-            .padding([0, 8])
-            .height(48)
-            .width(Length::Fill)
-            .on_press_maybe(start)
-            .style(controls::lit_style(None, hover, 6.0))
-            .into()
+        button(
+            container(line)
+                .height(Length::Fill)
+                .align_y(Alignment::Center),
+        )
+        .padding([0, 8])
+        .height(48)
+        .width(Length::Fill)
+        .on_press_maybe(start)
+        .style(controls::lit_style(None, hover, 6.0))
+        .into()
     }
 
     /// Create a Poll: the question, the answers each with an emoji, how long

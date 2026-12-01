@@ -23,6 +23,8 @@ pub enum Shortcut {
     Deafen,
     Pins,
     Inbox,
+    /// Ctrl+Shift+E: the inbox's top unread room marked read.
+    MarkTopInbox,
     Members,
     Emoji,
     Stickers,
@@ -219,6 +221,7 @@ pub fn update(app: &mut App, shortcut: Shortcut) -> Task<Message> {
             crate::header_popovers::popover_event(app, crate::header_popovers::Event::Pins)
         }
         Inbox => crate::window_bar::update(app, crate::window_bar::Event::Inbox),
+        MarkTopInbox => crate::window_bar::mark_top(app),
         Members if app.header.voice_chat.is_some() => {
             let show = !app.header.voice_chat.unwrap_or(false);
             crate::sidebar::update(app, crate::sidebar::Event::VoiceChat(show))

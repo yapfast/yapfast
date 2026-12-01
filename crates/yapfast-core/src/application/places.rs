@@ -17,7 +17,8 @@ pub struct ListedCategory {
 }
 
 /// The server menu's choices its header's dropdown lists, in its order.
-const HEADER: [MenuChoice; 10] = [
+const HEADER: [MenuChoice; 11] = [
+    MenuChoice::ServerBoost,
     MenuChoice::Invite,
     MenuChoice::ServerSettings,
     MenuChoice::CreateChannel,
@@ -154,7 +155,11 @@ impl Application {
         if !self.discord_server(server) {
             return vec![];
         }
-        let offered = self.menu_choices(server);
+        let mut offered = self.menu_choices(server);
+        // Every Discord server has boosts to show, while Discord is there.
+        if self.state.discord_online {
+            offered.push(MenuChoice::ServerBoost);
+        }
         HEADER
             .into_iter()
             .filter(|choice| offered.contains(choice))

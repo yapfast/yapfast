@@ -324,6 +324,68 @@ fn shape_run(
         )
     };
 
+    // Yapfast port: a cluster that asks to be an emoji takes the emoji
+    // fallback's glyph, ahead of the default font's and its script's, which
+    // may have its character as text (DM Sans has ©, ↔ and a keycap's
+    // digit).
+    let wants_emoji = |font_iter: &FontFallbackIter, glyphs: &[ShapeGlyph]| {
+        let mut last = usize::MAX;
+        glyphs.iter().any(|glyph| {
+            let new = glyph.start != last;
+            last = glyph.start;
+            new && font_iter.is_emoji(&line[glyph.start..glyph.end])
+        })
+    };
+    if wants_emoji(&font_iter, &glyphs[glyph_start..]) {
+        for emoji_font in font_iter.emoji_fonts() {
+            if emoji_font.id() == font.id() {
+                continue;
+            }
+            let mut fb_glyphs = Vec::new();
+            let scratch = font_iter.shape_caches();
+            let fb_missing = shape_fallback(
+                scratch,
+                &mut fb_glyphs,
+                &emoji_font,
+                line,
+                attrs_list,
+                start_run,
+                end_run,
+                span_rtl,
+            );
+            let mut fb_i = 0;
+            while fb_i < fb_glyphs.len() {
+                let (start, end) = (fb_glyphs[fb_i].start, fb_glyphs[fb_i].end);
+                if fb_missing.contains(&start) || !font_iter.is_emoji(&line[start..end]) {
+                    fb_i += 1;
+                    continue;
+                }
+                // The cluster's glyphs go where the default font's were, as
+                // a fallback font's do below; a cluster the default font
+                // split otherwise stays as it is.
+                let mut i = glyph_start;
+                while i < glyphs.len() && !(glyphs[i].start >= start && glyphs[i].end <= end) {
+                    i += 1;
+                }
+                if i == glyphs.len() {
+                    fb_i += 1;
+                    continue;
+                }
+                missing.retain(|&at| at < start || at >= end);
+                while i < glyphs.len() && glyphs[i].start >= start && glyphs[i].end <= end {
+                    glyphs.remove(i);
+                }
+                while fb_i < fb_glyphs.len()
+                    && fb_glyphs[fb_i].start >= start
+                    && fb_glyphs[fb_i].end <= end
+                {
+                    glyphs.insert(i, fb_glyphs.remove(fb_i));
+                    i += 1;
+                }
+            }
+        }
+    }
+
     //TODO: improve performance!
     let mut reported = false;
     while !missing.is_empty() {

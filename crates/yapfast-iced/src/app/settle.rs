@@ -78,6 +78,7 @@ impl App {
             open: crate::ctx::Open {
                 members: crate::header::members_shown(self),
                 aside: crate::thread::aside_shown(self),
+                header_tools: crate::window_bar::header_tools(self),
             },
         }
     }
@@ -228,7 +229,7 @@ impl App {
                     Request::TitleBar(system) => {
                         tasks.push(crate::window_bar::choose_title_bar(self, system));
                     }
-                    Request::DiscordBar(on) => crate::window_bar::show_under_frame(self, on),
+                    Request::DiscordBar(on) => crate::window_bar::show_discord_bar(self, on),
                     Request::LookForUpdates(announce) => {
                         crate::updates::look_for_updates(self, announce);
                     }
