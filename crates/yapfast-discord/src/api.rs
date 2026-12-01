@@ -1788,6 +1788,38 @@ impl Api {
         self.empty(self.request(Method::DELETE, &path)).await
     }
 
+    /// A server's soundboard sounds, wrapped in `{"items": [...]}`.
+    pub async fn guild_soundboard_sounds(&self, guild: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/soundboard-sounds");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Uploads a new soundboard sound (`name`, base64 data URI `sound`,
+    /// optional `volume`, `emoji_id`, `emoji_name`).
+    pub async fn create_soundboard_sound(&self, guild: &str, body: &Value) -> Result<Value> {
+        let path = format!("/guilds/{guild}/soundboard-sounds");
+        self.json(with_json(self.request(Method::POST, &path), body))
+            .await
+    }
+
+    /// Updates a soundboard sound's name, volume, or emoji.
+    pub async fn edit_soundboard_sound(
+        &self,
+        guild: &str,
+        sound: &str,
+        body: &Value,
+    ) -> Result<Value> {
+        let path = format!("/guilds/{guild}/soundboard-sounds/{sound}");
+        self.json(with_json(self.request(Method::PATCH, &path), body))
+            .await
+    }
+
+    /// Deletes a server's soundboard sound.
+    pub async fn delete_soundboard_sound(&self, guild: &str, sound: &str) -> Result<()> {
+        let path = format!("/guilds/{guild}/soundboard-sounds/{sound}");
+        self.empty(self.request(Method::DELETE, &path)).await
+    }
+
     /// Pauses a server's invites or DMs until a time, or resumes them, as
     /// Security Actions does: `body` has `invites_disabled_until`,
     /// `dms_disabled_until` and `lockdown_duration_hours`. Discord answers

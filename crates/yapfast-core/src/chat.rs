@@ -3684,6 +3684,17 @@ pub enum DiscordCommand {
         /// bigger.
         action: Box<StickerAction>,
     },
+    /// What Soundboard in Server Settings asks of Discord;
+    /// [`Event::SoundboardChanged`] follows.
+    SoundboardAdmin {
+        server: String,
+        action: Box<SoundAction>,
+    },
+    /// Read an MP3 or OGG file chosen for a new server soundboard sound;
+    /// [`Event::ServerSoundFile`] follows.
+    ServerSoundFile {
+        path: PathBuf,
+    },
 }
 
 /// What Emoji asks of Discord. Each is followed by the server's emoji
@@ -3725,6 +3736,47 @@ pub struct StickerForm {
     pub name: String,
     pub tags: String,
     pub description: String,
+}
+
+/// What Soundboard in Server Settings asks of Discord.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SoundAction {
+    Upload {
+        form: SoundForm,
+        file: PickedSound,
+    },
+    Edit {
+        id: String,
+        form: SoundForm,
+        emoji_id: Option<String>,
+    },
+    Delete(String),
+}
+
+/// A soundboard sound's editable fields: name (2-32 chars), volume percentage
+/// (0-100), and optional emoji name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SoundForm {
+    pub name: String,
+    pub volume_pct: u8,
+    pub emoji_name: Option<String>,
+}
+
+impl Default for SoundForm {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            volume_pct: 100,
+            emoji_name: None,
+        }
+    }
+}
+
+/// An MP3 or OGG file validated and encoded as a data URI for upload.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PickedSound {
+    pub data_uri: String,
+    pub size: usize,
 }
 
 /// Which members Members asks Discord for: those named like `text`, in an
@@ -3827,6 +3879,7 @@ pub enum SettingsSection {
     BoostPerks,
     Emoji,
     Stickers,
+    Soundboard,
     Members,
     Roles,
     Invites,
@@ -3880,6 +3933,10 @@ pub enum ServerSettingsPage {
     },
     Stickers {
         stickers: Vec<ServerSticker>,
+        settings: GuildSettings,
+    },
+    Soundboard {
+        sounds: Vec<ServerSound>,
         settings: GuildSettings,
     },
 }
@@ -4099,6 +4156,19 @@ pub struct ServerSticker {
     pub user: Option<RoleMember>,
     /// Its picture's address; none for Lottie, which isn't drawn.
     pub picture: Option<String>,
+}
+
+/// A server's soundboard sound, as Soundboard in Server Settings lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServerSound {
+    pub id: String,
+    pub form: SoundForm,
+    pub emoji_id: Option<String>,
+    /// Its custom emoji's picture, when it has one.
+    pub emoji_picture: Option<String>,
+    pub available: bool,
+    pub user_id: Option<String>,
+    pub user: Option<RoleMember>,
 }
 
 /// An invite to a Discord server, as Invites lists it.
@@ -4885,6 +4955,20 @@ pub enum Event {
     ServerStickers {
         server: String,
         stickers: Vec<ServerSticker>,
+    },
+    /// What Soundboard in Server Settings asked of Discord, and the server's
+    /// sounds after it.
+    SoundboardChanged {
+        server: String,
+        form: bool,
+        result: Result<(), String>,
+        sounds: Option<Vec<ServerSound>>,
+    },
+    /// The audio file [`DiscordCommand::ServerSoundFile`] read, or why it was
+    /// refused.
+    ServerSoundFile {
+        path: PathBuf,
+        result: Result<PickedSound, String>,
     },
     /// Whether Discord lifted a user's ban, or why not.
     Unbanned {
