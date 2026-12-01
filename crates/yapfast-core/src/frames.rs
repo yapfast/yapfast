@@ -23,8 +23,8 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use memmap2::MmapMut;
 
-const MAGIC: u32 = u32::from_le_bytes(*b"TKFR");
-const HEADER: usize = 64;
+const MAGIC: u32 = u32::from_le_bytes(*b"TKF2");
+const HEADER: usize = 128;
 const SLOTS: u32 = 3;
 /// Set beside the middle slot's index when the worker put a frame there that
 /// the UI hasn't taken.
@@ -51,6 +51,8 @@ struct Header {
     sizes: [[AtomicU32; 2]; SLOTS as usize],
     /// When each slot's frame shows in a video file, in milliseconds.
     times: [AtomicU64; SLOTS as usize],
+    /// The UI has paused the local preview of an outgoing stream.
+    preview_paused: AtomicU32,
 }
 
 const _: () = assert!(size_of::<Header>() <= HEADER);
@@ -250,6 +252,14 @@ impl Frames {
             .take();
     }
 
+    /// Whether the worker should prepare frames for the local share preview.
+    pub fn set_preview_paused(&self, paused: bool) {
+        self.mapping
+            .header()
+            .preview_paused
+            .store(u32::from(paused), Ordering::Relaxed);
+    }
+
     /// Says the UI draws the frames at `width` by `height` pixels, so the
     /// worker can make them no larger. While another draw of them asked for
     /// more in the last [`WISH_HOLDS`], the larger size stays.
@@ -311,7 +321,8 @@ impl Frames {
 pub struct Writer {
     mapping: Mapping,
     back: u32,
-    /// When it last showed a frame.
+    /// When it showed the first frame the UI hasn't taken since, or the
+    /// last one it did.
     written: Option<Instant>,
 }
 
@@ -332,6 +343,12 @@ impl Writer {
     /// The largest frame, in pixels, that fits.
     pub fn fits(&self, width: u32, height: u32) -> bool {
         capacity(width, height) <= self.mapping.capacity
+    }
+
+    /// Whether to skip preparing the local share preview.
+    #[cfg(feature = "discord")]
+    pub(crate) fn preview_paused(&self) -> bool {
+        self.mapping.header().preview_paused.load(Ordering::Relaxed) != 0
     }
 
     /// Whether the UI took the last frame shown, or none was shown yet.
@@ -380,8 +397,14 @@ impl Writer {
         w.store(width, Ordering::Relaxed);
         h.store(height, Ordering::Relaxed);
         header.times[self.back as usize].store(time_ms, Ordering::Relaxed);
-        self.back = header.middle.swap(self.back | FRESH, Ordering::AcqRel) & !FRESH;
-        self.written = Some(Instant::now());
+        let before = header.middle.swap(self.back | FRESH, Ordering::AcqRel);
+        self.back = before & !FRESH;
+        // The wait for the UI runs from the first frame it left untaken: one
+        // written over another it hasn't taken keeps that one's start, or a
+        // stream's steady frames would never count as unseen.
+        if before & FRESH == 0 || self.written.is_none() {
+            self.written = Some(Instant::now());
+        }
         if let Some(tell) = TELL.get() {
             tell();
         }
@@ -447,5 +470,22 @@ mod tests {
         *frames.wish.lock().unwrap() = Some(((50, 30), Instant::now() - WISH_HOLDS));
         frames.want(20, 15);
         assert_eq!(writer.wanted(), Some((20, 15)), "the large one went");
+    }
+
+    /// Frames the UI leaves untaken count as unseen a while after the first
+    /// of them, however often more come; once it takes one, the wait starts
+    /// again.
+    #[test]
+    fn frames_left_untaken_go_unseen_however_often_they_come() {
+        let frames = Frames::create(4, 2).unwrap();
+        let mut writer = Writer::open(&frames.path().unwrap()).unwrap();
+        writer.write(4, 2, |_| {});
+        assert!(!writer.unseen(), "just written");
+        writer.written = writer.written.map(|written| written - UNSEEN_AFTER);
+        writer.write(4, 2, |_| {});
+        assert!(writer.unseen(), "a newer one keeps the wait's start");
+        assert!(frames.take(|_, _, _| ()).is_some());
+        writer.write(4, 2, |_| {});
+        assert!(!writer.unseen(), "taken, the wait starts again");
     }
 }

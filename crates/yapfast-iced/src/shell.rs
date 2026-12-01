@@ -95,8 +95,8 @@ pub struct Shell {
     /// out.
     pub own_title_bar: bool,
     /// Under the desktop's own title bar, or none, Discord's bar still
-    /// shows, without the window's buttons; the tests lay the window out
-    /// without it unless one asks.
+    /// shows, without the window's buttons, unless Appearance turned it
+    /// off; the tests lay the window out without it unless one asks.
     pub bar_under_frame: bool,
     /// That the GPU failed to start, until the banner is dismissed.
     pub gpu_notice: bool,
@@ -137,6 +137,23 @@ pub enum Event {
     Zoom(keyboard::Key, key::Physical),
     /// Ctrl and the wheel.
     ZoomStep(zoom::Step),
+    /// Whether the desktop asks for reduced motion, as read off the
+    /// window's thread; none where it doesn't say.
+    SystemMotion(Option<bool>),
+}
+
+/// Reads whether the desktop asks for reduced motion, off the window's
+/// thread, as its settings may take a moment over D-Bus.
+pub fn read_system_motion() -> Task<Message> {
+    Task::perform(
+        async {
+            tokio::task::spawn_blocking(|| desktop::desktop().reduced_motion())
+                .await
+                .ok()
+                .flatten()
+        },
+        |reduce| Message::Shell(Event::SystemMotion(reduce)),
+    )
 }
 
 impl App {
@@ -210,16 +227,24 @@ impl App {
             Event::CloseRequested(_) => Task::none(),
             Event::Focused(id, focused) if self.shell.window == Some(id) => {
                 self.focus_changed(focused);
-                if !focused {
-                    // Alt may be let go elsewhere.
-                    self.modifiers = iced::keyboard::Modifiers::default();
-                    return crate::peek::follow(self);
-                }
+                crate::call::stage::place_videos(self);
                 if focused {
-                    return window::request_user_attention(id, None);
+                    // The desktop's reduced motion may have changed while
+                    // Yapfast was in the background.
+                    let motion = if self.layout.sync_reduced_motion {
+                        read_system_motion()
+                    } else {
+                        Task::none()
+                    };
+                    return Task::batch([window::request_user_attention(id, None), motion]);
                 }
-                window::is_minimized(id)
-                    .map(|min| Message::Bar(crate::window_bar::Event::Minimized(min)))
+                // Alt may be let go elsewhere.
+                self.modifiers = iced::keyboard::Modifiers::default();
+                Task::batch([
+                    crate::peek::follow(self),
+                    window::is_minimized(id)
+                        .map(|min| Message::Bar(crate::window_bar::Event::Minimized(min))),
+                ])
             }
             Event::Focused(..) => Task::none(),
             Event::Closed(id) => {
@@ -318,6 +343,16 @@ impl App {
             Event::GlassBaked(baked) => {
                 if let Some(baked) = baked {
                     self.themes.glass_baked(baked);
+                }
+                Task::none()
+            }
+            Event::SystemMotion(reduce) => {
+                if let Some(reduce) = reduce
+                    && reduce != self.layout.system_reduced_motion
+                {
+                    tracing::info!(reduce, "the desktop's reduced motion");
+                    let mut cx = crate::ctx::cx!(self);
+                    crate::settings::system_motion(&mut cx, reduce);
                 }
                 Task::none()
             }
@@ -851,8 +886,12 @@ impl App {
 
     /// A new message the core says to tell of: it sounds unless it's in the
     /// conversation in front (a call rings instead); while Yapfast isn't in
-    /// front, the taskbar flashes and a notification shows, as the settings
-    /// allow.
+    /// front, a notification shows, as the settings allow, and on Windows
+    /// the taskbar flashes with it, as Discord's client flashes only there
+    /// and only with a notification. Linux asks nothing of the desktop: on
+    /// Wayland, winit's attention request is an xdg-activation, which some
+    /// compositors answer by focusing the window and switching to its
+    /// workspace.
     fn alert(&self, alert: Alert) -> Task<Message> {
         let focused = self.shell.focused;
         let reading = focused && self.client.state().selected.as_ref() == Some(&alert.room);
@@ -868,17 +907,16 @@ impl App {
         }
         let prefs = &self.layout.prefs;
         let mut task = Task::none();
-        if !focused
-            && !alert.call
-            && prefs.flash_taskbar.unwrap_or(true)
-            && let Some(id) = self.shell.window
-        {
-            task = window::request_user_attention(id, Some(window::UserAttention::Informational));
-        }
         if prefs.notifications.unwrap_or(true)
             && !focused
             && let Some(notifier) = &self.shell.notifier
         {
+            if flashes(alert.call, prefs.flash_taskbar)
+                && let Some(id) = self.shell.window
+            {
+                task =
+                    window::request_user_attention(id, Some(window::UserAttention::Informational));
+            }
             notifier.show(alert, prefs.notification_text.unwrap_or(true));
         }
         task
@@ -1077,4 +1115,11 @@ impl App {
             _ => None,
         })
     }
+}
+
+/// Whether a message's notification flashes the taskbar: on Windows, as
+/// "Flash the taskbar" has it (on unless turned off), never for a call,
+/// which rings; never elsewhere.
+fn flashes(call: bool, flash_taskbar: Option<bool>) -> bool {
+    cfg!(windows) && !call && flash_taskbar.unwrap_or(true)
 }

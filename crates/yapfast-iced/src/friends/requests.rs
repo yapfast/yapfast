@@ -179,13 +179,17 @@ pub fn requests_screen<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         };
         list = list.push(
             button(
-                row![
-                    text(format!("SPAM — {}", rows.spam.len()))
-                        .size(12)
-                        .font(BOLD),
-                    ctx.look.glyph(chevron, 14, muted),
-                ]
-                .spacing(4)
+                container(
+                    row![
+                        text(format!("SPAM — {}", rows.spam.len()))
+                            .size(12)
+                            .font(BOLD),
+                        ctx.look.glyph(chevron, 14, muted),
+                    ]
+                    .spacing(4)
+                    .align_y(Alignment::Center),
+                )
+                .height(Length::Fill)
                 .align_y(Alignment::Center),
             )
             .padding([0, 8])

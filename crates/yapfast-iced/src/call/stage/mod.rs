@@ -7,9 +7,8 @@
 
 use crate::widgets::scroll_view;
 use iced::{
-    Alignment, Color, Element, Length, Padding, Point, Rectangle, Size, Vector,
+    Alignment, Color, Element, Length, Padding, Rectangle, Size,
     widget::{Space, button, column, container, mouse_area, pin, row, stack, text},
-    window,
 };
 use yapfast_core::voice::{self, SharePhase};
 
@@ -18,6 +17,7 @@ use crate::{
     app::{App, Message},
     controls::{self, ROUND, ROUND_GLYPH, bar},
     header,
+    media_zoom::StreamZoom,
     pictures::Icon,
     style::{faded, fill, hex, rounded},
     theme::rgb,
@@ -38,6 +38,9 @@ pub const CONTROLS: f32 = 111.0;
 const CHIP_ROOM: f32 = 40.0;
 /// How wide the Watch stream pill draws, its 13 px bold words and padding.
 const WATCH_PILL: f32 = 112.0;
+/// What Start watching multiple streams takes beside it: its 32 px button
+/// and the gap.
+const ALONGSIDE: f32 = 40.0;
 
 /// About how wide a tile's name chip draws: 14 px bold, a mark's 20 px each,
 /// LIVE's 44, and its padding. Enough to tell whether Watch stream fits
@@ -47,43 +50,7 @@ fn chip_width(name: &str, marks: usize, live: bool) -> f32 {
 }
 
 /// The controls' row under the stage: 8 px over the buttons, 16 under.
-pub(crate) const CONTROLS_HEIGHT: f32 = 8.0 + ROUND + 16.0;
-
-/// How large the call's controls are drawn: under the stage at the call's
-/// own size, or in a picture's window of its own a size down, as that
-/// window's buttons are.
-#[derive(Clone, Copy)]
-pub(crate) struct ControlsSize {
-    side: f32,
-    glyph: u32,
-    /// The leave button's width, its pill.
-    leave: f32,
-    /// How far the controls stand above the foot they hang from.
-    bottom: f32,
-}
-
-impl ControlsSize {
-    /// The stage's own, under it.
-    const CALL: Self = Self {
-        side: ROUND,
-        glyph: ROUND_GLYPH,
-        leave: 76.0,
-        bottom: 16.0,
-    };
-    /// A picture's window's, under its picture and the members' strip.
-    pub(crate) const WINDOW: Self = Self {
-        side: crate::call::popout::BUTTON,
-        glyph: crate::call::popout::BUTTON_GLYPH,
-        leave: 64.0,
-        // As far in as the window's own buttons at its corner.
-        bottom: crate::call::popout::CORNER,
-    };
-
-    /// The room the controls take under the stage.
-    fn height(self) -> f32 {
-        8.0 + self.side + self.bottom
-    }
-}
+const CONTROLS_HEIGHT: f32 = 8.0 + ROUND + 16.0;
 /// The Hide/Show Members capsule (`60 × 32`), 8 px into the strip's top
 /// when shown, and 6 px above the bottom of the stage (14 px over the
 /// controls' buttons) when hidden.
@@ -93,11 +60,6 @@ const MEMBERS_HEIGHT: f32 = 32.0;
 const MEMBERS_GLYPH: u32 = 24;
 const MEMBERS_STRIP_OFFSET: f32 = 8.0;
 const MEMBERS_BOTTOM_GAP: f32 = 6.0;
-/// How wide a tile of the members strip in a picture's own window is: the
-/// widest a tile of the stage's own strip gets, so the two read alike — and
-/// how much air the strip leaves over and under it there.
-const MEMBERS_TILE: f32 = 192.0;
-const MEMBERS_ROOM: f32 = 8.0;
 
 /// The open room is a voice channel: the window shows its call.
 pub fn voice_selected(app: &App) -> bool {
@@ -112,7 +74,7 @@ pub fn voice_selected(app: &App) -> bool {
 
 /// A voice channel is open on its call, not on its chat.
 pub fn voice_panel(app: &App) -> bool {
-    voice_selected(app) && !app.client.state().voice_chat && !crate::call::in_window(app)
+    voice_selected(app) && !app.client.state().voice_chat
 }
 
 /// The open room's call is the one this account is in.
@@ -171,7 +133,7 @@ pub fn stage(app: &App) -> (Vec<Slot>, Option<usize>, Vec<Rectangle>, f32) {
 /// The same on a stage of `size`.
 fn stage_in(app: &App, size: Size) -> (Vec<Slot>, Option<usize>, Vec<Rectangle>, f32) {
     let voice = &app.client.state().voice;
-    let stage = Stage::of(voice, popped_key(app));
+    let stage = Stage::of(voice);
     let slots = stage.slots();
     let focused = app.call.focus.as_ref().and_then(|focus| stage.slot(focus));
     let full = full_shown(app);
@@ -188,36 +150,32 @@ fn stage_in(app: &App, size: Size) -> (Vec<Slot>, Option<usize>, Vec<Rectangle>,
 /// What the corner picture shows while the call is off screen.
 pub fn corner(app: &App) -> Pip {
     let voice = &app.client.state().voice;
-    if crate::call::in_window(app)
-        || app.shell.window.is_none()
+    if app.shell.window.is_none()
         || !crate::signin::workspace(app)
         || !voice.active()
         || stage_shown(app)
     {
         return Pip::None;
     }
-    let watching = voice
+    let watching: Vec<&str> = voice
         .watching
-        .as_ref()
-        .map(|watching| watching.user.as_str());
-    Stage::of(voice, popped_key(app)).pip(app.call.focus.as_ref(), watching)
+        .iter()
+        .map(|watching| watching.user.as_str())
+        .collect();
+    Stage::of(voice).pip(app.call.focus.as_ref(), &watching)
 }
 
 /// The corner's tile, by its place on the stage.
 pub fn corner_place(app: &App) -> Option<usize> {
     let voice = &app.client.state().voice;
-    let watching = voice
-        .watching
-        .as_ref()
-        .map(|watching| watching.user.as_str());
-    Stage::of(voice, popped_key(app)).pip_slot(corner(app), watching)
+    Stage::of(voice).pip_slot(corner(app))
 }
 
 /// A tile shown large that's gone (its stream ended, they left) shows
 /// none.
 pub fn keep_focus(app: &mut App) {
     let voice = &app.client.state().voice;
-    let stage = Stage::of(voice, popped_key(app));
+    let stage = Stage::of(voice);
     if app
         .call
         .focus
@@ -226,44 +184,19 @@ pub fn keep_focus(app: &mut App) {
     {
         app.call.focus = None;
         app.call.full = false;
+        app.call.stream_zoom = StreamZoom::default();
     }
-}
-
-/// The picture a window of its own shows, by its key, or none.
-fn popped_key(app: &App) -> Option<&str> {
-    app.call.popout.as_ref().map(|popout| popout.key.as_str())
-}
-
-/// The room a picture's own window gives its picture, in the window's pixels:
-/// the size the frames it shows are made at.
-fn popout_pixels(app: &App) -> (u32, u32) {
-    let scale = app.device_scale();
-    let size = app.call.popout_seen.get().unwrap_or(Size::new(
-        crate::call::popout::WIDE,
-        crate::call::popout::WIDE * 9.0 / 16.0,
-    ));
-    (
-        (size.width * scale).round().max(2.0) as u32,
-        (size.height * scale).round().max(2.0) as u32,
-    )
-}
-
-/// Whether a picture's own window shows `key`, so the stage leaves it out
-/// and its frames go there, and only there.
-pub fn popped_out(app: &App, key: &str) -> bool {
-    popped_key(app) == Some(key)
 }
 
 /// Tells each camera where its tile shows, or that it doesn't, so frames
 /// are made only for tiles in sight, at their size, and whether it's
 /// large; and has [`video::frames`] look for frames from those that
-/// show: cameras, the stream watched, the screen shared, a message's
-/// video. With the call off screen, the corner's shows there; a picture's own
-/// window takes what it shows, and only it.
+/// show: cameras, each stream watched whose tile is in sight, the screen
+/// shared, a message's video. With the call off screen, the corner's
+/// shows there. A stream watched that shows nowhere has its frames left
+/// untaken, so its worker makes it no pictures.
 pub fn place_videos(app: &mut App) {
-    // Its tiles show in Yapfast's window, or in the strip under a picture's
-    // window of its own.
-    let shown = stage_shown(app) || crate::call::in_window(app);
+    let shown = stage_shown(app);
     let (slots, focused, tiles, content) = stage(app);
     let height = stage_size(app).height;
     let scrolled = if content <= height + 0.5 {
@@ -298,11 +231,7 @@ pub fn place_videos(app: &mut App) {
             continue;
         };
         let in_corner = corner == Pip::Camera(index);
-        // A camera the window of its own shows is made at that window's
-        // size; the stage's tile keeps their picture instead.
-        let at = if popped_out(app, &person.id) {
-            Some(popout_pixels(app))
-        } else if in_corner {
+        let at = if in_corner {
             Some(corner_pixels)
         } else {
             shown
@@ -315,22 +244,45 @@ pub fn place_videos(app: &mut App) {
             sources.feeds.push((person.id.clone(), feed.clone()));
         }
     }
-    if let Some(watching) = &voice.watching
-        && let Some(frames) = &watching.frames
-        && (shown
-            || corner == Pip::Watched
-            || popped_out(app, &format!("stream:{}", watching.user)))
-    {
-        sources
-            .mapped
-            .push((format!("stream:{}", watching.user), frames.clone()));
+    let stage = Stage::of(voice);
+    for watching in &voice.watching {
+        let Some(frames) = &watching.frames else {
+            continue;
+        };
+        let streamer = voice
+            .participants
+            .iter()
+            .position(|person| person.id == watching.user);
+        let in_corner = streamer.is_some_and(|person| corner == Pip::Watched(person));
+        let in_sight = shown
+            && stage
+                .slot(&Focus::Stream(watching.user.clone()))
+                .and_then(|place| tiles.get(place))
+                .and_then(|&bounds| shown_at(bounds, scrolled, height, scale))
+                .is_some();
+        if in_corner || in_sight {
+            sources
+                .mapped
+                .push((stream_key(&watching.user), frames.clone()));
+        }
     }
-    if let Some(sharing) = &voice.sharing
-        && (shown || corner == Pip::Shared || popped_out(app, OWN_SCREEN))
-    {
-        sources
-            .mapped
-            .push((OWN_SCREEN.to_owned(), sharing.frames.clone()));
+    if let Some(sharing) = &voice.sharing {
+        let in_sight = shown
+            && stage
+                .slot(&Focus::OwnScreen)
+                .and_then(|place| tiles.get(place))
+                .and_then(|&bounds| shown_at(bounds, scrolled, height, scale))
+                .is_some();
+        let visible = in_sight || corner == Pip::Shared;
+        sharing
+            .frames
+            .set_preview_paused(!visible || !app.shell.focused);
+        // Keep the last frame in the visible tile while the window is unfocused.
+        if visible {
+            sources
+                .mapped
+                .push((OWN_SCREEN.to_owned(), sharing.frames.clone()));
+        }
     }
     // A message's video, wherever it plays.
     let mut clip = false;
@@ -361,9 +313,11 @@ pub fn frames_found(app: &mut App, clip_time: Option<u64>) {
 /// tiles, and none is.
 pub fn focus_tile(app: &mut App, place: Option<usize>) {
     let voice = &app.client.state().voice;
-    app.call.focus = place.and_then(|place| Stage::of(voice, popped_key(app)).focus_at(place));
-    // Another picture, shown as it comes.
-    app.call.zoom = crate::call::Zoom::default();
+    let focus = place.and_then(|place| Stage::of(voice).focus_at(place));
+    if focus != app.call.focus {
+        app.call.stream_zoom = StreamZoom::default();
+    }
+    app.call.focus = focus;
     if app.call.focus.is_none() {
         app.call.full = false;
     }
@@ -371,222 +325,81 @@ pub fn focus_tile(app: &mut App, place: Option<usize>) {
 }
 
 /// A frame by its key, fitted into its tile with `corners` cut round
-/// on `behind` (none full screen), its bars and its ground in black.
+/// on `behind` (none full screen).
 pub fn frame<'a>(
     app: &'a App,
     key: &str,
     corners: Option<(u32, u32)>,
 ) -> Option<Element<'a, Message>> {
-    frame_in(app, key, corners, Color::BLACK)
+    zoomed_frame(app, key, corners, StreamZoom::default())
 }
 
-/// The same as the wheel over it last left it, its bars and its ground in
-/// `ground`.
-pub fn frame_zoom<'a>(
+fn zoomed_frame<'a>(
     app: &'a App,
     key: &str,
     corners: Option<(u32, u32)>,
-    ground: Color,
-) -> Option<Element<'a, Message>> {
-    frame_at(app, key, corners, ground, Some(app.call.zoom))
-}
-
-/// The same as the wheel over it leaves it: a picture shown on its own comes
-/// closer about the pointer, up a step a notch, and goes back down.
-pub(crate) fn wheeled<'a>(picture: Element<'a, Message>) -> Element<'a, Message> {
-    crate::widgets::Turn::new(picture, |turn, at| Message::Call(Event::Zoom(turn, at))).into()
-}
-
-/// The zoom bar's own: how wide its track draws, how tall the bar is, its
-/// magnifiers across and their glyph.
-pub(crate) const ZOOM_TRACK: f32 = 72.0;
-pub(crate) const ZOOM_BAR: f32 = 30.0;
-/// Its own id, which a test finds it by.
-pub(crate) const ZOOM_BAR_ID: &str = "call-zoom-bar";
-const ZOOM_BUTTON: f32 = 24.0;
-const ZOOM_GLYPH: u32 = 14;
-
-/// The zoom bar over a picture shown on its own, at its bottom left corner:
-/// the magnifiers letting it back and bringing it closer, and the track
-/// between them, at the share of the way it's come (`Event::ZoomTo`). Only
-/// while it has come closer at all: fitted, there's nothing to say and
-/// nothing to take back.
-pub(crate) fn zoom_bar(app: &App) -> Option<Element<'_, Message>> {
-    if app.call.zoom.by <= 1.0 {
-        return None;
-    }
-    let theme = &app.theme;
-    let by = app.call.zoom.by.clamp(1.0, ZOOM_MOST);
-    let percent = (((by - 1.0) / (ZOOM_MOST - 1.0)) * 100.0).round() as u32;
-    let (field, accent, knob) = (theme.field, theme.accent, theme.text);
-    let track = iced::widget::slider(0..=100, percent, |value: u32| {
-        Message::Call(Event::ZoomTo(
-            1.0 + (ZOOM_MOST - 1.0) * value as f32 / 100.0,
-        ))
-    })
-    .step(1u32)
-    .width(ZOOM_TRACK)
-    .height(14)
-    .style(move |_, _| iced::widget::slider::Style {
-        rail: iced::widget::slider::Rail {
-            backgrounds: (accent.into(), field.into()),
-            width: 3.0,
-            border: iced::Border::default().rounded(2),
-        },
-        handle: iced::widget::slider::Handle {
-            shape: iced::widget::slider::HandleShape::Circle { radius: 5.0 },
-            background: knob.into(),
-            border_width: 0.0,
-            border_color: Color::TRANSPARENT,
-        },
-    });
-    let magnifier = |icon: Icon, label: &'static str, by: f32| {
-        let face = app.look().glyph(icon, ZOOM_GLYPH, theme.text);
-        controls::round_button_of(
-            face,
-            label,
-            theme.token_colour("card-button", GLASS),
-            ZOOM_BUTTON,
-            theme,
-            Some(Message::Call(Event::ZoomTo(by))),
-        )
-    };
-    Some(
-        container(
-            row![
-                magnifier(Icon::ZoomOut, "Zoom out", by - ZOOM_BUTTON_STEP),
-                track,
-                magnifier(Icon::ZoomIn, "Zoom in", by + ZOOM_BUTTON_STEP),
-            ]
-            .spacing(6)
-            .align_y(Alignment::Center),
-        )
-        .padding(Padding {
-            top: 3.0,
-            right: 4.0,
-            bottom: 3.0,
-            left: 4.0,
-        })
-        .id(iced::widget::Id::new(ZOOM_BAR_ID))
-        .style(move |_| rounded(GLASS, 15))
-        .into(),
-    )
-}
-
-/// The picture drawn in `room`: fitted to it and in its middle, as
-/// [`video`] draws its frames, or the room whole while no frame has come.
-pub(crate) fn fitted_in(app: &App, key: &str, room: Size) -> Size {
-    let Some((width, height)) = app.video.size(key) else {
-        return room;
-    };
-    let (width, height) = (width.max(1) as f32, height.max(1) as f32);
-    let scale = (room.width / width).min(room.height / height);
-    Size::new(
-        (width * scale).min(room.width),
-        (height * scale).min(room.height),
-    )
-}
-
-/// How much closer a notch of the wheel brings the picture, how much a
-/// magnifier adds or takes, and how close it comes at most: Discord's 1.1
-/// a notch, 0.25 a press and 5× (its stream zoom's `doZoom` and `maxZoom`).
-const ZOOM_STEP: f32 = 1.1;
-const ZOOM_BUTTON_STEP: f32 = 0.25;
-const ZOOM_MOST: f32 = 5.0;
-
-/// The wheel over a picture on its own: turned up it comes closer about the
-/// pointer, down it goes back, and its room's size again at the first, its
-/// middle kept over its room.
-pub(crate) fn turn_zoom(app: &mut App, turn: f32, at: Point) {
-    let Some((room, fitted)) = app.call.zoom_seen.get() else {
-        return;
-    };
-    // Nothing of a picture shows in no room at all.
-    if room.width < 1.0 || room.height < 1.0 {
-        return;
-    }
-    let by = app.call.zoom.by * ZOOM_STEP.powf(turn);
-    // Where the pointer stands on the picture, as its share of it, from the
-    // middle, which the turn keeps it over.
-    let off = at - Rectangle::new(Point::ORIGIN, room).center();
-    let (share_x, share_y) = (
-        (off.x - app.call.zoom.pan.x) / (fitted.width * app.call.zoom.by),
-        (off.y - app.call.zoom.pan.y) / (fitted.height * app.call.zoom.by),
-    );
-    let middle = Vector::new(
-        off.x - share_x * fitted.width * by,
-        off.y - share_y * fitted.height * by,
-    );
-    set_zoom(app, by, middle);
-}
-
-/// The zoom bar's own: the picture comes `by` times its room, its middle kept
-/// where it was while it's still larger than the room, and its room's size
-/// again at the first.
-pub(crate) fn zoom_to(app: &mut App, by: f32) {
-    let was = app.call.zoom.by.max(1.0);
-    let middle = app.call.zoom.pan * (by.clamp(1.0, ZOOM_MOST) / was);
-    set_zoom(app, by, middle);
-}
-
-/// The picture as close as `by`, cut at its room with its middle `middle`
-/// from the room's: never further than the room shows it whole, and its
-/// room's size again at the first.
-fn set_zoom(app: &mut App, by: f32, middle: Vector) {
-    use crate::call::Zoom;
-    let Some((room, fitted)) = app.call.zoom_seen.get() else {
-        return;
-    };
-    let by = by.clamp(1.0, ZOOM_MOST);
-    // Nothing of a picture shows in no room at all.
-    if by <= 1.0 || room.width < 1.0 || room.height < 1.0 {
-        app.call.zoom = Zoom::default();
-        return;
-    }
-    // Its own box is what it fills, and never further than that.
-    let (along, down) = (
-        (fitted.width * (by - 1.0) / 2.0).max(0.0),
-        (fitted.height * (by - 1.0) / 2.0).max(0.0),
-    );
-    app.call.zoom = Zoom {
-        by,
-        pan: Vector::new(middle.x.clamp(-along, along), middle.y.clamp(-down, down)),
-    };
-}
-
-/// The same, its bars and its ground in `ground`: a picture standing in on
-/// the ground it shows over takes that ground, so its margins don't read as
-/// a box of their own.
-pub fn frame_in<'a>(
-    app: &'a App,
-    key: &str,
-    corners: Option<(u32, u32)>,
-    ground: Color,
-) -> Option<Element<'a, Message>> {
-    frame_at(app, key, corners, ground, None)
-}
-
-/// The picture of `key` drawn with `corners` round on `behind`, at `zoom`
-/// while it's shown on its own, else fitted as it comes.
-fn frame_at<'a>(
-    app: &'a App,
-    key: &str,
-    corners: Option<(u32, u32)>,
-    ground: Color,
-    zoom: Option<crate::call::Zoom>,
+    zoom: StreamZoom,
 ) -> Option<Element<'a, Message>> {
     app.video.has(key).then(|| {
-        let video = Video::new(&app.video, key, ground).scale(app.device_scale());
+        let video = Video::new(&app.video, key, Color::BLACK)
+            .scale(app.device_scale())
+            .zoom(zoom);
         let video = match corners {
             Some((radius, behind)) => video.corners(radius, behind),
             None => video,
         };
-        let video = match zoom {
-            Some(zoom) => video.zoom(zoom.by, zoom.pan),
-            None => video,
-        };
         Element::from(video)
     })
+}
+
+/// A stream's frame; shown large, it comes closer with the wheel and moves
+/// with a drag while it is, as Discord's client zooms a focused stream.
+fn stream_frame<'a>(
+    app: &'a App,
+    key: &str,
+    corners: Option<(u32, u32)>,
+    large: bool,
+) -> Option<Element<'a, Message>> {
+    if !large {
+        return frame(app, key, corners);
+    }
+    let zoom = app.call.stream_zoom;
+    let frame = zoomed_frame(app, key, corners, zoom)?;
+    Some(zoom.view(
+        frame,
+        |notches, at| Message::Call(Event::ZoomStream(notches, at)),
+        |by| Message::Call(Event::PanStream(by)),
+    ))
+}
+
+/// Holds the last frame under a note while the outgoing preview is paused,
+/// in the words of Discord's client.
+pub(super) fn paused_share_preview(content: Element<'_, Message>) -> Element<'_, Message> {
+    let note = column![
+        text("Your stream is still running!")
+            .size(14)
+            .color(Color::WHITE)
+            .align_x(Alignment::Center),
+        text("We’ve paused this preview to save your resources.")
+            .size(13)
+            .color(NOTE)
+            .align_x(Alignment::Center),
+    ]
+    .spacing(4)
+    .align_x(Alignment::Center);
+    stack![
+        content,
+        container(note)
+            .padding([0, 12])
+            .center(Length::Fill)
+            .style(|_| container::Style {
+                background: Some(Color::from_rgba(0.07, 0.08, 0.11, 0.85).into()),
+                ..Default::default()
+            }),
+    ]
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .into()
 }
 
 /// A voice channel's view: its header, then its call's stage with the
@@ -701,7 +514,7 @@ pub fn call_panel(app: &App) -> Element<'_, Message> {
     } else {
         stage.into()
     };
-    column![line, stage, call_controls(app, ControlsSize::CALL)]
+    column![line, stage, call_controls(app)]
         .height(Length::Fill)
         .into()
 }
@@ -869,15 +682,7 @@ fn stage_at(app: &App, size: Size) -> Element<'_, Message> {
         if bounds.width <= 0.0 || (full && focused != Some(place)) {
             continue;
         }
-        let tile = stage_tile(
-            app,
-            place,
-            *slot,
-            *bounds,
-            focused == Some(place),
-            full,
-            Press::Call,
-        );
+        let tile = stage_tile(app, place, *slot, *bounds, focused == Some(place), full);
         layers = layers.push(pin(tile).x(bounds.x).y(bounds.y));
     }
     let toggle_x = ((size.width - MEMBERS_WIDTH) / 2.0).max(0.0);
@@ -918,7 +723,7 @@ fn has_strip(app: &App) -> bool {
 
 /// The pill toggling the bottom participant strip under a large tile: a
 /// chevron and the users icon on a 60×32 capsule, with its tooltip above.
-pub(crate) fn members_toggle(app: &App) -> Element<'_, Message> {
+fn members_toggle(app: &App) -> Element<'_, Message> {
     let theme = &app.theme;
     let (icon, label) = if crate::call::members_hidden(app) {
         (Icon::ChevronUp, "Show Members")
@@ -962,113 +767,6 @@ pub(crate) fn members_toggle(app: &App) -> Element<'_, Message> {
     .into()
 }
 
-/// What a picture's own window puts in its members' strip: the call's tiles,
-/// the one that window shows large left out, with their places on the stage.
-fn strip_places(app: &App) -> Vec<(usize, Slot)> {
-    let voice = &app.client.state().voice;
-    let large = app.call.popout.as_ref().map(|popout| popout.key.as_str());
-    Stage::of(voice, popped_key(app))
-        .slots()
-        .into_iter()
-        .enumerate()
-        .filter(|(_, slot)| {
-            !large.is_some_and(|key| match *slot {
-                Slot::OwnScreen => key == OWN_SCREEN,
-                Slot::Stream(index) => {
-                    key.strip_prefix("stream:") == Some(voice.participants[index].id.as_str())
-                }
-                Slot::Person(index) => key == voice.participants[index].id,
-            })
-        })
-        .collect()
-}
-
-/// How tall a tile of the members' strip is.
-fn members_tile_height() -> f32 {
-    (MEMBERS_TILE * layout::ASPECT).round()
-}
-
-/// The call's members in a row, as a picture's own window shows them under
-/// it: the stage's tiles, scrolled sideways while the window can't hold them
-/// all; none while the call has no one else in it.
-pub(crate) fn members_strip(app: &App) -> Option<Element<'_, Message>> {
-    let places = strip_places(app);
-    if places.is_empty() {
-        return None;
-    }
-    let strip = Size::new(MEMBERS_TILE, members_tile_height());
-    let window = app.call.popout.as_ref()?.id;
-    let mut tiles = row![].spacing(layout::GAP).align_y(Alignment::Center);
-    for (place, slot) in places {
-        tiles = tiles.push(stage_tile(
-            app,
-            place,
-            slot,
-            Rectangle::new(Point::ORIGIN, strip),
-            false,
-            false,
-            Press::Window(window),
-        ));
-    }
-    // As wide as its tiles, so the middle of the window is where it starts,
-    // and scrolled once they outgrow the window.
-    let tiles = iced::widget::scrollable(tiles)
-        .direction(iced::widget::scrollable::Direction::Horizontal(
-            iced::widget::scrollable::Scrollbar::new()
-                .width(0)
-                .scroller_width(0),
-        ))
-        .width(Length::Shrink)
-        .height(Length::Fixed(strip.height));
-    Some(
-        container(tiles)
-            .width(Length::Fill)
-            .align_x(Alignment::Center)
-            .into(),
-    )
-}
-
-/// The block a picture's own window puts under its picture: the Hide/Show
-/// Members chevron, the call's members in a strip under it while `strip`, and
-/// the call's controls under them — the chevron and the controls alone over
-/// the whole window's picture, under the pointer.
-pub(crate) fn members_block(app: &App, strip: bool) -> Element<'_, Message> {
-    let mut block = column![].push(
-        container(members_toggle(app))
-            .width(Length::Fill)
-            .align_x(Alignment::Center),
-    );
-    if strip && let Some(strip) = members_strip(app) {
-        block = block.push(container(strip).width(Length::Fill).padding(Padding {
-            top: MEMBERS_ROOM,
-            bottom: MEMBERS_ROOM,
-            ..Padding::ZERO
-        }));
-    }
-    block.push(call_controls(app, ControlsSize::WINDOW)).into()
-}
-
-/// How tall [`members_block`] is: the chevron over the strip over the
-/// controls, and the chevron over the controls while the call has nobody else
-/// in it.
-pub(crate) fn members_block_height(app: &App, strip: bool) -> f32 {
-    ControlsSize::WINDOW.height()
-        + MEMBERS_HEIGHT
-        + if strip && !strip_places(app).is_empty() {
-            2.0 * MEMBERS_ROOM + members_tile_height()
-        } else {
-            0.0
-        }
-}
-
-/// Where a tile is drawn: the call's stage, or a picture's window of its own,
-/// whose press shows that picture there.
-#[derive(Clone, Copy)]
-pub(crate) enum Press {
-    Call,
-    Window(window::Id),
-}
-
 /// One tile on the stage.
 fn stage_tile(
     app: &App,
@@ -1077,51 +775,35 @@ fn stage_tile(
     bounds: Rectangle,
     large: bool,
     full: bool,
-    press: Press,
 ) -> Element<'_, Message> {
     let theme = &app.theme;
     let voice = &app.client.state().voice;
     let size = bounds.size();
-    // Full screen the tile is the window: what the pointer does elsewhere
-    // is nothing to say, and its buttons stand over it, the pointer or not.
-    let pointed = full || app.call.pointed == Some(place);
+    let pointed = app.call.pointed == Some(place);
     let corners = (!full).then(|| (tile::RADIUS as u32, rgb(theme.stage)));
-    let watch_user = voice
-        .watching
-        .as_ref()
-        .map(|watching| watching.user.as_str());
-    let watch_viewers = || {
-        voice
-            .watching
-            .as_ref()
-            .and_then(|watching| stream_viewers(app, &watching.viewers, Some(&watching.user)))
+    let watched = |id: &str| voice.watching.iter().find(|watching| watching.user == id);
+    let watch_viewers = |watching: &'_ voice::Watching| {
+        stream_viewers(app, &watching.viewers, Some(&watching.user))
     };
     let mut stop = None;
     let mut viewers = None;
     let mut on_press = Message::Call(Event::Focus(Some(place)));
     let mut right = None;
-    // A picture shown large is the wheel's to bring closer, and the room it
-    // stands in is kept for the turn about the pointer; on a tile of the grid
-    // it comes as it is.
-    let picture = |key: &str| -> Option<Element<'_, Message>> {
-        if !large {
-            return frame(app, key, corners);
-        }
-        app.call
-            .zoom_seen
-            .set(Some((size, fitted_in(app, key, size))));
-        frame_zoom(app, key, corners, Color::BLACK).map(wheeled)
-    };
     let mut tile = match slot {
         Slot::OwnScreen => {
             let sharing = voice.sharing.as_ref();
             let live = sharing.is_some_and(|sharing| sharing.phase == SharePhase::Live);
             let status = share_status(voice);
-            let framed = picture(OWN_SCREEN);
+            let framed = stream_frame(app, OWN_SCREEN, corners, large);
             let note = (!live && framed.is_some()).then_some(status);
             viewers = sharing.and_then(|sharing| stream_viewers(app, &sharing.viewers, None));
             let content =
                 framed.unwrap_or_else(|| tile::note(app.look(), Some(Icon::ScreenShare), status));
+            let content = if live && !app.shell.focused {
+                paused_share_preview(content)
+            } else {
+                content
+            };
             Tile::new(size, content, Some(Color::BLACK)).chip(tile::chip(
                 app.look(),
                 Vec::new(),
@@ -1132,18 +814,17 @@ fn stage_tile(
         }
         Slot::Stream(index) => {
             let person = &voice.participants[index];
-            let watched = watch_user == Some(person.id.as_str());
             right = Some(person.id.clone());
-            let content = if watched {
-                viewers = watch_viewers();
-                stop = Some("Stop watching");
-                picture(&format!("stream:{}", person.id))
-                    .unwrap_or_else(|| tile::note(app.look(), None, watch_status(app)))
+            let content = if let Some(watching) = watched(&person.id) {
+                viewers = watch_viewers(watching);
+                stop = Some(person.id.clone());
+                stream_frame(app, &stream_key(&person.id), corners, large)
+                    .unwrap_or_else(|| tile::note(app.look(), None, watch_status(watching)))
             } else {
                 on_press = Message::Call(Event::Watch(person.id.clone()));
                 let column = column![
                     app.look().glyph(Icon::ScreenShare, 30, NOTE),
-                    tile::pill("Watch stream", theme.danger, theme.on_danger),
+                    watch_offer(app, &person.id, watch_pill(app)),
                 ]
                 .spacing(10)
                 .align_x(Alignment::Center);
@@ -1162,23 +843,21 @@ fn stage_tile(
             right = Some(person.id.clone());
             // Someone who shares without a camera shows the stream in
             // their tile, once it's watched; until then a click watches
-            // it. A window of its own shows it instead, and their tile
-            // keeps their picture.
-            let streams_here = Stage::of(voice, popped_key(app)).stream_in_tile(person);
-            let watched = streams_here && watch_user == Some(person.id.as_str());
+            // it.
+            let streams_here = person.streaming && !person.local && person.video.is_none();
+            let watching = watched(&person.id).filter(|_| streams_here);
+            let watched = watching.is_some();
             let filmed = person
                 .video
                 .as_ref()
-                .filter(|_| !popped_out(app, &person.id))
-                // A camera isn't brought closer: Discord zooms streams only.
                 .and_then(|_| frame(app, &person.id, corners));
             let (content, ground) = if let Some(filmed) = filmed {
                 (filmed, Color::BLACK)
-            } else if watched {
-                viewers = watch_viewers();
-                stop = Some("Stop watching");
-                let content = picture(&format!("stream:{}", person.id))
-                    .unwrap_or_else(|| tile::note(app.look(), None, watch_status(app)));
+            } else if let Some(watching) = watching {
+                viewers = watch_viewers(watching);
+                stop = Some(person.id.clone());
+                let content = stream_frame(app, &stream_key(&person.id), corners, large)
+                    .unwrap_or_else(|| tile::note(app.look(), None, watch_status(watching)));
                 (content, Color::BLACK)
             } else {
                 // Their picture until their camera's first frame, as
@@ -1242,9 +921,11 @@ fn stage_tile(
                 // its icon alone where both don't fit.
                 let chip = chip_width(&person.user, marks_count, live);
                 let room = size.width - 2.0 * 10.0 - 8.0;
-                let corner: Element<'_, Message> = if room >= chip + WATCH_PILL {
+                let corner: Element<'_, Message> = if room >= chip + WATCH_PILL + ALONGSIDE {
+                    watch_offer(app, &person.id, watch_pill(app))
+                } else if room >= chip + WATCH_PILL {
                     // As tall as the chip, so the two share its line.
-                    tile::pill("Watch stream", theme.danger, theme.on_danger)
+                    watch_pill(app)
                 } else {
                     tile::glass_button(
                         app.look(),
@@ -1255,7 +936,7 @@ fn stage_tile(
                 };
                 tile = tile.bottom_right(corner);
             } else if streams_here && !watched {
-                tile = tile.top_right(tile::pill("Watch stream", theme.danger, theme.on_danger));
+                tile = tile.top_right(watch_offer(app, &person.id, watch_pill(app)));
             }
             tile
         }
@@ -1269,14 +950,14 @@ fn stage_tile(
     }
     // The stream's stop shows on the large tile, and on another while
     // the pointer is on it.
-    if let Some(label) = stop
+    if let Some(user) = stop
         && (pointed || large)
     {
         tile = tile.top_right(tile::glass_button(
             app.look(),
             Icon::X,
-            label,
-            Message::Call(Event::StopWatching),
+            "Stop watching",
+            Message::Call(Event::StopWatching(user)),
         ));
     }
     if large && pointed {
@@ -1285,40 +966,21 @@ fn stage_tile(
         } else {
             (Icon::Maximize, "Full screen")
         };
-        // The picture out into a window of its own, beside going full screen.
-        let out = tile::glass_button(
+        tile = tile.bottom_right(tile::glass_button(
             app.look(),
-            Icon::Link,
-            "Open in a window",
-            Message::Call(Event::PopoutSlot(slot)),
-        );
-        let size = tile::glass_button(app.look(), icon, label, Message::Call(Event::Full(!full)));
-        tile = tile.bottom_right(row![out, size].spacing(6).into());
-        // The wheel has brought it closer, and the bar says how far and
-        // takes it there, at the other corner.
-        if let Some(bar) = zoom_bar(app) {
-            tile = tile.bottom_left(bar);
-        }
+            icon,
+            label,
+            Message::Call(Event::Full(!full)),
+        ));
     }
     if large {
         on_press = Message::Nothing;
         tile = tile.on_double(Message::Call(Event::Full(!full)));
     }
     if let (Some(user), Some(room)) = (right, voice.room.clone()) {
-        // A window's own press opens the menu there, where the pointer is.
-        tile = tile.on_right(move |at| {
-            Message::Call(match press {
-                Press::Call => Event::Person(room.clone(), user.clone(), at),
-                Press::Window(id) => Event::PersonIn(id, room.clone(), user.clone(), at),
-            })
-        });
+        tile =
+            tile.on_right(move |at| Message::Call(Event::Person(room.clone(), user.clone(), at)));
     }
-    // In that window a tile shows its picture there, rather than changing
-    // the call's stage behind it.
-    let on_press = match press {
-        Press::Call => on_press,
-        Press::Window(_) => Message::Call(Event::PopoutSlot(slot)),
-    };
     tile.on_press(on_press)
         .on_point(
             Message::Call(Event::Point(place, true)),
@@ -1327,11 +989,38 @@ fn stage_tile(
         .into()
 }
 
+/// The pill on a stream not watched, which a click on its tile watches.
+fn watch_pill(app: &App) -> Element<'_, Message> {
+    let theme = &app.theme;
+    tile::pill("Watch stream", theme.danger, theme.on_danger)
+}
+
+/// Watch stream, and while another stream is watched, Start watching
+/// multiple streams beside it, which watches this one beside the others
+/// and leaves what shows large, as Discord's client does.
+fn watch_offer<'a>(app: &'a App, user: &str, pill: Element<'a, Message>) -> Element<'a, Message> {
+    if app.client.state().voice.watching.is_empty() {
+        return pill;
+    }
+    let alongside = tile::glass_button(
+        app.look(),
+        Icon::EyePlus,
+        "Start watching multiple streams",
+        Message::Call(Event::WatchAlongside(user.to_owned())),
+    );
+    row![pill, alongside]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .into()
+}
+
+/// The key a watched stream's frames go by, by its streamer's id.
+pub fn stream_key(user: &str) -> String {
+    format!("stream:{user}")
+}
+
 /// What a watched stream's tile says until its first picture.
-pub fn watch_status(app: &App) -> String {
-    let Some(watching) = &app.client.state().voice.watching else {
-        return String::new();
-    };
+pub fn watch_status(watching: &voice::Watching) -> String {
     if watching.frames.is_none() {
         format!("Connecting to {}'s stream...", watching.name)
     } else {
@@ -1359,8 +1048,8 @@ pub fn stream_viewers<'a>(
 }
 
 /// The call's controls under the stage: mute, deafen, the soundboard, the
-/// camera, share the screen, and leave, at `size`.
-pub(crate) fn call_controls(app: &App, size: ControlsSize) -> Element<'_, Message> {
+/// camera, share the screen, and leave.
+fn call_controls(app: &App) -> Element<'_, Message> {
     let theme = &app.theme;
     let voice = &app.client.state().voice;
     let ready = voice_ready(voice);
@@ -1380,9 +1069,9 @@ pub(crate) fn call_controls(app: &App, size: ControlsSize) -> Element<'_, Messag
     if crate::theme_art::has_gel(app.ctx()) {
         use crate::theme_art::{GelTone, gel_call_button};
         let ctx = app.ctx();
-        let round = (size.side, size.side);
+        let round = (ROUND, ROUND);
         let gel = |icon, label: &'static str, tone, message| {
-            gel_call_button(ctx, icon, size.glyph, label, tone, round, message)
+            gel_call_button(ctx, icon, ROUND_GLYPH, label, tone, round, message)
         };
         let mut row_of = row![].spacing(12).align_y(Alignment::Center);
         row_of = row_of.extend(gel(
@@ -1395,7 +1084,7 @@ pub(crate) fn call_controls(app: &App, size: ControlsSize) -> Element<'_, Messag
             },
             mic_action,
         ));
-        row_of = row_of.extend(gel(
+        if let Some(button) = gel(
             if voice.deafened {
                 Icon::HeadphoneOff
             } else {
@@ -1408,7 +1097,9 @@ pub(crate) fn call_controls(app: &App, size: ControlsSize) -> Element<'_, Messag
                 GelTone::Plain
             },
             when(Message::Call(Event::Deafen)),
-        ));
+        ) {
+            row_of = row_of.push(ctx.popup_on_right_click(button, Popup::Output));
+        }
         if voice.soundboard.is_some()
             && let Some(button) = gel(
                 Icon::Soundboard,
@@ -1417,7 +1108,7 @@ pub(crate) fn call_controls(app: &App, size: ControlsSize) -> Element<'_, Messag
                 when(Message::Call(Event::Open(Popup::Soundboard))),
             )
         {
-            row_of = row_of.push(ctx.spot(button));
+            row_of = row_of.push(ctx.popup_on_right_click(button, Popup::SoundboardVolume));
         }
         if voice.can_film {
             let on = voice.camera_phase != voice::CameraPhase::Off;
@@ -1469,60 +1160,63 @@ pub(crate) fn call_controls(app: &App, size: ControlsSize) -> Element<'_, Messag
             ROUND_GLYPH,
             "Leave voice",
             GelTone::Danger,
-            (size.leave, size.side),
+            (76.0, ROUND),
             (!leaving).then_some(Message::Call(Event::Leave)),
         ));
         return container(row_of)
             .padding(Padding {
                 top: 8.0,
-                bottom: size.bottom,
+                bottom: 16.0,
                 left: 16.0,
                 right: 16.0,
             })
             .center_x(Length::Fill)
-            .height(size.height())
+            .height(CONTROLS_HEIGHT)
             .into();
     }
     let alert = faded(theme.danger, 0.18);
-    let face = |icon| app.look().glyph(icon, size.glyph, theme.text);
+    let face = |icon| app.look().glyph(icon, ROUND_GLYPH, theme.text);
     let mut controls = row![
-        controls::round_button_of(
+        controls::round_button(
             face(if mic_off { Icon::MicOff } else { Icon::Mic }),
             mic_label,
             if mic_off { alert } else { theme.raised },
-            size.side,
             theme,
             mic_action,
         ),
-        controls::round_button_of(
-            face(if voice.deafened {
-                Icon::HeadphoneOff
-            } else {
-                Icon::Headphones
-            }),
-            if voice.deafened { "Undeafen" } else { "Deafen" },
-            if voice.deafened { alert } else { theme.raised },
-            size.side,
-            theme,
-            when(Message::Call(Event::Deafen)),
+        app.ctx().popup_on_right_click(
+            controls::round_button(
+                face(if voice.deafened {
+                    Icon::HeadphoneOff
+                } else {
+                    Icon::Headphones
+                }),
+                if voice.deafened { "Undeafen" } else { "Deafen" },
+                if voice.deafened { alert } else { theme.raised },
+                theme,
+                when(Message::Call(Event::Deafen)),
+            ),
+            Popup::Output
         ),
     ]
     .spacing(12)
     .align_y(Alignment::Center);
     if voice.soundboard.is_some() {
-        controls = controls.push(app.ctx().spot(controls::round_button_of(
-            face(Icon::Soundboard),
-            "Open Soundboard",
-            theme.raised,
-            size.side,
-            theme,
-            when(Message::Call(Event::Open(Popup::Soundboard))),
-        )));
+        controls = controls.push(app.ctx().popup_on_right_click(
+            controls::round_button(
+                face(Icon::Soundboard),
+                "Open Soundboard",
+                theme.raised,
+                theme,
+                when(Message::Call(Event::Open(Popup::Soundboard))),
+            ),
+            Popup::SoundboardVolume,
+        ));
     }
     if voice.can_film {
         let on = voice.camera_phase != voice::CameraPhase::Off;
         let starting = voice.camera_phase == voice::CameraPhase::Starting;
-        controls = controls.push(controls::round_button_of(
+        controls = controls.push(controls::round_button(
             face(if on { Icon::Video } else { Icon::VideoOff }),
             if starting {
                 "Starting camera..."
@@ -1536,14 +1230,13 @@ pub(crate) fn call_controls(app: &App, size: ControlsSize) -> Element<'_, Messag
             } else {
                 theme.raised
             },
-            size.side,
             theme,
             when(Message::Call(Event::Camera)),
         ));
     }
     let sharing = voice.sharing.is_some();
     if can_share(app.ctx()) || sharing {
-        let share = controls::round_button_of(
+        let share = controls::round_button(
             face(if sharing {
                 Icon::ScreenShareOff
             } else {
@@ -1559,7 +1252,6 @@ pub(crate) fn call_controls(app: &App, size: ControlsSize) -> Element<'_, Messag
             } else {
                 theme.raised
             },
-            size.side,
             theme,
             when(Message::Call(if sharing {
                 Event::StopSharing
@@ -1574,11 +1266,11 @@ pub(crate) fn call_controls(app: &App, size: ControlsSize) -> Element<'_, Messag
     let opacity = if leaving { 0.5 } else { 1.0 };
     let leave = button(
         app.look()
-            .glyph(Icon::PhoneOff, size.glyph, theme.on_danger)
+            .glyph(Icon::PhoneOff, ROUND_GLYPH, theme.on_danger)
             .boxed(Length::Fill),
     )
-    .width(size.leave)
-    .height(size.side)
+    .width(76)
+    .height(ROUND)
     .padding(0)
     .on_press_maybe((!leaving).then_some(Message::Call(Event::Leave)))
     // In the theme's corners, as Slint's `Look.radius(26px)`: a pill
@@ -1586,7 +1278,7 @@ pub(crate) fn call_controls(app: &App, size: ControlsSize) -> Element<'_, Messag
     .style(controls::lit_style(
         Some(faded(danger, opacity)),
         faded(danger_hover, opacity),
-        theme.radius(size.side / 2.0),
+        theme.radius(ROUND / 2.0),
     ));
     let leave = iced::widget::tooltip(
         leave,
@@ -1597,12 +1289,12 @@ pub(crate) fn call_controls(app: &App, size: ControlsSize) -> Element<'_, Messag
     container(controls.push(leave))
         .padding(Padding {
             top: 8.0,
-            bottom: size.bottom,
+            bottom: 16.0,
             left: 16.0,
             right: 16.0,
         })
         .center_x(Length::Fill)
-        .height(size.height())
+        .height(CONTROLS_HEIGHT)
         .into()
 }
 
@@ -1672,6 +1364,14 @@ impl<'a> crate::ctx::Ctx<'a> {
     /// it's pressed.
     pub fn spot(self, child: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
         Spot::new(child, &self.call.spot).into()
+    }
+
+    pub fn popup_on_right_click(
+        self,
+        child: Element<'a, Message>,
+        popup: Popup,
+    ) -> Element<'a, Message> {
+        self.spot(mouse_area(child).on_right_press(Message::Call(Event::Open(popup))))
     }
 }
 

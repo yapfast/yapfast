@@ -19,6 +19,8 @@ pub enum Shortcut {
     Deafen,
     Pins,
     Inbox,
+    /// Ctrl+Shift+E: the inbox's top unread room marked read.
+    MarkTopInbox,
     Members,
     Emoji,
     Stickers,
@@ -123,6 +125,7 @@ pub fn pressed(key: &Key, physical: key::Physical, modifiers: Modifiers) -> Opti
     match (modifiers, letter) {
         (m, 'p') if m == ctrl => Some(Pins),
         (m, 'i') if m == ctrl => Some(Inbox),
+        (m, 'e') if m == shift => Some(MarkTopInbox),
         (m, 'u') if m == ctrl => Some(Members),
         (m, 'e') if m == ctrl => Some(Emoji),
         (m, 's') if m == ctrl => Some(Stickers),
@@ -160,6 +163,7 @@ pub fn update(app: &mut App, shortcut: Shortcut) -> Task<Message> {
             crate::header_popovers::popover_event(app, crate::header_popovers::Event::Pins)
         }
         Inbox => crate::window_bar::update(app, crate::window_bar::Event::Inbox),
+        MarkTopInbox => crate::window_bar::mark_top(app),
         Members if app.header.voice_chat.is_some() => {
             let show = !app.header.voice_chat.unwrap_or(false);
             crate::sidebar::update(app, crate::sidebar::Event::VoiceChat(show))
@@ -260,11 +264,13 @@ pub const GROUPS: &[Group] = &[
             ("Edit Message", "E"),
             ("Delete Message", "Backspace"),
             ("Pin Message", "P"),
-            ("Add Reaction", "+"),
+            ("Add Reaction", "A or +"),
             ("Reply", "R"),
             ("Forward Message", "F"),
+            ("Open or Create Thread", "T"),
             ("Copy Text", "Ctrl + C"),
-            ("Mark Unread", "Alt + Enter"),
+            ("Copy Message Link", "L"),
+            ("Mark Unread", "U or Alt + Enter"),
             ("Focus text area", "Esc"),
         ],
     ),
@@ -288,6 +294,7 @@ pub const GROUPS: &[Group] = &[
         &[
             ("Toggle pins popout", "Ctrl + P"),
             ("Toggle inbox popout", "Ctrl + I"),
+            ("Mark top inbox channel read", "Ctrl + Shift + E"),
             ("Toggle channel member list or voice text chat", "Ctrl + U"),
             ("Toggle emoji picker", "Ctrl + E"),
             ("Toggle GIF picker", "Ctrl + G"),

@@ -35,6 +35,8 @@ pub enum Layer {
     NewDm,
     Poll,
     LinkDialog,
+    /// A server's Server Boosts dialog.
+    Boosts,
     ServerDialog,
     /// A search's Filters dialog.
     SearchFilters,
@@ -73,7 +75,7 @@ pub enum Layer {
 }
 
 /// Every layer, in the order they take keys and Escape.
-const LAYERS: [Layer; 43] = [
+const LAYERS: [Layer; 44] = [
     Layer::Inbox,
     Layer::Mfa,
     Layer::ManageAccounts,
@@ -85,6 +87,7 @@ const LAYERS: [Layer; 43] = [
     Layer::NewDm,
     Layer::Poll,
     Layer::LinkDialog,
+    Layer::Boosts,
     Layer::ServerDialog,
     Layer::SearchFilters,
     Layer::StatusEditor,
@@ -173,6 +176,7 @@ impl Layer {
                 | Layer::NewDm
                 | Layer::Poll
                 | Layer::LinkDialog
+                | Layer::Boosts
                 | Layer::ServerDialog
                 | Layer::SearchFilters
                 | Layer::StatusEditor
@@ -258,6 +262,7 @@ impl Layer {
                 | Layer::Search
                 | Layer::TagsMenu
                 | Layer::Modal
+                | Layer::Card
         )
     }
 }
@@ -273,11 +278,12 @@ impl App {
             Layer::ConfirmDelete => state.confirm_delete.is_some(),
             Layer::SelectMenu => state.select_menu.is_some(),
             Layer::Modal => state.interaction_modal.is_some() && state.select_menu.is_none(),
-            Layer::Viewer => state.viewer.is_some() && self.win.menu.is_none(),
+            Layer::Viewer => self.viewer.is_open(state) && self.win.menu.is_none(),
             Layer::Switcher => state.switcher.is_some(),
             Layer::NewDm => state.new_dm.is_some(),
             Layer::Poll => state.poll_draft.is_some(),
             Layer::LinkDialog => crate::link_dialogs::is_open(state),
+            Layer::Boosts => self.sidebar.boosts_open,
             Layer::SearchFilters => crate::search_filters::is_open(self),
             Layer::ServerDialog => crate::server_dialogs::is_open(state),
             Layer::StatusEditor => state.status_editor.is_some(),
@@ -482,9 +488,14 @@ impl App {
             self.turn_package_off();
             return Task::none();
         }
+        // The inbox's Unreads tab's list keys, while it shows; its other
+        // keys go on to the composer as before.
+        if let Some(task) = crate::window_bar::inbox_key(self, &key, modifiers) {
+            return task;
+        }
         let taker = self.layers().find(|layer| layer.takes_keys());
         if let Some(layer) = taker {
-            return self.layer_key(layer, named, modifiers);
+            return self.layer_key(layer, &key, named, modifiers);
         }
         if let Some(task) = crate::picker::gifs_key(self, &key, modifiers) {
             return task;
@@ -518,6 +529,7 @@ impl App {
     fn layer_key(
         &mut self,
         layer: Layer,
+        key: &keyboard::Key,
         named: Option<key::Named>,
         modifiers: keyboard::Modifiers,
     ) -> Task<Message> {
@@ -543,7 +555,7 @@ impl App {
                 let mut cx = crate::ctx::cx!(self);
                 self.person.key(named, &mut cx)
             }
-            (Layer::Menu, _) => crate::menus::menu_key(self, named),
+            (Layer::Menu, _) => crate::menus::menu_key(self, key, named),
             (Layer::ClipFull, _) => crate::playback::clip_key(self, named),
             (Layer::SwitchVoice, Some(key::Named::Enter)) => {
                 crate::call::update(self, crate::call::Event::Switch(true))
@@ -630,6 +642,7 @@ impl App {
                 crate::search_filters::update(self, crate::search_filters::FiltersEvent::Close)
             }
             Layer::Leaving => crate::dialogs::leave(self, false),
+            Layer::Boosts => crate::sidebar::update(self, crate::sidebar::Event::Boosts(false)),
             Layer::Menu => {
                 self.win.menu = None;
                 crate::composer::refocus(self)

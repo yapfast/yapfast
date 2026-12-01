@@ -55,6 +55,15 @@ impl Scroll {
         }
     }
 
+    /// Match the scrollable's offset clamp when its content shrinks, before
+    /// the next viewport report reaches the virtualized list.
+    pub fn within(self, content_height: f32) -> Self {
+        Self {
+            offset: self.offset.min((content_height - self.height).max(0.0)),
+            ..self
+        }
+    }
+
     /// The rows of `height` each, after `top`, to build out of `count`: those
     /// in view and [`MARGIN`] beyond.
     pub fn range(&self, count: usize, height: f32, top: f32) -> (usize, usize) {
@@ -122,6 +131,8 @@ pub fn lists_key(state: &yapfast_core::application::AppState, theme: &str) -> u6
     );
     (moving, state.busy, state.online, state.trusted).hash(&mut hasher);
     (state.people_changes, state.reading, theme).hash(&mut hasher);
+    // The DMs someone types in, which their rows show.
+    state.typing_dms.hash(&mut hasher);
     hasher.finish()
 }
 
@@ -184,6 +195,10 @@ impl App {
         let state = self.client.state();
         let head = crate::sidebar::side_header(&self.client.app);
         if self.sidebar.header != head {
+            // The boosts dialog is the server's it was opened for.
+            if self.sidebar.header.server != head.server {
+                self.sidebar.boosts_open = false;
+            }
             self.sidebar.header = head;
         }
         let header = crate::header::header(state, &self.header, rgb(self.theme.mention));
@@ -225,6 +240,13 @@ impl App {
         // A ping in an open room joins the inbox's Mentions tab, open or
         // not; the open inbox shows it at once.
         if crate::window_bar::mentions_sync(self) && self.inbox.is_some() {
+            crate::window_bar::inbox_sync(self);
+        }
+        // The Unreads tab's messages as they come, and let go of once it
+        // closes.
+        if self.inbox.as_ref().is_some_and(|inbox| inbox.waiting > 0)
+            || (self.inbox.is_none() && !self.client.state().unreads.is_empty())
+        {
             crate::window_bar::inbox_sync(self);
         }
         let state = self.client.state();
@@ -296,6 +318,12 @@ impl App {
         }
         if switched {
             self.selected = state.selected.clone();
+            // Spoilers cover what they hid again, as Discord's client's do
+            // when the channel opens again: it keeps them uncovered only
+            // while the messages stay on screen.
+            self.timeline
+                .revealed
+                .retain(|key| !crate::message::is_spoiler_key(key));
             self.timeline.from_end = 0.0;
             self.timeline.at_end = true;
             self.timeline.latest_due = false;
@@ -472,6 +500,18 @@ impl App {
             self.show_roster(false);
             return Task::none();
         }
+        // What this account shares changed (a new song): its own row
+        // shows it at once, the others' looks kept.
+        if same
+            && members.is_some()
+            && !Arc::ptr_eq(
+                &self.roster.own_activities,
+                &self.client.state().discord_activities,
+            )
+        {
+            self.show_roster(false);
+            return Task::none();
+        }
         if same || self.roster.waiting {
             return Task::none();
         }
@@ -528,6 +568,7 @@ impl App {
             None => Vec::new(),
         };
         self.roster.made = members.is_some().then_some(made);
+        self.roster.own_activities = state.discord_activities.clone();
         self.roster.members = members;
         self.roster.shown = Some(Instant::now());
         crate::members::make_activity_cards(self);
@@ -647,7 +688,7 @@ impl App {
                     layout,
                     &self.theme,
                     self.theme
-                        .type_size("body", crate::settings::message_size(prefs.text_size)),
+                        .type_size("body", crate::settings::message_size(prefs)),
                 )
             });
         let heights: Vec<f32> = looks
@@ -771,6 +812,10 @@ impl App {
             });
         let hide_nameplates =
             !crate::members::show_nameplate(nameplate_policy, state.hide_nameplates);
+        // A Nitro avatar's GIF is asked for only while it would play.
+        let plays = crate::pictures::plays(self);
+        let moving_avatar =
+            |url: Option<&str>| url.filter(|_| plays).and_then(looks::moving_avatar);
         let mut urls: Vec<String> = Vec::new();
         let mut want = |url: Option<&str>| {
             if let Some(url) = url
@@ -848,6 +893,9 @@ impl App {
                             .map(looks::animated_url)
                             .as_deref(),
                     );
+                }
+                if self.pointed.side.as_deref() == Some(room.id.as_str()) {
+                    want(moving_avatar(room.avatar.as_deref()).as_deref());
                 }
                 for person in &room.people {
                     want(person.avatar.as_deref());
@@ -946,15 +994,22 @@ impl App {
         let (first, last) = self.timeline.in_view(MARGIN);
         let main = (first..last).map(|index| {
             (
+                index,
                 &self.timeline.messages[index],
                 self.timeline.looks.get(index),
             )
         });
         let aside = self.aside.iter().flat_map(|aside| {
-            crate::thread::aside_rows_in_view(self)
-                .map(move |index| (&aside.messages[index], aside.looks.get(index)))
+            crate::thread::aside_rows_in_view(self).map(move |index| {
+                (
+                    crate::timeline::ASIDE + index,
+                    &aside.messages[index],
+                    aside.looks.get(index),
+                )
+            })
         });
-        for (message, look) in main.chain(aside) {
+        let lanes = crate::timeline::lanes(self);
+        for (row, message, look) in main.chain(aside) {
             if let Some(reply) = &message.reply {
                 want(reply.avatar.as_deref());
                 for emoji in &reply.emoji {
@@ -978,8 +1033,9 @@ impl App {
                     .tag(message.tag.as_ref())
                     .and_then(|tag| tag.badge.as_deref()),
             );
-            if self.pointed.message.as_deref() == Some(message.item.as_str()) {
+            if lanes.group_pointed(row, self.pointed.message.as_deref()) {
                 want(decoration.map(looks::animated_url).as_deref());
+                want(moving_avatar(message.avatar.as_deref()).as_deref());
             }
         }
         for line in crate::members::lines_shown(self) {
@@ -995,6 +1051,7 @@ impl App {
                     want(look.tag.as_ref().and_then(|(_, badge)| badge.as_deref()));
                     want(look.status.emoji.as_deref());
                     if self.pointed.member.as_ref() == Some(&look.id) {
+                        want(moving_avatar(look.avatar.as_deref()).as_deref());
                         want(
                             look.decoration
                                 .as_deref()
@@ -1035,6 +1092,9 @@ impl App {
         }
         for url in crate::profile::profile_pictures(self.ctx()) {
             want(Some(&url));
+        }
+        for url in self.viewer.avatar_urls() {
+            want(Some(url));
         }
         for url in self.status.activity_pictures() {
             want(Some(url));

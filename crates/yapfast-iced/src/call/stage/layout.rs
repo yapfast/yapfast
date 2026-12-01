@@ -33,7 +33,8 @@ pub enum Focus {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pip {
     None,
-    Watched,
+    /// A stream watched, by its streamer's place among the participants.
+    Watched(usize),
     Shared,
     Camera(usize),
 }
@@ -51,39 +52,18 @@ pub enum Slot {
 pub struct Stage<'a> {
     pub participants: &'a [Participant],
     pub sharing: bool,
-    /// The picture a window of its own shows, by its key: the stage leaves
-    /// that tile out, and the window has it alone.
-    pub popped: Option<&'a str>,
 }
 
 impl<'a> Stage<'a> {
-    pub fn of(voice: &'a voice::State, popped: Option<&'a str>) -> Self {
+    pub fn of(voice: &'a voice::State) -> Self {
         Self {
             participants: if voice.active() {
                 &voice.participants
             } else {
                 &[]
             },
-            sharing: voice.sharing.is_some() && popped != Some(super::OWN_SCREEN),
-            popped,
+            sharing: voice.sharing.is_some(),
         }
-    }
-
-    /// Whether a window of its own shows this person's stream.
-    fn stream_popped(&self, person: &Participant) -> bool {
-        self.popped
-            .is_some_and(|key| key.strip_prefix("stream:") == Some(person.id.as_str()))
-    }
-
-    /// Whether a window of its own shows this person's camera.
-    fn camera_popped(&self, person: &Participant) -> bool {
-        self.popped == Some(person.id.as_str())
-    }
-
-    /// Whether this person's tile shows their stream: they share without a
-    /// camera, and no window of its own shows it instead.
-    pub fn stream_in_tile(&self, person: &Participant) -> bool {
-        person.streaming && !person.local && person.video.is_none() && !self.stream_popped(person)
     }
 
     /// Those whose streams take tiles of their own: others who share and
@@ -93,7 +73,6 @@ impl<'a> Stage<'a> {
             .iter()
             .enumerate()
             .filter(|(_, person)| person.streaming && person.video.is_some() && !person.local)
-            .filter(|(_, person)| !self.stream_popped(person))
             .map(|(index, _)| index)
     }
 
@@ -123,9 +102,6 @@ impl<'a> Stage<'a> {
             Focus::Person(id) => Some(self.before() + self.index(id)?),
             Focus::Stream(id) => {
                 let person = self.index(id)?;
-                if self.stream_popped(&self.participants[person]) {
-                    return None;
-                }
                 match self.streams().position(|stream| stream == person) {
                     Some(stream) => Some(usize::from(self.sharing) + stream),
                     None => (self.participants[person].streaming
@@ -162,46 +138,54 @@ impl<'a> Stage<'a> {
         })
     }
 
-    /// The corner shows what's large if it moves, else the stream watched,
-    /// this account's own, or someone else's camera.
-    pub fn pip(&self, focus: Option<&Focus>, watching: Option<&str>) -> Pip {
+    /// The corner shows what's large if it moves, else the stream watched
+    /// last, this account's own, or someone else's camera, as Discord's
+    /// picture in picture (`VideoSpeakerStore.getSpeaker`). `watching`
+    /// names the streams watched, by their streamers' ids, in the order
+    /// they were.
+    pub fn pip(&self, focus: Option<&Focus>, watching: &[&str]) -> Pip {
+        let watched = |id: &str| {
+            watching
+                .contains(&id)
+                .then(|| self.index(id))
+                .flatten()
+                .map(Pip::Watched)
+        };
         match focus {
             Some(Focus::OwnScreen) if self.sharing => return Pip::Shared,
-            Some(Focus::Stream(id)) if watching == Some(id.as_str()) => return Pip::Watched,
+            Some(Focus::Stream(id)) => {
+                if let Some(pip) = watched(id) {
+                    return pip;
+                }
+            }
             Some(Focus::Person(id)) => {
                 if let Some(person) = self.index(id)
                     && self.participants[person].video.is_some()
-                    && !self.camera_popped(&self.participants[person])
                 {
                     return Pip::Camera(person);
                 }
             }
             _ => {}
         }
-        let watched_here = watching.is_some_and(|user| {
-            !self
-                .popped
-                .is_some_and(|key| key.strip_prefix("stream:") == Some(user))
-        });
-        if watched_here {
-            Pip::Watched
+        if let Some(pip) = watching.iter().rev().find_map(|id| watched(id)) {
+            pip
         } else if self.sharing {
             Pip::Shared
         } else {
             self.participants
                 .iter()
-                .position(|person| {
-                    !person.local && person.video.is_some() && !self.camera_popped(person)
-                })
+                .position(|person| !person.local && person.video.is_some())
                 .map_or(Pip::None, Pip::Camera)
         }
     }
 
     /// The tile the corner shows, which a click on it shows large.
-    pub fn pip_slot(&self, pip: Pip, watching: Option<&str>) -> Option<usize> {
+    pub fn pip_slot(&self, pip: Pip) -> Option<usize> {
         match pip {
             Pip::None => None,
-            Pip::Watched => self.slot(&Focus::Stream(watching?.to_owned())),
+            Pip::Watched(person) => {
+                self.slot(&Focus::Stream(self.participants.get(person)?.id.clone()))
+            }
             Pip::Shared => self.slot(&Focus::OwnScreen),
             Pip::Camera(person) => Some(self.before() + person),
         }
@@ -490,42 +474,6 @@ mod tests {
         assert_eq!(shown_at(half, 0.0, 598.0, 2.0), Some((601, 337)));
     }
 
-    #[test]
-    fn a_stream_in_a_window_of_its_own_leaves_the_call() {
-        let people = [
-            person("ana", false, true, false),
-            person("bo", false, true, true),
-            person("cy", false, false, false),
-        ];
-        let here = Stage {
-            participants: &people,
-            sharing: false,
-            popped: None,
-        };
-        assert!(here.stream_in_tile(&people[0]), "in her tile");
-        assert!(!here.stream_in_tile(&people[1]), "her camera has the tile");
-        assert!(!here.stream_in_tile(&people[2]), "she shares nothing");
-        // In a window of its own, her stream is drawn there and nowhere in
-        // the call: her tile stays, her stream's picture doesn't.
-        let there = Stage {
-            participants: &people,
-            sharing: false,
-            popped: Some("stream:ana"),
-        };
-        assert!(!there.stream_in_tile(&people[0]));
-        assert!(!there.stream_in_tile(&people[2]), "she shares nothing");
-        assert!(
-            !there.slots().contains(&Slot::Stream(0)),
-            "no tile takes her stream"
-        );
-        assert_eq!(there.slot(&Focus::Stream("ana".into())), None);
-        assert_eq!(
-            there.pip(None, Some("ana")),
-            Pip::Camera(1),
-            "her camera instead"
-        );
-    }
-
     fn person(id: &str, local: bool, streaming: bool, filming: bool) -> Participant {
         Participant {
             id: id.into(),
@@ -557,7 +505,6 @@ mod tests {
         let stage = Stage {
             participants: &people,
             sharing: true,
-            popped: None,
         };
         assert_eq!(stage.streams().collect::<Vec<_>>(), [2]);
         assert_eq!(stage.before(), 2);
@@ -598,14 +545,18 @@ mod tests {
         let stage = Stage {
             participants: &people,
             sharing: false,
-            popped: None,
         };
         let cy = Focus::Person("cy".into());
-        assert_eq!(stage.pip(Some(&cy), Some("ana")), Pip::Camera(2));
-        assert_eq!(stage.pip(None, Some("ana")), Pip::Watched);
-        assert_eq!(stage.pip_slot(Pip::Watched, Some("ana")), Some(1));
+        assert_eq!(stage.pip(Some(&cy), &["ana"]), Pip::Camera(2));
+        assert_eq!(stage.pip(None, &["ana"]), Pip::Watched(1));
+        assert_eq!(stage.pip_slot(Pip::Watched(1)), Some(1));
         assert_eq!(
-            stage.pip(None, None),
+            stage.pip(None, &["cy", "ana"]),
+            Pip::Watched(1),
+            "the one watched last"
+        );
+        assert_eq!(
+            stage.pip(None, &[]),
             Pip::Camera(2),
             "not this account's own"
         );
@@ -613,10 +564,7 @@ mod tests {
             sharing: true,
             ..stage
         };
-        assert_eq!(
-            sharing.pip(Some(&Focus::OwnScreen), Some("ana")),
-            Pip::Shared
-        );
-        assert_eq!(sharing.pip_slot(Pip::Shared, None), Some(0));
+        assert_eq!(sharing.pip(Some(&Focus::OwnScreen), &["ana"]), Pip::Shared);
+        assert_eq!(sharing.pip_slot(Pip::Shared), Some(0));
     }
 }

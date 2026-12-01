@@ -198,12 +198,20 @@ fn a_servers_menu_shows_and_changes_its_notifications() {
     assert_eq!(
         labels(&app),
         [
+            "Server Boost",
             "Notification settings",
             "Edit server profile",
             "Hide muted channels",
             "Leave server"
         ]
     );
+    // Server Boost, first, opens the open server's boosts.
+    app.client
+        .dispatch(Action::Navigate(Navigation::Server(SERVER.into())));
+    let _ = app.sync();
+    let _ = crate::place_menus::open_place_menu(&mut app, SERVER, Point::new(100.0, 100.0), true);
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(0)));
+    assert!(app.sidebar.boosts_open);
 }
 
 #[test]
@@ -475,10 +483,13 @@ fn a_channels_management_choices_ask_first() {
 
 #[test]
 fn a_servers_top_shows_its_boost_goal_and_events_as_discords_does() {
-    let (mut app, _folder) = discord_server(0, |server, _| {
+    // An administrator's, who has the Server Boosts row.
+    let admin = yapfast_core::yapfast_discord::ready::permission::ADMINISTRATOR;
+    let (mut app, _folder) = discord_server(admin, |server, _| {
         server.banner = Some("https://cdn.example/banner.png".into());
         server.boost_bar = true;
         server.boosts = 7;
+        server.premium_tier = 2;
         server.events = std::sync::Arc::new(ready::scheduled_events(&serde_json::json!([
             {"id": "1", "name": "Movie night", "status": 2,
              "scheduled_start_time": "2026-11-14T20:00:00+00:00",
@@ -490,7 +501,7 @@ fn a_servers_top_shows_its_boost_goal_and_events_as_discords_does() {
     app.client
         .dispatch(Action::Navigate(Navigation::Server(SERVER.into())));
     let _ = app.sync();
-    for words in ["Boost Goal", "7/33 Boosts", "1 Event"] {
+    for words in ["Boost Goal", "7/33 Boosts", "1 Event", "Server Boosts"] {
         assert!(shows(&app, words), "{words}");
     }
     interact(&mut app, |ui| {
@@ -504,14 +515,42 @@ fn a_servers_top_shows_its_boost_goal_and_events_as_discords_does() {
             Check::None
         )]
     );
-    // The menu opens under the row, inside the sidebar.
+    // The menu opens under the Events row, over Server Boosts, inside
+    // the sidebar.
     let menu = app.win.menu.as_ref().expect("the events menu");
-    assert!(menu.at.y >= app.sidebar.top_height() - 8.0, "{:?}", menu.at);
+    let top = app.sidebar.top_height();
+    assert!(
+        menu.at.y > top - 60.0 && menu.at.y < top - 32.0,
+        "{:?}",
+        menu.at
+    );
+    let _ = app.update(Message::Menu(crate::menus::Event::Close));
+    // Server Boosts opens the server's level, its boosts and the perks;
+    // Escape closes it.
+    interact(&mut app, |ui| {
+        ui.click("Server Boosts").expect("the boosts row");
+    });
+    assert!(app.sidebar.boosts_open);
+    for words in [
+        "Server Boost",
+        "Level 2",
+        "7 Boosts",
+        "Unlocked",
+        "7 more Boosts to reach Level 3.",
+    ] {
+        assert!(shows(&app, words), "{words}");
+    }
+    let _ = app.update(Message::Key(
+        iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+        Default::default(),
+    ));
+    assert!(!app.sidebar.boosts_open, "Escape closes it");
 }
 
 #[test]
 fn a_community_without_events_says_so_and_a_server_without_a_bar_shows_none() {
-    // Only a member who may create events is offered the row.
+    // Only a member who may create events is offered the Events row, and
+    // only an administrator the Server Boosts row, as Discord's client.
     let (mut plain, _plain_folder) = discord_server(0, |server, _| {
         server.community = true;
     });
@@ -520,6 +559,12 @@ fn a_community_without_events_says_so_and_a_server_without_a_bar_shows_none() {
         .dispatch(Action::Navigate(Navigation::Server(SERVER.into())));
     let _ = plain.sync();
     assert!(!shows(&plain, "Events"), "a plain member has no row");
+    assert!(!shows(&plain, "Server Boosts"));
+    assert_eq!(
+        plain.sidebar.top_height(),
+        crate::sidebar::HEADER,
+        "no rows, no line"
+    );
     let (mut app, _folder) = discord_server(
         yapfast_core::yapfast_discord::ready::permission::CREATE_EVENTS,
         |server, _| {
@@ -531,6 +576,7 @@ fn a_community_without_events_says_so_and_a_server_without_a_bar_shows_none() {
         .dispatch(Action::Navigate(Navigation::Server(SERVER.into())));
     let _ = app.sync();
     assert!(!shows(&app, "Boost Goal"), "the bar is off");
+    assert!(!shows(&app, "Server Boosts"), "not an administrator");
     interact(&mut app, |ui| {
         ui.click("Events").expect("the events row");
     });

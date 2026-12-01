@@ -35,7 +35,7 @@ use std::{
 
 use iced::futures::{Stream, future, stream};
 use iced::{
-    Color, Element, Length, Rectangle, Size, Theme, Vector,
+    Color, Element, Length, Rectangle, Size, Theme,
     advanced::{
         Layout, Widget,
         image::{self as raster, Handle},
@@ -438,19 +438,17 @@ impl Shared {
         self.newest.lock().expect("video frames").get(key).cloned()
     }
 
+    /// Whether frames are looked for from the source with this key.
+    #[cfg(test)]
+    pub fn looks_at(&self, key: &str) -> bool {
+        let sources = self.sources.lock().expect("video sources");
+        sources.mapped.iter().any(|(id, _)| id == key)
+            || sources.feeds.iter().any(|(id, _)| id == key)
+    }
+
     /// Whether a source has a frame to show.
     pub fn has(&self, key: &str) -> bool {
         self.newest.lock().expect("video frames").contains_key(key)
-    }
-
-    /// The size a source's newest frame is, which it's drawn fitted to its
-    /// room: the shape of the picture a window of its own shows.
-    pub fn size(&self, key: &str) -> Option<(u32, u32)> {
-        self.newest
-            .lock()
-            .expect("video frames")
-            .get(key)
-            .map(|(_, size)| *size)
     }
 
     /// Takes the frames found in as their sources' newest, and says what
@@ -470,43 +468,6 @@ impl Shared {
             }
         }
         asked
-    }
-
-    /// A frame of `key`'s source as a worker's would arrive, `size` across
-    /// and white throughout: a picture for a test to draw, a 2×2 one enough.
-    #[cfg(test)]
-    pub(crate) fn showed(&self, key: &str, size: (u32, u32)) {
-        self.found(vec![Fresh {
-            key: key.into(),
-            handle: Handle::from_rgba(2, 2, vec![255; 16]),
-            size,
-            time: None,
-        }]);
-    }
-
-    /// A frame of `key`'s source, `size` across, its middle half white and the
-    /// rest black: a picture a test sees brought closer. Wide enough that the
-    /// filter leaves its edges sharp.
-    #[cfg(test)]
-    pub(crate) fn showed_striped(&self, key: &str, size: (u32, u32)) {
-        let (width, height) = (64u32, 8u32);
-        let mut pixels = Vec::with_capacity((width * height * 4) as usize);
-        for _ in 0..height {
-            for x in 0..width {
-                let ink = if x >= width / 4 && x < width * 3 / 4 {
-                    255
-                } else {
-                    0
-                };
-                pixels.extend([ink, ink, ink, 255]);
-            }
-        }
-        self.found(vec![Fresh {
-            key: key.into(),
-            handle: Handle::from_rgba(width, height, pixels),
-            size,
-            time: None,
-        }]);
     }
 
     /// The window took a worker's frame in, by its key.
@@ -620,10 +581,8 @@ pub struct Video {
     /// The window's pixels to the app's units (the display's scale times
     /// the zoom), which frames are made in.
     scale: f32,
-    /// How many times larger than the tile holds the picture is drawn, and
-    /// how far its middle is from the tile's: seen closer, cut by the tile.
-    zoom: f32,
-    pan: Vector,
+    /// A large stream's zoom.
+    zoom: crate::media_zoom::StreamZoom,
 }
 
 impl Video {
@@ -635,8 +594,7 @@ impl Video {
             ground,
             corners: None,
             scale: 1.0,
-            zoom: 1.0,
-            pan: Vector::ZERO,
+            zoom: crate::media_zoom::StreamZoom::default(),
         }
     }
 
@@ -652,13 +610,9 @@ impl Video {
         self
     }
 
-    /// Drawn `by` times larger than the tile holds, its middle `pan` from
-    /// the tile's, cut at the tile. A worker's frames (a stream, the share)
-    /// are asked for at that larger size; a camera's are made at its tile's
-    /// size, so brought closer it reads soft.
-    pub fn zoom(mut self, by: f32, pan: Vector) -> Self {
-        self.zoom = by.max(1.0);
-        self.pan = pan;
+    /// Drawn closer, cut by its tile, its frames made larger to match.
+    pub fn zoom(mut self, zoom: crate::media_zoom::StreamZoom) -> Self {
+        self.zoom = zoom;
         self
     }
 }
@@ -750,53 +704,38 @@ impl<M> Widget<M, Theme, Renderer> for Video {
         // In the window's pixels, which the frame was made in.
         let pixels = self.scale;
         let (tile_width, tile_height) = (tile.width * pixels, tile.height * pixels);
-        // Brought closer it's drawn that many times larger, so a worker's
-        // frames are asked for at that size and stay sharp.
+        // Closer, its frames are wanted larger; a stream's worker makes
+        // them no larger than the stream sends.
+        let zoom = self.zoom.scale();
         self.shared
-            .want(&self.key, tile_width * self.zoom, tile_height * self.zoom);
+            .want(&self.key, tile_width * zoom, tile_height * zoom);
         let (width, height) = (size.0.max(1) as f32, size.1.max(1) as f32);
         let mut scale = (tile_width / width).min(tile_height / height);
         // The core makes a camera's frame at the tile's size, rounded down
         // to even sides: up to two pixels short, it's drawn one to one, in
         // the middle, not stretched by a fraction.
-        if self.zoom == 1.0
-            && scale > 1.0
-            && tile_width - width <= 2.0
-            && tile_height - height <= 2.0
-        {
+        if scale > 1.0 && tile_width - width <= 2.0 && tile_height - height <= 2.0 {
             scale = 1.0;
         }
         // Whole pixels: the frame was made at a whole size, so one to one
         // stays one to one.
-        let (box_width, box_height) = ((width * scale).round(), (height * scale).round());
-        // Its own box, in the middle of the tile: brought closer the frame is
-        // drawn larger than that and cut by it, its middle where the wheel
-        // left it, so the ground about its box stays as it was.
-        let (drawn_width, drawn_height) = (
-            (box_width * self.zoom).round(),
-            (box_height * self.zoom).round(),
-        );
-        let (gap_x, gap_y) = (
-            ((drawn_width - box_width) / 2.0).max(0.0),
-            ((drawn_height - box_height) / 2.0).max(0.0),
-        );
-        let (pan_x, pan_y) = (
-            (self.pan.x * pixels).clamp(-gap_x, gap_x),
-            (self.pan.y * pixels).clamp(-gap_y, gap_y),
-        );
-        let x = (tile.x * pixels + (tile_width - drawn_width) / 2.0 + pan_x).round() / pixels;
-        let y = (tile.y * pixels + (tile_height - drawn_height) / 2.0 + pan_y).round() / pixels;
-        let drawn = Rectangle::new(
+        let (drawn_width, drawn_height) = ((width * scale).round(), (height * scale).round());
+        let x = (tile.x * pixels + (tile_width - drawn_width) / 2.0).round() / pixels;
+        let y = (tile.y * pixels + (tile_height - drawn_height) / 2.0).round() / pixels;
+        let picture = Rectangle::new(
             iced::Point::new(x, y),
             Size::new(drawn_width / pixels, drawn_height / pixels),
         );
-        let picture = Rectangle::new(
-            iced::Point::new(
-                (tile.x * pixels + (tile_width - box_width) / 2.0).round() / pixels,
-                (tile.y * pixels + (tile_height - box_height) / 2.0).round() / pixels,
-            ),
-            Size::new(box_width / pixels, box_height / pixels),
-        );
+        // Closer, the part of it inside the tile.
+        let (picture, visible) = if self.zoom.zoomed() {
+            let picture = self.zoom.bounds(picture, tile);
+            let Some(visible) = picture.intersection(&tile) else {
+                return;
+            };
+            (picture, visible)
+        } else {
+            (picture, picture)
+        };
         // The bars only, so the frame's pixels are written once: the
         // software renderer fills every pixel it's given, each frame. A
         // bar as thin as the fraction of a pixel the picture comes up short
@@ -804,23 +743,23 @@ impl<M> Widget<M, Theme, Renderer> for Video {
         // whatever is behind the tile along that edge (a corner picture's
         // border, in the shade under its title).
         let bars = [
-            Rectangle::new(tile.position(), Size::new(tile.width, picture.y - tile.y)),
+            Rectangle::new(tile.position(), Size::new(tile.width, visible.y - tile.y)),
             Rectangle::new(
-                iced::Point::new(tile.x, picture.y + picture.height),
+                iced::Point::new(tile.x, visible.y + visible.height),
                 Size::new(
                     tile.width,
-                    tile.y + tile.height - picture.y - picture.height,
+                    tile.y + tile.height - visible.y - visible.height,
                 ),
             ),
             Rectangle::new(
-                iced::Point::new(tile.x, picture.y),
-                Size::new(picture.x - tile.x, picture.height),
+                iced::Point::new(tile.x, visible.y),
+                Size::new(visible.x - tile.x, visible.height),
             ),
             Rectangle::new(
-                iced::Point::new(picture.x + picture.width, picture.y),
+                iced::Point::new(visible.x + visible.width, visible.y),
                 Size::new(
-                    tile.x + tile.width - picture.x - picture.width,
-                    picture.height,
+                    tile.x + tile.width - visible.x - visible.width,
+                    visible.height,
                 ),
             ),
         ];
@@ -844,9 +783,8 @@ impl<M> Widget<M, Theme, Renderer> for Video {
                 opacity: 1.0,
                 snap: true,
             },
-            drawn,
-            // Cut at its own box, which it fills when it's brought closer.
             picture,
+            visible,
         );
         if let Some((radius, behind)) = self.corners {
             let side = radius as f32;

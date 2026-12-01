@@ -21,7 +21,7 @@ use crate::{
 };
 
 /// The preview at the window's own size, its data in a folder of its own.
-fn preview() -> (App, tempfile::TempDir) {
+pub(super) fn preview() -> (App, tempfile::TempDir) {
     let folder = tempfile::tempdir_in(local()).expect("test folder");
     (start(&folder, true), folder)
 }
@@ -110,6 +110,8 @@ fn interact(app: &mut App, act: impl FnOnce(&mut Simulator<'_, Message>)) {
     };
     for message in messages {
         let _ = app.update(message);
+        // The simulator has no compositor to run iced's screenshot task.
+        app.finish_headless_theme_capture();
     }
 }
 
@@ -292,6 +294,7 @@ fn a_picture_shown(app: &mut App) -> Arc<yapfast_core::chat::Picture> {
                 gif: None,
                 spoiler: false,
                 video: false,
+                audio: false,
                 url: None,
                 description: None,
             }],
