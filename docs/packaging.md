@@ -1,6 +1,6 @@
 # Packaging and releases
 
-How the Linux and Windows releases are made and published. Building and
+How the Linux, Windows and macOS releases are made and published. Building and
 checking Yapfast for development is in [building](building.md).
 
 ## Linux AppImage
@@ -74,10 +74,26 @@ becomes `0.2.0nightly.20261020.5`, which pacman sorts after 0.1.0 and before
 sort it after 0.2.0. `sudo pacman -U` installs the file or its link; there's no
 repository, so `pacman -Syu` doesn't update it.
 
+## macOS packages
+
+On a [macOS development machine](building.md#macos), run
+`bash scripts/build-macos`. It builds the Discord desktop app using the
+native Rust target and writes `Yapfast-VERSION-macos-ARCH.zip` under
+`target/dist/macos`. Each ZIP contains an ad-hoc-signed `Yapfast.app`
+for macOS 15 or newer, with the license and third-party notices inside.
+The packager verifies the Mach-O architecture, checks that the binary links
+only to system libraries, verifies the signature and runs the app's smoke test.
+
+Pushing a release tag runs **macOS packages** on Apple Silicon and Intel.
+Download the two ZIP artifacts from that run and add them to the stable
+release alongside the other platform packages and the source snapshot.
+Include both ZIPs in `SHA256SUMS.txt` before [signing the release](#signing-releases).
+The ZIPs use ad-hoc signing and ship without Apple notarization.
+
 ## Nightly releases
 
-Releases are built locally, but a nightly of `main` builds on GitHub: Actions,
-Nightly, Run workflow. `.github/workflows/nightly.yml` names it after the next
+A nightly of `main` builds on GitHub: Actions, Nightly, Run workflow.
+`.github/workflows/nightly.yml` names it after the next
 minor version, the day (UTC) and the workflow's run number, such as
 `v0.2.0-nightly.20261020.5`, and titles it as the stable releases are, with the
 commit: `Yapfast 0.2.0-nightly.20261020.5 (396abe2)`. The run number puts two
@@ -88,8 +104,9 @@ the packages and `SOURCE.txt` name it. One job runs `scripts/build-appimage`
 and `scripts/package-arch`, and another `scripts/build-windows` in the
 Windows shell, with cargo-xwin's MSVC files and the compiled Rust dependencies
 (`Swatinem/rust-cache`) cached between runs. The Linux build has no cache: it
-compiles in the Nix sandbox, which can't reach one. The last job publishes the
-AppImage, its `.zsync` file, the Arch package, the Windows ZIP, the source snapshot,
+compiles in the Nix sandbox, which can't reach one. The macOS jobs build
+and smoke-test both architectures. The last job publishes the AppImage,
+its `.zsync` file, the Arch package, the Windows ZIP, both macOS ZIPs, the source snapshot,
 `SHA256SUMS.txt` and its signature by the nightly key ([Signing
 releases](#signing-releases)) as a prerelease on that commit. Wine doesn't start on the
 runner, so there's no installer. The release's notes list the commits since the
@@ -122,7 +139,7 @@ the text, and `build.rs` gives it the commit.
 A build is a release only when its packaging says so. `Cargo.toml` holds a
 stable release's version between releases too, so the version alone would call
 every build from source a stable release. `scripts/build-windows`, the
-`release` package in the flake (which the AppImage holds) and the Arch
+`release` package in the flake (which the AppImage holds), `scripts/build-macos` and the Arch
 PKGBUILD set `YAPFAST_RELEASE`; a plain `cargo run` doesn't, and is a
 development build. A nightly says what it is in its version, which only the
 Nightly workflow sets.
@@ -190,7 +207,7 @@ page has the rest.
 Update and restart is shown only when this copy can replace itself, and
 installs only what a person asked for: there is no automatic install, and
 About's "Install updates automatically" switch stays greyed out and off.
-`src/update/install.rs` does the work, for two installs:
+`src/update/install.rs` does the work:
 
 - **A Linux AppImage** that the person can write to. The release's AppImage
   streams to `.yapfast-update.part` beside the old one, hashed as it arrives.
@@ -211,6 +228,12 @@ About's "Install updates automatically" switch stays greyed out and off.
   installer starts nothing itself, so that `cmd` does. A path that holds a `%`
   or `"` is refused, as `cmd` would read it as more than a name. If `cmd`
   can't start, the old Yapfast starts again.
+- **A macOS application bundle** in a writable folder. Yapfast selects the
+  ZIP for its architecture and verifies it against the signed release sums.
+  It extracts the ZIP into a private folder on the same volume, checks the
+  new bundle with `codesign`, then runs its start-up check. On success it
+  atomically exchanges the old and new bundles and restarts from the
+  existing application path.
 
 Everything else is left alone, with the reason on the page: a package manager's
 or Flatpak's copy (it updates it), a portable ZIP or a build of one's own, a

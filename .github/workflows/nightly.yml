@@ -1,5 +1,5 @@
 # A nightly release of main, made on demand: Actions > Nightly > Run workflow.
-# It builds the Linux AppImage and the Windows ZIP as the releases are built, and publishes them as a prerelease of the next minor
+# It builds packages for Linux, Windows and macOS, and publishes them as a prerelease of the next minor
 # version, such as v0.2.0-nightly.20261020.5. See docs/packaging.md.
 name: Nightly
 
@@ -120,8 +120,15 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  macos:
+    needs: version
+    uses: ./.github/workflows/macos.yml
+    with:
+      commit: ${{ needs.version.outputs.commit }}
+      version: ${{ needs.version.outputs.version }}
+
   release:
-    needs: [version, linux, windows]
+    needs: [version, linux, windows, macos]
     runs-on: ubuntu-26.04
     # Holds the nightly signing key, and gives it only to runs from main.
     environment: nightly
@@ -155,6 +162,8 @@ jobs:
           mkdir release
           mv dist/linux/Yapfast-* dist/linux/yapfast-*.pkg.tar.zst release/
           mv dist/windows/Yapfast-*-windows-x64* release/
+          mv "dist/macos-arm64/Yapfast-$VERSION-macos-arm64.zip" \
+             "dist/macos-x86_64/Yapfast-$VERSION-macos-x86_64.zip" release/
           (cd release && sha256sum Yapfast-* yapfast-*.pkg.tar.zst > SHA256SUMS.txt)
           # The updater installs a nightly only with the nightly key's
           # signature, naming its tag. The key has no password: the secret

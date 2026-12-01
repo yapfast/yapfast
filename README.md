@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/yapfast/yapfast/releases/latest"><img src="https://img.shields.io/github/v/release/yapfast/yapfast?label=beta&color=f0b232" alt="The latest release, a beta"></a>
-  <a href="#get-started"><img src="https://img.shields.io/badge/Windows%20%7C%20Linux-0078D4" alt="Windows and Linux"></a>
+  <a href="#get-started"><img src="https://img.shields.io/badge/Windows%20%7C%20Linux%20%7C%20macOS-0078D4" alt="Windows, Linux and macOS"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/yapfast/yapfast?color=blue" alt="License: GPL 3.0"></a>
   <a href="https://yapfast.com/discord-invite"><img src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white" alt="Join the Yapfast Discord server"></a>
 </p>
@@ -24,6 +24,8 @@
   <a href="#windows-10-and-11"><b>Download for Windows</b></a>
   &nbsp;·&nbsp;
   <a href="#linux"><b>Download for Linux</b></a>
+  &nbsp;·&nbsp;
+  <a href="#macos"><b>Download for macOS</b></a>
   &nbsp;·&nbsp;
   <a href="https://yapfast.com">yapfast.com</a>
 </p>
@@ -330,8 +332,16 @@ package the way you installed them.
 
 ### macOS
 
-Not yet, sorry :( I'd love to make one, but I don't own an Apple machine to
-test it on.
+For macOS 15 or newer, get the ZIP for your Mac from [GitHub Releases](https://github.com/yapfast/yapfast/releases).
+Choose `macos-arm64` for Apple Silicon (M-series) or `macos-x86_64` for
+Intel. Extract the ZIP, move Yapfast to Applications and open it. The app
+uses ad-hoc signing. If Gatekeeper blocks the first launch, verify the
+download's checksum and use **Open Anyway** in **System Settings → Privacy & Security**.
+
+Calls use the Mac's microphone, speakers and cameras. Go Live can use
+VideoToolbox for H.264, and **Update and restart** replaces the app when
+its enclosing folder is writable. Sharing other applications' audio is
+currently unavailable on macOS.
 
 <details>
 <summary><b>Nightly builds</b></summary>
@@ -344,6 +354,7 @@ They're on the [releases page](https://github.com/yapfast/yapfast/releases),
 marked **Pre-release**, newest first, each with a list of what changed:
 
 - **Windows:** the portable ZIP. Extract it and double-click `yapfast.exe`.
+- **macOS:** the Apple Silicon or Intel ZIP. Extract it and open `Yapfast.app`.
 - **Linux:** the AppImage. `chmod +x` it and run it.
 - **Arch Linux:** the `.pkg.tar.zst`. Install it with `sudo pacman -U` and the
   file or its link.
@@ -429,6 +440,9 @@ UX to my muscle memory, so switching over hurts as little as it can.
 </details>
 
 ## Build it yourself
+
+On macOS, develop and run locally with native Cargo, Xcode and Homebrew.
+See [Building on macOS](docs/building.md#macos).
 
 On Windows, develop, build and test directly with Cargo. Install Visual
 Studio Build Tools with C++ and a Windows SDK, LLVM/Clang (including

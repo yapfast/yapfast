@@ -24,7 +24,18 @@ fn main() {
     ] {
         println!("cargo:rerun-if-changed=native/{file}");
     }
-    let include = webrtc_sys_build::webrtc_dir().join("include");
+    let webrtc = webrtc_sys_build::webrtc_dir();
+    let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    if target_os == "macos" {
+        // The packager reads this from the build-script output reported by Cargo.
+        println!("cargo:rerun-if-env-changed=LK_CUSTOM_WEBRTC");
+        std::fs::write(
+            PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("webrtc-dir"),
+            webrtc.as_os_str().as_encoded_bytes(),
+        )
+        .expect("record the WebRTC archive location for packaging");
+    }
+    let include = webrtc.join("include");
     let third_party = include.join("third_party");
     let mut picture = cc::Build::new();
     picture
@@ -33,7 +44,21 @@ fn main() {
         .warnings(true);
     use_clang_cl(&mut picture);
     picture.compile("yapfast_picture");
-    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    if target_os == "macos" {
+        println!("cargo:rerun-if-changed=native/camera-macos.mm");
+        println!("cargo:rerun-if-changed=native/audio-macos.c");
+        cc::Build::new()
+            .cpp(true)
+            .file("native/camera-macos.mm")
+            .include(third_party.join("libyuv/include"))
+            .flag("-fobjc-arc")
+            .std("c++20")
+            .compile("yapfast_camera");
+        cc::Build::new()
+            .file("native/audio-macos.c")
+            .compile("yapfast_audio");
+        println!("cargo:rustc-link-lib=framework=CoreFoundation");
+    }
     // Linux captures through V4L2, and Windows through DirectShow, both in
     // the same module of the libwebrtc archive.
     if matches!(target_os.as_str(), "linux" | "windows") {
@@ -67,6 +92,14 @@ fn main() {
     println!("cargo::rustc-check-cfg=cfg(hevcdec)");
     if std::env::var_os("CARGO_FEATURE_DISCORD").is_none() {
         return;
+    }
+    if target_os == "macos" {
+        println!("cargo:rerun-if-changed=native/hwenc-macos.c");
+        cc::Build::new()
+            .file("native/hwenc-macos.c")
+            .include(third_party.join("libyuv/include"))
+            .compile("yapfast_hwenc");
+        println!("cargo:rustc-cfg=hwenc");
     }
     // FFmpeg's hardware encoders and HEVC decoder, where ffmpeg-src builds
     // them: hwenc.c, hevc.c and video_hevc.c see only their headers, with

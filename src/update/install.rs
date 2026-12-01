@@ -41,7 +41,14 @@ use super::{Asset, Release, Source, signature};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     /// The AppImage at this path.
-    AppImage { asset: Asset, current: PathBuf },
+    AppImage {
+        asset: Asset,
+        current: PathBuf,
+    },
+    MacApp {
+        asset: Asset,
+        bundle: PathBuf,
+    },
     /// The installed program at this path.
     Installer {
         asset: Asset,
@@ -53,7 +60,9 @@ pub enum Target {
 impl Target {
     pub fn asset(&self) -> &Asset {
         match self {
-            Target::AppImage { asset, .. } | Target::Installer { asset, .. } => asset,
+            Target::AppImage { asset, .. }
+            | Target::MacApp { asset, .. }
+            | Target::Installer { asset, .. } => asset,
         }
     }
 
@@ -62,6 +71,7 @@ impl Target {
     pub fn part(&self) -> PathBuf {
         match self {
             Target::AppImage { current, .. } => current.with_file_name(".yapfast-update.part"),
+            Target::MacApp { bundle, .. } => bundle.with_file_name(".yapfast-update.part"),
             Target::Installer {
                 asset,
                 download_dir,
@@ -111,7 +121,13 @@ pub fn target_for(
     let suffix = match source {
         Source::AppImage if cfg!(target_arch = "x86_64") => "-x86_64.AppImage",
         Source::Installer if cfg!(target_arch = "x86_64") => "-windows-x64-setup.exe",
-        Source::AppImage | Source::Installer => {
+        Source::MacApp if cfg!(all(target_os = "macos", target_arch = "aarch64")) => {
+            "-macos-arm64.zip"
+        }
+        Source::MacApp if cfg!(all(target_os = "macos", target_arch = "x86_64")) => {
+            "-macos-x86_64.zip"
+        }
+        Source::AppImage | Source::MacApp | Source::Installer => {
             return Err("There's no download for your system yet.".into());
         }
         Source::Manager(name) => return Err(format!("{name} updates this copy.")),
@@ -127,6 +143,7 @@ pub fn target_for(
         .find(|asset| of_flavour(&asset.name, suffix, flavour))
         .ok_or_else(|| match source {
             Source::Installer => "There's no Windows installer for this version yet.".to_owned(),
+            Source::MacApp => "There's no macOS package for this version yet.".to_owned(),
             _ => "There's no AppImage for this version yet.".to_owned(),
         })?
         .clone();
@@ -142,6 +159,30 @@ pub fn target_for(
                 return Err("Yapfast can't write to the AppImage's folder.".into());
             }
             Ok(Target::AppImage { asset, current })
+        }
+        Source::MacApp => {
+            let bundle = program
+                .parent()
+                .filter(|path| path.ends_with("Contents/MacOS"))
+                .and_then(Path::parent)
+                .and_then(Path::parent)
+                .filter(|path| {
+                    path.extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("app"))
+                })
+                .ok_or("Yapfast's application bundle couldn't be found.")?;
+            let folder = bundle
+                .parent()
+                .ok_or("The application bundle has no enclosing folder.")?;
+            if !writable(folder) {
+                return Err(
+                    "Yapfast can't write to the folder containing its application bundle.".into(),
+                );
+            }
+            Ok(Target::MacApp {
+                asset,
+                bundle: bundle.to_path_buf(),
+            })
         }
         _ => {
             let folder = program.parent().ok_or("Yapfast has no folder.")?;
@@ -345,9 +386,6 @@ fn hex(bytes: &[u8]) -> String {
 /// giving up after a minute.
 #[cfg(unix)]
 fn smoke_test(program: &Path) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755))
-        .map_err(|error| error.to_string())?;
     let mut child = std::process::Command::new(program)
         .arg("--smoke-test")
         .stdin(std::process::Stdio::null())
@@ -394,8 +432,25 @@ pub async fn prepare(
     target: &Target,
     progress: Arc<Progress>,
 ) -> Result<Prepared, String> {
-    let part = target.part();
-    let result = prepare_in(runtime, client, release, target, &part, &progress).await;
+    // Each macOS download has a private directory on the bundle's volume.
+    let staging = if let Target::MacApp { bundle, .. } = target {
+        Some(
+            tempfile::Builder::new()
+                .prefix(".yapfast-update-")
+                .tempdir_in(
+                    bundle
+                        .parent()
+                        .ok_or("The application bundle has no enclosing folder.")?,
+                )
+                .map_err(|error| error.to_string())?,
+        )
+    } else {
+        None
+    };
+    let part = staging
+        .as_ref()
+        .map_or_else(|| target.part(), |dir| dir.path().join("update.zip"));
+    let result = prepare_in(runtime, client, release, target, &part, &progress, staging).await;
     if result.is_err() {
         let _ = std::fs::remove_file(&part);
     }
@@ -409,6 +464,7 @@ async fn prepare_in(
     target: &Target,
     part: &Path,
     progress: &Arc<Progress>,
+    staging: Option<tempfile::TempDir>,
 ) -> Result<Prepared, String> {
     let asset = target.asset();
     progress.stage(Stage::Starting);
@@ -440,6 +496,9 @@ async fn prepare_in(
                 let (new, to) = (part.to_path_buf(), current.clone());
                 runtime
                     .spawn_blocking(move || {
+                        use std::os::unix::fs::PermissionsExt;
+                        std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755))
+                            .map_err(|error| error.to_string())?;
                         smoke_test(&new)?;
                         // The same folder, so the rename is atomic: the old
                         // program is there or the new one, never half of either.
@@ -465,7 +524,74 @@ async fn prepare_in(
                 program: program.clone(),
             })
         }
+        Target::MacApp { bundle, .. } => {
+            progress.stage(Stage::Testing);
+            #[cfg(target_os = "macos")]
+            {
+                let (archive, bundle) = (part.to_path_buf(), bundle.clone());
+                let progress = progress.clone();
+                runtime
+                    .spawn_blocking(move || {
+                        let _staging = staging;
+                        install_mac_app(&archive, &bundle, &progress)
+                    })
+                    .await
+                    .map_err(|_| "The update stopped partway.".to_owned())?
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = (bundle, staging);
+                Err("Application bundles are for macOS.".into())
+            }
+        }
     }
+}
+
+#[cfg(target_os = "macos")]
+fn install_mac_app(archive: &Path, bundle: &Path, progress: &Progress) -> Result<Prepared, String> {
+    use std::{
+        ffi::{CString, c_char, c_int, c_uint},
+        os::unix::ffi::OsStrExt,
+        process::Command,
+    };
+
+    unsafe extern "C" {
+        fn renamex_np(from: *const c_char, to: *const c_char, flags: c_uint) -> c_int;
+    }
+    const RENAME_SWAP: c_uint = 0x00000002;
+    let staging = archive
+        .parent()
+        .ok_or("The update archive has no folder.")?;
+    let unpacked = staging.join("extracted");
+    let result = Command::new("/usr/bin/ditto")
+        .args(["-x", "-k"])
+        .arg(archive)
+        .arg(&unpacked)
+        .status()
+        .map_err(|error| error.to_string())?;
+    if !result.success() {
+        return Err("The macOS update couldn't be unpacked.".into());
+    }
+    let new = unpacked.join("Yapfast.app");
+    let result = Command::new("/usr/bin/codesign")
+        .args(["--verify", "--strict"])
+        .arg(&new)
+        .status()
+        .map_err(|error| error.to_string())?;
+    if !result.success() {
+        return Err("The updated application bundle failed its signature check.".into());
+    }
+    let entry = Path::new("Contents/MacOS/yapfast");
+    smoke_test(&new.join(entry))?;
+    let path = |p: &Path| CString::new(p.as_os_str().as_bytes()).map_err(|error| error.to_string());
+    let (from, to) = (path(&new)?, path(bundle)?);
+    progress.stage(Stage::Installing);
+    // SAFETY: These are terminated paths on the same volume. Darwin swaps both
+    // directory entries atomically or leaves both intact on failure.
+    if unsafe { renamex_np(from.as_ptr(), to.as_ptr(), RENAME_SWAP) } != 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    Ok(Prepared::Replaced(bundle.join(entry)))
 }
 
 /// The command line `cmd` runs on Windows: the installer, silent and waited

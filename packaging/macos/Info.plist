@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>io.github.yapfast.Yapfast</string>
+    <key>CFBundleName</key>
+    <string>Yapfast</string>
+    <key>CFBundleExecutable</key>
+    <string>yapfast</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Yapfast uses your microphone for voice calls.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Yapfast uses your camera when you turn on video.</string>
+</dict>
+</plist>

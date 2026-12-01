@@ -378,6 +378,33 @@ development shell when you enter the folder, so commands need no
 `nix develop` prefix. On NixOS, `programs.direnv.enable = true;` installs direnv
 with nix-direnv, which caches the shell.
 
+## macOS
+
+Use macOS 15 or newer and the Rust toolchain pinned by `rust-toolchain.toml`.
+Install Xcode, select it with `xcode-select`, and use native Homebrew
+(`/opt/homebrew` on Apple Silicon or `/usr/local` on Intel).
+Run these commands in a native terminal for your architecture:
+
+```sh
+brew install cmake nasm protobuf
+export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+export MACOSX_DEPLOYMENT_TARGET=15.0
+cargo build --locked --profile fast
+cargo run --locked --profile fast -- --preview
+cargo test --locked --profile fast --workspace
+```
+
+Cargo downloads the pinned macOS WebRTC archive on the first build.
+`rustc -vV` reports `aarch64-apple-darwin` on Apple Silicon and
+`x86_64-apple-darwin` on Intel. Run `bash scripts/build-macos` to build the
+downloadable app on the same machine. See [Packaging](packaging.md#macos-packages).
+
+For hardware testing, open a call with the system microphone and speakers,
+switch devices, turn the camera on and off, and share a screen with H.264
+hardware encoding enabled. For the first capture, grant the permissions
+for the app or the terminal that launched it in **Privacy & Security**.
+
 ## Windows
 
 The Linux cross-build and portable ZIP route is documented in the
