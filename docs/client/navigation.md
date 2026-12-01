@@ -13,7 +13,8 @@ behind another, it shows. Each tile has its pill at the
 rail's edge (open, pointed at, unread), its mentions in a red badge, a
 speaker at its top right, and its name in a tooltip;
 a server out of reach in a Discord outage shows faded, its tooltip "Name
-(unavailable in a Discord outage)". While a server's invites are paused,
+(unavailable in a Discord outage)". The server's menu offers View Server
+Icon when it has an icon. While a server's invites are paused,
 its tooltip says "Invites paused for this server" under its name, only to
 an account that may Manage Server (`ChatServer::invites_paused_until`,
 which the core leaves empty for anyone else), as Discord's server tooltip
@@ -84,8 +85,9 @@ reads `sidebar::width`, `members::width` or `conversation::navigation`,
 never the panels' own widths.
 
 The sidebar builds rows near the visible area using the scroll position
-reported on redraw. A list that fits reports its position too, so its
-rows stay visible after switching from a longer list.
+reported on redraw. When the list shrinks, it limits that position to the
+new scroll range before choosing which rows to build. A list that fits
+starts directly below its header and reports a scroll position of zero.
 
 The sidebar (`sidebar/`: its rows' model in `rows.rs`, the top, channels,
 voice and DM rows each a file) shows, on the DM
@@ -192,11 +194,16 @@ A server's top: with a banner, the picture with a
 shade over its top and the name and chevron in white on it, the banner
 asked for only while the server is open; Invite people beside the name for
 those who may invite; under it, while the server shows its Boost progress
-bar, the Boost Goal pill (its boosts of 33, filled in pink); and, on a
-server with events or one where this account may create them, the
-"N Events" row, whose menu lists
+bar, the Boost Goal pill (its boosts of 33, filled in pink; in a narrow
+sidebar its count drops "Boosts", then its chevron, before "Boost Goal" is
+cut); then, drawn as channel rows (`sidebar/top.rs`), the Events row on a
+server with events or one where this account may create them, and the
+Server Boosts row for an administrator. Events' menu lists
 each event with "Happening now" or when it starts and where, or "No
-upcoming events" greyed; an event's row does nothing. A verified
+upcoming events" greyed; an event's row does nothing. Server Boosts, and
+Server Boost first in the server's dropdown, open the boosts dialog
+(`sidebar/boosts.rs`): the level, the boosts on a bar to Level 3, what the
+next level takes and each level's perks. A verified
 server's name has Discord's green badge before it
 (`Look::drawn`, an icon in its own colours), a Community server's the
 Community badge, and another at Boost level 1 to 3 has the level, its
@@ -210,7 +217,10 @@ offline), the name and status (the username under the
 pointer), with the account's nameplate filling the card (`PlateRow::account`:
 .4 strong, .6 and playing under the pointer, its palette from .1 to .4), and
 the mic, headphones and Settings. The avatar and the name open the
-status's popover once Discord is linked. The mic and headphones mute and
+status's popover once Discord is linked. Right-click the account avatar
+in the dock or click the larger avatar in the popover to open it in the
+image viewer. Without a linked Discord account, clicking the dock avatar
+opens it directly when an image is available. The mic and headphones mute and
 deafen in a call, greyed while it joins or leaves; out of
 one they set whether the next call starts unmuted or deafened. The carets
 beside the mic and headphones open the input and output menus, and a muted

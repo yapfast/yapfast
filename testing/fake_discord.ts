@@ -80,7 +80,9 @@
 // /_control/voice-move moves Alice's call in the server to another voice
 // server, or with ?channel=ID moves her to that channel on another voice
 // server, as a member who drags her there does; POST /_control/voice-kick
-// disconnects her from voice. GET /_control/voice-identifies lists the tokens voice
+// disconnects her from voice. GET /_control/voice-primes lists the short
+// packets that came before each address discovery, as Drover-style priming
+// sends them. GET /_control/voice-identifies lists the tokens voice
 // connections identified with. POST /_control/elsewhere has Alice join the
 // Lounge on another client, whose session her voice state then names, and
 // ends her calls here; ?leave leaves it there. Op 4 with no channel takes
@@ -1061,11 +1063,11 @@ function sunset(width: number, height: number): Uint8Array {
 
 /** An avatar or server icon: two tones split diagonally, picked from its path. */
 // Banners are wide, as Discord's are.
-function picture(path: string): Uint8Array {
+function picture(path: string, side = 128): Uint8Array {
   const hue = crc32(new TextEncoder().encode(path));
   const light = [(hue >>> 16) & 255, (hue >>> 8) & 255, hue & 255].map((c) => 96 + (c % 160));
   const dark = light.map((c) => c >> 1);
-  const [width, height] = /\/(banners|splashes)\//.test(path) ? [600, 240] : [128, 128];
+  const [width, height] = /\/(banners|splashes)\//.test(path) ? [600, 240] : [side, side];
   return png(width, height, (x, y) => [...(x / width + y / height < 1 ? light : dark), 255]);
 }
 
@@ -2478,7 +2480,7 @@ function guildChannel(id: string, name: string, type: number, position: number, 
     ...(type === 0
       ? { topic: (id === GENERAL ? generalTopic : null) as string | null, nsfw: false, rate_limit_per_user: 0, last_message_id: messages.get(id)?.at(-1)?.id ?? null }
       : {}),
-    ...(type === 2 ? { bitrate: 64000, user_limit: 0, rtc_region: null, last_message_id: null } : {}),
+    ...(type === 2 ? { bitrate: 64000, user_limit: 0, rtc_region: null as string | null, last_message_id: null } : {}),
     ...(type === 15 ? forumFields() : {}),
   };
 }
@@ -2500,6 +2502,11 @@ function forumFields() {
   };
 }
 type GuildChannel = ReturnType<typeof guildChannel>;
+
+const voiceRegions = [
+  { id: "rotterdam", name: "Rotterdam", optimal: true, deprecated: false, custom: false },
+  { id: "us-east", name: "US East", optimal: false, deprecated: false, custom: false },
+];
 
 // Channels and categories of "Server" made, changed and deleted through the
 // API: POST /guilds/{id}/channels, PATCH and DELETE /channels/{id}.
@@ -2988,6 +2995,7 @@ function ready(ws: Socket) {
   };
   return {
     v: 9,
+    geo_ordered_rtc_regions: voiceRegions.map((region) => region.id),
     user: {
       ...wireUser(ws.data.bea ? BEA : users.alice),
       email: ws.data.bea ? "bea@example.org" : world?.email ?? "alice@example.org",
@@ -3774,7 +3782,7 @@ function moved(user: string, before: VoiceState | undefined, origin: string) {
 // the voice server's server id. Alice may ring only her friends in a DM, as
 // GET /channels/{id}/call says; Dave isn't one until he accepts her request.
 
-type Call = { ringing: Set<string>; message: string; rang: number };
+type Call = { ringing: Set<string>; message: string; rang: number; region: string };
 const calls = new Map<string, Call>();
 const ANSWER_MS = 3000;
 const RING_MS = 30_000;
@@ -3797,7 +3805,7 @@ function wireCall(channel: string) {
   return {
     channel_id: channel,
     message_id: call.message,
-    region: "fake",
+    region: call.region,
     ringing: [...call.ringing],
     voice_states: [...voice]
       .filter(([, state]) => state.guild === null && state.channel === channel)
@@ -3817,7 +3825,7 @@ function joinedCall(channel: string, user: string, origin: string) {
     return;
   }
   const message = post(channel, userById.get(user)!, "", Date.now(), { type: 3, call: { participants: new Set([user]) } });
-  calls.set(channel, { ringing: new Set(), message: message.id, rang: 0 });
+  calls.set(channel, { ringing: new Set(), message: message.id, rang: 0, region: "rotterdam" });
   dispatch("MESSAGE_CREATE", dispatched(message, origin));
   dispatch("CALL_CREATE", wireCall(channel));
 }
@@ -3869,6 +3877,11 @@ const MOVED_VOICE_TOKEN = "fake-voice-token-moved";
 /** The token each voice connection identified with, in order, for GET
  *  /_control/voice-identifies. */
 const voiceIdentifies: string[] = [];
+/** The packets under 8 bytes, shorter than any RTP or RTCP, that reached the voice server
+ *  before each address discovery from that port, as Discord Drover's
+ *  priming sends them, for GET /_control/voice-primes: their bytes, in hex,
+ *  then "discovery" as the 74-byte ask arrives. */
+const voicePrimes: string[] = [];
 /** Voice connections, open until they close. */
 const voiceSockets = new Set<Socket>();
 /** The token Alice's voice session holds now: a connection identifying
@@ -4954,6 +4967,8 @@ const udp = await Bun.udpSocket({
       if (failure.code !== "ECONNREFUSED" || failure.syscall !== "recv") throw failure;
     },
     data(socket, data, port, address) {
+      if (data.length < 8) voicePrimes.push(data.toString("hex"));
+      if (data.length === 74 && data.readUInt16BE(0) === 1) voicePrimes.push("discovery");
       // IP discovery: type 1, length 70, SSRC, then the answer fills in the address.
       if (discoveryOff && data.length === 74 && data.readUInt16BE(0) === 1) return;
       if (data.length !== 74 || data.readUInt16BE(0) !== 1) {
@@ -7449,6 +7464,9 @@ async function api(req: Request, path: string, origin: string): Promise<Response
   }
   const envServer = (m = path.match(/^\/channels\/(\d+)$/)) ? world?.channelGuild.get(m[1]!) : undefined;
   if (method === "GET" && envServer) return json(envGuild(envServer).channels.find((channel) => channel.id === m![1]));
+  if (method === "GET" && (path === "/voice/regions" || /^\/guilds\/\d+\/regions$/.test(path))) {
+    return json(voiceRegions);
+  }
   // A channel's overwrites, one at a time, as Channel Permissions saves them.
   if ((m = path.match(/^\/channels\/(\d+)\/permissions\/(\d+)$/)) && guildChannels().some((channel) => channel.id === m![1])) {
     const [id, target] = [m[1]!, m[2]!];
@@ -7491,6 +7509,12 @@ async function api(req: Request, path: string, origin: string): Promise<Response
       }
       if ("name" in body) edit.name = before.type === 0 ? body.name.trim().toLowerCase().replace(/\s+/g, "-") : body.name.trim();
       for (const key of ["position", "parent_id"] as const) if (key in body) (edit as any)[key] = body[key];
+      if ("rtc_region" in body) {
+        if (before.type !== 2 || (body.rtc_region !== null && !voiceRegions.some((region) => region.id === body.rtc_region))) {
+          return json({ message: "Invalid Form Body", code: 50035 }, 400);
+        }
+        edit.rtc_region = body.rtc_region;
+      }
       if (before.type === 0) {
         for (const key of ["topic", "nsfw", "rate_limit_per_user"] as const) if (key in body) (edit as any)[key] = body[key];
       }
@@ -7859,6 +7883,20 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     const dm = privates.get(m[1]!);
     if (!dm) return notFound("Unknown Channel", 10003);
     return json({ ringable: ringable(dm) });
+  }
+
+  if (method === "PATCH" && (m = path.match(/^\/channels\/(\d+)\/call$/))) {
+    const channel = m[1]!;
+    if (!privates.has(channel)) return notFound("Unknown Channel", 10003);
+    const call = calls.get(channel);
+    if (!call) return empty();
+    const body: any = await req.json().catch(() => ({}));
+    if (!voiceRegions.some((region) => region.id === body.region)) {
+      return json({ message: "Invalid Form Body", code: 50035 }, 400);
+    }
+    call.region = body.region;
+    dispatch("CALL_UPDATE", wireCall(channel));
+    return empty();
   }
 
   // Ringing for a DM call: everyone not in it, or these people; stopping
@@ -8606,7 +8644,7 @@ const ENV_IDS = 1_450_000_000_000_000_000n;
  *  and channels. */
 const GENERIC_CONTROLS = new Set([
   "media-requests", "history", "forwards", "gif-selects", "nitro", "profile", "profile-reset", "server-profile", "health", "presence", "logouts",
-  "voice-identifies", "voice-changes", "call-audio", "call-video", "voice-link", "voice-drop", "voice-move", "voice-kick",
+  "voice-identifies", "voice-primes", "voice-changes", "call-audio", "call-video", "voice-link", "voice-drop", "voice-move", "voice-kick",
   "stream-move", "sessions", "other-session", "cookies", "list-requests", "audit-log", "slow", "gateway-reconnect", "qr-scan",
   "qr-confirm", "qr-captcha", "qr-cancel", "qr-expire", "voice-audio", "video", "stream-codec", "reactor-pages",
   "reactor-removals", "thread-searches", "thread-creates", "thread-members", "typed", "acks", "invites",
@@ -9161,8 +9199,9 @@ const server = Bun.serve<SocketData>({
         : png(460, 200, (x) => x < 14 || x >= 446 ? brass : [0, 0, 0, 0]);
       return new Response(picture, { headers: { "content-type": "image/png" } });
     }
-    const movingBanner = req.method === "GET" ? path.match(/^\/banners\/\d+\/a_[a-z]+\.gif$/) : null;
-    if (movingBanner) {
+    const movingProfileImage = req.method === "GET"
+      && /^\/(banners\/\d+|icons\/\d+|avatars\/\d+|guilds\/\d+\/users\/\d+\/(avatars|banners))\/a_[a-z0-9]+\.gif$/.test(path);
+    if (movingProfileImage) {
       return new Response(Bun.file(new URL("gifs/hello.gif", fixtures)), { headers: { "content-type": "image/gif" } });
     }
     const collectible = req.method === "GET" ? path.match(COLLECTIBLES_PATH) : null;
@@ -9176,7 +9215,8 @@ const server = Bun.serve<SocketData>({
     if (req.method === "GET" && /^\/(icons\/\d+|avatars\/\d+|banners\/\d+|splashes\/\d+|role-icons\/\d+|clan-badges\/\d+|badge-icons|embed\/avatars|guilds\/\d+\/users\/\d+\/(avatars|banners))\/[^/]+\.png$/.test(path)) {
       const uploaded = uploadedPictures.get(path.slice(path.lastIndexOf("/") + 1, -".png".length));
       if (uploaded) return new Response(uploaded.data, { headers: { "content-type": uploaded.type } });
-      return new Response(picture(path), { headers: { "content-type": "image/png" } });
+      const side = url.searchParams.get("size") === "512" ? 512 : 128;
+      return new Response(picture(path, side), { headers: { "content-type": "image/png" } });
     }
     if (req.method === "POST" && path === "/_control/nitro") {
       nitro = !url.searchParams.has("off");
@@ -9279,6 +9319,7 @@ const server = Bun.serve<SocketData>({
     }
     if (path === "/_control/logouts") return Response.json(logouts);
     if (path === "/_control/voice-identifies") return Response.json(voiceIdentifies);
+    if (path === "/_control/voice-primes") return Response.json(voicePrimes);
     if (path === "/_control/voice-changes") return Response.json(voiceChanges);
     if (path === "/_control/channel-info") return Response.json(channelInfoRequests);
     if (req.method === "POST" && path === "/_control/hidden-voice") {

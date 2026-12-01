@@ -326,7 +326,7 @@ const DOWNLOADS: usize = 8;
 impl Api {
     pub fn new(token: String) -> Result<Self> {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        let http = Client::builder()
+        let http = crate::net::with_proxy(Client::builder())
             .user_agent(client::user_agent())
             .cookie_provider(crate::cookies::jar())
             .connect_timeout(std::time::Duration::from_secs(15))
@@ -566,6 +566,17 @@ impl Api {
     /// takes them: no read acknowledgement goes with them.
     pub async fn newest(&self, channel: &str, limit: usize) -> Result<Vec<Value>> {
         let path = format!("/channels/{channel}/messages?limit={limit}");
+        match self.json(self.request(Method::GET, &path)).await? {
+            Value::Array(messages) => Ok(messages),
+            _ => bail!("could not understand Discord's answer"),
+        }
+    }
+
+    /// Up to `limit` of a channel's messages right after `after`, newest
+    /// first, as the inbox's unread messages take them: no read
+    /// acknowledgement goes with them.
+    pub async fn after(&self, channel: &str, after: &str, limit: usize) -> Result<Vec<Value>> {
+        let path = format!("/channels/{channel}/messages?limit={limit}&after={after}");
         match self.json(self.request(Method::GET, &path)).await? {
             Value::Array(messages) => Ok(messages),
             _ => bail!("could not understand Discord's answer"),
@@ -2145,6 +2156,15 @@ impl Api {
         self.json(request).await
     }
 
+    /// Voice regions offered globally or for a particular guild.
+    pub async fn voice_regions(&self, guild: Option<&str>) -> Result<Value> {
+        let path = guild.map_or_else(
+            || "/voice/regions".to_owned(),
+            |guild| format!("/guilds/{guild}/regions"),
+        );
+        self.json(self.request(Method::GET, &path)).await
+    }
+
     /// A channel object, as `GET /channels/{id}` gives it.
     pub async fn channel(&self, channel: &str) -> Result<Value> {
         let path = format!("/channels/{channel}");
@@ -2207,6 +2227,16 @@ impl Api {
         self.empty(with_json(
             self.request(Method::DELETE, &path),
             &json!({"lurking": false}),
+        ))
+        .await
+    }
+
+    /// Changes the region of an active private call.
+    pub async fn set_call_region(&self, channel: &str, region: &str) -> Result<()> {
+        let path = format!("/channels/{channel}/call");
+        self.empty(with_json(
+            self.request(Method::PATCH, &path),
+            &json!({"region": region}),
         ))
         .await
     }

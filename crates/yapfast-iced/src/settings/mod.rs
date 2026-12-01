@@ -192,6 +192,7 @@ pub enum Drop {
     Camera,
     Entrance,
     Start,
+    ThemeImport,
     /// A keybind's action, by its row.
     Keybind(usize),
 }
@@ -202,6 +203,7 @@ pub struct Settings {
     pub section: Option<Section>,
     pub query: String,
     pub open: Option<Drop>,
+    theme_filter: appearance::ThemeFilter,
     /// The version was copied a moment ago, which the stamp and About say.
     pub copied: bool,
     /// Themes' editor while it's open, and the theme as edited,
@@ -728,11 +730,15 @@ impl<'a> Page<'a> {
             let (muted, ink) = (theme.muted, theme.text);
             names = names.push(
                 button(
-                    row![
-                        text("Edit Profile").size(13),
-                        self.cx.look.glyph(Icon::Pencil, 12, theme.muted)
-                    ]
-                    .spacing(4)
+                    container(
+                        row![
+                            text("Edit Profile").size(13),
+                            self.cx.look.glyph(Icon::Pencil, 12, theme.muted)
+                        ]
+                        .spacing(4)
+                        .align_y(Alignment::Center),
+                    )
+                    .height(Length::Fill)
                     .align_y(Alignment::Center),
                 )
                 .padding(0)

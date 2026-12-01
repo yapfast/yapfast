@@ -152,20 +152,24 @@ pub(super) fn tag_picker<'a>(
     };
     face = face.push(ctx.look.glyph(Icon::ChevronDown, 14, ink2));
     let ink = inks.ink;
-    let chip = button(face)
-        .padding(Padding {
-            left: 7.0,
-            right: 10.0,
-            top: 0.0,
-            bottom: 0.0,
-        })
-        .height(24)
-        .on_press(message(Event::Pop(Some(Pop::Tag))))
-        .style(controls::lit_style(
-            Some(faded(ink, 0.07)),
-            faded(ink, 0.12),
-            7.0,
-        ));
+    let chip = button(
+        container(face)
+            .height(Length::Fill)
+            .align_y(Alignment::Center),
+    )
+    .padding(Padding {
+        left: 7.0,
+        right: 10.0,
+        top: 0.0,
+        bottom: 0.0,
+    })
+    .height(24)
+    .on_press(message(Event::Pop(Some(Pop::Tag))))
+    .style(controls::lit_style(
+        Some(faded(ink, 0.07)),
+        faded(ink, 0.12),
+        7.0,
+    ));
     let list = (editor.pop == Some(Pop::Tag)).then(|| tag_list(ctx, editor));
     Popover::new(chip, list, Side::Below)
         .width(Width::Own(270.0))

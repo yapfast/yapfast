@@ -106,6 +106,9 @@ pub struct Layout {
     /// Holding Alt over a channel or DM in the sidebar peeks at its newest
     /// messages; off unless turned on.
     pub peek_channels: bool,
+    /// With a message's menu open, 1 to 4 add its quick reactions, each
+    /// numbered in its corner; off unless turned on.
+    pub reaction_digits: bool,
     /// The DM list's search is Discord's "Find or start a conversation"
     /// button, which opens the quick switcher, instead of a filter; off
     /// unless turned on.
@@ -137,8 +140,9 @@ pub struct Layout {
     /// desktop's way decides.
     pub zoom: Option<f32>,
     pub system_title_bar: Option<bool>,
-    /// Under the desktop's title bar, Discord's bar (Back and Forward,
-    /// where you are, Inbox and Help) shows unless turned off.
+    /// Discord's bar (Back and Forward, where you are, Inbox and Help)
+    /// shows unless turned off: under the desktop's title bar, or in
+    /// Yapfast's own, which then keeps only the window's buttons.
     pub discord_bar: Option<bool>,
     /// The window's size, its place and whether it was maximized, for the
     /// next start.
@@ -159,6 +163,9 @@ pub struct Layout {
     pub search_history: HashMap<String, Vec<String>>,
     /// The inbox's last tab ("unreads" or "mentions").
     pub inbox_tab: Option<String>,
+    /// The rooms folded in the inbox's Unreads tab, which Discord keeps as
+    /// each channel's `collapsed_in_inbox`.
+    pub inbox_folded: Vec<String>,
     /// The Mentions tab's filter, kept as `recent_mention_filter`
     /// ([`crate::window_bar::MENTION_FILTER_KEY`]).
     #[serde(rename = "recent_mention_filter")]
@@ -166,6 +173,8 @@ pub struct Layout {
     /// What calls send and play; see [`Voice`].
     #[serde(flatten)]
     pub voice: Voice,
+    /// Settings → Advanced → Network; see [`Network`].
+    pub network: Network,
     /// What Settings' other pages keep; see [`Prefs`].
     #[serde(flatten)]
     pub prefs: Prefs,
@@ -230,6 +239,7 @@ impl KeptSticker {
             format: self.format,
             picture: self.picture.clone(),
             usable: true,
+            tags: String::new(),
         }
     }
 }
@@ -526,6 +536,7 @@ pub struct Voice {
     pub noise_strength: yapfast_core::noise::Strength,
     pub reduce_room_echo: bool,
     pub windows_microphone_effects: bool,
+    pub discord_voice_qos: bool,
     /// The quietest speech Discord calls send, in dBFS.
     pub input_sensitivity: Option<i32>,
     /// Push to talk, its keybind and its release delay in ms.
@@ -582,6 +593,7 @@ impl Voice {
         noise::set_strength(self.noise_strength);
         noise::set_dereverb(self.reduce_room_echo);
         yapfast_core::set_windows_effects(self.windows_microphone_effects);
+        yapfast_core::yapfast_discord::voice_qos::set_enabled(self.discord_voice_qos);
         let sensitivity = self
             .input_sensitivity
             .unwrap_or(noise::DEFAULT_SENSITIVITY as i32)
@@ -1018,5 +1030,89 @@ pub(crate) mod tests {
         let held = Held(lock());
         HOLDING.set(true);
         held
+    }
+}
+
+/// Settings → Advanced → Network, for places where Discord is blocked or
+/// slowed: packets sent before a call's address discovery, as Discord
+/// Drover sends them, and a proxy for Discord's HTTPS and WebSockets. Off
+/// unless turned on; see `yapfast_discord::net`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(default)]
+pub struct Network {
+    pub voice_prime: bool,
+    /// The packets, in hex, each set apart by a comma; none set is
+    /// Drover's `00, 01`.
+    pub prime_packets: Option<String>,
+    /// A packet of the person's own, in hex, sent before those, as
+    /// Drover's `drover-packet.bin`.
+    pub prime_extra: String,
+    /// The pause before discovery, in ms; none set is Drover's 50.
+    pub prime_delay_ms: Option<u32>,
+    /// `http://`, `socks5://` or `socks5h://`, with an optional login;
+    /// empty for none. It takes effect at the next start.
+    pub proxy: String,
+}
+
+impl Network {
+    pub fn packets_text(&self) -> &str {
+        self.prime_packets
+            .as_deref()
+            .unwrap_or(yapfast_core::yapfast_discord::net::DROVER_PACKETS)
+    }
+
+    pub fn delay_ms(&self) -> u32 {
+        let most = yapfast_core::yapfast_discord::net::MOST_DELAY.as_millis() as u32;
+        self.prime_delay_ms
+            .unwrap_or(yapfast_core::yapfast_discord::net::DROVER_DELAY.as_millis() as u32)
+            .min(most)
+    }
+
+    /// What the next call sends before discovery, or why it can't be read.
+    pub fn prime(&self) -> Result<Option<yapfast_core::yapfast_discord::net::Prime>, String> {
+        use yapfast_core::yapfast_discord::net::Prime;
+        if !self.voice_prime {
+            return Ok(None);
+        }
+        let mut packets =
+            Prime::parse_packets(&self.prime_extra).map_err(|error| error.to_string())?;
+        packets
+            .extend(Prime::parse_packets(self.packets_text()).map_err(|error| error.to_string())?);
+        Ok(Some(Prime {
+            packets,
+            delay: Duration::from_millis(u64::from(self.delay_ms())),
+        }))
+    }
+
+    /// The proxy, or why it can't be read; none while the field is empty.
+    pub fn proxy(&self) -> Result<Option<yapfast_core::yapfast_discord::net::Proxy>, String> {
+        if self.proxy.trim().is_empty() {
+            return Ok(None);
+        }
+        yapfast_core::yapfast_discord::net::Proxy::parse(&self.proxy)
+            .map(Some)
+            .map_err(|error| format!("{error:#}"))
+    }
+
+    /// Priming as set now. A setting that can't be read sends nothing.
+    pub fn apply_prime(&self) {
+        let prime = self.prime().unwrap_or_else(|error| {
+            tracing::warn!(%error, "the voice priming packets can't be read; none are sent");
+            None
+        });
+        yapfast_core::yapfast_discord::net::set_prime(prime);
+    }
+
+    /// Both, as Yapfast starts: the proxy before any connection is made.
+    pub fn apply_at_start(&self) {
+        self.apply_prime();
+        let proxy = self.proxy().unwrap_or_else(|error| {
+            tracing::warn!(%error, "the proxy setting can't be read; connecting directly");
+            None
+        });
+        if let Some(proxy) = &proxy {
+            tracing::info!(host = %proxy.host, port = proxy.port, "Discord's connections go through a proxy");
+        }
+        yapfast_core::yapfast_discord::net::set_proxy(proxy);
     }
 }

@@ -36,7 +36,8 @@ pub mod view;
 
 pub use clocks::{Clock, Clocks};
 pub use rows::{
-    Edge, EmbedText, Intro, Laid, Marks, RowLook, body_of, row_height, row_looks, same_text,
+    Edge, EmbedText, Intro, Laid, Marks, RowLook, body_of, continues, row_height, row_looks,
+    same_text,
 };
 
 /// The timeline's scrollable, for the app's scroll tasks.
@@ -381,6 +382,8 @@ pub enum Event {
     /// fell due.
     PointReaction(String, String, bool),
     ReactionDue(String, String),
+    /// A reaction's hover tooltip was clicked: open View Reactions on it.
+    OpenReactions(String, String),
     /// An app's button that asks the app, on a message by item, by the
     /// button's id.
     UseButton(String, String),
@@ -504,6 +507,17 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 return app.sync();
             }
             Task::none()
+        }
+        Event::OpenReactions(item, key) => {
+            app.pointed.reaction = None;
+            app.client.dispatch(Action::ShowReactions {
+                item,
+                key: Some(key),
+            });
+            Task::batch([
+                app.sync(),
+                iced::widget::operation::focus(crate::app::NOBODY),
+            ])
         }
         Event::UseButton(item, custom_id) => {
             app.client.dispatch(Action::UseButton { item, custom_id });
