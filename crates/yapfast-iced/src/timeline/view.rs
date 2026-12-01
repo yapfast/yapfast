@@ -165,7 +165,7 @@ fn timeline_content<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
 pub(crate) fn row_ground(ctx: crate::ctx::Ctx<'_>, index: usize, look: &RowLook) -> Option<Color> {
     let theme = ctx.look.theme;
     let message = ctx.row_message(index)?;
-    let pointed = ctx.pointed.message.as_deref() == Some(message.item.as_str());
+    let pointed = crate::message::hover_bar::lit(ctx, &message.item);
     let jumped = ctx.lanes.timeline.jump_lit.as_deref() == Some(message.item.as_str());
     let edited = ctx.composer.editing.as_deref() == Some(message.item.as_str());
     // As Slint's: in bubbles the jump's light and a mention's tint lie on
@@ -251,7 +251,7 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
             ),
         );
     }
-    let pointed = ctx.pointed.message.as_deref() == Some(message.item.as_str());
+    let pointed = crate::message::hover_bar::lit(ctx, &message.item);
     // The message a reply being written answers is blurple, not gold.
     let target = !aside && reply_target(ctx, message);
     // A card carries its own tint, mark and edge, leaning with it, as
@@ -353,7 +353,7 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
     // The hover bar floats over the row's top edge, so it never moves
     // the timeline. It stays while what it opened is open.
     // A bubble carries its own bar beside it (see `message::message_content`).
-    if (pointed || crate::message::hover_bar::kept(ctx, &message.item))
+    if pointed
         && !bubbled(ctx, message)
         && let Some(actions) = crate::message::hover_bar::hover_bar(ctx, index)
     {
@@ -1029,15 +1029,19 @@ pub(super) fn unread_bar<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Mes
     .on_press(Message::Timeline(Event::JumpUnread))
     .style(|_, _| button::Style::default());
     let mark = button(
-        row![
-            text("Mark as read")
-                .size(14)
-                .font(SEMIBOLD)
-                .color(ink)
-                .wrapping(text::Wrapping::None),
-            ctx.look.glyph(Icon::MarkRead, 19, ink),
-        ]
-        .spacing(7)
+        container(
+            row![
+                text("Mark as read")
+                    .size(14)
+                    .font(SEMIBOLD)
+                    .color(ink)
+                    .wrapping(text::Wrapping::None),
+                ctx.look.glyph(Icon::MarkRead, 19, ink),
+            ]
+            .spacing(7)
+            .align_y(Alignment::Center),
+        )
+        .height(Length::Fill)
         .align_y(Alignment::Center),
     )
     .padding(Padding::ZERO.right(23).left(12))
@@ -1079,6 +1083,8 @@ pub(super) fn present_bar<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> 
             .size(14)
             .font(SEMIBOLD)
             .color(on_accent)
+            .height(Length::Fill)
+            .align_y(Alignment::Center)
             .wrapping(text::Wrapping::None),
     )
     .padding([0, 11])

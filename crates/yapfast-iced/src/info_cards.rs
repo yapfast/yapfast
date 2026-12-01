@@ -497,12 +497,16 @@ impl<'a> View<'a> {
                 .spacing(10)
                 .align_y(Alignment::Center);
                 list = list.push(
-                    button(face)
-                        .padding([0, 6])
-                        .height(ROLE_ROW)
-                        .width(Length::Fill)
-                        .on_press(Message::Info(Event::RoleMember(member.id.clone())))
-                        .style(crate::controls::lit_style(None, hover, 6.0)),
+                    button(
+                        container(face)
+                            .height(Length::Fill)
+                            .align_y(Alignment::Center),
+                    )
+                    .padding([0, 6])
+                    .height(ROLE_ROW)
+                    .width(Length::Fill)
+                    .on_press(Message::Info(Event::RoleMember(member.id.clone())))
+                    .style(crate::controls::lit_style(None, hover, 6.0)),
                 );
             }
             let tall = (members.len() as f32 * ROLE_ROW).min(ROLE_LIST);

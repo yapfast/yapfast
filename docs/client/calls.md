@@ -114,7 +114,9 @@ The call's views and what they do are in `call/`.
   as its tooltip, and a click on it or the dock's status opens the details
   under it, or above without room: Connection, a graph of the last five
   minutes of pings with its top and middle marked, the average and last
-  ping and the packets lost; Privacy, while the call is end-to-end
+  ping, the packets lost and, in a Discord DM or group call, its Region:
+  the region someone chose, else Automatic, with a menu that changes it
+  for everyone in the call; Privacy, while the call is end-to-end
   encrypted with someone else in it, the voice privacy code in groups of
   five with Copy; Stream, while this account's screen is live, its
   encoder, codec, what's captured, size, bitrate sent and aimed for,

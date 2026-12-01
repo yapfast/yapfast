@@ -1284,7 +1284,9 @@ pub fn reply_bar_for<'a>(
         text(if reply.ping { "@ On" } else { "@ Off" })
             .size(13)
             .font(BOLD)
-            .color(ink),
+            .color(ink)
+            .height(Length::Fill)
+            .align_y(Alignment::Center),
     )
     .padding([0, 8])
     .height(28)
