@@ -1110,6 +1110,10 @@ impl Slots {
             .flat_map(|tree| tree.cells().into_iter().flat_map(super::ui::Cell::pictures))
             .chain(self.surface_pictures().map(|(_, src)| src))
             .chain(self.place_pictures())
+            // A badge's pictures (Discord's profile badges beside a name): left
+            // out, nothing asked the store for them and they never came, or
+            // they came for a profile card and went when it closed.
+            .chain(self.badge_pictures().map(|(_, src)| src))
             .filter_map(|src| match super::ui::source(src) {
                 Some(source @ super::ui::Source::Web { url, .. }) if source.discord_cdn() => {
                     Some(url.to_owned())
@@ -2399,6 +2403,36 @@ mod tests {
         assert!(slots.badge("a.one", "p1", Some(badge)));
         let listed: Vec<&str> = slots.badge_pictures().map(|(_, src)| src).collect();
         assert_eq!(listed, ["https://cdn.discordapp.com/badge-icons/a.png"]);
+    }
+
+    /// A badge's Discord pictures are asked of the core's picture store with
+    /// the avatars on screen, and kept while a badge names them: one nothing
+    /// asked for never came, and drew a gap after the name.
+    #[test]
+    fn badge_pictures_are_asked_for_and_kept_with_the_avatars() {
+        let staff = "https://cdn.discordapp.com/badge-icons/staff.png";
+        let nitro = "https://cdn.discordapp.com/badge-icons/nitro.png";
+        let mut slots = slots();
+        let author = yapfast_plugin_api::message::AuthorBadge::check_all(
+            &serde_json::json!([{ "images": [{ "src": staff, "tooltip": "Discord Staff" }] }]),
+        )
+        .expect("a picture badge");
+        assert!(slots.decorate_with(
+            "a.one",
+            "m1",
+            None,
+            Hidden::default(),
+            Inline {
+                author,
+                ..Inline::default()
+            }
+        ));
+        let member = Badge::parse(&serde_json::json!({ "images": [{ "src": nitro }] }))
+            .expect("a picture badge");
+        assert!(slots.badge("a.one", "p1", Some(member)));
+        let wanted = slots.discord_pictures();
+        assert!(wanted.iter().any(|url| url == staff), "{wanted:?}");
+        assert!(wanted.iter().any(|url| url == nitro), "{wanted:?}");
     }
 
     /// A plugin answering again moves its entry to the back of the kept

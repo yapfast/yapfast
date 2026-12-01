@@ -1267,7 +1267,9 @@ fn badge_chip<'a>(
 /// A badge's pictures, each its own small picture with its words on hover
 /// (ShowBadgesInChat's profile badges): a Discord CDN picture from the core's
 /// store as an avatar is, any other from what the plugin's manifest lets it
-/// show. One that hasn't come keeps its room.
+/// show. One that hasn't come (or couldn't) takes no room: it shows when it
+/// comes, as BetterDiscord's ShowBadgesInChat shows a person's badges once
+/// they loaded, and never as a gap after the name.
 fn picture_chips<'a>(
     ctx: Ctx<'a>,
     plugin: &yapfast_core::plugins::ui::PluginName,
@@ -1278,7 +1280,7 @@ fn picture_chips<'a>(
     let side = PICTURE_BADGE;
     images
         .iter()
-        .map(|picture| {
+        .filter_map(|picture| {
             let shown: Element<'a, Message> = match ui::source(&picture.src) {
                 Some(source) if source.discord_cdn() => ctx
                     .picture(&picture.src, side as u32, side as u32, false)
@@ -1302,14 +1304,13 @@ fn picture_chips<'a>(
                             .into()
                     }),
                 None => None,
-            }
-            .unwrap_or_else(|| iced::widget::Space::new().width(side).height(side).into());
+            }?;
             let tip = if picture.tooltip.is_empty() {
                 credit.to_owned()
             } else {
                 format!("{} \u{b7} {credit}", picture.tooltip)
             };
-            tooltip(shown, controls::tip(theme, tip), tooltip::Position::Top).into()
+            Some(tooltip(shown, controls::tip(theme, tip), tooltip::Position::Top).into())
         })
         .collect()
 }
