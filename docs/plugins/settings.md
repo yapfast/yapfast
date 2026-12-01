@@ -25,8 +25,8 @@ It has four tabs at the top:
   (`plugin_market_tags`). Sort by is Name, Author or Fewest permissions
   (`plugin_market_sort`). Rows are the default, one line of the page each: the
   plugin's icon, its name with who made it and its tags beside it, one line of
-  its description cut with "…", and Install (or Installed, which goes to its page
-  under Installed) at the end. Small icons say what it can do (reads your
+  its description cut with "…", and Install at the end (an installed plugin shows
+  Installed, which goes to its page under Installed, and its on/off switch). Small icons say what it can do (reads your
   messages, sends or changes what you send, uses the network, sound, files), each
   with the review's own sentences in a tooltip, in the danger tone when one is;
   a plugin with a powerful permission also has a *Powerful* chip. Cards are the Themes marketplace's card, two
@@ -61,14 +61,61 @@ It has four tabs at the top:
 - **Add from URL**: a git repository's address and *Find plugin*. Progress and
   errors are said plainly, as *That repository has no yapfast-plugin.json.*
 - **Advanced**: local plugin installation, development folders, the memory
-  budget and idle eviction. These controls don't appear below the other tabs.
+  budget and idle eviction, and **Skip the review for plugins that ask for
+  nothing risky** (off; `plugin_skip_review`): a marketplace plugin that asks
+  for no powerful permission, no host and nothing that reads or sends messages,
+  reads or saves files or shares what is yours (`Review::risky`; it can keep its
+  own data, change the look, play sounds, notify) installs on the click. Updates,
+  and everything from a URL, are always reviewed. These controls don't appear below the other tabs.
 
-Install, from either the marketplace or a URL, first shows the review: the
-plugin's name, icon, source and commit, what it can do in plain words, its
-memory cap and what it depends on, *Unreviewed source* for a URL, and Install
-or Cancel. Reading messages with any host to connect to gets a sentence of its
-own, saying the plugin could send your messages there, and
-`messages.send.background` shows its warning in the danger tone.
+Install, from either the marketplace or a URL, first shows the review, a
+dialog over Settings (the Themes marketplace's review is one too): the
+plugin's icon, name, version and author, what it is, what it can do as the
+rows' small icons with their sentences, in the danger tone for one that is, a
+red box for a powerful permission with a box to tick that you understand, its
+memory cap and what it depends on, and where it comes from, a small muted line
+(*reviewed by its maintainers*, or *an unreviewed source* for a URL), with
+Cancel and Install. An update's says *Update from 1.0.0 to 1.1.0* with *What
+changed*, and its button says Update. Escape or a click outside cancels it.
+Reading messages with any host to connect to gets a sentence of its own, saying
+the plugin could send your messages there, and `messages.send.background` shows
+its warning in the danger tone.
+
+**Installing never moves the page.** The review is over it, so the list keeps its
+place; confirming closes it and the row's button says *Installing…* at once
+(the write follows as its own request, `Request::Write`, after that has been
+drawn), then the row shows *Installed* with its switch. Nothing changes the tab:
+only Add from URL's field is cleared. Each install keeps its own state by plugin
+id (`View::progress`: fetching, waiting for its review, installing, installed or
+why not), so several run while the person browses, and their reviews come one at
+a time. A row that is fetching says *Fetching…*, one whose review waits says
+*Reviewing…*, and one that failed says why where its description is.
+
+**Select**, beside the list/cards switch (and on the Installed tab), puts a box
+on each row or card that can be ticked (a plugin that is installed, or on its
+way, isn't); Shift with a click ticks the range from the last one touched, in
+the order the list shows them; **Select all shown (N)** ticks what the search
+and the tags leave. While anything is ticked a bar at the foot of the page, which
+stays as the list scrolls, says *N selected* with:
+
+- on the marketplace, **Install N**, which opens one dialog for them all: each
+  plugin with its small icons, each powerful permission said under the plugin
+  that asks for it with one box to tick that you understand, and *Turn them on
+  after installing* (on unless unticked). **Install all** then installs them one
+  after another (`Request::InstallMany`) with no review of their own: each is
+  fetched, checked against the commit and hash its listing pins, and refused if
+  its manifest asks for more than the listing says. The dialog stays, each row
+  saying *Waiting*, *Fetching…*, *Installing…*, *Installed* (*and on*),
+  *Skipped: already installed* or *Failed: why*, and ends with a summary
+  (*3 installed · 1 skipped · 1 failed*). **Stop** leaves the rest unstarted;
+  **Done** dismisses the summary.
+- on Installed, **Turn on**, **Turn off**, **Update N** (those that ask for
+  nothing new, as Update all does) and **Uninstall**, which asks first, with or
+  without their data.
+
+Escape closes the dialog on top, then pick mode. Closing Settings closes the
+plugin page, as another section does, so the marketplace's registry is read
+again the next time.
 
 The Advanced tab offers **Install a plugin** and **Load development
 folder**, alongside the memory budget and how long an idle plugin is kept.

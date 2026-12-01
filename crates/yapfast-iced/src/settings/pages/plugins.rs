@@ -1645,13 +1645,16 @@ impl<'a> Page<'a> {
                 let ticked = self.s.plugins.picked.contains(&plugin.id);
                 iced::widget::row![
                     button(look.checkbox(ticked, false))
-                        .padding(0)
+                        .padding(iced::Padding {
+                            top: 1.0,
+                            ..iced::Padding::ZERO
+                        })
                         .on_press(plugin_message(PluginEvent::Pick(plugin.id.clone())))
                         .style(controls::ink_style(Color::TRANSPARENT, Color::TRANSPARENT)),
                     container(row).width(Length::Fill),
                 ]
                 .spacing(12)
-                .align_y(Alignment::Center)
+                .align_y(Alignment::Start)
                 .into()
             } else {
                 row
@@ -1982,6 +1985,7 @@ impl<'a> Page<'a> {
                     .plugin(&listing.id)
                     .is_some_and(|plugin| plugin.enabled),
                 progress: view.progress.get(&listing.id).cloned(),
+                selecting: self.s.plugins.selecting,
                 picking: self
                     .s
                     .plugins
@@ -4877,6 +4881,9 @@ struct Tile {
     /// The box beside it while the list is in pick mode: `Some(ticked)` for
     /// a plugin that can be ticked.
     picking: Option<bool>,
+    /// The list is in pick mode, so one with no box keeps the room for it
+    /// and the icons line up.
+    selecting: bool,
 }
 
 #[cfg(feature = "plugins")]
@@ -5055,6 +5062,8 @@ impl Tile {
         let mut lead = row![].spacing(12).align_y(Alignment::Center);
         if let Some(pick) = self.pick_box(look) {
             lead = lead.push(pick);
+        } else if self.selecting {
+            lead = lead.push(Space::new().width(BOX));
         }
         list_row_at(
             lead.push(self.face(theme)).push(words),
@@ -5071,6 +5080,8 @@ impl Tile {
         let mut head = row![].spacing(10).align_y(Alignment::Center);
         if let Some(pick) = self.pick_box(look) {
             head = head.push(pick);
+        } else if self.selecting {
+            head = head.push(Space::new().width(BOX));
         }
         let head = head.push(self.face(theme)).push(
             column![
@@ -5186,6 +5197,10 @@ fn permission_row<'a>(theme: &Theme, plugin: &Installed, line: page::Line) -> El
 /// all fit, so they line up down the list whatever the words beside them.
 #[cfg(feature = "plugins")]
 const ACTIONS: f32 = 120.0;
+
+/// How wide the box a pick mode puts on a row is (`Look::checkbox`).
+#[cfg(feature = "plugins")]
+const BOX: f32 = 18.0;
 
 /// How wide a marketplace row's action column is: Installed and its switch.
 #[cfg(feature = "plugins")]
@@ -5691,6 +5706,7 @@ mod tests {
             enabled: false,
             progress: None,
             picking: None,
+            selecting: false,
         };
         let newer = tile(true, Some("1.1.0"));
         assert!(finds(newer.row(app.look()), "Update"));
@@ -5770,6 +5786,7 @@ mod tests {
             enabled: false,
             progress: None,
             picking: None,
+            selecting: false,
         };
         let plain = tile(&["storage"]);
         assert!(plain.icons(app.look()).is_none());

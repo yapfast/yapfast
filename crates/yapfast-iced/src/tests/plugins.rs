@@ -2153,7 +2153,7 @@ fn an_install_review_is_a_dialog_over_settings() {
 #[test]
 fn installing_keeps_the_tab_and_the_place() {
     use crate::settings::{Event, PluginEvent, PluginTab};
-    use yapfast_core::plugins::page::{Find, Progress, Review};
+    use yapfast_core::plugins::page::{Find, Progress};
 
     let (mut app, _data) = super::preview();
     let source = folder_plugin();

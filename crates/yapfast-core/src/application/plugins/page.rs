@@ -653,7 +653,7 @@ impl Application {
             return;
         }
         if ask.is_update() {
-            review.changes = entry.changes.clone();
+            review.changes.clone_from(&entry.changes);
         }
         self.stop_updating_all(&review.name);
         self.plugin_page.progress.insert(id, Progress::Waiting);
@@ -1597,13 +1597,19 @@ mod tests {
     /// `listed` capabilities, open on a page with a runtime.
     fn marketplace_with(
         plugins: &[(&installing::Fetched, &str, &[&str])],
-    ) -> (Application, tempfile::TempDir) {
+    ) -> (
+        Application,
+        (
+            tempfile::TempDir,
+            tokio::sync::mpsc::UnboundedReceiver<crate::chat::Event>,
+        ),
+    ) {
         let directory = tempfile::tempdir().expect("a data directory");
         let mut app = Application::default();
         let (events, received) = tokio::sync::mpsc::unbounded_channel();
         // Nothing here reads what the runtime announces: the fetches the page
-        // asks for are answered by the test itself.
-        std::mem::forget(received);
+        // asks for are answered by the test itself, and the channel is kept
+        // open for as long as the test holds the second part.
         app.open_plugins(directory.path(), "0.0.0", events);
         let mut entries = Vec::new();
         let mut ids = Vec::new();
@@ -1631,7 +1637,7 @@ mod tests {
         app.plugin_page.catalog = Catalog::Ready(std::sync::Arc::clone(&catalog.listings));
         app.plugin_page.registry = Some(std::sync::Arc::new(catalog));
         app.plugin_page.open = true;
-        (app, directory)
+        (app, (directory, received))
     }
 
     /// Asks as the marketplace row does, without the fetch: the answer is the
