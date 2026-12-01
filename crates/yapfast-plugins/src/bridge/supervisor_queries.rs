@@ -76,6 +76,7 @@ impl Bridge {
             page_cache: Mutex::default(),
             next_send: 0,
             decorate_asked: std::collections::HashMap::new(),
+            decorate_generation: std::collections::HashMap::new(),
             dev_folders: BTreeMap::new(),
         })
     }

@@ -787,6 +787,12 @@ impl PluginState {
         self.bridge.decorate_again();
     }
 
+    /// Lets the rows on screen ask one plugin again now, for one that said
+    /// its decorations changed; the others keep their once-a-second window.
+    pub fn decorate_again_for(&mut self, plugin: &PluginId) {
+        self.bridge.decorate_again_for(plugin);
+    }
+
     /// The count of answers that changed how somebody looks, so a redraw
     /// happens on a change and not on every answer.
     pub fn identity_changes(&self) -> u64 {
