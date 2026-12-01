@@ -43,6 +43,11 @@ See the attribution
 for [fonts](third-party/fonts.md), [icons](third-party/icons.md) and
 [Twemoji](third-party/twemoji.md).
 
+`docs/images/yapfast.png` is a copy of `assets/images/yapfast.png` kept for
+older releases: their AppStream metadata (v0.2.0 to v0.4.1 and the 0.5.0
+nightlies before the move) links to it on `main`, and software centres show
+it as the screenshot. It can go once those releases are out of use.
+
 ## Dependencies
 
 Yapfast pins Rust 1.100.1 and iced 0.14.0. Cargo.lock pins the complete Rust
