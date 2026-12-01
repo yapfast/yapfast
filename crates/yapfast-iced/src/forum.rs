@@ -392,10 +392,11 @@ fn post_bar(app: &yapfast_core::application::Application, bar: &mut Option<PostB
     };
     // Messages run oldest first, so the post's is the first.
     let id = room.id.rsplit(':').next();
-    let first = state
-        .messages
-        .first()
-        .is_some_and(|message| message.item.strip_prefix("d:") == id);
+    let first = state.reactable(room) == yapfast_core::chat::Reacts::Any
+        && state
+            .messages
+            .first()
+            .is_some_and(|message| message.can_react && message.item.strip_prefix("d:") == id);
     let following = app.thread_followed(&room.id);
     match bar {
         Some(bar) if bar.room == room.id => {

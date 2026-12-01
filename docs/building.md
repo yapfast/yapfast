@@ -203,7 +203,7 @@ files named here are in `crates/yapfast-core/native/`.
 - `vendor/ffmpeg-src` holds only the GPU encoders, which `hwenc.c` drives,
   and the HEVC decoder for watched H265 streams, in `hevc.c`, and video
   attachments, in `video_hevc.c`. HEVC file playback is enabled on targets
-  where this library is built (currently Windows and Linux x86-64).
+  where this library is built (currently Windows, Linux x86-64 and Linux aarch64).
 - `vendor/x264-src` encodes H264 on the CPU, in `h264.c`, for Go Live and
   the camera.
 

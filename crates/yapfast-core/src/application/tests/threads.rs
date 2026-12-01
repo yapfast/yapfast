@@ -523,7 +523,7 @@ fn a_thread_starts_from_discords_new_thread_form() {
         let mut server = ready::server(&serde_json::json!({
             "id": "10", "owner_id": "99", "properties": {"name": "Test"},
             "roles": [{"id": "10", "name": "@everyone", "position": 0, "permissions": bits(
-                permission::VIEW_CHANNEL | permission::SEND_MESSAGES
+                permission::VIEW_CHANNEL | permission::SEND_MESSAGES | permission::ATTACH_FILES
                     | permission::READ_MESSAGE_HISTORY | permission::SEND_MESSAGES_IN_THREADS
                     | permission::CREATE_PUBLIC_THREADS | permission::CREATE_PRIVATE_THREADS)}],
             "channels": [
@@ -996,7 +996,7 @@ fn a_forum_post_needs_a_title_a_message_and_a_tag_the_forum_requires() {
     let server = ready::server(&serde_json::json!({
         "id": "10", "owner_id": "99", "properties": {"name": "Test"},
         "roles": [{"id": "10", "name": "@everyone", "position": 0, "permissions": (
-            permission::VIEW_CHANNEL | permission::SEND_MESSAGES
+            permission::VIEW_CHANNEL | permission::SEND_MESSAGES | permission::ATTACH_FILES
                 | permission::READ_MESSAGE_HISTORY).to_string()}],
         "channels": [
             {"id": "11", "type": 0, "name": "general", "position": 0},

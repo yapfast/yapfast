@@ -492,6 +492,21 @@ fn a_forum_post_opened_in_place_has_its_bar_under_the_header() {
         "the picker opens under the button"
     );
     let _ = crate::picker::close_picker(&mut app);
+    // Without Add Reactions, React to post is hidden.
+    change(&mut app, |state| {
+        if let Some(room) = state.rooms.iter_mut().find(|r| r.id == "discord:10:45") {
+            Arc::make_mut(room).reacts = yapfast_core::chat::Reacts::Existing;
+        }
+    });
+    assert!(
+        !shows(&app, "React to post"),
+        "React to post hides without Add Reactions"
+    );
+    change(&mut app, |state| {
+        if let Some(room) = state.rooms.iter_mut().find(|r| r.id == "discord:10:45") {
+            Arc::make_mut(room).reacts = yapfast_core::chat::Reacts::Any;
+        }
+    });
     // Following leaves the post.
     app.client.sent.clear();
     interact(&mut app, |ui| {

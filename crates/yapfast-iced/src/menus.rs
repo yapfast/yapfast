@@ -581,7 +581,16 @@ pub fn open_menu(app: &mut App, index: usize, at: Point) -> Task<Message> {
         item: Some(message.item.clone()),
         apps_due,
         reactions: if reacts {
-            app.client.app.frequent_reactions(QUICK)
+            let room = if index >= crate::timeline::ASIDE {
+                app.client
+                    .state()
+                    .aside
+                    .as_ref()
+                    .map(|aside| aside.room.as_str())
+            } else {
+                app.client.state().selected.as_deref()
+            };
+            app.client.app.frequent_reactions_in(room, QUICK)
         } else {
             Vec::new()
         },

@@ -287,7 +287,10 @@ impl AppState {
     /// Whether files can be added to the form's first message.
     pub fn can_attach_first(&self) -> bool {
         self.new_thread().is_some_and(|form| {
-            !form.starting && !self.preview && form.files.len() < chat::MAX_FILES
+            !form.starting
+                && !self.preview
+                && self.first_room().is_some_and(|room| room.can_attach)
+                && form.files.len() < chat::MAX_FILES
         })
     }
 
@@ -582,6 +585,9 @@ impl Application {
     /// Adds files to the form's first message, saying why any can't go:
     /// as large as its channel takes, a thread's being the same.
     pub(super) fn stage_first(&mut self, paths: Vec<PathBuf>) {
+        if !self.state.first_room().is_some_and(|room| room.can_attach) {
+            return;
+        }
         let limit = self.state.first_upload_limit();
         let Some(form) = self.state.new_thread.as_mut().filter(|form| !form.starting) else {
             return;
@@ -644,6 +650,16 @@ impl Application {
             return vec![];
         }
         // Files alone make a message, as in Discord's form.
+        if !form.files.is_empty()
+            && !self
+                .state
+                .rooms
+                .iter()
+                .any(|room| room.id == form.room && room.can_attach)
+        {
+            form.error = Some("You don't have permission to attach files here.".into());
+            return vec![];
+        }
         if form.body.trim().is_empty() && form.files.is_empty() {
             form.error = Some("Starter Message is required".into());
             return vec![];
