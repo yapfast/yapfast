@@ -102,7 +102,10 @@ reaction, the emoji it reacts with most), each server's custom emoji
 categories; the rail jumps between them, a search lists the matches, the
 foot names the emoji pointed at (or the rail's section, by its mark and
 name), and each emoji's star keeps it among the
-favourites as Discord's settings do. The GIFs tab is Discord's over Klipy:
+favourites as Discord's settings do. A click puts the emoji in and closes
+the picker; Shift and a click puts it in and keeps the picker open, as in
+Discord's client, for the composer, the edit and a reaction (a status or a
+poll answer takes one, so it closes). The GIFs tab is Discord's over Klipy:
 a home of Favorites, Trending GIFs and the trending terms, a search a
 quarter second after typing pauses, suggested terms under a search that
 found few, the GIFs in a masonry of columns about 200 px wide; a click
@@ -153,7 +156,9 @@ semibold in the text colour and the rest medium in the secondary one:
 One to three names too long for the strip give "**Multiple people** are
 typing..." (`typing_line_short`). While nobody types there are no dots
 and no frames are asked for; while moving pictures don't play
-(`pictures::plays`) the dots stand full and still.
+(`pictures::plays`) the dots stand full and still. The same dots, smaller
+and white, stand in a DM row's status dot while someone else types there
+(`typing::badge`; see [navigation](navigation.md)).
 
 On the strip's right, wherever the channel has a slowmode
 (`ChatRoom::slowmode`), Discord's note by a stopwatch: "Slowmode Immune"

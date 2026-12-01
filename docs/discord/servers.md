@@ -66,6 +66,18 @@ copying them.
   /guilds/{id}/members/{user}` with `communication_disabled_until`. Someone
   timed out is offered Remove timeout instead, which sends null, and the
   member list marks them with a red clock beside their name.
+- Their messages carry a red clock before their name too, but only for an
+  account with Moderate Members in the server (not the channel) that
+  outranks them, as Discord's client asks before it draws one
+  (`canManageUser(MODERATE_MEMBERS, author, guild)` in its message header):
+  never on the owner, oneself, or someone whose highest role is as high.
+  Its tooltip reads "This is only visible to moderators and indicates this
+  user is timed out." The open channel works the permission out once a
+  publish (`Rendering::moderates`), and looks an author's roles up only
+  while the names say they're timed out (`shown_timeout`); a member update
+  that starts or ends a timeout changes the names' version, so the
+  channel's messages render again. The end itself wakes nothing: the row
+  checks it when it's drawn, as Discord's client checks it when it renders.
 - Kick needs Kick Members and outranking them: a confirmation with a reason,
   then `DELETE /guilds/{id}/members/{user}`.
 - Ban needs Ban Members and outranking them: how far back their messages go
@@ -294,15 +306,21 @@ Discord also shows the scallop at level 0 once a server has a boost ("No
 Level"); Yapfast doesn't.
 
 When the owner shows the boost progress bar (`premium_progress_bar_enabled`),
-a 26px pill under the header reads "Boost Goal" and "N/33 Boosts", with a pink
-fill for the share of the goal reached. `N` is `premium_subscription_count`
-from GUILD_CREATE and GUILD_UPDATE. The 33 is what Discord's own client
+a 26px pill under the header reads "Boost Goal" and "N/33 Boosts", then a
+chevron, in a row from its start as Discord's, over a pink fill inside the
+pill for the share of the goal reached, as Discord's progress bar draws it.
+In a narrow sidebar "Boost Goal" stays whole: the count drops "Boosts" first
+("7/33"), then the chevron goes, and only then is "Boost Goal" cut with "…".
+`N` is `premium_subscription_count` from GUILD_CREATE and GUILD_UPDATE. The 33 is what Discord's own client
 showed for a server without boosts; it has no per-level goals here.
 
-Under the header, in a server with events, or one where this account may
-create them (Create Events, or Administrator; Manage Events alone isn't
-enough in Discord's client, and a plain member sees no row), a 58px row reads
-"Events" or "N Events" with a calendar icon, where N
+Under the header, rows drawn as channel rows (32px, a 20px icon, 38px apart),
+then a line, head the channel list as in Discord's client: "Events", or "N
+Events", with a calendar icon, in a server with events or one where this
+account may create them (Create Events, or Administrator; Manage Events alone
+isn't enough in Discord's client, and a plain member sees no row); and
+"Server Boosts" with a gem, for an administrator only, as Discord's client
+asks. N
 counts the scheduled events that haven't ended (status 1 scheduled or 2
 active). They come from `guild_scheduled_events` in GUILD_CREATE and are kept
 current by GUILD_SCHEDULED_EVENT_CREATE, UPDATE and DELETE. Clicking the row
@@ -310,6 +328,15 @@ opens a menu (a single "No upcoming events" row when there are none) with one ro
 start time (12 or 24 hours as the clock is set) followed by its place.
 Yapfast doesn't fetch `/guilds/{id}/scheduled-events` and doesn't draw
 Discord's event cards, so interest counts aren't shown.
+
+Server Boosts, or Server Boost first in the header's dropdown (set apart by
+a line, while Discord is connected) as in Discord's client, opens a dialog
+with the server's level ("No Level" or "Level N", `premium_tier`) and its
+boosts (`premium_subscription_count`, kept whether or not the progress bar
+shows), a bar to Level 3 marked where each level starts, at Discord's 2, 7
+and 14 boosts, how many more the next level takes, and each level's perks,
+those reached marked. Boosting itself is left to Discord's client, which
+sells it, so the dialog offers no button for it.
 
 ## A chat's first message
 
@@ -629,15 +656,18 @@ message, or by when they were made if the forum sorts by creation, then
 "Older posts", the archived ones by latest message, then what a search of
 their titles finds while one shows. Each card shows, as Discord's list
 layout does: a pin for a pinned post and its first three tags, "+N" for
-more; its title, bright when the account opened it and has messages to
-read there, and "NEW" for a post made since the forum was last read that
-the account never opened (it has no read state of its own); the first
-message's author in their role colour and its text, or "Original message
-was deleted"; the reaction most given, with super reactions, or the
+more; its title and first message's author and preview, bright only for
+an active post with messages to read (one never opened has them all), so
+muted for a read post and for every archived one; "NEW" for a post made
+since the forum was last read that has no read state of its own; the
+reaction most given, with super reactions, or the
 forum's default reaction without a count; the replies; how long ago it was
 last active, or made; and its first picture, a 72px thumbnail from a file
 or an embed. Clicking a card opens the post beside the forum, as Discord's
 does, and Shift-click in its place.
+
+The author keeps their role colour on read cards too. A deleted first
+message shows "Original message was deleted" in the preview.
 
 First messages, as Discord's client gets them: an archived page or a
 search brings its posts' `first_messages`; the active posts' come from

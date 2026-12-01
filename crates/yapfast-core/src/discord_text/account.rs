@@ -607,6 +607,40 @@ pub(super) fn command(
         }
         return None;
     }
+    if let Command::Discord(DiscordCommand::CallRegions) = command {
+        match discord {
+            Ok(discord) => {
+                let (discord, events) = (discord.clone(), events.clone());
+                tokio::spawn(async move {
+                    let result = discord
+                        .voice_regions(None)
+                        .await
+                        .map_err(|error| error.to_string());
+                    let _ = events.send(Event::CallRegions(result.map(voice_regions)));
+                });
+            }
+            Err(why) => {
+                let _ = events.send(Event::CallRegions(Err(why.into())));
+            }
+        }
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::SetCallRegion { room, region }) = command {
+        if let (Ok(discord), Some((guild, channel))) = (discord, discord::parse_room(&room))
+            && guild == yapfast_discord::ready::PRIVATE
+        {
+            let (discord, events, channel) = (discord.clone(), events.clone(), channel.to_owned());
+            tokio::spawn(async move {
+                if let Err(error) = discord.set_call_region(&channel, &region).await {
+                    let _ = events.send(Event::RoomError {
+                        room,
+                        message: format!("Could not change the call region: {error}"),
+                    });
+                }
+            });
+        }
+        return None;
+    }
     if let Command::Discord(DiscordCommand::DeclineCall { room }) = command {
         if let (Ok(discord), Some((_, channel))) = (discord, discord::parse_room(&room)) {
             let (discord, events, channel) = (discord.clone(), events.clone(), channel.to_owned());
@@ -1507,6 +1541,18 @@ fn leave(
     });
 }
 
+fn voice_regions(
+    regions: Vec<yapfast_discord::service::VoiceRegion>,
+) -> Vec<crate::chat::VoiceRegion> {
+    regions
+        .into_iter()
+        .map(|region| crate::chat::VoiceRegion {
+            id: region.id,
+            name: region.name,
+        })
+        .collect()
+}
+
 fn manage_channel(
     command: DiscordCommand,
     discord: Result<&Discord, &str>,
@@ -1517,7 +1563,7 @@ fn manage_channel(
         Ok(discord) => discord.clone(),
         Err(why) => {
             let _ = events.send(match command {
-                DiscordCommand::ChannelSettings { room } => Event::ChannelLoaded {
+                DiscordCommand::ChannelSettings { room, .. } => Event::ChannelLoaded {
                     room,
                     result: Err(why.into()),
                 },
@@ -1533,21 +1579,35 @@ fn manage_channel(
         topic: settings.topic.clone(),
         slowmode: settings.slowmode,
         nsfw: settings.nsfw,
+        rtc_region: settings.rtc_region.clone(),
     };
     tokio::spawn(async move {
         let (result, what) = match command {
-            DiscordCommand::ChannelSettings { room } => {
-                let result = match channel(&room) {
-                    Some(id) => discord
-                        .channel_settings(&id)
-                        .await
-                        .map(|known| ChannelSettings {
+            DiscordCommand::ChannelSettings { room, voice } => {
+                let result = match discord::parse_room(&room) {
+                    Some((guild, id)) => async {
+                        let regions = async {
+                            if voice {
+                                discord.voice_regions(Some(guild)).await
+                            } else {
+                                Ok(Vec::new())
+                            }
+                        };
+                        let (known, regions) = tokio::join!(discord.channel_settings(id), regions);
+                        let known = known?;
+                        let voice_regions_unavailable = regions.is_err();
+                        Ok::<_, anyhow::Error>(ChannelSettings {
                             name: known.name,
                             topic: known.topic,
                             slowmode: known.slowmode,
                             nsfw: known.nsfw,
+                            rtc_region: known.rtc_region,
+                            voice_regions: voice_regions(regions.unwrap_or_default()).into(),
+                            voice_regions_unavailable,
                         })
-                        .map_err(|error| format!("Couldn't load the channel: {error}")),
+                    }
+                    .await
+                    .map_err(|error| format!("Couldn't load the channel: {error}")),
                     None => Err(NOT_DISCORD.into()),
                 };
                 let _ = events.send(Event::ChannelLoaded { room, result });
@@ -1589,12 +1649,18 @@ fn manage_channel(
                 room,
                 kind,
                 settings: chosen,
+                change_region,
             } => {
                 let chosen = settings(&chosen);
                 let result = match channel(&room) {
                     Some(id) => discord
                         .stepping_up(|| {
-                            discord.edit_channel(&id, kind == ChannelKind::Text, &chosen)
+                            discord.edit_channel(
+                                &id,
+                                kind == ChannelKind::Text,
+                                &chosen,
+                                change_region,
+                            )
                         })
                         .await
                         .map(|()| None),
@@ -1994,6 +2060,8 @@ pub(super) fn emojis(emojis: yapfast_discord::frecency::Emojis) -> crate::chat::
         favorites: emojis.favorites,
         used: emojis.used.map(places_used),
         reactions: emojis.reactions.map(places_used),
+        sticker_favorites: emojis.sticker_favorites,
+        stickers_used: emojis.stickers_used.map(places_used),
     }
 }
 

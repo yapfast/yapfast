@@ -465,17 +465,32 @@ fn profile_top<'a>(
         pointed,
         inks.ground,
         mode,
-    ))
-    .interaction(if mode.large() {
-        iced::mouse::Interaction::default()
-    } else {
-        iced::mouse::Interaction::Pointer
-    });
-    // The picture opens the full profile.
-    let face = if mode.large() {
-        face
-    } else {
-        face.on_press(Message::Profile(Event::Enlarge(None, mode == Mode::Docked)))
+    ));
+    let view_avatar = profile
+        .avatar
+        .as_ref()
+        .filter(|url| !url.is_empty())
+        .map(|url| {
+            Message::Image(crate::image_viewer::Event::OpenAvatar(
+                profile.name.clone(),
+                url.clone(),
+            ))
+        });
+    let face = match (mode.large(), view_avatar) {
+        (true, Some(view)) => face
+            .on_press(view)
+            .interaction(iced::mouse::Interaction::Pointer),
+        (true, None) => face,
+        (false, view) => {
+            let face = face
+                .on_press(Message::Profile(Event::Enlarge(None, mode == Mode::Docked)))
+                .interaction(iced::mouse::Interaction::Pointer);
+            if let Some(view) = view {
+                face.on_right_press(view)
+            } else {
+                face
+            }
+        }
     };
     let mut top = stack![
         Space::new()
@@ -534,14 +549,24 @@ pub(super) fn profile_avatar<'a>(
             .height(ring)
             .style(move |_| rounded(ground, ring_radius))
     ];
-    let face: Element<'a, Message> = match profile.avatar.as_deref().and_then(|url| {
+    let at = Rectangle::new(Point::new(6.0, 6.0), Size::new(size, size));
+    let still = profile.avatar.as_deref().and_then(|url| {
         crate::profile::profile_picture(ctx, shown, url, size as u32, size as u32, true)
-    }) {
-        Some(picture) => Pic::new(picture, ring_size)
-            .at(Rectangle::new(Point::new(6.0, 6.0), Size::new(size, size)))
+    });
+    // A Nitro avatar plays while the card is pointed at, as its decoration.
+    let moving = profile
+        .avatar
+        .as_deref()
+        .filter(|_| pointed)
+        .and_then(looks::moving_avatar)
+        .and_then(|url| ctx.moving(&url, ring_size, at, true));
+    let face: Element<'a, Message> = match (moving, still) {
+        (Some(moving), still) => moving.radius(size / 2.0).still(still).into(),
+        (None, Some(picture)) => Pic::new(picture, ring_size)
+            .at(at)
             .radius(size / 2.0)
             .into(),
-        None => container(ctx.avatar(None, &profile.name, size, size / 2.0, 1.0))
+        (None, None) => container(ctx.avatar(None, &profile.name, size, size / 2.0, 1.0))
             .padding(6)
             .into(),
     };

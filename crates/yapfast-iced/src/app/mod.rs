@@ -22,6 +22,7 @@ mod message;
 mod screens;
 mod settle;
 mod subscription;
+mod theme_fade;
 mod view;
 mod window;
 
@@ -161,7 +162,7 @@ pub struct App {
     /// The person dialog's field and tick.
     pub person: crate::person_menu::Dialog,
     /// Video: what [`video::frames`] looks at, and the newest frame of
-    /// each camera (by participant id), of the watched stream ("stream:"
+    /// each camera (by participant id), of each watched stream ("stream:"
     /// and the streamer's id), of this account's screen and of a message's
     /// video, with its size, which `video::Video` draws.
     pub video: Arc<video::Shared>,
@@ -198,6 +199,9 @@ pub struct App {
     /// push to talk keybind, which types nothing during a call.
     pub keybinds: crate::keybinds::Keybinds,
     pub talk_pressed: bool,
+    /// Where on the keyboard the key being handled is, while it's handled:
+    /// a menu's quick reactions take the digits' keys whatever they type.
+    pub pressed_physical: Option<keyboard::key::Physical>,
     /// The size the picture viewer opened at.
     pub viewer: crate::image_viewer::Viewed,
     /// The thread beside the channel, while it shows, the last message it
@@ -217,6 +221,7 @@ pub struct App {
     pub theme: Theme,
     pub themes: Themes,
     pub accent_started: std::time::Instant,
+    theme_fade: theme_fade::Transition,
     /// Whether the window was last shown in the stock look because a
     /// protected screen was up ([`App::protected`]).
     pub shown_protected: bool,
@@ -304,7 +309,7 @@ impl App {
         let shell = crate::shell::Shell {
             zoom,
             own_title_bar: crate::window_bar::own(layout.system_title_bar),
-            bar_under_frame: !cfg!(test),
+            bar_under_frame: !cfg!(test) && layout.discord_bar.unwrap_or(true),
             frame: Size::new(width / zoom, height / zoom),
             ..Default::default()
         };
@@ -375,6 +380,7 @@ impl App {
             build: crate::build(),
             keybinds: Default::default(),
             talk_pressed: false,
+            pressed_physical: None,
             viewer: Default::default(),
             aside: None,
             seen_aside: None,
@@ -387,6 +393,7 @@ impl App {
             theme,
             themes,
             accent_started: std::time::Instant::now(),
+            theme_fade: Default::default(),
             shown_protected: false,
             sign_in: SignIn::default(),
             backend_events: None,
@@ -419,9 +426,14 @@ impl App {
         };
         let away = crate::away::watch_away();
         let system_theme = iced::system::theme().map(Message::SystemTheme);
+        let motion = if app.layout.sync_reduced_motion {
+            crate::shell::read_system_motion()
+        } else {
+            Task::none()
+        };
         (
             app,
-            Task::batch([sync, frames, focus, away, talk, system_theme]),
+            Task::batch([sync, frames, focus, away, talk, system_theme, motion]),
         )
     }
 
@@ -591,8 +603,10 @@ impl App {
                     }
                     _ => key,
                 };
+                self.pressed_physical = Some(physical);
                 let task = self.key(key, modifiers, typed);
                 self.talk_pressed = false;
+                self.pressed_physical = None;
                 task
             }
             Message::Modifiers(modifiers) => {
@@ -660,6 +674,13 @@ impl App {
                 if changed {
                     self.show_wanted_theme();
                 }
+                Task::none()
+            }
+            Message::ThemeCaptured(token, screenshot) => {
+                self.finish_theme_transition(token, screenshot)
+            }
+            Message::ThemeFadeFinished(started) => {
+                self.theme_fade.finish_fade(started);
                 Task::none()
             }
             Message::ThemeAccentTick(now) => {
@@ -775,7 +796,19 @@ impl App {
     /// asked for after half a second on it, as Discord's client waits.
     pub fn point_reaction(&mut self, item: String, key: String, entered: bool) -> Task<Message> {
         if entered {
+            let same = self
+                .client
+                .state()
+                .hovered_reaction
+                .as_ref()
+                .is_some_and(|(i, k)| *i == item && *k == key);
+            if !same && self.client.state().hovered_reaction.is_some() {
+                self.client.dispatch(Action::HoverReaction(None));
+            }
             self.pointed.reaction = Some((item.clone(), key.clone()));
+            if same {
+                return Task::none();
+            }
             let due = crate::timeline::Event::ReactionDue(item, key);
             return after(Duration::from_millis(500), Message::Timeline(due));
         }
@@ -786,9 +819,15 @@ impl App {
             .is_some_and(|(i, k)| *i == item && *k == key)
         {
             self.pointed.reaction = None;
-            if self.client.state().hovered_reaction.is_some() {
-                self.client.dispatch(Action::HoverReaction(None));
-            }
+        }
+        if self
+            .client
+            .state()
+            .hovered_reaction
+            .as_ref()
+            .is_some_and(|(i, k)| *i == item && *k == key)
+        {
+            self.client.dispatch(Action::HoverReaction(None));
         }
         Task::none()
     }

@@ -864,6 +864,7 @@ impl Application {
         }
         self.state.discord_linked = false;
         self.state.discord_online = false;
+        self.state.call_regions = None;
         self.state.discord_user = None;
         self.state.discord_friends = Arc::default();
         self.state.discord_blocked.clear();
@@ -890,6 +891,14 @@ impl Application {
         self.state.discord_activities = Default::default();
         self.state.join_sounds.clear();
         self.state.sound_catalog = None;
+        // Its typers' ends would come from the session that's gone, so
+        // they go now, as Discord's TypingStore empties when it connects.
+        self.state
+            .typing_dms
+            .retain(|room| Network::of(room) != Network::Discord);
+        self.state
+            .typing
+            .retain(|room, _| Network::of(room) != Network::Discord);
         self.show_lists()
     }
 }

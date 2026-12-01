@@ -419,9 +419,7 @@ impl Session<'_> {
                 channel,
                 reply,
             } => {
-                let sent = gateway
-                    .update_voice_state(server(&guild), Some(&channel), true, false, false)
-                    .await;
+                let sent = gateway.join_voice(server(&guild), &channel).await;
                 self.join.start(guild, channel, reply);
                 sent
             }

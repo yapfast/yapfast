@@ -49,6 +49,7 @@ mod control_file;
 use yapfast_iced_kit::controls;
 mod conversation;
 mod ctx;
+mod custom_sounds;
 use yapfast_iced_kit::custom_font;
 mod desktop;
 mod slot;
@@ -81,6 +82,7 @@ mod bot_modal;
 mod looks;
 mod markdown;
 mod media;
+mod media_zoom;
 mod members;
 mod menus;
 mod message;
@@ -132,6 +134,7 @@ mod thread;
 use yapfast_iced_kit::tile;
 mod timeline;
 mod typing;
+mod unreads;
 mod updates;
 mod uploads;
 mod video;
@@ -153,8 +156,8 @@ use yapfast_core::{application::Action, runtime::BackgroundRuntime};
 
 use crate::{app::App, client::Client};
 pub use desktop::{
-    Desktop, Drag, Heard, IconChoice, IconTarget, Notifier, Offered, PasteReader, PointerAt, Tell,
-    Toggled, Tray, TrayChoice, UpdateChoices, UpdateStatus, Updates, UpdatesShown,
+    Autostart, Desktop, Drag, Heard, IconChoice, IconTarget, Notifier, Offered, PasteReader,
+    PointerAt, Tell, Toggled, Tray, TrayChoice, UpdateChoices, UpdateStatus, Updates, UpdatesShown,
 };
 /// The window the desktop's parts act on, by its handles.
 pub use iced::window::Window;
@@ -173,8 +176,7 @@ pub struct Options {
     pub gpu_failure: Option<String>,
     /// Which build this is, as Settings shows it.
     pub build: settings::Build,
-    /// `--background`: start in the tray with a saved session, as starting
-    /// at sign-in does.
+    /// `--background`: start in the tray with a saved session.
     pub background: bool,
     /// `--default-theme`: this start shows the default look, keeping the
     /// theme chosen, a way back from a theme that makes the window hard to
@@ -247,8 +249,11 @@ pub fn run(
     video::install();
     frames::install();
     fonts::install(TWEMOJI);
+    let saved = layout::Layout::read(&root);
+    // The network settings before the client connects anywhere.
+    saved.network.apply_at_start();
     // The font the person chose to draw the window in, if any.
-    let own_font = layout::Layout::read(&root).prefs.ui_font_files;
+    let own_font = saved.prefs.ui_font_files;
     if !own_font.is_empty() {
         custom_font::set(&own_font);
     }

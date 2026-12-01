@@ -85,6 +85,10 @@ pub fn command(
         peek(room, discord, channels, events);
         return;
     }
+    if let Command::Discord(DiscordCommand::Unreads { room, after }) = command {
+        unreads(room, after, discord, channels, events);
+        return;
+    }
     let Some(command) = account::command(
         command,
         discord,
@@ -1014,6 +1018,58 @@ fn peek(
             }
         };
         let _ = events.send(Event::Peeked { room, result });
+    });
+}
+
+/// Shows a room's unread messages in the inbox, without opening it or
+/// reading it: the oldest [`crate::chat::INBOX_UNREADS`] after the last
+/// item read there, asked of Discord, keeping nothing. Their pictures show
+/// as a peek's do.
+fn unreads(
+    room: String,
+    after: Option<String>,
+    discord: Result<&Discord, &str>,
+    channels: &Channels,
+    events: &UnboundedSender<Event>,
+) {
+    let place =
+        discord::parse_room(&room).map(|(guild, channel)| (guild.to_owned(), channel.to_owned()));
+    let (Ok(discord), Some((guild, channel))) = (discord, place) else {
+        let _ = events.send(Event::Unreads {
+            room,
+            result: Err(discord.err().unwrap_or(NOT_DISCORD).into()),
+        });
+        return;
+    };
+    let after = after
+        .as_deref()
+        .and_then(discord::item_order)
+        .map(|id| id.to_string());
+    let previews = channels.previews.clone();
+    let (discord, events) = (discord.clone(), events.clone());
+    tokio::spawn(async move {
+        let result = match discord
+            .unreads(
+                &guild,
+                &channel,
+                after.as_deref(),
+                crate::chat::INBOX_UNREADS,
+            )
+            .await
+        {
+            Ok((messages, more)) => Ok(crate::chat::UnreadPage {
+                messages: peeked(&discord, &room, &messages, &previews),
+                more,
+            }),
+            Err(error) => {
+                tracing::debug!(
+                    error = format!("{error:#}"),
+                    "could not load a room's unreads"
+                );
+                Err(error.to_string())
+            }
+        };
+        let _ = events.send(Event::Unreads { room, result });
     });
 }
 
