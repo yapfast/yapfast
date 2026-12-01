@@ -6,7 +6,7 @@ use iced::{
     widget::{column, container, row, text},
 };
 
-use super::{AccountEvent, Pref, account_message};
+use super::{AccountEvent, BLOCKED_STEP, Pref, account_message};
 use crate::settings::Page;
 use crate::{
     app::Message,
@@ -184,7 +184,8 @@ impl<'a> Page<'a> {
         }
         list = list.push(people);
         if count > shown {
-            let more = format!("See {} more", count - shown);
+            // Discord's client counts the next step, not all that are left.
+            let more = format!("See {} more", (count - shown).min(BLOCKED_STEP));
             list = list.push(Element::from(
                 action(theme, more, Kind::Ghost, Some(account_message(on_more))).small(),
             ));

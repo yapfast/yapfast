@@ -210,10 +210,10 @@ fn settings_discord_lists_ignored_accounts_and_stops_ignoring() {
         state.account = Some("1".into());
         state.discord_linked = true;
         state.discord_user = Some("1".into());
-        state.discord_ignored_list = (1..=6)
+        state.discord_ignored_list = (1..=12)
             .map(|i| Blocked {
                 id: i.to_string(),
-                name: format!("Ignored {i}"),
+                name: format!("Ignored {i:02}"),
                 username: Some(format!("ign_{i}")),
                 avatar: None,
             })
@@ -225,15 +225,18 @@ fn settings_discord_lists_ignored_accounts_and_stops_ignoring() {
         crate::settings::Section::Discord,
     )));
     assert!(shows(&app, "Ignored accounts"));
-    assert!(shows(&app, "6 accounts"));
-    assert!(shows(&app, "Ignored 1"));
-    assert!(!shows(&app, "Ignored 6"));
-    assert!(shows(&app, "See 1 more"));
+    assert!(shows(&app, "12 accounts"));
+    assert!(shows(&app, "Ignored 05"));
+    assert!(!shows(&app, "Ignored 06"));
+    // As Discord's client counts it: the next five, then the two left.
+    assert!(shows(&app, "See 5 more"));
 
     interact(&mut app, |ui| {
-        ui.click("See 1 more").expect("See 1 more");
+        ui.click("See 5 more").expect("See 5 more");
     });
-    assert!(shows(&app, "Ignored 6"));
+    assert!(shows(&app, "Ignored 10"));
+    assert!(!shows(&app, "Ignored 11"));
+    assert!(shows(&app, "See 2 more"));
 
     app.client.sent.clear();
     interact(&mut app, |ui| {

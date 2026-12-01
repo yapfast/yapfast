@@ -161,9 +161,10 @@ Those this account blocked or ignored are listed at the end of Settings,
 Discord, as Discord's client lists them under Ignore & Block: "Blocked
 accounts" and "Ignored accounts", each with the count, then each person by
 avatar, name and, under a display name, username, five at first and five more
-with each "See N more". Blocked accounts come from READY's relationships of
-type 2 and ignored accounts from relationships with `user_ignored`, kept
-current as above; each section shows only while it isn't empty. Unblock and Unignore on a row send the same `DELETE` requests as
+with each "See N more", N being how many the click adds. Blocked accounts come
+from READY's relationships of type 2 and ignored accounts from relationships
+with `user_ignored`, kept current as above; each section shows only while it
+isn't empty. Unblock and Unignore on a row send the same `DELETE` requests as
 the context menu.
 
 ## A DM's menu
