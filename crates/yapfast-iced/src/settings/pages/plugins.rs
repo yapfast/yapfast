@@ -2030,10 +2030,12 @@ impl<'a> Page<'a> {
                     .then(|| pickable(view, &listing.id))
                     .filter(|can| *can)
                     .map(|_| self.s.plugins.picked.contains(&listing.id)),
-                update: view
-                    .plugin(&listing.id)
-                    .and_then(|plugin| plugin.update.as_ref())
-                    .map(|update| update.version.clone()),
+                update: view.plugin(&listing.id).and_then(|plugin| {
+                    plugin
+                        .update
+                        .as_ref()
+                        .map(|update| update_target(&plugin.version, update))
+                }),
                 capabilities: listing.capabilities.clone(),
                 network: listing.network.clone(),
             })
@@ -3496,7 +3498,7 @@ impl<'a> Page<'a> {
             buttons.push(
                 controls::action(
                     theme,
-                    format!("Update to {}", update.version),
+                    format!("Update to {}", update_target(&plugin.version, update)),
                     ActionKind::Primary,
                     Some(plugin_message(PluginEvent::Update(id.clone()))),
                 )
@@ -4457,11 +4459,25 @@ fn refused_settings<'a>(theme: &Theme, plugin: &Installed) -> Option<Element<'a,
 /// Whether a plugin is stopped for this session after its failures, which
 /// Restart undoes.
 #[cfg(feature = "plugins")]
-/// "1.0.0 to 1.1.0": the two versions an update goes between.
+/// What an update goes to, for a button or a tag: its version, or "new build"
+/// when it is the version already installed with another module.
+#[cfg(feature = "plugins")]
+fn update_target(version: &str, update: &page::Update) -> String {
+    if !version.is_empty() && version == update.version {
+        "new build".to_owned()
+    } else {
+        update.version.clone()
+    }
+}
+
+/// "1.0.0 to 1.1.0": the two versions an update goes between, or "New build"
+/// when the version is the same and the module isn't.
 #[cfg(feature = "plugins")]
 fn update_words(version: &str, update: &page::Update) -> String {
     if version.is_empty() {
         format!("Version {}", update.version)
+    } else if version == update.version {
+        "New build".to_owned()
     } else {
         format!("{version} to {}", update.version)
     }
@@ -5725,6 +5741,23 @@ mod tests {
             }),
             ..Installed::default()
         }
+    }
+
+    /// An update to the version already installed is another module: the row
+    /// says it is a new build rather than "1.0.0 to 1.0.0".
+    #[test]
+    fn an_update_to_the_same_version_says_new_build() {
+        let (app, _data) = crate::tests::preview();
+        let mut plugin = with_update(&[], "");
+        plugin.update.as_mut().expect("an update").version = "1.0.0".into();
+        let row = installed_row(app.look(), &plugin, false, None);
+        assert!(finds(row, "UPDATE"));
+        let row = installed_row(app.look(), &plugin, false, None);
+        assert!(finds(row, "New build"));
+        let row = installed_row(app.look(), &plugin, false, None);
+        assert!(!finds(row, "1.0.0 to 1.0.0"));
+        let update = plugin.update.as_ref().expect("an update");
+        assert_eq!(update_target(&plugin.version, update), "new build");
     }
 
     /// A plugin with an update says so on its row, from which version to which

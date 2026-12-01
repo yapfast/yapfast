@@ -88,6 +88,10 @@ pub struct Installed {
     pub path: String,
     /// The full commit it's pinned to.
     pub commit: String,
+    /// The SHA-256 of the module that runs, from the lock file: empty when
+    /// the lock doesn't say. What tells a registry that re-pinned a plugin
+    /// whose module didn't change from one that has a new build.
+    pub module_sha256: String,
     pub license: String,
     /// Capabilities its manifest declares and the user accepted, as
     /// `messages.read`.
