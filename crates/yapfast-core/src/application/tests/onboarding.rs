@@ -248,3 +248,28 @@ fn editing_completed_onboarding_uses_put_and_keeps_all_prompts() {
     );
     assert_eq!(screen.selected_for("p1"), ["o2"]);
 }
+
+#[test]
+fn nothing_to_ask_does_not_load_again() {
+    let mut app = onboarding_server(true, false);
+    app.dispatch(Action::Navigate(Navigation::Server("discord:10".into())));
+    let mut data = sample_data(false);
+    for prompt in &mut data.prompts {
+        prompt.in_onboarding = false;
+    }
+    app.apply(Event::OnboardingLoaded {
+        server: "discord:10".into(),
+        result: Ok(data),
+    });
+    assert!(app.state.onboarding().is_none());
+
+    app.dispatch(Action::Navigate(Navigation::DirectMessages));
+    let effects = app.dispatch(Action::Navigate(Navigation::Server("discord:10".into())));
+    assert!(
+        !effects.iter().any(|effect| matches!(
+            effect,
+            Effect::Backend(Command::Discord(DiscordCommand::LoadOnboarding { .. }))
+        )),
+        "loads once"
+    );
+}

@@ -241,6 +241,9 @@ impl Application {
                 screen.verification = data.verification.filter(|form| !form.fields.is_empty());
                 screen.step = 0;
                 if screen.total_steps() == 0 {
+                    // Nothing to ask: the next snapshot would open and load
+                    // it again, and again, while the server's marks stay.
+                    self.dismissed_onboarding.insert(server);
                     self.state.onboarding = None;
                     return;
                 }
