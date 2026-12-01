@@ -976,15 +976,19 @@ pub(super) fn unread_bar<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Mes
     .on_press(Message::Timeline(Event::JumpUnread))
     .style(|_, _| button::Style::default());
     let mark = button(
-        row![
-            text("Mark as read")
-                .size(14)
-                .font(SEMIBOLD)
-                .color(ink)
-                .wrapping(text::Wrapping::None),
-            ctx.look.glyph(Icon::MarkRead, 19, ink),
-        ]
-        .spacing(7)
+        container(
+            row![
+                text("Mark as read")
+                    .size(14)
+                    .font(SEMIBOLD)
+                    .color(ink)
+                    .wrapping(text::Wrapping::None),
+                ctx.look.glyph(Icon::MarkRead, 19, ink),
+            ]
+            .spacing(7)
+            .align_y(Alignment::Center),
+        )
+        .height(Length::Fill)
         .align_y(Alignment::Center),
     )
     .padding(Padding::ZERO.right(23).left(12))
