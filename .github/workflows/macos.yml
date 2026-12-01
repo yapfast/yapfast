@@ -9,6 +9,7 @@ on:
       - "**/*macos*"
       - "src/update/**"
       - "src/update.rs"
+      - "crates/yapfast-core/src/decode.rs"
   push:
     tags: ["v*"]
   workflow_dispatch:
@@ -72,6 +73,7 @@ jobs:
         run: |
           test "$(uname -m)" = "${{ matrix.arch }}"
           cargo test --locked --profile fast -p yapfast --bin yapfast update
+          cargo test --locked --profile fast -p yapfast-core decodes_the_recorded_streams
           cargo build --locked --profile fast
           target/fast/yapfast --smoke-test
       - uses: actions/upload-artifact@v7

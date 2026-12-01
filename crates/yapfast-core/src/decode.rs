@@ -1,7 +1,7 @@
 //! Decoding a watched Go Live stream: VP8 with libvpx and H264 with FFmpeg,
 //! both inside libwebrtc, through native/decode.c; AV1 with libwebrtc's
 //! dav1d, through native/av1.c; and H265 with the HEVC decoder of
-//! vendor/ffmpeg-src's FFmpeg, through native/hevc.c, where it's built.
+//! vendor/ffmpeg-src's FFmpeg or macOS VideoToolbox.
 
 use std::ffi::{c_int, c_uchar, c_uint};
 
@@ -45,7 +45,7 @@ unsafe extern "C" {
     fn yapfast_av1_free(decoder: *mut Raw);
 }
 
-#[cfg(hevcdec)]
+#[cfg(any(hevcdec, target_os = "macos"))]
 unsafe extern "C" {
     fn yapfast_hevc_new(threads: c_uint) -> *mut Raw;
     fn yapfast_hevc_decode(
@@ -61,9 +61,8 @@ type DecodeFn = unsafe extern "C" fn(*mut Raw, *const c_uchar, usize, *mut RawPi
 type FreeFn = unsafe extern "C" fn(*mut Raw);
 
 /// The codecs a viewer tells Discord it decodes, most wanted first: AV1
-/// everywhere, H265 only where FFmpeg's HEVC decoder is built in, on Linux
-/// and Windows.
-pub const DECODES: &[Codec] = if cfg!(hevcdec) {
+/// everywhere, H265 where FFmpeg or VideoToolbox supplies the decoder.
+pub const DECODES: &[Codec] = if cfg!(any(hevcdec, target_os = "macos")) {
     &[Codec::Av1, Codec::H265, Codec::H264, Codec::Vp8]
 } else {
     &[Codec::Av1, Codec::H264, Codec::Vp8]
@@ -113,7 +112,7 @@ impl Decoder {
                 yapfast_decoder_decode,
                 yapfast_decoder_free,
             ),
-            #[cfg(hevcdec)]
+            #[cfg(any(hevcdec, target_os = "macos"))]
             Codec::H265 => (
                 // SAFETY: plain values.
                 unsafe { yapfast_hevc_new(threads) },
@@ -121,7 +120,7 @@ impl Decoder {
                 yapfast_hevc_free,
             ),
             // Not in DECODES, so Discord sends this viewer H264.
-            #[cfg(not(hevcdec))]
+            #[cfg(not(any(hevcdec, target_os = "macos")))]
             Codec::H265 => bail!("this build of Yapfast can't decode H265"),
             Codec::Av1 => (
                 // SAFETY: plain values.
@@ -149,6 +148,7 @@ impl Decoder {
     pub fn engine(&self) -> &'static str {
         match self.codec {
             Codec::Vp8 => "libvpx",
+            Codec::H265 if cfg!(target_os = "macos") => "VideoToolbox",
             Codec::H264 | Codec::H265 => "FFmpeg",
             Codec::Av1 => "dav1d",
         }
@@ -328,7 +328,7 @@ mod tests {
             &[&unit[..unit.len() - sized_last], last.as_slice()].concat(),
         );
         // H265's delimiter is NAL type 35.
-        if cfg!(hevcdec) {
+        if cfg!(any(hevcdec, target_os = "macos")) {
             check(
                 Codec::H265,
                 first_unit(&fixture("stream-h265.h265"), 35 << 1),

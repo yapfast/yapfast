@@ -95,8 +95,10 @@ fn main() {
     }
     if target_os == "macos" {
         println!("cargo:rerun-if-changed=native/hwenc-macos.c");
+        println!("cargo:rerun-if-changed=native/hevc-macos.c");
         cc::Build::new()
             .file("native/hwenc-macos.c")
+            .file("native/hevc-macos.c")
             .include(third_party.join("libyuv/include"))
             .compile("yapfast_hwenc");
         println!("cargo:rustc-cfg=hwenc");
