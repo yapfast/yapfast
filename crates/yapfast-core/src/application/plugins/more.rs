@@ -543,11 +543,36 @@ impl Application {
         &mut self,
         notice: crate::plugins::bridge::more_calls::MoreNotice,
     ) -> Vec<AppEffect> {
-        use crate::plugins::bridge::more_calls::{MoreNotice, Shown};
+        use crate::plugins::bridge::more_calls::{MoreNotice, Shown, ToastShown};
         use yapfast_plugin_api::hook::NotificationPending;
         match notice {
             MoreNotice::Activity { id, activities } => {
                 self.plugins_activities_answered(id, activities)
+            }
+            MoreNotice::Toast { id, shown } => {
+                let Some(plugins) = self.state.plugins.as_mut() else {
+                    return Vec::new();
+                };
+                let Some(place) = plugins.held_toasts.iter().position(|(held, _)| *held == id)
+                else {
+                    return Vec::new();
+                };
+                let (_, mut alert) = plugins.held_toasts.remove(place);
+                match shown {
+                    ToastShown::AsIs => vec![AppEffect::Notify(alert)],
+                    ToastShown::Dropped => Vec::new(),
+                    ToastShown::Changed(changed) if !changed.show => Vec::new(),
+                    // The words as the gating plugin answered them, within
+                    // what a notification holds.
+                    ToastShown::Changed(changed) => {
+                        let words = |text: &str, most: usize| -> String {
+                            text.trim().chars().take(most).collect()
+                        };
+                        alert.title = words(&changed.title, NotificationPending::MAX_TITLE);
+                        alert.body = words(&changed.text, NotificationPending::MAX_BODY);
+                        vec![AppEffect::Notify(alert)]
+                    }
+                }
             }
             MoreNotice::Notification { id, shown } => {
                 let Some(plugins) = self.state.plugins.as_mut() else {

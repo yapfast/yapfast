@@ -81,6 +81,15 @@ impl HeldSend {
                     shown: super::more_calls::Shown::AsIs,
                 }));
             }
+            // The toast shows as its plugin posted it: one the bridge holds
+            // is drawn, one the application holds is told of.
+            HookKind::ToastPreShow => match shared.take_toast(self.id) {
+                Some(toast) => toast.show(shared, self.id),
+                None => shared.announce(Notice::More(super::more_calls::MoreNotice::Toast {
+                    id: self.id,
+                    shown: super::more_calls::ToastShown::AsIs,
+                })),
+            },
         }
     }
 }

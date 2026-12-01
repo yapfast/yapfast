@@ -408,6 +408,29 @@ is answered by `changed` with the `attachment` it should be uploaded as — a ne
 chains answer under a deadline of their own, so the composer never waits longer
 than a table's worth of them ([the helper](host.md#deadlines)).
 
+`toast_pre_show` is asked, with `notifications.intercept`, before another
+plugin's toast (`ui.toast`) or system notification (`notify.send`) shows, the
+chain's plugins in turn within 150 ms; the plugin that posted it isn't asked
+about its own:
+
+```json
+{ "hook": "toast_pre_show",
+  "subject": { "toast": { "plugin": "com.example.timer", "kind": "toast",
+      "title": "Ann", "text": "is back", "from": "Friends", "avatar": "https://…",
+      "icon": "", "room": "d:1/2", "message": "", "timeout_ms": 8000,
+      "sticky": false, "key": "", "show": true } } }
+```
+
+`kind` is `toast` for a card, `notification` for a `notify.send` notification
+(whose `title` is the plugin's name, and which has no `from`, `avatar`, `icon`,
+time or key). The answer is `unchanged` (it shows as posted), `changed` with
+the toast as it should be (`title`, `text`, `from`, `avatar` (empty for no
+picture), `icon`, `timeout_ms`, `sticky`, and `show`: `false` keeps it from
+showing; a notification takes only `title`, `text` and `show`), or `block` to
+keep it from showing. `plugin`, `kind`, `room`, `message` and `key` are the
+poster's and don't change. The poster is answered as if its toast was drawn
+either way; a chain that runs late shows it as posted.
+
 ### A file's bytes
 
 `upload` names the file while the chain holds it. A plugin in the chain may read

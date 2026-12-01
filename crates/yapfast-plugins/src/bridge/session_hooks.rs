@@ -51,7 +51,8 @@ impl Session {
             HookKind::TypingPreSend
             | HookKind::AttachmentPreUpload
             | HookKind::ActivityPrePublish
-            | HookKind::NotificationPreShow => true,
+            | HookKind::NotificationPreShow
+            | HookKind::ToastPreShow => true,
             // Nothing to stop: a link opens or not as the person chooses, and
             // the switcher shows its places either way.
             HookKind::LinkOpen | HookKind::SwitcherRank => false,
@@ -85,6 +86,22 @@ impl Session {
                         shown: super::more_calls::Shown::Dropped,
                     }));
                 }
+                // A toast the bridge held is simply not drawn; one the
+                // application holds is told to drop it.
+                HookKind::ToastPreShow => match shared.take_toast(held.id) {
+                    Some(toast) => tracing::debug!(
+                        plugin = ?by,
+                        poster = %toast.plugin,
+                        %reason,
+                        "a plugin kept another's toast from showing"
+                    ),
+                    None => {
+                        shared.announce(Notice::More(super::more_calls::MoreNotice::Toast {
+                            id: held.id,
+                            shown: super::more_calls::ToastShown::Dropped,
+                        }));
+                    }
+                },
                 // None of the activities goes, but the custom status.
                 HookKind::ActivityPrePublish => {
                     shared.announce(Notice::More(super::more_calls::MoreNotice::Activity {
@@ -180,6 +197,19 @@ impl Session {
                     id: held.id,
                     shown: super::more_calls::Shown::Changed(Box::new(shown)),
                 }));
+            }
+            HookOutcome::Changed(HookSubject::Toast(answer))
+                if held.hook == HookKind::ToastPreShow =>
+            {
+                match shared.take_toast(held.id) {
+                    Some(toast) => toast.show_as(shared, held.id, answer),
+                    None => {
+                        shared.announce(Notice::More(super::more_calls::MoreNotice::Toast {
+                            id: held.id,
+                            shown: super::more_calls::ToastShown::Changed(Box::new(answer)),
+                        }));
+                    }
+                }
             }
             HookOutcome::Changed(HookSubject::Typing(_)) => {
                 // There is nothing in an indicator to change; a chain that

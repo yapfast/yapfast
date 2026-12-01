@@ -936,7 +936,9 @@ Discord's rate limits is the first of them.
 
 A toast (`ui.toast`) is a card of its own (`plugin_toasts`): the bridge makes
 its tree (an image cell for the picture, so the window fetches it as any
-plugin picture, and one text cell) and sets `Tree::toast` to the rest
+plugin picture, and one text cell; when another plugin gates toasts with
+`toast_pre_show` the drawing waits for that chain's answer, up to 150 ms, and
+is changed or dropped as it says) and sets `Tree::toast` to the rest
 (`ui::ToastCard`: title, from, avatar, icon, time) and `Tree::subject` to the
 toast's name, its `key` or a count, so the toast slot keeps one drawing per
 toast. The window draws each in the theme's `toast` surface (its paint, else

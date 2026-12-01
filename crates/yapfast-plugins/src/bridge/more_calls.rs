@@ -628,6 +628,20 @@ pub enum MoreNotice {
         id: u64,
         activities: Option<serde_json::Value>,
     },
+    /// The `toast_pre_show` chain answered a plugin's notification
+    /// (`notify.send`) the application holds under `id`.
+    Toast { id: u64, shown: ToastShown },
+}
+
+/// What becomes of a held toast or plugin notification.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ToastShown {
+    /// As its plugin posted it.
+    AsIs,
+    /// As a plugin rewrote it, shown when its `show` says.
+    Changed(Box<yapfast_plugin_api::hook::ToastPending>),
+    /// Not at all.
+    Dropped,
 }
 
 /// What becomes of a held notification.

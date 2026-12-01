@@ -68,6 +68,9 @@ pub struct PluginState {
     /// Notifications held while the plugins that gate them answer: the
     /// chain's id, the notification, and whether Do Not Disturb held it.
     pub held_alerts: Vec<(u64, crate::chat::Alert, bool)>,
+    /// Plugins' own notifications (`notify.send`) held while the plugins
+    /// that gate toasts answer: the chain's id and the notification.
+    pub held_toasts: Vec<(u64, crate::chat::Alert)>,
     /// Activities held while `activity_pre_publish` answers: the chain's id,
     /// the session's, and the activities as they were.
     pub held_presence: Vec<(u64, u64, serde_json::Value)>,
@@ -199,6 +202,7 @@ impl PluginState {
             roster: crate::plugins::presence::Roster::default(),
             web_pictures: WebPictures::default(),
             held_alerts: Vec::new(),
+            held_toasts: Vec::new(),
             held_presence: Vec::new(),
         })
     }
@@ -667,6 +671,21 @@ impl PluginState {
         pending: yapfast_plugin_api::hook::NotificationPending,
     ) -> Option<u64> {
         self.bridge.notification(pending)
+    }
+
+    /// Whether a plugin other than `from` gates toasts and plugin
+    /// notifications.
+    pub fn gates_toasts(&self, from: &PluginId) -> bool {
+        self.bridge.gates_toasts(from)
+    }
+
+    /// Holds a plugin's notification for the plugins that gate toasts.
+    pub fn toast(
+        &mut self,
+        pending: yapfast_plugin_api::hook::ToastPending,
+        from: &PluginId,
+    ) -> Option<u64> {
+        self.bridge.toast(pending, from)
     }
 
     /// The same, for an event the person caused: each plugin told has the

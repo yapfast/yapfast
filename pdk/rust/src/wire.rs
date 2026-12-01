@@ -681,6 +681,9 @@ pub enum HookKind {
     /// A notification about a message, before it shows
     /// (`notifications.intercept`).
     NotificationPreShow,
+    /// A toast or notification another plugin posts, before it shows
+    /// (`notifications.intercept`).
+    ToastPreShow,
 }
 
 /// The thing a hook is about.
@@ -702,6 +705,53 @@ pub enum HookSubject {
     /// `body`, `show` (true shows it through Do Not Disturb) and `quiet`
     /// (no sound), or `block`.
     Notification(NotificationPending),
+    /// A toast or notification another plugin posts, about to show: answer
+    /// `changed` with its `title`, `text`, `from`, `avatar`, `icon`,
+    /// `timeout_ms`, `sticky` and `show`, or `block`.
+    Toast(ToastPending),
+}
+
+/// A toast (`ui.toast`) or notification (`notify.send`) another plugin
+/// posts, before it shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToastPending {
+    /// The plugin posting it, by id.
+    pub plugin: String,
+    /// `toast` for a `ui.toast` card, `notification` for a `notify.send`
+    /// system notification.
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub text: String,
+    /// A toast's small line under the title.
+    #[serde(default)]
+    pub from: String,
+    /// A toast's picture, by address; empty for none.
+    #[serde(default)]
+    pub avatar: String,
+    /// One of Yapfast's icons by name, leading a toast with no picture.
+    #[serde(default)]
+    pub icon: String,
+    /// The room a click opens and the message it jumps to; empty for none.
+    #[serde(default)]
+    pub room: String,
+    #[serde(default)]
+    pub message: String,
+    /// A toast's own time on screen in milliseconds, none for the person's
+    /// choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
+    /// A toast that stays until it is closed.
+    #[serde(default)]
+    pub sticky: bool,
+    /// A toast's own name, under which a later one replaces it.
+    #[serde(default)]
+    pub key: String,
+    /// Whether it shows; `false` in an answer keeps it from showing.
+    #[serde(default = "on")]
+    pub show: bool,
 }
 
 /// A notification about a message, before it shows.
@@ -719,6 +769,10 @@ pub struct NotificationPending {
     pub title: String,
     #[serde(default)]
     pub body: String,
+    /// It shows the author's avatar; `false` in an answer leaves the
+    /// picture out.
+    #[serde(default = "on")]
+    pub avatar: bool,
     #[serde(default)]
     pub mention: bool,
     /// In a DM or a group DM.
@@ -819,6 +873,10 @@ pub struct AttachmentPending {
     /// In an answer: keep the file past the chain, and finish it later.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hold: bool,
+}
+
+fn on() -> bool {
+    true
 }
 
 fn is_zero(value: &u64) -> bool {

@@ -304,3 +304,95 @@ fn a_gating_plugin_blanks_a_notifications_words_and_drops_its_picture() {
     assert_eq!(shown.body, "someone wrote");
     assert!(shown.picture.is_none());
 }
+
+/// A plugin's own notification (`notify.send`) held for the plugin that
+/// gates toasts shows as that one answered: with its words, not at all, or
+/// as posted.
+#[test]
+fn a_plugins_notification_held_for_a_toast_gate_shows_as_answered() {
+    use crate::plugins::bridge::more_calls::{MoreNotice, ToastShown};
+    use yapfast_plugin_api::hook::ToastPending;
+    let data = tempfile::tempdir().expect("a data folder");
+    let mut app = connected();
+    let wake: std::sync::Arc<dyn Fn(crate::plugins::state::Notice) + Send + Sync> =
+        std::sync::Arc::new(|_| {});
+    let plugins =
+        crate::plugins::state::PluginState::open(data.path(), "0.1.0", wake).expect("plugins");
+    app.state.plugins = Some(Box::new(plugins));
+    let alert = chat::Alert {
+        room: "dm".into(),
+        title: "Timer plugin".into(),
+        body: "time to go".into(),
+        picture: None,
+        call: false,
+        mention: false,
+        quiet: false,
+        volume: None,
+        plugin: Some(chat::PluginAlert {
+            plugin: "com.example.timer".into(),
+            click: false,
+            id: String::new(),
+            room: None,
+            buttons: Vec::new(),
+        }),
+    };
+    let hold = |app: &mut Application, id: u64| {
+        app.state
+            .plugins
+            .as_mut()
+            .expect("plugins")
+            .held_toasts
+            .push((id, alert.clone()));
+    };
+    hold(&mut app, 1);
+    let effects = app.plugins_more_notice(MoreNotice::Toast {
+        id: 1,
+        shown: ToastShown::Changed(Box::new(ToastPending {
+            title: "Timer".into(),
+            text: " go ".into(),
+            show: true,
+            ..ToastPending::default()
+        })),
+    });
+    let [Effect::Notify(shown)] = effects.as_slice() else {
+        panic!("one notification, not {}", effects.len());
+    };
+    assert_eq!((shown.title.as_str(), shown.body.as_str()), ("Timer", "go"));
+    assert_eq!(shown.plugin, alert.plugin, "still the poster's");
+    hold(&mut app, 2);
+    assert!(
+        app.plugins_more_notice(MoreNotice::Toast {
+            id: 2,
+            shown: ToastShown::Dropped,
+        })
+        .is_empty()
+    );
+    hold(&mut app, 3);
+    assert!(
+        app.plugins_more_notice(MoreNotice::Toast {
+            id: 3,
+            shown: ToastShown::Changed(Box::new(ToastPending {
+                show: false,
+                ..ToastPending::default()
+            })),
+        })
+        .is_empty()
+    );
+    hold(&mut app, 4);
+    let effects = app.plugins_more_notice(MoreNotice::Toast {
+        id: 4,
+        shown: ToastShown::AsIs,
+    });
+    let [Effect::Notify(shown)] = effects.as_slice() else {
+        panic!("one notification, not {}", effects.len());
+    };
+    assert_eq!(shown.body, "time to go");
+    // An answer about nothing held does nothing.
+    assert!(
+        app.plugins_more_notice(MoreNotice::Toast {
+            id: 9,
+            shown: ToastShown::AsIs,
+        })
+        .is_empty()
+    );
+}

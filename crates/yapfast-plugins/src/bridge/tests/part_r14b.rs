@@ -339,7 +339,7 @@ fn embeds_are_suppressed_behind_a_click_and_links_unfurled() {
 
 /// A chain's answer about one held hook, as the session announces it: the
 /// helper of `part_15`, for the round's hooks.
-fn answer_more_hook(
+pub(super) fn answer_more_hook(
     manifest: &str,
     hook: HookKind,
     subject: HookSubject,

@@ -634,7 +634,7 @@ impl Session {
                     .as_deref()
                     .filter(|person| !person.is_empty())
                     .and_then(|person| shared.world.person(person));
-                self.paint_toast(plugin, &entry.manifest.parts, request, person)
+                self.toast_or_hold(shared, plugin, &entry.manifest.parts, request, person)
             }
             call::method::UI_OPEN_DIALOG => {
                 let request: OpenDialog = match call.parse() {

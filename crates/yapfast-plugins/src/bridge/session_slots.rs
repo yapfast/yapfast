@@ -171,37 +171,225 @@ impl Session {
         request: Line,
         person: Option<yapfast_plugin_api::event::PersonView>,
     ) -> HostReturn {
-        // Words the person reads in one glance: a toast shows its first lines.
-        fn clipped(text: &str, most: usize) -> String {
-            let text = text.trim();
-            match text.char_indices().nth(most) {
-                Some((cut, _)) => format!("{}\u{2026}", text[..cut].trim_end()),
-                None => text.to_owned(),
+        let fresh = {
+            let toasts = &mut self.painting.toasts;
+            move || {
+                *toasts += 1;
+                format!("n:{toasts}")
             }
+        };
+        match toast_output(plugin, parts, request, person, fresh) {
+            Ok(output) => {
+                self.painting.queue(Instant::now(), output);
+                answered(SlotDrawn::yes())
+            }
+            Err(refused) => refused,
         }
-        let title = request
-            .title
-            .filter(|title| !title.trim().is_empty())
-            .or_else(|| {
-                person.as_ref().map(|person| {
-                    person
-                        .display_name
-                        .clone()
-                        .unwrap_or_else(|| person.name.clone())
+    }
+
+    /// A toast another plugin gates (`toast_pre_show`) is held while the
+    /// chain answers, and drawn, changed or dropped as it says; one nobody
+    /// gates, or the gating plugin's own, is drawn at once. The caller is
+    /// answered as if drawn either way: whether another plugin let its toast
+    /// through is not its business.
+    pub(super) fn toast_or_hold(
+        &mut self,
+        shared: &Shared,
+        plugin: &PluginId,
+        parts: &[PartDecl],
+        request: Line,
+        person: Option<yapfast_plugin_api::event::PersonView>,
+    ) -> HostReturn {
+        let chain: Vec<PluginId> = shared
+            .registry()
+            .chain(HookKind::ToastPreShow)
+            .into_iter()
+            .filter(|gate| gate != plugin)
+            .collect();
+        if chain.is_empty() {
+            return self.paint_toast(plugin, parts, request, person);
+        }
+        // What can't be drawn is refused now, not after the chain.
+        if let Err(refused) = toast_output(plugin, parts, request.clone(), person.clone(), || {
+            String::new()
+        }) {
+            return refused;
+        }
+        let toast = HeldToast {
+            plugin: plugin.clone(),
+            request,
+            person,
+        };
+        let pending = toast.pending();
+        let id = shared.hold_toast(toast);
+        let budget = HookKind::ToastPreShow.budget();
+        let held = HeldSend {
+            id,
+            draft: Draft {
+                room: String::new(),
+                body: String::new(),
+                reply_to: None,
+                attachments: Vec::new(),
+                reply_ping: None,
+            },
+            hook: HookKind::ToastPreShow,
+            chain,
+            deadline: Instant::now()
+                + Duration::from_millis(budget.chain_ms.unwrap_or(budget.per_plugin_ms)),
+            switcher: None,
+        };
+        self.hold(
+            shared,
+            held,
+            HookRequest {
+                hook: HookKind::ToastPreShow,
+                subject: HookSubject::Toast(pending),
+            },
+        );
+        answered(SlotDrawn::yes())
+    }
+}
+
+/// A toast of one plugin, held while the plugins that gate toasts answer.
+pub(super) struct HeldToast {
+    pub(super) plugin: PluginId,
+    pub(super) request: Line,
+    pub(super) person: Option<yapfast_plugin_api::event::PersonView>,
+}
+
+impl HeldToast {
+    /// The toast as the chain is asked about it: the title and picture it
+    /// would show, person and all.
+    pub(super) fn pending(&self) -> yapfast_plugin_api::hook::ToastPending {
+        let person = self.person.as_ref();
+        yapfast_plugin_api::hook::ToastPending {
+            plugin: self.plugin.to_string(),
+            kind: "toast".to_owned(),
+            title: self
+                .request
+                .title
+                .clone()
+                .filter(|title| !title.trim().is_empty())
+                .or_else(|| {
+                    person.map(|person| {
+                        person
+                            .display_name
+                            .clone()
+                            .unwrap_or_else(|| person.name.clone())
+                    })
                 })
-            })
-            .map(|title| clipped(&title, 120))
-            .unwrap_or_default();
-        if request.text.trim().is_empty() && title.is_empty() {
-            return HostReturn::Error {
-                message: "the toast says nothing: give it text or a title".to_owned(),
-            };
+                .unwrap_or_default(),
+            text: self.request.text.clone(),
+            from: self.request.from.clone().unwrap_or_default(),
+            avatar: self
+                .request
+                .avatar
+                .clone()
+                .filter(|avatar| !avatar.trim().is_empty())
+                .or_else(|| person.and_then(|person| person.avatar.clone()))
+                .unwrap_or_default(),
+            icon: self.request.icon.clone().unwrap_or_default(),
+            room: self.request.room.clone().unwrap_or_default(),
+            message: self.request.message.clone().unwrap_or_default(),
+            timeout_ms: self.request.timeout_ms,
+            sticky: self.request.sticky,
+            key: self.request.key.clone().unwrap_or_default(),
+            show: true,
         }
-        let avatar = request
-            .avatar
-            .filter(|avatar| !avatar.trim().is_empty() && avatar.len() <= 2048)
-            .or_else(|| person.and_then(|person| person.avatar))
-            .unwrap_or_default();
+    }
+
+    /// Draws it as its plugin posted it, straight to the interface: the
+    /// session's frame window has gone by while the chain answered.
+    pub(super) fn show(self, shared: &Shared, id: u64) {
+        let Some(parts) = shared
+            .registry()
+            .entry(&self.plugin)
+            .filter(|entry| entry.runs())
+            .map(|entry| entry.manifest.parts.clone())
+        else {
+            return;
+        };
+        if let Ok(output) = toast_output(&self.plugin, &parts, self.request, self.person, || {
+            format!("h:{id}")
+        }) {
+            shared.announce(Notice::Slot(output));
+        }
+    }
+
+    /// Draws it as the chain answered, or not at all when its `show` is off.
+    /// The answer's picture replaces the poster's, an empty one leaving the
+    /// toast without.
+    pub(super) fn show_as(
+        mut self,
+        shared: &Shared,
+        id: u64,
+        answer: yapfast_plugin_api::hook::ToastPending,
+    ) {
+        if !answer.show {
+            return;
+        }
+        let some = |text: String| (!text.trim().is_empty()).then_some(text);
+        self.request.title = some(answer.title);
+        self.request.text = answer.text;
+        self.request.from = some(answer.from);
+        self.request.icon = some(answer.icon);
+        self.request.timeout_ms = answer.timeout_ms;
+        self.request.sticky = answer.sticky;
+        self.request.avatar = some(answer.avatar);
+        if self.request.avatar.is_none() {
+            // The person's picture would come back for an empty avatar.
+            self.person = None;
+        }
+        self.show(shared, id);
+    }
+}
+
+/// A toast's drawing (`ui.toast`): its words as the tree's one text cell,
+/// its picture an image cell before it (so the window fetches it as it
+/// fetches any plugin picture), and the rest of what the plugin gave as the
+/// tree's [`ToastCard`](crate::ui::ToastCard). It is the plugin's drawing in
+/// the toast slot named by its `key`, or by the name `fresh` gives, so it
+/// joins the plugin's other toasts rather than replacing them. What can't be
+/// drawn is the answer the caller gets.
+fn toast_output(
+    plugin: &PluginId,
+    parts: &[PartDecl],
+    request: Line,
+    person: Option<yapfast_plugin_api::event::PersonView>,
+    fresh: impl FnOnce() -> String,
+) -> Result<slots::Output, HostReturn> {
+    // Words the person reads in one glance: a toast shows its first lines.
+    fn clipped(text: &str, most: usize) -> String {
+        let text = text.trim();
+        match text.char_indices().nth(most) {
+            Some((cut, _)) => format!("{}\u{2026}", text[..cut].trim_end()),
+            None => text.to_owned(),
+        }
+    }
+    let title = request
+        .title
+        .filter(|title| !title.trim().is_empty())
+        .or_else(|| {
+            person.as_ref().map(|person| {
+                person
+                    .display_name
+                    .clone()
+                    .unwrap_or_else(|| person.name.clone())
+            })
+        })
+        .map(|title| clipped(&title, 120))
+        .unwrap_or_default();
+    if request.text.trim().is_empty() && title.is_empty() {
+        return Err(HostReturn::Error {
+            message: "the toast says nothing: give it text or a title".to_owned(),
+        });
+    }
+    let avatar = request
+        .avatar
+        .filter(|avatar| !avatar.trim().is_empty() && avatar.len() <= 2048)
+        .or_else(|| person.and_then(|person| person.avatar))
+        .unwrap_or_default();
+    {
         let mut rows = Vec::new();
         if !avatar.is_empty() {
             rows.push(
@@ -226,9 +414,9 @@ impl Session {
         ) {
             Ok(tree) => tree,
             Err(reason) => {
-                return HostReturn::Denied {
+                return Err(HostReturn::Denied {
                     reason: format!("the toast can't be drawn: {reason}"),
-                };
+                });
             }
         };
         tree.part =
@@ -258,23 +446,18 @@ impl Session {
                 .filter(|key| !key.is_empty() && key.len() <= 128)
             {
                 Some(key) => format!("key:{key}"),
-                None => {
-                    self.painting.toasts += 1;
-                    format!("n:{}", self.painting.toasts)
-                }
+                None => fresh(),
             },
         );
-        self.painting.queue(
-            Instant::now(),
-            slots::Output::SetSlot {
-                plugin: plugin.to_string(),
-                slot: Slot::Toast,
-                tree,
-            },
-        );
-        answered(SlotDrawn::yes())
+        Ok(slots::Output::SetSlot {
+            plugin: plugin.to_string(),
+            slot: Slot::Toast,
+            tree,
+        })
     }
+}
 
+impl Session {
     /// A line for the person under the plugin's name, in the banner slot or the
     /// toast's.
     pub(super) fn paint_line(

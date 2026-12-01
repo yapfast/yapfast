@@ -69,7 +69,7 @@ audio capabilities, which share one line.
 | `overlay` | A layer of its own pictures over the window, which clicks go through, and frames at the pace it asks | Draws moving pictures over Yapfast's window; clicks go through them |
 | `oauth.login` | Sign the person in to the services its `oauth` names, in their browser, with its own app, and use the account through `http.fetch` | Asks you to sign in to another site in your browser, and uses that account |
 | `activity.read` | `game_start` and `game_stop`, the game Yapfast sees this account playing | Sees which game you're playing, even when you hide it |
-| `notifications.intercept` | The `notification_pre_show` hook: each notification about a message, its author and text, before it shows, to retitle, rewrite, keep back or show through Do Not Disturb | Sees your notifications about messages and can change them, keep them back or show them through Do Not Disturb |
+| `notifications.intercept` | The `notification_pre_show` hook: each notification about a message, its author and text, before it shows, to retitle, rewrite, keep back or show through Do Not Disturb; and `toast_pre_show`, the same for other plugins' toasts and notifications | Sees your notifications about messages and other plugins' toasts, and can change them, keep them back or show them through Do Not Disturb |
 | `relationships.write` | Send, accept, ignore and cancel friend requests, end friendships, and make, list and revoke friend invites, each behind a click | Adds and removes friends, answers friend requests and makes friend invites |
 | `startup.open` | `discord.open_room`, `ui.open_beside` or `ui.open_page` once without a click, in the first minute after Yapfast starts | Opens a conversation or page of its choice when Yapfast starts |
 | `servers.arrange` | `servers.arrange`: move servers, and make, rename, recolour and take apart folders, in the server list every client of the account shows | Can rearrange your server list and its folders, on every device you use |
@@ -249,8 +249,8 @@ part in `message_pre_send` only if its manifest holds `messages.intercept`,
 because intercepting a send is not something a plugin can do by accident.
 `link_open` asks the plugins with `links.offer`, and only about a link to one of
 the hosts their `link-hosts` list; `switcher_rank` asks the first plugin with
-`switcher.rank`, and `notification_pre_show` the plugins with
-`notifications.intercept`.
+`switcher.rank`, and `notification_pre_show` and `toast_pre_show` the plugins
+with `notifications.intercept` (the latter never the plugin whose toast it is).
 
 | Event | Needs |
 | --- | --- |

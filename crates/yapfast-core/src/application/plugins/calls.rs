@@ -223,29 +223,53 @@ impl Application {
                     .and_then(|click| click.room.clone())
                     .or_else(|| self.state.selected.clone())
                     .unwrap_or_default();
-                (
-                    vec![AppEffect::Notify(crate::chat::Alert {
-                        room,
-                        title: format!("{name} plugin"),
-                        body: text,
-                        picture: None,
-                        call: false,
-                        mention: false,
-                        quiet: false,
-                        volume: None,
-                        plugin: Some(crate::chat::PluginAlert {
-                            plugin: plugin.to_string(),
-                            click: click.is_some(),
-                            id: click
-                                .as_ref()
-                                .map(|click| click.id.clone())
-                                .unwrap_or_default(),
-                            room: click.and_then(|click| click.room),
-                            buttons,
-                        }),
-                    })],
-                    done,
-                )
+                let asked_room = click
+                    .as_ref()
+                    .and_then(|click| click.room.clone())
+                    .unwrap_or_default();
+                let alert = crate::chat::Alert {
+                    room,
+                    title: format!("{name} plugin"),
+                    body: text,
+                    picture: None,
+                    call: false,
+                    mention: false,
+                    quiet: false,
+                    volume: None,
+                    plugin: Some(crate::chat::PluginAlert {
+                        plugin: plugin.to_string(),
+                        click: click.is_some(),
+                        id: click
+                            .as_ref()
+                            .map(|click| click.id.clone())
+                            .unwrap_or_default(),
+                        room: click.and_then(|click| click.room),
+                        buttons,
+                    }),
+                };
+                // Another plugin that gates toasts (`toast_pre_show`) sees it
+                // first, and it shows as that chain answers.
+                if let Some(plugins) = self.state.plugins.as_mut()
+                    && plugins.gates_toasts(plugin)
+                {
+                    let pending = yapfast_plugin_api::hook::ToastPending {
+                        plugin: plugin.to_string(),
+                        kind: "notification".to_owned(),
+                        title: alert.title.clone(),
+                        text: alert.body.clone(),
+                        room: asked_room,
+                        show: true,
+                        ..Default::default()
+                    };
+                    if let Some(id) = plugins.toast(pending, plugin) {
+                        if plugins.held_toasts.len() >= 64 {
+                            plugins.held_toasts.remove(0);
+                        }
+                        plugins.held_toasts.push((id, alert));
+                        return (Vec::new(), done);
+                    }
+                }
+                (vec![AppEffect::Notify(alert)], done)
             }
             AppCall::Copy { text } => (vec![AppEffect::CopyText(text)], done),
             // The link goes through the leaving dialog a masked message link
