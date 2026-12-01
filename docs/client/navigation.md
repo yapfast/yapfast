@@ -196,9 +196,9 @@ asked for only while the server is open; Invite people beside the name for
 those who may invite; under it, while the server shows its Boost progress
 bar, the Boost Goal pill (its boosts of 33, filled in pink; in a narrow
 sidebar its count drops "Boosts", then its chevron, before "Boost Goal" is
-cut); and, on every Discord
-server, the Events and Server Boosts rows (`sidebar/top.rs`), drawn as
-channel rows. Events' menu lists
+cut); then, drawn as channel rows (`sidebar/top.rs`), the Events row on a
+server with events or one where this account may create them, and the
+Server Boosts row for an administrator. Events' menu lists
 each event with "Happening now" or when it starts and where, or "No
 upcoming events" greyed; an event's row does nothing. Server Boosts, and
 Server Boost first in the server's dropdown, open the boosts dialog

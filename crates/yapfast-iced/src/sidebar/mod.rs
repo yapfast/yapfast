@@ -176,7 +176,7 @@ impl Sidebar {
             } else {
                 0.0
             }
-            + if head.events.is_some() { LINKS } else { 0.0 }
+            + links(head)
     }
 }
 
@@ -251,11 +251,19 @@ const BOOST_PINK: Color = Color {
     a: 1.0,
 };
 /// The Events and Server Boosts rows: 8 px over and under them, 38 px
-/// apart as channel rows are, then the line under them, and their height
-/// in all.
+/// apart as channel rows are, then the line under them.
 const LINKS_PAD: f32 = 8.0;
 const LINKS_GAP: f32 = 6.0;
-const LINKS: f32 = 2.0 * LINKS_PAD + 2.0 * ROW + 2.0 * LINKS_GAP + 1.0;
+
+/// How tall a server's Events and Server Boosts rows are, with the line
+/// under them: none where neither shows.
+fn links(head: &SideHeader) -> f32 {
+    let rows = usize::from(head.events.is_some()) + usize::from(head.boosts_row);
+    if rows == 0 {
+        return 0.0;
+    }
+    2.0 * LINKS_PAD + rows as f32 * (ROW + LINKS_GAP) + 1.0
+}
 /// A busy voice channel's card beside its row: its width, how far from
 /// the row, and the people it names before "and N more".
 const VOICE_CARD_WIDTH: f32 = 232.0;
@@ -462,8 +470,8 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             let Some(server) = app.sidebar.header.server.clone() else {
                 return Task::none();
             };
-            // Under the Events row, the first of the two.
-            let top = app.sidebar.top_height() - LINKS + LINKS_PAD + ROW;
+            // Under the Events row, the first of the rows.
+            let top = app.sidebar.top_height() - links(&app.sidebar.header) + LINKS_PAD + ROW;
             let package = app.themes.package_layout(&app.theme.id);
             let left = crate::conversation::sidebar_left(package, app.themes.chrome(&app.theme.id))
                 + app.themes.glass_gap(&app.theme.id);
@@ -727,13 +735,8 @@ impl<'a> View<'a> {
         {
             top = top.push(self.boost_goal(boosts));
         }
-        if let Some(events) = self
-            .s
-            .header
-            .events
-            .filter(|_| self.s.header.server.is_some())
-        {
-            top = top.push(self.guild_links(events));
+        if self.s.header.server.is_some() && links(&self.s.header) > 0.0 {
+            top = top.push(self.guild_links());
         }
         let corner = self.cx.look.theme.radius(12.0);
         container(column![top, list])

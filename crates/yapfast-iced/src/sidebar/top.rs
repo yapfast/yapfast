@@ -269,37 +269,44 @@ impl<'a> super::View<'a> {
     }
 
     /// Discord's Events and Server Boosts rows under the server's name,
-    /// drawn as its channel rows are, then a line: Events opens the
-    /// server's scheduled events under it, Server Boosts its boosts.
-    pub(super) fn guild_links(self, events: usize) -> Element<'a, Message> {
+    /// those that show, drawn as its channel rows are, then a line:
+    /// Events opens the server's scheduled events under it, Server Boosts
+    /// its boosts.
+    pub(super) fn guild_links(self) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
-        let label = match events {
-            0 => "Events".to_owned(),
-            1 => "1 Event".to_owned(),
-            count => format!("{count} Events"),
-        };
-        column![
-            container(self.link_row(
-                ("screen:events", Icon::CalendarFilled, label),
-                false,
-                "",
-                Message::Side(Event::Events),
-                false,
-            ))
-            .padding([0.0, INSET]),
-            container(self.link_row(
-                ("screen:boosts", Icon::Gem, "Server Boosts"),
-                self.s.boosts_open,
-                "",
-                Message::Side(Event::Boosts(true)),
-                false,
-            ))
-            .padding([0.0, INSET]),
-            container(bar(theme.outline, Length::Fill, 1)).padding([0.0, 16.0])
-        ]
-        .spacing(LINKS_GAP)
-        .padding([LINKS_PAD, 0.0])
-        .into()
+        let head = &self.s.header;
+        let mut rows = column![].spacing(LINKS_GAP).padding([LINKS_PAD, 0.0]);
+        if let Some(events) = head.events {
+            let label = match events {
+                0 => "Events".to_owned(),
+                1 => "1 Event".to_owned(),
+                count => format!("{count} Events"),
+            };
+            rows = rows.push(
+                container(self.link_row(
+                    ("screen:events", Icon::CalendarFilled, label),
+                    false,
+                    "",
+                    Message::Side(Event::Events),
+                    false,
+                ))
+                .padding([0.0, INSET]),
+            );
+        }
+        if head.boosts_row {
+            rows = rows.push(
+                container(self.link_row(
+                    ("screen:boosts", Icon::Gem, "Server Boosts"),
+                    self.s.boosts_open,
+                    "",
+                    Message::Side(Event::Boosts(true)),
+                    false,
+                ))
+                .padding([0.0, INSET]),
+            );
+        }
+        rows.push(container(bar(theme.outline, Length::Fill, 1)).padding([0.0, 16.0]))
+            .into()
     }
 
     /// A server's name at the top of its channels: its Community badge,

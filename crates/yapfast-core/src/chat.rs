@@ -677,6 +677,9 @@ pub enum Permission {
     /// Create scheduled events, as Discord's client asks before showing its
     /// Events row: managing them all isn't enough on its own.
     CreateEvents,
+    /// Administrator, which Discord's client asks before showing its
+    /// Server Boosts row.
+    Administrator,
 }
 
 /// Which messages notify, in a Discord server or channel.

@@ -483,7 +483,9 @@ fn a_channels_management_choices_ask_first() {
 
 #[test]
 fn a_servers_top_shows_its_boost_goal_and_events_as_discords_does() {
-    let (mut app, _folder) = discord_server(0, |server, _| {
+    // An administrator's, who has the Server Boosts row.
+    let admin = yapfast_core::yapfast_discord::ready::permission::ADMINISTRATOR;
+    let (mut app, _folder) = discord_server(admin, |server, _| {
         server.banner = Some("https://cdn.example/banner.png".into());
         server.boost_bar = true;
         server.boosts = 7;
@@ -546,16 +548,23 @@ fn a_servers_top_shows_its_boost_goal_and_events_as_discords_does() {
 }
 
 #[test]
-fn every_server_has_its_events_and_boosts_rows_and_one_without_a_bar_no_goal() {
-    // Every Discord server heads its channels with both rows, as
-    // Discord's, a plain member's too.
-    let (mut plain, _plain_folder) = discord_server(0, |_, _| {});
+fn a_community_without_events_says_so_and_a_server_without_a_bar_shows_none() {
+    // Only a member who may create events is offered the Events row, and
+    // only an administrator the Server Boosts row, as Discord's client.
+    let (mut plain, _plain_folder) = discord_server(0, |server, _| {
+        server.community = true;
+    });
     plain
         .client
         .dispatch(Action::Navigate(Navigation::Server(SERVER.into())));
     let _ = plain.sync();
-    assert!(shows(&plain, "Events"), "a plain member has the row");
-    assert!(shows(&plain, "Server Boosts"));
+    assert!(!shows(&plain, "Events"), "a plain member has no row");
+    assert!(!shows(&plain, "Server Boosts"));
+    assert_eq!(
+        plain.sidebar.top_height(),
+        crate::sidebar::HEADER,
+        "no rows, no line"
+    );
     let (mut app, _folder) = discord_server(
         yapfast_core::yapfast_discord::ready::permission::CREATE_EVENTS,
         |server, _| {
@@ -567,6 +576,7 @@ fn every_server_has_its_events_and_boosts_rows_and_one_without_a_bar_no_goal() {
         .dispatch(Action::Navigate(Navigation::Server(SERVER.into())));
     let _ = app.sync();
     assert!(!shows(&app, "Boost Goal"), "the bar is off");
+    assert!(!shows(&app, "Server Boosts"), "not an administrator");
     interact(&mut app, |ui| {
         ui.click("Events").expect("the events row");
     });

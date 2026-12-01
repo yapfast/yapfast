@@ -315,10 +315,13 @@ a narrow sidebar "Boost Goal" stays whole: the count drops "Boosts" first
 from GUILD_CREATE and GUILD_UPDATE. The 33 is what Discord's own client
 showed for a server without boosts; it has no per-level goals here.
 
-Under the header, in every Discord server, two rows drawn as channel rows
-are (32px, a 20px icon, 38px apart), then a line, head the channel list as in
-Discord's client: "Events", or "N Events", with a calendar icon, and "Server
-Boosts" with a gem. N
+Under the header, rows drawn as channel rows (32px, a 20px icon, 38px apart),
+then a line, head the channel list as in Discord's client: "Events", or "N
+Events", with a calendar icon, in a server with events or one where this
+account may create them (Create Events, or Administrator; Manage Events alone
+isn't enough in Discord's client, and a plain member sees no row); and
+"Server Boosts" with a gem, for an administrator only, as Discord's client
+asks. N
 counts the scheduled events that haven't ended (status 1 scheduled or 2
 active). They come from `guild_scheduled_events` in GUILD_CREATE and are kept
 current by GUILD_SCHEDULED_EVENT_CREATE, UPDATE and DELETE. Clicking the row

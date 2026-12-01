@@ -840,13 +840,8 @@ impl<'a> super::View<'a> {
         {
             top = top.push(self.boost_goal(boosts));
         }
-        if let Some(events) = self
-            .s
-            .header
-            .events
-            .filter(|_| self.s.header.server.is_some())
-        {
-            top = top.push(self.guild_links(events));
+        if self.s.header.server.is_some() && super::links(&self.s.header) > 0.0 {
+            top = top.push(self.guild_links());
         }
         container(column![top, list])
             .width(super::width(self.cx.layout, theme))
