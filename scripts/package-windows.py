@@ -238,10 +238,13 @@ def main():
             ROOT / "build.rs",
             *list((ROOT / "src").rglob("*.rs")),
             *list((ROOT / "crates").rglob("*")),
-            ROOT / "packaging/windows/yapfast.ico",
+            *list((ROOT / "assets").rglob("*")),
             ROOT / "packaging/windows/yapfast.rc",
         ]
-        if path.is_file()
+        # Screenshots and third-party notices ship separately.
+        if not path.is_relative_to(ROOT / "assets/images")
+        and not path.is_relative_to(ROOT / "assets/licenses")
+        and path.is_file()
     )
     if executable.stat().st_mtime < newest_input:
         raise SystemExit(

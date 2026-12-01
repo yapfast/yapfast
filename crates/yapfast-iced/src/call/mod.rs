@@ -11,7 +11,8 @@
 //! - `dm.rs`, a DM's call: its invitation above the messages, a call
 //!   ringing elsewhere, and the question before switching calls;
 //! - `corner.rs`, the stream or camera kept in a corner while the call is
-//!   off screen, and the large tile full screen.
+//!   off screen, and the large tile full screen;
+//! - `popout.rs`, a tile popped out into a window of its own.
 //!
 //! The tiles are the kit's [`crate::tile`]; a frame is drawn by
 //! [`crate::video`].
@@ -20,6 +21,7 @@ pub mod corner;
 pub mod details;
 pub mod dm;
 pub mod dock;
+pub mod popout;
 pub(crate) mod popups;
 pub mod stage;
 
@@ -112,6 +114,8 @@ pub struct Call {
     /// whether the desktop had it so already, in which case leaving keeps
     /// it so.
     pub screen: Option<(iced::window::Id, bool)>,
+    /// The tiles popped out, each in a window of its own.
+    pub popouts: Vec<popout::Popout>,
 }
 
 /// The corner picture's grip held: where the pointer took it, and how wide
@@ -190,6 +194,29 @@ pub enum Event {
     /// Someone in a call right clicked, by the call's room and their id,
     /// where in the window.
     Person(String, String, Point),
+    /// A stage tile right clicked: its person's voice menu, with the
+    /// tile's Pop Out.
+    TileMenu(String, String, Focus, Point),
+    /// A tile popped out into a window of its own, from its menu.
+    PopOut(Focus),
+    /// The pop-out's tile right clicked, in that window.
+    PopoutMenu(iced::window::Id, String, String, Point),
+    /// The pop-out's Return button: the window closes, its tile back in
+    /// the call.
+    PopoutReturn(iced::window::Id),
+    /// The pop-out's Stay On Top, on or off.
+    PopoutOnTop(iced::window::Id),
+    /// The pointer onto the pop-out's tile, or off it.
+    PopoutPoint(iced::window::Id, bool),
+    /// The pop-out laid out at this size.
+    PopoutResized(iced::window::Id, iced::Size),
+    /// The wheel and a drag over the pop-out's stream, as over the large
+    /// stream's (`ZoomStream`, `PanStream`).
+    PopoutZoom(iced::window::Id, f32, iced::Vector),
+    PopoutPan(iced::window::Id, iced::Vector),
+    /// The zoom controls' magnifiers and slider: the stream in the
+    /// pop-out's window, or the stage's large one, at this scale.
+    ZoomTo(Option<iced::window::Id>, f32),
     /// Someone's stream from their LIVE in the sidebar.
     ShowPerson(String, String),
     /// Someone's row in a voice channel clicked: their card, at the
@@ -369,7 +396,63 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             return Task::none();
         }
         Event::Person(room, user, at) => {
-            return crate::call::popups::person::open_voice_menu(app, room, user, at);
+            return crate::call::popups::person::open_voice_menu(app, None, None, room, user, at);
+        }
+        Event::TileMenu(room, user, tile, at) => {
+            return crate::call::popups::person::open_voice_menu(
+                app,
+                None,
+                Some(tile),
+                room,
+                user,
+                at,
+            );
+        }
+        Event::PopOut(tile) => return popout::open(app, tile),
+        Event::PopoutMenu(id, room, user, at) => {
+            let place = popout::find(app, id).map(|popout| (id, popout.size));
+            return crate::call::popups::person::open_voice_menu(app, place, None, room, user, at);
+        }
+        Event::PopoutReturn(id) => return popout::close(app, id),
+        Event::PopoutOnTop(id) => return popout::on_top(app, id),
+        Event::PopoutPoint(id, pointed) => {
+            if let Some(popout) = popout::find_mut(app, id) {
+                popout.pointed = pointed;
+            }
+            return Task::none();
+        }
+        Event::PopoutResized(id, size) => {
+            let Some(popout) = popout::find_mut(app, id) else {
+                return Task::none();
+            };
+            if popout.size != size {
+                popout.size = size;
+                crate::call::stage::place_videos(app);
+            }
+            return Task::none();
+        }
+        Event::PopoutZoom(id, notches, at) => {
+            if let Some(popout) = popout::find_mut(app, id) {
+                popout.zoom.wheel(notches, at);
+            }
+            return Task::none();
+        }
+        Event::PopoutPan(id, by) => {
+            if let Some(popout) = popout::find_mut(app, id) {
+                popout.zoom.pan(by);
+            }
+            return Task::none();
+        }
+        Event::ZoomTo(window, scale) => {
+            match window {
+                Some(id) => {
+                    if let Some(popout) = popout::find_mut(app, id) {
+                        popout.zoom.set(scale);
+                    }
+                }
+                None => app.call.stream_zoom.set(scale),
+            }
+            return Task::none();
         }
         Event::ShowPerson(room, user) => Action::ShowVoicePerson { room, user },
         Event::Profile(user) => {
@@ -461,8 +544,9 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
 
 /// After the core's state changed: a new stream starts large, the call
 /// unmutes or deafens as it connects, as the next one should, a call
-/// rings while one does, and the frames follow what shows.
-pub fn call_sync(app: &mut App) {
+/// rings while one does, a pop-out whose tile went closes, and the frames
+/// follow what shows.
+pub fn call_sync(app: &mut App) -> Task<Message> {
     for sound in app.client.take_sounds() {
         play(app, sound);
     }
@@ -527,9 +611,11 @@ pub fn call_sync(app: &mut App) {
         }
     }
     crate::call::stage::keep_focus(app);
+    let closed = popout::close_gone(app);
     crate::call::dock::time_call(app);
     ring(app);
     crate::call::stage::place_videos(app);
+    closed
 }
 
 /// One of Yapfast's sounds, as loud as Voice's settings say, unless a

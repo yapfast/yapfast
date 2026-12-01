@@ -27,6 +27,7 @@ SOURCE_DIRECTORIES = (
     ".cargo",
     "src",
     "ui",
+    "assets",
     "packaging",
     "crates",
     "scripts",
@@ -34,8 +35,6 @@ SOURCE_DIRECTORIES = (
     "vendor",
     "testing",
     "docs",
-    "assets/licenses",
-    "themes",
 )
 WINDOWS_TARGETS = {"x64": "x86_64-pc-windows-msvc", "arm64": "aarch64-pc-windows-msvc"}
 PE_MACHINES = {"x64": 0x8664, "arm64": 0xAA64}
@@ -154,19 +153,23 @@ def dependency_notices(metadata, package, licenses, webrtc):
     to package."""
     dependencies = []
     licenses.mkdir()
+    asset_licenses = ROOT / "assets/licenses"
     font_notices = licenses / "fonts"
-    font_notices.mkdir()
-    for path in sorted((ROOT / "crates/yapfast-iced-kit/fonts").iterdir()):
-        if license_file(path) or path.name == "README.md":
-            shutil.copy2(path, font_notices / path.name)
-    shutil.copy2(ROOT / "src/LICENSE-emojibase.txt", licenses / "LICENSE-emojibase.txt")
+    shutil.copytree(asset_licenses / "fonts", font_notices)
+    attribution = ROOT / "docs/third-party"
+    shutil.copy2(attribution / "fonts.md", font_notices / "ATTRIBUTION.md")
+    icon_notices = licenses / "icons"
+    icon_notices.mkdir()
+    shutil.copy2(asset_licenses / "icons/LICENSE", icon_notices / "LICENSE")
+    shutil.copy2(attribution / "icons.md", icon_notices / "ATTRIBUTION.md")
+    shutil.copy2(asset_licenses / "LICENSE-emojibase.txt", licenses / "LICENSE-emojibase.txt")
     for name, filename, license_id, repository in (
         ("Built-in theme palettes", "LICENSE-theme-palettes.txt", "MIT", None),
         ("tokyonight.nvim palette", "LICENSE-tokyonight.nvim.txt", "Apache-2.0",
          "https://github.com/folke/tokyonight.nvim"),
     ):
         notice = licenses / filename
-        shutil.copy2(ROOT / "assets/licenses" / filename, notice)
+        shutil.copy2(asset_licenses / filename, notice)
         dependencies.append({
             "name": name,
             "version": None,
@@ -201,13 +204,14 @@ def dependency_notices(metadata, package, licenses, webrtc):
             }
         )
     shutil.copy2(webrtc / "LICENSE.md", licenses / "libwebrtc-LICENSE.md")
-    # Twemoji's pictures, which the picker's and reactions' emoji are drawn from:
-    # CC-BY 4.0, which asks for the attribution its README.yapfast.md carries.
-    twemoji = ROOT / "vendor" / "twemoji"
+    twemoji = ROOT / "assets/twemoji"
     twemoji_licenses = []
-    for name in ["LICENSE-GRAPHICS", "LICENSE", "README.md", "README.yapfast.md"]:
-        target = licenses / ("twemoji-" + name)
-        shutil.copy2(twemoji / name, target)
+    for source, name in [
+        (asset_licenses / "twemoji/LICENSE-GRAPHICS", "twemoji-LICENSE-GRAPHICS"),
+        (attribution / "twemoji.md", "twemoji-ATTRIBUTION.md"),
+    ]:
+        target = licenses / name
+        shutil.copy2(source, target)
         twemoji_licenses.append(target.relative_to(package).as_posix())
     dependencies.append(
         {
