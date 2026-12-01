@@ -579,6 +579,7 @@ fn the_sticker_picker_opens_sends_and_lists_the_servers_stickers() {
                     name: "Wave".into(),
                     format: 1,
                     unavailable: false,
+                    ..Default::default()
                 },
                 // One the server's boosts no longer cover, which isn't listed.
                 yapfast_discord::stickers::Sticker {
@@ -586,6 +587,7 @@ fn the_sticker_picker_opens_sends_and_lists_the_servers_stickers() {
                     name: "Gone".into(),
                     format: 1,
                     unavailable: true,
+                    ..Default::default()
                 },
             ]),
             ..Default::default()
@@ -667,12 +669,14 @@ fn the_sticker_picker_opens_sends_and_lists_the_servers_stickers() {
     let packs = vec![StickerCollection {
         id: "1".into(),
         name: "Wumpus".into(),
+        cover: String::new(),
         stickers: vec![Sticker {
             id: "7".into(),
             name: "Party".into(),
             format: 1,
             picture: "https://cdn.discordapp.com/stickers/7.png?size=96".into(),
             usable: true,
+            ..Default::default()
         }],
     }];
     // The packs a start kept show at once, and their pictures are fetched
@@ -698,24 +702,9 @@ fn the_sticker_picker_opens_sends_and_lists_the_servers_stickers() {
         .iter()
         .map(|collection| collection.name.clone())
         .collect();
-    // Frequently Used, every server's stickers, and Discord's packs.
-    assert_eq!(listed, ["Frequently Used", "Test", "Wumpus"]);
-    // Nothing was sent yet, so Frequently Used shows Discord's own first.
-    let seeded: Vec<String> = app
-        .state
-        .stickers
-        .collections(true)
-        .into_iter()
-        .find(|collection| collection.name == "Frequently Used")
-        .map(|collection| {
-            collection
-                .stickers
-                .iter()
-                .map(|sticker| sticker.name.clone())
-                .collect()
-        })
-        .unwrap_or_default();
-    assert_eq!(seeded, ["Party"]);
+    // Every server's stickers, and Discord's packs; nothing was sent or used
+    // yet, so there is no Frequently Used to make up.
+    assert_eq!(listed, ["Test", "Wumpus"]);
     fn usable(app: &Application, nitro: bool, collection: &str) -> bool {
         app.state
             .stickers
@@ -734,8 +723,6 @@ fn the_sticker_picker_opens_sends_and_lists_the_servers_stickers() {
         "Discord's packs need no Nitro"
     );
     assert!(usable(&app, true, "Wumpus"));
-    // Before this device has sent one, Frequently Used shows Discord's own.
-    assert!(usable(&app, false, "Frequently Used"));
     // Another server's stickers need Nitro: in a DM, none is the open one's.
     app.state.stickers.server_for = None;
     app.state.stickers.external = true;
@@ -752,7 +739,7 @@ fn the_sticker_picker_opens_sends_and_lists_the_servers_stickers() {
         .iter()
         .map(|collection| collection.name.clone())
         .collect();
-    assert_eq!(with_nitro, ["Frequently Used", "Test", "Wumpus"]);
+    assert_eq!(with_nitro, ["Test", "Wumpus"]);
 
     // A tile in sight is asked for, once.
     let shown = backend(app.dispatch(Action::StickersShown(vec![wave.to_owned()])));
@@ -849,9 +836,11 @@ fn the_sticker_picker_opens_sends_and_lists_the_servers_stickers() {
             )
         })
         .collect();
-    // Frequently Used holds the sticker this device sent, whose name the
-    // search doesn't hold; only Discord's pack's is left.
-    assert_eq!(found, [("Wumpus".to_string(), vec!["Party".to_string()])]);
+    // A search lists the matches alone, in one list.
+    assert_eq!(
+        found,
+        [("Search results".to_string(), vec!["Party".to_string()])]
+    );
     app.dispatch(Action::SearchStickers(String::new()));
     assert_eq!(
         app.state.stickers.collections(true).len(),
@@ -968,6 +957,7 @@ fn discord_emoji_favourites_and_uses_rank_and_last_through_partial_updates() {
             ("sob".into(), used(1, &[])),
         ]),
         reactions: Some(vec![("fire".into(), used(1, &[0]))]),
+        ..Default::default()
     }));
     // Used most lately first; even an old use counts for something, but one
     // with no recent uses isn't frequent.
@@ -1053,6 +1043,7 @@ fn another_servers_emoji_and_stickers_need_the_channels_leave() {
                     name: "Hi".into(),
                     format: 1,
                     unavailable: false,
+                    ..Default::default()
                 }]),
                 ..Default::default()
             }),
@@ -1155,4 +1146,75 @@ fn only_as_many_frequent_emoji_as_discord_keeps_stay() {
     let frequent = &app.state.discord_emojis.frequent;
     assert_eq!(frequent.len(), 42);
     assert_eq!(frequent[0], "emoji000");
+}
+
+#[test]
+fn the_accounts_favourite_and_used_stickers_come_with_its_settings() {
+    let mut app = discord_server();
+    let used = crate::chat::PlaceUses {
+        total: 3,
+        recent: vec![crate::clock::now_ms()],
+    };
+    app.apply(Event::DiscordEmojis(crate::chat::DiscordEmojis {
+        sticker_favorites: Some(vec!["5".into(), "6".into()]),
+        stickers_used: Some(vec![("5".into(), used)]),
+        ..Default::default()
+    }));
+    assert_eq!(app.state.stickers.discord_favorites, ["5", "6"]);
+    assert_eq!(app.state.stickers.discord_used.len(), 1);
+    // An update that leaves them out leaves them be.
+    app.apply(Event::DiscordEmojis(crate::chat::DiscordEmojis {
+        favorites: Some(vec![]),
+        ..Default::default()
+    }));
+    assert_eq!(app.state.stickers.discord_favorites, ["5", "6"]);
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn a_sticker_star_is_the_discord_accounts_and_stops_at_its_limit() {
+    use crate::chat::{Sticker, StickerCollection};
+    let mut app = discord_server();
+    app.state.stickers.packs = vec![StickerCollection {
+        id: "1".into(),
+        name: "Wumpus".into(),
+        cover: String::new(),
+        stickers: vec![Sticker {
+            id: "7".into(),
+            name: "Party".into(),
+            usable: true,
+            ..Default::default()
+        }],
+    }];
+    app.state.stickers.discord_favorites = vec!["5".into()];
+    let saved = |effects: Vec<Effect>| -> Option<Vec<String>> {
+        effects.into_iter().find_map(|effect| match effect {
+            Effect::Backend(Command::Discord(DiscordCommand::SetFavoriteStickers(favorites))) => {
+                Some(favorites)
+            }
+            _ => None,
+        })
+    };
+    // A star puts it last among the account's, and only there: another
+    // client's unstar takes it away here too.
+    assert_eq!(
+        saved(app.dispatch(Action::FavoriteSticker("7".into()))),
+        Some(vec!["5".to_owned(), "7".to_owned()])
+    );
+    assert!(app.state.stickers.favorites.is_empty());
+    assert!(app.state.stickers.is_favorite_sticker("7"));
+    app.apply(Event::DiscordEmojis(crate::chat::DiscordEmojis {
+        sticker_favorites: Some(vec!["5".into()]),
+        ..Default::default()
+    }));
+    assert!(!app.state.stickers.is_favorite_sticker("7"));
+    // Discord's client refuses one past 250, and says so.
+    app.state.stickers.discord_favorites = (1000..1250).map(|index| index.to_string()).collect();
+    assert_eq!(
+        saved(app.dispatch(Action::FavoriteSticker("7".into()))),
+        None
+    );
+    assert_eq!(app.state.stickers.discord_favorites.len(), 250);
+    assert!(app.state.notice.is_some());
+    assert!(!app.state.stickers.is_favorite_sticker("7"));
 }

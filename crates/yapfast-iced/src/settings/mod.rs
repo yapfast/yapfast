@@ -727,11 +727,15 @@ impl<'a> Page<'a> {
             let (muted, ink) = (theme.muted, theme.text);
             names = names.push(
                 button(
-                    row![
-                        text("Edit Profile").size(13),
-                        self.cx.look.glyph(Icon::Pencil, 12, theme.muted)
-                    ]
-                    .spacing(4)
+                    container(
+                        row![
+                            text("Edit Profile").size(13),
+                            self.cx.look.glyph(Icon::Pencil, 12, theme.muted)
+                        ]
+                        .spacing(4)
+                        .align_y(Alignment::Center),
+                    )
+                    .height(Length::Fill)
                     .align_y(Alignment::Center),
                 )
                 .padding(0)

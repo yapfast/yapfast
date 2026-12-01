@@ -73,6 +73,29 @@ pub fn set_keep_backdrop(keep: bool) {
     KEEP_BACKDROP.store(keep, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Yapfast port (patch 45): how many of the next frames redraw the window
+/// whole ([`redraw_whole`]).
+static REDRAW_WHOLE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Yapfast port (patch 45): has the next `frames` frames redraw and present
+/// the whole window, forgetting what earlier frames drew: for a card that
+/// changes size in place (the status popover expanding), whose old place
+/// the diff of layers could leave on screen.
+pub fn redraw_whole(frames: u32) {
+    let _ = REDRAW_WHOLE.fetch_max(frames, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether this frame redraws whole, counting it off.
+pub(crate) fn take_redraw_whole() -> bool {
+    REDRAW_WHOLE
+        .try_update(
+            std::sync::atomic::Ordering::Relaxed,
+            std::sync::atomic::Ordering::Relaxed,
+            |left| left.checked_sub(1),
+        )
+        .is_ok()
+}
+
 /// Yapfast port (patch 32): regions of the frame as drawn up to the first
 /// layer that changed in them, kept from one frame to the next. A list
 /// scrolled over a theme's art and glass changed only its own layer, yet

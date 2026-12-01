@@ -83,3 +83,6 @@ sketches: a comic shout balloon with typing dots cut out of it.
 - Drawn for Yapfast: filters-horizontal (two sliders, each a line with a
   solid knob), for the Filter button of the inbox's Mentions tab, after
   Discord's FiltersHorizontalIcon there.
+- Drawn for Yapfast: check-double (two ticks, the second behind the first,
+  in check's 2-unit line), for Mark All as Read in the inbox's Unreads tab,
+  after Discord's DoubleCheckmarkIcon there.

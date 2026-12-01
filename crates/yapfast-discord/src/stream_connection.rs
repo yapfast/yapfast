@@ -536,7 +536,7 @@ async fn open(
         .and_then(|(_, _, streamer)| streamer.parse().ok())
         .into_iter()
         .collect();
-    let connection = Connection::open(&identity, codecs, &streamer).await?;
+    let connection = Connection::open(&identity, codecs, &streamer, false).await?;
     tracing::info!(rtc_server = %server.rtc_server_id, channel, "connected to a Discord stream");
     Ok(connection)
 }
@@ -673,10 +673,13 @@ async fn send(
                 {
                     history.remember(&packet, sent_at);
                     let clear = rtp::rtp_clear_len(&packet).unwrap_or(packet.len());
-                    packets = packets.wrapping_add(1);
-                    octets = octets.wrapping_add((packet.len() - clear) as u32);
+                    let payload_len = packet.len() - clear;
                     connection.transport.seal(&mut packet, clear)?;
-                    connection.udp.send(&packet).await?;
+                    if !sent.send(&connection.udp, &packet).await? {
+                        continue;
+                    }
+                    packets = packets.wrapping_add(1);
+                    octets = octets.wrapping_add(payload_len as u32);
                     shared.video_bytes.fetch_add(packet.len() as u64, Ordering::Relaxed);
                     shared.video_packets.fetch_add(1, Ordering::Relaxed);
                     pacing.sent(std::time::Instant::now(), packet.len());
@@ -690,12 +693,14 @@ async fn send(
                         packets,
                         octets,
                     );
-                    if let Some(&(_, middle)) = rtp::sender_reports(&report).first() {
+                    let middle = rtp::sender_reports(&report).first().map(|&(_, middle)| middle);
+                    connection.transport.seal(&mut report, rtp::RTCP_CLEAR)?;
+                    if sent.send(&connection.udp, &report).await?
+                        && let Some(middle) = middle
+                    {
                         echoed[reports_sent % ECHOED] = (middle, std::time::Instant::now());
                         reports_sent += 1;
                     }
-                    connection.transport.seal(&mut report, rtp::RTCP_CLEAR)?;
-                    connection.udp.send(&report).await?;
                 }
             }
             _ = heartbeat.tick() => connection.heartbeat().await?,
@@ -736,11 +741,13 @@ async fn send(
                 let mut packet =
                     rtp::opus_packet(ssrc, sound_sequence, sound.timestamp, sound_packets == 0, &payload);
                 sound_sequence = sound_sequence.wrapping_add(1);
-                sound_packets = sound_packets.wrapping_add(1);
-                sound_octets = sound_octets.wrapping_add(payload.len() as u32);
                 let clear = rtp::rtp_clear_len(&packet).unwrap_or(packet.len());
                 connection.transport.seal(&mut packet, clear)?;
-                connection.udp.send(&packet).await?;
+                if !sent.send(&connection.udp, &packet).await? {
+                    continue;
+                }
+                sound_packets = sound_packets.wrapping_add(1);
+                sound_octets = sound_octets.wrapping_add(payload.len() as u32);
                 sent.sounds += 1;
                 if sound_reported.elapsed() >= SENDER_REPORTS {
                     sound_reported = Instant::now();
@@ -752,7 +759,7 @@ async fn send(
                         sound_octets,
                     );
                     connection.transport.seal(&mut report, rtp::RTCP_CLEAR)?;
-                    connection.udp.send(&report).await?;
+                    sent.send(&connection.udp, &report).await?;
                 }
             }
             received = connection.udp.recv(&mut datagram) => {
@@ -830,7 +837,9 @@ async fn send(
                     };
                     let clear = rtp::rtp_clear_len(&packet).unwrap_or(packet.len());
                     connection.transport.seal(&mut packet, clear)?;
-                    connection.udp.send(&packet).await?;
+                    if !sent.send(&connection.udp, &packet).await? {
+                        break;
+                    }
                     shared.video_bytes.fetch_add(packet.len() as u64, Ordering::Relaxed);
                     // A resend is the stream's traffic as much as a first
                     // send, so the rate the controller reads includes it.
@@ -874,6 +883,7 @@ fn retarget(
 /// What a streamer sent and heard back since it last logged.
 #[derive(Debug, Default)]
 struct Sent {
+    send_buffer_drops: u32,
     frames: u32,
     keyframes: u32,
     /// Opus frames of the stream's sound.
@@ -898,6 +908,24 @@ struct Sent {
     rtp_back: u32,
     /// The last round trip a receiver report measured.
     round_trip_ms: Option<u32>,
+}
+
+impl Sent {
+    async fn send(&mut self, udp: &tokio::net::UdpSocket, packet: &[u8]) -> std::io::Result<bool> {
+        self.record_send(udp.send(packet).await)
+    }
+
+    fn record_send(&mut self, result: std::io::Result<usize>) -> std::io::Result<bool> {
+        match result {
+            Ok(_) => Ok(true),
+            // Winsock's WSAENOBUFS: treat a full local queue as packet loss.
+            Err(error) if cfg!(windows) && error.raw_os_error() == Some(10055) => {
+                self.send_buffer_drops += 1;
+                Ok(false)
+            }
+            Err(error) => Err(error),
+        }
+    }
 }
 
 /// What the server said about the streamer's video.
@@ -1261,6 +1289,23 @@ async fn receive_stream(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_send_buffer_exhaustion_is_a_packet_drop() {
+        let mut sent = Sent::default();
+        assert!(
+            !sent
+                .record_send(Err(std::io::Error::from_raw_os_error(10055)))
+                .unwrap()
+        );
+        assert!(sent.record_send(Ok(1200)).unwrap());
+        assert_eq!(sent.send_buffer_drops, 1);
+        let error = sent
+            .record_send(Err(std::io::Error::from_raw_os_error(10051)))
+            .unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(10051));
+    }
 
     #[test]
     fn mobile_stream_orientation_changes_and_returns_upright() {

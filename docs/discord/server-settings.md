@@ -455,6 +455,12 @@ Alice's; its comment says how.
 
 ## Channel settings
 
+A voice channel's Overview has a Region Override for members who can manage
+the channel; a stage channel's has none, as in Discord's client. It lists
+the server's regions that are neither deprecated nor hidden. Automatic lets Discord
+choose a region for the channel. Saving applies the selection to the channel
+for everyone.
+
 Edit channel, in a channel's or category's menu, opens its settings over
 the window, as Discord's client does (`application/channel_settings/`,
 `crates/yapfast-iced/src/channel_settings.rs`), with the server settings'

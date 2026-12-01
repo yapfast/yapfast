@@ -56,6 +56,7 @@ mod session;
 mod slash;
 mod stickers;
 mod threads;
+mod unreads;
 
 pub use arrange::{Landing, MoveSync};
 pub use browse::{BrowseChannels, BrowsedChannel, BrowsedKind};
@@ -107,7 +108,9 @@ pub use server_settings::{
     TransferAsk, WELCOME, WELCOME_STICKER, emoji_name,
 };
 pub use slash::{CommandDraft, CommandRow, OptionDraft};
-pub use stickers::{FREQUENT_STICKERS, ServerStickers, StickerPicker, StickerPicture, StickerUse};
+pub use stickers::{
+    FREQUENT_STICKERS, SEARCH_RESULTS, ServerStickers, StickerPicker, StickerPicture, StickerUse,
+};
 pub use threads::{
     NewThread, THREAD_NAME_LIMIT, ThreadFrom, ThreadList, ThreadSearch, ThreadSections,
     default_thread_name,
@@ -548,6 +551,7 @@ pub struct AppState {
     pub voice: voice::State,
     /// Discord is linked on this device and connected.
     pub discord_online: bool,
+    pub call_regions: Option<Result<Vec<chat::VoiceRegion>, String>>,
     /// The linked Discord account's user id.
     pub discord_user: Option<String>,
     /// Its status as its settings keep it: `online`, `idle`, `dnd` or
@@ -844,6 +848,9 @@ pub struct AppState {
     /// The room peeked at, and its newest messages once they came, while
     /// the peek shows.
     pub peek: Option<Peek>,
+    /// The inbox's Unreads tab's messages while it shows, by room: `None`
+    /// while asked for, then the page or why it didn't come.
+    pub unreads: HashMap<String, Option<Result<chat::UnreadPage, String>>>,
     pub search: Option<Search>,
     /// This account's recent Discord mentions, each with its room, the
     /// newest first, as its Mentions inbox lists them; see
@@ -2057,6 +2064,11 @@ pub enum Action {
     NavigateBack,
     /// Go forward again after going back.
     NavigateForward,
+    LoadCallRegions,
+    SetCallRegion {
+        room: String,
+        region: String,
+    },
     /// Answer a Discord DM call ringing this account: join it, leaving any
     /// other call, without opening the conversation; or decline it.
     AcceptCall(String),
@@ -2101,6 +2113,19 @@ pub enum Action {
     /// Peek at a room's newest messages without opening or reading it, as
     /// holding Alt over it in the channel list asks, or stop.
     Peek(Option<String>),
+    /// Asks for these rooms' unread messages for the inbox's Unreads tab,
+    /// those not asked for already, without opening or reading them.
+    LoadUnreads(Vec<String>),
+    /// The Unreads tab closed: its messages go.
+    ForgetUnreads,
+    /// Undoes the inbox's Mark As Read of a Discord room: unread again
+    /// after `last_read`, with `mentions` of those calling on this account,
+    /// as Ctrl+Z in Discord's Unreads tab does.
+    UndoMarkRead {
+        room: String,
+        last_read: String,
+        mentions: u64,
+    },
     /// Asks for this account's recent Discord mentions, as its Mentions
     /// inbox lists them under its filter.
     LoadRecentMentions(crate::chat::MentionsQuery),
@@ -3907,6 +3932,39 @@ impl Application {
             Action::StartVideoCall(id) => self.request_video_call(id),
             Action::NavigateBack => self.walk_history(true),
             Action::NavigateForward => self.walk_history(false),
+            Action::LoadCallRegions => {
+                if !self.state.discord_online
+                    || self.state.call_regions.as_ref().is_some_and(Result::is_ok)
+                {
+                    return vec![];
+                }
+                self.state.call_regions = None;
+                vec![Effect::Backend(Command::Discord(
+                    DiscordCommand::CallRegions,
+                ))]
+            }
+            Action::SetCallRegion { room, region } => {
+                let eligible = self.state.discord_online
+                    && self.state.voice.phase == voice::Phase::Connected
+                    && self.state.voice.room.as_ref() == Some(&room)
+                    && self.state.rooms.iter().any(|known| {
+                        known.id == room
+                            && known.direct
+                            && known.call_region.as_deref() != Some(&region)
+                    })
+                    && self
+                        .state
+                        .call_regions
+                        .as_ref()
+                        .and_then(|known| known.as_ref().ok())
+                        .is_some_and(|known| known.iter().any(|known| known.id == region));
+                if !eligible {
+                    return vec![];
+                }
+                vec![Effect::Backend(Command::Discord(
+                    DiscordCommand::SetCallRegion { room, region },
+                ))]
+            }
             Action::AcceptCall(id) => self.accept_call(id),
             Action::DeclineCall(room) => vec![Effect::Backend(Command::Discord(
                 DiscordCommand::DeclineCall { room },
@@ -3939,6 +3997,16 @@ impl Application {
             Action::CloseDm(room) => self.close_dm(room),
             Action::ShowPins(shown) => self.show_pins(shown),
             Action::Peek(room) => self.peek(room),
+            Action::LoadUnreads(rooms) => self.load_unreads(rooms),
+            Action::UndoMarkRead {
+                room,
+                last_read,
+                mentions,
+            } => self.undo_mark_read(room, &last_read, mentions),
+            Action::ForgetUnreads => {
+                self.state.unreads.clear();
+                vec![]
+            }
             Action::LoadRecentMentions(query) => self.load_recent_mentions(query),
             Action::HoverReaction(hovered) => self.hover_reaction(hovered),
             Action::OpenGifs => self.open_gifs(),
@@ -4846,6 +4914,7 @@ impl Application {
             Event::ThreadOpened { room, result } => self.thread_opened(room, result),
             Event::Pins { room, result } => self.pins_came(room, result),
             Event::Peeked { room, result } => self.peeked(room, result),
+            Event::Unreads { room, result } => self.unreads_came(room, result),
             Event::RecentMentions { query, result } => self.recent_mentions_came(query, result),
             Event::GifCategories(result) => self.gif_categories_came(result),
             Event::Gifs { query, result } => self.gifs_came(query, result),
@@ -4863,6 +4932,13 @@ impl Application {
                 }
                 if let Some(reactions) = emojis.reactions {
                     known.reactions = place_search::rank_emojis(reactions, now);
+                }
+                let stickers = &mut self.state.stickers;
+                if let Some(favorites) = emojis.sticker_favorites {
+                    stickers.discord_favorites = favorites;
+                }
+                if let Some(used) = emojis.stickers_used {
+                    stickers.discord_used = used;
                 }
             }
             Event::GifPicture { url, picture } => self.gif_picture_came(url, picture),
@@ -4924,6 +5000,7 @@ impl Application {
             } => return self.event_interest_set(event, interested, result),
             Event::GiftResolved { code, result } => return self.gift_resolved(code, result),
             Event::GiftRedeemed { code, result } => return self.gift_redeemed(code, result),
+            Event::CallRegions(regions) => self.state.call_regions = Some(regions),
             Event::ChannelLoaded { room, result } => self.channel_settings_loaded(&room, result),
             Event::ChannelSaved(result) => {
                 if !self.channel_settings_saved(&result) {

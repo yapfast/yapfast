@@ -533,17 +533,20 @@ fn a_stickers_card_says_where_it_is_from_as_discords_does() {
             name: "shockedfast".into(),
             format: 1,
             unavailable: false,
+            ..Default::default()
         }]);
     });
     app.state.stickers.packs = vec![StickerCollection {
         id: "1".into(),
         name: "Wumpus Beyond".into(),
+        cover: String::new(),
         stickers: vec![Sticker {
             id: "88".into(),
             name: "wave".into(),
             format: 1,
             picture: String::new(),
             usable: true,
+            ..Default::default()
         }],
     }];
     let messages = ["77", "88", "99"]

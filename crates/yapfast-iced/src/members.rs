@@ -42,6 +42,9 @@ pub struct Roster {
     pub members: Option<std::sync::Arc<Vec<yapfast_core::chat::ChatMember>>>,
     pub lines: Vec<crate::looks::MemberLine>,
     pub made: Option<crate::looks::LooksMadeWith>,
+    /// What this account shared as the lines were made, which its own row
+    /// shows: a new set makes them again.
+    pub own_activities: yapfast_core::chat::Activities,
     /// When the members shown were taken, and whether newer ones wait for
     /// the pause to end.
     pub shown: Option<std::time::Instant>,
@@ -281,6 +284,7 @@ impl Roster {
             members: None,
             lines: Vec::new(),
             made: None,
+            own_activities: std::sync::Arc::from([]),
             shown: None,
             waiting: false,
             activity_cards: Vec::new(),

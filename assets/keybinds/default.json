@@ -9,6 +9,7 @@
     { "modifiers": "ctrl_alt", "key": "arrow_down", "action": "next_server" },
     { "modifiers": "ctrl", "key": "p", "action": "pins" },
     { "modifiers": "ctrl", "key": "i", "action": "inbox" },
+    { "modifiers": "ctrl_shift", "key": "e", "action": "mark_top_inbox" },
     { "modifiers": "ctrl", "key": "u", "action": "members" },
     { "modifiers": "ctrl", "key": "e", "action": "emoji" },
     { "modifiers": "ctrl", "key": "s", "action": "stickers" },
@@ -28,11 +29,13 @@
         ["Edit Message", "E"],
         ["Delete Message", "Backspace"],
         ["Pin Message", "P"],
-        ["Add Reaction", "+"],
+        ["Add Reaction", "A or +"],
         ["Reply", "R"],
         ["Forward Message", "F"],
+        ["Open or Create Thread", "T"],
         ["Copy Text", "Ctrl + C"],
-        ["Mark Unread", "Alt + Enter"],
+        ["Copy Message Link", "L"],
+        ["Mark Unread", "U or Alt + Enter"],
         ["Focus text area", "Esc"]
       ]
     },
@@ -51,6 +54,7 @@
       "shortcuts": [
         ["Toggle pins popout", "Ctrl + P"],
         ["Toggle inbox popout", "Ctrl + I"],
+        ["Mark top inbox channel read", "Ctrl + Shift + E"],
         ["Toggle channel member list or voice text chat", "Ctrl + U"],
         ["Toggle emoji picker", "Ctrl + E"],
         ["Toggle GIF picker", "Ctrl + G"],
