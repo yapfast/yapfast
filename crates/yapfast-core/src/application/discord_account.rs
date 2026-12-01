@@ -172,6 +172,7 @@ impl Application {
             // quiet; plugins hear of it either way.
             let silent = self.state.do_not_disturb();
             #[cfg(feature = "plugins")]
+            #[allow(clippy::type_complexity)]
             let mut started: Vec<(String, Option<(String, String)>, bool)> = Vec::new();
             for room in self.discord_index.rooms() {
                 #[cfg(feature = "plugins")]
