@@ -4135,6 +4135,8 @@ pub struct ServerSound {
     pub id: String,
     pub form: SoundForm,
     pub emoji_id: Option<String>,
+    /// Its custom emoji's picture, when it has one.
+    pub emoji_picture: Option<String>,
     pub available: bool,
     pub user_id: Option<String>,
     pub user: Option<RoleMember>,

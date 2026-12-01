@@ -1077,6 +1077,7 @@ fn soundboard_settings_lists_and_opens_upload_dialog() {
                     emoji_name: Some("📯".into()),
                 },
                 emoji_id: None,
+                emoji_picture: None,
                 available: true,
                 user_id: Some("1".into()),
                 user: None,

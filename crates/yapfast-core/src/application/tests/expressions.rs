@@ -614,6 +614,7 @@ fn soundboard_settings_uploads_edits_and_deletes_respecting_permissions() {
             emoji_name: Some("🔔".into()),
         },
         emoji_id: None,
+        emoji_picture: None,
         available: true,
         user_id: Some(owner.into()),
         user: None,

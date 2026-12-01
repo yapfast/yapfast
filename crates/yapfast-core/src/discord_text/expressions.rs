@@ -330,7 +330,12 @@ async fn soundboard_admin(
 }
 
 fn server_sound(sound: GuildSoundboardSound) -> ServerSound {
+    let emoji_picture = sound
+        .emoji_id
+        .as_deref()
+        .map(|id| yapfast_discord::ready::custom_emoji(id, false, crate::chat::EMOJI_PICTURE_SIZE));
     ServerSound {
+        emoji_picture,
         id: sound.id,
         form: SoundForm {
             name: sound.name,

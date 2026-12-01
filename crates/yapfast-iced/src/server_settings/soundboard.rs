@@ -1,8 +1,8 @@
 //! Soundboard in a Discord server's settings: lists the server's sounds with
-//! their volume and uploader, and opens the Upload / Edit Sound dialog.
+//! their emoji, volume and uploader, and opens the Upload / Edit Sound dialog.
 
 use iced::{
-    Alignment, Element, Length, Padding,
+    Alignment, Element, Length, Padding, Size,
     widget::{Space, button, column, container, row, slider, text},
 };
 use yapfast_core::{
@@ -16,6 +16,7 @@ use crate::{
     controls::{Kind, action, lit_style},
     fonts::{BOLD, SEMIBOLD},
     form,
+    media::{Fit, Shot},
     pictures::Icon,
     style::{rounded, scrollbar},
     widgets::scroll_view,
@@ -24,16 +25,21 @@ use crate::{
 const UPLOADER: f32 = 24.0;
 const BUTTON: f32 = 30.0;
 const SOUND_DIALOG: f32 = 480.0;
+const EMOJI: f32 = 20.0;
 
 fn sound(input: SoundInput) -> Message {
     message(Settings::Soundboard(input))
 }
 
-/// Uploader avatars for the sounds listed on Soundboard.
+/// The custom emoji and uploader avatars of the sounds listed on
+/// Soundboard: at most 48 sounds.
 pub(super) fn pictures(page: &SoundboardPage) -> Vec<String> {
     page.sounds
         .iter()
-        .filter_map(|item| item.user.as_ref().map(|user| user.avatar.clone()))
+        .flat_map(|item| {
+            let avatar = item.user.as_ref().map(|user| user.avatar.clone());
+            item.emoji_picture.clone().into_iter().chain(avatar)
+        })
         .filter(|url| !url.is_empty())
         .collect()
 }
@@ -102,9 +108,18 @@ impl<'a> View<'a> {
 
     fn sound_row(self, item: &'a ServerSound, can_edit: bool) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
+        let picture = item
+            .emoji_picture
+            .as_ref()
+            .and_then(|url| self.cx.state.pictures.get(url));
         let badge: Element<'a, Message> = match item.form.emoji_name.as_deref() {
-            Some(emoji) if item.emoji_id.is_none() => text(emoji).size(20).color(theme.text).into(),
-            _ => self
+            _ if item.emoji_id.is_some() => self.cx.shot(
+                Shot::new(picture, Size::new(EMOJI, EMOJI))
+                    .fit(Fit::Contain)
+                    .bare(),
+            ),
+            Some(emoji) => text(emoji).size(EMOJI).color(theme.text).into(),
+            None => self
                 .cx
                 .look
                 .glyph(Icon::Soundboard, 18, theme.secondary)
