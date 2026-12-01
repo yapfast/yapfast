@@ -3966,6 +3966,17 @@ impl Application {
             )
             .map(str::to_owned)
             .collect();
+        // What plugins draw (an avatar in a row over the account, an icon on a
+        // chip) is on screen too: let go, its picture went back to its letter
+        // until something else made the window ask again.
+        #[cfg(feature = "plugins")]
+        let shown = {
+            let mut shown = shown;
+            if let Some(slots) = self.state.plugin_slots.as_deref() {
+                shown.extend(slots.discord_pictures());
+            }
+            shown
+        };
         let kept = |url: &String| shown.contains(url) || is_custom_emoji(url);
         self.state.pictures.retain(|url, _| kept(url));
         let pictures = &self.state.pictures;

@@ -3776,6 +3776,7 @@ impl<'a> Page<'a> {
                     _ => range.default,
                 };
                 let (min, max) = (range.min.unwrap_or(0.0), range.max.unwrap_or(100.0));
+                let step = range.step;
                 if matches!(setting.kind, SettingKind::Slider(_)) {
                     let span = (max - min).max(f64::EPSILON);
                     let position = ((number - min) / span).clamp(0.0, 1.0);
@@ -3789,7 +3790,7 @@ impl<'a> Page<'a> {
                             let value = min + span * f64::from(chosen) / f64::from(STEPS);
                             plugin_message(PluginEvent::Set {
                                 key: key.clone(),
-                                value: trim(value),
+                                value: trim(snap(value, min, max, step)),
                             })
                         }
                     })
@@ -5425,6 +5426,27 @@ fn tone_colour(theme: &Theme, tone: Tone) -> iced::Color {
     }
 }
 
+/// Where a slider's drag lands, on one of the setting's own steps counted
+/// from its minimum. The track has a thousand positions and most sit between
+/// steps, which the form refuses with "Use steps of 1." under a number that
+/// looks right. Never past the last step that fits under `max`.
+#[cfg_attr(
+    not(feature = "plugins"),
+    allow(
+        dead_code,
+        reason = "a build without the plugin system draws no plugin setting"
+    )
+)]
+fn snap(value: f64, min: f64, max: f64, step: Option<f64>) -> f64 {
+    let Some(step) = step.filter(|step| *step > 0.0 && step.is_finite()) else {
+        return value;
+    };
+    let last = ((max - min) / step + 1e-9).floor().max(0.0);
+    let steps = ((value - min) / step).round().clamp(0.0, last);
+    // Ten digits drop the float dust of `min + steps * step`.
+    ((min + steps * step) * 1e10).round() / 1e10
+}
+
 /// A number as a plugin reads it: no trailing zeros.
 #[cfg_attr(
     not(feature = "plugins"),
@@ -5434,13 +5456,49 @@ fn tone_colour(theme: &Theme, tone: Tone) -> iced::Color {
     )
 )]
 fn trim(value: f64) -> String {
-    let text = format!("{value:.4}");
+    let text = format!("{value:.10}");
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
 #[cfg(all(test, feature = "plugins"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slider_drag_lands_on_a_step_and_never_reads_as_off_step() {
+        // Who Reacted: 1 to 10 in steps of 1, a drag between 5 and 6.
+        assert_eq!(trim(snap(5.004, 1.0, 10.0, Some(1.0))), "5");
+        assert_eq!(trim(snap(5.6, 1.0, 10.0, Some(1.0))), "6");
+        assert_eq!(trim(snap(10.0, 1.0, 10.0, Some(1.0))), "10");
+        assert_eq!(trim(snap(0.3, 1.0, 10.0, Some(1.0))), "1");
+        // A quarter step, and a range the step doesn't divide.
+        assert_eq!(trim(snap(0.31, 0.0, 1.0, Some(0.25))), "0.25");
+        assert_eq!(trim(snap(9.9, 0.0, 10.0, Some(3.0))), "9");
+        let schema = settings::Schema::parse(&serde_json::json!([
+            { "key": "n", "type": "slider", "label": "N", "min": 1, "max": 10, "step": 1, "default": 5 }
+        ]))
+        .expect("schema");
+        let drag = |value: f64| {
+            let mut form = Form::new(Arc::new(schema.clone()), schema.defaults());
+            form.edit(Edit::Set {
+                key: "n".into(),
+                value: Input::Text(trim(value)),
+            });
+            form
+        };
+        // The thousand-position track gives 1 + 9 * 444 / 1000 between steps.
+        let between = 1.0 + 9.0 * 444.0 / 1000.0;
+        assert_eq!(
+            drag(between).refused["n"].message,
+            "Use steps of 1.",
+            "unsnapped, a drag is the false error"
+        );
+        let snapped = drag(snap(between, 1.0, 10.0, Some(1.0)));
+        assert!(snapped.refused.is_empty(), "{:?}", snapped.refused);
+        assert_eq!(snapped.values.get("n"), Some(&Value::Number(5.0)));
+        // A whole number on a whole step shows no error.
+        assert!(drag(5.0).refused.is_empty());
+    }
 
     #[test]
     fn a_plugin_over_either_mark_is_heavy_and_says_why() {

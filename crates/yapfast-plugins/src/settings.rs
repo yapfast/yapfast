@@ -2243,6 +2243,28 @@ mod tests {
     }
 
     #[test]
+    fn a_slider_in_whole_steps_takes_whole_numbers_and_refuses_between() {
+        let schema = Schema::parse(&json!([
+            { "key": "avatars", "type": "slider", "label": "Avatars", "min": 1, "max": 10, "step": 1, "default": 5 }
+        ]))
+        .expect("schema");
+        let mut form = Form::new(Arc::new(schema.clone()), schema.defaults());
+        let set = |text: &str| Edit::Set {
+            key: "avatars".into(),
+            value: Input::Text(text.into()),
+        };
+        assert_eq!(form.edit(set("7")), ["avatars"]);
+        assert_eq!(form.edit(set("7.0")), Vec::<String>::new(), "already 7");
+        assert!(form.refused.is_empty());
+        assert!(form.edit(set("10")).contains(&"avatars".to_owned()));
+        assert!(form.refused.is_empty(), "a whole number is no error");
+        assert!(form.edit(set("5.5")).is_empty());
+        assert_eq!(form.refused["avatars"].message, "Use steps of 1.");
+        assert_eq!(form.edit(set("5")), ["avatars"], "the error goes on a fix");
+        assert!(form.refused.is_empty());
+    }
+
+    #[test]
     fn when_shows_and_enables_from_earlier_settings() {
         let schema = word_filter();
         let mut form = Form::new(Arc::new(schema.clone()), schema.defaults());

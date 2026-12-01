@@ -1052,6 +1052,31 @@ impl Slots {
         self.decorations.iter()
     }
 
+    /// Every picture on Discord's own CDN that plugins draw (an avatar or an
+    /// icon in a cell, in a place's mark, on a tab, on a reaction chip): the
+    /// window fetches them through the core's picture store, and the store
+    /// keeps them while a drawing names them, as it keeps the avatars on screen.
+    pub fn discord_pictures(&self) -> Vec<String> {
+        let drawn = self.drawn.iter().map(|drawn| drawn.tree.as_ref());
+        let decorated = self
+            .decorations
+            .iter()
+            .filter_map(|decoration| decoration.tree.as_deref());
+        drawn
+            .chain(decorated)
+            .flat_map(|tree| tree.cells().into_iter().flat_map(super::ui::Cell::pictures))
+            .chain(self.surface_pictures().map(|(_, src)| src))
+            .chain(self.place_pictures())
+            .filter_map(|src| match super::ui::source(src) {
+                Some(source @ super::ui::Source::Web { url, .. }) if source.discord_cdn() => {
+                    Some(url.to_owned())
+                }
+                _ => None,
+            })
+            .chain(self.reaction_pictures())
+            .collect()
+    }
+
     /// The pictures plugins put on messages' reaction chips, for the window to
     /// fetch with the avatars on screen.
     pub fn reaction_pictures(&self) -> impl Iterator<Item = String> + '_ {

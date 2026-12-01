@@ -523,6 +523,32 @@ fn every_slot_draws_under_its_plugins_name() {
     assert!(shows(&app, "Kaomoji go here"), "its tab chosen");
 }
 
+/// A plugin's control among Yapfast's own is named by a tooltip only with
+/// "Name the plugin over what it draws" on: its own tooltip says what it says,
+/// without "Name · plugin id", until then.
+#[test]
+fn a_plugins_tooltip_has_no_credit_until_the_credits_are_on() {
+    let (mut app, _data) = super::preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    draw(
+        &mut app,
+        Slot::PickerTab,
+        r#"{ "rows": [{ "cells": [{ "text": "Kaomoji go here" }] }] }"#,
+    );
+    let credit = |app: &App| {
+        let ctx = app.ctx();
+        let tabs = crate::plugin_slots::picker_tabs(ctx);
+        assert_eq!(tabs.len(), 1, "the plugin's tab");
+        crate::plugin_slots::credit_tip(ctx, tabs[0])
+    };
+    assert!(!app.layout.plugin_credits, "off by default");
+    assert_eq!(credit(&app), None, "no credit, so no id, by default");
+    app.layout.plugin_credits = true;
+    let tip = credit(&app).expect("a credit with the credits on");
+    assert!(tip.contains(PLUGIN) && tip.contains("Window Test"), "{tip}");
+}
+
 /// In a call, a plugin's buttons show in the voice panel and in the call's
 /// own controls, apart from Yapfast's.
 #[test]
