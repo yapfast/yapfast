@@ -56,6 +56,7 @@ pub enum Pref {
     LinkPreviews(bool),
     CollapseLong(bool),
     PeekChannels(bool),
+    ReactionDigits(bool),
     DmSearchSwitcher(bool),
     BoostGems(bool),
     ShareTyping(bool),
@@ -85,6 +86,17 @@ pub enum Pref {
     DiscordLinks(bool),
     SystemTitleBar(bool),
     DiscordBar(bool),
+    Network(Net),
+}
+
+/// Advanced's Network settings: what they say as they're typed or dragged.
+#[derive(Clone, Debug)]
+pub enum Net {
+    Prime(bool),
+    Packets(String),
+    Extra(String),
+    Delay(u32),
+    Proxy(String),
 }
 
 /// My account's and the Discord page's buttons.
@@ -203,6 +215,10 @@ impl Settings {
             Pref::PeekChannels(on) => {
                 cx.layout.peek_channels = on;
                 cx.keep("peek_channels", on);
+            }
+            Pref::ReactionDigits(on) => {
+                cx.layout.reaction_digits = on;
+                cx.keep("reaction_digits", on);
             }
             Pref::DmSearchSwitcher(on) => {
                 cx.layout.dm_search_switcher = on;
@@ -374,6 +390,21 @@ impl Settings {
                 cx.layout.discord_bar = Some(on);
                 cx.keep("discord_bar", on);
                 cx.request(Request::DiscordBar(on));
+            }
+            Pref::Network(change) => {
+                let network = &mut cx.layout.network;
+                match change {
+                    Net::Prime(on) => network.voice_prime = on,
+                    Net::Packets(text) => network.prime_packets = Some(text),
+                    Net::Extra(text) => network.prime_extra = text,
+                    Net::Delay(ms) => network.prime_delay_ms = Some(ms),
+                    Net::Proxy(text) => network.proxy = text,
+                }
+                // Priming counts from the next call joined; the proxy from
+                // the next start, as the connections are made then.
+                network.apply_prime();
+                let network = cx.layout.network.clone();
+                cx.keep("network", network);
             }
         }
         cx.touch();

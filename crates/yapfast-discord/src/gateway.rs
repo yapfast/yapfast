@@ -249,6 +249,9 @@ pub struct Gateway {
     /// Servers whose members Discord said Yapfast asked about too often, with
     /// when it may ask again.
     members_held: HashMap<String, Instant>,
+    /// Discord's geographic ranking for this gateway session.
+    voice_regions: Vec<String>,
+    voice_ranking: Option<crate::voice_regions::Ranking>,
 }
 
 impl Drop for Gateway {
@@ -278,6 +281,22 @@ async fn open(url: &str) -> Result<Socket> {
     Ok(socket)
 }
 
+fn voice_state(
+    guild_id: Option<&str>,
+    channel_id: Option<&str>,
+    self_mute: bool,
+    self_deaf: bool,
+    self_video: bool,
+) -> Value {
+    json!({
+        "guild_id": guild_id,
+        "channel_id": channel_id,
+        "self_mute": self_mute,
+        "self_deaf": self_deaf,
+        "self_video": self_video,
+    })
+}
+
 impl Gateway {
     /// Connects and identifies with `presence`, see
     /// [`crate::settings::presence`], returning the gateway and the READY
@@ -288,7 +307,8 @@ impl Gateway {
         presence: Value,
         reconnects: &mut Reconnects,
     ) -> Result<(Self, Value)> {
-        let url = match client::test_server() {
+        let test_server = client::test_server();
+        let url = match test_server {
             Some(server) => {
                 let server = server
                     .replacen("https://", "wss://", 1)
@@ -298,7 +318,12 @@ impl Gateway {
             None => format!("{URL}{QUERY}"),
         };
         let limiter = Limiter::new(SEND_LIMIT, SEND_WINDOW);
-        Self::connect_to(&url, token, presence, reconnects, limiter).await
+        let (mut gateway, ready) =
+            Self::connect_to(&url, token, presence, reconnects, limiter).await?;
+        if test_server.is_none() {
+            gateway.voice_ranking = Some(crate::voice_regions::Ranking::start());
+        }
+        Ok((gateway, ready))
     }
 
     /// Connects as [`Self::connect`] does, to a fake Discord at `url`.
@@ -350,10 +375,20 @@ impl Gateway {
             events,
             task,
             members_held: HashMap::new(),
+            voice_regions: Vec::new(),
+            voice_ranking: None,
         };
         loop {
             let event = gateway.next().await?;
             if event.event == Event::Ready {
+                gateway.voice_regions = event.data["geo_ordered_rtc_regions"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .filter(|region| !region.is_empty())
+                    .map(str::to_owned)
+                    .collect();
                 return Ok((gateway, event.data));
             }
         }
@@ -383,9 +418,16 @@ impl Gateway {
         self.send(PRESENCE_UPDATE, presence).await
     }
 
-    /// Join a voice channel, or leave voice with `channel_id` set to `None`.
-    /// Sending it again in the same channel only changes the mute and deafen
-    /// state others see.
+    /// Joins a voice channel or call muted, as [`Self::update_voice_state`]
+    /// does.
+    pub async fn join_voice(&mut self, guild_id: Option<&str>, channel_id: &str) -> Result<()> {
+        self.update_voice_state(guild_id, Some(channel_id), true, false, false)
+            .await
+    }
+
+    /// Joins, changes the published voice state, or leaves with no channel.
+    /// While in a channel it names the regions this account would rather
+    /// use, as Discord's client does on each such update.
     pub async fn update_voice_state(
         &mut self,
         guild_id: Option<&str>,
@@ -394,17 +436,43 @@ impl Gateway {
         self_deaf: bool,
         self_video: bool,
     ) -> Result<()> {
-        self.send(
-            VOICE_STATE_UPDATE,
-            json!({
-                "guild_id": guild_id,
-                "channel_id": channel_id,
-                "self_mute": self_mute,
-                "self_deaf": self_deaf,
-                "self_video": self_video,
-            }),
-        )
-        .await
+        let mut data = voice_state(guild_id, channel_id, self_mute, self_deaf, self_video);
+        if channel_id.is_some() {
+            self.prefer_regions(&mut data);
+        }
+        self.send(VOICE_STATE_UPDATE, data).await
+    }
+
+    /// Adds the measured ranking, then READY's geographic order for the
+    /// regions it lacks, without waiting for a measurement.
+    fn prefer_regions(&self, data: &mut Value) {
+        let mut set_regions = |measured: Option<&[String]>| {
+            let regions: Vec<_> = match measured {
+                Some(measured) => measured
+                    .iter()
+                    .chain(
+                        self.voice_regions
+                            .iter()
+                            .filter(|region| !measured.contains(region)),
+                    )
+                    .collect(),
+                None => self.voice_regions.iter().collect(),
+            };
+            if let Some(first) = regions.first() {
+                data["preferred_region"] = json!(first);
+                data["preferred_regions"] = json!(regions);
+            }
+            tracing::trace!(
+                measured = measured.is_some(),
+                ?regions,
+                "preferring Discord voice regions"
+            );
+        };
+        if self.voice_ranking.is_some() {
+            crate::voice_regions::with_regions(set_regions);
+        } else {
+            set_regions(None);
+        }
     }
 
     /// Subscribes to a server while one of its channels is on screen, as the
@@ -1024,6 +1092,59 @@ mod tests {
             let (gateway, ready) = connected.unwrap();
             assert_eq!(ready["session_id"], "session");
             (gateway, peer)
+        }
+    }
+
+    #[tokio::test]
+    async fn voice_joins_send_ready_regions_in_order_when_available() {
+        let discord = Discord::new().await;
+        for (ranking, expected) in [
+            (
+                json!(["rotterdam", "us-east"]),
+                Some(json!(["rotterdam", "us-east"])),
+            ),
+            (Value::Null, None),
+        ] {
+            let (connected, mut peer) =
+                tokio::join!(Gateway::connect_at(&discord.url, json!({})), async {
+                    let mut peer = discord.accept(SLOW_HEARTBEAT).await;
+                    assert_eq!(peer.command().await["op"], IDENTIFY);
+                    let mut ready = json!({"session_id": "session"});
+                    if !ranking.is_null() {
+                        ready["geo_ordered_rtc_regions"] = ranking;
+                    }
+                    peer.dispatch("READY", ready).await;
+                    peer
+                },);
+            let (mut gateway, _) = connected.unwrap();
+            for guild in [Some("10"), None] {
+                gateway.join_voice(guild, "20").await.unwrap();
+                let join = peer.command().await;
+                assert_eq!(join["op"], VOICE_STATE_UPDATE);
+                assert_eq!(join["d"]["guild_id"], json!(guild));
+                assert_eq!(join["d"]["channel_id"], "20");
+                assert_eq!(join["d"].get("preferred_regions"), expected.as_ref());
+                assert_eq!(
+                    join["d"]["preferred_region"].as_str(),
+                    expected.as_ref().and_then(|regions| regions[0].as_str())
+                );
+                // Discord's client names them on every update in a channel,
+                // and not when leaving.
+                for channel in [Some("20"), None] {
+                    gateway
+                        .update_voice_state(guild, channel, false, false, false)
+                        .await
+                        .unwrap();
+                    let update = peer.command().await;
+                    assert_eq!(update["d"]["channel_id"], json!(channel));
+                    let kept = expected.as_ref().filter(|_| channel.is_some());
+                    assert_eq!(update["d"].get("preferred_regions"), kept);
+                    assert_eq!(
+                        update["d"].get("preferred_region").is_some(),
+                        kept.is_some()
+                    );
+                }
+            }
         }
     }
 

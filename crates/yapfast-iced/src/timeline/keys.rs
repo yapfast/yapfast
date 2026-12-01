@@ -1,10 +1,11 @@
 //! The keyboard's way through the messages (docs/chat-ui.md): Alt+Up in the
 //! composer moves into the messages at the newest, lit with its hover bar
 //! as the pointer would; the arrows, Page Up and Down, Home and End step;
-//! Enter (or the Menu key, or Shift+F10) opens its menu, + reacts, R
-//! replies, E edits one's own, P pins or unpins, Delete deletes, C copies its text, F
-//! forwards, Alt+Enter marks a Discord message unread, and Escape goes back
-//! to the composer. While it steps the window's focus is on nobody, so the
+//! Enter (or the Menu key, or Shift+F10) opens its menu, A or + reacts, R
+//! replies, E edits one's own, P pins or unpins, Delete deletes, C copies its text, L
+//! copies its link, F forwards, T opens or starts its thread, U or Alt+Enter marks a Discord
+//! message unread, and Escape goes back to the composer. The message's menu
+//! shows the same keys at its rows' ends and takes them while it's open. While it steps the window's focus is on nobody, so the
 //! keys come here.
 
 use iced::{
@@ -118,7 +119,7 @@ pub fn browse_key(
             Some(crate::menus::open_menu(app, index, at))
         }
         (Some(Named::F10), _) if modifiers.shift() => Some(crate::menus::open_menu(app, index, at)),
-        (_, "+" | "=") if message.can_react && crate::menus::adds_reactions(app, index) => {
+        (_, "a" | "+" | "=") if message.can_react && crate::menus::adds_reactions(app, index) => {
             act(app, MenuAct::AddReaction)
         }
         (_, "r") if message.can_reply && writes => {
@@ -135,8 +136,29 @@ pub fn browse_key(
         (Some(Named::Delete | Named::Backspace), _) if message.can_delete && writes => {
             act(app, MenuAct::Delete)
         }
+        // Slack's keys for a thread and for marking unread.
+        (_, "t") if message.can_reply && !modifiers.command() && !modifiers.alt() => {
+            let act_on = if message.thread.is_some() {
+                MenuAct::ViewThread
+            } else if app.client.app.can_start_threads() {
+                MenuAct::NewThread
+            } else {
+                return None;
+            };
+            leave_messages(app);
+            act(app, act_on)
+        }
+        (_, "u")
+            if !modifiers.command() && !modifiers.alt() && app.client.app.marks_unread(&item) =>
+        {
+            act(app, MenuAct::MarkUnread)
+        }
         // Copying leaves the keys where they are.
         (_, "c") if !message.body.is_empty() => Some(iced::clipboard::write(message.body.clone())),
+        (_, "l") if !modifiers.command() && !modifiers.alt() => {
+            let (link, _) = app.client.state().message_link(&item)?;
+            Some(iced::clipboard::write(link))
+        }
         // Ctrl+F is the search's.
         (_, "f")
             if message.can_forward

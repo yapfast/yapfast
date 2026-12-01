@@ -62,8 +62,9 @@ The call's views and what they do are in `call/`.
   went away shows as not connected), its volume, which plays while it's
   dragged and is kept in `layout.json` when let go, and on the input side
   the microphone's level, measured only while the menu shows and read
-  as it's drawn, and the
-  noise suppression kind.
+  as it's drawn, and the noise suppression kind. Right-clicking deafen
+  opens the output menu, as Discord's does, and right-clicking the
+  soundboard button opens Discord's Soundboard volume slider on its own.
 - Go Live's menu (`call/popups/share.rs`) lists what to share: screen and
   window previews two to a row, the system dialog where supported and the
   available cameras, which scroll past two rows of previews. The preview
@@ -112,7 +113,9 @@ The call's views and what they do are in `call/`.
   as its tooltip, and a click on it or the dock's status opens the details
   under it, or above without room: Connection, a graph of the last five
   minutes of pings with its top and middle marked, the average and last
-  ping and the packets lost; Privacy, while the call is end-to-end
+  ping, the packets lost and, in a Discord DM or group call, its Region:
+  the region someone chose, else Automatic, with a menu that changes it
+  for everyone in the call; Privacy, while the call is end-to-end
   encrypted with someone else in it, the voice privacy code in groups of
   five with Copy; Stream, while this account's screen is live, its
   encoder, codec, what's captured, size, bitrate sent and aimed for,

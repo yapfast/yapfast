@@ -303,16 +303,20 @@ impl<'a> View<'a> {
         .align_y(Alignment::Center);
         let can = ticked || chosen < FORWARD_LIMIT;
         let hover = theme.hover;
-        button(line)
-            .padding([0, 8])
-            .height(ROW)
-            .width(Length::Fill)
-            .on_press_maybe(can.then(|| Message::Forward(Event::Choose(room.id.clone()))))
-            .style(move |_, status| button::Style {
-                background: (can && crate::controls::lights(status)).then(|| hover.into()),
-                border: crate::style::round(6),
-                ..Default::default()
-            })
-            .into()
+        button(
+            container(line)
+                .height(Length::Fill)
+                .align_y(Alignment::Center),
+        )
+        .padding([0, 8])
+        .height(ROW)
+        .width(Length::Fill)
+        .on_press_maybe(can.then(|| Message::Forward(Event::Choose(room.id.clone()))))
+        .style(move |_, status| button::Style {
+            background: (can && crate::controls::lights(status)).then(|| hover.into()),
+            border: crate::style::round(6),
+            ..Default::default()
+        })
+        .into()
     }
 }

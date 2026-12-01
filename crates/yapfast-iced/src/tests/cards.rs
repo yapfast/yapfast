@@ -538,6 +538,7 @@ fn a_stickers_card_names_the_server_it_is_from_which_opens() {
         name: "wave".into(),
         format: 1,
         unavailable: false,
+        tags: String::new(),
     }]);
     app.client
         .apply(yapfast_core::chat::Event::Discord(std::sync::Arc::new(
