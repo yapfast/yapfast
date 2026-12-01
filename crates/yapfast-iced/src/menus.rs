@@ -1733,11 +1733,7 @@ impl<'a> View<'a> {
         if folding {
             // A list's row's own choices, beside the menu level with it.
             if let (Some(sub), Some(child), Some((at, side))) = (menu.sub, sub_child, &menu.side) {
-                let mut path = if menu.volumes.is_some() {
-                    vec![0, 0, 1, 0]
-                } else {
-                    vec![0, 0, 0]
-                };
+                let mut path = self.rows_path();
                 let entries = &menu.rows[sub].submenu;
                 let lines = entries
                     .iter()
@@ -1756,49 +1752,58 @@ impl<'a> View<'a> {
             return Some(place.into());
         }
         if let (Some(sub), Some(child)) = (menu.sub, sub_child) {
-            // Through the frame and the scrollable to the rows.
-            let mut path = vec![0, 0];
-            if self
-                .cx
-                .themes
-                .package_layout(&theme.id)
-                .and_then(|layout| {
-                    layout
-                        .borders
-                        .get(&yapfast_core::themes::layout::BorderPlace::Menu)
-                })
-                .is_some()
-            {
-                path.push(0);
-            }
-            if !self.cx.themes.overlays(&theme.id, false).is_empty()
-                || !self
-                    .cx
-                    .themes
-                    .procedural_overlays(&theme.id, false)
-                    .is_empty()
-                || self.cx.themes.particles(&theme.id).is_some()
-            {
-                path.push(0);
-            }
-            // The rows over what `theme_art::surface` lays under them.
-            if let Some(index) = crate::theme_art::surface_content_index(self.cx, surface) {
-                path.push(index);
-            }
-            if self.cx.themes.art_reserve(&theme.id, surface).is_some() {
-                path.push(0);
-            }
-            if menu.volumes.is_some() {
-                path.extend([1, 0]);
-            } else {
-                path.push(0);
-            }
+            let mut path = self.rows_path();
             path.push(child);
             // The layout's places are the rows' unscrolled ones.
             let lift = PAD + menu.scrolled;
             place = place.beside(self.submenu_view(menu, sub), path, lift, SUB_GAP);
         }
         Some(place.into())
+    }
+
+    /// The path through the menu's frame, its theme's layers and the
+    /// scrollable to the column of its rows, for [`Place::beside`].
+    fn rows_path(self) -> Vec<usize> {
+        let theme = self.cx.look.theme;
+        let surface = yapfast_core::themes::package::art::ArtSurface::Menu;
+        // Through the frame and the scrollable to the rows.
+        let mut path = vec![0, 0];
+        if self
+            .cx
+            .themes
+            .package_layout(&theme.id)
+            .and_then(|layout| {
+                layout
+                    .borders
+                    .get(&yapfast_core::themes::layout::BorderPlace::Menu)
+            })
+            .is_some()
+        {
+            path.push(0);
+        }
+        if !self.cx.themes.overlays(&theme.id, false).is_empty()
+            || !self
+                .cx
+                .themes
+                .procedural_overlays(&theme.id, false)
+                .is_empty()
+            || self.cx.themes.particles(&theme.id).is_some()
+        {
+            path.push(0);
+        }
+        // The rows over what `theme_art::surface` lays under them.
+        if let Some(index) = crate::theme_art::surface_content_index(self.cx, surface) {
+            path.push(index);
+        }
+        if self.cx.themes.art_reserve(&theme.id, surface).is_some() {
+            path.push(0);
+        }
+        if self.s.volumes.is_some() {
+            path.extend([1, 0]);
+        } else {
+            path.push(0);
+        }
+        path
     }
 
     /// A menu row as [`App::menu_item`] draws it, with its submenu's

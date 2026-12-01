@@ -263,11 +263,8 @@ fn the_bell_and_a_channels_menu_offer_the_same_notification_choices() {
     assert_eq!(rows(&app)[2].1, "Only @mentions");
 }
 
-/// A theme whose menus have art lays it and a ground under the rows:
-/// a submenu still opens level with its row.
-#[test]
-fn a_submenu_opens_beside_its_row_in_a_menu_with_art() {
-    let (mut app, folder) = discord_server(0, |_, _| {});
+/// Installs and chooses a theme whose menus have art.
+fn papery_menus(app: &mut App, folder: &std::path::Path) {
     let fetched = yapfast_core::themes::install::Fetched::new(
         "https://github.com/ada/papery".into(),
         String::new(),
@@ -283,11 +280,19 @@ fn a_submenu_opens_beside_its_row_in_a_menu_with_art() {
         },
     )
     .expect("a package");
-    yapfast_core::themes::install::Themes::open(folder.path())
+    yapfast_core::themes::install::Themes::open(folder)
         .install(&fetched)
         .expect("installed");
-    app.themes.refresh(folder.path(), &app.layout);
+    app.themes.refresh(folder, &app.layout);
     assert!(app.choose_theme("installed:dev.example.papery"));
+}
+
+/// A theme whose menus have art lays it and a ground under the rows:
+/// a submenu still opens level with its row.
+#[test]
+fn a_submenu_opens_beside_its_row_in_a_menu_with_art() {
+    let (mut app, folder) = discord_server(0, |_, _| {});
+    papery_menus(&mut app, folder.path());
     let surface = yapfast_core::themes::package::art::ArtSurface::Menu;
     assert_eq!(
         crate::theme_art::surface_content_index(app.ctx(), surface),
@@ -1000,6 +1005,45 @@ fn every_row_of_a_persons_and_a_places_menu_has_its_icon() {
         let _ = crate::place_menus::open_place_menu(&mut app, place, at, header);
         assert_eq!(iconless(&app), [""; 0], "{place}'s, {header}");
     }
+}
+
+/// Folded down in a menu with art, a server's own choices still open
+/// level with its row in the folder's Servers list.
+#[test]
+fn a_folded_lists_own_choices_open_level_with_their_row_in_a_menu_with_art() {
+    const FOLDER: &str = "discord-folder:7";
+    let (mut app, folder) = discord_server(0, |_, _| {});
+    app.layout.submenus_beside = Some(false);
+    app.layout.submenus_slide = Some(false);
+    papery_menus(&mut app, folder.path());
+    super::change(&mut app, |state| {
+        for server in &mut state.servers {
+            std::sync::Arc::make_mut(server).folder = Some(yapfast_core::chat::ServerFolder {
+                id: FOLDER.into(),
+                name: None,
+                color: None,
+            });
+        }
+    });
+    let _ = crate::place_menus::open_place_menu(&mut app, FOLDER, Point::new(100.0, 100.0), false);
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(3)));
+    let _ = app.update(Message::Menu(crate::menus::Event::SideOpen(0)));
+    let first = app
+        .win
+        .menu
+        .as_ref()
+        .and_then(|menu| menu.side.as_ref())
+        .expect("its own choices")
+        .1[0]
+        .label
+        .to_string();
+    let row = bounds(&app, "Test");
+    let choice = bounds(&app, &first);
+    assert!(choice.x > row.x + row.width, "to the right of the menu");
+    assert!(
+        (choice.y - row.y).abs() < 2.0,
+        "level with its row: {choice:?} {row:?}"
+    );
 }
 
 #[test]
