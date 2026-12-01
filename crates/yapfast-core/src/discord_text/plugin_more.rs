@@ -219,7 +219,7 @@ pub(super) async fn run(discord: &Discord, call: MoreCall) -> HostReturn {
         MoreCall::UiOpenPage(_)
         | MoreCall::VoiceIgnoreCall(_)
         | MoreCall::VoiceDecline(_)
-        MoreCall::PrivacyState(_)
+        | MoreCall::PrivacyState(_)
         | MoreCall::PrivacyRequest(_)
         | MoreCall::UiLinkOptions(_)
         | MoreCall::ComposerReplyPing(_)
