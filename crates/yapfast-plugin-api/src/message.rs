@@ -554,6 +554,8 @@ impl Annotation {
 /// what MoreUserTags and ShowBadgesInChat draw there.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct AuthorBadge {
+    /// Left out when the badge is an icon or pictures alone.
+    #[serde(default)]
     pub text: String,
     /// One of [`Annotation::TONES`]; `accent` when left out.
     #[serde(default)]
@@ -577,6 +579,53 @@ pub struct AuthorBadge {
     /// name is left out.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub icon: String,
+    /// Pictures from the web after the words (ShowBadgesInChat's profile
+    /// badges), each its own small picture with its own words on hover.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<BadgePicture>,
+}
+
+/// One picture on a badge: a Discord CDN address (drawn through Yapfast's own
+/// picture store, as an avatar is), or an `https://` address on a host the
+/// plugin's manifest lists with `images.web`. What Discord's profile badges
+/// and a role's icon are drawn as.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BadgePicture {
+    pub src: String,
+    /// What it says on hover, as the badge's description (`Early Supporter`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tooltip: String,
+}
+
+impl BadgePicture {
+    /// The most pictures one badge holds: a name has room for a few.
+    pub const MAX: usize = 24;
+    /// The longest hover line.
+    pub const TOOLTIP_CHARS: usize = 120;
+
+    /// A badge's pictures, checked: at most [`Self::MAX`], each an `https://`
+    /// address and a line of words.
+    pub fn check_all(pictures: &[Self]) -> Result<(), String> {
+        if pictures.len() > Self::MAX {
+            return Err(format!(
+                "it put {} pictures on a badge, which takes {}",
+                pictures.len(),
+                Self::MAX
+            ));
+        }
+        for picture in pictures {
+            if !picture.src.starts_with("https://") || picture.src.len() > 2048 {
+                return Err("a badge's picture is an https:// address".to_owned());
+            }
+            if picture.tooltip.chars().count() > Self::TOOLTIP_CHARS {
+                return Err("a badge picture's words are too long".to_owned());
+            }
+            crate::text::check(&picture.tooltip)
+                .map_err(|why| format!("a badge picture's words: {why}"))?;
+        }
+        Ok(())
+    }
 }
 
 /// How a plugin's badge is drawn, each as one of Yapfast's own: `Solid` is
@@ -629,12 +678,15 @@ impl AuthorBadge {
             badge.text = badge.text.trim().to_owned();
             let count = badge.text.chars().count();
             // An icon alone is a badge too, its words its tooltip.
-            if (count == 0 && badge.icon.is_empty()) || count > Self::MAX_CHARS {
+            if (count == 0 && badge.icon.is_empty() && badge.images.is_empty())
+                || count > Self::MAX_CHARS
+            {
                 return Err(format!(
-                    "an author badge is 1 to {} characters, or an icon",
+                    "an author badge is 1 to {} characters, an icon or pictures",
                     Self::MAX_CHARS
                 ));
             }
+            BadgePicture::check_all(&badge.images)?;
             if BadgeLook::named(&badge.look, "", false).is_none() {
                 return Err(format!(
                     "an author badge's look `{}` isn't solid, tint or plain",
@@ -1222,6 +1274,26 @@ mod decoration_tests {
     }
 
     #[test]
+    fn an_author_badge_may_be_pictures_alone() {
+        let one = serde_json::json!([{ "images": [
+            { "src": "https://cdn.discordapp.com/badge-icons/a.png", "tooltip": "Early Supporter" },
+            { "src": "https://cdn.discordapp.com/badge-icons/b.png" }
+        ] }]);
+        let badges = AuthorBadge::check_all(&one).unwrap();
+        assert_eq!(badges[0].images.len(), 2);
+        assert_eq!(badges[0].images[0].tooltip, "Early Supporter");
+        for wrong in [
+            serde_json::json!([{ "images": [{ "src": "http://cdn.discordapp.com/a.png" }] }]),
+            serde_json::json!([{ "images": [{ "src": "file:///etc/passwd" }] }]),
+            serde_json::json!([{ "images": [{ "src": "https://x.test/a.png", "tooltip": "x".repeat(121) }] }]),
+            serde_json::json!([{ "images": (0..25).map(|i| serde_json::json!({ "src": format!("https://x.test/{i}.png") })).collect::<Vec<_>>() }]),
+            serde_json::json!([{ "images": [] }]),
+        ] {
+            assert!(AuthorBadge::check_all(&wrong).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
     fn new_marks_pictures_tips_and_emoji_check_out() {
         let marks = serde_json::json!([
             { "text": "secret", "style": "spoiler" },
@@ -1486,6 +1558,10 @@ pub struct MemberBadge {
     /// words.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub icon: String,
+    /// As an author badge's: pictures after the words, each with its own
+    /// words on hover (`BadgePicture`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<BadgePicture>,
 }
 
 /// The helper's report to the parent.
