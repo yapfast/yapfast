@@ -2418,6 +2418,68 @@ impl Discord {
         self.api.delete_sticker(guild, sticker).await
     }
 
+    pub async fn guild_soundboard_sounds(
+        &self,
+        guild: &str,
+    ) -> Result<Vec<server_settings::GuildSoundboardSound>> {
+        let sounds = self.api.guild_soundboard_sounds(guild).await?;
+        let items = sounds["items"]
+            .as_array()
+            .or_else(|| sounds.as_array())
+            .into_iter()
+            .flatten();
+        Ok(items
+            .filter_map(server_settings::parse_soundboard_sound)
+            .collect())
+    }
+
+    pub async fn create_soundboard_sound(
+        &self,
+        guild: &str,
+        name: &str,
+        sound_data_uri: &str,
+        volume: f32,
+        emoji_name: Option<&str>,
+    ) -> Result<()> {
+        let mut body = serde_json::json!({
+            "name": name,
+            "sound": sound_data_uri,
+            "volume": volume,
+        });
+        if let Some(emoji) = emoji_name.filter(|s| !s.is_empty()) {
+            body["emoji_name"] = serde_json::json!(emoji);
+        }
+        self.api
+            .create_soundboard_sound(guild, &body)
+            .await
+            .map(drop)
+    }
+
+    pub async fn edit_soundboard_sound(
+        &self,
+        guild: &str,
+        sound: &str,
+        name: &str,
+        volume: f32,
+        emoji_id: Option<&str>,
+        emoji_name: Option<&str>,
+    ) -> Result<()> {
+        let body = serde_json::json!({
+            "name": name,
+            "volume": volume,
+            "emoji_id": emoji_id,
+            "emoji_name": emoji_name,
+        });
+        self.api
+            .edit_soundboard_sound(guild, sound, &body)
+            .await
+            .map(drop)
+    }
+
+    pub async fn delete_soundboard_sound(&self, guild: &str, sound: &str) -> Result<()> {
+        self.api.delete_soundboard_sound(guild, sound).await
+    }
+
     /// Pauses invites and DMs for `hours`, or resumes them; gives back when
     /// each pause ends, in Unix seconds.
     pub async fn pause_server(

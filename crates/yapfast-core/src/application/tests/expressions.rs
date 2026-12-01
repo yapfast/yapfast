@@ -140,7 +140,11 @@ fn expression_pages_follow_the_servers_pages_for_expression_managers() {
     let app = granting(permission::CREATE_GUILD_EXPRESSIONS);
     assert_eq!(
         app.settings_sections(SERVER),
-        [SettingsSection::Emoji, SettingsSection::Stickers]
+        [
+            SettingsSection::Emoji,
+            SettingsSection::Stickers,
+            SettingsSection::Soundboard,
+        ]
     );
     let app = granting(permission::MANAGE_GUILD | permission::MANAGE_GUILD_EXPRESSIONS);
     let sections = app.settings_sections(SERVER);
@@ -595,4 +599,114 @@ fn a_stickers_card_says_where_it_is_from_as_discords_does() {
         ("This is a Wumpus Beyond sticker.".into(), None)
     );
     assert_eq!(says(&app, "99"), (card::OTHER_STICKER.into(), None));
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn soundboard_settings_uploads_edits_and_deletes_respecting_permissions() {
+    use chat::{PickedSound, ServerSound, SoundAction, SoundForm};
+
+    let sound = |id: &str, name: &str, owner: &str| ServerSound {
+        id: id.into(),
+        form: SoundForm {
+            name: name.into(),
+            volume_pct: 80,
+            emoji_name: Some("🔔".into()),
+        },
+        emoji_id: None,
+        available: true,
+        user_id: Some(owner.into()),
+        user: None,
+    };
+
+    // Create Expressions lets Alice upload and edit/delete only her own sounds.
+    let mut app = granting(permission::CREATE_GUILD_EXPRESSIONS);
+    open(
+        &mut app,
+        SettingsSection::Soundboard,
+        ServerSettingsPage::Soundboard {
+            sounds: vec![sound("10", "Mine", "1"), sound("11", "Theirs", "2")],
+            settings: settings(0, &[]),
+        },
+    );
+    assert!(app.state.server_settings.as_ref().unwrap().immediate());
+
+    // Cannot edit or delete someone else's sound without Manage Expressions.
+    assert!(
+        app.dispatch(Action::Soundboard(SoundInput::Edit("11".into())))
+            .is_empty()
+    );
+    assert!(
+        app.dispatch(Action::Soundboard(SoundInput::Delete("11".into())))
+            .is_empty()
+    );
+
+    // Can edit her own sound.
+    app.dispatch(Action::Soundboard(SoundInput::Edit("10".into())));
+    app.dispatch(Action::Soundboard(SoundInput::Name("Chime".into())));
+    app.dispatch(Action::Soundboard(SoundInput::Volume(65)));
+    let effects = app.dispatch(Action::Soundboard(SoundInput::Save));
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::SoundboardAdmin {
+            server,
+            action,
+        }))] if server == SERVER
+            && matches!(
+                action.as_ref(),
+                SoundAction::Edit { id, form, .. }
+                    if id == "10" && form.name == "Chime" && form.volume_pct == 65
+            )
+    ));
+    app.apply(Event::SoundboardChanged {
+        server: SERVER.into(),
+        form: true,
+        result: Ok(()),
+        sounds: Some(vec![sound("10", "Chime", "1"), sound("11", "Theirs", "2")]),
+    });
+
+    // Uploading a new sound requires a validated audio file and 2-32 char name.
+    app.dispatch(Action::Soundboard(SoundInput::Upload));
+    let path = std::path::PathBuf::from("airhorn.mp3");
+    let effects = app.dispatch(Action::Soundboard(SoundInput::PickFile(path.clone())));
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::ServerSoundFile { path: p }))]
+            if *p == path
+    ));
+    app.apply(Event::ServerSoundFile {
+        path,
+        result: Ok(PickedSound {
+            data_uri: "data:audio/mpeg;base64,SUQz".into(),
+            size: 3,
+        }),
+    });
+    let effects = app.dispatch(Action::Soundboard(SoundInput::Save));
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::SoundboardAdmin {
+            server,
+            action,
+        }))] if server == SERVER
+            && matches!(
+                action.as_ref(),
+                SoundAction::Upload { form, .. } if form.name == "airhorn" && form.volume_pct == 100
+            )
+    ));
+    app.apply(Event::SoundboardChanged {
+        server: SERVER.into(),
+        form: true,
+        result: Ok(()),
+        sounds: Some(vec![sound("10", "Chime", "1"), sound("11", "Theirs", "2")]),
+    });
+
+    // Deleting her own sound removes it optimistically and sends Delete.
+    let effects = app.dispatch(Action::Soundboard(SoundInput::Delete("10".into())));
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::SoundboardAdmin {
+            server,
+            action,
+        }))] if server == SERVER && matches!(action.as_ref(), SoundAction::Delete(id) if id == "10")
+    ));
 }

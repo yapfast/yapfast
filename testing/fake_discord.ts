@@ -6423,6 +6423,53 @@ async function api(req: Request, path: string, origin: string): Promise<Response
 
   if (method === "GET" && path === "/soundboard-default-sounds") return json(DEFAULT_SOUNDS);
 
+  if (method === "GET" && (m = path.match(/^\/guilds\/(\d+)\/soundboard-sounds$/))) {
+    const items = m[1] === GUILD
+      ? serverSounds.map((sound) => ({
+          ...sound,
+          user: Object.values(users).find((u) => u.id === sound.user_id) ?? users.alice,
+        }))
+      : [];
+    return json({ items });
+  }
+  if (method === "POST" && (m = path.match(/^\/guilds\/(\d+)\/soundboard-sounds$/))) {
+    const body: any = await req.json();
+    const added: SoundboardSound = {
+      sound_id: String(1400000000000000400n + BigInt(serverSounds.length)),
+      name: String(body.name ?? "Sound"),
+      volume: typeof body.volume === "number" ? body.volume : 1,
+      emoji_id: body.emoji_id ?? null,
+      emoji_name: body.emoji_name ?? null,
+      guild_id: m[1]!,
+      user_id: ALICE,
+      available: true,
+    };
+    if (m[1] === GUILD) serverSounds.push(added);
+    dispatch("GUILD_SOUNDBOARD_SOUND_CREATE", added);
+    return json({ ...added, user: users.alice }, 201);
+  }
+  if (method === "PATCH" && (m = path.match(/^\/guilds\/(\d+)\/soundboard-sounds\/(\d+)$/))) {
+    const body: any = await req.json();
+    const found = serverSounds.find((sound) => sound.sound_id === m![2] && sound.guild_id === m![1]);
+    if (!found) return notFound("Unknown Sound", 10097);
+    if (typeof body.name === "string") found.name = body.name;
+    if (typeof body.volume === "number") found.volume = body.volume;
+    if ("emoji_id" in body) found.emoji_id = body.emoji_id;
+    if ("emoji_name" in body) found.emoji_name = body.emoji_name;
+    dispatch("GUILD_SOUNDBOARD_SOUND_UPDATE", found);
+    return json({
+      ...found,
+      user: Object.values(users).find((u) => u.id === found.user_id) ?? users.alice,
+    });
+  }
+  if (method === "DELETE" && (m = path.match(/^\/guilds\/(\d+)\/soundboard-sounds\/(\d+)$/))) {
+    const index = serverSounds.findIndex((sound) => sound.sound_id === m![2] && sound.guild_id === m![1]);
+    if (index === -1) return notFound("Unknown Sound", 10097);
+    serverSounds.splice(index, 1);
+    dispatch("GUILD_SOUNDBOARD_SOUND_DELETE", { guild_id: m[1], sound_id: m[2] });
+    return new Response(null, { status: 204 });
+  }
+
   // Playing a sound: only in the call Alice is in, neither deafened nor
   // muted by the server; a server's sound only in its own channels, unless
   // she has Nitro and may use other servers' sounds there.

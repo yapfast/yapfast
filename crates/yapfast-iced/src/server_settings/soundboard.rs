@@ -1,0 +1,332 @@
+//! Soundboard in a Discord server's settings: lists the server's sounds with
+//! their volume and uploader, and opens the Upload / Edit Sound dialog.
+
+use iced::{
+    Alignment, Element, Length, Padding,
+    widget::{Space, button, column, container, row, slider, text},
+};
+use yapfast_core::{
+    application::{ServerSettings, SoundInput, SoundboardPage},
+    chat::ServerSound,
+};
+
+use super::{Event as Settings, View, message, moderation::face};
+use crate::{
+    app::Message,
+    controls::{Kind, action, lit_style},
+    fonts::{BOLD, SEMIBOLD},
+    form,
+    pictures::Icon,
+    style::{rounded, scrollbar},
+    widgets::scroll_view,
+};
+
+const UPLOADER: f32 = 24.0;
+const BUTTON: f32 = 30.0;
+const SOUND_DIALOG: f32 = 480.0;
+
+fn sound(input: SoundInput) -> Message {
+    message(Settings::Soundboard(input))
+}
+
+/// Uploader avatars for the sounds listed on Soundboard.
+pub(super) fn pictures(page: &SoundboardPage) -> Vec<String> {
+    page.sounds
+        .iter()
+        .filter_map(|item| item.user.as_ref().map(|user| user.avatar.clone()))
+        .filter(|url| !url.is_empty())
+        .collect()
+}
+
+impl<'a> View<'a> {
+    pub(super) fn soundboard_page(
+        self,
+        core: &'a ServerSettings,
+        page: &'a SoundboardPage,
+    ) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        let rules = self.cx.app.expression_rules(&core.server);
+        let free = page.free();
+        let slots = page.slots();
+        let subtitle = format!(
+            "{} of {} slots used ({} available)",
+            page.sounds.len(),
+            slots,
+            free
+        );
+        let mut head = row![
+            column![
+                form::title(theme, "Soundboard"),
+                text(subtitle).size(13).color(theme.secondary),
+            ]
+            .spacing(4)
+            .width(Length::Fill),
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center);
+        if rules.manage || rules.create {
+            head = head.push(action(
+                theme,
+                "Upload Sound",
+                Kind::Primary,
+                (!page.full()).then(|| sound(SoundInput::Upload)),
+            ));
+        }
+        let mut parts: Vec<Element<'a, Message>> = vec![
+            head.into(),
+            form::note(
+                theme,
+                "Upload MP3 or OGG sounds under 512 KB for members to play in voice channels.",
+            ),
+        ];
+        if page.sounds.is_empty() {
+            parts.push(
+                container(
+                    text("No soundboard sounds yet.")
+                        .size(14)
+                        .color(theme.muted),
+                )
+                .padding([12, 0])
+                .into(),
+            );
+        } else {
+            let mut list = column![].spacing(8).width(Length::Fill);
+            for item in &page.sounds {
+                let can_edit = rules.may_change(item.user_id.as_deref());
+                list = list.push(self.sound_row(item, can_edit));
+            }
+            parts.push(list.into());
+        }
+        column(parts).spacing(16).width(Length::Fill).into()
+    }
+
+    fn sound_row(self, item: &'a ServerSound, can_edit: bool) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        let badge: Element<'a, Message> = match item.form.emoji_name.as_deref() {
+            Some(emoji) if item.emoji_id.is_none() => text(emoji).size(20).color(theme.text).into(),
+            _ => self
+                .cx
+                .look
+                .glyph(Icon::Soundboard, 18, theme.secondary)
+                .into(),
+        };
+        let mut title = row![
+            text(item.form.name.as_str())
+                .size(15)
+                .font(SEMIBOLD)
+                .color(if item.available {
+                    theme.text
+                } else {
+                    theme.muted
+                })
+                .wrapping(text::Wrapping::None),
+            text(format!("{}%", item.form.volume_pct))
+                .size(12)
+                .color(theme.muted),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        if !item.available {
+            title = title.push(text("Unavailable").size(12).color(theme.danger));
+        }
+        let mut left = row![
+            container(badge)
+                .center_x(32)
+                .center_y(32)
+                .style(move |_| rounded(theme.raised, 8)),
+            container(title).width(Length::Fill).clip(true),
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center)
+        .width(Length::Fill);
+        if let Some(uploader) = &item.user {
+            left = left.push(
+                row![
+                    face(self.cx, &uploader.avatar, &uploader.name, UPLOADER),
+                    text(uploader.name.as_str())
+                        .size(13)
+                        .color(theme.secondary)
+                        .wrapping(text::Wrapping::None),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            );
+        }
+        let mut line = row![left].spacing(10).align_y(Alignment::Center);
+        if can_edit {
+            let icon_btn = |icon: Icon, msg: Message| {
+                button(
+                    self.cx
+                        .look
+                        .glyph(icon, 16, theme.secondary)
+                        .boxed(BUTTON as u32),
+                )
+                .padding(0)
+                .width(BUTTON)
+                .height(BUTTON)
+                .on_press(msg)
+                .style(lit_style(Some(theme.raised), theme.active, 6.0))
+            };
+            line = line
+                .push(icon_btn(
+                    Icon::Pencil,
+                    sound(SoundInput::Edit(item.id.clone())),
+                ))
+                .push(icon_btn(
+                    Icon::X,
+                    sound(SoundInput::Delete(item.id.clone())),
+                ));
+        }
+        let (ground, edge) = (theme.sidebar, theme.line);
+        container(line)
+            .padding(Padding::new(10.0).left(12).right(12))
+            .width(Length::Fill)
+            .style(move |_| crate::style::outlined(ground, edge, 8.0))
+            .into()
+    }
+
+    pub(super) fn soundboard_dialog(
+        self,
+        page: &'a SoundboardPage,
+    ) -> Option<Element<'a, Message>> {
+        let draft = page.draft.as_ref()?;
+        let theme = self.cx.look.theme;
+        let editing = draft.editing.is_some();
+        let saving = draft.saving;
+        let reading = draft.reading.is_some();
+        let mut body = column![
+            text(if editing {
+                "Edit Sound"
+            } else {
+                "Upload Sound"
+            })
+            .size(20)
+            .font(BOLD)
+            .color(theme.text),
+        ]
+        .spacing(14)
+        .padding(16);
+
+        if !editing {
+            let has_file = draft.file.is_some();
+            let file_note = if reading {
+                "Reading audio file..."
+            } else if has_file {
+                draft.file_name.as_str()
+            } else {
+                "Choose an MP3 or OGG file (512 KB max)"
+            };
+            body = body.push(
+                column![
+                    form::heading(theme, "FILE"),
+                    row![
+                        container(
+                            text(file_note)
+                                .size(13)
+                                .color(if has_file {
+                                    theme.text
+                                } else {
+                                    theme.secondary
+                                })
+                                .wrapping(text::Wrapping::None),
+                        )
+                        .width(Length::Fill)
+                        .clip(true),
+                        action(
+                            theme,
+                            "Browse",
+                            Kind::Plain,
+                            (!saving && !reading).then(|| message(Settings::PickSound)),
+                        ),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                ]
+                .spacing(6),
+            );
+        }
+
+        let mut name_field = form::entry(theme, "sound-name", "e.g.: Airhorn", &draft.form.name);
+        if !saving {
+            name_field = name_field
+                .on_input(|typed| sound(SoundInput::Name(typed)))
+                .on_submit(sound(SoundInput::Save));
+        }
+        body = body.push(column![form::heading(theme, "SOUND NAME"), name_field].spacing(6));
+
+        let volume_pct = draft.form.volume_pct;
+        let volume_slider = slider(0u8..=100, volume_pct, move |value| {
+            if saving {
+                Message::Nothing
+            } else {
+                sound(SoundInput::Volume(value))
+            }
+        });
+        body = body.push(
+            column![
+                row![
+                    form::heading(theme, "SOUND VOLUME"),
+                    Space::new().width(Length::Fill),
+                    text(format!("{volume_pct}%"))
+                        .size(13)
+                        .font(SEMIBOLD)
+                        .color(theme.text),
+                ]
+                .align_y(Alignment::Center),
+                volume_slider,
+            ]
+            .spacing(6),
+        );
+
+        let emoji_value = draft.form.emoji_name.as_deref().unwrap_or("");
+        let mut emoji_field = form::entry(theme, "sound-emoji", "Optional emoji", emoji_value);
+        if !saving {
+            emoji_field = emoji_field
+                .on_input(|typed| sound(SoundInput::Emoji(typed)))
+                .on_submit(sound(SoundInput::Save));
+        }
+        body = body.push(column![form::heading(theme, "RELATED EMOJI"), emoji_field].spacing(6));
+
+        if let Some(error) = &draft.error {
+            body = body.push(form::error(theme, error.as_str()));
+        }
+
+        let buttons = row![
+            Space::new().width(Length::Fill),
+            action(
+                theme,
+                "Cancel",
+                Kind::Ghost,
+                (!saving).then(|| sound(SoundInput::Cancel)),
+            ),
+            action(
+                theme,
+                if saving {
+                    "Saving..."
+                } else if editing {
+                    "Save"
+                } else {
+                    "Upload"
+                },
+                Kind::Primary,
+                draft.ready().then(|| sound(SoundInput::Save)),
+            ),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        body = body.push(buttons);
+
+        let outside = if saving {
+            Message::Nothing
+        } else {
+            sound(SoundInput::Cancel)
+        };
+        Some(crate::theme_art::panel_dialog(
+            self.cx,
+            scroll_view(body).style(scrollbar(theme)),
+            SOUND_DIALOG,
+            None,
+            outside,
+        ))
+    }
+}
