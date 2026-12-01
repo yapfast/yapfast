@@ -21,8 +21,12 @@ pub enum SoundInput {
     Emoji(String),
     PickFile(PathBuf),
     Save,
+    /// Closes the open dialog: Delete's question, else the form.
     Cancel,
+    /// The X on a sound's row: asks first, as Discord's client does.
     Delete(String),
+    /// Delete in that question.
+    ConfirmDelete,
 }
 
 /// The Upload / Edit Sound form while it's open.
@@ -58,6 +62,8 @@ pub struct SoundboardPage {
     pub sounds: Vec<ServerSound>,
     pub settings: GuildSettings,
     pub draft: Option<SoundDraft>,
+    /// The sound Delete asks about, by id.
+    pub confirm: Option<String>,
     pending: usize,
 }
 
@@ -67,6 +73,7 @@ impl SoundboardPage {
             sounds,
             settings,
             draft: None,
+            confirm: None,
             pending: 0,
         }
     }
@@ -81,6 +88,10 @@ impl SoundboardPage {
 
     pub fn full(&self) -> bool {
         self.free() == 0
+    }
+
+    pub fn sound(&self, id: &str) -> Option<&ServerSound> {
+        self.sounds.iter().find(|sound| sound.id == id)
     }
 
     fn answered(&mut self, sounds: Option<Vec<ServerSound>>) {
@@ -177,7 +188,9 @@ impl Application {
                 return vec![];
             }
             SoundInput::Cancel => {
-                if !saving {
+                if page.confirm.is_some() {
+                    page.confirm = None;
+                } else if !saving {
                     page.draft = None;
                 }
                 return vec![];
@@ -217,6 +230,15 @@ impl Application {
                 }
             }
             SoundInput::Delete(id) => {
+                if owner(page, &id).is_some_and(|owner| may_change(owner.as_deref())) {
+                    page.confirm = Some(id);
+                }
+                return vec![];
+            }
+            SoundInput::ConfirmDelete => {
+                let Some(id) = page.confirm.take() else {
+                    return vec![];
+                };
                 if !owner(page, &id).is_some_and(|owner| may_change(owner.as_deref())) {
                     return vec![];
                 }

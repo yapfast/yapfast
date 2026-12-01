@@ -633,14 +633,16 @@ fn soundboard_settings_uploads_edits_and_deletes_respecting_permissions() {
     assert!(app.state.server_settings.as_ref().unwrap().immediate());
 
     // Cannot edit or delete someone else's sound without Manage Expressions.
+    let page = |app: &Application| match app.state.server_settings.as_ref().unwrap().page.as_ref() {
+        Some(SettingsPage::Soundboard(page)) => page.clone(),
+        _ => panic!("Soundboard is open"),
+    };
     assert!(
         app.dispatch(Action::Soundboard(SoundInput::Edit("11".into())))
             .is_empty()
     );
-    assert!(
-        app.dispatch(Action::Soundboard(SoundInput::Delete("11".into())))
-            .is_empty()
-    );
+    app.dispatch(Action::Soundboard(SoundInput::Delete("11".into())));
+    assert_eq!(page(&app).confirm, None, "not hers to delete");
 
     // Can edit her own sound.
     app.dispatch(Action::Soundboard(SoundInput::Edit("10".into())));
@@ -701,8 +703,20 @@ fn soundboard_settings_uploads_edits_and_deletes_respecting_permissions() {
         sounds: Some(vec![sound("10", "Chime", "1"), sound("11", "Theirs", "2")]),
     });
 
-    // Deleting her own sound removes it optimistically and sends Delete.
-    let effects = app.dispatch(Action::Soundboard(SoundInput::Delete("10".into())));
+    // Deleting her own sound asks first, as Discord's client does; Cancel
+    // keeps it.
+    assert!(
+        app.dispatch(Action::Soundboard(SoundInput::Delete("10".into())))
+            .is_empty()
+    );
+    assert_eq!(page(&app).confirm.as_deref(), Some("10"));
+    app.dispatch(Action::Soundboard(SoundInput::Cancel));
+    assert_eq!(page(&app).confirm, None);
+    assert_eq!(page(&app).sounds.len(), 2);
+    // Delete in the question removes it at once and sends Delete.
+    app.dispatch(Action::Soundboard(SoundInput::Delete("10".into())));
+    let effects = app.dispatch(Action::Soundboard(SoundInput::ConfirmDelete));
+    assert_eq!(page(&app).sounds.len(), 1);
     assert!(matches!(
         effects.as_slice(),
         [Effect::Backend(Command::Discord(DiscordCommand::SoundboardAdmin {

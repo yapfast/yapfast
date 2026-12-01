@@ -1,5 +1,6 @@
 //! Soundboard in a Discord server's settings: lists the server's sounds with
-//! their emoji, volume and uploader, and opens the Upload / Edit Sound dialog.
+//! their emoji, volume and uploader, opens the Upload / Edit Sound dialog,
+//! and asks before deleting one.
 
 use iced::{
     Alignment, Element, Length, Padding, Size,
@@ -25,6 +26,7 @@ use crate::{
 const UPLOADER: f32 = 24.0;
 const BUTTON: f32 = 30.0;
 const SOUND_DIALOG: f32 = 480.0;
+const CONFIRM_DIALOG: f32 = 440.0;
 const EMOJI: f32 = 20.0;
 
 fn sound(input: SoundInput) -> Message {
@@ -200,10 +202,14 @@ impl<'a> View<'a> {
             .into()
     }
 
+    /// Delete's question, or the Upload / Edit Sound dialog.
     pub(super) fn soundboard_dialog(
         self,
         page: &'a SoundboardPage,
     ) -> Option<Element<'a, Message>> {
+        if let Some(id) = &page.confirm {
+            return Some(self.sound_confirm(page, id));
+        }
         let draft = page.draft.as_ref()?;
         let theme = self.cx.look.theme;
         let editing = draft.editing.is_some();
@@ -343,5 +349,47 @@ impl<'a> View<'a> {
             None,
             outside,
         ))
+    }
+
+    /// What Discord's client asks before deleting a sound.
+    fn sound_confirm(self, page: &'a SoundboardPage, id: &str) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        let name = page.sound(id).map_or("", |sound| sound.form.name.as_str());
+        let body = column![
+            text(format!("Delete '{name}'"))
+                .size(20)
+                .font(BOLD)
+                .color(theme.text),
+            text(format!(
+                "Are you sure you want to delete {name}? This action cannot be undone."
+            ))
+            .size(15)
+            .color(theme.secondary),
+            row![
+                Space::new().width(Length::Fill),
+                action(
+                    theme,
+                    "Cancel",
+                    Kind::Ghost,
+                    Some(sound(SoundInput::Cancel))
+                ),
+                action(
+                    theme,
+                    "Delete",
+                    Kind::Danger,
+                    Some(sound(SoundInput::ConfirmDelete)),
+                ),
+            ]
+            .spacing(8),
+        ]
+        .spacing(12)
+        .padding(16);
+        crate::theme_art::panel_dialog(
+            self.cx,
+            body,
+            CONFIRM_DIALOG,
+            None,
+            sound(SoundInput::Cancel),
+        )
     }
 }

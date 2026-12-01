@@ -340,7 +340,7 @@ fn dialog_cancel(core: Option<&ServerSettings>) -> Option<Event> {
         SettingsPage::Stickers(page) if page.draft.is_some() => {
             Some(Event::Sticker(StickerInput::Cancel))
         }
-        SettingsPage::Soundboard(page) if page.draft.is_some() => {
+        SettingsPage::Soundboard(page) if page.confirm.is_some() || page.draft.is_some() => {
             Some(Event::Soundboard(SoundInput::Cancel))
         }
         _ => None,
