@@ -104,10 +104,11 @@ pub use server_settings::{
     MEMBER_SORTS, MEMBERS_CHUNK, MemberInput, MembersPage, MfaRule, Ownership, OwnershipInput,
     PAUSE_HOURS, Page as SettingsPage, PermissionGroup, PermissionInfo, PermissionLock,
     ProfilePage, ROLE_COLORS, ROLE_NAME_LIMIT, ROLE_PERMISSIONS, RoleConfirm, RoleDraft, RoleInput,
-    RoleLock, RoleRules, RoleTab, RolesPage, SETUP_TIPS, STICKER_DESCRIPTION_LIMIT,
-    STICKER_NAME_LIMIT, SafetyChoice, SafetyPage, SecurityDraft, ServerSettings, SettingsChoice,
-    SettingsText, SettingsToggle, StickerCard, StickerDraft, StickerInput, StickersPage,
-    TransferAsk, WELCOME, WELCOME_STICKER, emoji_name,
+    RoleLock, RoleRules, RoleTab, RolesPage, SETUP_TIPS, SOUND_NAME_LIMIT, SOUNDBOARD_SLOTS,
+    STICKER_DESCRIPTION_LIMIT, STICKER_NAME_LIMIT, SafetyChoice, SafetyPage, SecurityDraft,
+    ServerSettings, SettingsChoice, SettingsText, SettingsToggle, SoundDraft, SoundInput,
+    SoundboardPage, StickerCard, StickerDraft, StickerInput, StickersPage, TransferAsk, WELCOME,
+    WELCOME_STICKER, emoji_name,
 };
 pub use slash::{CommandDraft, CommandRow, OptionDraft};
 pub use stickers::{
@@ -2487,6 +2488,8 @@ pub enum Action {
     Emoji(EmojiInput),
     /// Something done on Stickers in a server's settings.
     Stickers(StickerInput),
+    /// Something done on Soundboard in a server's settings.
+    Soundboard(SoundInput),
     /// Something done on Members in a server's settings.
     Members(MemberInput),
     /// Something done in Delete Server's or Transfer Ownership's dialog.
@@ -3052,6 +3055,7 @@ fn pictures_on_screen<'a>(
                     server_settings::Page::Engagement(_)
                     | server_settings::Page::Emoji(_)
                     | server_settings::Page::Stickers(_)
+                    | server_settings::Page::Soundboard(_)
                     | server_settings::Page::Members(_)
                     | server_settings::Page::Roles(_)
                     | server_settings::Page::Invites(_)
@@ -4355,6 +4359,7 @@ impl Application {
             Action::Roles(input) => self.role_input(input),
             Action::Emoji(input) => self.emoji_input(input),
             Action::Stickers(input) => self.sticker_input(input),
+            Action::Soundboard(input) => self.soundboard_input(input),
             Action::Members(input) => self.member_input(input),
             Action::Ownership(input) => self.ownership_input(input),
             Action::Invites(input) => self.invite_input(input),
@@ -5200,6 +5205,13 @@ impl Application {
                 stickers,
             } => self.stickers_changed(server, form, result, stickers),
             Event::ServerStickers { server, stickers } => self.server_stickers(server, stickers),
+            Event::SoundboardChanged {
+                server,
+                form,
+                result,
+                sounds,
+            } => self.soundboard_changed(server, form, result, sounds),
+            Event::ServerSoundFile { path, result } => self.server_sound_file(path, result),
             Event::ServerBan {
                 server,
                 ban,

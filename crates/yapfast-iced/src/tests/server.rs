@@ -1057,6 +1057,47 @@ fn a_name_begun_in_another_emojis_row_sends_only_the_row_left() {
 }
 
 #[test]
+fn soundboard_settings_lists_and_opens_upload_dialog() {
+    use yapfast_core::chat::{GuildSettings, ServerSound, SoundForm};
+
+    let (mut app, _folder) = discord_server(permission::MANAGE_GUILD_EXPRESSIONS, |_, _| {});
+    open_settings(&mut app);
+    interact(&mut app, |ui| {
+        ui.click("Soundboard").expect("Soundboard nav item");
+    });
+    load(
+        &mut app,
+        SettingsSection::Soundboard,
+        ServerSettingsPage::Soundboard {
+            sounds: vec![ServerSound {
+                id: "50".into(),
+                form: SoundForm {
+                    name: "Airhorn".into(),
+                    volume_pct: 90,
+                    emoji_name: Some("📯".into()),
+                },
+                emoji_id: None,
+                emoji_picture: None,
+                available: true,
+                user_id: Some("1".into()),
+                user: None,
+            }],
+            settings: GuildSettings::default(),
+        },
+    );
+    assert!(shows(&app, "Soundboard"));
+    assert!(shows(&app, "7 Slots of 8 available"));
+    assert!(shows(&app, "Airhorn"));
+
+    interact(&mut app, |ui| {
+        ui.click("Upload Sound").expect("Upload Sound button");
+    });
+    assert!(shows(&app, "SOUND NAME"));
+    assert!(shows(&app, "SOUND VOLUME"));
+    assert!(shows(&app, "Browse"));
+}
+
+#[test]
 fn server_privacy_dialog_opens_from_menu_and_saves_toggles() {
     use yapfast_core::chat::{Command, DiscordCommand, ServerPrivacy};
 
