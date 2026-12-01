@@ -360,6 +360,7 @@ using another plugin's button, is no gesture for this one.
 | `servers.arrange` | `servers.arrange` |
 | `ui.open_invite` | none, and a recent user gesture |
 | `voice.leave` | `voice.control` |
+| `ui.mark_place` | Nothing for `badges` and a `tooltip`; `ui.modify` to hide, rename, picture, dot, tint or order; an `https://` `icon` off Discord's CDN also needs `images.web` and its host in `network` |
 | `ui.mark_row`, `ui.clear_rows` | `channels.decorate` |
 | `voice.hide_video` | `voice.control` |
 | `composer.reply_ping` | `messages.intercept` |
