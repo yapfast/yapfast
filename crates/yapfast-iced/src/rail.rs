@@ -678,6 +678,16 @@ pub fn server_initials(name: &str) -> String {
     if shown.is_empty() { "?".into() } else { shown }
 }
 
+/// The letters' size on a tile `side` px across, as Discord's server list
+/// sizes a tile's acronym on its 40 px tile by how many letters it has: 18
+/// px for one or two, 16 for three or four, 14 for five, 12 for six and 10
+/// past that.
+fn acronym_size(letters: &str, side: f32) -> f32 {
+    const SIZES: [f32; 7] = [18.0, 18.0, 16.0, 16.0, 14.0, 12.0, 10.0];
+    let count = letters.chars().count().max(1);
+    SIZES[(count - 1).min(SIZES.len() - 1)] * side / TILE
+}
+
 /// A tile's letters: a server's initials, a DM's first letter.
 fn tile_initials(item: &RailItem) -> String {
     match item.kind {
@@ -1979,7 +1989,7 @@ impl<'a> View<'a> {
             return crate::theme_art::card_ground(
                 container(
                     text(tile_initials(item))
-                        .size(16)
+                        .size(acronym_size(&tile_initials(item), width.min(height)))
                         .font(theme.font("body", MEDIUM))
                         .color(ink),
                 )
@@ -2010,7 +2020,7 @@ impl<'a> View<'a> {
             };
             let face = container(
                 text(tile_initials(item))
-                    .size(16)
+                    .size(acronym_size(&tile_initials(item), width.min(height)))
                     .font(font)
                     .color(crate::style::faded(ink, opacity)),
             )
@@ -2030,7 +2040,9 @@ impl<'a> View<'a> {
         } else {
             theme.surface_paint("raised")
         };
-        container(text(tile_initials(item)).size(16).font(font).color(ink))
+        let letters = tile_initials(item);
+        let size = acronym_size(&letters, width.min(height));
+        container(text(letters).size(size).font(font).color(ink))
             .center_x(width)
             .center_y(height)
             .style(move |_| {
@@ -2944,6 +2956,16 @@ impl<'a> View<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tiles_letters_shrink_as_discords_acronyms_do() {
+        assert_eq!(acronym_size("C", TILE), 18.0);
+        assert_eq!(acronym_size("CC", TILE), 18.0);
+        assert_eq!(acronym_size("C2S", TILE), 16.0);
+        assert_eq!(acronym_size("ABCDE", TILE), 14.0);
+        assert_eq!(acronym_size("ABCDEFGH", TILE), 10.0);
+        assert_eq!(acronym_size("C2S", 2.0 * TILE), 32.0);
+    }
 
     fn item(id: String, kind: Kind) -> RailItem {
         RailItem {
