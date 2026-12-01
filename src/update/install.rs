@@ -555,7 +555,7 @@ mod tests {
                 asset("Yapfast-0.4.1-x86_64.AppImage"),
                 asset("Yapfast-0.4.1-x86_64.AppImage.zsync"),
                 asset("Yapfast-0.4.1-aarch64.AppImage"),
-                asset("Yapfast-0.4.1-windows-arm64.msi"),
+                asset("Yapfast-0.4.1-windows-arm64.zip"),
                 asset("Yapfast-0.4.1-windows-x64-setup.exe"),
                 asset("Yapfast-0.4.1-windows-x64.zip"),
                 asset("SHA256SUMS.txt"),
