@@ -7,7 +7,8 @@
 
 use super::*;
 use crate::chat::{
-    ChannelKind, ChannelOverwrite, ChannelSettings, OverwriteChange, Permission, RoleMember,
+    ChannelKind, ChannelOverwrite, ChannelSettings, MarkKind, OverwriteChange, Permission,
+    RoleMember,
 };
 
 mod overwrites;
@@ -40,8 +41,12 @@ pub struct ChannelSettingsScreen {
     pub kind: ChannelKind,
     pub section: ChannelSection,
     /// Overview's settings as Discord has them, and the draft; none while
-    /// Discord sends a text channel's.
+    /// Discord sends the channel's settings.
     pub overview: Option<(ChannelSettings, ChannelSettings)>,
+    /// Overview offers Region Override: a voice channel's, not a stage's,
+    /// as Discord's client has it.
+    pub region_override: bool,
+    pub region_picker: bool,
     pub permissions: Overwrites,
     /// Discord is taking a change.
     pub saving: bool,
@@ -60,6 +65,8 @@ pub enum ChannelInput {
     Topic(String),
     Slowmode(u32),
     Nsfw(bool),
+    ToggleRegionPicker,
+    Region(Option<String>),
     /// Shows a role's or member's overwrite, by its id.
     Select(String),
     /// Sets a permission, by its bit number, in the shown overwrite.
@@ -178,20 +185,26 @@ impl Application {
             .channel_sections(&room)
             .contains(&ChannelSection::Overview);
         let original = self.snapshot_overwrites(&room).unwrap_or_default();
+        let region_override = kind == ChannelKind::Voice
+            && !self
+                .state
+                .rooms
+                .iter()
+                .any(|known| known.id == room && known.mark.kind == MarkKind::Stage);
         let mut screen = ChannelSettingsScreen {
             room: room.clone(),
             server,
             kind,
             section,
             overview: None,
+            region_override,
+            region_picker: false,
             permissions: Overwrites::new(original, self.everyone_of(&room)),
             saving: false,
             error: None,
             nudge: 0,
         };
-        // Only a text channel has more than a name to load, and only for
-        // Overview.
-        let load = overview && kind == ChannelKind::Text;
+        let load = overview && kind != ChannelKind::Category;
         if !load {
             let settings = ChannelSettings {
                 name: self.channel_title(&room),
@@ -204,7 +217,10 @@ impl Application {
         let mut effects = vec![];
         if load {
             effects.push(Effect::Backend(Command::Discord(
-                DiscordCommand::ChannelSettings { room: room.clone() },
+                DiscordCommand::ChannelSettings {
+                    room: room.clone(),
+                    voice: region_override,
+                },
             )));
         }
         if !names.is_empty() {
@@ -512,6 +528,7 @@ impl Application {
                     screen.nudge = screen.nudge.wrapping_add(1);
                     return vec![];
                 }
+                screen.region_picker = false;
                 screen.section = section;
                 screen.error = None;
             }
@@ -535,6 +552,24 @@ impl Application {
             ChannelInput::Nsfw(on) => {
                 if let Some((_, draft)) = &mut screen.overview {
                     draft.nsfw = on;
+                }
+            }
+            ChannelInput::ToggleRegionPicker => {
+                if !screen.saving && screen.region_override {
+                    screen.region_picker = !screen.region_picker;
+                }
+            }
+            ChannelInput::Region(region) => {
+                screen.region_picker = false;
+                if !screen.saving
+                    && screen.region_override
+                    && sections.contains(&ChannelSection::Overview)
+                    && let Some((_, draft)) = &mut screen.overview
+                    && region
+                        .as_ref()
+                        .is_none_or(|id| draft.voice_regions.iter().any(|known| known.id == *id))
+                {
+                    draft.rtc_region = region;
                 }
             }
             ChannelInput::Select(id) => {
@@ -724,12 +759,19 @@ impl Application {
         }
         let room = screen.room.clone();
         if let Some(settings) = screen.overview_change() {
+            let change_region = screen.region_override
+                && screen
+                    .overview
+                    .as_ref()
+                    .is_some_and(|(original, _)| original.rtc_region != settings.rtc_region);
+            screen.region_picker = false;
             screen.saving = true;
             screen.error = None;
             return vec![Effect::Backend(Command::Discord(
                 DiscordCommand::EditChannel {
                     room,
                     kind: screen.kind,
+                    change_region,
                     settings: Box::new(settings),
                 },
             ))];
@@ -746,7 +788,7 @@ impl Application {
         vec![]
     }
 
-    /// Takes a text channel's settings for Overview, if they're open.
+    /// Takes a channel's settings for Overview, if they're open.
     pub(super) fn channel_settings_loaded(
         &mut self,
         room: &str,
