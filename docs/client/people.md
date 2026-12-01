@@ -179,7 +179,8 @@ member list, the DMs, and the lists still to come build on it.
   20 px short of the right, with a message button and a kebab that opens
   their menu; a click opens their DM, a right click their menu. Only
   the rows in view are built. In a window wider than 1200 px,
-  Active Now (`active_now.rs`) stands beside it: friends together in a
+  Active Now (`active_now.rs`) stands beside it, in a column 30% of the
+  page wide, from 360 to 420 px: friends together in a
   voice channel, in one game party, or each doing something Discord can
   name, a card each, made as Discord's `NowPlayingViewStore` makes them,
   only while the list shows and has that room (narrower, none are made,
