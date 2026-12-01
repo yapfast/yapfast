@@ -242,6 +242,13 @@ impl App {
         if crate::window_bar::mentions_sync(self) && self.inbox.is_some() {
             crate::window_bar::inbox_sync(self);
         }
+        // The Unreads tab's messages as they come, and let go of once it
+        // closes.
+        if self.inbox.as_ref().is_some_and(|inbox| inbox.waiting > 0)
+            || (self.inbox.is_none() && !self.client.state().unreads.is_empty())
+        {
+            crate::window_bar::inbox_sync(self);
+        }
         let state = self.client.state();
         // The DM search's filter is the DM home's: it goes as the rail
         // goes to a server, or back home.

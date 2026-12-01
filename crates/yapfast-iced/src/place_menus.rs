@@ -220,10 +220,16 @@ fn place_menu(
 /// The header's bell: the open channel's mute and levels, under the
 /// button.
 pub fn open_bell(app: &mut App, at: Point) -> Task<Message> {
-    let core = &app.client.app;
-    let Some(room) = core.state.selected.clone() else {
+    let Some(room) = app.client.app.state.selected.clone() else {
         return Task::none();
     };
+    open_bell_for(app, room, at)
+}
+
+/// A channel's mute and levels at `at`, as the header's bell and the
+/// inbox's Notification Settings open them.
+pub fn open_bell_for(app: &mut App, room: String, at: Point) -> Task<Message> {
+    let core = &app.client.app;
     let Some(settings) = core.notifications(&room) else {
         return Task::none();
     };

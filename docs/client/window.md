@@ -138,8 +138,20 @@ own, which a stream hands to the event loop as messages; nothing polls.
   again to take the change. The bar holds Back and Forward through the
   conversations visited (16 px arrows in 24 px boxes), the place's name
   (on the Friends page "Friends", with the people icon), the Inbox
-  (Unreads, the rooms the core knows with unread messages, a click going
-  there; Mentions, the messages that pinged this account as cards, a
+  (560 px wide and at most 70% of the window's height, as Discord's; its
+  head the inbox icon, "Inbox", Mark All as Read or the Filter button and
+  View Friend Requests over the Unreads and Mentions tabs, underlined in the
+  accent while chosen. Unreads, the rooms with unread messages in
+  Discord's order, each under a header with its server's icon, its name and
+  "Server › Category", Notification Settings, Mark As Read (Ctrl+Z brings
+  the last one back) and a fold kept as `inbox_folded` in `layout.json`, and
+  its unread messages themselves, the oldest 25, each lit with Jump under
+  the pointer and "View all unreads" when there are more; the rooms near
+  the top are asked for as it opens and more as it's scrolled, see
+  [Unread messages in the inbox](../discord/messages.md#unread-messages-in-the-inbox);
+  Up and Down go from room to room, Enter opens one, Left and Right fold
+  it, and Ctrl+Shift+E marks the top one read; Mentions, the messages that
+  pinged this account as cards, a
   click jumping to the message, then the rooms with mentions but no
   message at hand, with Discord's Filter button at the head's right, whose
   menu shows over the inbox; see

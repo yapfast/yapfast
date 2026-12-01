@@ -31,7 +31,7 @@ use crate::{
     fonts::BOLD,
     pictures::{Face, GroupIcon, Icon, room_group_icon},
     style::{faded, scrollbar},
-    widgets::{Hover, Rows},
+    widgets::Hover,
 };
 
 /// The bar's height, which moves the window's content down.
@@ -45,12 +45,14 @@ pub const SLIM: f32 = 22.0;
 const CAPTION: f32 = 36.0;
 const CAPTION_GLYPH: u32 = 10;
 
-/// The inbox popout's width and tallest height, as Discord's.
-const INBOX_WIDTH: f32 = 440.0;
-const INBOX_MOST: f32 = 560.0;
+/// The inbox popout's width and its least, as Discord's (`container`
+/// in its inbox's styles: 560 px, at least 480), and the share of the
+/// window's height it takes at most (70%).
+const INBOX_WIDTH: f32 = 560.0;
+const INBOX_LEAST: f32 = 480.0;
+const INBOX_TALL: f32 = 0.7;
+const INBOX_MOST: f32 = 720.0;
 const INBOX_ROW: f32 = 56.0;
-/// Round the inbox's rows.
-const INBOX_PAD: f32 = 4.0;
 
 /// Where Discord's help opens.
 const HELP: &str = "https://support.discord.com";
@@ -97,7 +99,19 @@ pub enum Event {
         room: String,
         item: String,
     },
-    InboxScrolled(crate::sync::Scroll),
+    /// The open tab's list scrolled: where it is, and whether it's near its
+    /// foot, where the Unreads tab asks for more.
+    InboxScrolled(crate::sync::Scroll, bool),
+    /// A room's Notification Settings, Mark As Read and fold in the
+    /// Unreads tab.
+    InboxBell(String),
+    InboxMarkRead(String),
+    InboxFold(String),
+    /// Mark All as Read: pressed (`None`), which asks first unless Shift is
+    /// held, then the question's answer.
+    InboxMarkAll(Option<bool>),
+    /// The head's View Friend Requests.
+    InboxFriendRequests,
     CloseInbox,
     Help,
     /// The bar pressed, the pointer moved on it, the button let go.
@@ -143,16 +157,62 @@ impl Tab {
     }
 }
 
-/// The inbox popout while it's open: its tab, its rows, and the Mentions
-/// tab's message cards and rooms with mentions but no message kept.
+/// The inbox popout while it's open: its tab, the Unreads tab's rooms and
+/// their messages, and the Mentions tab's message cards and rooms with
+/// mentions but no message kept.
 #[derive(Default)]
 pub struct Inbox {
     pub tab: Tab,
     pub rows: Vec<InboxRow>,
     pub mentions: Vec<MentionRow>,
     pub more: Vec<InboxRow>,
-    /// Its list's viewport: only the rows near it are built.
+    /// Its list's viewport.
     pub scroll: crate::sync::Scroll,
+    /// Where each tab's list was scrolled to, which switching back to it
+    /// keeps.
+    pub offsets: [f32; 2],
+    /// The Unreads tab's rooms, in Discord's order, and the messages of
+    /// those that came, laid out once.
+    pub blocks: Vec<crate::unreads::Block>,
+    pub shown: std::collections::HashMap<String, crate::unreads::Shown>,
+    /// How many of `blocks` were asked for, and how many of those are on
+    /// their way. A room's messages are asked for once while the tab is
+    /// open: as Discord's, those that come after are left for the next.
+    pub asked: usize,
+    pub waiting: usize,
+    /// The rooms folded, as `layout.json` keeps them.
+    pub folded: std::collections::HashSet<String>,
+    /// The room the keyboard is on, by its place in `blocks`.
+    pub focus: Option<usize>,
+    /// Mark All as Read's question shows.
+    pub confirm_all: bool,
+    /// The rooms marked read here, each with the item it was read up to
+    /// then: it stays out of the list until Discord says it's read up to
+    /// another (a new message after it).
+    pub read: std::collections::HashMap<String, Option<String>>,
+    /// The rooms marked read here, the last last, for Ctrl+Z: each room,
+    /// the item it was read up to before, and its mentions.
+    pub undo: Vec<(String, String, u64)>,
+}
+
+/// The tabs' lists' scrollables.
+const UNREADS_LIST: &str = "inbox-unreads";
+const MENTIONS_LIST: &str = "inbox-mentions";
+
+impl Tab {
+    fn index(self) -> usize {
+        match self {
+            Tab::Unreads => 0,
+            Tab::Mentions => 1,
+        }
+    }
+
+    fn list(self) -> &'static str {
+        match self {
+            Tab::Unreads => UNREADS_LIST,
+            Tab::Mentions => MENTIONS_LIST,
+        }
+    }
 }
 
 /// One line of the inbox: a channel or conversation with something waiting.
@@ -415,6 +475,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 None => Some(Inbox {
                     tab: Tab::of(app.layout.inbox_tab.as_deref()),
                     scroll: crate::sync::Scroll::new(INBOX_MOST),
+                    folded: app.layout.inbox_folded.iter().cloned().collect(),
                     ..Inbox::default()
                 }),
             };
@@ -423,14 +484,63 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             Task::none()
         }
         Event::InboxTab(tab) => {
-            if let Some(inbox) = &mut app.inbox {
-                inbox.tab = tab;
-            }
+            let Some(inbox) = &mut app.inbox else {
+                return Task::none();
+            };
+            let was = inbox.tab;
+            inbox.offsets[was.index()] = inbox.scroll.offset;
+            inbox.tab = tab;
+            inbox.focus = None;
+            let offset = inbox.offsets[tab.index()];
+            inbox.scroll.offset = offset;
             app.layout.inbox_tab = Some(tab.key().into());
             crate::layout::store(app.client.root(), "inbox_tab", tab.key());
             fetch_mentions(app);
             inbox_sync(app);
+            // Back where it was on that tab.
+            iced::widget::operation::scroll_to(
+                tab.list(),
+                iced::widget::scrollable::AbsoluteOffset {
+                    x: None,
+                    y: Some(offset),
+                },
+            )
+        }
+        Event::InboxBell(room) => crate::place_menus::open_bell_for(app, room, app.pressed.get()),
+        Event::InboxMarkRead(room) => {
+            mark_read(app, &room);
             Task::none()
+        }
+        Event::InboxFold(room) => {
+            fold(app, &room, None);
+            Task::none()
+        }
+        Event::InboxMarkAll(None) if app.modifiers.shift() => {
+            mark_all_read(app);
+            Task::none()
+        }
+        Event::InboxMarkAll(None) => {
+            if let Some(inbox) = &mut app.inbox {
+                inbox.confirm_all = true;
+            }
+            Task::none()
+        }
+        Event::InboxMarkAll(Some(yes)) => {
+            if let Some(inbox) = &mut app.inbox {
+                inbox.confirm_all = false;
+            }
+            if yes {
+                mark_all_read(app);
+            }
+            Task::none()
+        }
+        Event::InboxFriendRequests => {
+            app.inbox = None;
+            app.client
+                .dispatch(yapfast_core::application::Action::OpenDmScreen(
+                    DmScreen::Requests,
+                ));
+            app.sync()
         }
         Event::MentionsFilter => open_filter_menu(app),
         Event::InboxOpen(room) => {
@@ -445,9 +555,14 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 .dispatch(yapfast_core::application::Action::JumpInRoom { room, item });
             app.sync()
         }
-        Event::InboxScrolled(scroll) => {
-            if let Some(inbox) = &mut app.inbox {
-                inbox.scroll = scroll;
+        Event::InboxScrolled(scroll, near_foot) => {
+            let Some(inbox) = &mut app.inbox else {
+                return Task::none();
+            };
+            inbox.scroll = scroll;
+            if near_foot && inbox.tab == Tab::Unreads && inbox.asked < inbox.blocks.len() {
+                ask_unreads(app, crate::unreads::ASK_MORE);
+                inbox_sync(app);
             }
             Task::none()
         }
@@ -606,11 +721,13 @@ fn open_filter_menu(app: &mut App) -> Task<Message> {
             ..MenuRow::plain(MenuAct::MentionsFilter, label).key(key)
         })
         .collect();
-    // The button's top left, in the inbox's head at the panel's right.
-    let right = app.window.width - 8.0 - INBOX_SIDE;
+    // The button's top left, in the inbox's title row, left of View
+    // Friend Requests at the panel's right.
+    let (width, panel) = inbox_place(app);
+    let right = panel.x + width - INBOX_SIDE - FILTER_BUTTON - 8.0;
     let at = Point::new(
         right - FILTER_MENU,
-        HEIGHT + 4.0 + (INBOX_HEAD - FILTER_BUTTON) / 2.0,
+        panel.y + INBOX_SIDE + (TITLE_ROW - FILTER_BUTTON) / 2.0,
     );
     app.win.menu = Some(
         Menu::new(at, rows)
@@ -637,10 +754,264 @@ pub fn change_filter(app: &mut App, key: &str, on: bool) {
     inbox_sync(app);
 }
 
-/// The inbox's head: its height, its padding at the sides, the Filter
-/// button's side and the filter menu's width.
-const INBOX_HEAD: f32 = 48.0;
+/// Asks for the messages of `more` rooms of the Unreads tab after those
+/// asked for already.
+fn ask_unreads(app: &mut App, more: usize) {
+    if let Some(inbox) = &mut app.inbox {
+        inbox.asked = (inbox.asked + more).min(inbox.blocks.len().max(inbox.asked));
+    }
+}
+
+/// The Unreads tab's rooms from the rooms' unread marks, the messages of
+/// those near its top asked for, and those that came laid out once.
+fn unreads_sync(app: &mut App) {
+    use yapfast_core::application::Action;
+    let mut blocks = crate::unreads::blocks(app);
+    let (mut shown, read, first) = {
+        let inbox = app.inbox.as_mut().expect("open");
+        let first = inbox.asked == 0;
+        (std::mem::take(&mut inbox.shown), inbox.read.clone(), first)
+    };
+    // A room marked read here stays out until Discord's read mark moves.
+    blocks.retain(|block| {
+        read.get(&block.room)
+            .is_none_or(|at| *at != block.last_read)
+    });
+    if first {
+        app.inbox.as_mut().expect("open").asked = crate::unreads::ASK_FIRST;
+    }
+    let asked = app.inbox.as_ref().expect("open").asked.min(blocks.len());
+    // First what to ask for: those never asked. Messages that come after
+    // aren't asked for again while the tab is open, as Discord's shows those
+    // up to the newest unread as it opened.
+    let ask: Vec<String> = {
+        let state = app.client.state();
+        blocks[..asked]
+            .iter()
+            .filter(|block| block.fetches && !state.unreads.contains_key(&block.room))
+            .map(|block| block.room.clone())
+            .collect()
+    };
+    if !ask.is_empty() {
+        app.client.dispatch(Action::LoadUnreads(ask));
+    }
+    // Then what came, laid out once; the preview's comes at once.
+    let state = app.client.state();
+    let mut waiting = 0;
+    let mut made = std::collections::HashMap::with_capacity(asked);
+    for block in &blocks[..asked] {
+        match state.unreads.get(&block.room) {
+            Some(Some(page)) => {
+                let kept = shown.remove(&block.room);
+                made.insert(block.room.clone(), crate::unreads::shown(app, page, kept));
+            }
+            Some(None) => waiting += 1,
+            None => {}
+        }
+    }
+    let inbox = app.inbox.as_mut().expect("open");
+    inbox.waiting = waiting;
+    inbox.shown = made;
+    let visible = crate::unreads::visible(&blocks, &inbox.shown, &inbox.folded).count();
+    // A short list asks for more by itself, as Discord's keeps loading:
+    // at once, as nothing may be on its way to sync again for.
+    let more = crate::unreads::wants_more(&blocks, inbox.asked, waiting, visible);
+    if more {
+        inbox.asked += crate::unreads::ASK_MORE;
+    }
+    if inbox.focus.is_some_and(|focus| focus >= blocks.len()) {
+        inbox.focus = None;
+    }
+    if blocks != inbox.blocks {
+        inbox.blocks = blocks;
+    }
+    if more {
+        unreads_sync(app);
+    }
+}
+
+/// Marks a room of the Unreads tab read, as its Mark As Read does: it
+/// leaves the list at once, and Ctrl+Z can bring it back.
+fn mark_read(app: &mut App, room: &str) {
+    use yapfast_core::application::Action;
+    let Some(listed) = app
+        .client
+        .state()
+        .rooms
+        .iter()
+        .find(|listed| listed.id == room)
+    else {
+        return;
+    };
+    let (last_read, mentions) = (listed.last_read.clone(), listed.mentions);
+    app.client.dispatch(Action::MarkRead(room.to_owned()));
+    if let Some(inbox) = &mut app.inbox {
+        inbox.read.insert(room.to_owned(), last_read.clone());
+        if let Some(last_read) = last_read {
+            inbox.undo.push((room.to_owned(), last_read, mentions));
+        }
+    }
+    inbox_sync(app);
+}
+
+/// Mark All as Read: every room the Unreads tab lists, loaded or not, as
+/// Discord's marks all unmuted channels read.
+fn mark_all_read(app: &mut App) {
+    use yapfast_core::application::Action;
+    let Some(inbox) = &app.inbox else {
+        return;
+    };
+    let rooms: Vec<(String, Option<String>)> = inbox
+        .blocks
+        .iter()
+        .map(|block| (block.room.clone(), block.last_read.clone()))
+        .collect();
+    for (room, _) in &rooms {
+        app.client.dispatch(Action::MarkRead(room.clone()));
+    }
+    if let Some(inbox) = &mut app.inbox {
+        inbox.read.extend(rooms);
+        inbox.undo.clear();
+        inbox.focus = None;
+    }
+    inbox_sync(app);
+}
+
+/// Ctrl+Z in the Unreads tab: the room marked read last is unread again
+/// from where it was.
+fn undo_mark_read(app: &mut App) -> bool {
+    use yapfast_core::application::Action;
+    let Some((room, last_read, mentions)) = app.inbox.as_mut().and_then(|inbox| inbox.undo.pop())
+    else {
+        return false;
+    };
+    if let Some(inbox) = &mut app.inbox {
+        inbox.read.remove(&room);
+    }
+    app.client.dispatch(Action::UndoMarkRead {
+        room,
+        last_read,
+        mentions,
+    });
+    inbox_sync(app);
+    true
+}
+
+/// Folds a room of the Unreads tab, or unfolds it, or toggles it with
+/// `to` none; `layout.json` keeps which are folded.
+fn fold(app: &mut App, room: &str, to: Option<bool>) {
+    let Some(inbox) = &mut app.inbox else {
+        return;
+    };
+    let folded = to.unwrap_or(!inbox.folded.contains(room));
+    if folded == inbox.folded.contains(room) {
+        return;
+    }
+    if folded {
+        inbox.folded.insert(room.to_owned());
+    } else {
+        inbox.folded.remove(room);
+    }
+    let mut kept: Vec<String> = inbox.folded.iter().cloned().collect();
+    kept.sort();
+    app.layout.inbox_folded.clone_from(&kept);
+    crate::layout::store(app.client.root(), "inbox_folded", kept);
+}
+
+/// Ctrl+Shift+E, as Discord's: the Unreads tab's top room that isn't
+/// folded is marked read, while the tab shows.
+pub fn mark_top(app: &mut App) -> Task<Message> {
+    if !inbox_shown(app) {
+        return Task::none();
+    }
+    let Some(inbox) = &app.inbox else {
+        return Task::none();
+    };
+    if inbox.tab != Tab::Unreads {
+        return Task::none();
+    }
+    let top = crate::unreads::visible(&inbox.blocks, &inbox.shown, &inbox.folded)
+        .find(|(_, block)| !inbox.folded.contains(&block.room))
+        .map(|(_, block)| block.room.clone());
+    if let Some(room) = top {
+        mark_read(app, &room);
+    }
+    Task::none()
+}
+
+/// The keys the Unreads tab takes while it shows, as Discord's list does:
+/// Up and Down go from room to room, Enter opens the one on, Left folds
+/// and Right unfolds it, and Ctrl+Z brings back the room marked read
+/// last. Mark All as Read's question takes Enter and Escape. Other keys go
+/// where they went.
+pub fn inbox_key(
+    app: &mut App,
+    key: &iced::keyboard::Key,
+    modifiers: iced::keyboard::Modifiers,
+) -> Option<Task<Message>> {
+    use iced::keyboard::{Key, key::Named};
+    if !inbox_shown(app) {
+        return None;
+    }
+    let held = app.keys_held();
+    let inbox = app.inbox.as_mut()?;
+    if inbox.confirm_all {
+        return match key {
+            Key::Named(Named::Enter) => Some(update(app, Event::InboxMarkAll(Some(true)))),
+            Key::Named(Named::Escape) => Some(update(app, Event::InboxMarkAll(Some(false)))),
+            _ => Some(Task::none()),
+        };
+    }
+    // A menu over it, such as a room's Notification Settings, or a dialog
+    // keeps its own keys.
+    if inbox.tab != Tab::Unreads || held {
+        return None;
+    }
+    if modifiers.command() && !modifiers.shift() && !modifiers.alt() {
+        if key.as_ref() == Key::Character("z") && undo_mark_read(app) {
+            return Some(Task::none());
+        }
+        return None;
+    }
+    if !modifiers.is_empty() {
+        return None;
+    }
+    let order: Vec<usize> = crate::unreads::visible(&inbox.blocks, &inbox.shown, &inbox.folded)
+        .map(|(index, _)| index)
+        .collect();
+    let at = inbox
+        .focus
+        .and_then(|focus| order.iter().position(|&index| index == focus));
+    match key {
+        Key::Named(Named::ArrowDown) => {
+            let next = at.map_or(0, |at| (at + 1).min(order.len().saturating_sub(1)));
+            inbox.focus = order.get(next).copied();
+            Some(Task::none())
+        }
+        Key::Named(Named::ArrowUp) => {
+            let next = at.map_or(0, |at| at.saturating_sub(1));
+            inbox.focus = order.get(next).copied();
+            Some(Task::none())
+        }
+        Key::Named(named @ (Named::ArrowLeft | Named::ArrowRight)) => {
+            let room = inbox.blocks.get(inbox.focus?)?.room.clone();
+            fold(app, &room, Some(*named == Named::ArrowLeft));
+            Some(Task::none())
+        }
+        Key::Named(Named::Enter) => {
+            let room = inbox.blocks.get(inbox.focus?)?.room.clone();
+            Some(update(app, Event::InboxOpen(room)))
+        }
+        _ => None,
+    }
+}
+
+/// The inbox's head, as Discord's: its padding, its title row's height,
+/// the room under a tab's label, the Filter button's side and the filter
+/// menu's width.
 const INBOX_SIDE: f32 = 16.0;
+const TITLE_ROW: f32 = 32.0;
+const TAB_FOOT: f32 = 14.0;
 const FILTER_BUTTON: f32 = 28.0;
 const FILTER_MENU: f32 = 240.0;
 
@@ -725,6 +1096,11 @@ const MENTION_ROWS: usize = 30;
 /// for a mention, or those that mention this account.
 pub fn inbox_sync(app: &mut App) {
     if app.inbox.is_none() {
+        // The Unreads tab's messages go with it.
+        if !app.client.state().unreads.is_empty() {
+            app.client
+                .dispatch(yapfast_core::application::Action::ForgetUnreads);
+        }
         return;
     }
     // The cards laid out before, which a ping still showing keeps.
@@ -855,6 +1231,11 @@ pub fn inbox_sync(app: &mut App) {
     inbox.mentions = mentions;
     if more != inbox.more {
         inbox.more = more;
+    }
+    if tab == Tab::Unreads {
+        unreads_sync(app);
+    } else {
+        inbox.waiting = 0;
     }
 }
 
@@ -1229,6 +1610,31 @@ pub fn resize_edges(app: &App) -> Option<Element<'_, Message>> {
     Some(column![top, sides, bottom].into())
 }
 
+/// How much lower the inbox hangs: its button in the conversation's
+/// header, rather than in the bar, puts it the header's height lower.
+fn inbox_drop(app: &App) -> f32 {
+    if header_tools(app).is_some() {
+        crate::header::HEIGHT
+    } else {
+        0.0
+    }
+}
+
+/// The inbox popout's width and its top left: 560 px, or what the window
+/// leaves, at least 480, at its right under its button.
+fn inbox_place(app: &App) -> (f32, Point) {
+    let width = INBOX_WIDTH
+        .min(app.window.width - 16.0)
+        .max(INBOX_LEAST.min(app.window.width));
+    (
+        width,
+        Point::new(
+            (app.window.width - width - 8.0).max(0.0),
+            bar_height(app) + inbox_drop(app) + 4.0,
+        ),
+    )
+}
+
 /// Whether the inbox popout shows: open, under its button in the bar or in
 /// the conversation's header, over the workspace.
 pub fn inbox_shown(app: &App) -> bool {
@@ -1237,91 +1643,128 @@ pub fn inbox_shown(app: &App) -> bool {
         && crate::signin::workspace(app)
 }
 
-/// The inbox popout under the bar's Inbox button, as Discord's: 440 px
-/// wide, Unreads and Mentions. Unreads lists the rooms with something
-/// waiting, a click going there; Mentions its pings' own messages under a
-/// filter, a click jumping to the message, and the rooms with mentions but
-/// no message kept below.
+/// The inbox popout under the bar's Inbox button, as Discord's: 560 px
+/// wide, its head with Unreads and Mentions. Unreads lists the rooms with
+/// something waiting and their unread messages (`unreads.rs`); Mentions
+/// its pings' own messages under a filter, a click jumping to the message,
+/// and the rooms with mentions but no message kept below.
 pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
     let inbox = app.inbox.as_ref()?;
     if !inbox_shown(app) {
         return None;
     }
-    // Its button in the conversation's header, rather than in the bar,
-    // puts it the header's height lower.
-    let header = if header_tools(app).is_some() {
-        crate::header::HEIGHT
-    } else {
-        0.0
-    };
+    let header = inbox_drop(app);
     let theme = &app.theme;
-    let tab = |label: &'static str, which: Tab, width: f32| -> Element<'_, Message> {
+    let look = app.look();
+    // Discord's tab bar ("top", "brand"): each tab an equal share, its
+    // label over a 2 px underline in the accent while it's chosen.
+    let tab = |label: &'static str, which: Tab| -> Element<'_, Message> {
         let selected = inbox.tab == which;
+        let underline = if selected {
+            theme.accent
+        } else {
+            iced::Color::TRANSPARENT
+        };
         button(
-            container(text(label).size(14).font(BOLD).color(if selected {
-                theme.text
-            } else {
-                theme.secondary
-            }))
-            .center(Length::Fill),
+            column![
+                container(
+                    text(label)
+                        .size(16)
+                        .font(theme.font("tabs", crate::fonts::MEDIUM))
+                        .color(if selected {
+                            theme.text
+                        } else {
+                            theme.secondary
+                        }),
+                )
+                .center_x(Length::Fill)
+                .padding(iced::Padding::ZERO.bottom(TAB_FOOT)),
+                controls::bar(underline, Length::Fill, 2),
+            ]
+            .width(Length::Fill),
         )
-        .padding(0)
-        .width(width)
-        .height(32)
+        .padding(iced::Padding::ZERO.left(8).right(8))
+        .width(Length::Fill)
         .on_press(Message::Bar(Event::InboxTab(which)))
-        .style(lit_style(
-            selected.then(|| theme.wash(0.12)),
-            theme.wash(if selected { 0.12 } else { 0.06 }),
-            4.0,
-        ))
+        .style(lit_style(None, iced::Color::TRANSPARENT, 0.0))
         .into()
     };
-    let mut head = row![
-        text("Inbox").size(16).font(BOLD).color(theme.text),
-        Space::new().width(Length::Fill),
-        tab("Unreads", Tab::Unreads, 80.0),
-        tab("Mentions", Tab::Mentions, 92.0),
-    ]
-    .spacing(8)
-    .padding([0.0, INBOX_SIDE])
-    .height(INBOX_HEAD)
-    .align_y(Alignment::Center);
-    // Discord's Mentions tab puts its Filter button at the head's right,
-    // its menu opening under it.
-    if inbox.tab == Tab::Mentions {
-        head = head.push(
-            app.look()
-                .icon_button(
-                    Icon::FiltersHorizontal,
-                    "Filter",
-                    Message::Bar(Event::MentionsFilter),
-                )
-                .size(FILTER_BUTTON, 18),
-        );
-    }
-    let body: Element<'_, Message> = if inbox.tab == Tab::Unreads {
-        if inbox.rows.is_empty() {
-            empty_inbox(
-                theme,
-                "Unread messages from your unmuted channels show up here.",
+    // The head's buttons, as Discord's: Mark All as Read on Unreads, the
+    // Filter on Mentions, then View Friend Requests with how many wait.
+    let mut buttons = row![].spacing(8).align_y(Alignment::Center);
+    buttons = buttons.push(match inbox.tab {
+        Tab::Unreads => look
+            .icon_button(
+                Icon::CheckDouble,
+                crate::unreads::MARK_ALL,
+                (!inbox.blocks.is_empty()).then_some(Message::Bar(Event::InboxMarkAll(None))),
             )
+            .size(FILTER_BUTTON, 18),
+        Tab::Mentions => look
+            .icon_button(
+                Icon::FiltersHorizontal,
+                "Filter",
+                Message::Bar(Event::MentionsFilter),
+            )
+            .size(FILTER_BUTTON, 18),
+    });
+    let waiting = crate::friends::requests::waiting(app.client.state());
+    let friends = look
+        .icon_button(
+            Icon::Users,
+            "View Friend Requests",
+            Message::Bar(Event::InboxFriendRequests),
+        )
+        .size(FILTER_BUTTON, 16);
+    buttons = buttons.push(if waiting > 0 {
+        let count = controls::count_pill(
+            theme,
+            &controls::count_badge(waiting as u64),
+            controls::INBOX_COUNT,
+            None,
+        );
+        Element::from(row![friends, count].spacing(2).align_y(Alignment::Center))
+    } else {
+        friends.into()
+    });
+    let head = column![
+        row![
+            look.glyph(Icon::Inbox, 20, theme.text),
+            text("Inbox")
+                .size(16)
+                .font(theme.font("headings", BOLD))
+                .color(theme.text),
+            Space::new().width(Length::Fill),
+            buttons,
+        ]
+        .spacing(8)
+        .height(TITLE_ROW)
+        .align_y(Alignment::Center),
+        row![tab("Unreads", Tab::Unreads), tab("Mentions", Tab::Mentions)].spacing(4),
+    ]
+    .spacing(16)
+    .padding(iced::Padding {
+        top: INBOX_SIDE,
+        left: INBOX_SIDE,
+        right: INBOX_SIDE,
+        bottom: 0.0,
+    });
+    let on_scroll = |viewport: iced::widget::scrollable::Viewport| {
+        let foot = viewport.content_bounds().height
+            - viewport.absolute_offset().y
+            - viewport.bounds().height;
+        Message::Bar(Event::InboxScrolled(
+            crate::sync::Scroll::of(viewport),
+            foot < crate::unreads::MORE_WITHIN,
+        ))
+    };
+    let body: Element<'_, Message> = if inbox.tab == Tab::Unreads {
+        if inbox.blocks.is_empty() {
+            crate::unreads::caught_up(app)
         } else {
-            // Only the rows near the view are built: the Unreads can list
-            // hundreds.
-            let (first, last) = inbox.scroll.range(inbox.rows.len(), INBOX_ROW, INBOX_PAD);
-            let mut rows = Rows::new(inbox.rows.len() as f32 * INBOX_ROW + INBOX_PAD * 2.0);
-            for (index, entry) in inbox.rows.iter().enumerate().take(last).skip(first) {
-                rows.push(
-                    crate::app::key(&entry.id),
-                    INBOX_PAD + index as f32 * INBOX_ROW,
-                    INBOX_ROW,
-                    container(inbox_line(app, entry)).padding([0.0, INBOX_PAD]),
-                );
-            }
-            scroll_view(rows)
-                .on_scroll(|viewport| {
-                    Message::Bar(Event::InboxScrolled(crate::sync::Scroll::of(viewport)))
-                })
+            scroll_view(crate::unreads::list(app, inbox))
+                .id(UNREADS_LIST)
+                .on_scroll(on_scroll)
                 .style(scrollbar(theme))
                 .height(Length::Fill)
                 .into()
@@ -1370,9 +1813,8 @@ pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
                 right: 8.0,
                 bottom: 8.0,
             }))
-            .on_scroll(|viewport| {
-                Message::Bar(Event::InboxScrolled(crate::sync::Scroll::of(viewport)))
-            })
+            .id(MENTIONS_LIST)
+            .on_scroll(on_scroll)
             .style(scrollbar(theme))
             .height(Length::Fill)
             .into()
@@ -1389,48 +1831,32 @@ pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
         },
         theme.line,
     );
+    let (width, at) = inbox_place(app);
     let panel = container(column![
         head,
         controls::bar(theme.line, Length::Fill, 1),
         body
     ])
-    .width(INBOX_WIDTH)
+    .width(width)
     // `window` is the room under the bar already: the panel starts 4 px
-    // under its button, in the bar or in the conversation's header, and
-    // stops 12 px over the window's foot.
-    .height((app.window.height - header - 4.0 - 12.0).min(INBOX_MOST))
+    // under its button, in the bar or in the conversation's header, stops
+    // 12 px over the window's foot, and takes at most 70% of the window's
+    // height, as Discord's.
+    .height(
+        (app.window.height * INBOX_TALL)
+            .min(app.window.height - header - 4.0 - 12.0)
+            .min(INBOX_MOST),
+    )
     .style(move |_| crate::style::surface_panel(theme, "popout", raised, line, 8.0));
     let panel = crate::theme_art::surface(panel, app.ctx(), surface);
-    let at = Point::new(
-        app.window.width - INBOX_WIDTH - 8.0,
-        bar_height(app) + header + 4.0,
-    );
-    Some(
-        stack![
-            controls::outside(Message::Bar(Event::CloseInbox), false),
-            controls::placed(mouse_area(panel).on_press(Message::Nothing), at.x, at.y),
-        ]
-        .into(),
-    )
-}
-
-fn empty_inbox<'a>(theme: &'a crate::theme::Theme, words: &'a str) -> Element<'a, Message> {
-    container(
-        text(words)
-            .size(14)
-            .color(theme.muted)
-            .align_x(Alignment::Center)
-            .width(Length::Fill),
-    )
-    .padding(iced::Padding {
-        top: 16.0,
-        left: 16.0,
-        right: 16.0,
-        bottom: 0.0,
-    })
-    .height(136)
-    .align_y(Alignment::Center)
-    .into()
+    let mut layers = stack![
+        controls::outside(Message::Bar(Event::CloseInbox), false),
+        controls::placed(mouse_area(panel).on_press(Message::Nothing), at.x, at.y),
+    ];
+    if inbox.confirm_all {
+        layers = layers.push(crate::unreads::confirm_all(app));
+    }
+    Some(layers.into())
 }
 
 /// A ping's message as the Mentions tab shows it: where it came from over

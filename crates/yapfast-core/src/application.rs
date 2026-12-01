@@ -56,6 +56,7 @@ mod session;
 mod slash;
 mod stickers;
 mod threads;
+mod unreads;
 
 pub use arrange::{Landing, MoveSync};
 pub use browse::{BrowseChannels, BrowsedChannel, BrowsedKind};
@@ -847,6 +848,9 @@ pub struct AppState {
     /// The room peeked at, and its newest messages once they came, while
     /// the peek shows.
     pub peek: Option<Peek>,
+    /// The inbox's Unreads tab's messages while it shows, by room: `None`
+    /// while asked for, then the page or why it didn't come.
+    pub unreads: HashMap<String, Option<Result<chat::UnreadPage, String>>>,
     pub search: Option<Search>,
     /// This account's recent Discord mentions, each with its room, the
     /// newest first, as its Mentions inbox lists them; see
@@ -2109,6 +2113,19 @@ pub enum Action {
     /// Peek at a room's newest messages without opening or reading it, as
     /// holding Alt over it in the channel list asks, or stop.
     Peek(Option<String>),
+    /// Asks for these rooms' unread messages for the inbox's Unreads tab,
+    /// those not asked for already, without opening or reading them.
+    LoadUnreads(Vec<String>),
+    /// The Unreads tab closed: its messages go.
+    ForgetUnreads,
+    /// Undoes the inbox's Mark As Read of a Discord room: unread again
+    /// after `last_read`, with `mentions` of those calling on this account,
+    /// as Ctrl+Z in Discord's Unreads tab does.
+    UndoMarkRead {
+        room: String,
+        last_read: String,
+        mentions: u64,
+    },
     /// Asks for this account's recent Discord mentions, as its Mentions
     /// inbox lists them under its filter.
     LoadRecentMentions(crate::chat::MentionsQuery),
@@ -3980,6 +3997,16 @@ impl Application {
             Action::CloseDm(room) => self.close_dm(room),
             Action::ShowPins(shown) => self.show_pins(shown),
             Action::Peek(room) => self.peek(room),
+            Action::LoadUnreads(rooms) => self.load_unreads(rooms),
+            Action::UndoMarkRead {
+                room,
+                last_read,
+                mentions,
+            } => self.undo_mark_read(room, &last_read, mentions),
+            Action::ForgetUnreads => {
+                self.state.unreads.clear();
+                vec![]
+            }
             Action::LoadRecentMentions(query) => self.load_recent_mentions(query),
             Action::HoverReaction(hovered) => self.hover_reaction(hovered),
             Action::OpenGifs => self.open_gifs(),
@@ -4887,6 +4914,7 @@ impl Application {
             Event::ThreadOpened { room, result } => self.thread_opened(room, result),
             Event::Pins { room, result } => self.pins_came(room, result),
             Event::Peeked { room, result } => self.peeked(room, result),
+            Event::Unreads { room, result } => self.unreads_came(room, result),
             Event::RecentMentions { query, result } => self.recent_mentions_came(query, result),
             Event::GifCategories(result) => self.gif_categories_came(result),
             Event::Gifs { query, result } => self.gifs_came(query, result),

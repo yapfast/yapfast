@@ -22,6 +22,9 @@ pub const PREVIEW_HEIGHT: u32 = 400;
 pub const FOUND_PICTURES: usize = 4;
 /// How many of a channel's newest messages peeking at it shows.
 pub const PEEK_MESSAGES: usize = 6;
+/// How many of a channel's unread messages the inbox's Unreads tab shows,
+/// the oldest first, before its "View all unreads", as Discord's does.
+pub const INBOX_UNREADS: usize = 25;
 /// The image viewer shows pictures up to this size, so a full-size photo
 /// costs at most about 9 MiB while it's open.
 pub const VIEW_WIDTH: u32 = 1920;
@@ -1442,6 +1445,14 @@ pub struct SearchHit {
     /// A thread it's in that isn't listed, as Discord sent it with the
     /// results: its name, and its channel's room id.
     pub thread: Option<(String, Option<String>)>,
+}
+
+/// A room's unread messages, as the inbox's Unreads tab shows them: the
+/// oldest first, and whether more came after them than it shows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UnreadPage {
+    pub messages: Vec<ChatMessage>,
+    pub more: bool,
 }
 
 /// What a request for this account's recent mentions asks Discord for, as
@@ -3140,6 +3151,14 @@ pub enum DiscordCommand {
     Peek {
         room: String,
     },
+    /// A Discord DM's or channel's unread messages, for the inbox's
+    /// Unreads tab: the oldest [`INBOX_UNREADS`] after `after`, the last
+    /// item read there, or its newest that many without one;
+    /// [`Event::Unreads`] follows. Nothing is opened, read or kept.
+    Unreads {
+        room: String,
+        after: Option<String>,
+    },
     /// This account's recent mentions, the newest first, of the kinds and
     /// from the server the query asks for: Discord's Mentions inbox;
     /// [`Event::RecentMentions`] follows.
@@ -4599,6 +4618,11 @@ pub enum Event {
     Peeked {
         room: String,
         result: Result<Vec<ChatMessage>, String>,
+    },
+    /// [`DiscordCommand::Unreads`]'s messages, or why they didn't come.
+    Unreads {
+        room: String,
+        result: Result<UnreadPage, String>,
     },
     /// [`DiscordCommand::Pins`]'s messages, the latest pinned first, or why
     /// they didn't come.
