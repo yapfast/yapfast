@@ -12,7 +12,16 @@ struct Encoder {
     CMSampleBufferRef packet;
     int width, height;
     bool key;
+    bool hevc;
 };
+
+static OSStatus parameter_set(const struct Encoder* encoder, size_t index, const uint8_t** bytes, size_t* size,
+                              size_t* count, int* header) {
+    CMFormatDescriptionRef format = CMSampleBufferGetFormatDescription(encoder->packet);
+    if (encoder->hevc)
+        return CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(format, index, bytes, size, count, header);
+    return CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, index, bytes, size, count, header);
+}
 
 static OSStatus number(VTCompressionSessionRef session, CFStringRef property, int64_t value) {
     CFNumberRef number = CFNumberCreate(NULL, kCFNumberSInt64Type, &value);
@@ -54,14 +63,15 @@ void yapfast_hwenc_free(struct Encoder* encoder) {
 struct Encoder* yapfast_hwenc_new(unsigned codec, unsigned width, unsigned height, unsigned fps, unsigned kbps,
                                   unsigned high_quality, char* report, size_t report_size) {
     (void)high_quality;
-    if (codec != 0) {
-        snprintf(report, report_size, "VideoToolbox currently supports H.264 in Yapfast");
+    if (codec > 1) {
+        snprintf(report, report_size, "VideoToolbox supports H.264 and HEVC encoding in Yapfast");
         return NULL;
     }
     struct Encoder* encoder = calloc(1, sizeof *encoder);
     if (!encoder)
         return NULL;
     atomic_init(&encoder->finished, NULL);
+    encoder->hevc = codec == 1;
     encoder->width = width;
     encoder->height = height;
     const void* spec_key = kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder;
@@ -78,8 +88,9 @@ struct Encoder* yapfast_hwenc_new(unsigned codec, unsigned width, unsigned heigh
               : NULL;
     OSStatus status = -1;
     if (spec && attributes) {
-        status = VTCompressionSessionCreate(NULL, width, height, kCMVideoCodecType_H264, spec, attributes, NULL,
-                                            encoded, encoder, &encoder->session);
+        CMVideoCodecType type = encoder->hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264;
+        status = VTCompressionSessionCreate(NULL, width, height, type, spec, attributes, NULL, encoded, encoder,
+                                            &encoder->session);
     }
     if (attributes)
         CFRelease(attributes);
@@ -94,7 +105,8 @@ struct Encoder* yapfast_hwenc_new(unsigned codec, unsigned width, unsigned heigh
             VTSessionSetProperty(encoder->session, kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse);
     if (!status)
         status = VTSessionSetProperty(encoder->session, kVTCompressionPropertyKey_ProfileLevel,
-                                      kVTProfileLevel_H264_Main_AutoLevel);
+                                      encoder->hevc ? kVTProfileLevel_HEVC_Main_AutoLevel
+                                                    : kVTProfileLevel_H264_Main_AutoLevel);
     if (!status)
         status = number(encoder->session, kVTCompressionPropertyKey_ExpectedFrameRate, fps);
     if (!status)
@@ -153,14 +165,13 @@ long yapfast_hwenc_encode(struct Encoder* encoder, const uint8_t* y, int ys, con
     *is_key = encoder->key;
     size_t size = CMBlockBufferGetDataLength(CMSampleBufferGetDataBuffer(encoder->packet));
     if (encoder->key) {
-        CMFormatDescriptionRef format = CMSampleBufferGetFormatDescription(encoder->packet);
         size_t count = 0;
         int header = 0;
-        if (CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, 0, NULL, NULL, &count, &header) || header != 4)
+        if (parameter_set(encoder, 0, NULL, NULL, &count, &header) || header != 4)
             return -1;
         for (size_t i = 0; i < count; ++i) {
             size_t length = 0;
-            if (CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, i, NULL, &length, NULL, NULL))
+            if (parameter_set(encoder, i, NULL, &length, NULL, NULL))
                 return -1;
             size += 4 + length;
         }
@@ -174,15 +185,14 @@ long yapfast_hwenc_drain(struct Encoder* encoder, uint8_t* out, size_t capacity)
     static const uint8_t start[] = {0, 0, 0, 1};
     size_t offset = 0;
     if (encoder->key) {
-        CMFormatDescriptionRef format = CMSampleBufferGetFormatDescription(encoder->packet);
         size_t count = 0;
-        if (CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, 0, NULL, NULL, &count, NULL))
+        if (parameter_set(encoder, 0, NULL, NULL, &count, NULL))
             return -1;
         for (size_t i = 0; i < count; ++i) {
             const uint8_t* bytes;
             size_t length;
-            if (CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, i, &bytes, &length, NULL, NULL) ||
-                capacity - offset < 4 || length > capacity - offset - 4)
+            if (parameter_set(encoder, i, &bytes, &length, NULL, NULL) || capacity - offset < 4 ||
+                length > capacity - offset - 4)
                 return -1;
             memcpy(out + offset, start, 4);
             offset += 4;

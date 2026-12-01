@@ -444,7 +444,7 @@ a stream's H264 goes to the graphics card's encoder where it has one:
 `native/hwenc.c` opens FFmpeg's NVENC encoder, then on Windows its AMF one
 (AMD) and on Linux its VA-API one (AMD and Intel), and x264 when none opens.
 On macOS `native/hwenc-macos.c` uses VideoToolbox for hardware H.264 and
-falls back to x264 when a hardware session cannot open.
+HEVC encoding, with x264 as the software H.264 fallback.
 It's on by default because it takes almost no processor time and looks better
 than x264 at low bitrates. Intel graphics encode with x264 on Windows so far.
 The setting lives in `layout.json` and reaches the worker with each

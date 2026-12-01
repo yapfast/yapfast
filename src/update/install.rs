@@ -688,6 +688,83 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_app_installs_only_its_own_architecture() {
+        let folder = tempfile::tempdir().unwrap();
+        let bundle = folder.path().join("Renamed Yapfast.app");
+        let program = bundle.join("Contents/MacOS/yapfast");
+        let mut release = release();
+        release.assets.extend([
+            asset("Yapfast-0.4.1-macos-arm64.zip"),
+            asset("Yapfast-0.4.1-macos-x86_64.zip"),
+        ]);
+        let target = target_for(&release, Source::MacApp, &program, None, "").unwrap();
+        let arch = if cfg!(target_arch = "aarch64") {
+            "arm64"
+        } else {
+            "x86_64"
+        };
+        assert_eq!(
+            target.asset().name,
+            format!("Yapfast-0.4.1-macos-{arch}.zip")
+        );
+        assert!(matches!(target, Target::MacApp { bundle: path, .. } if path == bundle));
+        assert!(target_for(&release, Source::MacApp, &program, None, "-full-preview").is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_mac_app_is_replaced_only_after_its_smoke_test_passes() {
+        use std::{os::unix::fs::PermissionsExt, process::Command};
+
+        let folder = tempfile::tempdir().unwrap();
+        let bundle = folder.path().join("Installed.app");
+        std::fs::create_dir(&bundle).unwrap();
+        std::fs::write(bundle.join("old"), b"installed").unwrap();
+        for exit in [1, 0] {
+            let staging = tempfile::tempdir_in(folder.path()).unwrap();
+            let new = staging.path().join("Yapfast.app");
+            let executable = new.join("Contents/MacOS/yapfast");
+            std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
+            std::fs::write(
+                new.join("Contents/Info.plist"),
+                include_bytes!("../../packaging/macos/Info.plist"),
+            )
+            .unwrap();
+            std::fs::write(&executable, format!("#!/bin/sh\nexit {exit}\n")).unwrap();
+            std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+            assert!(
+                Command::new("/usr/bin/codesign")
+                    .args(["--sign", "-"])
+                    .arg(&new)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            let zip = staging.path().join("package.zip");
+            assert!(
+                Command::new("/usr/bin/ditto")
+                    .args(["-c", "-k", "--keepParent"])
+                    .arg(&new)
+                    .arg(&zip)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            let prepared = install_mac_app(&zip, &bundle, &Progress::default());
+            assert_eq!(bundle.join("old").is_file(), exit != 0);
+            if exit == 0 {
+                assert_eq!(
+                    prepared.unwrap(),
+                    Prepared::Replaced(bundle.join("Contents/MacOS/yapfast"))
+                );
+            } else {
+                assert!(prepared.unwrap_err().contains("start-up check"));
+            }
+        }
+    }
+
     #[test]
     fn only_the_installs_that_own_their_files_are_updated() {
         let folder = tempfile::tempdir().unwrap();
@@ -915,7 +992,7 @@ mod tests {
 
     fn client() -> reqwest::Client {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        reqwest::Client::new()
+        reqwest::Client::builder().no_proxy().build().unwrap()
     }
 
     fn sha(bytes: &[u8]) -> String {

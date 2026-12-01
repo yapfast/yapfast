@@ -1,6 +1,14 @@
 name: macOS packages
 
 on:
+  pull_request:
+    paths:
+      - ".github/workflows/macos.yml"
+      - "packaging/macos/**"
+      - "scripts/*macos*"
+      - "**/*macos*"
+      - "src/update/**"
+      - "src/update.rs"
   push:
     tags: ["v*"]
   workflow_dispatch:
@@ -52,10 +60,22 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
           test "$GITHUB_REF_NAME" = "v$version"
       - name: Build and smoke-test package
+        if: github.event_name != 'pull_request'
         run: |
           test "$(uname -m)" = "${{ matrix.arch }}"
           bash scripts/build-macos
+      - name: Test the native build
+        if: github.event_name == 'pull_request'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "15.0"
+          CARGO_INCREMENTAL: "0"
+        run: |
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          cargo test --locked --profile fast -p yapfast --bin yapfast update
+          cargo build --locked --profile fast
+          target/fast/yapfast --smoke-test
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request'
         with:
           name: macos-${{ matrix.arch }}
           path: target/dist/macos/Yapfast-*.zip
