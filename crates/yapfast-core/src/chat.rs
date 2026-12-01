@@ -710,6 +710,26 @@ pub struct Notifications {
     pub inherited: NotifyLevel,
 }
 
+/// Effective privacy settings for one Discord server (true = allowed).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ServerPrivacy {
+    pub direct_messages: bool,
+    pub message_requests: bool,
+    pub activity_status: bool,
+    pub activity_joining: bool,
+}
+
+impl Default for ServerPrivacy {
+    fn default() -> Self {
+        Self {
+            direct_messages: true,
+            message_requests: true,
+            activity_status: true,
+            activity_joining: true,
+        }
+    }
+}
+
 /// How a Discord server notifies this account, and its switches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ServerNotifications {
@@ -3411,6 +3431,12 @@ pub enum DiscordCommand {
     LeaveServer {
         server: String,
     },
+    /// Save a Discord server's privacy settings (DMs, message requests,
+    /// activity status, activity joining); [`Event::ServerPrivacySaved`] follows.
+    SetServerPrivacy {
+        server: String,
+        privacy: ServerPrivacy,
+    },
     /// Leave a Discord group DM, by its room id, telling its other members
     /// or not; [`Event::Left`] follows, and its CHANNEL_DELETE takes it out
     /// of the DM list.
@@ -4892,6 +4918,11 @@ pub enum Event {
     /// server or room id, or why not.
     Left {
         place: String,
+        result: Result<(), String>,
+    },
+    /// Whether a Discord server's privacy settings were saved, or why not.
+    ServerPrivacySaved {
+        server: String,
         result: Result<(), String>,
     },
     /// Whether Discord deleted a server, or why not.

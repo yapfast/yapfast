@@ -82,6 +82,11 @@ Escape closes it.
   core says while it saves and why it couldn't.
 - Leave a server or group, in red: a group's offers to leave without
   notifying its other members; Enter leaves.
+- Privacy settings, from a server's menu or header: the server's name and
+  Discord's four switches (Direct Messages, Message requests, Share my
+  activity, Activity joining), each saved as it flips; Message requests is
+  off and locked while Direct Messages is, the switches wait while one
+  saves, and a failed save puts the switch back with why. Done closes it.
 
 A clicked event, gift or authorization link opens its dialog
 (`link_dialogs.rs`), saying what the core's `event_prompt`, `gift_prompt`
