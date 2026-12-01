@@ -1201,6 +1201,7 @@ async fn room_index(client: &Client) -> RoomIndex {
             locked: false,
             join_locked: false,
             read_only: false,
+            can_attach: true,
             reacts: Reacts::Any,
             voice_limit: None,
             slowmode: 0,

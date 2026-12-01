@@ -107,7 +107,12 @@ pub fn hover_bar<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Option<Element<'
     }
     if message.can_react && super::reaction_chips::reacts(ctx, index) == chat::Reacts::Any {
         if !quick {
-            for key in ctx.app.frequent_reactions(quick_reactions) {
+            let room = if index >= crate::timeline::ASIDE {
+                ctx.lanes.aside.map(|aside| aside.room.as_str())
+            } else {
+                ctx.state.selected.as_deref()
+            };
+            for key in ctx.app.frequent_reactions_in(room, quick_reactions) {
                 buttons = buttons.push(crate::suggest::emoji_button(
                     ctx,
                     &key,

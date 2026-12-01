@@ -466,6 +466,78 @@ fn uploads_name_their_destination_as_discord_does() {
 }
 
 #[test]
+#[cfg(feature = "discord")]
+fn attaching_files_respects_attach_files_permission() {
+    use yapfast_discord::{
+        marked::MarkedServer,
+        ready::{
+            Channel, Overwrite, Server,
+            permission::{ATTACH_FILES, READ_MESSAGE_HISTORY, SEND_MESSAGES, VIEW_CHANNEL},
+        },
+        service::{Snapshot, Status},
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let image = folder.path().join("pic.png");
+    std::fs::File::create(&image).unwrap().set_len(8).unwrap();
+    let base = VIEW_CHANNEL | SEND_MESSAGES | READ_MESSAGE_HISTORY;
+    let mut app = connected();
+    app.apply(discord_event(Snapshot {
+        status: Status::Online,
+        user_id: Some("1".into()),
+        servers: vec![MarkedServer::from(Server {
+            id: "10".into(),
+            name: "Test".into(),
+            roles: std::collections::HashMap::from([("10".to_owned(), base | ATTACH_FILES)]).into(),
+            text_channels: vec![
+                Channel {
+                    id: "21".into(),
+                    name: "with-files".into(),
+                    ..Default::default()
+                },
+                Channel {
+                    id: "22".into(),
+                    name: "no-files".into(),
+                    overwrites: std::sync::Arc::new(vec![Overwrite {
+                        id: "10".into(),
+                        member: false,
+                        allow: 0,
+                        deny: ATTACH_FILES,
+                    }]),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        })],
+        ..Default::default()
+    }));
+    app.dispatch(Action::Navigate(Navigation::Server("discord:10".into())));
+    app.dispatch(Action::SelectRoom("discord:10:21".into()));
+    app.apply(Event::Timeline {
+        room: "discord:10:21".into(),
+        messages: timeline(vec![]),
+    });
+    assert!(app.state.can_attach());
+    app.dispatch(Action::Stage(vec![image.clone()]));
+    assert_eq!(app.state.staged().len(), 1);
+
+    app.dispatch(Action::SelectRoom("discord:10:22".into()));
+    app.apply(Event::Timeline {
+        room: "discord:10:22".into(),
+        messages: timeline(vec![]),
+    });
+    assert!(app.state.can_write(), "text messages still allowed");
+    assert!(
+        !app.state.can_attach(),
+        "file attachments blocked without ATTACH_FILES"
+    );
+    app.dispatch(Action::Stage(vec![image]));
+    assert!(
+        app.state.staged().is_empty(),
+        "staging refuses files without ATTACH_FILES"
+    );
+}
+
+#[test]
 fn a_slowmode_waits_after_a_message_and_holds_one_sent_too_soon() {
     let mut app = connected();
     let slowmode = |app: &mut Application, slowmode: u32, slowed: bool| {
