@@ -350,6 +350,90 @@ fn deleting_ones_own_message_asks_first() {
 }
 
 #[test]
+fn a_messages_menu_shows_its_rows_keys_and_takes_them() {
+    let (mut app, _folder) = preview();
+    let press = |app: &mut crate::app::App, key: keyboard::Key| {
+        let _ = app.update(Message::Key(key, Default::default()));
+    };
+    let text = "Yep. I should be free after dinner.";
+    interact(&mut app, |ui| right_click(ui, text));
+    assert!(shows(&app, "R"), "Reply's key shows at its end");
+    press(&mut app, keyboard::Key::Character("r".into()));
+    assert!(app.win.menu.is_none());
+    match app.client.state().compose() {
+        Some(Compose::Reply { author, .. }) => assert_eq!(author, "Riley"),
+        _ => panic!("R didn't reply"),
+    }
+
+    // Delete asks first, as the row does.
+    let own = "Nice, let's get a game going.";
+    interact(&mut app, |ui| right_click(ui, own));
+    assert!(shows(&app, "Del"));
+    press(&mut app, keyboard::Key::Named(key::Named::Delete));
+    assert!(app.win.menu.is_none());
+    assert!(app.client.state().confirm_delete.is_some());
+}
+
+#[test]
+fn the_digits_pick_a_messages_menus_quick_reactions_when_turned_on() {
+    let (mut app, _folder) = preview();
+    let text = "Yep. I should be free after dinner.";
+    let mine = |app: &crate::app::App| -> Vec<String> {
+        let item = app
+            .timeline
+            .messages
+            .iter()
+            .find(|message| message.body == text)
+            .expect("the message")
+            .item
+            .clone();
+        app.client
+            .state()
+            .message(&item)
+            .expect("the message")
+            .reactions
+            .iter()
+            .filter(|reaction| reaction.mine)
+            .map(|reaction| reaction.key.clone())
+            .collect()
+    };
+    let quick = |app: &crate::app::App| app.win.menu.as_ref().expect("a menu").reactions.clone();
+    let two = |app: &mut crate::app::App| {
+        let _ = app.update(Message::Key(
+            keyboard::Key::Character("2".into()),
+            Default::default(),
+        ));
+    };
+    // Off unless Settings → Messages turns them on.
+    interact(&mut app, |ui| right_click(ui, text));
+    assert!(!shows(&app, "2"), "no digits while off");
+    two(&mut app);
+    assert!(app.win.menu.is_some(), "2 does nothing while off");
+    assert!(mine(&app).is_empty());
+    let _ = app.update(Message::Menu(crate::menus::Event::Close));
+
+    app.layout.reaction_digits = true;
+    interact(&mut app, |ui| right_click(ui, text));
+    assert!(shows(&app, "2"), "the second's key shows in its corner");
+    let second = quick(&app)[1].clone();
+    two(&mut app);
+    assert!(app.win.menu.is_none());
+    assert_eq!(mine(&app), std::slice::from_ref(&second));
+
+    // On a Czech layout the 3 key types š; it picks the third all the same.
+    interact(&mut app, |ui| right_click(ui, text));
+    let third = quick(&app)[2].clone();
+    let _ = app.update(Message::Pressed(
+        keyboard::Key::Character("š".into()),
+        Default::default(),
+        key::Physical::Code(key::Code::Digit3),
+        None,
+    ));
+    assert!(app.win.menu.is_none());
+    assert_eq!(mine(&app), [second, third]);
+}
+
+#[test]
 fn shift_and_a_click_on_the_menus_delete_deletes_without_asking() {
     let (mut app, _folder) = preview();
     let text = "Nice, let's get a game going.";
@@ -569,6 +653,7 @@ fn a_link_preview_and_a_file_show_in_their_cards() {
             placement: yapfast_core::chat::Placement::Message,
             spoiler: false,
             video: false,
+            audio: false,
             gif: None,
             url: None,
             description: None,
@@ -1102,6 +1187,63 @@ fn a_right_click_on_an_authors_avatar_or_name_opens_their_menu() {
 }
 
 #[test]
+fn a_timed_out_author_has_a_clock_before_their_name_while_it_lasts() {
+    use iced::Point;
+    use iced_test::selector::Candidate;
+    let (mut app, _folder) = preview();
+    let text = "Yep. I should be free after dinner.";
+    // How far right of the body Riley's name starts on the line above it.
+    let indent = |app: &mut crate::app::App| {
+        let mut indent = None;
+        interact(app, |ui| {
+            let body = ui.find(text).expect("the message");
+            let body = body.visible_bounds().expect("in view");
+            let _ = ui.find(|candidate: Candidate<'_>| {
+                if let Candidate::Text {
+                    content: "Riley",
+                    visible_bounds: Some(bounds),
+                    ..
+                } = candidate
+                    && bounds.y < body.y
+                    && body.y - bounds.y < 40.0
+                    && bounds.x >= body.x - 4.0
+                {
+                    indent = Some(bounds.x - body.x);
+                }
+                None::<()>
+            });
+        });
+        indent.expect("Riley's name above the message")
+    };
+    assert!(indent(&mut app).abs() < 4.0, "no clock: the name leads");
+    // The core sets it only for an account that may time Riley out.
+    let now = super::now_ms();
+    alter(&mut app, text, |message| {
+        message.author_timed_out_until = Some(now + 10 * 60 * 1000);
+    });
+    let clocked = indent(&mut app);
+    assert!(clocked > 14.0, "the clock before the name, {clocked}");
+    // Its tooltip says only moderators see it.
+    interact(&mut app, |ui| {
+        let body = ui.find(text).expect("the message");
+        let body = body.visible_bounds().expect("in view");
+        // The author line's middle is its gap and half its height above
+        // the body; the 32 px tooltip ends 6 px above the clock.
+        let clock = Point::new(body.x + 7.0, body.y - 12.0);
+        let over = iced::Rectangle::new(
+            Point::new(body.x + 20.0, body.y - 55.0),
+            iced::Size::new(200.0, 18.0),
+        );
+        assert!(super::hover_draws(ui, clock, over), "the clock's tooltip");
+    });
+    // An ended timeout shows no clock, whatever the core last said.
+    alter(&mut app, text, |message| {
+        message.author_timed_out_until = Some(now - 1000);
+    });
+    assert!(indent(&mut app).abs() < 4.0, "ended: the name leads again");
+}
+
+#[test]
 fn who_used_an_apps_command_opens_their_card_and_the_command_is_written_in_the_composer() {
     let (mut app, _folder) = preview();
     let text = "Yep. I should be free after dinner.";
@@ -1300,7 +1442,7 @@ fn apps_are_left_out_of_the_menu_of_an_answer_only_this_account_sees_or_still_to
 }
 
 #[test]
-fn the_hover_bar_stays_while_the_menu_it_opened_is_open() {
+fn the_hover_bar_and_tint_stay_while_the_menu_it_opened_is_open() {
     let (mut app, _folder) = preview();
     let row = |app: &crate::app::App, body: &str| {
         app.timeline
@@ -1322,9 +1464,14 @@ fn the_hover_bar_stays_while_the_menu_it_opened_is_open() {
         iced::Point::new(list.x + list.width - 16.0 - 120.0, name.y - 12.0),
         iced::Size::new(110.0, 24.0),
     );
+    // The row's left edge, left of its avatar and of the menu: its tint.
+    let edge = iced::Rectangle::new(
+        iced::Point::new(list.x + 2.0, name.y),
+        iced::Size::new(10.0, 12.0),
+    );
     // A menu opened in the same place, of our message or the other's, with
     // the pointer off both.
-    let corner_drawn = |app: &mut crate::app::App, index| {
+    let drawn_at = |app: &mut crate::app::App, index, corner: iced::Rectangle| {
         let _ = crate::menus::open_menu(app, index, iced::Point::new(list.x + 20.0, 60.0));
         assert!(app.pointed.message.is_none());
         let (width, _, pixels) = drawn(&mut iced_test::Simulator::with_size(
@@ -1340,11 +1487,17 @@ fn the_hover_bar_stays_while_the_menu_it_opened_is_open() {
             .flat_map(|at| pixels[at..at + 4].to_vec())
             .collect::<Vec<u8>>()
     };
-    let kept = corner_drawn(&mut app, ours);
-    let elsewhere = corner_drawn(&mut app, other);
+    let kept = drawn_at(&mut app, ours, corner);
+    let elsewhere = drawn_at(&mut app, other, corner);
     assert_ne!(
         kept, elsewhere,
         "our message's bar shows with its menu open"
+    );
+    let kept = drawn_at(&mut app, ours, edge);
+    let elsewhere = drawn_at(&mut app, other, edge);
+    assert_ne!(
+        kept, elsewhere,
+        "our message keeps its tint with its menu open"
     );
 }
 

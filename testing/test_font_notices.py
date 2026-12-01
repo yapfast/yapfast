@@ -1,5 +1,6 @@
-"""Binary packages must carry notices for embedded UI fonts."""
+"""Binary packages must carry notices for embedded fonts and palettes."""
 import importlib.util
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,7 +14,7 @@ spec.loader.exec_module(release_package)
 
 
 class FontNoticesTest(unittest.TestCase):
-    def test_packages_keep_each_font_license_and_its_attribution(self):
+    def test_packages_keep_font_and_palette_notices(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             fonts = root / "crates/yapfast-iced-kit/fonts"
@@ -32,10 +33,24 @@ class FontNoticesTest(unittest.TestCase):
             for name in ["LICENSE-GRAPHICS", "LICENSE", "README.md", "README.yapfast.md"]:
                 (twemoji / name).write_text("Twemoji notice")
             (twemoji / "REVISION").write_text("revision")
+            palette_licenses = {
+                "LICENSE-theme-palettes.txt": "MIT",
+                "LICENSE-tokyonight.nvim.txt": "Apache-2.0",
+            }
+            palette_source = release_package.ROOT / "assets/licenses"
+            palette_fixture = root / "assets/licenses"
+            palette_fixture.mkdir(parents=True)
+            for filename in palette_licenses:
+                shutil.copy2(palette_source / filename, palette_fixture / filename)
             with patch.object(release_package, "ROOT", root):
-                release_package.dependency_notices({"packages": []}, package, package / "licenses", root)
+                entries = release_package.dependency_notices({"packages": []}, package, package / "licenses", root)
             copied = package / "licenses/fonts"
             self.assertEqual({p.name: p.read_text() for p in copied.iterdir()}, notices)
+            indexed = {file: entry["license"] for entry in entries for file in entry["license_files"]}
+            for filename, license_id in palette_licenses.items():
+                relative = f"licenses/{filename}"
+                self.assertEqual((package / relative).read_bytes(), (palette_source / filename).read_bytes())
+                self.assertEqual(indexed[relative], license_id)
 
 
 if __name__ == "__main__":

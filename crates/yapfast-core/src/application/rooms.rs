@@ -135,6 +135,9 @@ pub enum MenuChoice {
     /// Open a Discord server's settings, to the pages this account may
     /// change.
     ServerSettings,
+    /// Show a Discord server's boosts, as its Server Boosts row does; first
+    /// in its header's dropdown, as in Discord's client.
+    ServerBoost,
 }
 
 /// How long [`MenuChoice::Mute`] mutes for, as Discord's client offers.
@@ -610,6 +613,7 @@ impl Application {
     pub(super) fn thread_opened(&mut self, room: String, result: Result<(), String>) {
         if let Err(error) = result {
             let opening = self.pending_open.take_if(|pending| *pending == room);
+            self.pending_jump.take_if(|(target, _)| *target == room);
             let beside = self.pending_aside.take_if(|pending| *pending == room);
             if opening.is_some() || beside.is_some() {
                 self.state.notice = Some(error);
@@ -736,6 +740,11 @@ impl Application {
             .any(|room| self.state.selected.as_deref() == Some(room.as_str()))
         {
             self.state.caught_up = true;
+        }
+        // The inbox's messages of a room read go: those it has next time
+        // are new.
+        for room in &rooms {
+            self.state.unreads.remove(room);
         }
         rooms
             .into_iter()

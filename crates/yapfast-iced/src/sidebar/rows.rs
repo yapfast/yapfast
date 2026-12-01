@@ -31,11 +31,14 @@ pub struct Room {
     pub selected: bool,
     pub unread: bool,
     pub badge: String,
+    /// The mentions the badge counts.
+    pub mentions: u64,
     /// A forum's unread posts, as its row counts them (empty for none).
     pub posts: String,
     pub muted: bool,
     pub locked: bool,
     pub voice: bool,
+    pub voice_limit: Option<std::num::NonZeroU8>,
     /// A DM, with its picture, its person's presence and the line under it.
     pub direct: bool,
     pub avatar: Option<String>,
@@ -178,9 +181,15 @@ pub struct SideHeader {
     pub invite: bool,
     /// How many boosts it has, while its owner shows the progress bar.
     pub boosts: Option<u32>,
-    /// How many scheduled events it has, while the events row shows: while
+    /// How many scheduled events it has, while its Events row shows: while
     /// it has some, or this account may schedule one, as Discord's.
     pub events: Option<usize>,
+    /// Its Server Boosts row shows: for an administrator, as Discord's.
+    pub boosts_row: bool,
+    /// Its boost level, 0 to 3, and its boosts, which the Server Boosts
+    /// row's dialog shows.
+    pub boost_level: u8,
+    pub boost_count: u32,
     /// The name opens the server's menu, as Discord's does: a Discord
     /// server's, outside the preview (as Slint decides). Otherwise it's
     /// a plain title.
@@ -206,6 +215,11 @@ pub fn side_header(app: &Application) -> SideHeader {
                 boosts: server.boosts,
                 events: (!server.events.is_empty() || app.may(id, Permission::CreateEvents))
                     .then_some(server.events.len()),
+                boosts_row: server.discord && app.may(id, Permission::Administrator),
+                boost_level: server.premium_tier.unwrap_or(0),
+                // The goal's count where only it is known, as in the
+                // preview.
+                boost_count: server.boost_count.max(server.boosts.unwrap_or(0)),
                 menu: server.discord && !state.preview,
             }),
         Navigation::Favorites => SideHeader {
@@ -494,6 +508,11 @@ fn room_row(
     let cosmetics = state.cosmetics;
     let selected = state.selected.as_ref() == Some(&room.id);
     let unread = room.unread > 0;
+    let mentions = room.mentions
+        + posts
+            .get(room.id.as_str())
+            .filter(|_| room.forum)
+            .map_or(0, |&(_, mentions)| mentions);
     let status = if room.direct && room.network == Network::Discord {
         if room.person.is_none() {
             Status::words(format!("{} members", room.members))
@@ -509,13 +528,8 @@ fn room_row(
         icon: room_icon(room),
         selected,
         unread,
-        badge: count_badge(
-            room.mentions
-                + posts
-                    .get(room.id.as_str())
-                    .filter(|_| room.forum)
-                    .map_or(0, |&(_, mentions)| mentions),
-        ),
+        badge: count_badge(mentions),
+        mentions,
         posts: posts
             .get(room.id.as_str())
             .filter(|_| room.forum)
@@ -523,6 +537,11 @@ fn room_row(
         muted: room.muted && !room.voice,
         locked: room.locked || room.join_locked,
         voice: room.voice,
+        // As Discord's client: not on the open channel, nor where this
+        // account may not connect.
+        voice_limit: room
+            .voice_limit
+            .filter(|_| !selected && !room.locked && !room.join_locked),
         direct: room.direct,
         avatar: room.avatar.clone(),
         group_icon: room_group_icon(room),

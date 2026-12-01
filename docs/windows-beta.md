@@ -43,6 +43,10 @@ Session secrets use Windows Credential Manager. Encrypted SDK stores live under
 the user's application-data directory. Keep the first verified session while
 device verification and recovery are being tested.
 
+In Task Manager's **Processes** tab, the process row uses Yapfast's name and
+the icon embedded in the executable. The window listed under it can show the
+application icon chosen in Settings → Appearance.
+
 ## Rendering on Windows
 
 Yapfast draws on the CPU, with tiny-skia, unless "Render with the GPU" in
@@ -231,7 +235,7 @@ target, cross-compiles with cargo-xwin and Clang, then packages the executable.
 The first run downloads the Microsoft CRT/SDK and compiles the C++ media
 bindings.
 
-The Windows Nix shell supplies the matching `webrtc-51ef663` archive, LLVM 21,
+The Windows Nix shell supplies the matching `webrtc-51ef663` archive, LLVM 23,
 cargo-xwin, CMake, Ninja, Protobuf, NASM and Wine. The executable links the C
 runtime statically (`+crt-static` in `scripts/release-env`), as WebRTC does,
 so it needs no separate Visual C++ runtime DLL.

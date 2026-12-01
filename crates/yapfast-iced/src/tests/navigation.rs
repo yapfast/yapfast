@@ -273,6 +273,51 @@ fn opening_an_unread_channel_clears_its_mark() {
 }
 
 #[test]
+fn an_unread_channel_past_the_lists_bottom_shows_discords_pill_which_goes_to_it() {
+    use crate::sidebar::{Event, SideRow};
+    let (mut app, _folder) = preview();
+    let last = app
+        .sidebar
+        .rows
+        .iter()
+        .rev()
+        .find_map(|row| match row {
+            SideRow::Room(room) if !room.voice && !room.muted => Some(room.id.clone()),
+            _ => None,
+        })
+        .expect("a text channel");
+    assert!(!shows(&app, "NEW UNREADS"));
+    unread(&mut app, &last, 0);
+    // In view, it needs no pill.
+    app.sidebar.scroll.offset = 0.0;
+    app.sidebar.scroll.height = 5000.0;
+    assert!(!shows(&app, "NEW UNREADS"));
+    // The list scrolled so only its first rows are in view.
+    app.sidebar.scroll.height = 40.0;
+    assert!(shows(&app, "NEW UNREADS"));
+    let messages: Vec<Message> = {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        ui.click("NEW UNREADS").expect("the pill");
+        ui.into_messages().collect()
+    };
+    assert!(
+        messages
+            .iter()
+            .any(|message| matches!(message, Message::Side(Event::JumpUnread { below: true }))),
+        "the pill's click goes to the channel below"
+    );
+    // A mention past it says so instead.
+    unread(&mut app, &last, 2);
+    assert!(!shows(&app, "NEW UNREADS"));
+    assert!(shows(&app, "NEW MENTIONS") || shows(&app, "2 NEW MENTIONS"));
+    // The DMs have none.
+    let _ = app.update(Message::Rail(crate::rail::Event::Home));
+    app.sidebar.scroll.height = 40.0;
+    assert!(!shows(&app, "NEW MENTIONS") && !shows(&app, "2 NEW MENTIONS"));
+}
+
+#[test]
 fn the_dm_search_keeps_the_dms_whose_names_hold_it() {
     let (mut app, _folder) = preview();
     let _ = app.update(Message::Rail(crate::rail::Event::Home));
@@ -297,14 +342,32 @@ fn a_short_dm_list_recovers_after_a_scrolled_sidebar() {
     // into the first frame of a shorter DM list.
     app.sidebar.scroll.offset = 2000.0;
     let _ = app.update(Message::Rail(crate::rail::Event::Home));
-    assert!(!shows(&app, "Friday crew"));
+    assert!(
+        shows(&app, "Friday crew"),
+        "visible before the scroll report"
+    );
     interact(&mut app, |ui| {
         ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
             std::time::Instant::now(),
         ))]);
     });
     assert_eq!(app.sidebar.scroll.offset, 0.0);
-    assert!(shows(&app, "Friday crew"));
+}
+
+#[test]
+fn a_short_channel_list_starts_at_the_top_after_a_scrolled_sidebar() {
+    let (mut app, _folder) = preview();
+    let _ = app.update(Message::Rail(crate::rail::Event::Home));
+    app.sidebar.scroll.offset = 2000.0;
+    let _ = app.update(Message::Rail(crate::rail::Event::Server("coop".into())));
+    interact(&mut app, |ui| {
+        ui.click("looking-for-group")
+            .expect("a channel in the new list before its first scroll report");
+    });
+    assert_eq!(
+        app.client.state().selected.as_deref(),
+        Some("looking-for-group")
+    );
 }
 
 #[test]
@@ -642,6 +705,31 @@ fn the_account_cards_avatar_opens_the_status_popover_only_with_discord_linked() 
 }
 
 #[test]
+fn right_clicking_the_dock_avatar_opens_the_accounts_image() {
+    use iced::mouse;
+    let (mut app, _folder) = preview();
+    let url = "https://cdn.discordapp.com/avatars/42/own.png?size=128";
+    change(&mut app, |state| {
+        state.account_avatar = Some(url.into());
+        state.discord_linked = true;
+    });
+    let messages: Vec<_> = {
+        let mut ui = account_card(&app);
+        ui.point_at(iced::Point::new(36.0, crate::account::HEIGHT / 2.0));
+        ui.simulate([iced::Event::Mouse(mouse::Event::ButtonPressed(
+            mouse::Button::Right,
+        ))]);
+        ui.into_messages().collect()
+    };
+    for message in messages {
+        let _ = app.update(message);
+    }
+    assert!(app.viewer.is_open(app.client.state()));
+    assert!(app.viewer.avatar_urls().any(|source| source == url));
+    assert!(app.status.popover.is_none());
+}
+
+#[test]
 fn the_account_cards_cog_opens_settings_where_they_were_last() {
     use crate::settings::{Event, Section};
     let (mut app, _folder) = preview();
@@ -885,6 +973,47 @@ fn voice_server(app: &mut App) {
             avatar: None,
         }];
     });
+}
+
+/// A capped voice channel's row shows Discord's pill: who is in it against
+/// its limit, zero-padded, kept up as people leave; not on the open channel,
+/// nor where this account may not connect, and a mention badge takes its
+/// place.
+#[test]
+fn a_capped_voice_channel_shows_its_limit_pill() {
+    let (mut app, _folder) = preview();
+    voice_server(&mut app);
+    let set_lounge = |app: &mut App, set: fn(&mut yapfast_core::chat::ChatRoom)| {
+        change(app, |state| {
+            let lounge = state
+                .rooms
+                .iter_mut()
+                .find(|room| room.id == "lounge")
+                .expect("Lounge");
+            set(Arc::make_mut(lounge));
+        });
+    };
+    assert!(!shows(&app, "07"));
+    set_lounge(&mut app, |lounge| {
+        lounge.voice_limit = std::num::NonZeroU8::new(7);
+    });
+    assert!(shows(&app, "02") && shows(&app, "07"));
+    set_lounge(&mut app, |lounge| lounge.people.clear());
+    assert!(shows(&app, "00") && !shows(&app, "02"));
+    set_lounge(&mut app, |lounge| lounge.join_locked = true);
+    assert!(
+        !shows(&app, "07"),
+        "no pill where this account may not connect"
+    );
+    set_lounge(&mut app, |lounge| {
+        lounge.join_locked = false;
+        lounge.mentions = 3;
+    });
+    assert!(!shows(&app, "07"), "a mention badge takes the pill's place");
+    set_lounge(&mut app, |lounge| lounge.mentions = 0);
+    assert!(shows(&app, "07"));
+    change(&mut app, |state| state.selected = Some("lounge".into()));
+    assert!(!shows(&app, "07"), "no pill on the open channel");
 }
 
 /// A voice channel hidden from this account, listed with Show channels you
@@ -1280,6 +1409,58 @@ fn group_dm_icons_render_placeholder_and_overlapping_pair_with_cutout() {
         (60..=100).contains(&front[0]),
         "expected darker front avatar, got {front:?}"
     );
+}
+
+#[test]
+fn a_servers_tooltip_says_its_invites_are_paused_to_one_who_may_manage_it() {
+    use crate::rail::Event;
+    use iced::{Point, Rectangle, Size};
+    let (mut app, _folder) = preview();
+    // Below where a plain tooltip reaches: it is 32 px tall, centred on
+    // the tile, and its shadow 12 px past that. The paused line under the
+    // name makes it taller.
+    let below_name = |tile: Point| {
+        Rectangle::new(
+            Point::new(tile.x + 44.0, tile.y + 33.0),
+            Size::new(160.0, 4.0),
+        )
+    };
+    let tip_reaches_lower = |app: &mut App| {
+        let _ = app.update(Message::Rail(Event::Point("coop".into(), true)));
+        let mut drawn = false;
+        interact(app, |ui| {
+            let at = ui
+                .find("CC")
+                .expect("Co-op crew's tile")
+                .visible_bounds()
+                .expect("in view")
+                .center();
+            drawn = super::hover_draws(ui, at, below_name(at));
+        });
+        drawn
+    };
+    let pause = |app: &mut App, until: Option<u64>| {
+        change(app, |state| {
+            let coop = state
+                .servers
+                .iter_mut()
+                .find(|server| server.id == "coop")
+                .expect("Co-op crew");
+            Arc::make_mut(coop).invites_paused_until = until;
+        });
+    };
+    assert!(!tip_reaches_lower(&mut app), "its name alone");
+    // The core says when they resume only to one who may Manage Server.
+    let now = super::now_ms() / 1000;
+    pause(&mut app, Some(now + 600));
+    assert!(
+        tip_reaches_lower(&mut app),
+        "Invites paused for this server"
+    );
+    pause(&mut app, Some(u64::MAX));
+    assert!(tip_reaches_lower(&mut app), "paused with no end");
+    pause(&mut app, Some(now - 600));
+    assert!(!tip_reaches_lower(&mut app), "resumed");
 }
 
 #[test]

@@ -109,8 +109,14 @@ own, which a stream hands to the event loop as messages; nothing polls.
   front (`App::reads`), said with each of the timeline's reports and as
   the focus changes, so what comes while Yapfast is behind stays unread.
 - New messages: a sound unless it's
-  the conversation in front; while Yapfast isn't in front the taskbar
-  flashes and a notification shows, as the settings allow. A click on the
+  the conversation in front; while Yapfast isn't in front a notification
+  shows, as the settings allow, and on Windows the taskbar flashes with
+  it ("Flash the taskbar", on by default), as Discord's client flashes
+  only on Windows and only with a notification. Linux asks the desktop
+  for nothing: on Wayland winit's `request_user_attention` is an
+  xdg-activation `activate`, which a compositor set to honour them
+  (Hyprland's `misc:focus_on_activate`, sway's focus) answers by focusing
+  the window and switching to its workspace. A click on the
   notification opens its conversation, closing Settings, and brings the
   window back.
   On Windows the taskbar icon counts the mentions and unread DMs that
@@ -132,8 +138,20 @@ own, which a stream hands to the event loop as messages; nothing polls.
   again to take the change. The bar holds Back and Forward through the
   conversations visited (16 px arrows in 24 px boxes), the place's name
   (on the Friends page "Friends", with the people icon), the Inbox
-  (Unreads, the rooms the core knows with unread messages, a click going
-  there; Mentions, the messages that pinged this account as cards, a
+  (560 px wide and at most 70% of the window's height, as Discord's; its
+  head the inbox icon, "Inbox", Mark All as Read or the Filter button and
+  View Friend Requests over the Unreads and Mentions tabs, underlined in the
+  accent while chosen. Unreads, the rooms with unread messages in
+  Discord's order, each under a header with its server's icon, its name and
+  "Server › Category", Notification Settings, Mark As Read (Ctrl+Z brings
+  the last one back) and a fold kept as `inbox_folded` in `layout.json`, and
+  its unread messages themselves, the oldest 25, each lit with Jump under
+  the pointer and "View all unreads" when there are more; the rooms near
+  the top are asked for as it opens and more as it's scrolled, see
+  [Unread messages in the inbox](../discord/messages.md#unread-messages-in-the-inbox);
+  Up and Down go from room to room, Enter opens one, Left and Right fold
+  it, and Ctrl+Shift+E marks the top one read; Mentions, the messages that
+  pinged this account as cards, a
   click jumping to the message, then the rooms with mentions but no
   message at hand, with Discord's Filter button at the head's right, whose
   menu shows over the inbox; see
@@ -146,7 +164,16 @@ own, which a stream hands to the event loop as messages; nothing polls.
   bar still shows, as Discord's client always has one, with Back, Forward,
   the place, Inbox and Help but without the window's buttons, and it
   neither moves nor resizes the window (`Shell::bar_under_frame`; the tests
-  lay the window out without it unless one asks). It goes while the
+  lay the window out without it unless one asks). Appearance's "Show
+  Discord's bar under it", on by default, turns it off there
+  (`window_bar::show_discord_bar`, `discord_bar` in `layout.json`); with
+  Yapfast's own bar the same setting, "Show Discord's bar in it", leaves a
+  22 px bar (`window_bar::SLIM`) with the window's buttons alone, which
+  still moves and resizes the window. With Discord's parts off either way,
+  the Inbox and Help sit in the conversation's header after its search
+  (and at the Friends page's header's end), as
+  Discord's header had them before its bar
+  (`window_bar::header_tools`), and the inbox opens under it. It goes while the
   window or a video is full screen. The content under it is laid out in
   the room below (`widgets::Below`), so overlays placed by the layout's
   sums or at the pointer needn't know it's there, and `App::window` is

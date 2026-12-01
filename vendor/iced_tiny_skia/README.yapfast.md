@@ -304,5 +304,20 @@ change spans several places):
     pipeline and the clip mask: a scrolled frame cost 9 ms, now 1.3 ms.
     On whole pixels every pixel is as before. Tests in `blit.rs`.
 
+44. `engine.rs` `draw_quad`: when deciding if a path can skip the clip
+    mask, check the clip rounded to the same pixel edges as the mask and
+    damage clear. At fractional scale a call's speaking ring could paint
+    pixels outside those edges and leave a thin line when removed.
+    Test in `lib.rs`.
+
+45. `lib.rs` `redraw_whole`, `window/compositor.rs` `present`: the app
+    can ask for the next few frames to be drawn and presented whole, with
+    no past frame to diff against. The status popover asks for three as
+    it opens, closes, or lists or folds its statuses: on Windows it once
+    left part of its expanded list drawn over the account panel, a region
+    no later damage covered. The cause in the damage diff wasn't found;
+    this is a workaround. The count is the process's, so frames of more
+    than one window share it.
+
 Unmarked lines are iced's. Updating iced means taking the new
 iced_tiny_skia and carrying each marked change over.
