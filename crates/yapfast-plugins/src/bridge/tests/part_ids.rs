@@ -41,6 +41,8 @@ fn world_with_a_room() -> Arc<StubWorld> {
             locked: false,
             read_only: false,
             members: Vec::new(),
+            collapsed: false,
+            category_collapsed: false,
         }],
     );
     world.publish_selected(Some("discord:1:2"));

@@ -524,7 +524,11 @@ impl Application {
                     .rooms
                     .iter()
                     .map(|room| {
-                        crate::plugins::world::room_view(room, state.discord_user.as_deref())
+                        crate::plugins::world::room_view(
+                            room,
+                            state.discord_user.as_deref(),
+                            &state.folded_categories,
+                        )
                     })
                     .collect(),
             );
@@ -1875,7 +1879,11 @@ impl Application {
         let view = RoomView {
             network,
             server,
-            ..crate::plugins::world::room_view(listed, self.state.discord_user.as_deref())
+            ..crate::plugins::world::room_view(
+                listed,
+                self.state.discord_user.as_deref(),
+                &self.state.folded_categories,
+            )
         };
         self.plugins_observe(envelope(
             EventKind::RoomSelected,

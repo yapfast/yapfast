@@ -855,6 +855,16 @@ it goes with Go back and Visit site; a plugin that offers to open the link
 plugin as one that changes Yapfast's interface, since it removes a question
 Yapfast asks to keep a person from being misled.
 
+`ui.open_page { "page": … }` opens one of Yapfast's own pages as a click on its
+button does: `friends` (the friends list), `requests` (friend and message
+requests), `dms` (the DM home), `favorites`, `settings` (on My Account) or
+`settings/<section>` (`account`, `voice`, `messages`, `accessibility`,
+`notifications`, `discord`, `sounds`, `advanced`, `appearance`, `themes`,
+`games`, `keybinds`, `plugins`, `about`). It is a navigation, so it needs a
+click of the person's, or `startup.open`, which lets a plugin open one page
+once in the first minute after Yapfast starts (what StartUpPage does; a room
+goes through `discord.open_room`). Yapfast has no Discover, Shop or Quests page.
+
 ## Slots
 
 [`plugins/slots.rs`](../../crates/yapfast-plugins/src/slots.rs) keeps what

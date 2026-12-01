@@ -215,3 +215,14 @@ pub fn link_options(ask_masked: Option<bool>) -> Result<()> {
     )?;
     Ok(())
 }
+
+/// Opens one of Yapfast's own pages, as a click on it does: `friends`,
+/// `requests`, `dms`, `favorites`, `settings` or `settings/<section>`
+/// (`account`, `voice`, `messages`, `accessibility`, `notifications`,
+/// `discord`, `sounds`, `advanced`, `appearance`, `themes`, `games`,
+/// `keybinds`, `plugins`, `about`). Behind a click, or once at start with
+/// `startup.open`.
+pub fn open_page(page: &str) -> Result<()> {
+    call::ok(method::UI_OPEN_PAGE, serde_json::json!({ "page": page }))?;
+    Ok(())
+}

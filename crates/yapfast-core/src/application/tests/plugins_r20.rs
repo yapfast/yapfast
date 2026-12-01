@@ -9,7 +9,11 @@ use super::*;
 fn a_room_says_its_kind_limit_lock_and_group_members() {
     use crate::application::preview::preview_room;
     use crate::plugins::world::room_view;
-    let plain = room_view(&preview_room("discord:1:2", "general", false, 3), None);
+    let plain = room_view(
+        &preview_room("discord:1:2", "general", false, 3),
+        None,
+        &Default::default(),
+    );
     assert_eq!(plain.kind, "text");
     let json = serde_json::to_value(&plain).expect("json");
     for absent in ["parent", "user_limit", "locked", "read_only", "members"] {
@@ -21,7 +25,7 @@ fn a_room_says_its_kind_limit_lock_and_group_members() {
         join_locked: true,
         ..preview_room("discord:1:3", "Lounge", false, 3)
     };
-    let view = room_view(&voice, None);
+    let view = room_view(&voice, None, &Default::default());
     assert_eq!(
         (view.kind.as_str(), view.user_limit, view.locked),
         ("voice", Some(5), true)
@@ -34,13 +38,13 @@ fn a_room_says_its_kind_limit_lock_and_group_members() {
         },
         ..preview_room("discord:1:4", "Stage", false, 3)
     };
-    assert_eq!(room_view(&stage, None).kind, "stage");
+    assert_eq!(room_view(&stage, None, &Default::default()).kind, "stage");
     let thread = ChatRoom {
         parent: Some("discord:1:2".into()),
         read_only: true,
         ..preview_room("discord:1:5", "a thread", false, 3)
     };
-    let view = room_view(&thread, None);
+    let view = room_view(&thread, None, &Default::default());
     assert_eq!(view.kind, "thread");
     assert_eq!(view.parent.as_deref(), Some("discord:1:2"));
     assert!(view.read_only);
@@ -50,7 +54,7 @@ fn a_room_says_its_kind_limit_lock_and_group_members() {
         recipients: vec!["7".into(), "8".into()],
         ..preview_room("discord:@me:9", "friends", true, 3)
     };
-    let view = room_view(&group, None);
+    let view = room_view(&group, None, &Default::default());
     assert_eq!(view.kind, "group");
     assert_eq!(view.members, ["7", "8"]);
 }
@@ -168,4 +172,36 @@ fn a_plugin_quiets_declines_and_mutes_calls() {
             crate::voice::Command::Deafen(true)
         ]
     ));
+}
+
+/// The window's folded categories reach plugins as a channel's
+/// `category_collapsed`, left out while open; the same folds told again
+/// change nothing.
+#[test]
+fn the_windows_folded_categories_reach_a_plugins_rooms() {
+    use crate::application::preview::preview_room;
+    use crate::plugins::world::room_view;
+    let mut app = connected();
+    let before = app.state.list_changes;
+    app.dispatch(Action::FoldedCategories(vec!["discord:1:9".into()]));
+    assert_eq!(
+        app.state.list_changes,
+        before + 1,
+        "the rooms publish again"
+    );
+    app.dispatch(Action::FoldedCategories(vec!["discord:1:9".into()]));
+    assert_eq!(
+        app.state.list_changes,
+        before + 1,
+        "the same folds change nothing"
+    );
+    let under = ChatRoom {
+        category_id: Some("discord:1:9".into()),
+        category: "Chat".into(),
+        ..preview_room("discord:1:2", "general", false, 3)
+    };
+    assert!(room_view(&under, None, &app.state.folded_categories).category_collapsed);
+    let open = serde_json::to_value(room_view(&under, None, &Default::default())).expect("json");
+    assert!(open.get("category_collapsed").is_none());
+    assert!(open.get("collapsed").is_none());
 }

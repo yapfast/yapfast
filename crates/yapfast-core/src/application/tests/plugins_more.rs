@@ -185,7 +185,13 @@ fn a_channel_names_its_category_and_a_group_dm_says_so() {
         ..preview_room("discord:@me:6", "Ann", true, 2)
     };
     let world = World::new("0.3.0");
-    world.publish_lists(1, vec![room_view(&general, None), room_view(&group, None)]);
+    world.publish_lists(
+        1,
+        vec![
+            room_view(&general, None, &Default::default()),
+            room_view(&group, None, &Default::default()),
+        ],
+    );
     let listed = world.room("discord:1:2").expect("the channel");
     assert_eq!(listed.category_id.as_deref(), Some("discord:1:9"));
     assert_eq!(listed.category_name.as_deref(), Some("Text Channels"));
@@ -195,7 +201,7 @@ fn a_channel_names_its_category_and_a_group_dm_says_so() {
     assert_eq!(category.name, "Text Channels");
     assert_eq!(category.server.as_deref(), Some("1"));
     assert!(world.room("discord:@me:5").expect("the group").group);
-    assert!(!room_view(&one, None).group);
+    assert!(!room_view(&one, None, &Default::default()).group);
 }
 
 /// A notification a plugin answers `quiet` shows without its sound, and

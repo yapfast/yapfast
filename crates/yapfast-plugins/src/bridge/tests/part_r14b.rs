@@ -797,3 +797,40 @@ fn declining_and_ignoring_a_call_name_a_room() {
     };
     assert!(!asked.ignore);
 }
+
+/// `ui.open_page` names one of Yapfast's pages, or a Settings section, and
+/// is a navigation: no capability, a click (or `startup.open` at start).
+#[test]
+fn opening_a_page_names_one_yapfast_has() {
+    use super::super::more_calls::{self, MoreCall};
+    for page in [
+        "friends",
+        "requests",
+        "dms",
+        "favorites",
+        "settings",
+        "settings/plugins",
+    ] {
+        let request = HostCall::new(
+            call::method::UI_OPEN_PAGE,
+            serde_json::json!({ "page": page }),
+        )
+        .expect("a call");
+        let parsed = more_calls::parse(call::method::UI_OPEN_PAGE, &request).expect("it parses");
+        assert!(matches!(parsed, MoreCall::UiOpenPage(_)), "{page}");
+        assert_eq!(parsed.capability(), None);
+        assert!(parsed.needs_gesture());
+    }
+    for page in ["", "shop", "settings/shop", "discover"] {
+        let request = HostCall::new(
+            call::method::UI_OPEN_PAGE,
+            serde_json::json!({ "page": page }),
+        )
+        .expect("a call");
+        assert!(
+            more_calls::parse(call::method::UI_OPEN_PAGE, &request).is_err(),
+            "{page} isn't a page"
+        );
+    }
+    assert!(more_calls::is_method(call::method::UI_OPEN_PAGE));
+}

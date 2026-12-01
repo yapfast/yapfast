@@ -71,7 +71,7 @@ audio capabilities, which share one line.
 | `activity.read` | `game_start` and `game_stop`, the game Yapfast sees this account playing | Sees which game you're playing, even when you hide it |
 | `notifications.intercept` | The `notification_pre_show` hook: each notification about a message, its author and text, before it shows, to retitle, rewrite, keep back or show through Do Not Disturb | Sees your notifications about messages and can change them, keep them back or show them through Do Not Disturb |
 | `relationships.write` | Send, accept, ignore and cancel friend requests, end friendships, and make, list and revoke friend invites, each behind a click | Adds and removes friends, answers friend requests and makes friend invites |
-| `startup.open` | `discord.open_room` or `ui.open_beside` once without a click, in the first minute after Yapfast starts | Opens a conversation of its choice when Yapfast starts |
+| `startup.open` | `discord.open_room`, `ui.open_beside` or `ui.open_page` once without a click, in the first minute after Yapfast starts | Opens a conversation or page of its choice when Yapfast starts |
 | `servers.arrange` | `servers.arrange`: move servers, and make, rename, recolour and take apart folders, in the server list every client of the account shows | Can rearrange your server list and its folders, on every device you use |
 | `channels.decorate` | `ui.mark_row` and `ui.clear_rows`: badges, a tooltip and buttons on the channel list's rows and on the people under a voice channel, and rows kept out of the list; and the manifest's `row_clicks`, the Ctrl, Shift, Alt and middle clicks on a channel or DM row it takes in place of the room opening | Marks, explains or hides rows in your channel list and the people in voice channels |
 
@@ -363,6 +363,7 @@ using another plugin's button, is no gesture for this one.
 | `ui.link_options` | `ui.modify` |
 | `voice.decline` | `voice.control` |
 | `voice.ignore_call` | `voice.control` |
+| `ui.open_page` | a click, or `startup.open` once at start |
 
 A curated action wraps something Yapfast already does, so the capability is the
 first of two gates and the person's own permissions are the second: a plugin may

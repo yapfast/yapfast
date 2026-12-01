@@ -174,6 +174,8 @@ fn a_read_is_answered_from_what_the_application_published() {
             locked: false,
             read_only: false,
             members: Vec::new(),
+            collapsed: false,
+            category_collapsed: false,
         }],
     );
     world.publish_selected(Some("discord:1:2"));

@@ -1014,9 +1014,13 @@ has one, `locked` (this account may not read it or join its call, the lock on
 its icon), `read_only` (readable, but it may not send there), and for a group
 DM `members`, everyone else in it by bare id (`people.get` says who they are;
 how MutualGroupDMs finds the groups two people share), and for a Discord
-channel listed under a category its `category_id` and `category_name`; `rooms.get` of a category's id
+channel listed under a category its `category_id` and `category_name`, and
+`category_collapsed` when that category is folded shut in the channel list on
+this device; `rooms.get` of a category's id
 answers the category itself, `category: true` with its name and server (the id
-the `category` menu target names it with); `messages.get` and `messages.history` the
+the `category` menu target names it with) and `collapsed` when it is folded
+shut here (the fold is the window's, not Discord's; the rooms are published
+again, and `rooms.list` changes, whenever one is toggled); `messages.get` and `messages.history` the
 conversation on screen from the timeline Yapfast keeps, and any other Discord
 conversation the account can read by asking Discord as its client asks (a page
 of at most 100, `before` a message's id), answered later; `messages.history`
@@ -1053,6 +1057,7 @@ The `ui` calls take a widget tree, the rows of cells
 | `ui.time_options` | `{ same_day?, last_day?, last_week?, other? }`, with `ui.modify` | `true`: a message's time on its author line in the plugin's own pattern, by its day (the same day, the one before, the six before that, any other), in moment.js's tokens: `YYYY`, `YY`, `MMMM`, `MMM`, `MM`, `M`, `DD`, `D`, `Do`, `dddd`, `ddd`, `HH`, `H`, `hh`, `h`, `mm`, `m`, `ss`, `s`, `A`, `a`, and words in `[brackets]` as written; a day left out keeps Yapfast's words, `{}` takes them back, and the first plugin to give patterns wins. The reply line's time and Discord's `<t:…>` stamps aren't these yet |
 | `ui.media_options` | `{ viewer_zoom?, zoom_speed?, max_zoom?, invert_scroll?, video_loop?, voice_loop?, voice_speed? }`, with `ui.modify` | `true`: how the picture viewer and the players behave while it runs, in place of its last; `{}` takes them back ([the viewer and the players](interface.md#the-picture-viewer-and-the-players)) |
 | `ui.link_options` | `{ ask_masked? }`, with `ui.modify` | `true`: with `ask_masked: false` a masked link opens at once instead of asking first, while the plugin runs ([how links open](interface.md#how-links-open)); `{}` takes it back |
+| `ui.open_page` | `{ "page": "friends" \| "requests" \| "dms" \| "favorites" \| "settings" \| "settings/<section>" }`, a section one of `account`, `voice`, `messages`, `accessibility`, `notifications`, `discord`, `sounds`, `advanced`, `appearance`, `themes`, `games`, `keybinds`, `plugins`, `about`; behind a click as `discord.open_room` is, or once in the first minute with `startup.open` | `true`: opened as its own button opens it; an error for a page Yapfast has none of (there is no Discover, Shop or Quests page) |
 
 A drawing doesn't wait for the interface: the call is answered as soon as the
 tree is checked, and what reaches the screen is coalesced to a frame and capped

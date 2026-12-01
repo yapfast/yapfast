@@ -505,6 +505,7 @@ pub mod method {
     pub const UI_LINK_OPTIONS: &str = "ui.link_options";
     pub const VOICE_DECLINE: &str = "voice.decline";
     pub const VOICE_IGNORE_CALL: &str = "voice.ignore_call";
+    pub const UI_OPEN_PAGE: &str = "ui.open_page";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.
@@ -965,6 +966,12 @@ pub struct RoomView {
     /// Everyone else in a group DM, by id.
     #[serde(default)]
     pub members: Vec<String>,
+    /// A category folded shut in the channel list on this device.
+    #[serde(default)]
+    pub collapsed: bool,
+    /// A channel whose category is folded shut on this device.
+    #[serde(default)]
+    pub category_collapsed: bool,
 }
 
 /// Base64, standard alphabet with padding.

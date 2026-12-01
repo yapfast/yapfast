@@ -212,3 +212,25 @@ fn a_plugins_text_draws_custom_emoji_by_their_markup() {
             .any(|url| url == "https://cdn.discordapp.com/emojis/123.png")
     );
 }
+
+/// The categories the channel list has folded shut are told to the core at
+/// sync, by room id; a heading that isn't a category (VOICE, a plugin's DM
+/// section) stays the window's own.
+#[test]
+fn folded_categories_are_told_to_the_core() {
+    let (mut app, _data) = preview();
+    let _ = app.sync();
+    assert!(app.client.state().folded_categories.is_empty());
+    {
+        let folds = app.layout.collapsed.entry("discord:1".into()).or_default();
+        folds.insert("discord:1:9".into());
+        folds.insert("VOICE".into());
+    }
+    let _ = app.sync();
+    let folded = &app.client.state().folded_categories;
+    assert!(folded.contains("discord:1:9"), "{folded:?}");
+    assert!(!folded.contains("VOICE"));
+    app.layout.collapsed.clear();
+    let _ = app.sync();
+    assert!(app.client.state().folded_categories.is_empty());
+}

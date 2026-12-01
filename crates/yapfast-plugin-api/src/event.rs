@@ -521,6 +521,14 @@ pub struct RoomView {
     /// `people.get` says who they are. Empty for every other room.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub members: Vec<String>,
+    /// A category folded shut in the channel list on this device, as the
+    /// person left it (the fold is the window's, not Discord's). Only a
+    /// category says it; the rooms are published again when a fold changes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub collapsed: bool,
+    /// A channel whose category is folded shut on this device.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub category_collapsed: bool,
 }
 
 #[cfg(test)]

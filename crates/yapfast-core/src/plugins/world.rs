@@ -625,7 +625,11 @@ fn room_server(room: &str) -> Option<String> {
 
 /// A room as a plugin sees it: what the sidebar shows of it, and the server it
 /// belongs to, which is how a plugin tells a channel from a conversation.
-pub fn room_view(room: &ChatRoom, account: Option<&str>) -> RoomView {
+pub fn room_view(
+    room: &ChatRoom,
+    account: Option<&str>,
+    folded: &std::collections::BTreeSet<String>,
+) -> RoomView {
     RoomView {
         id: room.id.clone(),
         name: room.name.clone(),
@@ -654,6 +658,11 @@ pub fn room_view(room: &ChatRoom, account: Option<&str>) -> RoomView {
         locked: room.locked || room.join_locked,
         read_only: room.read_only,
         members: room.recipients.clone(),
+        collapsed: false,
+        category_collapsed: room
+            .category_id
+            .as_deref()
+            .is_some_and(|category| folded.contains(category)),
     }
 }
 
@@ -713,6 +722,8 @@ fn category_view(id: &str, under: &RoomView) -> RoomView {
         locked: false,
         read_only: false,
         members: Vec::new(),
+        collapsed: under.category_collapsed,
+        category_collapsed: false,
     }
 }
 
@@ -1045,6 +1056,8 @@ mod tests {
             locked: false,
             read_only: false,
             members: Vec::new(),
+            collapsed: false,
+            category_collapsed: false,
         }
     }
 

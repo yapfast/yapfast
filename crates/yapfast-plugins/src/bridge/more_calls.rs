@@ -116,6 +116,8 @@ pub enum MoreCall {
     VoiceDecline(call::VoiceDecline),
     /// `voice.ignore_call`: a room whose calls stay quiet here, or not.
     VoiceIgnoreCall(call::VoiceIgnoreCall),
+    /// `ui.open_page`: one of Yapfast's pages, checked to be one.
+    UiOpenPage(call::UiOpenPage),
 }
 
 /// The methods [`MoreCall`] carries.
@@ -146,6 +148,7 @@ const METHODS: &[&str] = &[
     call::method::UI_LINK_OPTIONS,
     call::method::VOICE_DECLINE,
     call::method::VOICE_IGNORE_CALL,
+    call::method::UI_OPEN_PAGE,
 ];
 
 /// Whether `method` is one of them.
@@ -418,6 +421,21 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             }
             Ok(MoreCall::VoiceIgnoreCall(asked))
         }
+        call::method::UI_OPEN_PAGE => {
+            let asked = request
+                .parse::<call::UiOpenPage>()
+                .map_err(|error| wrong(method, error))?;
+            if !asked.known() {
+                return Err(HostReturn::Error {
+                    message: format!(
+                        "`{}` isn't a page Yapfast has: one of {}, or settings/<section>",
+                        asked.page,
+                        call::UiOpenPage::PAGES.join(", ")
+                    ),
+                });
+            }
+            Ok(MoreCall::UiOpenPage(asked))
+        }
         _ => Err(HostReturn::Unsupported),
     }
 }
@@ -483,6 +501,9 @@ impl MoreCall {
     /// The capability it needs.
     pub fn capability(&self) -> Option<Capability> {
         match self {
+            // Opening a page is a navigation: a click's, or startup.open's
+            // once at start (`session_calls`), as `discord.open_room` is.
+            MoreCall::UiOpenPage(_) => None,
             MoreCall::VoiceIgnoreCall(_) | MoreCall::VoiceDecline(_) => {
                 Some(Capability::VoiceControl)
             }
@@ -523,7 +544,8 @@ impl MoreCall {
     pub fn needs_gesture(&self) -> bool {
         matches!(
             self,
-            MoreCall::SuppressEmbeds { .. }
+            MoreCall::UiOpenPage(_)
+                | MoreCall::SuppressEmbeds { .. }
                 | MoreCall::Pin { .. }
                 | MoreCall::Befriend { .. }
                 | MoreCall::Unfriend { .. }
@@ -563,6 +585,7 @@ impl MoreCall {
     /// The message it is about, for the timeline's form of its id.
     pub fn message_mut(&mut self) -> Option<(&str, &mut String)> {
         match self {
+            MoreCall::UiOpenPage(_) => None,
             MoreCall::VoiceIgnoreCall(_) => None,
             MoreCall::VoiceDecline(_) => None,
             MoreCall::UiLinkOptions(_) => None,

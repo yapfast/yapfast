@@ -174,6 +174,10 @@ pub enum Effect {
     /// (`voice.set`): the window keeps and plays them as its Voice & video
     /// page does.
     VoiceSettings(VoiceChange),
+    /// A plugin opens Settings on a section, by the names `ui.open_page`
+    /// takes (`account`, `voice`, ... `about`): the window opens it as its
+    /// own button does.
+    OpenSettings(String),
 }
 
 /// What `voice.set` changed that the window keeps: each named one, the rest

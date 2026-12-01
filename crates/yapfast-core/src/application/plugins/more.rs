@@ -439,6 +439,25 @@ impl Application {
                 }
                 (Vec::new(), HostReturn::Ok(Value::Bool(true)))
             }
+            // As a click on the page's own button; Settings is the window's,
+            // so it opens by an effect.
+            MoreCall::UiOpenPage(asked) => {
+                use super::super::{Action, DmScreen, Navigation};
+                if let Some(section) = asked.settings_section() {
+                    return (
+                        vec![AppEffect::Plugin(Effect::OpenSettings(section.to_owned()))],
+                        HostReturn::Ok(Value::Bool(true)),
+                    );
+                }
+                let action = match asked.page.as_str() {
+                    "friends" => Action::OpenDmScreen(DmScreen::Friends),
+                    "requests" => Action::OpenDmScreen(DmScreen::Requests),
+                    "dms" => Action::Navigate(Navigation::DirectMessages),
+                    _ => Action::Navigate(Navigation::Favorites),
+                };
+                let effects = self.dispatch(action);
+                (effects, HostReturn::Ok(Value::Bool(true)))
+            }
             _ => (
                 Vec::new(),
                 HostReturn::Error {

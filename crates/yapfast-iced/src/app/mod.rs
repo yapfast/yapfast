@@ -96,6 +96,9 @@ pub struct App {
     /// once ([`App::refresh_plugins`]).
     #[cfg(feature = "plugins")]
     plugin_previews: bool,
+    /// The folded categories last told to the core (`App::report_folds`),
+    /// none before the first.
+    pub folds_reported: Option<Vec<String>>,
     /// What the window keeps of what plugins draw between their draws: the
     /// text typed in their fields, their open tabs, their pictures.
     #[cfg(feature = "plugins")]
@@ -362,6 +365,7 @@ impl App {
             plugin_ui: None,
             #[cfg(feature = "plugins")]
             plugin_previews: false,
+            folds_reported: None,
             #[cfg(feature = "plugins")]
             plugin_kept: Default::default(),
             #[cfg(feature = "plugins")]
