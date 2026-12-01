@@ -787,8 +787,10 @@ fn unreads_sync(app: &mut App) {
     inbox.waiting = waiting;
     inbox.shown = made;
     let visible = crate::unreads::visible(&blocks, &inbox.shown, &inbox.folded).count();
-    // A short list asks for more by itself, as Discord's keeps loading.
-    if crate::unreads::wants_more(&blocks, inbox.asked, waiting, visible) {
+    // A short list asks for more by itself, as Discord's keeps loading:
+    // at once, as nothing may be on its way to sync again for.
+    let more = crate::unreads::wants_more(&blocks, inbox.asked, waiting, visible);
+    if more {
         inbox.asked += crate::unreads::ASK_MORE;
     }
     if inbox.focus.is_some_and(|focus| focus >= blocks.len()) {
@@ -796,6 +798,9 @@ fn unreads_sync(app: &mut App) {
     }
     if blocks != inbox.blocks {
         inbox.blocks = blocks;
+    }
+    if more {
+        unreads_sync(app);
     }
 }
 
