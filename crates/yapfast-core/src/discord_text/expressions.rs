@@ -188,6 +188,9 @@ async fn tag_server(discord: &Discord, guild: &str) -> TagServerAnswer {
         members: profile.members,
         online: profile.online,
         created_ms: yapfast_discord::message::snowflake_ms(guild),
+        banner: profile.banner,
+        color: profile.color,
+        traits: profile.traits,
     }))
 }
 

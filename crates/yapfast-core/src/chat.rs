@@ -1075,6 +1075,9 @@ pub struct RecentActivity {
     pub music: bool,
     /// When it ended, in Unix milliseconds.
     pub at: Option<u64>,
+    /// A game played, and how many days in a row, "13x Streak".
+    pub game: bool,
+    pub streak: Option<u32>,
 }
 
 /// A widget on a Discord board.
@@ -1097,6 +1100,8 @@ pub struct ProfileGame {
     pub icon: Option<String>,
     /// What they said about it.
     pub comment: Option<String>,
+    /// How they play it, in Discord's words: `intermediate`, `obsessed`.
+    pub tags: Vec<String>,
 }
 
 /// Where a Discord wishlist is.
@@ -2810,6 +2815,12 @@ pub struct TagServer {
     pub online: Option<u64>,
     /// When it was made, from its id, in Unix milliseconds.
     pub created_ms: u64,
+    /// The picture across its card's top, when it has one, and its accent
+    /// colour, which fills the top without one.
+    pub banner: Option<String>,
+    pub color: Option<u32>,
+    /// The words it describes itself with, each with its emoji, if any.
+    pub traits: Vec<(String, String)>,
 }
 
 /// What Discord answered for a server tag's card: the server's profile, none
