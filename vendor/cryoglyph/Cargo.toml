@@ -1,0 +1,15 @@
+[package]
+name = "cryoglyph"
+version = "0.1.0"
+edition = "2024"
+authors = ["Héctor Ramón Jiménez <hector@hecrj.dev>"]
+description = "Fast, simple 2D text rendering for wgpu. A fork of glyphon for iced."
+license = "MIT OR Apache-2.0 OR Zlib"
+repository = "https://github.com/iced-rs/cryoglyph"
+
+[dependencies]
+cosmic-text = "0.15"
+etagere = "0.2"
+lru = { version = "0.16", default-features = false }
+rustc-hash = "2"
+wgpu = { version = "27", default-features = false, features = ["wgsl"] }

@@ -1,8 +1,8 @@
 //! Appearance's Font: the person's own font files, which the whole window is
 //! drawn in while some are loaded. The files are the kit's
 //! ([`custom_font`]); this holds the page's list and buttons, and keeps the
-//! files' paths in `layout.json` (`ui_font_files`) for the next start. See
-//! docs/themes.md.
+//! files' paths in `layout.json` (`ui_font_files`) for the next start, with
+//! the font smoothing chosen (`font_smoothing`). See docs/themes.md.
 
 use iced::{
     Alignment, Element, Length, Task,
@@ -12,10 +12,11 @@ use iced::{
 use super::{Event, Page, Settings};
 use crate::{
     app::Message,
-    controls::{Kind, action},
+    controls::{Kind, action, choices},
     ctx::{Cx, Pref as Shown, Request},
     custom_font::{self, Entry},
     form,
+    layout::FontSmoothing,
     pictures::Icon,
 };
 
@@ -30,6 +31,8 @@ pub enum FontEvent {
     Remove(usize),
     /// Goes back to DM Sans.
     Reset,
+    /// Saves the smoothing mode for the next start.
+    Smoothing(FontSmoothing),
 }
 
 fn font_message(event: FontEvent) -> Message {
@@ -48,6 +51,11 @@ impl Settings {
                     self.font_note = None;
                     use_files(&paths, cx);
                 }
+            }
+            FontEvent::Smoothing(mode) => {
+                cx.layout.prefs.font_smoothing = Some(mode);
+                cx.keep("font_smoothing", mode);
+                cx.touch();
             }
             FontEvent::Reset => {
                 self.font_note = None;
@@ -127,7 +135,8 @@ fn keep_paths(cx: &mut Cx<'_>) {
 
 impl<'a> Page<'a> {
     /// The Font group: what it does, a row for each file chosen with what
-    /// it gave, a note when some didn't load, and the buttons.
+    /// it gave, a note when some didn't load, the buttons, and Font
+    /// smoothing's choices.
     pub(super) fn font_section(self) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let entries = custom_font::entries();
@@ -199,6 +208,40 @@ impl<'a> Page<'a> {
             );
         }
         parts.push(form::buttons(buttons));
+        let smoothing = self.cx.layout.prefs.font_smoothing();
+        // In the order of `FontSmoothing`'s variants, so its own number
+        // picks it out.
+        const SMOOTHINGS: [FontSmoothing; 3] = [
+            FontSmoothing::None,
+            FontSmoothing::Grayscale,
+            FontSmoothing::Subpixel,
+        ];
+        parts.push(form::heading(theme, "FONT SMOOTHING"));
+        parts.push(choices(
+            theme,
+            &["None", "Grayscale", "Subpixel"],
+            smoothing as usize,
+            |index| font_message(FontEvent::Smoothing(SMOOTHINGS[index])),
+        ));
+        // The glyphs are drawn in the mode read at start
+        // (`set_window_font_smoothing`), so a change waits for a restart.
+        if smoothing.renderer_mode()
+            != iced::advanced::graphics::text::cosmic_text::window_font_smoothing()
+        {
+            let ink = crate::theme::rgb(theme.text);
+            parts.push(form::beside(
+                text("Font smoothing changes when Yapfast restarts. Restarting leaves any call.")
+                    .size(14)
+                    .color(theme.text),
+                action(
+                    theme,
+                    "Restart Yapfast",
+                    Kind::Plain,
+                    Some(crate::app::settings(Event::Restart)),
+                )
+                .icon(self.cx.look.icon(Icon::Refresh, 18, ink)),
+            ));
+        }
         column(parts).spacing(8).into()
     }
 }
