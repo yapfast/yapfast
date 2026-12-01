@@ -90,6 +90,7 @@ pub fn close_popup(app: &mut App) {
     app.call.popup = None;
     if link {
         app.call.details.tab = super::LinkTab::Connection;
+        app.call.region_picker = None;
         crate::call::details::read_link(app);
     }
     app.call.share = None;
