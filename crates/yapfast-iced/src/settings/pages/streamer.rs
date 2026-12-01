@@ -16,7 +16,7 @@ use crate::{
     controls::{Kind, action, slider},
     fonts::{BOLD, MEDIUM},
     form::{self, switch},
-    privacy::{self, Change, Event, Level, MOST_PX, Surface},
+    privacy::{self, Change, Detail, Event, Level, MOST_PX},
     settings::Page,
 };
 use yapfast_iced_kit::widgets::cover;
@@ -82,16 +82,16 @@ impl<'a> Page<'a> {
 
         parts.push(form::rule(theme));
         let mut covers = vec![
-            form::heading(theme, "WHAT IT COVERS"),
+            form::heading(theme, "WHAT TO HIDE"),
             switch(
                 "Choose a level for each",
                 prefs.each,
                 Some(set(Change::Each(!prefs.each))),
             )
-            .description("Each surface below can then hide more or less than the rest.")
+            .description("Each detail below can then hide more or less than the rest.")
             .view(self.cx.look),
         ];
-        for surface in Surface::ALL {
+        for surface in Detail::ALL {
             let on = prefs.covers(surface);
             covers.push(
                 switch(surface.label(), on, Some(set(Change::Cover(surface, !on))))
@@ -186,13 +186,6 @@ impl<'a> Page<'a> {
                 ))),
             )
             .description("No desktop notifications at all, as Discord's Disable Notifications.")
-            .view(self.cx.look),
-            switch(
-                "Say it's on over the conversation",
-                prefs.banner,
-                Some(set(Change::Banner(!prefs.banner))),
-            )
-            .description("A strip at the top with a button to turn it off.")
             .view(self.cx.look),
         ]));
         form::page(parts)
@@ -350,7 +343,7 @@ impl<'a> Page<'a> {
     }
 
     /// A surface's own level: the shared one, or one of the four.
-    fn surface_level(self, surface: Surface, own: Option<Level>) -> Element<'a, Message> {
+    fn surface_level(self, surface: Detail, own: Option<Level>) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let current = own.map_or(0, |level| usize::from(level.number()));
         let options = ["Same as above", "Soft", "Strong", "Hidden", "Redacted"];

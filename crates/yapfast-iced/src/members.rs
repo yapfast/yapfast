@@ -2475,14 +2475,19 @@ impl<'a> View<'a> {
         } else if !look.status.is_empty()
             && themed.and_then(|rows| rows.sub) != Some(yapfast_core::themes::lists::SubLine::None)
         {
-            person = person.sub(self.cx.status_line(
-                &look.status,
-                StatusInk::under_name(self.cx.look.theme, opacity),
+            person = person.sub(self.cx.cover(
+                crate::privacy::Detail::Statuses,
+                self.cx.status_line(
+                    &look.status,
+                    StatusInk::under_name(self.cx.look.theme, opacity),
+                ),
             ));
         }
-        // Streamer mode covers the row's face and words; its ground stays,
-        // and the nameplate (whose art may say who) goes.
-        let covered = self.cx.privacy.covers(crate::privacy::Surface::Members);
+        // Streamer mode covers the row's face, name and status as each is
+        // chosen; its ground stays, and the nameplate (whose art may say
+        // who) goes with the face or the name.
+        let covered = self.cx.privacy.covers(crate::privacy::Detail::Avatars)
+            || self.cx.privacy.covers(crate::privacy::Detail::DisplayNames);
         let plate = look
             .nameplate
             .as_ref()
@@ -2593,7 +2598,7 @@ impl<'a> View<'a> {
                 .map(hex),
         );
         let plated = PlateRow::new(
-            self.cx.cover(crate::privacy::Surface::Members, content),
+            content,
             plate,
             palette,
             ground,

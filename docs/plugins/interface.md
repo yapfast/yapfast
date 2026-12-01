@@ -356,9 +356,10 @@ cells in the middle of its width, as a player's buttons sit.
 
 Any cell takes `private`: streamer mode covers it as it covers Yapfast's own
 private things (blurred, as shapes or under a bar, by the level the person
-chose), `true` under the What plugins mark private switch, or a surface's name
-(`dms`, `dm_messages`, `members`, `account`, `notifications`, `servers`,
-`invites`, `connections`) to follow that switch and level instead. A cell under
+chose), `true` under the What plugins mark private switch, or a detail's name
+(`usernames`, `display_names`, `avatars`, `messages`, `profiles`, `statuses`,
+`account`, `invites`, `servers`, `dm_previews`, `notifications`) to follow that
+switch and level instead. A cell under
 the cover still takes clicks; its tooltip shows only while the person peeks.
 Any cell takes a `tooltip`, plain text shown when the pointer rests on it, and
 `end`: the row's cells with `end` sit together at its end, in their order, and

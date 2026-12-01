@@ -22,9 +22,9 @@ pub struct State {
     /// 3 Hidden, 4 Redacted.
     #[serde(default)]
     pub level: u8,
-    /// Each covered surface's level, by name (`dms`, `dm_messages`,
-    /// `members`, `account`, `notifications`, `servers`, `invites`,
-    /// `connections`, `plugins`).
+    /// Each covered detail's level, by name (`usernames`, `display_names`,
+    /// `avatars`, `messages`, `profiles`, `statuses`, `account`, `invites`,
+    /// `servers`, `dm_previews`, `notifications`, `plugins`).
     #[serde(default)]
     pub surfaces: BTreeMap<String, u8>,
     #[serde(default)]

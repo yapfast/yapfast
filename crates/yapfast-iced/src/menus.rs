@@ -272,6 +272,9 @@ pub enum MenuAct {
     NotifyServer(yapfast_core::chat::NotificationChange),
     /// A box of the inbox's Mentions filter, by its row's `key`.
     MentionsFilter,
+    /// A row of the menu on the account card's streamer mode pill, by its
+    /// `key` (`privacy_notice`).
+    Streamer,
 }
 
 #[derive(Clone)]
@@ -949,6 +952,9 @@ fn carry_out(app: &mut App, row: &MenuRow, ticked: Option<bool>, stays: bool) ->
             ])
         }
         MenuAct::CopyTextLink => Task::batch([focus, iced::clipboard::write(row.key.clone())]),
+        MenuAct::Streamer => {
+            Task::batch([focus, Task::done(crate::privacy_notice::choose(&row.key))])
+        }
         MenuAct::BlockGame => {
             crate::settings::block_game(app, &row.key);
             focus
@@ -1257,6 +1263,7 @@ pub fn act(
         | MenuAct::OpenMediaLink
         | MenuAct::CopyTextLink
         | MenuAct::OpenTextLink
+        | MenuAct::Streamer
         | MenuAct::BlockGame => focus,
     }
 }

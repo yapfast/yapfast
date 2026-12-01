@@ -1074,7 +1074,11 @@ impl<'a> crate::ctx::Ctx<'a> {
         opacity: f32,
     ) -> Element<'a, Message> {
         let drawn = self.avatar_drawn(url, name, key, size, radius, opacity);
-        self.private_shape(drawn, self.look.theme.avatar_radius(size, radius))
+        self.private_shape(
+            crate::privacy::Detail::Avatars,
+            drawn,
+            self.look.theme.avatar_radius(size, radius),
+        )
     }
 
     fn avatar_drawn(
@@ -1230,7 +1234,7 @@ impl<'a> crate::ctx::Ctx<'a> {
     pub fn face(self, face: Face<'_>) -> Element<'a, Message> {
         let size = face.size;
         let drawn = self.face_drawn(face);
-        self.private_shape(drawn, size)
+        self.private_shape(crate::privacy::Detail::Avatars, drawn, size)
     }
 
     fn face_drawn(self, face: Face<'_>) -> Element<'a, Message> {

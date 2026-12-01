@@ -894,9 +894,10 @@ static MARKERS: LazyLock<Markers> = LazyLock::new(|| {
 /// Blurs what lies drawn in `bounds` by `reach` display pixels, through the
 /// picture hook: a marker in a layer of its own, so it comes after
 /// everything drawn under it.
-/// What a blur of `reach` over `bounds` works on: a little round them too,
-/// at most [`BLEED`], so it fades into the ground beside what's covered
-/// (the padding of its row) rather than stopping at a hard edge.
+/// What a blur of `reach` over `bounds` works on: them, and at most
+/// [`BLEED`] round them. Details are covered one by one (a name beside a
+/// covered line), so a blur stays inside its cover and never smears what
+/// stands next to it.
 fn bleed(bounds: Rectangle, reach: f32, viewport: &Rectangle) -> Rectangle {
     let by = reach.min(BLEED);
     let grown = Rectangle {
@@ -909,7 +910,7 @@ fn bleed(bounds: Rectangle, reach: f32, viewport: &Rectangle) -> Rectangle {
 }
 
 /// The most a blur reaches past its cover, in the window's pixels.
-const BLEED: f32 = 8.0;
+const BLEED: f32 = 0.0;
 
 fn blur(renderer: &mut Renderer, bounds: Rectangle, reach: f32) {
     use iced::advanced::Renderer as _;

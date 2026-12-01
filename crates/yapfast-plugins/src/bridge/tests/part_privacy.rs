@@ -101,7 +101,7 @@ fn a_cell_may_be_marked_private() {
     let tree = crate::ui::Tree::parse(
         r#"{ "rows": [{ "cells": [
             { "kind": "text", "text": "a", "private": true },
-            { "kind": "text", "text": "b", "private": "members" },
+            { "kind": "text", "text": "b", "private": "usernames" },
             { "kind": "text", "text": "c", "private": "somewhere-new" },
             { "kind": "text", "text": "d", "private": false },
             { "kind": "text", "text": "e" }
@@ -117,7 +117,7 @@ fn a_cell_may_be_marked_private() {
         private,
         [
             Some("plugins"),
-            Some("members"),
+            Some("usernames"),
             Some("plugins"),
             None,
             None

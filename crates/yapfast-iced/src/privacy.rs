@@ -28,111 +28,151 @@ use crate::{app::App, app::Message, ctx::Ctx};
 pub use yapfast_iced_kit::widgets::cover::Level;
 use yapfast_iced_kit::widgets::cover::{self, Mark};
 
-/// Something streamer mode covers.
+/// One detail streamer mode can hide, wherever it shows: a switch each in
+/// Settings, with a level of its own when the person chose one for each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Surface {
-    /// The DM list's rows: faces, names and what they're up to.
-    Dms,
-    /// What's said in DMs and group DMs: the messages and their authors.
-    DmMessages,
-    /// The member list's rows.
-    Members,
-    /// This account's email, phone and details in Settings, and its card.
+pub enum Detail {
+    /// A person's @username: on profile cards, in the reactions' list,
+    /// the mention suggestions and the account card.
+    Usernames,
+    /// A person's display name, in the chat's author line, replies,
+    /// mentions, the member and DM lists, the typing line and the header.
+    DisplayNames,
+    /// Avatars and the faces of DMs and groups.
+    Avatars,
+    /// What messages say, in DMs and in servers.
+    Messages,
+    /// A profile's bio, pronouns, connected accounts, notes, mutual
+    /// servers and friends, member since and roles.
+    Profiles,
+    /// A person's custom status and what they're up to.
+    Statuses,
+    /// This account's email, phone number and details in Settings.
     Account,
+    /// Invite links in messages and in the invite dialog.
+    Invites,
+    /// Server icons and names on the rail.
+    Servers,
+    /// What the DM list says under a name.
+    DmPreviews,
     /// Desktop notifications' words and plugins' toasts.
     Notifications,
-    /// The server rail's icons and names.
-    Servers,
-    /// Invite links in messages and the invite dialog's link.
-    Invites,
-    /// Connected accounts on profiles.
-    Connections,
     /// What plugins mark private (a cell's `private`).
     Plugins,
 }
 
-impl Surface {
-    pub const ALL: [Surface; 9] = [
-        Surface::Dms,
-        Surface::DmMessages,
-        Surface::Members,
-        Surface::Account,
-        Surface::Notifications,
-        Surface::Servers,
-        Surface::Invites,
-        Surface::Connections,
-        Surface::Plugins,
+impl Detail {
+    pub const COUNT: usize = 12;
+    pub const ALL: [Detail; Detail::COUNT] = [
+        Detail::Usernames,
+        Detail::DisplayNames,
+        Detail::Avatars,
+        Detail::Messages,
+        Detail::Profiles,
+        Detail::Statuses,
+        Detail::Account,
+        Detail::Invites,
+        Detail::Servers,
+        Detail::DmPreviews,
+        Detail::Notifications,
+        Detail::Plugins,
     ];
 
     /// Its name in `layout.json`, `privacy.state` and a cell's `private`.
     pub fn key(self) -> &'static str {
         match self {
-            Surface::Dms => "dms",
-            Surface::DmMessages => "dm_messages",
-            Surface::Members => "members",
-            Surface::Account => "account",
-            Surface::Notifications => "notifications",
-            Surface::Servers => "servers",
-            Surface::Invites => "invites",
-            Surface::Connections => "connections",
-            Surface::Plugins => "plugins",
+            Detail::Usernames => "usernames",
+            Detail::DisplayNames => "display_names",
+            Detail::Avatars => "avatars",
+            Detail::Messages => "messages",
+            Detail::Profiles => "profiles",
+            Detail::Statuses => "statuses",
+            Detail::Account => "account",
+            Detail::Invites => "invites",
+            Detail::Servers => "servers",
+            Detail::DmPreviews => "dm_previews",
+            Detail::Notifications => "notifications",
+            Detail::Plugins => "plugins",
         }
     }
 
-    pub fn from_key(key: &str) -> Option<Surface> {
-        Surface::ALL
-            .into_iter()
-            .find(|surface| surface.key() == key)
+    pub fn from_key(key: &str) -> Option<Detail> {
+        Detail::ALL.into_iter().find(|detail| detail.key() == key)
     }
 
     /// Its switch's label in Settings.
     pub fn label(self) -> &'static str {
         match self {
-            Surface::Dms => "DM list",
-            Surface::DmMessages => "Messages in DMs",
-            Surface::Members => "Member list",
-            Surface::Account => "Your account details",
-            Surface::Notifications => "Notifications and toasts",
-            Surface::Servers => "Servers on the rail",
-            Surface::Invites => "Invite links",
-            Surface::Connections => "Connected accounts",
-            Surface::Plugins => "What plugins mark private",
+            Detail::Usernames => "Usernames (@handle)",
+            Detail::DisplayNames => "Display names",
+            Detail::Avatars => "Avatars",
+            Detail::Messages => "Messages",
+            Detail::Profiles => "Profile details",
+            Detail::Statuses => "Custom status",
+            Detail::Account => "Email, phone and account",
+            Detail::Invites => "Invite links",
+            Detail::Servers => "Server names and icons",
+            Detail::DmPreviews => "DM list previews",
+            Detail::Notifications => "Notifications and toasts",
+            Detail::Plugins => "What plugins mark private",
         }
     }
 
     /// What its switch says under the label.
     pub fn description(self) -> &'static str {
         match self {
-            Surface::Dms => "Faces, names and what people are up to in the DM list.",
-            Surface::DmMessages => {
-                "What's said in DMs and group DMs, with who said it. Server channels stay as they are."
+            Detail::Usernames => {
+                "Anyone's @username, on profiles, in reactions and suggestions, and yours on the account card. A display name that is the same as the username goes with it."
             }
-            Surface::Members => "Faces and names in a server's member list.",
-            Surface::Account => {
+            Detail::DisplayNames => {
+                "Names in the chat's author line, replies, mentions, the member and DM lists and the typing line. Off, only usernames are hidden."
+            }
+            Detail::Avatars => {
+                "People's pictures, and the faces of DMs and groups, drawn as a shape."
+            }
+            Detail::Messages => {
+                "What messages say, in DMs and in servers. Off, the chat stays readable on stream."
+            }
+            Detail::Profiles => {
+                "Bio, pronouns, connected accounts, notes, mutual servers and friends, member since and roles on profile cards."
+            }
+            Detail::Statuses => {
+                "A person's custom status and what they're playing or listening to."
+            }
+            Detail::Account => {
                 "Your email, phone number and account card in Settings, as Discord's Hide Personal Information does."
             }
-            Surface::Notifications => {
-                "Desktop notifications say only that something came, and plugins' toasts are covered."
-            }
-            Surface::Servers => {
-                "Server icons and their names on the rail. Off by default, as Discord leaves them."
-            }
-            Surface::Invites => {
+            Detail::Invites => {
                 "Invite links in messages and in the invite dialog, as Discord's Hide Instant Invite Links does."
             }
-            Surface::Connections => "The accounts people connected, on their profiles.",
-            Surface::Plugins => "Anything a plugin draws and marks private.",
+            Detail::Servers => {
+                "Server icons and their names on the rail. Off by default, as Discord leaves them."
+            }
+            Detail::DmPreviews => "What the DM list says under each name.",
+            Detail::Notifications => {
+                "Desktop notifications say only that something came, and plugins' toasts are covered."
+            }
+            Detail::Plugins => "Anything a plugin draws and marks private.",
         }
     }
 
+    /// Whether it is hidden when the person chose nothing: what points at
+    /// a person or their private life, not what the chat says.
     fn on_by_default(self) -> bool {
-        self != Surface::Servers
+        !matches!(
+            self,
+            Detail::DisplayNames
+                | Detail::Avatars
+                | Detail::Messages
+                | Detail::Statuses
+                | Detail::Servers
+        )
     }
 
     fn place(self) -> usize {
-        Surface::ALL
+        Detail::ALL
             .iter()
-            .position(|surface| *surface == self)
+            .position(|detail| *detail == self)
             .unwrap_or_default()
     }
 }
@@ -182,8 +222,6 @@ pub struct Prefs {
     /// As Discord's Disable Sounds and Disable Notifications.
     pub silence_sounds: bool,
     pub silence_notifications: bool,
-    /// The strip over the conversation saying it's on, with a button off.
-    pub banner: bool,
 }
 
 /// Soft's and Strong's default reach, and the most either takes.
@@ -210,7 +248,6 @@ impl Default for Prefs {
             bar_colour: "#000000".to_owned(), // ytheme-ok the person picks it in Settings
             silence_sounds: false,
             silence_notifications: false,
-            banner: true,
         }
     }
 }
@@ -222,7 +259,7 @@ impl Prefs {
     }
 
     /// Whether `surface` is covered while streamer mode is on.
-    pub fn covers(&self, surface: Surface) -> bool {
+    pub fn covers(&self, surface: Detail) -> bool {
         self.covers
             .get(surface.key())
             .copied()
@@ -230,7 +267,7 @@ impl Prefs {
     }
 
     /// The level `surface` has of its own, if it has one and each may.
-    pub fn own_level(&self, surface: Surface) -> Option<Level> {
+    pub fn own_level(&self, surface: Detail) -> Option<Level> {
         if !self.each {
             return None;
         }
@@ -240,7 +277,7 @@ impl Prefs {
     }
 
     /// The level `surface` is covered at.
-    pub fn level_of(&self, surface: Surface) -> Level {
+    pub fn level_of(&self, surface: Detail) -> Level {
         self.own_level(surface).unwrap_or_else(|| self.level())
     }
 
@@ -261,6 +298,12 @@ pub struct Privacy {
     pub suppressed: bool,
     /// A scan for capture programs is under way.
     scanning: bool,
+    /// Whether it was on when `settle` last looked, to tell when it turns
+    /// on by itself.
+    pub(crate) was_on: bool,
+    /// The card saying it came on by itself, while it shows
+    /// (`privacy_toast.rs`).
+    pub toast: Option<crate::privacy_notice::Toast>,
     /// What the core was last told, as `privacy.state` says it.
     told: Option<serde_json::Value>,
 }
@@ -337,9 +380,9 @@ pub struct Shown {
     pub on: bool,
     /// What turns it on now, whether it's on or not.
     pub reasons: Reasons,
-    /// Each surface's look by its place in [`Surface::ALL`]; none for one
+    /// Each surface's look by its place in [`Detail::ALL`]; none for one
     /// shown as it is.
-    looks: [Option<cover::Look>; 9],
+    looks: [Option<cover::Look>; Detail::COUNT],
 }
 
 /// What turns streamer mode on, as Settings says it.
@@ -357,11 +400,11 @@ pub struct Reasons {
 
 impl Shown {
     /// How `surface` is covered, if it is.
-    pub fn look(&self, surface: Surface) -> Option<cover::Look> {
+    pub fn look(&self, surface: Detail) -> Option<cover::Look> {
         self.looks[surface.place()]
     }
 
-    pub fn covers(&self, surface: Surface) -> bool {
+    pub fn covers(&self, surface: Detail) -> bool {
         self.looks[surface.place()].is_some()
     }
 }
@@ -379,7 +422,7 @@ thread_local! {
             plugins_off: 0,
             suppressed: false,
         },
-        looks: [None; 9],
+        looks: [None; Detail::COUNT],
     }) };
 }
 
@@ -422,7 +465,7 @@ fn work_out(app: &App) -> Shown {
         reasons,
         ..Shown::default()
     };
-    for surface in Surface::ALL {
+    for surface in Detail::ALL {
         if prefs.covers(surface) {
             shown.looks[surface.place()] = Some(look(
                 prefs,
@@ -453,7 +496,7 @@ impl<'a> Ctx<'a> {
     /// `child` under streamer mode's cover for `surface`, or as it is.
     pub fn cover(
         self,
-        surface: Surface,
+        surface: Detail,
         child: impl Into<Element<'a, Message>>,
     ) -> Element<'a, Message> {
         match self.privacy.look(surface) {
@@ -462,19 +505,76 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// A face or a picture the cover takes whole, corners `radius` round,
-    /// while streamer mode is on; as it is otherwise.
+    /// A face or a picture under the cover for `detail`, which takes it
+    /// whole, corners `radius` round, where it draws shapes; as it is
+    /// otherwise.
     pub fn private_shape(
         self,
+        detail: Detail,
         child: impl Into<Element<'a, Message>>,
         radius: f32,
     ) -> Element<'a, Message> {
-        if self.privacy.on {
+        self.cover(detail, self.private_mark(detail, child, radius))
+    }
+
+    /// A face or a picture marked as a shape for a cover above it (the
+    /// tile's, on the rail), while streamer mode covers `detail`.
+    pub fn private_mark(
+        self,
+        detail: Detail,
+        child: impl Into<Element<'a, Message>>,
+        radius: f32,
+    ) -> Element<'a, Message> {
+        if self.privacy.covers(detail) {
             cover::mark(child, Mark::Shape(radius))
         } else {
             child.into()
         }
     }
+
+    /// `child` under the cover of the first of `details` that is covered,
+    /// or as it is.
+    pub fn cover_any(
+        self,
+        details: &[Detail],
+        child: impl Into<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
+        match details.iter().find(|detail| self.privacy.covers(**detail)) {
+            Some(detail) => self.cover(*detail, child),
+            None => child.into(),
+        }
+    }
+
+    /// A person's name under the cover: their display name's, and their
+    /// username's too when that is the name shown (a name that is the
+    /// handle is the username).
+    pub fn cover_name(
+        self,
+        name: &str,
+        username: Option<&str>,
+        child: impl Into<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
+        self.cover(self.name_detail(name, username), child)
+    }
+
+    /// Which detail covers `name`: display names, or usernames when the
+    /// name is the person's username.
+    pub fn name_detail(self, name: &str, username: Option<&str>) -> Detail {
+        if !self.privacy.covers(Detail::DisplayNames)
+            && username.is_some_and(|handle| same_name(handle, name))
+        {
+            Detail::Usernames
+        } else {
+            Detail::DisplayNames
+        }
+    }
+}
+
+/// Whether a display name and a username are the same, as people write
+/// them: no `@`, any case.
+pub fn same_name(a: &str, b: &str) -> bool {
+    let strip = |text: &str| text.trim().trim_start_matches('@').to_lowercase();
+    !a.trim().is_empty() && strip(a) == strip(b)
 }
 
 /// An invite link as streamer mode shows it while it covers invites: the
@@ -509,6 +609,13 @@ pub enum Event {
     /// Time to look for capture programs, and what was found.
     Scan,
     Scanned(Option<String>),
+    /// The pill on the account card: a menu to turn it off or open its
+    /// settings.
+    Menu,
+    /// The toast's X, or its Turn off having been pressed.
+    Dismiss,
+    /// The toast's clock, and its frames while it comes or goes.
+    Tick,
 }
 
 /// A choice in Settings.
@@ -521,9 +628,9 @@ pub enum Change {
     Level(Level),
     /// Each surface may have a level of its own.
     Each(bool),
-    Cover(Surface, bool),
+    Cover(Detail, bool),
     /// A surface's own level, or none to take the shared one.
-    SurfaceLevel(Surface, Option<Level>),
+    SurfaceLevel(Detail, Option<Level>),
     Peek(bool),
     PeekRedacted(bool),
     /// A blur's reach as it's dragged, Soft's or Strong's.
@@ -534,7 +641,6 @@ pub enum Change {
     BarColour(String),
     SilenceSounds(bool),
     SilenceNotifications(bool),
-    Banner(bool),
 }
 
 pub fn update(app: &mut App, event: Event) -> Task<Message> {
@@ -556,6 +662,15 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::Scanned(found) => {
             app.privacy.scanning = false;
             app.privacy.capturing = found;
+            Task::none()
+        }
+        Event::Menu => crate::privacy_notice::open_menu(app),
+        Event::Dismiss => {
+            crate::privacy_notice::dismiss(app);
+            Task::none()
+        }
+        Event::Tick => {
+            crate::privacy_notice::tick(app);
             Task::none()
         }
     }
@@ -634,7 +749,6 @@ fn set(app: &mut App, change: Change) {
         Change::BarColour(typed) => prefs.bar_colour = typed,
         Change::SilenceSounds(on) => prefs.silence_sounds = on,
         Change::SilenceNotifications(on) => prefs.silence_notifications = on,
-        Change::Banner(on) => prefs.banner = on,
     }
     keep(app);
 }
@@ -725,7 +839,7 @@ pub fn state(app: &App) -> serde_json::Value {
     let why = why(app);
     let on = why.on(app.privacy.suppressed);
     let prefs = &app.layout.streamer_mode;
-    let surfaces: serde_json::Map<String, serde_json::Value> = Surface::ALL
+    let surfaces: serde_json::Map<String, serde_json::Value> = Detail::ALL
         .into_iter()
         .filter(|surface| on && prefs.covers(*surface))
         .map(|surface| {
@@ -749,9 +863,11 @@ pub fn state(app: &App) -> serde_json::Value {
 /// changed, the core is told, and tells them. A hand's off that held it off
 /// lets go once nothing turns it on by itself.
 pub fn settle(app: &mut App) {
-    if app.privacy.suppressed && !why(app).by_itself() {
+    let why = why(app);
+    if app.privacy.suppressed && !why.by_itself() {
         app.privacy.suppressed = false;
     }
+    crate::privacy_notice::follow(app, &why);
     let state = state(app);
     if app.privacy.told.as_ref() == Some(&state) {
         return;
@@ -775,7 +891,7 @@ pub fn notifications(app: &App) -> (bool, bool) {
     }
     (
         prefs.silence_notifications,
-        prefs.covers(Surface::Notifications),
+        prefs.covers(Detail::Notifications),
     )
 }
 
@@ -813,22 +929,49 @@ mod tests {
         assert!(!Why::default().on(false));
     }
 
+    /// What points at a person or their private life is hidden out of the
+    /// box, and what the chat says, names, faces, statuses and the rail
+    /// are not.
     #[test]
-    fn surfaces_default_on_but_the_rail() {
+    fn details_default_to_what_points_at_a_person() {
         let prefs = Prefs::default();
-        for surface in Surface::ALL {
-            assert_eq!(prefs.covers(surface), surface != Surface::Servers);
-            assert_eq!(Surface::from_key(surface.key()), Some(surface));
-            assert_eq!(prefs.level_of(surface), Level::Strong);
+        let hidden: Vec<&str> = Detail::ALL
+            .into_iter()
+            .filter(|detail| prefs.covers(*detail))
+            .map(Detail::key)
+            .collect();
+        assert_eq!(
+            hidden,
+            [
+                "usernames",
+                "profiles",
+                "account",
+                "invites",
+                "dm_previews",
+                "notifications",
+                "plugins"
+            ]
+        );
+        for detail in Detail::ALL {
+            assert_eq!(Detail::from_key(detail.key()), Some(detail));
+            assert_eq!(prefs.level_of(detail), Level::Strong);
         }
         let prefs: Prefs = serde_json::from_str(
-            r#"{ "level": 4, "each": true, "levels": { "members": 1 }, "covers": { "servers": true } }"#,
+            r#"{ "level": 4, "each": true, "levels": { "profiles": 1 }, "covers": { "servers": true, "messages": true } }"#,
         )
         .unwrap();
-        assert_eq!(prefs.level_of(Surface::Dms), Level::Redacted);
-        assert_eq!(prefs.level_of(Surface::Members), Level::Soft);
-        assert!(prefs.covers(Surface::Servers));
+        assert_eq!(prefs.level_of(Detail::Usernames), Level::Redacted);
+        assert_eq!(prefs.level_of(Detail::Profiles), Level::Soft);
+        assert!(prefs.covers(Detail::Servers) && prefs.covers(Detail::Messages));
         assert!(prefs.while_sharing, "defaults fill what's absent");
+    }
+
+    #[test]
+    fn names_and_usernames_are_the_same_as_people_write_them() {
+        assert!(same_name("riley.dev", "Riley.Dev"));
+        assert!(same_name("@riley", "riley"));
+        assert!(!same_name("Riley", "riley.dev"));
+        assert!(!same_name("", ""));
     }
 
     #[test]
@@ -848,7 +991,7 @@ mod tests {
             serde_json::from_str(r#"{ "level": 9, "each": true, "levels": { "dms": 0 } }"#)
                 .unwrap();
         assert_eq!(prefs.level(), Level::Strong);
-        assert_eq!(prefs.level_of(Surface::Dms), Level::Strong);
+        assert_eq!(prefs.level_of(Detail::Messages), Level::Strong);
         assert_eq!(prefs.bar(), Color::BLACK);
     }
 }

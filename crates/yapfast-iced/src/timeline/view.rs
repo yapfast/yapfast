@@ -254,18 +254,9 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
     } else {
         0.0
     };
-    // Streamer mode covers what's said in a DM, with who said it.
-    let direct = if aside {
-        ctx.state.aside_room().is_some_and(|room| room.direct)
-    } else {
-        ctx.state.selected_room().is_some_and(|room| room.direct)
-    };
+    // Streamer mode covers what's said (its own switch) and who said it
+    // (the names') within `message_content`.
     let said = crate::message::message_content(ctx, index, look);
-    let said = if direct {
-        ctx.cover(crate::privacy::Surface::DmMessages, said)
-    } else {
-        said
-    };
     let mut message_content = container(said).width(Length::Fill).padding(Padding {
         top: if head || look.first {
             0.0
