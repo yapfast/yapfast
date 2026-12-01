@@ -334,16 +334,7 @@ fn web_sources(slots: &Slots) -> impl Iterator<Item = (&PluginName, &str)> {
 /// gave, a server's icon), which the window asks the core's picture store
 /// for with the avatars on screen, through Yapfast's own session.
 pub fn cdn_pictures(slots: &Slots) -> Vec<String> {
-    web_sources(slots)
-        .map(|(_, src)| src)
-        .chain(slots.place_pictures())
-        .filter_map(|src| match ui::source(src) {
-            Some(source @ Source::Web { url, .. }) if source.discord_cdn() => Some(url.to_owned()),
-            _ => None,
-        })
-        // The avatars plugins stack on reaction chips are Discord's already.
-        .chain(slots.reaction_pictures())
-        .collect()
+    slots.discord_pictures()
 }
 
 /// What plugins added to one reaction chip of a message, in the order they
