@@ -170,7 +170,7 @@ recording. Each change is kept at once in
   default goes back to DM Sans. The paths are kept as `ui_font_files` in
   `layout.json` and loaded at startup; the rows are measured again as the
   text size's change does. Font smoothing offers None, Grayscale
-  and Subpixel (the default). Changes take effect after restarting Yapfast.
+  (the default) and Subpixel. Changes take effect after restarting Yapfast.
   Subpixel uses horizontal RGB rendering in software and on GPUs that
   support dual-source blending. Unsupported GPUs use Grayscale. Application
   icon shows the colours of the built-in themes as preview tiles, with Yap
