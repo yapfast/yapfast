@@ -3,9 +3,10 @@ source snapshot each release carries, and the dependencies' licenses and
 notices each package holds."""
 
 import hashlib
-import os
 import shutil
+import struct
 import subprocess
+import time
 import zipfile
 from pathlib import Path
 
@@ -15,10 +16,12 @@ SOURCE_FILES = (
     "Cargo.lock",
     "build.rs",
     "rust-toolchain.toml",
+    "flake.nix",
+    "flake.lock",
     "README.md",
     "LICENSE",
-    ".gitattributes",
     ".gitignore",
+    ".gitattributes",
 )
 SOURCE_DIRECTORIES = (
     ".cargo",
@@ -33,6 +36,8 @@ SOURCE_DIRECTORIES = (
     "testing",
     "docs",
 )
+WINDOWS_TARGETS = {"x64": "x86_64-pc-windows-msvc", "arm64": "aarch64-pc-windows-msvc"}
+PE_MACHINES = {"x64": 0x8664, "arm64": 0xAA64}
 
 
 def digest(path):
@@ -40,14 +45,50 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def zip_directory(source, destination):
+def check_windows_executable(executable, arch):
+    with executable.open("rb") as stream:
+        header = stream.read(64)
+        if len(header) != 64 or header[:2] != b"MZ":
+            raise SystemExit("Expected a Windows executable")
+        stream.seek(struct.unpack_from("<I", header, 60)[0])
+        if stream.read(6) != b"PE\0\0" + struct.pack("<H", PE_MACHINES[arch]):
+            raise SystemExit(f"Expected a Windows PE executable for {WINDOWS_TARGETS[arch]}")
+
+
+def update_checksums(output, artifacts):
+    """Refresh the sums for these files, keeping the other packages beside them."""
+    hashes = output / "SHA256SUMS.txt"
+    sums = {}
+    if hashes.exists():
+        for line in hashes.read_text(encoding="utf-8").splitlines():
+            value, name = line.split("  ", 1)
+            sums[name] = value
+    sums.update({path.name: digest(path) for path in artifacts})
+    hashes.write_text(
+        "".join(f"{value}  {name}\n" for name, value in sorted(sums.items())),
+        encoding="utf-8",
+        newline="\n",
+    )
+    return hashes
+
+
+def zip_directory(source, destination, timestamp=None):
     # Nix inputs use an epoch timestamp, which predates ZIP's 1980 minimum.
     with zipfile.ZipFile(
         destination, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6, strict_timestamps=False
     ) as archive:
         for path in sorted(source.rglob("*")):
-            if path.is_file():
-                archive.write(path, source.name + "/" + path.relative_to(source).as_posix())
+            if not path.is_file():
+                continue
+            name = source.name + "/" + path.relative_to(source).as_posix()
+            if timestamp is None:
+                archive.write(path, name)
+            else:
+                info = zipfile.ZipInfo.from_file(path, name, strict_timestamps=False)
+                info.date_time = timestamp
+                info.compress_type = zipfile.ZIP_DEFLATED
+                with path.open("rb") as original, archive.open(info, "w") as member:
+                    shutil.copyfileobj(original, member)
 
 
 def license_file(path):
@@ -61,7 +102,9 @@ def license_file(path):
 def names_home(contents):
     """Whether a binary names this machine's home folder, as Rust's panic
     messages and C's asserts do when built without scripts/release-env."""
-    return any(str(Path.home()).encode(encoding) in contents for encoding in ("utf-8", "utf-16-le"))
+    return any(
+        contents.find(str(Path.home()).encode(encoding)) >= 0 for encoding in ("utf-8", "utf-16-le")
+    )
 
 
 def source_snapshot(metadata, base, temporary, destination):
@@ -95,14 +138,12 @@ def source_snapshot(metadata, base, temporary, destination):
             source / "upstream/matrix-rust-rtc",
             ignore=shutil.ignore_patterns(".git", "target", "node_modules"),
         )
-    # Every file takes the commit's time, so two builds of one commit, such as
-    # a nightly's Linux and Windows jobs, zip the same snapshot.
+    # Every file takes the commit's UTC time, so builders in different time
+    # zones zip the same snapshot.
     committed = int(
         subprocess.check_output(["git", "log", "-1", "--format=%ct"], cwd=ROOT, timeout=30)
     )
-    for path in source.rglob("*"):
-        os.utime(path, (committed, committed))
-    zip_directory(source, destination)
+    zip_directory(source, destination, time.gmtime(committed)[:6])
     return rtc is not None
 
 

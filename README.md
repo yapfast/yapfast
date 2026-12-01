@@ -281,7 +281,8 @@ Don't want to take my word for it? Fair, the code's all right here.
    Scan QR Code**, and point the camera at it.
 
 Rather skip the installer? The release has a portable ZIP too: extract it and
-double-click `yapfast.exe`.
+double-click `yapfast.exe`. On an ARM64 PC, such as a Snapdragon laptop, take
+`Yapfast-…-windows-arm64.zip`: the installer is for x64 PCs only.
 
 Yapfast starts with Windows and waits in the tray, so messages and calls still
 reach you. Untick that in the installer, or turn it off later in **Settings →
@@ -293,10 +294,11 @@ It runs great on both X11 and Wayland, screen sharing too (Hyprland here).
 Every release has two packages, on the
 [latest release](https://github.com/yapfast/yapfast/releases/latest):
 
-- **AppImage**, `Yapfast-…-x86_64.AppImage`, for any distro with glibc 2.39 or
-  newer, like Ubuntu 24.04, Fedora 40 or Debian 13. Make it executable
-  (`chmod +x`, or "Allow executing" in its properties) and run it. It adds
-  itself to your app menu, and uses your own graphics driver, Mesa or NVIDIA.
+- **AppImage**, `Yapfast-…-x86_64.AppImage`, or `Yapfast-…-aarch64.AppImage`
+  on ARM64, for any distro with glibc 2.39 or newer, like Ubuntu 24.04,
+  Fedora 40 or Debian 13. Make it executable (`chmod +x`, or "Allow
+  executing" in its properties) and run it. It adds itself to your app menu,
+  and uses your own graphics driver, Mesa or NVIDIA.
 - **Arch package**, `yapfast-…-x86_64.pkg.tar.zst`. Install it with
   `sudo pacman -U` and the file or its link. Rather build it yourself? The
   [PKGBUILD](packaging/arch/PKGBUILD) builds the release's tag from source.
@@ -343,8 +345,9 @@ yourself? Every now and then I put out a nightly build of the Discord-only app.
 They're on the [releases page](https://github.com/yapfast/yapfast/releases),
 marked **Pre-release**, newest first, each with a list of what changed:
 
-- **Windows:** the portable ZIP. Extract it and double-click `yapfast.exe`.
-- **Linux:** the AppImage. `chmod +x` it and run it.
+- **Windows:** the installer, or the portable ZIP for x64 or ARM64. Extract
+  the ZIP and double-click `yapfast.exe`.
+- **Linux:** the AppImage for x86_64 or aarch64. `chmod +x` it and run it.
 - **Arch Linux:** the `.pkg.tar.zst`. Install it with `sudo pacman -U` and the
   file or its link.
 
@@ -457,6 +460,8 @@ nix develop path:./nix --command cargo run --locked --profile fast --features ma
 
 # Windows installer and ZIP, cross-built from Linux, into target/dist
 nix develop path:./nix#windows --command scripts/build-windows
+# The ARM64 ZIP, the same way
+nix develop path:./nix#windows-arm64 --command scripts/build-windows
 
 # Format, lint and test everything
 scripts/check --fast

@@ -9,22 +9,25 @@ import argparse
 import json
 import os
 import shutil
-import struct
 import subprocess
 import tempfile
+import zipfile
+from mmap import ACCESS_READ, mmap
 from pathlib import Path
 
 from release_package import (
     ROOT,
+    WINDOWS_TARGETS,
+    check_windows_executable,
     dependency_notices,
     digest,
     names_home,
     source_snapshot,
+    update_checksums,
     zip_directory,
 )
 
-TARGET = "x86_64-pc-windows-msvc"
-# Inno Setup's compiler, run under Wine; installed once into its own prefix.
+# Inno Setup's compiler, shared by native Windows and Wine builds.
 INNO_SETUP_VERSION = "7.1.0"
 INNO_SETUP_URL = (
     "https://github.com/jrsoftware/issrc/releases/download/is-7_1_0/"
@@ -55,12 +58,7 @@ def wine_environment(prefix):
     return environment
 
 
-def inno_setup():
-    """The Wine prefix holding Inno Setup, installed there on first use."""
-    prefix = ROOT / ".local/windows/inno-setup" / INNO_SETUP_VERSION
-    if (prefix / "drive_c/InnoSetup/ISCC.exe").is_file():
-        return prefix
-    installer = prefix.parent / f"innosetup-{INNO_SETUP_VERSION}-x64.exe"
+def download_inno_setup(installer):
     if not installer.is_file() or digest(installer) != INNO_SETUP_SHA256:
         installer.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(
@@ -80,6 +78,15 @@ def inno_setup():
         if digest(installer) != INNO_SETUP_SHA256:
             installer.unlink()
             raise SystemExit(f"{INNO_SETUP_URL} doesn't match its pinned SHA-256")
+
+
+def inno_setup():
+    """The Wine prefix holding Inno Setup, installed there on first use."""
+    prefix = ROOT / ".local/windows/inno-setup" / INNO_SETUP_VERSION
+    if (prefix / "drive_c/InnoSetup/ISCC.exe").is_file():
+        return prefix
+    installer = prefix.parent / f"innosetup-{INNO_SETUP_VERSION}-x64.exe"
+    download_inno_setup(installer)
     # Its installer opens windows even when silent, so it gets a private X server.
     environment = dict(os.environ, WINEPREFIX=str(prefix), WINEDEBUG="-all")
     environment.pop("WAYLAND_DISPLAY", None)
@@ -102,12 +109,18 @@ def inno_setup():
     return prefix
 
 
-def compile_installer(package, version, flavour, output):
+def compile_installer(package, version, flavour, output, iscc=None):
     """Compiles packaging/windows/yapfast.iss over the ZIP's files."""
-    prefix = inno_setup()
-    environment = wine_environment(prefix)
+    if iscc is None:
+        environment = wine_environment(inno_setup())
+        command = ["wine", "C:\\InnoSetup\\ISCC.exe"]
+    else:
+        environment = None
+        command = [str(iscc)]
 
     def windows_path(path):
+        if iscc is not None:
+            return str(path)
         return subprocess.check_output(
             ["winepath", "-w", str(path)], env=environment, text=True, timeout=60
         ).strip()
@@ -128,8 +141,7 @@ def compile_installer(package, version, flavour, output):
         definitions.append(f"/DLicenseFile={windows_path(license_path)}")
     subprocess.run(
         [
-            "wine",
-            "C:\\InnoSetup\\ISCC.exe",
+            *command,
             "/Q",
             *definitions,
             f"/O{windows_path(output)}",
@@ -139,14 +151,60 @@ def compile_installer(package, version, flavour, output):
         check=True,
         timeout=1800,
     )
-    subprocess.run(["wineserver", "-w"], env=environment, check=True, timeout=120)
+    if iscc is None:
+        subprocess.run(["wineserver", "-w"], env=environment, check=True, timeout=120)
     return output / f"Yapfast-{version}{FLAVOURS[flavour]['suffix']}-windows-x64-setup.exe"
+
+
+def package_installer_from_zip(archive_path, output, flavour):
+    """Build the per-user installer on a native Windows runner."""
+    with tempfile.TemporaryDirectory(prefix="yapfast-inno-") as temporary:
+        temporary = Path(temporary)
+        with zipfile.ZipFile(archive_path) as archive:
+            archive.extractall(temporary)
+        payload = temporary / archive_path.stem
+        build = json.loads((payload / "BUILD.json").read_text(encoding="utf-8"))
+        version = build["version"]
+        expected = f"Yapfast-{version}{FLAVOURS[flavour]['suffix']}-windows-x64.zip"
+        if build["target"] != WINDOWS_TARGETS["x64"] or archive_path.name != expected:
+            raise SystemExit("Expected the x64 portable ZIP for this version and flavour")
+        executable = payload / "yapfast.exe"
+        check_windows_executable(executable, "x64")
+        if digest(executable) != build["executable_sha256"]:
+            raise SystemExit("Windows executable does not match BUILD.json")
+        installer = temporary / f"innosetup-{INNO_SETUP_VERSION}-x64.exe"
+        download_inno_setup(installer)
+        compiler_dir = temporary / "compiler"
+        subprocess.run(
+            [
+                str(installer),
+                "/SP-",
+                "/VERYSILENT",
+                "/SUPPRESSMSGBOXES",
+                "/CURRENTUSER",
+                "/PORTABLE=1",
+                "/NORESTART",
+                f"/DIR={compiler_dir}",
+            ],
+            check=True,
+            timeout=600,
+        )
+        output.mkdir(parents=True, exist_ok=True)
+        destination = compile_installer(payload, version, flavour, output, compiler_dir / "ISCC.exe")
+    update_checksums(output, [destination])
+    print(f"Packaged {destination}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--exe", type=Path, default=ROOT / "target" / TARGET / "release/yapfast.exe"
+    binary = parser.add_mutually_exclusive_group()
+    binary.add_argument(
+        "--exe", type=Path, help="default: target/<MSVC target>/release/yapfast.exe"
+    )
+    binary.add_argument(
+        "--installer-from-zip",
+        type=Path,
+        help="build an x64 Setup EXE from the portable ZIP on Windows",
     )
     parser.add_argument(
         "--flavour",
@@ -155,11 +213,23 @@ def main():
         help="the features the executable was built with (default: discord)",
     )
     parser.add_argument("--output", type=Path, help="default: target/dist/FLAVOUR")
-    parser.add_argument("--no-installer", action="store_true", help="make only the portable ZIP")
+    parser.add_argument(
+        "--no-installer", action="store_true", help="skip the x64 Inno Setup installer"
+    )
     args = parser.parse_args()
+    if args.installer_from_zip:
+        if os.name != "nt" or args.no_installer:
+            parser.error(
+                "--installer-from-zip requires Windows and cannot be used with --no-installer"
+            )
+        output = (args.output or args.installer_from_zip.parent).resolve()
+        package_installer_from_zip(args.installer_from_zip, output, args.flavour)
+        return
+    arch = os.environ.get("YAPFAST_WINDOWS_ARCH", "x64")
+    target = WINDOWS_TARGETS[arch]
     flavour = FLAVOURS[args.flavour]
     output = args.output or ROOT / "target/dist" / args.flavour
-    executable = args.exe.resolve()
+    executable = (args.exe or ROOT / "target" / target / "release/yapfast.exe").resolve()
     newest_input = max(
         path.stat().st_mtime
         for path in [
@@ -168,38 +238,30 @@ def main():
             ROOT / "build.rs",
             *list((ROOT / "src").rglob("*.rs")),
             *list((ROOT / "crates").rglob("*")),
-            *list((ROOT / "packaging").rglob("*")),
             *list((ROOT / "assets").rglob("*")),
+            ROOT / "packaging/windows/yapfast.rc",
         ]
-        # Screenshots, third-party notices and the installer script ship separately.
+        # Screenshots and third-party notices ship separately.
         if not path.is_relative_to(ROOT / "assets/images")
         and not path.is_relative_to(ROOT / "assets/licenses")
         and path.is_file()
-        and path.suffix != ".iss"
     )
     if executable.stat().st_mtime < newest_input:
         raise SystemExit(
             "Windows executable predates the current source; run scripts/build-windows first"
         )
-    with executable.open("rb") as stream:
-        header = stream.read(64)
-        if header[:2] != b"MZ":
-            raise SystemExit("Expected a Windows executable")
-        stream.seek(struct.unpack_from("<I", header, 60)[0])
-        pe = stream.read(6)
-        if pe[:4] != b"PE\0\0" or struct.unpack_from("<H", pe, 4)[0] != 0x8664:
-            raise SystemExit("Expected an AMD64 Windows PE executable")
-    contents = executable.read_bytes()
-    if names_home(contents):
-        raise SystemExit(f"{executable} names {Path.home()}; build it with scripts/build-windows")
-    # Both flavours build to the same path; the Matrix SDK's source paths
-    # tell which one is there.
-    if (b"/matrix-rust-sdk-" in contents) != (args.flavour == "full"):
-        raise SystemExit(
-            f"{executable} isn't the {args.flavour} flavour; "
-            f"run scripts/build-windows {args.flavour}"
-        )
-    del contents
+    check_windows_executable(executable, arch)
+    with executable.open("rb") as stream, mmap(stream.fileno(), 0, access=ACCESS_READ) as contents:
+        if names_home(contents):
+            raise SystemExit(
+                f"{executable} names {Path.home()}; build it with scripts/build-windows"
+            )
+        # Both flavours build to the same path. The Matrix SDK's source paths tell them apart.
+        if (contents.find(b"/matrix-rust-sdk-") >= 0) != (args.flavour == "full"):
+            raise SystemExit(
+                f"{executable} isn't the {args.flavour} flavour; "
+                f"run scripts/build-windows {args.flavour}"
+            )
     # Only the packages this flavour's features build.
     metadata = json.loads(
         subprocess.check_output(
@@ -210,7 +272,7 @@ def main():
                 "--format-version",
                 "1",
                 "--filter-platform",
-                TARGET,
+                target,
                 *flavour["features"],
             ],
             cwd=ROOT,
@@ -222,13 +284,13 @@ def main():
     )
     output.mkdir(parents=True, exist_ok=True)
     base = f"Yapfast-{version}{flavour['suffix']}"
-    archive_path = output / f"{base}-windows-x64.zip"
+    archive_path = output / f"{base}-windows-{arch}.zip"
     source_path = output / f"{base}-source.zip"
     with tempfile.TemporaryDirectory(prefix="yapfast-windows-package-") as temporary:
         temporary = Path(temporary)
         rtc = source_snapshot(metadata, base, temporary, source_path)
 
-        package = temporary / f"{base}-windows-x64"
+        package = temporary / archive_path.stem
         package.mkdir()
         shutil.copy2(executable, package / "yapfast.exe")
         shutil.copy2(ROOT / "LICENSE", package / "LICENSE.txt")
@@ -277,7 +339,7 @@ def main():
             "--renderer gpu picks one for one start.\n\n"
         )
         (package / "README.txt").write_text(
-            f"Yapfast{edition} for 64-bit Windows 10/11\n\n"
+            f"Yapfast{edition} for Windows 10/11 ({arch})\n\n"
             "1. Extract the entire ZIP to a folder.\n"
             "2. Double-click yapfast.exe.\n"
             + first_steps
@@ -312,39 +374,31 @@ def main():
         build = {
             "version": version,
             "flavour": args.flavour,
-            "target": TARGET,
+            "target": target,
             "cargo_features": " ".join(flavour["features"]) or "default",
             "rustc": subprocess.check_output(["rustc", "--version"], text=True, timeout=10).strip(),
             "cargo_xwin": subprocess.check_output(
                 ["cargo", "xwin", "--version"], text=True, timeout=10
             ).strip(),
-            "ui_framework": (
-                "iced 0.14, with the patches in vendor/iced_wgpu and vendor/iced_tiny_skia"
-            ),
+            "ui_framework": "iced 0.14, with the patches in vendor/iced_wgpu and "
+            "vendor/iced_tiny_skia",
             "renderer_default": "tiny-skia",
             "renderers": "tiny-skia, wgpu (Settings: Render with the GPU)",
             "cargo_lock_sha256": digest(ROOT / "Cargo.lock"),
             "executable_sha256": digest(executable),
             "source_archive_sha256": digest(source_path),
             "webrtc_tag": "webrtc-51ef663",
-            "webrtc_archive_sha256": (
-                "0a56a5c91b3b7b4222082b8a09388d16a802cde22d67295beb24c55700755b30"
-            ),
+            "webrtc_archive_sha256": os.environ["YAPFAST_WEBRTC_ARCHIVE_HASH"],
         }
         if rtc:
             build["homeserver_default"] = "https://matrix.org"
         (package / "BUILD.json").write_text(json.dumps(build, indent=2) + "\n", encoding="utf-8")
         zip_directory(package, archive_path)
-        installer_path = (
-            None
-            if args.no_installer
-            else compile_installer(package, version, args.flavour, output.resolve())
-        )
-    hashes = output / "SHA256SUMS.txt"
+        installer_path = None
+        if arch == "x64" and not args.no_installer:
+            installer_path = compile_installer(package, version, args.flavour, output.resolve())
     artifacts = [archive_path, source_path, *([installer_path] if installer_path else [])]
-    hashes.write_text(
-        "".join(f"{digest(path)}  {path.name}\n" for path in artifacts), encoding="utf-8"
-    )
+    hashes = update_checksums(output, artifacts)
     print(f"Packaged {archive_path} ({archive_path.stat().st_size / 1024 / 1024:.1f} MiB)")
     if installer_path:
         print(
