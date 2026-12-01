@@ -273,12 +273,12 @@ mod tests {
         assert_eq!(kept.theme_colours, None, "a theme colour past 0xffffff");
         assert_eq!(
             Identity {
-                theme_colours: Some([0x11_22_33, 0x44_55_66]),
+                theme_colours: Some([0x112233, 0x445566]),
                 ..Identity::default()
             }
             .sanitized()
             .theme_colours,
-            Some([0x11_22_33, 0x44_55_66])
+            Some([0x112233, 0x445566])
         );
         assert_eq!(kept.display_name.as_deref(), Some("Ada"));
         assert_eq!(kept.pronouns, None);

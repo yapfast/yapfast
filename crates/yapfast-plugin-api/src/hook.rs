@@ -444,6 +444,10 @@ pub struct HookRequest {
 /// What a plugin answers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one answer per chain step, made and read once: a boxed subject would cost every reader a dereference for nothing"
+)]
 pub enum HookOutcome {
     /// It touched nothing, or doesn't handle this hook. The chain moves on.
     Unchanged,

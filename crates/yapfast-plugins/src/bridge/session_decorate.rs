@@ -187,17 +187,19 @@ impl Session {
         // A line under the text and styles over its words are about what the
         // message says, which is `messages.read`'s: a plugin without it was
         // asked with the body left out, and has no words to style.
-        let mut inline = crate::slots::Inline::default();
         // An annotation is a line of the plugin's own under the text, as a
         // tree is: a plugin that read no words can still say "2 more
         // hidden" under a row, so it takes `decorate` alone.
-        inline.annotation = annotation.and_then(|value| {
-            yapfast_plugin_api::message::Annotation::check(&value)
-                .inspect_err(|refusal| {
-                    tracing::warn!(%plugin, %refusal, "a plugin's annotation was refused");
-                })
-                .ok()
-        });
+        let mut inline = crate::slots::Inline {
+            annotation: annotation.and_then(|value| {
+                yapfast_plugin_api::message::Annotation::check(&value)
+                    .inspect_err(|refusal| {
+                        tracing::warn!(%plugin, %refusal, "a plugin's annotation was refused");
+                    })
+                    .ok()
+            }),
+            ..Default::default()
+        };
         let about_text = marks.is_some()
             || pictures.is_some()
             || tooltips.is_some()

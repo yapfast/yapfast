@@ -3,6 +3,46 @@
 use super::{members, *};
 
 impl Application {
+    /// Tells Discord of the person's absence as the window reports it, with
+    /// the plugins' say (`presence.idle_options`, with the plugin system):
+    /// `stay` keeps the last absence past the window's return until
+    /// `presence.wake`, and `after_minutes` sets when idle shows. The plugins
+    /// hear `idle_change` as the absence starts or ends.
+    pub(super) fn tell_discord_away(&mut self, since: Option<u64>, show_idle: bool) -> Vec<Effect> {
+        #[cfg(feature = "plugins")]
+        let (stay, idle_after_ms) = {
+            let options = self.plugin_idle_options();
+            (
+                options.is_some_and(|options| options.stay),
+                options
+                    .and_then(|options| options.after_minutes)
+                    .map(|minutes| u64::from(minutes) * 60_000),
+            )
+        };
+        #[cfg(not(feature = "plugins"))]
+        let (stay, idle_after_ms) = (false, None);
+        let since = match since {
+            None if stay => self.state.away_since,
+            since => since,
+        };
+        let was_away = self.state.away_since.is_some();
+        self.state.away_since = since;
+        let mut effects = self.feed_quiet_since(since);
+        effects.push(Effect::Backend(Command::Discord(
+            DiscordCommand::Inactive {
+                since,
+                show_idle,
+                idle_after_ms,
+            },
+        )));
+        #[cfg(feature = "plugins")]
+        if was_away != since.is_some() {
+            self.plugins_idle_change(since);
+        }
+        #[cfg(not(feature = "plugins"))]
+        let _ = was_away;
+        effects
+    }
     pub(super) fn open_dm_screen(&mut self, screen: DmScreen) -> Vec<Effect> {
         if self.state.dm_screen == Some(screen)
             || self.state.navigation != Navigation::DirectMessages

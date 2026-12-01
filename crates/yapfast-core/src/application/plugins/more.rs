@@ -80,39 +80,6 @@ impl Application {
             .and_then(crate::plugins::slots::Slots::idle_options)
     }
 
-    /// Tells Discord of the person's absence as the window reports it, with
-    /// the plugins' say (`presence.idle_options`): `stay` keeps the last
-    /// absence past the window's return until `presence.wake`, and
-    /// `after_minutes` sets when idle shows. The plugins hear `idle_change`
-    /// as the absence starts or ends.
-    pub(in crate::application) fn tell_discord_away(
-        &mut self,
-        since: Option<u64>,
-        show_idle: bool,
-    ) -> Vec<AppEffect> {
-        let options = self.plugin_idle_options();
-        let since = match since {
-            None if options.is_some_and(|options| options.stay) => self.state.away_since,
-            since => since,
-        };
-        let was_away = self.state.away_since.is_some();
-        self.state.away_since = since;
-        let mut effects = self.feed_quiet_since(since);
-        effects.push(AppEffect::Backend(Command::Discord(
-            crate::chat::DiscordCommand::Inactive {
-                since,
-                show_idle,
-                idle_after_ms: options
-                    .and_then(|options| options.after_minutes)
-                    .map(|minutes| u64::from(minutes) * 60_000),
-            },
-        )));
-        if was_away != since.is_some() {
-            self.plugins_idle_change(since);
-        }
-        effects
-    }
-
     /// Tells Discord again of the absence the window last reported, as the
     /// plugins' say changed.
     fn retell_discord_away(&mut self) -> Vec<AppEffect> {

@@ -576,7 +576,7 @@ fn a_dm_sections_heading_takes_a_colour() {
     .expect("fine")
     .expect("a mark");
     assert_eq!(mark.section.as_deref(), Some("Work"));
-    assert_eq!(mark.section_colour, Some(0xff88_00));
+    assert_eq!(mark.section_colour, Some(0xff8800));
     let bad = marked(
         ROWS_MODIFY,
         serde_json::json!({ "room": room, "section": "Work", "section_colour": "orange" }),

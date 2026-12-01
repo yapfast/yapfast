@@ -97,7 +97,7 @@ fn a_plugin_groups_dms_under_its_own_headings() {
             dm,
             RowMark {
                 section: Some("Work".into()),
-                section_colour: Some(0xff88_00),
+                section_colour: Some(0xff8800),
                 ..RowMark::default()
             },
         );
@@ -118,7 +118,7 @@ fn a_plugin_groups_dms_under_its_own_headings() {
     );
     assert_eq!(
         crate::plugin_slots::section_colour(app.client.state(), "Work"),
-        Some(0xff88_00),
+        Some(0xff8800),
         "the heading's colour"
     );
     // Discord's own "Direct Messages" heading moves under the section, right
