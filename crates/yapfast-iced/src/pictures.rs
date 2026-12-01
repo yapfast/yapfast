@@ -1435,8 +1435,8 @@ impl<'a> crate::ctx::Ctx<'a> {
             // green and faint grey, as the dot has them.
             let theme = self.look.theme;
             let fill = match dot.map(|(presence, ..)| presence) {
-                Some(Presence::Idle) => hex(0xf0b232),
-                Some(Presence::DoNotDisturb) => hex(0xf23f43),
+                Some(Presence::Idle) => hex(crate::paint::IDLE),
+                Some(Presence::DoNotDisturb) => hex(crate::paint::DND),
                 Some(Presence::Offline) => theme.faint,
                 Some(Presence::Online | Presence::Mobile) | None => theme.live,
             };

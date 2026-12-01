@@ -1537,11 +1537,13 @@ pub struct Platforms {
     pub web: Option<&'static str>,
     /// A console or another app Discord runs inside.
     pub embedded: Option<&'static str>,
+    /// A VR headset's.
+    pub vr: Option<&'static str>,
 }
 
 impl Platforms {
     /// The clients, as `client_status` names them.
-    pub const NAMES: [&'static str; 4] = ["desktop", "mobile", "web", "embedded"];
+    pub const NAMES: [&'static str; 5] = ["desktop", "mobile", "web", "embedded", "vr"];
 
     pub fn parse(client_status: &Value) -> Self {
         let status = |name: &str| match client_status[name].as_str() {
@@ -1555,6 +1557,7 @@ impl Platforms {
             mobile: status("mobile"),
             web: status("web"),
             embedded: status("embedded"),
+            vr: status("vr"),
         }
     }
 
@@ -1563,7 +1566,7 @@ impl Platforms {
     pub fn each(self) -> impl Iterator<Item = (&'static str, &'static str)> {
         Self::NAMES
             .into_iter()
-            .zip([self.desktop, self.mobile, self.web, self.embedded])
+            .zip([self.desktop, self.mobile, self.web, self.embedded, self.vr])
             .filter_map(|(name, status)| Some((name, status?)))
     }
 }
@@ -2610,6 +2613,15 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_vr_headset_is_a_platform() {
+        let platforms =
+            Platforms::parse(&json!({"vr": "idle", "desktop": "online", "other": "online"}));
+        assert_eq!(platforms.vr, Some("idle"));
+        let each: Vec<_> = platforms.each().collect();
+        assert_eq!(each, [("desktop", "online"), ("vr", "idle")]);
+    }
 
     #[test]
     fn a_pin_notice_links_to_the_message_pinned() {
