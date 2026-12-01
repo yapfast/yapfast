@@ -211,7 +211,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
         };
         if voice.soundboard.is_some() {
             let message = when(Message::Call(Event::Open(Popup::Soundboard)));
-            buttons = buttons.push(ctx.spot(
+            buttons = buttons.push(ctx.popup_on_right_click(
                 gel(Icon::Soundboard, "Open Soundboard", false, message.clone()).unwrap_or_else(
                     || {
                         controls::dock_button(
@@ -223,6 +223,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
                         )
                     },
                 ),
+                Popup::SoundboardVolume,
             ));
         }
         if voice.can_film {

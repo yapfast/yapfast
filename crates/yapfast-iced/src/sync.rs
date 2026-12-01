@@ -55,6 +55,15 @@ impl Scroll {
         }
     }
 
+    /// Match the scrollable's offset clamp when its content shrinks, before
+    /// the next viewport report reaches the virtualized list.
+    pub fn within(self, content_height: f32) -> Self {
+        Self {
+            offset: self.offset.min((content_height - self.height).max(0.0)),
+            ..self
+        }
+    }
+
     /// The rows of `height` each, after `top`, to build out of `count`: those
     /// in view and [`MARGIN`] beyond.
     pub fn range(&self, count: usize, height: f32, top: f32) -> (usize, usize) {
@@ -298,6 +307,12 @@ impl App {
         }
         if switched {
             self.selected = state.selected.clone();
+            // Spoilers cover what they hid again, as Discord's client's do
+            // when the channel opens again: it keeps them uncovered only
+            // while the messages stay on screen.
+            self.timeline
+                .revealed
+                .retain(|key| !crate::message::is_spoiler_key(key));
             self.timeline.from_end = 0.0;
             self.timeline.at_end = true;
             self.timeline.latest_due = false;
@@ -1053,6 +1068,9 @@ impl App {
         }
         for url in crate::profile::profile_pictures(self.ctx()) {
             want(Some(&url));
+        }
+        for url in self.viewer.avatar_urls() {
+            want(Some(url));
         }
         for url in self.status.activity_pictures() {
             want(Some(url));

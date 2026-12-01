@@ -3,8 +3,8 @@
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 use core::fmt;
-use swash::scale::{image::Content, ScaleContext};
 use swash::scale::{Render, Source, StrikeWith};
+use swash::scale::{ScaleContext, image::Content};
 use swash::zeno::{Format, Vector};
 
 use crate::{CacheKey, CacheKeyFlags, Color, FontSystem, HashMap};
@@ -12,33 +12,35 @@ use crate::{CacheKey, CacheKeyFlags, Color, FontSystem, HashMap};
 pub use swash::scale::image::{Content as SwashContent, Image as SwashImage};
 pub use swash::zeno::{Angle, Command, Placement, Transform};
 
-#[cfg(feature = "std")]
-static WINDOW_ANTIALIASING: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-
-/// Select window text antialiasing before creating its renderer.
-#[cfg(feature = "std")]
-pub fn set_window_antialiasing(enabled: bool) {
-    let _ = WINDOW_ANTIALIASING.set(enabled);
+/// Outline antialiasing for the window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FontSmoothing {
+    None,
+    Grayscale,
+    #[default]
+    Subpixel,
 }
 
-/// Whether window text uses grayscale antialiasing.
 #[cfg(feature = "std")]
-pub fn window_antialiasing() -> bool {
-    WINDOW_ANTIALIASING.get().copied().unwrap_or(true)
+static WINDOW_FONT_SMOOTHING: std::sync::OnceLock<FontSmoothing> = std::sync::OnceLock::new();
+
+/// Select the mode before creating the renderer.
+#[cfg(feature = "std")]
+pub fn set_window_font_smoothing(mode: FontSmoothing) {
+    let _ = WINDOW_FONT_SMOOTHING.set(mode);
 }
 
-#[derive(Clone, Copy)]
-enum MaskMode {
-    Standard,
-    WindowGrayscale,
-    Binary,
+/// The mode selected at startup.
+#[cfg(feature = "std")]
+pub fn window_font_smoothing() -> FontSmoothing {
+    WINDOW_FONT_SMOOTHING.get().copied().unwrap_or_default()
 }
 
 fn swash_image(
     font_system: &mut FontSystem,
     context: &mut ScaleContext,
     cache_key: CacheKey,
-    mask_mode: MaskMode,
+    mask_mode: FontSmoothing,
 ) -> Option<SwashImage> {
     let Some(font) = font_system.get_font(cache_key.font_id, cache_key.font_weight) else {
         log::warn!("did not find font {:?}", cache_key.font_id);
@@ -85,7 +87,15 @@ fn swash_image(
         Source::Outline,
     ])
     // Select a subpixel format
-    .format(Format::Alpha)
+    .format(
+        if mask_mode == FontSmoothing::Subpixel
+            && !cache_key.flags.contains(CacheKeyFlags::PIXEL_FONT)
+        {
+            Format::Subpixel
+        } else {
+            Format::Alpha
+        },
+    )
     // Apply the fractional offset
     .offset(offset)
     .transform(if cache_key.flags.contains(CacheKeyFlags::FAKE_ITALIC) {
@@ -100,20 +110,17 @@ fn swash_image(
     .render(&mut scaler, cache_key.glyph_id)?;
     if image.content == Content::Mask {
         match mask_mode {
-            MaskMode::Binary => {
+            FontSmoothing::None => {
                 for coverage in &mut image.data {
                     *coverage = u8::from(*coverage >= 128) * 255;
                 }
             }
-            MaskMode::WindowGrayscale if !cache_key.flags.contains(CacheKeyFlags::PIXEL_FONT) => {
-                for coverage in &mut image.data {
-                    // Gently strengthen partially covered pixels. The
-                    // adjustment peaks at 16 and preserves both endpoints.
-                    let alpha = u16::from(*coverage);
-                    *coverage = (alpha + (alpha * (255 - alpha) + 512) / 1024) as u8;
-                }
+            FontSmoothing::Grayscale => {}
+            FontSmoothing::Subpixel => {
+                // Pixel fonts use equal RGB coverage in the four-byte mask atlas.
+                image.data = image.data.iter().flat_map(|&a| [a, a, a, 0]).collect();
+                image.content = Content::SubpixelMask;
             }
-            _ => {}
         }
     }
     Some(image)
@@ -160,7 +167,7 @@ fn swash_outline_commands(
 /// Cache for rasterizing with the swash scaler
 pub struct SwashCache {
     context: ScaleContext,
-    mask_mode: MaskMode,
+    mask_mode: FontSmoothing,
     pub image_cache: HashMap<CacheKey, Option<SwashImage>>,
     pub outline_command_cache: HashMap<CacheKey, Option<Box<[swash::zeno::Command]>>>,
 }
@@ -176,7 +183,7 @@ impl SwashCache {
     pub fn new() -> Self {
         Self {
             context: ScaleContext::new(),
-            mask_mode: MaskMode::Standard,
+            mask_mode: FontSmoothing::Grayscale,
             image_cache: HashMap::default(),
             outline_command_cache: HashMap::default(),
         }
@@ -184,12 +191,11 @@ impl SwashCache {
 
     /// Create a cache for the window's selected antialiasing mode.
     #[cfg(feature = "std")]
-    pub fn for_window() -> Self {
+    pub fn for_window(supports_subpixel: bool) -> Self {
         Self {
-            mask_mode: if window_antialiasing() {
-                MaskMode::WindowGrayscale
-            } else {
-                MaskMode::Binary
+            mask_mode: match window_font_smoothing() {
+                FontSmoothing::Subpixel if !supports_subpixel => FontSmoothing::Grayscale,
+                mode => mode,
             },
             ..Self::new()
         }

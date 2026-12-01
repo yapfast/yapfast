@@ -36,6 +36,83 @@ fn stored(folder: &tempfile::TempDir) -> serde_json::Value {
     .expect("JSON")
 }
 
+#[test]
+fn custom_sounds_show_call_tones_and_keep_files_when_turned_off() {
+    use yapfast_core::themes::media::SoundSlot;
+
+    use crate::custom_sounds::Choice;
+
+    let (mut app, folder) = preview();
+    open(&mut app, Section::Sounds);
+    assert!(!app.layout.voice.adjust_each_sound);
+    assert!(!shows(&app, "Incoming call"));
+    interact(&mut app, |ui| {
+        ui.click("Custom sound set").expect("the switch");
+    });
+    assert!(shows(&app, "Incoming call"));
+    assert!(shows(&app, "Outgoing call"));
+    assert!(!shows(&app, "Uploaded file"));
+
+    interact(&mut app, |ui| {
+        let row = super::last(ui, "Outgoing call");
+        let source = ui
+            .find(
+                |candidate: iced_test::selector::Candidate<'_>| match candidate {
+                    iced_test::selector::Candidate::Text {
+                        content: "Default",
+                        visible_bounds: Some(bounds),
+                        ..
+                    } if (bounds.center_y() - row.y).abs() < 8.0 => Some(bounds.center()),
+                    _ => None,
+                },
+            )
+            .expect("the outgoing call's source");
+        ui.point_at(source);
+        let _ = ui.simulate(iced_test::simulator::click());
+    });
+    // A file or the default, no other set's sounds: the only Glow is the
+    // sound set's, above the rows.
+    assert!(shows(&app, "Custom"));
+    interact(&mut app, |ui| {
+        assert!(super::last(ui, "Glow").y < super::last(ui, "Incoming call").y);
+    });
+    interact(&mut app, |ui| {
+        ui.click("Custom").expect("the file picker option");
+    });
+    assert!(!shows(&app, "Custom"));
+    assert_eq!(
+        app.layout.voice.sound_choice(SoundSlot::Ringback),
+        Choice::Default,
+    );
+    crate::custom_sounds::save(folder.path(), SoundSlot::Ring, &[100, -100]).unwrap();
+    interact(&mut app, |ui| {
+        ui.click("Custom sound set")
+            .expect("turn the custom set off");
+    });
+    assert!(app.layout.voice.custom_sounds.is_empty());
+    let mut reopened = start(&folder, true);
+    open(&mut reopened, Section::Sounds);
+    assert!(!reopened.layout.voice.uses_custom_sounds());
+    assert!(reopened.layout.voice.custom_sounds.is_empty());
+    interact(&mut reopened, |ui| {
+        ui.click("Custom sound set")
+            .expect("turn the custom set back on");
+    });
+    assert!(shows(&reopened, "Uploaded file"));
+    assert_eq!(
+        reopened.layout.voice.sound_choice(SoundSlot::Ring),
+        Choice::File
+    );
+    assert_eq!(
+        reopened.layout.voice.sound_choice(SoundSlot::Ringback),
+        Choice::Default,
+    );
+    reopened.shell.frame.width = 800.0;
+    crate::window_bar::fit_window(&mut reopened);
+    assert!(shows(&reopened, "Outgoing call"));
+    assert!(shows(&reopened, "Uploaded file"));
+}
+
 /// The text glow switch stops a theme's soft edge, and is kept.
 #[test]
 fn the_text_glow_switch_stops_the_soft_edge_and_is_kept() {
@@ -92,26 +169,69 @@ fn settings_opened_again_as_they_close_open_anew() {
 }
 
 #[test]
-fn a_theme_chosen_in_appearance_shows_at_once_and_is_kept() {
+fn a_theme_chosen_with_reduced_motion_shows_at_once_and_is_kept() {
     let (mut app, folder) = preview();
     open(&mut app, Section::Account);
     assert!(shows(&app, "My account"));
     interact(&mut app, |ui| {
         ui.click("Appearance").expect("the section");
     });
-    assert!(shows(&app, "Catppuccin Latte"), "the themes' tiles");
+    assert!(shows(&app, "Yapfast"), "the first theme family");
+    let _ = app.update(crate::settings::appearance_event(
+        crate::settings::ThemeEvent::ReduceMotion(true),
+    ));
     interact(&mut app, |ui| {
-        ui.click("Nord").expect("its tile");
+        ui.click("Sakura").expect("its tile");
     });
-    assert_eq!(app.theme.id, "nord", "at once");
-    assert_eq!(stored(&folder)["theme"], "nord");
+    assert_eq!(app.theme.id, "sakura", "at once");
+    assert_eq!(stored(&folder)["theme"], "sakura");
+    assert!(shows(&app, "Current: Sakura"));
     // Escape closes Settings and lets go of what it held.
     let _ = app.update(Message::Key(
         Key::Named(key::Named::Escape),
         Default::default(),
     ));
     assert!(!app.win.settings.is_open());
-    assert_eq!(start(&folder, true).theme.id, "nord", "the next start too");
+    assert_eq!(
+        start(&folder, true).theme.id,
+        "sakura",
+        "the next start too"
+    );
+}
+
+#[test]
+fn appearance_filters_the_tiles_and_opens_the_import_menu() {
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::Appearance);
+    interact(&mut app, |ui| {
+        ui.click("Yap").expect("a dark theme");
+    });
+    interact(&mut app, |ui| {
+        ui.click("Light").expect("the light filter");
+    });
+    assert!(shows(&app, "Catppuccin"));
+    assert!(shows(&app, "Latte"));
+    assert!(!shows(&app, "Macchiato"));
+    assert!(shows(&app, "Current: Yap"), "selection survives the filter");
+
+    interact(&mut app, |ui| {
+        ui.click("Dark").expect("the dark filter");
+    });
+    assert!(shows(&app, "Macchiato"));
+    assert!(!shows(&app, "Latte"));
+    assert!(!shows(&app, "Custom themes"));
+
+    interact(&mut app, |ui| {
+        ui.click("Import").expect("the import menu");
+    });
+    assert!(shows(&app, "From file"));
+    assert!(shows(&app, "From clipboard"));
+    let _ = app.update(Message::Key(
+        Key::Named(key::Named::Escape),
+        Default::default(),
+    ));
+    assert!(app.win.settings.is_open());
+    assert!(!shows(&app, "From clipboard"));
 }
 
 fn ctrl_shift_t(app: &mut App) {
@@ -244,7 +364,7 @@ fn ctrl_shift_t_lets_go_of_the_creators_preview() {
 fn themes_is_its_own_settings_section_while_appearance_keeps_shortcuts() {
     let (mut app, _folder) = preview();
     open(&mut app, Section::Appearance);
-    assert!(shows(&app, "Catppuccin Latte"), "Appearance's shortcuts");
+    assert!(shows(&app, "Sakura"), "Appearance's shortcuts");
     assert!(!shows(&app, "Marketplace"));
     assert!(!shows(&app, "PERFORMANCE"));
     interact(&mut app, |ui| {
@@ -262,14 +382,23 @@ fn showing_connections_on_cards_is_kept() {
     let (mut app, folder) = preview();
     assert!(!app.layout.prefs.card_connections, "off by default");
     open(&mut app, Section::Appearance);
-    interact(&mut app, |ui| {
-        ui.click("Show connections on profile cards")
-            .expect("the switch");
-    });
+    click_appearance_profile_switch(&mut app, "Show connections on profile cards");
     assert!(app.layout.prefs.card_connections);
     assert_eq!(stored(&folder)["card_connections"], true);
     let again = start(&folder, true);
     assert!(again.layout.prefs.card_connections);
+}
+
+fn click_appearance_profile_switch(app: &mut App, label: &str) {
+    use iced::mouse::{Event, ScrollDelta};
+
+    interact(app, |ui| {
+        ui.point_at(iced::Point::new(500.0, 400.0));
+        ui.simulate([iced::Event::Mouse(Event::WheelScrolled {
+            delta: ScrollDelta::Pixels { x: 0.0, y: -1200.0 },
+        })]);
+        ui.click(label).expect("the switch below the theme grid");
+    });
 }
 
 #[test]
@@ -1162,6 +1291,7 @@ fn a_custom_theme_is_exported_from_the_editor_and_imported_by_another_install() 
     // Nothing to export outside the editor, or while a field holds no colour.
     assert!(file(&app).is_none());
     let _ = app.update(theme(ThemeEvent::Choose("tokyo-night".into())));
+    app.finish_headless_theme_capture();
     interact(&mut app, |ui| {
         ui.click("New theme").expect("New theme");
     });
@@ -1208,6 +1338,7 @@ fn a_custom_theme_is_exported_from_the_editor_and_imported_by_another_install() 
     let (mut other, other_folder) = preview();
     open(&mut other, Section::Appearance);
     let _ = other.update(theme(ThemeEvent::Imported(path.clone())));
+    other.finish_headless_theme_capture();
     assert_eq!(other.theme.id, "custom:1");
     assert_eq!(other.theme.chat, crate::style::hex(0x102030));
     assert!(!other.theme.dark);
@@ -1225,6 +1356,7 @@ fn a_custom_theme_is_exported_from_the_editor_and_imported_by_another_install() 
 
     // Importing it again adds another with its own id.
     let _ = other.update(theme(ThemeEvent::Imported(path.clone())));
+    other.finish_headless_theme_capture();
     assert_eq!(other.theme.id, "custom:2");
     assert_eq!(other.themes.custom.len(), 2);
 
@@ -1233,6 +1365,7 @@ fn a_custom_theme_is_exported_from_the_editor_and_imported_by_another_install() 
     // note.
     let pasted = std::fs::read_to_string(&path).expect("the file");
     let _ = other.update(theme(ThemeEvent::Pasted(Some(pasted))));
+    other.finish_headless_theme_capture();
     assert_eq!(other.theme.id, "custom:3");
     assert_eq!(other.themes.custom[2].theme, made);
     let _ = other.update(theme(ThemeEvent::Pasted(None)));
@@ -1490,9 +1623,17 @@ fn preferences_are_kept_across_a_restart() {
         "{time}"
     );
     open(&mut app, Section::Notifications);
-    interact(&mut app, |ui| {
-        ui.click("Flash the taskbar").expect("the switch");
-    });
+    // Only Windows offers it, as Discord's client does.
+    if cfg!(windows) {
+        interact(&mut app, |ui| {
+            ui.click("Flash the taskbar").expect("the switch");
+        });
+    } else {
+        assert!(!shows(&app, "Flash the taskbar"));
+        let _ = app.update(crate::settings::pref_message(
+            crate::settings::Pref::FlashTaskbar(false),
+        ));
+    }
     open(&mut app, Section::Advanced);
     interact(&mut app, |ui| {
         ui.click("Developer Mode").expect("the switch");
@@ -1517,9 +1658,7 @@ fn show_activity_cards_follows_the_member_lists_eye() {
     let _ = app.update(Message::Members(crate::members::Event::HideActivity));
     assert!(app.client.state().activity_cards_hidden, "the eye hid them");
     open(&mut app, Section::Appearance);
-    interact(&mut app, |ui| {
-        ui.click("Show activity cards").expect("the switch");
-    });
+    click_appearance_profile_switch(&mut app, "Show activity cards");
     assert!(!app.client.state().activity_cards_hidden, "shown again");
     assert_eq!(stored(&folder)["activity_cards_hidden"], false);
 }
@@ -2330,4 +2469,33 @@ fn a_theme_review_shows_the_whole_window_in_the_stock_look() {
         Market::CancelReview,
     )));
     assert_eq!(app.theme.id, "nord");
+}
+
+/// Under the desktop's title bar, Appearance turns Discord's bar off and
+/// on again, and the content takes its room; Yapfast's own bar has no such
+/// switch.
+#[test]
+fn discords_bar_under_the_desktops_can_be_turned_off() {
+    let (mut app, folder) = preview();
+    app.shell.own_title_bar = false;
+    app.shell.bar_under_frame = true;
+    open(&mut app, Section::Appearance);
+    let frame = app.shell.frame;
+    assert_eq!(app.window.height, frame.height - crate::window_bar::HEIGHT);
+    interact(&mut app, |ui| {
+        ui.click("Show Discord's bar under it").expect("the switch");
+    });
+    assert!(!app.shell.bar_under_frame);
+    assert_eq!(
+        app.window.height, frame.height,
+        "the content takes its room"
+    );
+    assert_eq!(stored(&folder)["discord_bar"], false);
+    interact(&mut app, |ui| {
+        ui.click("Show Discord's bar under it").expect("the switch");
+    });
+    assert!(app.shell.bar_under_frame);
+    assert_eq!(app.window.height, frame.height - crate::window_bar::HEIGHT);
+    app.shell.own_title_bar = true;
+    assert!(!shows(&app, "Show Discord's bar under it"));
 }

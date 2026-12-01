@@ -2,7 +2,7 @@
 //! drawn in while some are loaded. The files are the kit's
 //! ([`custom_font`]); this holds the page's list and buttons, and keeps the
 //! files' paths in `layout.json` (`ui_font_files`) for the next start, with
-//! the font smoothing chosen (`font_antialiasing`). See docs/themes.md.
+//! the font smoothing chosen (`font_smoothing`). See docs/themes.md.
 
 use iced::{
     Alignment, Element, Length, Task,
@@ -16,6 +16,7 @@ use crate::{
     ctx::{Cx, Pref as Shown, Request},
     custom_font::{self, Entry},
     form,
+    layout::FontSmoothing,
     pictures::Icon,
 };
 
@@ -31,7 +32,7 @@ pub enum FontEvent {
     /// Goes back to DM Sans.
     Reset,
     /// Saves the smoothing mode for the next start.
-    Antialiasing(bool),
+    Smoothing(FontSmoothing),
 }
 
 fn font_message(event: FontEvent) -> Message {
@@ -51,9 +52,9 @@ impl Settings {
                     use_files(&paths, cx);
                 }
             }
-            FontEvent::Antialiasing(enabled) => {
-                cx.layout.prefs.font_antialiasing = Some(enabled);
-                cx.keep("font_antialiasing", enabled);
+            FontEvent::Smoothing(mode) => {
+                cx.layout.prefs.font_smoothing = Some(mode);
+                cx.keep("font_smoothing", mode);
                 cx.touch();
             }
             FontEvent::Reset => {
@@ -207,17 +208,26 @@ impl<'a> Page<'a> {
             );
         }
         parts.push(form::buttons(buttons));
-        let smooth = self.cx.layout.prefs.font_antialiasing.unwrap_or(true);
+        let smoothing = self.cx.layout.prefs.font_smoothing();
+        // In the order of `FontSmoothing`'s variants, so its own number
+        // picks it out.
+        const SMOOTHINGS: [FontSmoothing; 3] = [
+            FontSmoothing::None,
+            FontSmoothing::Grayscale,
+            FontSmoothing::Subpixel,
+        ];
         parts.push(form::heading(theme, "FONT SMOOTHING"));
         parts.push(choices(
             theme,
-            &["None", "Grayscale"],
-            usize::from(smooth),
-            |index| font_message(FontEvent::Antialiasing(index == 1)),
+            &["None", "Grayscale", "Subpixel"],
+            smoothing as usize,
+            |index| font_message(FontEvent::Smoothing(SMOOTHINGS[index])),
         ));
         // The glyphs are drawn in the mode read at start
-        // (`set_window_antialiasing`), so a change waits for a restart.
-        if smooth != iced::advanced::graphics::text::cosmic_text::window_antialiasing() {
+        // (`set_window_font_smoothing`), so a change waits for a restart.
+        if smoothing.renderer_mode()
+            != iced::advanced::graphics::text::cosmic_text::window_font_smoothing()
+        {
             let ink = crate::theme::rgb(theme.text);
             parts.push(form::beside(
                 text("Font smoothing changes when Yapfast restarts. Restarting leaves any call.")
