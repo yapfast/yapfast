@@ -412,7 +412,7 @@ fn verification_view<'a>(
                 };
                 let input = controls::field(
                     theme,
-                    "onboarding-verify-text",
+                    iced::widget::Id::unique(),
                     "Write your answer...",
                     value,
                     false,
