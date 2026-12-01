@@ -120,6 +120,8 @@ fn a_decoration_the_plugin_takes_back_leaves_the_row() {
         emoji: None,
         replace: None,
         reactions: None,
+        hide_links: None,
+        sticker_links: None,
     };
     let hidden = slots::Hidden {
         row: true,

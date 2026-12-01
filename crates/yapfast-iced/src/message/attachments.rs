@@ -353,11 +353,11 @@ pub(super) fn media_press<'a>(
 pub(super) fn stickers<'a>(
     ctx: crate::ctx::Ctx<'a>,
     message: &'a ChatMessage,
+    attachments: &'a [yapfast_core::chat::Attachment],
 ) -> Option<Element<'a, Message>> {
     let mut stickers = row![].spacing(8);
     let mut any = false;
-    for (index, attachment) in message
-        .attachments
+    for (index, attachment) in attachments
         .iter()
         .enumerate()
         .filter(|(_, attachment)| attachment.placement == Placement::Sticker)

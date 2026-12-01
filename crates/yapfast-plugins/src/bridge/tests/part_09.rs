@@ -73,6 +73,8 @@ fn a_decorator_is_asked_about_the_rows_on_screen_and_answers_with_a_tree() {
                         emoji: None,
                         replace: None,
                         reactions: None,
+                        hide_links: None,
+                        sticker_links: None,
                     })
                     .expect("it serializes"),
                 ),
@@ -155,6 +157,8 @@ fn a_decoration_that_doesnt_check_out_draws_nothing() {
                         emoji: None,
                         replace: None,
                         reactions: None,
+                        hide_links: None,
+                        sticker_links: None,
                     })
                     .expect("it serializes"),
                 ),

@@ -1124,7 +1124,8 @@ pub struct DecorateRequest {
 /// What `yf_decorate` answers; every part is optional, and `null` is none.
 /// `marks`, `pictures`, `tooltips`, `emoji` and `replace` need
 /// `messages.read`; `hide`, `hide_media`, `blur_media`, `collapse`,
-/// `hide_embeds` and `replace` need `messages.filter`; the rest `decorate`.
+/// `hide_embeds`, `hide_links`, `sticker_links` and `replace` need
+/// `messages.filter`; the rest `decorate`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Decoration {
@@ -1161,6 +1162,13 @@ pub struct Decoration {
     /// With `hide`: a muted "blocked message" line in the row's place.
     pub collapse: bool,
     pub hide_embeds: bool,
+    /// Links of the message whose previews are hidden (`messages.filter`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hide_links: Vec<String>,
+    /// Links of the message whose pictures show as its stickers
+    /// (`messages.filter`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sticker_links: Vec<String>,
 }
 
 /// One (person, server), as `yf_identity` is asked about it.

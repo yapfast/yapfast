@@ -142,6 +142,8 @@ fn drawn(
                 emoji: None,
                 replace: None,
                 reactions,
+                hide_links: None,
+                sticker_links: None,
             })
             .expect("it serializes"),
         ),

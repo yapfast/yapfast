@@ -1449,7 +1449,10 @@ pub(crate) fn message_view(
         // The text as the timeline shows it, names for its mentions, and as
         // Discord wrote it: the same two a message of the open room has.
         body: discord.render(server.map(|held| &*held.server), &message.content),
-        body_raw: message.content.clone(),
+        body_raw: match &message.left_out {
+            Some(link) if message.content.is_empty() => link.clone(),
+            _ => message.content.clone(),
+        },
         at: message.timestamp() * 1000,
         edited: message.edited,
         deleted: false,

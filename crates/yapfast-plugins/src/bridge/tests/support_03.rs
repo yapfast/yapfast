@@ -36,6 +36,8 @@ pub(super) fn answer_decorated(
                         emoji: None,
                         replace: None,
                         reactions: None,
+                        hide_links: None,
+                        sticker_links: None,
                     })
                     .expect("it serializes"),
                 ),
