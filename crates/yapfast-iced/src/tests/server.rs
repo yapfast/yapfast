@@ -1086,9 +1086,8 @@ fn soundboard_settings_lists_and_opens_upload_dialog() {
         },
     );
     assert!(shows(&app, "Soundboard"));
-    assert!(shows(&app, "1 of 8 slots used (7 available)"));
+    assert!(shows(&app, "7 Slots of 8 available"));
     assert!(shows(&app, "Airhorn"));
-    assert!(shows(&app, "90%"));
 
     interact(&mut app, |ui| {
         ui.click("Upload Sound").expect("Upload Sound button");

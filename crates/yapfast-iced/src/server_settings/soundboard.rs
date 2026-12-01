@@ -1,6 +1,6 @@
 //! Soundboard in a Discord server's settings: lists the server's sounds with
-//! their emoji, volume and uploader, opens the Upload / Edit Sound dialog,
-//! and asks before deleting one.
+//! their emoji and uploader, opens the Upload / Edit Sound dialog, and asks
+//! before deleting one.
 
 use iced::{
     Alignment, Element, Length, Padding, Size,
@@ -46,6 +46,19 @@ pub(super) fn pictures(page: &SoundboardPage) -> Vec<String> {
         .collect()
 }
 
+/// How many slots are left, in Discord's words: "Level 2 - 3 Slots of 36
+/// available", without the level before the first.
+fn slots_left(level: u8, free: usize, slots: usize) -> String {
+    let free = match free {
+        1 => "1 Slot".to_owned(),
+        n => format!("{n} Slots"),
+    };
+    match level {
+        0 => format!("{free} of {slots} available"),
+        level => format!("Level {level} - {free} of {slots} available"),
+    }
+}
+
 impl<'a> View<'a> {
     pub(super) fn soundboard_page(
         self,
@@ -54,24 +67,9 @@ impl<'a> View<'a> {
     ) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let rules = self.cx.app.expression_rules(&core.server);
-        let free = page.free();
-        let slots = page.slots();
-        let subtitle = format!(
-            "{} of {} slots used ({} available)",
-            page.sounds.len(),
-            slots,
-            free
-        );
-        let mut head = row![
-            column![
-                form::title(theme, "Soundboard"),
-                text(subtitle).size(13).color(theme.secondary),
-            ]
-            .spacing(4)
-            .width(Length::Fill),
-        ]
-        .spacing(12)
-        .align_y(Alignment::Center);
+        let mut head = row![container(form::title(theme, "Soundboard")).width(Length::Fill)]
+            .spacing(12)
+            .align_y(Alignment::Center);
         if rules.manage || rules.create {
             head = head.push(action(
                 theme,
@@ -84,20 +82,31 @@ impl<'a> View<'a> {
             head.into(),
             form::note(
                 theme,
-                "Upload MP3 or OGG sounds under 512 KB for members to play in voice channels.",
+                "Upload custom sound reactions that anyone in this server can use. Nitro members \
+                 will be able to access these sounds in any server on Discord.",
             ),
         ];
         if page.sounds.is_empty() {
             parts.push(
-                container(
-                    text("No soundboard sounds yet.")
+                column![
+                    text("No Sounds").size(16).font(SEMIBOLD).color(theme.text),
+                    text("Get the party started by uploading a sound")
                         .size(14)
                         .color(theme.muted),
-                )
+                ]
+                .spacing(4)
                 .padding([12, 0])
                 .into(),
             );
         } else {
+            let level = page.settings.premium_tier.min(3);
+            parts.push(
+                text(slots_left(level, page.free(), page.slots()))
+                    .size(14)
+                    .font(SEMIBOLD)
+                    .color(theme.text)
+                    .into(),
+            );
             let mut list = column![].spacing(8).width(Length::Fill);
             for item in &page.sounds {
                 let can_edit = rules.may_change(item.user_id.as_deref());
@@ -137,9 +146,6 @@ impl<'a> View<'a> {
                     theme.muted
                 })
                 .wrapping(text::Wrapping::None),
-            text(format!("{}%", item.form.volume_pct))
-                .size(12)
-                .color(theme.muted),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
@@ -219,7 +225,7 @@ impl<'a> View<'a> {
             text(if editing {
                 "Edit Sound"
             } else {
-                "Upload Sound"
+                "Upload a Sound"
             })
             .size(20)
             .font(BOLD)
@@ -235,7 +241,7 @@ impl<'a> View<'a> {
             } else if has_file {
                 draft.file_name.as_str()
             } else {
-                "Choose an MP3 or OGG file (512 KB max)"
+                "Choose a file"
             };
             body = body.push(
                 column![
