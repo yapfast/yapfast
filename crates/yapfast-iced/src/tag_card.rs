@@ -52,8 +52,6 @@ pub enum Event {
     Retry,
     /// Go to Server, or the server's name.
     Go,
-    /// Join, for a server anyone may join.
-    Join,
     Close,
 }
 
@@ -95,8 +93,6 @@ pub struct Card {
     pub banner: Option<String>,
     pub color: Option<u32>,
     pub traits: Vec<(String, String)>,
-    /// Anyone may join it, and this account isn't in it: Join shows.
-    pub can_join: bool,
 }
 
 /// The card for `shown` as the core's state has it.
@@ -183,7 +179,6 @@ pub fn card(shown: &Shown, state: &AppState) -> Card {
                 })
                 .collect()
         }),
-        can_join: joined.is_none() && profile.is_some_and(|profile| profile.joinable),
     }
 }
 
@@ -230,10 +225,6 @@ impl Shown {
             Event::Go => {
                 cx.dispatch(Action::CloseProfile);
                 cx.dispatch(Action::Navigate(Navigation::Server(self.server.clone())));
-                cx.request(Request::Close(Screen::TagCard));
-            }
-            Event::Join => {
-                cx.dispatch(Action::JoinTagServer(self.server.clone()));
                 cx.request(Request::Close(Screen::TagCard));
             }
             Event::Close => cx.request(Request::Close(Screen::TagCard)),
@@ -452,16 +443,6 @@ fn view<'a>(shown: &'a Shown, cx: Ctx<'a>) -> Element<'a, Message> {
             )
             .wide(36.0),
         );
-    } else if card.can_join {
-        body = body.push(
-            controls::action(
-                theme,
-                "Join",
-                Kind::Primary,
-                Some(Message::TagCard(Event::Join)),
-            )
-            .wide(36.0),
-        );
     }
     let inside: Element<'a, Message> = match banner {
         Some(banner) => column![banner, body].into(),
@@ -517,11 +498,10 @@ mod tests {
                 ("speech_balloon".into(), "chatty".into()),
                 (String::new(), "friendly".into()),
             ],
-            joinable: true,
         })));
         let answered = card(&tag, &state);
         // Discord's card: the banner and colour, the words as pills with
-        // their emoji from the shortcode, and Join for a public server.
+        // their emoji from the shortcode.
         assert!(answered.banner.is_some() && answered.color == Some(0x7cf895));
         assert_eq!(
             answered.traits,
@@ -530,7 +510,6 @@ mod tests {
                 (String::new(), "friendly".to_owned())
             ]
         );
-        assert!(answered.can_join, "anyone may join it");
         assert_eq!(
             (answered.name.as_str(), answered.initial.as_str()),
             ("Aliens", "A")

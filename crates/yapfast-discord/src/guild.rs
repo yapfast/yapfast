@@ -68,17 +68,14 @@ pub struct Profile {
     /// The words it describes itself with, at most five, each with its
     /// emoji, if any, in order.
     pub traits: Vec<(String, String)>,
-    /// Anyone may join it from its card: Discord lists it in Discover (its
-    /// `features` hold DISCOVERABLE), as the client's card offers Join.
-    pub joinable: bool,
 }
 
 impl Profile {
     /// The profile of server `guild`, as `GET /guilds/{guild.id}/profile`
     /// answers it; none for an answer without a name.
     pub fn of(guild: &str, profile: &Value) -> Option<Self> {
-        // Discord's card shows the banner, and offers Join, only for a
-        // server it lists in Discover.
+        // Discord's card shows the banner only for a server it lists in
+        // Discover: its `features` hold DISCOVERABLE.
         let discoverable = profile["features"]
             .as_array()
             .is_some_and(|features| features.iter().any(|feature| feature == "DISCOVERABLE"));
@@ -128,7 +125,6 @@ impl Profile {
                     .map(|(_, emoji, label)| (emoji, label))
                     .collect()
             },
-            joinable: discoverable,
         })
     }
 }
@@ -139,10 +135,10 @@ mod tests {
 
     use super::*;
 
-    /// A server profile's banner, colour, words and whether anyone may
-    /// join, as its tag's card shows them.
+    /// A server profile's banner, colour and words, as its tag's card
+    /// shows them.
     #[test]
-    fn a_profile_has_its_banner_words_and_visibility() {
+    fn a_profile_has_its_banner_and_words() {
         let profile = Profile::of(
             "10",
             &json!({"name": "Home", "custom_banner_hash": "ghi", "brand_color_primary": "#7cf895",
@@ -165,15 +161,13 @@ mod tests {
                 ("video_game".to_owned(), "games".to_owned())
             ]
         );
-        assert!(profile.joinable);
         let unlisted = Profile::of(
             "10",
             &json!({"name": "Home", "custom_banner_hash": "ghi", "visibility": 1,
                 "features": ["COMMUNITY"]}),
         )
         .unwrap();
-        assert!(!unlisted.joinable, "one not in Discover takes an invite");
-        assert_eq!(unlisted.banner, None, "and shows no banner");
+        assert_eq!(unlisted.banner, None, "one not in Discover shows no banner");
     }
 
     #[test]

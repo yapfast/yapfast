@@ -2225,12 +2225,6 @@ impl Discord {
         Ok(server_settings::parse_profile(guild, &profile))
     }
 
-    /// Joins a server its tag's card offers to, one anyone may join; it
-    /// lists once GUILD_CREATE comes.
-    pub async fn join_public_server(&self, guild: &str) -> Result<()> {
-        self.api.join_public_guild(guild).await
-    }
-
     /// What a server tag's card shows of the server it's from, from the
     /// server's profile, which Discord shows to its members and to anyone for
     /// a server it lists publicly; none for a server it keeps private. An
