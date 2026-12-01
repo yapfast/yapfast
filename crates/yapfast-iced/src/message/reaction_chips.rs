@@ -2,8 +2,6 @@
 
 use std::time::Duration;
 
-#[cfg(feature = "plugins")]
-use iced::Padding;
 use iced::{
     Alignment, Color, Element, Length,
     widget::{Row, Space, container, mouse_area, row, text, tooltip},
