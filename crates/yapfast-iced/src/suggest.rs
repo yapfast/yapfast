@@ -604,18 +604,22 @@ fn suggestion_row<'a>(
     lit: bool,
 ) -> Element<'a, Message> {
     let (active, hover) = (ctx.look.theme.active, ctx.look.theme.hover);
-    button(face.spacing(10).align_y(Alignment::Center))
-        .padding(Padding::ZERO.left(8).right(10))
-        .width(Length::Fill)
-        .height(ROW)
-        .clip(true)
-        .on_press(Message::Write(Event::Suggestion(index)))
-        .style(lit_style(
-            lit.then_some(active),
-            if lit { active } else { hover },
-            6.0,
-        ))
-        .into()
+    button(
+        container(face.spacing(10).align_y(Alignment::Center))
+            .height(Length::Fill)
+            .align_y(Alignment::Center),
+    )
+    .padding(Padding::ZERO.left(8).right(10))
+    .width(Length::Fill)
+    .height(ROW)
+    .clip(true)
+    .on_press(Message::Write(Event::Suggestion(index)))
+    .style(lit_style(
+        lit.then_some(active),
+        if lit { active } else { hover },
+        6.0,
+    ))
+    .into()
 }
 
 /// A picture by its address, `size` square once it has come (a quiet

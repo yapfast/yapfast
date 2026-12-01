@@ -227,6 +227,11 @@ pub fn member_lines(
         };
         (old_members.get(at)? == member).then(|| old_looks[at].clone())
     };
+    // One's own row shows what this account shares now, nothing when it
+    // shares nothing, as Discord's client lists it (`SelfPresenceStore`,
+    // never the list's presence): Discord's member list doesn't send back
+    // what this session set (the Spotify it follows, the game it found).
+    let live = state.online && !state.preview;
     let mut lines = Vec::with_capacity(members.len() + 4);
     for (index, member) in members.iter().enumerate() {
         let heading = if let Some(group) = &member.group {
@@ -251,7 +256,12 @@ pub fn member_lines(
                 icon: member.group_icon.clone(),
             });
         }
-        if let Some(look) = kept(index, member) {
+        // Made again each time: what it shares isn't in the member.
+        let own = (live && state.discord_user.as_deref() == Some(member.id.as_str()))
+            .then_some(&state.discord_activities[..]);
+        if own.is_none()
+            && let Some(look) = kept(index, member)
+        {
             lines.push(MemberLine::Member(look));
             continue;
         }
@@ -277,7 +287,7 @@ pub fn member_lines(
                 dark,
             ),
             color: member.color,
-            color_end: member.color_end,
+            color_end: cosmetics.colours(member.color_end),
             role_icon: member.role_icon.clone(),
             tag: cosmetics
                 .tag(member.tag.as_ref())
@@ -292,7 +302,10 @@ pub fn member_lines(
                 )
             }),
             presence: member.presence,
-            status: Status::activity(&member.activities, member.activity.as_deref()),
+            status: Status::activity(
+                own.unwrap_or(&member.activities),
+                member.activity.as_deref(),
+            ),
         })));
     }
     lines
@@ -335,6 +348,15 @@ pub fn animated_url(url: &str) -> String {
         Some(base) if url.contains("/collectibles-shop/") => format!("{base}/animated"),
         _ => url.to_owned(),
     }
+}
+
+/// The address of a Nitro avatar's GIF: Discord serves an avatar whose hash
+/// starts with `a_` as a GIF beside its PNG, a person's own or one they set
+/// for a server. None for any other picture, a still avatar's included.
+pub fn moving_avatar(url: &str) -> Option<String> {
+    url.contains("/avatars/")
+        .then(|| yapfast_core::chat::moving_banner(url))
+        .flatten()
 }
 
 /// A display name style, on a dark or a light theme.
@@ -702,6 +724,32 @@ mod tests {
 
     use super::{MemberLine, member_lines};
 
+    /// A Nitro avatar's GIF is at its PNG's address, for a person's own
+    /// avatar or a server's; a still avatar, a banner or a server icon has
+    /// none.
+    #[test]
+    fn only_a_nitro_avatar_has_a_moving_one() {
+        let cdn = "https://cdn.discordapp.com";
+        assert_eq!(
+            super::moving_avatar(&format!("{cdn}/avatars/5/a_abc.png?size=128")),
+            Some(format!("{cdn}/avatars/5/a_abc.gif?size=128"))
+        );
+        assert_eq!(
+            super::moving_avatar(&format!(
+                "{cdn}/guilds/1/users/5/avatars/a_abc.png?size=128"
+            )),
+            Some(format!("{cdn}/guilds/1/users/5/avatars/a_abc.gif?size=128"))
+        );
+        for still in [
+            format!("{cdn}/avatars/5/abc.png?size=128"),
+            format!("{cdn}/embed/avatars/2.png"),
+            format!("{cdn}/banners/5/a_abc.png?size=600"),
+            format!("{cdn}/icons/1/a_abc.png?size=128"),
+        ] {
+            assert_eq!(super::moving_avatar(&still), None, "{still}");
+        }
+    }
+
     /// A gradient role name runs from its colour at the first letter to
     /// the second at the last.
     #[test]
@@ -737,6 +785,28 @@ mod tests {
             assert_eq!(look.family, Some("Tempo"));
             assert!(look.colors.is_empty());
         }
+    }
+
+    /// A role colour's gradient reaches the member list only while its
+    /// switch is on; off, the name keeps one colour and one span.
+    #[test]
+    fn a_role_gradient_shows_only_with_its_switch_on() {
+        let mut state = AppState::default();
+        let mut ann = member("ann", Role::Member, None);
+        ann.color = Some(0xff0000);
+        ann.color_end = Some((0x00ff00, None));
+        let end = |state: &AppState| {
+            member_lines(state, std::slice::from_ref(&ann), None, true, None)
+                .into_iter()
+                .find_map(|line| match line {
+                    MemberLine::Member(look) => Some(look.color_end),
+                    MemberLine::Heading { .. } => None,
+                })
+                .expect("their row")
+        };
+        assert_eq!(end(&state), Some((0x00ff00, None)));
+        state.cosmetics.name_colours = false;
+        assert_eq!(end(&state), None, "one colour, no gradient");
     }
 
     fn member(id: &str, role: Role, group: Option<&str>) -> ChatMember {
@@ -802,6 +872,42 @@ mod tests {
         ];
         let lines = member_lines(&state, &grouped, None, true, None);
         assert_eq!(headings(&lines), ["Online — 2", "Offline — 1"]);
+    }
+
+    #[test]
+    fn ones_own_row_shows_what_this_account_shares() {
+        fn icons(lines: &[MemberLine]) -> Vec<(&str, u8)> {
+            lines
+                .iter()
+                .filter_map(|line| match line {
+                    MemberLine::Member(look) => Some((look.id.as_str(), look.status.icon)),
+                    MemberLine::Heading { .. } => None,
+                })
+                .collect()
+        }
+        let mut state = AppState::default();
+        state.online = true;
+        state.discord_user = Some("me".into());
+        state.discord_activities = yapfast_core::yapfast_discord::activity::activities(
+            &serde_json::json!([{"type": 2, "name": "Spotify", "details": "Les", "state": "Childish Gambino"}]),
+        );
+        let members = [
+            member("me", Role::Member, None),
+            member("bob", Role::Member, None),
+        ];
+        let lines = member_lines(&state, &members, None, true, None);
+        // Listening's icon on one's own row, nothing on another's.
+        assert_eq!(icons(&lines), [("me", 2), ("bob", 0)]);
+        // The song stopped: the row made with it isn't kept.
+        state.discord_activities = Default::default();
+        let lines = member_lines(
+            &state,
+            &members,
+            None,
+            true,
+            Some((&members[..], &lines[..])),
+        );
+        assert_eq!(icons(&lines), [("me", 0), ("bob", 0)]);
     }
 
     #[test]

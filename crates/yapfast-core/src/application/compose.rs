@@ -410,10 +410,6 @@ impl Application {
             self.state.compose.remove(&id);
             return vec![];
         }
-        self.state.sending = Some(id.clone());
-        self.state.notice = None;
-        self.state.mention_query = None;
-        self.sent_draft = Some(draft);
         let files: Vec<chat::OutgoingFile> = self
             .state
             .staged
@@ -425,6 +421,20 @@ impl Application {
                 spoiler: file.spoiler,
             })
             .collect();
+        if !files.is_empty()
+            && !self
+                .state
+                .rooms
+                .iter()
+                .any(|room| room.id == id && room.can_attach)
+        {
+            self.state.notice = Some("You don't have permission to attach files here.".into());
+            return vec![];
+        }
+        self.state.sending = Some(id.clone());
+        self.state.notice = None;
+        self.state.mention_query = None;
+        self.sent_draft = Some(draft);
         self.sent_files = files.iter().map(|file| file.path.clone()).collect();
         // A message goes after the newest, which show again for it.
         let mut effects = if self.state.selected.as_ref() == Some(&id) {
@@ -452,7 +462,14 @@ impl Application {
     pub(super) fn stage(&mut self, paths: Vec<PathBuf>) {
         // Checked here rather than with can_attach, which a full message also
         // turns off, so a paste that can't be added says why.
-        if !self.state.can_write() || self.state.preview || paths.is_empty() {
+        if !self.state.can_write()
+            || !self
+                .state
+                .selected_room()
+                .is_some_and(|room| room.can_attach)
+            || self.state.preview
+            || paths.is_empty()
+        {
             return;
         }
         // A forum's files go with a post, whose form they open, as Discord's
@@ -476,7 +493,11 @@ impl Application {
         let Some(id) = self.state.aside.as_ref().map(|aside| aside.room.clone()) else {
             return;
         };
-        if !self.state.can_write_in(&id) || self.state.preview || paths.is_empty() {
+        if !self.state.can_write_in(&id)
+            || !self.state.aside_room().is_some_and(|room| room.can_attach)
+            || self.state.preview
+            || paths.is_empty()
+        {
             return;
         }
         self.stage_in(id, paths);

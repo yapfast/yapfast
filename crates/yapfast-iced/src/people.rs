@@ -451,9 +451,9 @@ impl<'a> crate::ctx::Ctx<'a> {
         let color = if ink.fixed {
             ink.color
         } else {
-            content.map_or(own, |content| {
+            self.look.theme.legible_name(content.map_or(own, |content| {
                 themed_name_colour(&content.names, ink.key, own, self.look.theme)
-            })
+            }))
         };
         let shown = shown_name(&name, style.and_then(NameLook::font)).into_owned();
         let stock = style_font(style.and_then(NameLook::font), ink.weight);

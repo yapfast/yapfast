@@ -16,7 +16,7 @@ use yapfast_core::{application::Action, chat::Alert, sounds::Sound, voice, zoom}
 use crate::{
     after,
     app::{App, Message},
-    desktop::{self, ABOUT, Heard, Notifier, Tell, Tray, TrayChoice},
+    desktop::{self, ABOUT, Heard, IconTarget, Notifier, Tell, Tray, TrayChoice},
 };
 
 /// The least size the window lays out in.
@@ -94,9 +94,11 @@ pub struct Shell {
     /// The window's own title bar is drawn (`window_bar.rs`), its frame left
     /// out.
     pub own_title_bar: bool,
+    /// The window was made transparent, as See-through was then.
+    pub transparent: bool,
     /// Under the desktop's own title bar, or none, Discord's bar still
-    /// shows, without the window's buttons; the tests lay the window out
-    /// without it unless one asks.
+    /// shows, without the window's buttons, unless Appearance turned it
+    /// off; the tests lay the window out without it unless one asks.
     pub bar_under_frame: bool,
     /// That the GPU failed to start, until the banner is dismissed.
     pub gpu_notice: bool,
@@ -137,6 +139,26 @@ pub enum Event {
     Zoom(keyboard::Key, key::Physical),
     /// Ctrl and the wheel.
     ZoomStep(zoom::Step),
+    /// Whether the desktop asks for reduced motion, as read off the
+    /// window's thread; none where it doesn't say.
+    SystemMotion(Option<bool>),
+    /// Whether the desktop blurs behind the see-through window, as it said
+    /// when asked; none where it can't say.
+    Blur(Option<bool>),
+}
+
+/// Reads whether the desktop asks for reduced motion, off the window's
+/// thread, as its settings may take a moment over D-Bus.
+pub fn read_system_motion() -> Task<Message> {
+    Task::perform(
+        async {
+            tokio::task::spawn_blocking(|| desktop::desktop().reduced_motion())
+                .await
+                .ok()
+                .flatten()
+        },
+        |reduce| Message::Shell(Event::SystemMotion(reduce)),
+    )
 }
 
 impl App {
@@ -149,7 +171,8 @@ impl App {
         });
         let desktop = desktop::desktop();
         desktop.start(tell.clone());
-        self.shell.tray = desktop.tray(tell.clone());
+        let (source, choice) = self.layout.prefs.tray_artwork();
+        self.shell.tray = desktop.tray(tell.clone(), self.client.root(), source, choice);
         self.shell.notifier = desktop.notifier(self.client.root(), tell.clone());
         self.shell.tell = Some(tell);
         self.shell.pending_link = start.link;
@@ -196,23 +219,38 @@ impl App {
             Event::Heard(heard) => self.heard(heard),
             Event::Opened(id) => self.opened(id),
             Event::CloseRequested(id) if self.shell.window == Some(id) => self.close_requested(),
+            Event::CloseRequested(id) if crate::call::popout::find(self, id).is_some() => {
+                crate::call::popout::close(self, id)
+            }
             Event::CloseRequested(_) => Task::none(),
             Event::Focused(id, focused) if self.shell.window == Some(id) => {
                 self.focus_changed(focused);
-                if !focused {
-                    // Alt may be let go elsewhere.
-                    self.modifiers = iced::keyboard::Modifiers::default();
-                    return crate::peek::follow(self);
-                }
+                crate::call::stage::place_videos(self);
                 if focused {
-                    return window::request_user_attention(id, None);
+                    // The desktop's reduced motion may have changed while
+                    // Yapfast was in the background.
+                    let motion = if self.layout.sync_reduced_motion {
+                        read_system_motion()
+                    } else {
+                        Task::none()
+                    };
+                    return Task::batch([window::request_user_attention(id, None), motion]);
                 }
-                window::is_minimized(id)
-                    .map(|min| Message::Bar(crate::window_bar::Event::Minimized(min)))
+                // Alt may be let go elsewhere.
+                self.modifiers = iced::keyboard::Modifiers::default();
+                Task::batch([
+                    crate::peek::follow(self),
+                    window::is_minimized(id)
+                        .map(|min| Message::Bar(crate::window_bar::Event::Minimized(min))),
+                ])
             }
             Event::Focused(..) => Task::none(),
             Event::Closed(id) => {
                 // Closed by the desktop rather than by Yapfast.
+                if crate::call::popout::find(self, id).is_some() {
+                    crate::call::popout::closed(self, id);
+                    return Task::none();
+                }
                 if self.shell.window == Some(id) {
                     self.shell.window = None;
                     return self.forget_window(crate::app::Keep::default());
@@ -298,6 +336,20 @@ impl App {
             Event::GlassBaked(baked) => {
                 if let Some(baked) = baked {
                     self.themes.glass_baked(baked);
+                }
+                Task::none()
+            }
+            Event::Blur(supported) => {
+                crate::see_through::heard_blur(supported);
+                Task::none()
+            }
+            Event::SystemMotion(reduce) => {
+                if let Some(reduce) = reduce
+                    && reduce != self.layout.system_reduced_motion
+                {
+                    tracing::info!(reduce, "the desktop's reduced motion");
+                    let mut cx = crate::ctx::cx!(self);
+                    crate::settings::system_motion(&mut cx, reduce);
                 }
                 Task::none()
             }
@@ -491,6 +543,7 @@ impl App {
                 self.activate(id, token),
             ]);
         }
+        self.shell.transparent = self.see_through().on();
         let (id, opened) = window::open(self.window_settings());
         self.shell.window = Some(id);
         opened.map(|id| Message::Shell(Event::Opened(id)))
@@ -508,11 +561,14 @@ impl App {
             min_size: Some(MIN_SIZE),
             decorations: !self.shell.own_title_bar,
             exit_on_close_request: false,
-            icon: desktop::desktop()
-                .window_icon()
-                .and_then(|(pixels, width, height)| {
-                    window::icon::from_rgba(pixels, width, height).ok()
-                }),
+            icon: self.window_icon(),
+            // Made transparent only while See-through is on: X11 picks the
+            // window's visual as it's made, and a solid window costs the
+            // desktop nothing to draw. The blur flag is winit's own ask
+            // (KDE's blur protocol on Wayland); the desktop's other ways
+            // are asked once it's open ([`crate::Desktop::blur_behind`]).
+            transparent: self.see_through().on(),
+            blur: self.see_through().asked().is_some(),
             ..window::Settings::default()
         };
         #[cfg(target_os = "linux")]
@@ -525,27 +581,106 @@ impl App {
         settings
     }
 
+    /// See-through as it shows: the theme's window look while Appearance
+    /// follows it and it sets one, else the person's own.
+    pub(crate) fn see_through(&self) -> crate::see_through::SeeThrough {
+        self.layout
+            .see_through
+            .with_theme(self.themes.window(&self.theme.id))
+    }
+
+    /// Asks the desktop to blur behind the see-through window, or to stop,
+    /// as See-through has it, and hears whether it can.
+    pub(crate) fn ask_blur(&self, id: window::Id, fresh: bool) -> Task<Message> {
+        let see = self.see_through();
+        if !see.on() {
+            crate::see_through::heard_blur(None);
+            return Task::none();
+        }
+        let asked = see.asked();
+        window::run(id, move |window| {
+            desktop::desktop().blur_behind(window, asked, fresh)
+        })
+        .map(|supported| Message::Shell(Event::Blur(supported)))
+    }
+
+    /// See-through changed: the window is made again where it was if it
+    /// turned on or off (X11 picks a transparent window's visual as it's
+    /// made), and the desktop asked again for its blur.
+    pub(crate) fn see_through_changed(&mut self) -> Task<Message> {
+        let Some(id) = self.shell.window else {
+            return Task::none();
+        };
+        if self.shell.transparent != self.see_through().on() {
+            let closed = self.drop_window_keeping(crate::app::Keep { settings: true });
+            let opened = self.open_window();
+            return Task::batch([closed, opened]);
+        }
+        self.ask_blur(id, false)
+    }
+
+    /// The app's own icon, which its windows carry, a pop-out's too.
+    pub(crate) fn window_icon(&self) -> Option<window::Icon> {
+        let (pixels, width, height) = desktop::desktop()
+            .window_icon(self.client.root(), &self.layout.prefs.application_icon)?;
+        window::icon::from_rgba(pixels, width, height).ok()
+    }
+
+    pub(crate) fn change_desktop_icon(&self, target: IconTarget) -> Task<Message> {
+        let prefs = &self.layout.prefs;
+        if (target == IconTarget::Tray || prefs.tray_uses_application_icon())
+            && let Some(tray) = &self.shell.tray
+        {
+            let (source, choice) = prefs.tray_artwork();
+            tray.set_icon(self.client.root(), source, choice);
+        }
+        if target == IconTarget::Application
+            && let Some(id) = self.shell.window
+        {
+            #[cfg(windows)]
+            return self.set_native_window_icon(id, self.desktop_unread());
+            #[cfg(not(windows))]
+            if let Some(icon) = self.window_icon() {
+                return window::set_icon(id, icon);
+            }
+        }
+        Task::none()
+    }
+
+    #[cfg(windows)]
+    fn set_native_window_icon(&self, id: window::Id, unread: u8) -> Task<Message> {
+        let root = self.client.root().to_owned();
+        let choice = self.layout.prefs.application_icon.clone();
+        window::run(id, move |window| {
+            desktop::desktop().set_window_icon(window, &root, &choice, unread);
+        })
+        .discard()
+    }
+
     /// The window opened: what iced doesn't give it, then the focus with a
     /// later start's token, and what was waiting for it.
     fn opened(&mut self, id: window::Id) -> Task<Message> {
+        // A pop-out carries the app's icon too (made with it elsewhere),
+        // and no unread mark.
+        if crate::call::popout::find(self, id).is_some() {
+            #[cfg(windows)]
+            return self.set_native_window_icon(id, 0);
+            #[cfg(not(windows))]
+            return Task::none();
+        }
         if self.shell.window != Some(id) {
             return Task::none();
         }
         self.shell.minimized = false;
         self.focus_changed(true);
         let tell = self.shell.tell.clone();
-        let unread = if cfg!(windows) {
-            self.desktop_unread()
-        } else {
-            0
-        };
         #[cfg(windows)]
         {
-            self.shell.taskbar_unread = Some((id, unread));
+            self.shell.taskbar_unread = Some((id, self.desktop_unread()));
         }
         let decorate = window::run(id, move |window| {
             if let Some(tell) = tell {
-                desktop::desktop().decorate(window, tell, unread);
+                desktop::desktop().decorate(window, tell);
             }
         })
         .discard();
@@ -555,9 +690,12 @@ impl App {
             self.activate(id, token),
             self.open_pending_link(),
             crate::window_bar::read_window_state(self),
+            self.ask_blur(id, true),
             window::scale_factor(id).map(move |scale| Message::Shell(Event::Scaled(id, scale))),
             Self::read_monitor_scale(id),
         ];
+        #[cfg(windows)]
+        tasks.push(self.set_native_window_icon(id, self.desktop_unread()));
         let maximize = self.shell.maximized.then(|| window::maximize(id, true));
         tasks.push(match self.shell.position {
             // Made hidden: put where the last one was, maximized on the
@@ -776,8 +914,12 @@ impl App {
 
     /// A new message the core says to tell of: it sounds unless it's in the
     /// conversation in front (a call rings instead); while Yapfast isn't in
-    /// front, the taskbar flashes and a notification shows, as the settings
-    /// allow.
+    /// front, a notification shows, as the settings allow, and on Windows
+    /// the taskbar flashes with it, as Discord's client flashes only there
+    /// and only with a notification. Linux asks nothing of the desktop: on
+    /// Wayland, winit's attention request is an xdg-activation, which some
+    /// compositors answer by focusing the window and switching to its
+    /// workspace.
     fn alert(&self, alert: Alert) -> Task<Message> {
         let focused = self.shell.focused;
         let reading = focused && self.client.state().selected.as_ref() == Some(&alert.room);
@@ -793,17 +935,16 @@ impl App {
         }
         let prefs = &self.layout.prefs;
         let mut task = Task::none();
-        if !focused
-            && !alert.call
-            && prefs.flash_taskbar.unwrap_or(true)
-            && let Some(id) = self.shell.window
-        {
-            task = window::request_user_attention(id, Some(window::UserAttention::Informational));
-        }
         if prefs.notifications.unwrap_or(true)
             && !focused
             && let Some(notifier) = &self.shell.notifier
         {
+            if flashes(alert.call, prefs.flash_taskbar)
+                && let Some(id) = self.shell.window
+            {
+                task =
+                    window::request_user_attention(id, Some(window::UserAttention::Informational));
+            }
             notifier.show(alert, prefs.notification_text.unwrap_or(true));
         }
         task
@@ -852,6 +993,9 @@ impl App {
 
     /// Each window's view: Yapfast has one.
     pub fn view_of(&self, id: window::Id) -> iced::Element<'_, Message> {
+        if crate::call::popout::find(self, id).is_some() {
+            return crate::call::popout::view(self, id);
+        }
         if self.shell.window == Some(id) {
             self.view()
         } else {
@@ -861,7 +1005,11 @@ impl App {
 
     /// The window's title, counting the mentions waiting, as a browser
     /// tab's does; every message in a DM counts as one.
-    pub fn title(&self, _: window::Id) -> String {
+    pub fn title(&self, id: window::Id) -> String {
+        // A pop-out is named by whose tile it shows, as Discord's.
+        if crate::call::popout::find(self, id).is_some() {
+            return crate::call::popout::title(self, id);
+        }
         let waiting: u64 = self
             .client
             .state()
@@ -984,4 +1132,11 @@ impl App {
             _ => None,
         })
     }
+}
+
+/// Whether a message's notification flashes the taskbar: on Windows, as
+/// "Flash the taskbar" has it (on unless turned off), never for a call,
+/// which rings; never elsewhere.
+fn flashes(call: bool, flash_taskbar: Option<bool>) -> bool {
+    cfg!(windows) && !call && flash_taskbar.unwrap_or(true)
 }

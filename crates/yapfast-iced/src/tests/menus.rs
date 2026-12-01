@@ -126,6 +126,7 @@ fn a_servers_menu_shows_and_changes_its_notifications() {
             "Mark as read",
             "Mute server",
             "Notification settings",
+            "Privacy settings",
             "Hide muted channels",
             "Edit server profile",
             "Leave server",
@@ -134,7 +135,7 @@ fn a_servers_menu_shows_and_changes_its_notifications() {
     );
     let shown = rows(&app);
     assert_eq!(shown[2].1, "Only @mentions", "the server's default");
-    assert_eq!(shown[3].2, Check::Box(true));
+    assert_eq!(shown[4].2, Check::Box(true));
     assert_eq!(submenu(&app, "Mute server").len(), MUTE_TIMES.len());
     assert_eq!(
         submenu(&app, "Notification settings"),
@@ -176,8 +177,8 @@ fn a_servers_menu_shows_and_changes_its_notifications() {
         submenu(&app, "Notification settings")[4].1,
         Check::Box(false)
     );
-    let _ = app.update(Message::Menu(crate::menus::Event::Choose(3)));
-    assert_eq!(rows(&app)[3].2, Check::Box(false));
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(4)));
+    assert_eq!(rows(&app)[4].2, Check::Box(false));
     let _ = app.update(Message::Menu(crate::menus::Event::Choose(2)));
     let _ = app.update(Message::Menu(crate::menus::Event::SubChoose(2)));
     assert!(app.win.menu.is_none());
@@ -198,12 +199,21 @@ fn a_servers_menu_shows_and_changes_its_notifications() {
     assert_eq!(
         labels(&app),
         [
+            "Server Boost",
             "Notification settings",
+            "Privacy settings",
             "Edit server profile",
             "Hide muted channels",
             "Leave server"
         ]
     );
+    // Server Boost, first, opens the open server's boosts.
+    app.client
+        .dispatch(Action::Navigate(Navigation::Server(SERVER.into())));
+    let _ = app.sync();
+    let _ = crate::place_menus::open_place_menu(&mut app, SERVER, Point::new(100.0, 100.0), true);
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(0)));
+    assert!(app.sidebar.boosts_open);
 }
 
 #[test]
@@ -475,10 +485,13 @@ fn a_channels_management_choices_ask_first() {
 
 #[test]
 fn a_servers_top_shows_its_boost_goal_and_events_as_discords_does() {
-    let (mut app, _folder) = discord_server(0, |server, _| {
+    // An administrator's, who has the Server Boosts row.
+    let admin = yapfast_core::yapfast_discord::ready::permission::ADMINISTRATOR;
+    let (mut app, _folder) = discord_server(admin, |server, _| {
         server.banner = Some("https://cdn.example/banner.png".into());
         server.boost_bar = true;
         server.boosts = 7;
+        server.premium_tier = 2;
         server.events = std::sync::Arc::new(ready::scheduled_events(&serde_json::json!([
             {"id": "1", "name": "Movie night", "status": 2,
              "scheduled_start_time": "2026-11-14T20:00:00+00:00",
@@ -490,7 +503,7 @@ fn a_servers_top_shows_its_boost_goal_and_events_as_discords_does() {
     app.client
         .dispatch(Action::Navigate(Navigation::Server(SERVER.into())));
     let _ = app.sync();
-    for words in ["Boost Goal", "7/33 Boosts", "1 Event"] {
+    for words in ["Boost Goal", "7/33 Boosts", "1 Event", "Server Boosts"] {
         assert!(shows(&app, words), "{words}");
     }
     interact(&mut app, |ui| {
@@ -504,14 +517,42 @@ fn a_servers_top_shows_its_boost_goal_and_events_as_discords_does() {
             Check::None
         )]
     );
-    // The menu opens under the row, inside the sidebar.
+    // The menu opens under the Events row, over Server Boosts, inside
+    // the sidebar.
     let menu = app.win.menu.as_ref().expect("the events menu");
-    assert!(menu.at.y >= app.sidebar.top_height() - 8.0, "{:?}", menu.at);
+    let top = app.sidebar.top_height();
+    assert!(
+        menu.at.y > top - 60.0 && menu.at.y < top - 32.0,
+        "{:?}",
+        menu.at
+    );
+    let _ = app.update(Message::Menu(crate::menus::Event::Close));
+    // Server Boosts opens the server's level, its boosts and the perks;
+    // Escape closes it.
+    interact(&mut app, |ui| {
+        ui.click("Server Boosts").expect("the boosts row");
+    });
+    assert!(app.sidebar.boosts_open);
+    for words in [
+        "Server Boost",
+        "Level 2",
+        "7 Boosts",
+        "Unlocked",
+        "7 more Boosts to reach Level 3.",
+    ] {
+        assert!(shows(&app, words), "{words}");
+    }
+    let _ = app.update(Message::Key(
+        iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+        Default::default(),
+    ));
+    assert!(!app.sidebar.boosts_open, "Escape closes it");
 }
 
 #[test]
 fn a_community_without_events_says_so_and_a_server_without_a_bar_shows_none() {
-    // Only a member who may create events is offered the row.
+    // Only a member who may create events is offered the Events row, and
+    // only an administrator the Server Boosts row, as Discord's client.
     let (mut plain, _plain_folder) = discord_server(0, |server, _| {
         server.community = true;
     });
@@ -520,6 +561,12 @@ fn a_community_without_events_says_so_and_a_server_without_a_bar_shows_none() {
         .dispatch(Action::Navigate(Navigation::Server(SERVER.into())));
     let _ = plain.sync();
     assert!(!shows(&plain, "Events"), "a plain member has no row");
+    assert!(!shows(&plain, "Server Boosts"));
+    assert_eq!(
+        plain.sidebar.top_height(),
+        crate::sidebar::HEADER,
+        "no rows, no line"
+    );
     let (mut app, _folder) = discord_server(
         yapfast_core::yapfast_discord::ready::permission::CREATE_EVENTS,
         |server, _| {
@@ -531,6 +578,7 @@ fn a_community_without_events_says_so_and_a_server_without_a_bar_shows_none() {
         .dispatch(Action::Navigate(Navigation::Server(SERVER.into())));
     let _ = app.sync();
     assert!(!shows(&app, "Boost Goal"), "the bar is off");
+    assert!(!shows(&app, "Server Boosts"), "not an administrator");
     interact(&mut app, |ui| {
         ui.click("Events").expect("the events row");
     });
@@ -867,4 +915,133 @@ fn every_row_of_a_persons_and_a_places_menu_has_its_icon() {
         let _ = crate::place_menus::open_place_menu(&mut app, place, at, header);
         assert_eq!(iconless(&app), [""; 0], "{place}'s, {header}");
     }
+}
+
+#[test]
+fn a_folders_menu_changes_its_servers_together_and_lists_them() {
+    const FOLDER: &str = "discord-folder:7";
+    let (mut app, _folder) = discord_server(0, |_, _| {});
+    super::change(&mut app, |state| {
+        state.discord_online = true;
+        for server in &mut state.servers {
+            std::sync::Arc::make_mut(server).folder = Some(yapfast_core::chat::ServerFolder {
+                id: FOLDER.into(),
+                name: None,
+                color: None,
+            });
+        }
+    });
+    let open = |app: &mut App| {
+        let _ = crate::place_menus::open_place_menu(app, FOLDER, Point::new(100.0, 100.0), false);
+    };
+    open(&mut app);
+    assert_eq!(
+        labels(&app),
+        [
+            "Mark folder as read",
+            "Mute folder",
+            "Notification settings",
+            "Servers"
+        ]
+    );
+    assert!(
+        !app.win.menu.as_ref().unwrap().rows[0].disabled,
+        "#general mentions her"
+    );
+    assert_eq!(
+        submenu(&app, "Notification settings"),
+        [
+            ("All messages".into(), Check::None),
+            ("Only @mentions".into(), Check::Current),
+            ("Nothing".into(), Check::None),
+            ("Suppress @everyone and @here".into(), Check::Box(false)),
+            ("Suppress all role @mentions".into(), Check::Box(true)),
+        ]
+    );
+    let servers = &app.win.menu.as_ref().unwrap().rows[3].submenu;
+    assert_eq!(
+        (servers[0].label.as_ref(), servers[0].subtitle.as_deref()),
+        ("Test", Some("Only @mentions")),
+        "each server says how it notifies"
+    );
+    // Mute folder, clicked itself, mutes every server in one request.
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(1)));
+    let sent: Vec<_> = std::mem::take(&mut app.client.sent)
+        .into_iter()
+        .filter_map(|command| match command {
+            Command::Discord(DiscordCommand::FolderNotifications { servers, change }) => {
+                Some((servers, change))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        sent,
+        [(
+            vec![SERVER.to_owned()],
+            NotificationChange::Mute(Muting::Always)
+        )]
+    );
+    // A server of its list opens; with a folder open, Close all folders
+    // closes it.
+    app.layout.open_folders.insert(FOLDER.into());
+    open(&mut app);
+    assert_eq!(
+        labels(&app).last().map(String::as_str),
+        Some("Close all folders")
+    );
+    let last = labels(&app).len() - 1;
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(last)));
+    assert!(app.layout.open_folders.is_empty());
+    // A right click on a server of its list opens that server's own
+    // choices beside it, which change it alone and keep the menu open.
+    open(&mut app);
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(3)));
+    let _ = app.update(Message::Menu(crate::menus::Event::SideOpen(0)));
+    let side: Vec<(String, Check)> = app
+        .win
+        .menu
+        .as_ref()
+        .and_then(|menu| menu.side.as_ref())
+        .expect("its own choices")
+        .1
+        .iter()
+        .map(|row| (row.label.to_string(), row.check))
+        .collect();
+    assert_eq!(
+        side.len(),
+        MUTE_TIMES.len() + 5,
+        "its mutes, levels, switches"
+    );
+    assert_eq!(
+        side[MUTE_TIMES.len() + 1],
+        ("Only @mentions".to_owned(), Check::Current)
+    );
+    let nothing = MUTE_TIMES.len() + 2;
+    let _ = app.update(Message::Menu(crate::menus::Event::SideChoose(nothing)));
+    assert_eq!(
+        changes(&mut app),
+        [(
+            SERVER.into(),
+            NotificationChange::Level(Some(NotifyLevel::Nothing))
+        )],
+        "the server's own, not the folder's"
+    );
+    let menu = app.win.menu.as_ref().expect("still open");
+    let (_, side) = menu.side.as_ref().expect("its choices too");
+    assert_eq!(side[nothing].check, Check::Current, "checked in place");
+    assert_eq!(side[nothing - 1].check, Check::None);
+    let _ = app.update(Message::Menu(crate::menus::Event::SideChoose(
+        MUTE_TIMES.len() + 4,
+    )));
+    assert_eq!(
+        changes(&mut app),
+        [(SERVER.into(), NotificationChange::SuppressRoles(false))]
+    );
+    // A left click on a server goes to it.
+    let _ = app.update(Message::Menu(crate::menus::Event::SubChoose(0)));
+    assert_eq!(
+        app.client.state().navigation,
+        Navigation::Server(SERVER.into())
+    );
 }

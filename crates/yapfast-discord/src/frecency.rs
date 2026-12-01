@@ -10,6 +10,12 @@ use base64::Engine;
 
 use crate::settings::{Field, fields, varint};
 
+/// `FrecencyUserSettings.favorite_stickers` (`sticker_ids`, repeated
+/// `fixed64`) and `sticker_frecency` (a map from a sticker's id).
+const FAVORITE_STICKERS: u64 = 3;
+const STICKER_FRECENCY: u64 = 4;
+const STICKER_IDS: u64 = 1;
+const STICKERS: u64 = 1;
 const FAVORITE_EMOJIS: u64 = 5;
 const EMOJI_FRECENCY: u64 = 6;
 const GUILD_AND_CHANNEL_FRECENCY: u64 = 12;
@@ -96,6 +102,54 @@ pub struct Emojis {
     pub favorites: Option<Vec<String>>,
     pub used: Option<Vec<(String, Uses)>>,
     pub reactions: Option<Vec<(String, Uses)>>,
+    /// The favourite stickers' ids, in the order the account favourited them:
+    /// the same settings hold them.
+    pub sticker_favorites: Option<Vec<String>>,
+    /// The stickers used, by id.
+    pub stickers_used: Option<Vec<(String, Uses)>>,
+}
+
+/// A `FavoriteStickers`' ids, packed as Discord's client writes them or one
+/// by one.
+fn read_sticker_ids(message: &[u8]) -> Vec<String> {
+    let mut ids = Vec::new();
+    for (number, value) in fields(message) {
+        match (number, value) {
+            (STICKER_IDS, Field::Fixed64(id)) => ids.push(id.to_string()),
+            (STICKER_IDS, Field::Bytes(packed)) => ids.extend(
+                packed
+                    .as_chunks::<8>()
+                    .0
+                    .iter()
+                    .map(|id| u64::from_le_bytes(*id).to_string()),
+            ),
+            _ => {}
+        }
+    }
+    ids
+}
+
+/// A `StickerFrecency`'s stickers and their uses, by id.
+fn read_sticker_uses(frecency: &[u8]) -> Vec<(String, Uses)> {
+    let mut read = Vec::new();
+    for (number, value) in fields(frecency) {
+        let (STICKERS, Field::Bytes(entry)) = (number, value) else {
+            continue;
+        };
+        let mut id = None;
+        let mut uses = Uses::default();
+        for (number, value) in fields(entry) {
+            match (number, value) {
+                (KEY, Field::Fixed64(key)) => id = Some(key),
+                (VALUE, Field::Bytes(item)) => uses = read_uses(item),
+                _ => {}
+            }
+        }
+        if let Some(id) = id {
+            read.push((id.to_string(), uses));
+        }
+    }
+    read
 }
 
 /// An `EmojiFrecency`'s emoji and their uses.
@@ -143,12 +197,34 @@ pub fn read_emojis(encoded: &str) -> Option<Emojis> {
                         .collect(),
                 );
             }
+            FAVORITE_STICKERS => emojis.sticker_favorites = Some(read_sticker_ids(bytes)),
+            STICKER_FRECENCY => emojis.stickers_used = Some(read_sticker_uses(bytes)),
             EMOJI_FRECENCY => emojis.used = Some(read_emoji_uses(bytes)),
             EMOJI_REACTION_FRECENCY => emojis.reactions = Some(read_emoji_uses(bytes)),
             _ => {}
         }
     }
     (emojis != Emojis::default()).then_some(emojis)
+}
+
+/// The most favourite stickers Discord's client keeps.
+pub const MOST_FAVORITE_STICKERS: usize = 250;
+
+/// The favourite stickers' ids, as base64 `FrecencyUserSettings` holding only
+/// them, which a PATCH of `/users/@me/settings-proto/2` puts in place of the
+/// old; packed, as Discord's client writes them.
+pub fn write_favorite_stickers(favorites: &[String]) -> String {
+    let mut ids = Vec::new();
+    for id in favorites.iter().filter_map(|id| id.parse::<u64>().ok()) {
+        ids.extend(id.to_le_bytes());
+    }
+    let mut message = Vec::new();
+    if !ids.is_empty() {
+        crate::settings::put_bytes(&mut message, STICKER_IDS, &ids);
+    }
+    let mut settings = Vec::new();
+    crate::settings::put_bytes(&mut settings, FAVORITE_STICKERS, &message);
+    base64::engine::general_purpose::STANDARD.encode(settings)
 }
 
 /// The most favourite emoji Discord's client keeps.
@@ -250,6 +326,7 @@ mod tests {
                 favorites: Some(vec!["skull_crossbones".into(), "1234567890".into()]),
                 used: Some(joy.clone()),
                 reactions: Some(joy),
+                ..Emojis::default()
             })
         );
         assert_eq!(read_emojis(""), None, "an update without them");
@@ -258,5 +335,46 @@ mod tests {
         put_bytes(&mut only, FAVORITE_EMOJIS, &favorites);
         let only = base64::engine::general_purpose::STANDARD.encode(only);
         assert_eq!(read_emojis(&only).unwrap().used, None);
+    }
+
+    #[test]
+    fn reads_and_writes_the_favourite_and_used_stickers() {
+        let ids = vec!["749044136589393960".to_owned(), "5".to_owned()];
+        let read = read_emojis(&write_favorite_stickers(&ids)).expect("they read back");
+        assert_eq!(read.sticker_favorites, Some(ids));
+        assert_eq!(read.stickers_used, None, "a PATCH leaves the uses");
+        // Written one by one, as an older client may.
+        let mut message = Vec::new();
+        crate::settings::put_fixed64(&mut message, STICKER_IDS, 7);
+        let mut settings = Vec::new();
+        put_bytes(&mut settings, FAVORITE_STICKERS, &message);
+        let encoded = base64::engine::general_purpose::STANDARD.encode(settings);
+        assert_eq!(
+            read_emojis(&encoded).unwrap().sticker_favorites,
+            Some(vec!["7".to_owned()])
+        );
+        // Used: a map from a sticker's id to its FrecencyItem.
+        let mut item = vec![(TOTAL_USES << 3) as u8, 4];
+        let mut packed = Vec::new();
+        crate::settings::put_varint(&mut packed, 1_700_000_000_000);
+        put_bytes(&mut item, RECENT_USES, &packed);
+        let mut entry = vec![(KEY << 3 | 1) as u8];
+        entry.extend(749_044_136_589_393_960u64.to_le_bytes());
+        put_bytes(&mut entry, VALUE, &item);
+        let mut used = Vec::new();
+        put_bytes(&mut used, STICKERS, &entry);
+        let mut settings = Vec::new();
+        put_bytes(&mut settings, STICKER_FRECENCY, &used);
+        let encoded = base64::engine::general_purpose::STANDARD.encode(settings);
+        assert_eq!(
+            read_emojis(&encoded).unwrap().stickers_used,
+            Some(vec![(
+                "749044136589393960".to_owned(),
+                Uses {
+                    total: 4,
+                    recent: vec![1_700_000_000_000],
+                }
+            )])
+        );
     }
 }

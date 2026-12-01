@@ -729,6 +729,7 @@ impl<'a> SideComposer<'a> {
             left: 6.0,
         })
         .enabled(self.enabled)
+        .message_height(cx.look.window.height, scrollbar(theme))
         .suggesting(crate::suggest::suggesting(cx, self.which));
         // Ctrl+V takes files and pictures in the thread's composer, the
         // New Thread form's and a new post's message, as in the channel's
@@ -885,7 +886,12 @@ pub fn aside_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> 
     ];
     let body = column![
         panel_head(ctx, head),
-        aside_list(ctx, aside),
+        crate::timeline::view::reveal_messages(
+            ctx,
+            aside_list(ctx, aside),
+            aside.ready || !aside.messages.is_empty(),
+            true,
+        ),
         aside_composer(ctx, aside),
     ];
     Some(panel(ctx, body.into()))
@@ -952,8 +958,8 @@ fn aside_list<'a>(ctx: crate::ctx::Ctx<'a>, aside: &'a Aside) -> Element<'a, Mes
         |heights| Message::Thread(Event::Measured(heights)),
         aside.found.clone(),
         None,
+        aside.height,
     );
-    let lead = (aside.height - aside.total_height()).max(0.0);
     for index in first..last {
         rows.push(
             key(&aside.messages[index].item),
@@ -962,7 +968,7 @@ fn aside_list<'a>(ctx: crate::ctx::Ctx<'a>, aside: &'a Aside) -> Element<'a, Mes
             crate::timeline::view::timeline_row(ctx, ASIDE + index),
         );
     }
-    let list = scroll_view(column![Space::new().height(lead), rows])
+    let list = scroll_view(rows)
         .id(LIST)
         .anchor_bottom()
         .on_scroll(|viewport| Message::Thread(Event::Scrolled(viewport)))

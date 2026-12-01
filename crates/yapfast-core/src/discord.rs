@@ -59,6 +59,30 @@ pub fn set_custom_games(games: &[(String, String)]) {
     let _ = games;
 }
 
+/// The programs and games this device never shows as the game being played,
+/// each an executable (a file name or a full path) or the name shown after
+/// Playing. Detection running takes them at once.
+pub fn set_blocked_games(blocked: &[String]) {
+    #[cfg(feature = "discord")]
+    yapfast_discord::game_detection::custom_games::set_blocked(blocked.to_vec());
+    #[cfg(not(feature = "discord"))]
+    let _ = blocked;
+}
+
+/// The games the running programs are taken for now, each by the name that
+/// would show after Playing; none while detection isn't scanning, as when
+/// sharing the game is off.
+pub fn detected_games() -> Vec<String> {
+    #[cfg(feature = "discord")]
+    {
+        yapfast_discord::game_detection::custom_games::detected()
+    }
+    #[cfg(not(feature = "discord"))]
+    {
+        Vec::new()
+    }
+}
+
 #[cfg(feature = "discord")]
 use crate::chat::is_frame_layer;
 
@@ -738,11 +762,13 @@ fn dm_room(snapshot: &Snapshot, dm: &Conversation, premium: u8, me: &str) -> Cha
         join_locked: false,
         // Replying waits until the request is accepted.
         read_only: dm.request,
+        can_attach: !dm.request,
         reacts: if dm.request {
             Reacts::None
         } else {
             Reacts::Any
         },
+        voice_limit: None,
         slowmode: 0,
         slowed: false,
         timed_out_until: None,
@@ -756,6 +782,7 @@ fn dm_room(snapshot: &Snapshot, dm: &Conversation, premium: u8, me: &str) -> Cha
         request: dm.request,
         person: dm.person.clone(),
         people: in_voice(snapshot, &dm.id),
+        call_region: dm.call_region.clone(),
         ringing: dm
             .ringing
             .iter()
@@ -764,6 +791,13 @@ fn dm_room(snapshot: &Snapshot, dm: &Conversation, premium: u8, me: &str) -> Cha
             .collect(),
         incoming: dm.ringing.iter().any(|person| person.user_id == me),
         avatar: dm.avatar.clone(),
+        group_avatars: dm.group_avatars.as_ref().map(|pair| {
+            pair.clone().map(|member| chat::GroupAvatar {
+                id: member.id,
+                name: member.name,
+                avatar: member.avatar,
+            })
+        }),
         decoration: dm.decoration.clone(),
         nameplate: dm.nameplate.clone().map(|plate| Arc::new(plate.into())),
         style: dm.style.map(|style| Arc::new(style.into())),
@@ -903,7 +937,9 @@ fn server_rooms(
                 locked: marks.access == Access::Hidden,
                 join_locked: marks.access != Access::Join,
                 read_only: !server.may_send(channel, me, &server.marks.roles),
+                can_attach: server.may_attach(channel, me, &server.marks.roles),
                 reacts: reacts(server, channel, me),
+                voice_limit: channel.voice_limit,
                 slowmode: channel.slowmode,
                 slowed: server.slowed(channel, me, &server.marks.roles),
                 timed_out_until: server.my_timeout.as_ref().map(|timeout| timeout.until),
@@ -914,8 +950,10 @@ fn server_rooms(
                 people: in_voice(snapshot, &channel.id),
                 voice_started: voice_started(snapshot, &channel.id),
                 ringing: vec![],
+                call_region: None,
                 incoming: false,
                 avatar: None,
+                group_avatars: None,
                 decoration: None,
                 nameplate: None,
                 style: None,
@@ -957,8 +995,10 @@ fn server_rooms(
                 muted: marks.muted,
                 last_read: read_item(marks.last_read),
                 locked: marks.access == Access::Hidden,
+                voice_limit: None,
                 join_locked: false,
                 read_only: marks.access == Access::Locked,
+                can_attach: server.may_attach(channel, me, &server.marks.roles),
                 reacts: reacts(server, channel, me),
                 slowmode: channel.slowmode,
                 slowed: server.slowed(channel, me, &server.marks.roles),
@@ -969,8 +1009,10 @@ fn server_rooms(
                 person: None,
                 people: vec![],
                 ringing: vec![],
+                call_region: None,
                 incoming: false,
                 avatar: None,
+                group_avatars: None,
                 decoration: None,
                 nameplate: None,
                 style: None,
@@ -1014,6 +1056,9 @@ fn server_rooms(
         folder: None,
         hide_muted: server.marks.notifications.hide_muted_channels,
         community: server.community,
+        onboarding: server.onboarding,
+        onboarding_needed: server.marks.onboarding_needed,
+        pending_verification: server.marks.pending,
         afk_channel: server
             .afk_channel
             .as_deref()
@@ -1021,8 +1066,19 @@ fn server_rooms(
         pinned,
         banner: server.banner.clone(),
         verified: server.verified,
+        // Only those who may Manage Server hear of it, as in Discord's
+        // client (its module 347951). The permissions are worked out only
+        // for a server whose invites are paused.
+        invites_paused_until: server
+            .invites_paused(crate::clock::now_ms() / 1000)
+            .filter(|_| {
+                server.server_permissions(me, &server.marks.roles)
+                    & yapfast_discord::ready::permission::MANAGE_GUILD
+                    != 0
+            }),
         boosts: server.boost_bar.then_some(server.boosts),
         premium_tier: (server.premium_tier > 0).then_some(server.premium_tier),
+        boost_count: server.boosts,
         events: server
             .events
             .iter()
@@ -1042,17 +1098,18 @@ fn server_rooms(
 
 /// What reacting `me` may do in a server's channel or thread, as Discord's
 /// client decides apart from sending: nothing while timed out, unless the
-/// owner or an administrator, or in an archived thread that's locked or
-/// that `me` couldn't open again by sending in it; any reaction with Add
-/// Reactions; and else only adding to those already there.
+/// owner or an administrator, without Read Message History, or in an archived
+/// thread that's locked or that `me` couldn't open again by sending in it;
+/// any reaction with Add Reactions; and else only adding to those already
+/// there.
 #[cfg(feature = "discord")]
 fn reacts(server: &MarkedServer, channel: &yapfast_discord::ready::Channel, me: &str) -> Reacts {
     use yapfast_discord::ready::permission::{
-        ADD_REACTIONS, ALL, SEND_MESSAGES, SEND_MESSAGES_IN_THREADS,
+        ADD_REACTIONS, ALL, READ_MESSAGE_HISTORY, SEND_MESSAGES, SEND_MESSAGES_IN_THREADS,
     };
     // Without the server's roles, only the timeout is known.
     let permissions = if server.roles.is_empty() {
-        ADD_REACTIONS | SEND_MESSAGES | SEND_MESSAGES_IN_THREADS
+        ADD_REACTIONS | READ_MESSAGE_HISTORY | SEND_MESSAGES | SEND_MESSAGES_IN_THREADS
     } else {
         server.channel_permissions(channel, me, &server.marks.roles)
     };
@@ -1060,7 +1117,10 @@ fn reacts(server: &MarkedServer, channel: &yapfast_discord::ready::Channel, me: 
     let shut = channel.thread.as_ref().is_some_and(|thread| {
         thread.archived && (thread.locked || permissions & reopens != reopens)
     });
-    if server.my_timeout.is_some() && permissions != ALL || shut {
+    if server.my_timeout.is_some() && permissions != ALL
+        || shut
+        || permissions & READ_MESSAGE_HISTORY == 0
+    {
         Reacts::None
     } else if permissions & ADD_REACTIONS != 0 {
         Reacts::Any
@@ -1119,7 +1179,9 @@ fn thread_room(
         join_locked: false,
         // Locked, or this account may not write in threads here.
         read_only: thread.marks.access == Access::Locked,
+        can_attach: server.may_attach(&thread, me, &server.marks.roles),
         reacts: reacts(server, &thread, me),
+        voice_limit: None,
         slowmode: thread.slowmode,
         slowed: server.slowed(&thread, me, &server.marks.roles),
         timed_out_until: server.my_timeout.as_ref().map(|timeout| timeout.until),
@@ -1129,8 +1191,10 @@ fn thread_room(
         person: None,
         people: vec![],
         ringing: vec![],
+        call_region: None,
         incoming: false,
         avatar: None,
+        group_avatars: None,
         decoration: None,
         nameplate: None,
         style: None,
@@ -1574,7 +1638,9 @@ impl PictureLoads {
                 None => return,
             },
         };
-        let (width, height) = if pending.url.contains("/banners/") {
+        let (width, height) = if pending.url.ends_with(chat::VIEW_AVATAR) {
+            (chat::VIEW_AVATAR_SIDE, chat::VIEW_AVATAR_SIDE)
+        } else if pending.url.contains("/banners/") {
             BANNER_SIZE
         } else if pending.url.ends_with(chat::EFFECT_PICTURE) {
             EFFECT_SIZE
@@ -2807,6 +2873,15 @@ mod tests {
             Reacts::None,
             "a timeout takes reacting away"
         );
+        let no_history = channel(vec![everyone(
+            SEND_MESSAGES | ADD_REACTIONS,
+            READ_MESSAGE_HISTORY,
+        )]);
+        assert_eq!(
+            reacts(&server, &no_history, "1"),
+            Reacts::None,
+            "reacting requires Read Message History"
+        );
     }
 
     #[test]
@@ -2992,5 +3067,37 @@ mod tests {
         assert!(rooms[5].people[0].deafened && rooms[5].members == 1);
         assert_eq!(parse_room("discord:10:11"), Some(("10", "11")));
         assert_eq!(parse_room("!room:example.org"), None);
+    }
+
+    #[test]
+    fn only_one_who_may_manage_a_server_hears_its_invites_are_paused() {
+        use yapfast_discord::ready::permission::MANAGE_GUILD;
+        let now = crate::clock::now_ms() / 1000;
+        // This account, 1, with @everyone's permissions `everyone`.
+        let paused = |everyone: u64, disabled: bool, until: Option<u64>| {
+            let snapshot = Snapshot {
+                user_id: Some("1".into()),
+                servers: vec![MarkedServer::from(Server {
+                    id: "10".into(),
+                    owner_id: Some("99".into()),
+                    roles: std::sync::Arc::new([("10".to_owned(), everyone)].into_iter().collect()),
+                    invites_disabled: disabled,
+                    invites_paused_until: until,
+                    ..Default::default()
+                })],
+                ..Default::default()
+            };
+            index(&snapshot, false).1[0].invites_paused_until
+        };
+        let later = now + 600;
+        assert_eq!(paused(MANAGE_GUILD, false, Some(later)), Some(later));
+        assert_eq!(paused(MANAGE_GUILD, true, None), Some(u64::MAX), "no end");
+        assert_eq!(paused(0, false, Some(later)), None, "without Manage Server");
+        assert_eq!(paused(0, true, None), None, "without Manage Server");
+        assert_eq!(
+            paused(MANAGE_GUILD, false, Some(now - 600)),
+            None,
+            "resumed"
+        );
     }
 }

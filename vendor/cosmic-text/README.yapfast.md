@@ -33,3 +33,10 @@ Changes, marked `Yapfast port` in the source:
    system lives, so a face removed from the database stays in memory. The
    iced client removes the person's own font files' faces when they change
    (`crates/yapfast-iced-kit/src/custom_font.rs`).
+5. `src/font/fallback/mod.rs`, `src/shape.rs`: `Fallback::emoji_fallback`
+   and `Fallback::is_emoji`. A cluster the application says asks to be an
+   emoji (an emoji by default, or with variation selector 16, a keycap, a
+   flag) takes the glyph of the emoji families when they have one, ahead of
+   the default font's and the script's. Stock, the first font with the
+   character won, so DM Sans drew ©️, ↔️ and 1️⃣ as text
+   (`crates/yapfast-iced-kit/src/fonts.rs`).

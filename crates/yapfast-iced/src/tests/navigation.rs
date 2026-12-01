@@ -23,6 +23,21 @@ fn a_channel_clicked_in_the_list_opens() {
 }
 
 #[test]
+fn a_short_server_rail_recovers_from_a_stale_viewport() {
+    let (mut app, _folder) = preview();
+    // A newly laid out rail can still carry the old window's scroll offset.
+    app.rail.scroll.offset = 2000.0;
+    assert!(!shows(&app, "CC"));
+    interact(&mut app, |ui| {
+        ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
+            std::time::Instant::now(),
+        ))]);
+    });
+    assert_eq!(app.rail.scroll.offset, 0.0);
+    assert!(shows(&app, "CC"), "the Co-op crew server tile");
+}
+
+#[test]
 fn an_unread_dm_shows_on_the_rail_above_the_servers_and_opens() {
     use crate::rail::{Event, Kind};
     let (mut app, _folder) = preview();
@@ -258,6 +273,51 @@ fn opening_an_unread_channel_clears_its_mark() {
 }
 
 #[test]
+fn an_unread_channel_past_the_lists_bottom_shows_discords_pill_which_goes_to_it() {
+    use crate::sidebar::{Event, SideRow};
+    let (mut app, _folder) = preview();
+    let last = app
+        .sidebar
+        .rows
+        .iter()
+        .rev()
+        .find_map(|row| match row {
+            SideRow::Room(room) if !room.voice && !room.muted => Some(room.id.clone()),
+            _ => None,
+        })
+        .expect("a text channel");
+    assert!(!shows(&app, "NEW UNREADS"));
+    unread(&mut app, &last, 0);
+    // In view, it needs no pill.
+    app.sidebar.scroll.offset = 0.0;
+    app.sidebar.scroll.height = 5000.0;
+    assert!(!shows(&app, "NEW UNREADS"));
+    // The list scrolled so only its first rows are in view.
+    app.sidebar.scroll.height = 40.0;
+    assert!(shows(&app, "NEW UNREADS"));
+    let messages: Vec<Message> = {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        ui.click("NEW UNREADS").expect("the pill");
+        ui.into_messages().collect()
+    };
+    assert!(
+        messages
+            .iter()
+            .any(|message| matches!(message, Message::Side(Event::JumpUnread { below: true }))),
+        "the pill's click goes to the channel below"
+    );
+    // A mention past it says so instead.
+    unread(&mut app, &last, 2);
+    assert!(!shows(&app, "NEW UNREADS"));
+    assert!(shows(&app, "NEW MENTIONS") || shows(&app, "2 NEW MENTIONS"));
+    // The DMs have none.
+    let _ = app.update(Message::Rail(crate::rail::Event::Home));
+    app.sidebar.scroll.height = 40.0;
+    assert!(!shows(&app, "NEW MENTIONS") && !shows(&app, "2 NEW MENTIONS"));
+}
+
+#[test]
 fn the_dm_search_keeps_the_dms_whose_names_hold_it() {
     let (mut app, _folder) = preview();
     let _ = app.update(Message::Rail(crate::rail::Event::Home));
@@ -282,14 +342,32 @@ fn a_short_dm_list_recovers_after_a_scrolled_sidebar() {
     // into the first frame of a shorter DM list.
     app.sidebar.scroll.offset = 2000.0;
     let _ = app.update(Message::Rail(crate::rail::Event::Home));
-    assert!(!shows(&app, "Friday crew"));
+    assert!(
+        shows(&app, "Friday crew"),
+        "visible before the scroll report"
+    );
     interact(&mut app, |ui| {
         ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
             std::time::Instant::now(),
         ))]);
     });
     assert_eq!(app.sidebar.scroll.offset, 0.0);
-    assert!(shows(&app, "Friday crew"));
+}
+
+#[test]
+fn a_short_channel_list_starts_at_the_top_after_a_scrolled_sidebar() {
+    let (mut app, _folder) = preview();
+    let _ = app.update(Message::Rail(crate::rail::Event::Home));
+    app.sidebar.scroll.offset = 2000.0;
+    let _ = app.update(Message::Rail(crate::rail::Event::Server("coop".into())));
+    interact(&mut app, |ui| {
+        ui.click("looking-for-group")
+            .expect("a channel in the new list before its first scroll report");
+    });
+    assert_eq!(
+        app.client.state().selected.as_deref(),
+        Some("looking-for-group")
+    );
 }
 
 #[test]
@@ -445,21 +523,26 @@ fn this_account_in_a_call_on_another_client_says_so_under_its_channel() {
     assert!(tip_above(&mut app), "Connected on another client");
 }
 
-/// The account card drawn alone, 300 px wide.
+/// The account card drawn alone, 376 px wide: under the stock rail and
+/// sidebar.
 fn account_card(app: &App) -> iced_test::Simulator<'_, Message> {
+    account_card_at(app, 376.0)
+}
+
+fn account_card_at(app: &App, width: f32) -> iced_test::Simulator<'_, Message> {
     iced_test::Simulator::with_size(
         iced::Settings::default(),
-        iced::Size::new(300.0, crate::account::HEIGHT + crate::account::INSET),
+        iced::Size::new(width, crate::account::HEIGHT + crate::account::INSET),
         crate::account::view(app.ctx()),
     )
 }
 
-/// What a click on the account card's microphone sends: the card is 284
+/// What a click on the account card's microphone sends: the card is 360
 /// px from 8 px in, its controls 14 px from its end, the cog, both
 /// devices' toggles with their carets 5 px apart.
 fn account_mic_click(app: &App) -> Vec<Message> {
     let mut ui = account_card(app);
-    ui.point_at(iced::Point::new(148.0, crate::account::HEIGHT / 2.0));
+    ui.point_at(iced::Point::new(224.0, crate::account::HEIGHT / 2.0));
     ui.simulate(iced_test::simulator::click());
     ui.into_messages().collect()
 }
@@ -551,6 +634,59 @@ fn the_account_cards_avatar_rings_while_its_microphone_carries_voice() {
 }
 
 #[test]
+fn the_account_cards_presence_dot_sits_over_the_speaking_ring() {
+    use yapfast_core::voice::{Participant, Phase};
+    let (mut app, _folder) = preview();
+    phase(&mut app, Phase::Connected);
+    change(&mut app, |state| {
+        state.preview = false;
+        state.discord_online = true;
+        state.discord_presence = Some("dnd".into());
+        state.voice.participants = vec![Participant {
+            id: "me".into(),
+            user: "me".into(),
+            person: "me".into(),
+            local: true,
+            muted: false,
+            deafened: false,
+            server_muted: false,
+            speaking_blocked: false,
+            server_deafened: false,
+            speaking: true,
+            connected: true,
+            problem: None,
+            streaming: false,
+            video: None,
+            avatar: None,
+        }];
+    });
+    assert!(app.ctx().account.speaking, "the ring is on");
+    let (width, _, pixels) = super::drawn(&mut account_card(&app));
+    let scale = 2.0;
+    let live = app.look().theme.live;
+    let green = |x: f32, y: f32| {
+        let at = (((y * scale) as usize) * width as usize + (x * scale) as usize) * 4;
+        let drawn = &pixels[at..at + 3];
+        let near = |drawn: u8, want: f32| (drawn as f32 / 255.0 - want).abs() < 0.1;
+        near(drawn[0], live.r) && near(drawn[1], live.g) && near(drawn[2], live.b)
+    };
+    // The avatar is 16 px in, centred down the card; its dot's 16 px sit
+    // 26 px into it, where the ring crosses its lower right.
+    let top = (crate::account::HEIGHT - 40.0) / 2.0;
+    assert!(
+        green(13.5, top + 20.0),
+        "the ring still shows left of the avatar"
+    );
+    for step in 29..=39 {
+        let t = step as f32;
+        assert!(
+            !green(16.0 + t, top + t),
+            "the ring shows through the dot {t} px into the avatar"
+        );
+    }
+}
+
+#[test]
 fn the_account_cards_avatar_opens_the_status_popover_only_with_discord_linked() {
     let (mut app, _folder) = preview();
     let click_avatar = |app: &App| -> Vec<Message> {
@@ -574,13 +710,38 @@ fn the_account_cards_avatar_opens_the_status_popover_only_with_discord_linked() 
 }
 
 #[test]
+fn right_clicking_the_dock_avatar_opens_the_accounts_image() {
+    use iced::mouse;
+    let (mut app, _folder) = preview();
+    let url = "https://cdn.discordapp.com/avatars/42/own.png?size=128";
+    change(&mut app, |state| {
+        state.account_avatar = Some(url.into());
+        state.discord_linked = true;
+    });
+    let messages: Vec<_> = {
+        let mut ui = account_card(&app);
+        ui.point_at(iced::Point::new(36.0, crate::account::HEIGHT / 2.0));
+        ui.simulate([iced::Event::Mouse(mouse::Event::ButtonPressed(
+            mouse::Button::Right,
+        ))]);
+        ui.into_messages().collect()
+    };
+    for message in messages {
+        let _ = app.update(message);
+    }
+    assert!(app.viewer.is_open(app.client.state()));
+    assert!(app.viewer.avatar_urls().any(|source| source == url));
+    assert!(app.status.popover.is_none());
+}
+
+#[test]
 fn the_account_cards_cog_opens_settings_where_they_were_last() {
     use crate::settings::{Event, Section};
     let (mut app, _folder) = preview();
     let click_cog = |app: &mut App| {
         let messages: Vec<Message> = {
             let mut ui = account_card(app);
-            ui.point_at(iced::Point::new(262.0, crate::account::HEIGHT / 2.0));
+            ui.point_at(iced::Point::new(338.0, crate::account::HEIGHT / 2.0));
             ui.simulate(iced_test::simulator::click());
             ui.into_messages().collect()
         };
@@ -668,6 +829,85 @@ fn a_dms_nameplate_fills_its_row_to_the_edges() {
 }
 
 #[test]
+fn a_dm_someone_types_in_shows_typing_dots_in_place_of_its_status_dot() {
+    use yapfast_core::chat::Presence;
+    let (mut app, _folder) = preview();
+    // Still dots, so one pixel says which is drawn.
+    app.layout.prefs.animate = crate::layout::Animate::Never;
+    let _ = app.update(Message::Rail(crate::rail::Event::Home));
+    // Sam is online; someone types in their DM or doesn't.
+    let typing = |app: &mut App, typing: bool| {
+        change(app, |state| {
+            let room = state
+                .rooms
+                .iter_mut()
+                .find(|room| room.direct && room.name == "Sam")
+                .expect("Sam's DM");
+            Arc::make_mut(room).presence = Some(Presence::Online);
+            let id = room.id.clone();
+            if typing {
+                state.typing_dms.insert(id);
+            } else {
+                state.typing_dms.remove(&id);
+            }
+        });
+    };
+    // Pixels at `x` across the avatar's middle row of the dot, 28 px down
+    // its 32 px face, which sits 12 px before the name and centred on it.
+    // The dot's middle is at 28; the badge, 31 px wide with its 3 px ring,
+    // is centred there, from 12.5 to 43.5.
+    let pixels_at = |app: &mut App, xs: &[f32]| {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        let name = ui
+            .find("Sam")
+            .expect("Sam's row")
+            .visible_bounds()
+            .expect("in view");
+        let (left, y) = (name.x - 12.0 - 32.0, name.center_y() - 16.0 + 28.0);
+        let (width, _, pixels) = super::drawn(&mut ui);
+        xs.iter()
+            .map(|x| {
+                let at = (((y * 2.0) as usize) * width as usize + ((left + x) * 2.0) as usize) * 4;
+                [pixels[at], pixels[at + 1], pixels[at + 2]]
+            })
+            .collect::<Vec<_>>()
+    };
+    let live = app.look().theme.live;
+    let near = |drawn: u8, want: f32| (drawn as f32 / 255.0 - want).abs() < 0.08;
+    let green =
+        |pixel: [u8; 3]| near(pixel[0], live.r) && near(pixel[1], live.g) && near(pixel[2], live.b);
+    // In the pill's fill each side of the dots (its ring ends at 15.5 and
+    // 40.5, the dots run 19.25 to 36.75), the middle dot, and past it.
+    let xs = [17.0, 28.0, 39.0, 45.0];
+    typing(&mut app, false);
+    let at_rest = pixels_at(&mut app, &xs);
+    assert!(green(at_rest[1]), "the online dot: {:?}", at_rest[1]);
+    typing(&mut app, true);
+    let typing_now = pixels_at(&mut app, &xs);
+    assert!(
+        typing_now[1].iter().all(|&channel| channel > 230),
+        "the badge's white middle dot: {:?}",
+        typing_now[1]
+    );
+    // The pill's green each side of the dots, as wide as Discord's, and
+    // the row's own ground past its end, as at rest.
+    assert!(green(typing_now[0]), "the pill's left: {:?}", typing_now[0]);
+    assert!(
+        green(typing_now[2]),
+        "the pill's right: {:?}",
+        typing_now[2]
+    );
+    assert_eq!(typing_now[3], at_rest[3], "the row past the pill");
+    typing(&mut app, false);
+    assert_eq!(
+        pixels_at(&mut app, &xs),
+        at_rest,
+        "the dot again once they stop"
+    );
+}
+
+#[test]
 fn the_account_cards_carets_sit_at_the_middle_of_their_toggles() {
     use crate::call::{Event, Popup};
     let (app, _folder) = preview();
@@ -675,7 +915,7 @@ fn the_account_cards_carets_sit_at_the_middle_of_their_toggles() {
     // press 8 px above or below the card's middle is on it.
     for off in [-8.0, 8.0] {
         let mut ui = account_card(&app);
-        ui.point_at(iced::Point::new(174.0, crate::account::HEIGHT / 2.0 + off));
+        ui.point_at(iced::Point::new(250.0, crate::account::HEIGHT / 2.0 + off));
         ui.simulate(iced_test::simulator::click());
         assert!(
             ui.into_messages()
@@ -683,6 +923,64 @@ fn the_account_cards_carets_sit_at_the_middle_of_their_toggles() {
             "{off} px from the middle"
         );
     }
+}
+
+/// Under the narrowest sidebar the buttons keep their carets, as
+/// Discord's, and the name is cut to what they leave rather than drawn
+/// over them; a right click on the mic opens its menu too.
+#[test]
+fn a_narrow_account_card_cuts_the_name_and_keeps_the_carets() {
+    use crate::call::{Event, Popup};
+    let (mut app, _folder) = preview();
+    app.account.name = "a name far too long for the card".into();
+    // The stock rail (72 px) and the narrowest sidebar (180 px): the card
+    // is 236 px from 8 px in, its controls end 14 px from its end, the
+    // cog, then both devices' 32 px toggles and 20 px carets 5 px apart,
+    // so the mic is the 32 px from 84 px and its caret the 20 px after.
+    let at = |x: f32, right: bool| -> Vec<Message> {
+        let mut ui = account_card_at(&app, 252.0);
+        ui.point_at(iced::Point::new(x, crate::account::HEIGHT / 2.0));
+        if right {
+            ui.simulate([
+                iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+                    iced::mouse::Button::Right,
+                )),
+                iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+                    iced::mouse::Button::Right,
+                )),
+            ]);
+        } else {
+            ui.simulate(iced_test::simulator::click());
+        }
+        ui.into_messages().collect()
+    };
+    let mut ui = account_card_at(&app, 252.0);
+    assert!(
+        ui.find("a name far too long for the card").is_err(),
+        "the name is cut"
+    );
+    let input = |messages: Vec<Message>| {
+        messages
+            .iter()
+            .any(|message| matches!(message, Message::Call(Event::Open(Popup::Input))))
+    };
+    assert!(
+        input(at(100.0, true)),
+        "the mic's right click opens its menu"
+    );
+    assert!(input(at(126.0, false)), "the mic's caret stays");
+    assert!(
+        at(183.0, false)
+            .iter()
+            .any(|message| matches!(message, Message::Call(Event::Open(Popup::Output)))),
+        "the headphones' caret stays"
+    );
+    assert!(
+        at(214.0, false)
+            .iter()
+            .any(|message| matches!(message, Message::Settings(_))),
+        "the cog stays on the card"
+    );
 }
 
 /// The preview's Friends server as a Discord one, with a voice channel
@@ -738,6 +1036,47 @@ fn voice_server(app: &mut App) {
             avatar: None,
         }];
     });
+}
+
+/// A capped voice channel's row shows Discord's pill: who is in it against
+/// its limit, zero-padded, kept up as people leave; not on the open channel,
+/// nor where this account may not connect, and a mention badge takes its
+/// place.
+#[test]
+fn a_capped_voice_channel_shows_its_limit_pill() {
+    let (mut app, _folder) = preview();
+    voice_server(&mut app);
+    let set_lounge = |app: &mut App, set: fn(&mut yapfast_core::chat::ChatRoom)| {
+        change(app, |state| {
+            let lounge = state
+                .rooms
+                .iter_mut()
+                .find(|room| room.id == "lounge")
+                .expect("Lounge");
+            set(Arc::make_mut(lounge));
+        });
+    };
+    assert!(!shows(&app, "07"));
+    set_lounge(&mut app, |lounge| {
+        lounge.voice_limit = std::num::NonZeroU8::new(7);
+    });
+    assert!(shows(&app, "02") && shows(&app, "07"));
+    set_lounge(&mut app, |lounge| lounge.people.clear());
+    assert!(shows(&app, "00") && !shows(&app, "02"));
+    set_lounge(&mut app, |lounge| lounge.join_locked = true);
+    assert!(
+        !shows(&app, "07"),
+        "no pill where this account may not connect"
+    );
+    set_lounge(&mut app, |lounge| {
+        lounge.join_locked = false;
+        lounge.mentions = 3;
+    });
+    assert!(!shows(&app, "07"), "a mention badge takes the pill's place");
+    set_lounge(&mut app, |lounge| lounge.mentions = 0);
+    assert!(shows(&app, "07"));
+    change(&mut app, |state| state.selected = Some("lounge".into()));
+    assert!(!shows(&app, "07"), "no pill on the open channel");
 }
 
 /// A voice channel hidden from this account, listed with Show channels you
@@ -907,6 +1246,284 @@ fn a_busy_servers_tooltip_lists_its_voice_channels_under_the_pointer() {
             "Lounge, with Ann's and Ben's faces"
         );
     });
+}
+
+#[test]
+fn group_dm_icons_wire_custom_placeholder_and_pair_across_sidebar_header_and_rail() {
+    use crate::pictures::GroupIcon;
+    use yapfast_core::{
+        application::Navigation,
+        chat::{ChatRoom, GroupAvatar, Presence},
+    };
+    let (mut app, _folder) = preview();
+    let template = (*app.client.state().rooms[0]).clone();
+    let pair = [
+        GroupAvatar {
+            id: "2".into(),
+            name: "Ann".into(),
+            avatar: "https://cdn.example/a2.png".into(),
+        },
+        GroupAvatar {
+            id: "5".into(),
+            name: "Cy".into(),
+            avatar: "https://cdn.example/a5.png".into(),
+        },
+    ];
+    change(&mut app, |state| {
+        state.navigation = Navigation::DirectMessages;
+        state.selected = Some("discord:@me:two".into());
+        state.rooms = vec![
+            Arc::new(ChatRoom {
+                id: "discord:@me:custom".into(),
+                name: "Custom".into(),
+                network: yapfast_core::network::Network::Discord,
+                direct: true,
+                person: None,
+                members: 4,
+                unread: 1,
+                mentions: 1,
+                avatar: Some("https://cdn.example/custom.png".into()),
+                group_avatars: None,
+                presence: Some(Presence::Online),
+                ..template.clone()
+            }),
+            Arc::new(ChatRoom {
+                id: "discord:@me:two".into(),
+                name: "Two".into(),
+                network: yapfast_core::network::Network::Discord,
+                direct: true,
+                person: None,
+                members: 2,
+                unread: 1,
+                mentions: 1,
+                avatar: None,
+                group_avatars: None,
+                presence: Some(Presence::Online),
+                ..template.clone()
+            }),
+            Arc::new(ChatRoom {
+                id: "discord:@me:five".into(),
+                name: "Five".into(),
+                network: yapfast_core::network::Network::Discord,
+                direct: true,
+                person: None,
+                members: 5,
+                unread: 1,
+                mentions: 1,
+                avatar: None,
+                group_avatars: Some(pair.clone()),
+                presence: Some(Presence::Online),
+                ..template
+            }),
+        ];
+    });
+
+    let side_room = |app: &App, id: &str| {
+        app.sidebar
+            .rows
+            .iter()
+            .find_map(|row| match row {
+                crate::sidebar::SideRow::Room(room) if room.id == id => Some(room.clone()),
+                _ => None,
+            })
+            .expect("sidebar room")
+    };
+    assert_eq!(side_room(&app, "discord:@me:custom").group_icon, None);
+    assert_eq!(
+        side_room(&app, "discord:@me:custom").avatar.as_deref(),
+        Some("https://cdn.example/custom.png")
+    );
+    assert_eq!(
+        side_room(&app, "discord:@me:two").group_icon,
+        Some(GroupIcon::Placeholder(0x29c566))
+    );
+    assert_eq!(
+        side_room(&app, "discord:@me:two").presence,
+        Some(Presence::Online)
+    );
+    assert_eq!(
+        side_room(&app, "discord:@me:five").group_icon,
+        Some(GroupIcon::Pair(pair.clone()))
+    );
+    assert_eq!(
+        side_room(&app, "discord:@me:five").presence,
+        Some(Presence::Online)
+    );
+
+    // Header reflects the currently selected group DM's icon variant, with
+    // no dot, as Discord's header bar draws a group's icon.
+    assert_eq!(
+        app.header.group_icon,
+        Some(GroupIcon::Placeholder(0x29c566))
+    );
+    assert_eq!(app.header.presence, None);
+
+    change(&mut app, |state| {
+        state.selected = Some("discord:@me:five".into());
+    });
+    assert_eq!(app.header.group_icon, Some(GroupIcon::Pair(pair.clone())));
+    assert_eq!(app.header.presence, None);
+
+    change(&mut app, |state| {
+        state.selected = Some("discord:@me:custom".into());
+    });
+    assert_eq!(app.header.group_icon, None);
+    assert_eq!(
+        app.header.avatar.as_deref(),
+        Some("https://cdn.example/custom.png")
+    );
+
+    // Unread DM tiles on the rail carry the same group icon variant.
+    let rail_item = |id: &str| {
+        app.rail
+            .items
+            .iter()
+            .find(|item| item.id == id)
+            .expect("rail item")
+    };
+    assert_eq!(rail_item("discord:@me:custom").group_icon, None);
+    assert_eq!(
+        rail_item("discord:@me:two").group_icon,
+        Some(GroupIcon::Placeholder(0x29c566))
+    );
+    assert_eq!(
+        rail_item("discord:@me:five").group_icon,
+        Some(GroupIcon::Pair(pair))
+    );
+}
+
+#[test]
+fn group_dm_icons_render_placeholder_and_overlapping_pair_with_cutout() {
+    use crate::pictures::{Face, GroupFace};
+    use iced::{Color, Point, Settings, Size, widget::container};
+    use yapfast_core::chat::{GroupAvatar, Picture, Pixels, Presence};
+    let (mut app, _folder) = preview();
+    let solid = |value: u8| {
+        Arc::new(Picture {
+            width: 32,
+            height: 32,
+            rgba: Pixels::new(32, 32, vec![value; 32 * 32 * 4]),
+            ..Default::default()
+        })
+    };
+    let pair = [
+        GroupAvatar {
+            id: "2".into(),
+            name: "Ann".into(),
+            avatar: "back.png".into(),
+        },
+        GroupAvatar {
+            id: "5".into(),
+            name: "Cy".into(),
+            avatar: "front.png".into(),
+        },
+    ];
+    change(&mut app, |state| {
+        state.pictures.insert("back.png".into(), solid(200));
+        state.pictures.insert("front.png".into(), solid(80));
+    });
+
+    fn sample(app: &App, face: Face<'_>) -> (u32, u32, Vec<u8>) {
+        let el = container(app.ctx().face(face))
+            .width(32)
+            .height(32)
+            .style(|_| crate::style::fill(Color::BLACK));
+        let mut ui =
+            iced_test::Simulator::with_size(Settings::default(), Size::new(32.0, 32.0), el);
+        super::drawn(&mut ui)
+    }
+    let at = |width: u32, rgba: &[u8], x: u32, y: u32| -> [u8; 4] {
+        let i = ((y * width + x) * 4) as usize;
+        [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
+    };
+
+    // 2-member placeholder: green circle, white group glyph in middle, online dot bottom-right.
+    let (w, _, placeholder) = sample(
+        &app,
+        Face::new(None, "Two", 32.0)
+            .group(Some(GroupFace::Placeholder(0x29c566)))
+            .dot(Some((Presence::Online, 0x000000, Point::new(20.0, 20.0)))),
+    );
+    let top = at(w, &placeholder, 32, 8);
+    assert!(
+        top[1] > top[0] + 40 && top[1] > top[2] + 20,
+        "expected green placeholder circle, got {top:?}"
+    );
+    let dot = at(w, &placeholder, 54, 54);
+    assert!(
+        dot[1] > dot[0] + 30 && dot[1] > dot[2] + 20,
+        "expected online dot bottom-right, got {dot:?}"
+    );
+
+    // >2-member overlapping pair: back top-left, transparent cutout gap, front bottom-right.
+    let (w, _, overlap) = sample(
+        &app,
+        Face::new(None, "Five", 32.0).group(Some(GroupFace::Pair(&pair))),
+    );
+    let back = at(w, &overlap, 14, 14);
+    assert!(back[0] > 170, "expected bright back avatar, got {back:?}");
+    let cutout = at(w, &overlap, 26, 26);
+    assert!(
+        cutout[0] < 20 && cutout[1] < 20 && cutout[2] < 20,
+        "expected transparent cutout revealing black ground, got {cutout:?}"
+    );
+    let front = at(w, &overlap, 43, 43);
+    assert!(
+        (60..=100).contains(&front[0]),
+        "expected darker front avatar, got {front:?}"
+    );
+}
+
+#[test]
+fn a_servers_tooltip_says_its_invites_are_paused_to_one_who_may_manage_it() {
+    use crate::rail::Event;
+    use iced::{Point, Rectangle, Size};
+    let (mut app, _folder) = preview();
+    // Below where a plain tooltip reaches: it is 32 px tall, centred on
+    // the tile, and its shadow 12 px past that. The paused line under the
+    // name makes it taller.
+    let below_name = |tile: Point| {
+        Rectangle::new(
+            Point::new(tile.x + 44.0, tile.y + 33.0),
+            Size::new(160.0, 4.0),
+        )
+    };
+    let tip_reaches_lower = |app: &mut App| {
+        let _ = app.update(Message::Rail(Event::Point("coop".into(), true)));
+        let mut drawn = false;
+        interact(app, |ui| {
+            let at = ui
+                .find("CC")
+                .expect("Co-op crew's tile")
+                .visible_bounds()
+                .expect("in view")
+                .center();
+            drawn = super::hover_draws(ui, at, below_name(at));
+        });
+        drawn
+    };
+    let pause = |app: &mut App, until: Option<u64>| {
+        change(app, |state| {
+            let coop = state
+                .servers
+                .iter_mut()
+                .find(|server| server.id == "coop")
+                .expect("Co-op crew");
+            Arc::make_mut(coop).invites_paused_until = until;
+        });
+    };
+    assert!(!tip_reaches_lower(&mut app), "its name alone");
+    // The core says when they resume only to one who may Manage Server.
+    let now = super::now_ms() / 1000;
+    pause(&mut app, Some(now + 600));
+    assert!(
+        tip_reaches_lower(&mut app),
+        "Invites paused for this server"
+    );
+    pause(&mut app, Some(u64::MAX));
+    assert!(tip_reaches_lower(&mut app), "paused with no end");
+    pause(&mut app, Some(now - 600));
+    assert!(!tip_reaches_lower(&mut app), "resumed");
 }
 
 #[test]

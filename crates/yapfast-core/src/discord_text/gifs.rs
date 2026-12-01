@@ -26,6 +26,7 @@ pub(super) fn command(
             | DiscordCommand::FavoriteGifs
             | DiscordCommand::SetFavoriteGifs(_)
             | DiscordCommand::SetFavoriteEmojis(_)
+            | DiscordCommand::SetFavoriteStickers(_)
             | DiscordCommand::GifPicture { .. }
             | DiscordCommand::PrefetchFavorites(_),
             Ok(discord),
@@ -50,6 +51,7 @@ pub(super) fn command(
             | DiscordCommand::GifPicked { .. }
             | DiscordCommand::SetFavoriteGifs(_)
             | DiscordCommand::SetFavoriteEmojis(_)
+            | DiscordCommand::SetFavoriteStickers(_)
             | DiscordCommand::GifPicture { .. }
             | DiscordCommand::PrefetchFavorites(_),
             Err(_),
@@ -185,6 +187,15 @@ pub(super) fn command(
                 if let Err(error) = discord.set_favorite_gifs(&kept).await {
                     let _ = events.send(Event::Error(format!(
                         "Couldn't save your favourite GIFs: {error}"
+                    )));
+                }
+            });
+        }
+        DiscordCommand::SetFavoriteStickers(favorites) => {
+            tokio::spawn(async move {
+                if let Err(error) = discord.set_favorite_stickers(&favorites).await {
+                    let _ = events.send(Event::Error(format!(
+                        "Couldn't save your favourite stickers: {error}"
                     )));
                 }
             });
@@ -415,12 +426,19 @@ async fn download_gif(
     Err(end)
 }
 
+/// At most two favourite thumbnails are encoded at once, so opening the picker
+/// doesn't saturate every CPU core.
+static THUMBNAIL_TURNS: std::sync::LazyLock<tokio::sync::Semaphore> =
+    std::sync::LazyLock::new(|| tokio::sync::Semaphore::new(2));
+
 /// Makes the thumbnail of the favourite whose picture is at `url`, for tiles
 /// `width` wide, from what [`download_gif`] downloads.
 async fn make_thumbnail(discord: &Discord, url: &str, width: u32) -> Option<PathBuf> {
     let download = download_gif(discord, url, MAX_FAVORITE_BYTES, MAX_FAVORITE_BYTES)
         .await
         .ok()?;
+    // Only the encoding waits its turn; downloads go on meanwhile.
+    let _turn = THUMBNAIL_TURNS.acquire().await.ok()?;
     let url = url.to_owned();
     tokio::task::spawn_blocking(move || {
         let made = thumbnail(&url, &download, width);

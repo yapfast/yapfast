@@ -7,6 +7,13 @@
 //! then sent again with it in `X-Captcha-Key`; see
 //! https://docs.discord.food/topics/captcha-handling.
 //!
+//! While Settings → Advanced → Network names a proxy, the page's own server
+//! relays hCaptcha's requests too, through that proxy: the page loads
+//! hCaptcha's script from it and points the widget's hosts (`endpoint`,
+//! `assethost`, `imghost`, `reportapi`) at it, so the browser only ever
+//! talks to this machine. Without a proxy, the browser reaches hCaptcha
+//! itself.
+//!
 //! The listener lives only while the page waits, so nothing stays running
 //! once the captcha is solved or linking stops.
 
@@ -24,9 +31,25 @@ use tokio::{
 const WAIT: Duration = Duration::from_secs(10 * 60);
 /// Browsers can preconnect without sending a request yet.
 const REQUEST_WAIT: Duration = Duration::from_secs(10);
-const MAX_CONNECTIONS: usize = 8;
-/// The most a request to the page may send: the solution is a few KiB.
-const MOST: usize = 64 * 1024;
+/// hCaptcha's widget asks for a dozen files at once while it loads through
+/// the relay.
+const MAX_CONNECTIONS: usize = 16;
+/// The most a request to the page may send: the solution is a few KiB, and
+/// a relayed answer to a challenge carries the pointer's moves.
+const MOST: usize = 1024 * 1024;
+/// How long one relayed request may take through the proxy.
+const RELAY_WAIT: Duration = Duration::from_secs(30);
+/// Where hCaptcha's own frames load from, which its API hears requests from.
+const ASSETS: &str = "https://newassets.hcaptcha.com";
+/// The hosts the relay reaches, by the name in its path. Images come from
+/// `imgs`, as `imghost` drops the host from their addresses.
+const RELAYED: [(&str, &str); 5] = [
+    ("js", "https://js.hcaptcha.com"),
+    ("assets", ASSETS),
+    ("api", "https://api.hcaptcha.com"),
+    ("imgs", "https://imgs.hcaptcha.com"),
+    ("accounts", "https://accounts.hcaptcha.com"),
+];
 
 /// A captcha Discord asked for, from its answer's body.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -114,6 +137,9 @@ pub struct Page {
     path: String,
     html: String,
     listener: TcpListener,
+    /// The client hCaptcha's requests are relayed with, through the proxy,
+    /// when one is set.
+    relay: Option<reqwest::Client>,
 }
 
 impl Page {
@@ -125,11 +151,18 @@ impl Page {
             .context("could not show the captcha")?;
         let port = listener.local_addr()?.port();
         let path = format!("/captcha/{:032x}", rand::random::<u128>());
+        let url = format!("http://127.0.0.1:{port}{path}");
+        let relay = match crate::net::proxy() {
+            Some(_) => Some(relay_client()?),
+            None => None,
+        };
+        let relayed = relay.as_ref().map(|_| format!("{url}/hc"));
         Ok(Self {
-            url: format!("http://127.0.0.1:{port}{path}"),
-            html: page(captcha),
+            html: page(captcha, relayed.as_deref()),
+            url,
             path,
             listener,
+            relay,
         })
     }
 
@@ -142,12 +175,12 @@ impl Page {
                 tokio::select! {
                     connection = self.listener.accept(), if requests.len() < MAX_CONNECTIONS => {
                         let (stream, _) = connection?;
-                        requests.push(tokio::time::timeout(REQUEST_WAIT, self.answer(stream)));
+                        requests.push(self.answer(stream));
                     }
                     Some(answer) = requests.next() => match answer {
-                        Ok(Ok(Some(solution))) => return Ok(solution),
-                        Ok(Ok(None)) | Err(_) => {}
-                        Ok(Err(error)) => tracing::debug!(%error, "a captcha page request failed"),
+                        Ok(Some(solution)) => return Ok(solution),
+                        Ok(None) => {}
+                        Err(error) => tracing::debug!(%error, "a captcha page request failed"),
                     },
                 }
             }
@@ -158,41 +191,130 @@ impl Page {
 
     /// Answers one request, giving the solution if it brought one.
     async fn answer(&self, mut stream: TcpStream) -> Result<Option<String>> {
-        let request = read(&mut stream).await?;
-        let (head, body) = request
-            .split_once("\r\n\r\n")
-            .context("an incomplete request")?;
+        // A browser can open a connection and send nothing on it.
+        let (head, body) = tokio::time::timeout(REQUEST_WAIT, read(&mut stream))
+            .await
+            .context("no request came")??;
         let mut words = head.split(' ');
         let (method, path) = (words.next(), words.next());
-        if path != Some(self.path.as_str()) {
-            respond(&mut stream, "404 Not Found", "text/plain", "").await?;
+        if let (Some(client), Some(relayed)) = (
+            &self.relay,
+            path.and_then(|path| path.strip_prefix(self.path.as_str()))
+                .and_then(|rest| rest.strip_prefix("/hc/")),
+        ) {
+            relay(client, &RELAYED, &mut stream, method, relayed, &head, body).await?;
             return Ok(None);
         }
+        if path != Some(self.path.as_str()) {
+            respond(&mut stream, "404 Not Found", "text/plain", b"").await?;
+            return Ok(None);
+        }
+        let body = String::from_utf8_lossy(&body);
         match method {
             Some("GET") => {
                 respond(
                     &mut stream,
                     "200 OK",
                     "text/html; charset=utf-8",
-                    &self.html,
+                    self.html.as_bytes(),
                 )
                 .await?;
                 Ok(None)
             }
             Some("POST") if !body.trim().is_empty() => {
-                respond(&mut stream, "204 No Content", "text/plain", "").await?;
+                respond(&mut stream, "204 No Content", "text/plain", b"").await?;
                 Ok(Some(body.trim().to_owned()))
             }
             _ => {
-                respond(&mut stream, "400 Bad Request", "text/plain", "").await?;
+                respond(&mut stream, "400 Bad Request", "text/plain", b"").await?;
                 Ok(None)
             }
         }
     }
 }
 
-/// A whole request: its head, and as much body as it says it has.
-async fn read(stream: &mut TcpStream) -> Result<String> {
+/// The client the relay sends hCaptcha's requests with: through the proxy,
+/// without Discord's cookies.
+fn relay_client() -> Result<reqwest::Client> {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    crate::net::with_proxy(reqwest::Client::builder())
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(RELAY_WAIT)
+        .build()
+        .context("could not reach hCaptcha through the proxy")
+}
+
+/// Sends one of the page's requests on to hCaptcha, `relayed` naming one of
+/// `hosts` and the path on it, and answers with what came back. The browser's
+/// headers that say what it wants go along; its origin is given as
+/// hCaptcha's frames', where the request would have come from.
+async fn relay(
+    client: &reqwest::Client,
+    hosts: &[(&str, &str)],
+    stream: &mut TcpStream,
+    method: Option<&str>,
+    relayed: &str,
+    head: &str,
+    body: Vec<u8>,
+) -> Result<()> {
+    let (name, path) = relayed.split_once('/').unwrap_or((relayed, ""));
+    let Some((_, host)) = hosts.iter().find(|(known, _)| *known == name) else {
+        return respond(stream, "404 Not Found", "text/plain", b"").await;
+    };
+    let method = match method {
+        Some("GET") => reqwest::Method::GET,
+        Some("POST") => reqwest::Method::POST,
+        _ => return respond(stream, "405 Method Not Allowed", "text/plain", b"").await,
+    };
+    let mut request = client.request(method, format!("{host}/{path}"));
+    for line in head.lines().skip(1) {
+        let Some((header, value)) = line.split_once(':') else {
+            continue;
+        };
+        let value = value.trim();
+        match header.trim().to_ascii_lowercase().as_str() {
+            header @ ("accept" | "accept-language" | "content-type" | "user-agent") => {
+                request = request.header(header, value);
+            }
+            "origin" => request = request.header("origin", ASSETS),
+            "referer" => request = request.header("referer", format!("{ASSETS}/")),
+            _ => {}
+        }
+    }
+    if !body.is_empty() {
+        request = request.body(body);
+    }
+    let answer = async {
+        let answer = request.send().await?;
+        let status = answer.status();
+        let kind = answer
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|kind| kind.to_str().ok())
+            .unwrap_or("application/octet-stream")
+            .to_owned();
+        Ok::<_, reqwest::Error>((status, kind, answer.bytes().await?))
+    };
+    match answer.await {
+        Ok((status, kind, body)) => {
+            let status = format!(
+                "{} {}",
+                status.as_str(),
+                status.canonical_reason().unwrap_or("")
+            );
+            respond(stream, status.trim_end(), &kind, &body).await
+        }
+        Err(error) => {
+            let error = error.without_url();
+            tracing::debug!(%error, %name, "hCaptcha didn't answer through the proxy");
+            respond(stream, "502 Bad Gateway", "text/plain", b"").await
+        }
+    }
+}
+
+/// A whole request: its head, and as much body as it says it has, which a
+/// relayed request may send in any bytes.
+async fn read(stream: &mut TcpStream) -> Result<(String, Vec<u8>)> {
     let mut request = Vec::new();
     let mut chunk = [0u8; 4096];
     loop {
@@ -204,8 +326,8 @@ async fn read(stream: &mut TcpStream) -> Result<String> {
         if request.len() > MOST {
             bail!("the request is too large");
         }
-        let text = String::from_utf8_lossy(&request);
-        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+        if let Some(end) = request.windows(4).position(|bytes| bytes == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&request[..end]).into_owned();
             let length = head
                 .lines()
                 .find_map(|line| {
@@ -214,27 +336,29 @@ async fn read(stream: &mut TcpStream) -> Result<String> {
                         .then(|| value.trim().parse::<usize>().ok())?
                 })
                 .unwrap_or(0);
-            if body.len() >= length {
-                return Ok(text.into_owned());
+            if request.len() - end - 4 >= length {
+                let body = request.split_off(end + 4);
+                return Ok((head, body));
             }
         }
     }
 }
 
-async fn respond(stream: &mut TcpStream, status: &str, kind: &str, body: &str) -> Result<()> {
+async fn respond(stream: &mut TcpStream, status: &str, kind: &str, body: &[u8]) -> Result<()> {
     let head = format!(
         "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
         body.len()
     );
     stream.write_all(head.as_bytes()).await?;
-    stream.write_all(body.as_bytes()).await?;
+    stream.write_all(body).await?;
     stream.shutdown().await?;
     Ok(())
 }
 
 /// The page: hCaptcha's widget for `captcha`, which posts its solution
-/// back to the address it came from.
-fn page(captcha: &Captcha) -> String {
+/// back to the address it came from. With `relayed`, the relay's address,
+/// the widget loads from it and sends everything to it.
+fn page(captcha: &Captcha, relayed: Option<&str>) -> String {
     // As a JavaScript string, which can't end the script element early.
     let script = |value: &str| {
         serde_json::to_string(value)
@@ -242,6 +366,15 @@ fn page(captcha: &Captcha) -> String {
             .replace("</", "<\\/")
     };
     let rqdata = captcha.rqdata.as_deref().map_or("null".to_owned(), script);
+    let api = "render=explicit&onload=ready&recaptchacompat=off&host=discord.com";
+    let api = match relayed {
+        None => format!("https://js.hcaptcha.com/1/api.js?{api}"),
+        // Its error reports and private state tokens off, which only reach
+        // hCaptcha directly.
+        Some(relay) => format!(
+            "{relay}/js/1/api.js?{api}&endpoint={relay}/api&assethost={relay}/assets&imghost={relay}/imgs&reportapi={relay}/accounts&sentry=false&pat=off"
+        ),
+    };
     format!(
         r#"<!doctype html>
 <html lang="en">
@@ -278,7 +411,7 @@ fn page(captcha: &Captcha) -> String {
     }}
   }}
 </script>
-<script src="https://js.hcaptcha.com/1/api.js?render=explicit&onload=ready&recaptchacompat=off&host=discord.com" async defer></script>
+<script src="{api}" async defer></script>
 </html>
 "#,
         sitekey = script(&captcha.sitekey),
@@ -370,5 +503,103 @@ mod tests {
             .status();
         assert_eq!(status, reqwest::StatusCode::NO_CONTENT);
         assert_eq!(solution.await.unwrap().unwrap(), "solved");
+    }
+
+    #[test]
+    fn the_page_loads_hcaptcha_from_the_relay_when_there_is_one() {
+        let direct = page(&captcha(), None);
+        assert!(
+            direct.contains(r#"src="https://js.hcaptcha.com/1/api.js?"#),
+            "{direct}"
+        );
+        let relay = "http://127.0.0.1:1/captcha/00/hc";
+        let relayed = page(&captcha(), Some(relay));
+        assert!(!relayed.contains("hcaptcha.com"), "{relayed}");
+        for part in [
+            "src=\"http://127.0.0.1:1/captcha/00/hc/js/1/api.js?",
+            "&endpoint=http://127.0.0.1:1/captcha/00/hc/api&",
+            "&assethost=http://127.0.0.1:1/captcha/00/hc/assets&",
+            "&imghost=http://127.0.0.1:1/captcha/00/hc/imgs&",
+            "&reportapi=http://127.0.0.1:1/captcha/00/hc/accounts&",
+            "&sentry=false&pat=off",
+        ] {
+            assert!(relayed.contains(part), "{part} in {relayed}");
+        }
+    }
+
+    /// A relayed request reaches the host its path names with its body and
+    /// the headers that say what it wants, as from hCaptcha's frames; the
+    /// answer comes back whole, and a host not in the list isn't reached.
+    #[tokio::test]
+    async fn relays_a_request_to_the_host_it_names() {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let upstream = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let host = format!("http://{}", upstream.local_addr().unwrap());
+        let heard = tokio::spawn(async move {
+            let (mut stream, _) = upstream.accept().await.unwrap();
+            let (head, body) = read(&mut stream).await.unwrap();
+            respond(
+                &mut stream,
+                "200 OK",
+                "application/wasm",
+                &[0, 159, 146, 150],
+            )
+            .await
+            .unwrap();
+            (head, body)
+        });
+        let hosts = [("api", host.as_str())];
+        let client = reqwest::Client::new();
+        let ask = |head: &'static str, body: Vec<u8>| {
+            let client = client.clone();
+            async move {
+                let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let mut browser = TcpStream::connect(listener.local_addr().unwrap())
+                    .await
+                    .unwrap();
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let (method, rest) = head.split_once(' ').unwrap();
+                let relayed = rest.split(' ').next().unwrap();
+                relay(
+                    &client,
+                    &hosts,
+                    &mut stream,
+                    Some(method),
+                    relayed,
+                    head,
+                    body,
+                )
+                .await
+                .unwrap();
+                drop(stream);
+                let mut answer = Vec::new();
+                browser.read_to_end(&mut answer).await.unwrap();
+                answer
+            }
+        };
+        let answer = ask(
+            "POST api/getcaptcha/key?s=1 HTTP/1.1\r\nContent-Type: application/octet-stream\r\nOrigin: http://127.0.0.1:9\r\nCookie: no\r\nContent-Length: 3",
+            vec![1, 255, 2],
+        )
+        .await;
+        assert!(answer.starts_with(b"HTTP/1.1 200 OK\r\n"));
+        assert!(answer.ends_with(b"application/wasm\r\nContent-Length: 4\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n\0\x9f\x92\x96"));
+        let (head, body) = heard.await.unwrap();
+        assert!(
+            head.starts_with("POST /getcaptcha/key?s=1 HTTP/1.1\r\n"),
+            "{head}"
+        );
+        assert!(
+            head.contains("content-type: application/octet-stream\r\n"),
+            "{head}"
+        );
+        assert!(
+            head.contains("origin: https://newassets.hcaptcha.com\r\n"),
+            "{head}"
+        );
+        assert!(!head.to_ascii_lowercase().contains("cookie"), "{head}");
+        assert_eq!(body, [1, 255, 2]);
+        let answer = ask("GET elsewhere/x HTTP/1.1", Vec::new()).await;
+        assert!(answer.starts_with(b"HTTP/1.1 404 Not Found\r\n"));
     }
 }

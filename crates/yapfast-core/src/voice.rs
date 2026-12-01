@@ -76,7 +76,7 @@ pub struct Sharing {
     pub viewers: Vec<String>,
 }
 
-/// Watching someone's stream in the call.
+/// Watching someone's stream in the call; a call watches any number at once.
 #[derive(Clone, Debug)]
 pub struct Watching {
     /// Their user id, as in [`Participant::id`].
@@ -95,11 +95,26 @@ pub struct Watching {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Resolution {
+    P480,
     P720,
     #[default]
     P1080,
+    P1440,
     /// The screen's own size, up to 4K.
     Source,
+}
+
+impl Resolution {
+    /// The largest outgoing frame. A source of another shape fits inside it.
+    pub const fn bounds(self) -> (u32, u32) {
+        match self {
+            Self::P480 => (854, 480),
+            Self::P720 => (1280, 720),
+            Self::P1080 => (1920, 1080),
+            Self::P1440 => (2560, 1440),
+            Self::Source => (3840, 2160),
+        }
+    }
 }
 
 /// Audio shared with Go Live. A window's id means nothing after a restart,
@@ -124,6 +139,9 @@ pub struct StreamQuality {
     /// the CPU.
     #[serde(default)]
     pub high_quality: bool,
+    /// A quality-oriented preset on the hardware encoder when available.
+    #[serde(default)]
+    pub gpu_high_quality: bool,
 }
 
 impl Default for StreamQuality {
@@ -132,6 +150,7 @@ impl Default for StreamQuality {
             resolution: Resolution::P1080,
             fps: 30,
             high_quality: false,
+            gpu_high_quality: false,
         }
     }
 }
@@ -157,6 +176,8 @@ pub struct LinkStats {
     pub privacy_code: Option<String>,
     /// The screen this account shares, while it's live.
     pub stream: Option<StreamStats>,
+    /// The stream this account watches, while it shows.
+    pub watching: Option<WatchStats>,
 }
 
 /// How this account's shared screen goes out, as its stream worker reports
@@ -168,13 +189,41 @@ pub struct LinkStats {
 pub struct StreamStats {
     pub engine: String,
     pub codec: String,
+    /// What's shared and its size before it's scaled to fit the stream:
+    /// "2560×1440 screen".
+    pub captured: String,
     pub width: u32,
     pub height: u32,
     pub fps: u32,
     pub target_kbps: u32,
     pub sent_kbps: u32,
     pub keyframe_requests: u64,
+    /// The picture's packets sent since the stream started, not counting
+    /// those sent again: what `resent` is a share of.
+    pub packets: u64,
     pub resent: u64,
+}
+
+/// How a stream this account watches comes in and shows, as its worker
+/// reports it each second: the decoder ("FFmpeg's H264 decoder"), the codec,
+/// the size and the pictures shown in the last second, the kbit/s received
+/// in it, and since watching began, the picture's packets received, those
+/// never seen even after asking again, those a resend brought back, the
+/// keyframes asked for, and the frames dropped because they wouldn't decrypt
+/// or decode or the decoder was behind.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct WatchStats {
+    pub decoder: String,
+    pub codec: String,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub received_kbps: u32,
+    pub packets: u64,
+    pub lost: u64,
+    pub repaired: u64,
+    pub keyframe_requests: u64,
+    pub dropped: u64,
 }
 
 /// Reads the call's [`LinkStats`], which the call measures all along and
@@ -258,7 +307,7 @@ pub struct State {
     /// not received this device's audio key.
     pub warning: Option<String>,
     pub sharing: Option<Sharing>,
-    pub watching: Option<Box<Watching>>,
+    pub watching: Vec<Watching>,
     /// How the next screen share is sent.
     pub quality: StreamQuality,
     pub stream_audio: StreamAudio,
@@ -335,7 +384,7 @@ impl Default for State {
             error: None,
             warning: None,
             sharing: None,
-            watching: None,
+            watching: Vec::new(),
             quality: StreamQuality::default(),
             stream_audio: StreamAudio::default(),
             stream_app: None,
@@ -381,7 +430,7 @@ impl State {
         self.unmute_on_undeafen = false;
         self.warning = None;
         self.sharing = None;
-        self.watching = None;
+        self.watching.clear();
         self.camera_phase = CameraPhase::Off;
         self.can_film = false;
         self.link = None;
@@ -410,9 +459,13 @@ pub enum Command {
     Camera(String),
     /// Turn this account's camera on or off in the call.
     Video(bool),
-    /// Share a screen or window with Discord's Go Live, at this quality,
-    /// which is remembered for next time.
-    GoLive(StreamQuality),
+    /// Share a screen or window with Discord's Go Live.
+    GoLive {
+        /// The quality preference remembered for next time.
+        quality: StreamQuality,
+        /// The resolution applied to this source.
+        effective_resolution: Resolution,
+    },
     /// Change outgoing audio without restarting the video. The choice is
     /// remembered for next time.
     StreamAudio(StreamAudio),
@@ -429,7 +482,8 @@ pub enum Command {
     FavoriteSound(String, bool),
     /// Watch the participant with this id's stream.
     Watch(String),
-    StopWatching,
+    /// Stop watching the stream of the participant with this id.
+    StopWatching(String),
     /// Remove memberships this device left in voice channels, for example
     /// after Yapfast was killed. Ignored during a call.
     LeaveStale,
@@ -830,6 +884,7 @@ mod tests {
                 resolution: Resolution::Source,
                 fps: 60,
                 high_quality: true,
+                gpu_high_quality: true,
             },
             ..Default::default()
         };
@@ -848,6 +903,9 @@ mod tests {
         .unwrap();
         assert_eq!(Chosen::read(&path).quality, StreamQuality::default());
         assert_eq!(Chosen::read(&path).audio, ChosenAudio::All);
+        let before_gpu: StreamQuality =
+            serde_json::from_str(r#"{"resolution":"p1080","fps":30,"high_quality":true}"#).unwrap();
+        assert!(before_gpu.high_quality && !before_gpu.gpu_high_quality);
         std::fs::write(&path, b"not json").unwrap();
         assert!(Chosen::read(&path).speaker.is_none());
     }

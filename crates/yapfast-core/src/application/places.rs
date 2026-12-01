@@ -4,7 +4,7 @@
 //! choices as its menu in the rail, in the order Discord's dropdown has.
 
 use super::*;
-use crate::chat::{ChannelKind, ChannelSettings, Permission};
+use crate::chat::{ChannelKind, ChannelSettings, Permission, ServerNotifications};
 
 /// A Discord category as the channel list heads its channels with it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,18 +17,32 @@ pub struct ListedCategory {
 }
 
 /// The server menu's choices its header's dropdown lists, in its order.
-const HEADER: [MenuChoice; 10] = [
+const HEADER: [MenuChoice; 12] = [
+    MenuChoice::ServerBoost,
     MenuChoice::Invite,
     MenuChoice::ServerSettings,
     MenuChoice::CreateChannel,
     MenuChoice::CreateCategory,
     MenuChoice::ServerNotifications,
+    MenuChoice::ServerPrivacy,
     MenuChoice::EditServerProfile,
     MenuChoice::ShowAllChannels,
     MenuChoice::HideMuted,
     MenuChoice::LeaveServer,
     MenuChoice::CopyId,
 ];
+
+/// A Discord server's privacy settings dialog: DMs, message requests,
+/// activity status, and activity joining.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerPrivacyDialog {
+    /// The server's id (`discord:{guild}`) and name.
+    pub server: String,
+    pub name: String,
+    pub privacy: chat::ServerPrivacy,
+    pub saving: bool,
+    pub error: Option<String>,
+}
 
 /// Asks before leaving a Discord server or group DM.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,6 +139,9 @@ impl Application {
         if self.discord_server(id) {
             return self.discord_server_choices(id, &listed);
         }
+        if self.state.is_folder(id) {
+            return self.folder_choices(id, listed);
+        }
         if self.state.is_category(id) {
             return self.category_choices(id, &listed);
         }
@@ -151,7 +168,11 @@ impl Application {
         if !self.discord_server(server) {
             return vec![];
         }
-        let offered = self.menu_choices(server);
+        let mut offered = self.menu_choices(server);
+        // Every Discord server has boosts to show, while Discord is there.
+        if self.state.discord_online {
+            offered.push(MenuChoice::ServerBoost);
+        }
         HEADER
             .into_iter()
             .filter(|choice| offered.contains(choice))
@@ -196,6 +217,7 @@ impl Application {
                 MenuChoice::MuteServer
             });
             choices.push(MenuChoice::ServerNotifications);
+            choices.push(MenuChoice::ServerPrivacy);
             if notifications.show_all.is_some() {
                 choices.push(MenuChoice::ShowAllChannels);
             }
@@ -216,6 +238,40 @@ impl Application {
         }
         choices.extend([MenuChoice::CopyLink, MenuChoice::CopyId]);
         choices
+    }
+
+    /// A rail folder's menu: marking it read, as Discord's does, then the
+    /// notifications of all its servers at once, while Discord is connected
+    /// and knows each one's. Unmute shows once every one of them is muted.
+    fn folder_choices(&self, id: &str, mut listed: Vec<MenuChoice>) -> Vec<MenuChoice> {
+        let notifications: Option<Vec<_>> = self
+            .folder_notifications(id)
+            .map(|(_, notifications)| notifications)
+            .collect();
+        if let (true, Some(all)) = (self.state.discord_online, notifications)
+            && !all.is_empty()
+        {
+            listed.push(if all.iter().all(|known| known.own.muted) {
+                MenuChoice::UnmuteFolder
+            } else {
+                MenuChoice::MuteFolder
+            });
+            listed.push(MenuChoice::FolderNotifications);
+        }
+        listed
+    }
+
+    /// How each Discord server of a rail folder notifies this account, by
+    /// its server id, in the rail's order; none for one Yapfast doesn't
+    /// know the settings of.
+    pub fn folder_notifications<'a>(
+        &'a self,
+        folder: &'a str,
+    ) -> impl Iterator<Item = (&'a str, Option<ServerNotifications>)> + 'a {
+        self.state
+            .folder_servers(folder)
+            .filter(|server| server.discord)
+            .map(|server| (server.id.as_str(), self.server_notifications(&server.id)))
     }
 
     /// Whether this account may leave a Discord server: any but one it
@@ -291,6 +347,90 @@ impl Application {
                 dialog.leaving = false;
                 dialog.error = Some(error);
             }
+        }
+    }
+
+    /// This account's effective privacy settings for a Discord server.
+    pub fn server_privacy(&self, server: &str) -> chat::ServerPrivacy {
+        #[cfg(feature = "discord")]
+        {
+            let Some(guild) = discord::parse_server(server) else {
+                return chat::ServerPrivacy::default();
+            };
+            let Some(snapshot) = self.discord.as_deref() else {
+                return chat::ServerPrivacy::default();
+            };
+            let p = snapshot.privacy.for_server(guild);
+            chat::ServerPrivacy {
+                direct_messages: p.direct_messages,
+                message_requests: p.message_requests,
+                activity_status: p.activity_status,
+                activity_joining: p.activity_joining,
+            }
+        }
+        #[cfg(not(feature = "discord"))]
+        {
+            let _ = server;
+            chat::ServerPrivacy::default()
+        }
+    }
+
+    /// Opens the Privacy Settings dialog for a Discord server.
+    pub(super) fn open_server_privacy(&mut self, server: String) -> Vec<Effect> {
+        if !self.state.discord_online || !self.discord_server(&server) {
+            return vec![];
+        }
+        let name = self
+            .state
+            .servers
+            .iter()
+            .find(|listed| listed.id == server)
+            .map(|listed| listed.name.clone())
+            .unwrap_or_default();
+        let privacy = self.server_privacy(&server);
+        self.state.server_privacy = Some(ServerPrivacyDialog {
+            server,
+            name,
+            privacy,
+            saving: false,
+            error: None,
+        });
+        vec![]
+    }
+
+    /// Saves updated privacy switches for the open Privacy Settings dialog.
+    pub(super) fn set_server_privacy(&mut self, privacy: chat::ServerPrivacy) -> Vec<Effect> {
+        let Some(dialog) = self.state.server_privacy.as_mut() else {
+            return vec![];
+        };
+        if dialog.saving || dialog.privacy == privacy {
+            return vec![];
+        }
+        dialog.privacy = privacy;
+        dialog.saving = true;
+        dialog.error = None;
+        vec![Effect::Backend(Command::Discord(
+            DiscordCommand::SetServerPrivacy {
+                server: dialog.server.clone(),
+                privacy,
+            },
+        ))]
+    }
+
+    pub(super) fn server_privacy_saved(&mut self, server: String, result: Result<(), String>) {
+        let fallback = self.server_privacy(&server);
+        let Some(dialog) = self
+            .state
+            .server_privacy
+            .as_mut()
+            .filter(|dialog| dialog.server == server)
+        else {
+            return;
+        };
+        dialog.saving = false;
+        if let Err(error) = result {
+            dialog.privacy = fallback;
+            dialog.error = Some(error);
         }
     }
 

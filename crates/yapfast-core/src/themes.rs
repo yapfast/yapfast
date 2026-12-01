@@ -28,6 +28,7 @@ pub mod options;
 pub mod package;
 pub mod remote;
 pub mod scaffold;
+pub mod window;
 
 pub use package::{Mode, Package, Resolved};
 

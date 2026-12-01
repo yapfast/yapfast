@@ -5,20 +5,24 @@ checking Yapfast for development is in [building](building.md).
 
 ## Linux AppImage
 
-`scripts/build-appimage` makes the Linux release in `target/dist/linux`:
-`Yapfast-VERSION-x86_64.AppImage`, its `.zsync` file, the source snapshot and
-`SHA256SUMS.txt`. All four go on the release page. AppImageUpdate, and AppImage
-managers such as Gear Lever, find a newer release through the `.zsync` file,
-named by the update information in the runtime:
-`gh-releases-zsync|yapfast|yapfast|latest|Yapfast-*-x86_64.AppImage.zsync`.
+`scripts/build-appimage` makes the Linux release in `target/dist/linux`, for
+the architecture of the machine it runs on: Nix builds natively, and
+`scripts/package-linux.py` names the file after `uname -m` and runs it to
+check it. So the x86_64 AppImage needs an x86_64 Linux machine with Nix, and
+the aarch64 one an aarch64 Linux machine with Nix. Each build produces
+`Yapfast-VERSION-ARCH.AppImage`, its `.zsync` file, the source snapshot and
+`SHA256SUMS.txt`. AppImageUpdate and managers such as Gear Lever use the
+runtime's architecture-specific update information,
+`gh-releases-zsync|yapfast|yapfast|latest|Yapfast-*-ARCH.AppImage.zsync`.
 The first build compiles every dependency in the Nix sandbox; packing takes
 about 10 seconds after that.
 
 Nix builds the binary, `nix/package.nix`'s Discord-only release build, and
 `nix/appimage.nix` puts it in an AppDir with the desktop file, the icons and
 the AppStream metainfo, `packaging/linux/io.github.yapfast.Yapfast.metainfo.xml`.
-It sets the binary's interpreter to `/lib64/ld-linux-x86-64.so.2` and removes
-Nix's RUNPATH, so the binary runs on the host's loader, glibc and libstdc++, as
+It sets the binary's interpreter to `/lib64/ld-linux-x86-64.so.2` on x86_64 or
+`/lib/ld-linux-aarch64.so.1` on aarch64, and removes Nix's RUNPATH so the binary
+runs on the host's loader, glibc and libstdc++, as
 one built on a distribution would. That's what lets the host's GPU driver,
 Mesa or NVIDIA's, load into it: a driver needs the glibc it was built for, and
 NVIDIA's must match the kernel module, so neither can come in the AppImage.
@@ -28,10 +32,13 @@ loads EGL, Vulkan, Wayland, X11 and PipeWire at runtime.
 
 The derivation fails if the binary links anything else, or asks for a glibc
 newer than 2.39 or a libstdc++ newer than GCC 14's. That covers Ubuntu 24.04,
-Fedora 40, Debian 13 and anything newer. nixpkgs' glibc is newer than that, so
-a nixpkgs update can raise what the binary asks for. Raise the floors in
-`nix/appimage.nix` only knowing which distributions that drops. Older ones,
-such as Ubuntu 22.04, would need a build against their own glibc.
+Fedora 40, Debian 13 and anything newer. The release build links the
+compatibility versions (`GLIBC_2.2.5` on x86_64, `GLIBC_2.17` on aarch64) of
+the libm functions whose defaults changed in glibc 2.43 and 2.44. A nixpkgs
+update can still raise what the binary asks for.
+Raise the floors in `nix/appimage.nix` only knowing which distributions that
+drops. Older ones, such as Ubuntu 22.04, would need a build against their own
+glibc.
 
 `scripts/package-linux.py`, which runs in the development shell, with
 squashfs-tools and zsync added from the shell's nixpkgs, adds the
@@ -46,7 +53,30 @@ needs no libfuse, and `--appimage-extract-and-run` runs it without FUSE at all.
 The flake sees only the files Git tracks, so add a new file under `nix/` or
 `packaging/` before building.
 
-Screen sharing hasn't been tried from the AppImage.
+Screen sharing hasn't been tried from the AppImage, and nobody has run the
+aarch64 AppImage yet beyond the nightly's `--smoke-test`.
+
+## Windows ZIPs and installer
+
+On x86_64 Linux, the Windows Nix shells cross-build with MSVC's files: `#windows`
+for x64 and `#windows-arm64` for ARM64, each with its own WebRTC archive.
+
+```sh
+nix develop path:./nix#windows --command scripts/build-windows
+nix develop path:./nix#windows-arm64 --command scripts/build-windows
+```
+
+`target/dist/discord` then holds `Yapfast-VERSION-windows-x64.zip`, the
+per-user installer `Yapfast-VERSION-windows-x64-setup.exe`, and
+`Yapfast-VERSION-windows-arm64.zip`. There's no ARM64 installer: Inno Setup
+runs under Wine only in the x64 shell, and the ARM64 ZIP is portable only. For
+the Matrix preview, pass `full`, and the files land in `target/dist/full`. The
+[Windows guide](windows-beta.md) has the rest.
+
+`scripts/package-windows.py --installer-from-zip ZIP` makes the same installer
+on Windows from the x64 ZIP, with Inno Setup's own installer, pinned by
+SHA-256, unpacked into a temporary folder. The nightly uses it, since Wine
+doesn't start on GitHub's Linux runners.
 
 ## Arch Linux packages
 
@@ -72,6 +102,32 @@ becomes `0.2.0nightly.20261020.5`, which pacman sorts after 0.1.0 and before
 sort it after 0.2.0. `sudo pacman -U` installs the file or its link; there's no
 repository, so `pacman -Syu` doesn't update it.
 
+## Stable releases
+
+A stable release is built on the maintainer's own machines, not on GitHub.
+After `scripts/set-version VERSION` and the release's commit, from that commit:
+
+- On x86_64 Linux with Nix: `scripts/build-appimage` and
+  `scripts/package-arch`, then `scripts/build-windows` in both Windows shells
+  ([above](#windows-zips-and-installer)). That makes the x86_64 AppImage and
+  its `.zsync` file, the Arch package, both Windows ZIPs and the x64
+  installer. No Windows machine is needed.
+- On an aarch64 Linux machine with Nix: `scripts/build-appimage`, for the
+  aarch64 AppImage and its `.zsync` file. This is the one file that needs ARM64
+  hardware; the ARM64 Windows ZIP is cross-built with the rest.
+
+A release can go out without the aarch64 AppImage. Then an aarch64 AppImage
+can't update to it: About says there's no AppImage for this version, and
+AppImageUpdate finds no `.zsync` file. The ARM64 builds have had no run on
+ARM64 hardware beyond the nightly's `--smoke-test`; try them on a real
+ARM64 PC before the first stable release that carries them.
+
+Put every build's packages in one clean directory, without the builds' own
+`SHA256SUMS.txt` files. Each build zips the same source snapshot, so `cmp` the
+`Yapfast-VERSION-source.zip` files and keep one.
+In that directory run `sha256sum -- * > SHA256SUMS.txt`, then sign it
+([Signing releases](#signing-releases)).
+
 ## Nightly releases
 
 Releases are built locally, but a nightly of `main` builds on GitHub: Actions,
@@ -82,20 +138,26 @@ commit: `Yapfast 0.2.0-nightly.20261020.5 (396abe2)`. The run number puts two
 nightlies of one day in order, as a commit hash wouldn't, and gives a second
 run on one commit a tag of its own. `scripts/set-version` writes that version
 into `Cargo.toml` and `Cargo.lock` before building, so the app reports it and
-the packages and `SOURCE.txt` name it. One job runs `scripts/build-appimage`
-and `scripts/package-arch`, and another `scripts/build-windows` in the
-Windows shell, with cargo-xwin's MSVC files and the compiled Rust dependencies
-(`Swatinem/rust-cache`) cached between runs. The Linux build has no cache: it
-compiles in the Nix sandbox, which can't reach one. The last job publishes the
-AppImage, its `.zsync` file, the Arch package, the Windows ZIP, the source snapshot,
+the packages and `SOURCE.txt` name it. Linux runners of each architecture run
+`scripts/build-appimage` for the x86_64 and aarch64 AppImages, start each
+with `--smoke-test`, and the x86_64 one runs `scripts/package-arch`. The
+Linux build has no cache: it compiles in the Nix sandbox, which can't reach
+one. Two more jobs run `scripts/build-windows` in the x64 and ARM64 Windows
+shells, with cargo-xwin's MSVC files and the compiled Rust dependencies
+(Kache) cached between runs, per architecture. A Windows runner makes the x64
+installer from the x64 ZIP with `scripts/package-windows.py
+--installer-from-zip`, installs it and starts the installed copy with
+`--smoke-test`; an ARM64 Windows runner starts the ARM64 ZIP's
+`yapfast.exe` the same way. The last job checks that every build zipped the
+same source snapshot (each zips it with the commit's time on every file, so
+they make the same file), and publishes the AppImages and their `.zsync`
+files, the Arch package, both Windows ZIPs, the installer, the source snapshot,
 `SHA256SUMS.txt` and its signature by the nightly key ([Signing
-releases](#signing-releases)) as a prerelease on that commit. Wine doesn't start on the
-runner, so there's no installer. The release's notes list the commits since the
-previous nightly, or the latest release, each with its author's GitHub account:
-features and fixes by their Conventional Commit type, the rest folded away
-(`.github/nightly-notes.jq`). Every nightly stays on the releases page. Both
-builds zip the source snapshot with the commit's time on every file, so they
-make the same file, and the release carries one. A prerelease is never
+releases](#signing-releases)) as a prerelease on that commit. The release's
+notes list the commits since the previous nightly, or the latest release, each
+with its author's GitHub account: features and fixes by their Conventional
+Commit type, the rest folded away (`.github/nightly-notes.jq`). Every nightly
+stays on the releases page. A prerelease is never
 `latest`, so the AppImage's update information leaves stable installs on stable
 releases, and takes a nightly AppImage to the latest stable release, not the
 next nightly.
@@ -211,9 +273,9 @@ About's "Install updates automatically" switch stays greyed out and off.
   can't start, the old Yapfast starts again.
 
 Everything else is left alone, with the reason on the page: a package manager's
-or Flatpak's copy (it updates it), a portable ZIP or a build of one's own, a
-release without the file for this install (nightlies carry no Windows
-installer, so a Windows install is offered View release for them), a release
+or Flatpak's copy (it updates it), a portable ZIP or a build of one's own
+(an ARM64 PC has only the ZIP), a release without the file for this install
+(a stable release built without the aarch64 AppImage, say), a release
 without `SHA256SUMS.txt` or its signature, and a folder that can't be written
 to. Any failure (no network, a signature or sum that doesn't match, a failed
 start-up check) is shown on the page with the old Yapfast still running and
@@ -269,9 +331,10 @@ SHA256SUMS.txt`, and the app requires the tag of the release it is
 installing, so one release's signed sums can't stand in for another's.
 
 The Nightly workflow signs its own sums. A stable release is signed on the
-maintainer's machine once its sums are final, with `scripts/sign-release DIR
-TAG`, which asks for the key's password and checks the signature against the
-keys in `packaging/keys`. Built elsewhere, say by a workflow that leaves a
+maintainer's machine once its sums are final ([Stable
+releases](#stable-releases)), with `scripts/sign-release DIR TAG`, which asks
+for the key's password and checks the signature against the keys in
+`packaging/keys`. Built elsewhere, say by a workflow that leaves a
 draft release, the release is signed the same way: download its
 `SHA256SUMS.txt`, sign it, upload the signature and publish.
 
@@ -287,9 +350,9 @@ changes what it serves.
 
 ## The app icon
 
-`packaging/icon.svg` is Yapfast's icon: the logo in marigold, its dots in
+`assets/icons/app/icon.svg` is Yapfast's icon: the logo in marigold, its dots in
 on-accent ink, so it reads on a light taskbar as well as a dark one. The UI
-keeps drawing `crates/yapfast-iced-kit/icons/logo.svg`.
+keeps drawing `assets/icons/ui/logo.svg`.
 
 On Linux the window's app ID is `io.github.yapfast.Yapfast` (`src/icon.rs`).
 Wayland desktops show a window's icon only through the desktop entry of that
@@ -309,5 +372,5 @@ On Windows, `build.rs` compiles `packaging/windows/yapfast.rc` with `llvm-rc`,
 or the Windows SDK's `rc.exe` where there is none,
 and links the icon into `yapfast.exe`, for Explorer and shortcuts; the window
 loads it from there for its title bar and the taskbar, each at the size
-Windows draws it. After changing `icon.svg`, run `scripts/make-windows-icon`
-to draw `yapfast.ico` again.
+Windows draws it. After changing `assets/icons/app/icon.svg`, run
+`scripts/make-windows-icon` to regenerate `assets/icons/app/yapfast.ico`.

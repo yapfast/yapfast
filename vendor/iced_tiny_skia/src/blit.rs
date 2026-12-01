@@ -216,6 +216,58 @@ pub fn resized(
     pixels
 }
 
+/// Blends horizontal RGB coverage into the BGRA frame. Transparent
+/// destinations use equal coverage in all channels for later compositing.
+#[allow(clippy::too_many_arguments)]
+pub fn subpixel(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    x: i32,
+    y: i32,
+    clip: Rectangle,
+    color: [u8; 3],
+    opacity: u32,
+    pixels: &mut tiny_skia::PixmapMut<'_>,
+) {
+    let x0 = x.max(clip.x.round() as i32).max(0);
+    let y0 = y.max(clip.y.round() as i32).max(0);
+    let x1 = (x + width as i32)
+        .min((clip.x + clip.width).round() as i32)
+        .min(pixels.width() as i32);
+    let y1 = (y + height as i32)
+        .min((clip.y + clip.height).round() as i32)
+        .min(pixels.height() as i32);
+    if x0 >= x1 || y0 >= y1 || opacity == 0 {
+        return;
+    }
+
+    let stride = pixels.width() as usize * 4;
+    let pixels = pixels.data_mut();
+    let count = (x1 - x0) as usize * 4;
+    for row in y0..y1 {
+        let from = ((row - y) as usize * width as usize + (x0 - x) as usize) * 4;
+        let to = row as usize * stride + x0 as usize * 4;
+        let mask_row = &mask[from..from + count];
+        let target_row = &mut pixels[to..to + count];
+        for (coverage, target) in mask_row.chunks_exact(4).zip(target_row.chunks_exact_mut(4)) {
+            let [r, g, b] = [coverage[0], coverage[1], coverage[2]].map(u32::from);
+            let mut bgr = [b, g, r];
+            if target[3] != 255 {
+                bgr = [(r + g + b + 1) / 3; 3];
+                let alpha = bgr[0] * opacity >> 8;
+                target[3] = (alpha + (u32::from(target[3]) * (255 - alpha) + 127) / 255) as u8;
+            }
+            for channel in 0..3 {
+                let alpha = bgr[channel] * opacity >> 8;
+                let source = u32::from(color[channel]) * alpha;
+                let dest = u32::from(target[channel]) * (255 - alpha);
+                target[channel] = ((source + dest + 127) / 255) as u8;
+            }
+        }
+    }
+}
+
 /// Two premultiplied pixels mixed, `weight` / 256 of the way to `to`.
 #[inline(always)]
 fn lerp(from: u32, to: u32, weight: u32) -> u32 {
@@ -512,6 +564,30 @@ pub fn gradient(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subpixel_blends_rgb_coverage_into_bgra_within_the_clip() {
+        let mut bytes = [255; 12];
+        bytes[8..].fill(0);
+        let mut target =
+            tiny_skia::PixmapMut::from_bytes(&mut bytes, 3, 1).expect("pixmap");
+        let clip = Rectangle::new(
+            crate::core::Point::new(1.0, 0.0),
+            crate::core::Size::new(2.0, 1.0),
+        );
+        subpixel(
+            &[255, 128, 0, 0].repeat(3),
+            3,
+            1,
+            0,
+            0,
+            clip,
+            [0; 3],
+            256,
+            &mut target,
+        );
+        assert_eq!(bytes, [255, 255, 255, 255, 255, 127, 0, 255, 0, 0, 0, 128]);
+    }
 
     fn pixels(values: &[u32]) -> Vec<u8> {
         values.iter().flat_map(|value| value.to_le_bytes()).collect()

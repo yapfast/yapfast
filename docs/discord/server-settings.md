@@ -222,6 +222,26 @@ Discord's refusal shows in the form, in its words. GUILD_STICKERS_UPDATE
 keeps the open page current, keeping who uploaded each sticker, which it
 doesn't say.
 
+## Soundboard
+
+Soundboard lists the server's soundboard sounds from `GET
+/guilds/{id}/soundboard-sounds` with the slots left for the server's boost
+level (8, 24, 36 and 48 for levels 0 to 3), each sound's emoji, name and
+uploader. Manage Expressions edits or deletes any sound; Create
+Expressions uploads new sounds and edits or deletes its account's own.
+
+Upload Sound and the pencil open a dialog with the sound's name (2 to 32
+characters), volume slider (0% to 100%), optional Unicode emoji and, for new
+sounds, a file picker for MP3 or OGG files up to 512 KB. Upload encodes the
+audio as a data URI and sends `POST /guilds/{id}/soundboard-sounds`, Save sends
+`PATCH /guilds/{id}/soundboard-sounds/{sound}`, and the X asks first, as
+Discord's client does, then sends `DELETE /guilds/{id}/soundboard-sounds/{sound}`,
+stepping up for two-factor authentication if Discord asks.
+
+Unlike Discord's client, it neither plays a sound from its row nor trims or
+re-encodes a file: a clip longer than Discord allows goes up as it is, and
+Discord's refusal shows in the dialog.
+
 ## Members
 
 Members is Discord's Server Members page for a server that isn't a
@@ -282,7 +302,12 @@ then sends `PUT /guilds/{id}/incident-actions` with
 `invites_disabled_until` and `dms_disabled_until`, the same time that many
 hours on, or `null`, and `lockdown_duration_hours`. Invites are paused
 while the server's `incidents_data` says so, or it has `INVITES_DISABLED`;
-their rows dim. GUILD_UPDATE keeps it current. The questions Discord's
+their rows dim. GUILD_UPDATE keeps it current. The server's guild object
+from READY, GUILD_CREATE or GUILD_UPDATE carries both
+(`Server::invites_paused`), and for an account that may Manage Server
+its rail tooltip says "Invites paused for this server" under its name,
+as Discord's (module 347951); see
+[navigation](../client/navigation.md). The questions Discord's
 client asks after resuming go only to its analytics, and are left out.
 
 ## Safety Setup
@@ -449,6 +474,12 @@ To test either against the fake, `POST /_control/guild` makes "Server"
 Alice's; its comment says how.
 
 ## Channel settings
+
+A voice channel's Overview has a Region Override for members who can manage
+the channel; a stage channel's has none, as in Discord's client. It lists
+the server's regions that are neither deprecated nor hidden. Automatic lets Discord
+choose a region for the channel. Saving applies the selection to the channel
+for everyone.
 
 Edit channel, in a channel's or category's menu, opens its settings over
 the window, as Discord's client does (`application/channel_settings/`,

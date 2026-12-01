@@ -423,9 +423,27 @@ impl Shared {
         self.changed.notify_one();
     }
 
+    /// Tells a worker's frames that the window draws them at `width` by
+    /// `height` pixels, so it makes them no larger; a camera's feed is
+    /// made at its tile's size already.
+    fn want(&self, key: &str, width: f32, height: f32) {
+        let sources = self.sources.lock().expect("video sources");
+        if let Some((_, frames)) = sources.mapped.iter().find(|(id, _)| id == key) {
+            frames.want(width.ceil() as u32, height.ceil() as u32);
+        }
+    }
+
     /// A source's newest frame and its size.
     pub fn frame(&self, key: &str) -> Option<(Handle, (u32, u32))> {
         self.newest.lock().expect("video frames").get(key).cloned()
+    }
+
+    /// Whether frames are looked for from the source with this key.
+    #[cfg(test)]
+    pub fn looks_at(&self, key: &str) -> bool {
+        let sources = self.sources.lock().expect("video sources");
+        sources.mapped.iter().any(|(id, _)| id == key)
+            || sources.feeds.iter().any(|(id, _)| id == key)
     }
 
     /// Whether a source has a frame to show.
@@ -563,6 +581,8 @@ pub struct Video {
     /// The window's pixels to the app's units (the display's scale times
     /// the zoom), which frames are made in.
     scale: f32,
+    /// A large stream's zoom.
+    zoom: crate::media_zoom::StreamZoom,
 }
 
 impl Video {
@@ -574,6 +594,7 @@ impl Video {
             ground,
             corners: None,
             scale: 1.0,
+            zoom: crate::media_zoom::StreamZoom::default(),
         }
     }
 
@@ -586,6 +607,12 @@ impl Video {
 
     pub fn corners(mut self, radius: u32, behind: u32) -> Self {
         self.corners = Some((radius, behind));
+        self
+    }
+
+    /// Drawn closer, cut by its tile, its frames made larger to match.
+    pub fn zoom(mut self, zoom: crate::media_zoom::StreamZoom) -> Self {
+        self.zoom = zoom;
         self
     }
 }
@@ -677,6 +704,11 @@ impl<M> Widget<M, Theme, Renderer> for Video {
         // In the window's pixels, which the frame was made in.
         let pixels = self.scale;
         let (tile_width, tile_height) = (tile.width * pixels, tile.height * pixels);
+        // Closer, its frames are wanted larger; a stream's worker makes
+        // them no larger than the stream sends.
+        let zoom = self.zoom.scale();
+        self.shared
+            .want(&self.key, tile_width * zoom, tile_height * zoom);
         let (width, height) = (size.0.max(1) as f32, size.1.max(1) as f32);
         let mut scale = (tile_width / width).min(tile_height / height);
         // The core makes a camera's frame at the tile's size, rounded down
@@ -694,6 +726,16 @@ impl<M> Widget<M, Theme, Renderer> for Video {
             iced::Point::new(x, y),
             Size::new(drawn_width / pixels, drawn_height / pixels),
         );
+        // Closer, the part of it inside the tile.
+        let (picture, visible) = if self.zoom.zoomed() {
+            let picture = self.zoom.bounds(picture, tile);
+            let Some(visible) = picture.intersection(&tile) else {
+                return;
+            };
+            (picture, visible)
+        } else {
+            (picture, picture)
+        };
         // The bars only, so the frame's pixels are written once: the
         // software renderer fills every pixel it's given, each frame. A
         // bar as thin as the fraction of a pixel the picture comes up short
@@ -701,23 +743,23 @@ impl<M> Widget<M, Theme, Renderer> for Video {
         // whatever is behind the tile along that edge (a corner picture's
         // border, in the shade under its title).
         let bars = [
-            Rectangle::new(tile.position(), Size::new(tile.width, picture.y - tile.y)),
+            Rectangle::new(tile.position(), Size::new(tile.width, visible.y - tile.y)),
             Rectangle::new(
-                iced::Point::new(tile.x, picture.y + picture.height),
+                iced::Point::new(tile.x, visible.y + visible.height),
                 Size::new(
                     tile.width,
-                    tile.y + tile.height - picture.y - picture.height,
+                    tile.y + tile.height - visible.y - visible.height,
                 ),
             ),
             Rectangle::new(
-                iced::Point::new(tile.x, picture.y),
-                Size::new(picture.x - tile.x, picture.height),
+                iced::Point::new(tile.x, visible.y),
+                Size::new(visible.x - tile.x, visible.height),
             ),
             Rectangle::new(
-                iced::Point::new(picture.x + picture.width, picture.y),
+                iced::Point::new(visible.x + visible.width, visible.y),
                 Size::new(
-                    tile.x + tile.width - picture.x - picture.width,
-                    picture.height,
+                    tile.x + tile.width - visible.x - visible.width,
+                    visible.height,
                 ),
             ),
         ];
@@ -742,7 +784,7 @@ impl<M> Widget<M, Theme, Renderer> for Video {
                 snap: true,
             },
             picture,
-            picture,
+            visible,
         );
         if let Some((radius, behind)) = self.corners {
             let side = radius as f32;
