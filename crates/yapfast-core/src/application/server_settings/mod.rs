@@ -28,6 +28,7 @@ mod profile;
 mod role_input;
 mod roles;
 mod safety;
+mod soundboard;
 
 use audit_log::Known;
 pub use audit_log::{
@@ -54,6 +55,7 @@ pub use roles::{
     RolesPage,
 };
 pub use safety::{FILTER_ALL, HIGHEST_VERIFICATION, MfaRule, SafetyChoice, SafetyPage};
+pub use soundboard::{SOUND_NAME_LIMIT, SOUNDBOARD_SLOTS, SoundDraft, SoundInput, SoundboardPage};
 
 /// The settings of a Discord server, while they're open.
 #[derive(Clone, Debug)]
@@ -83,6 +85,7 @@ pub enum Page {
     BoostPerks(BoostPage),
     Emoji(Box<EmojiPage>),
     Stickers(Box<StickersPage>),
+    Soundboard(Box<SoundboardPage>),
     Members(Box<MembersPage>),
     Roles(Box<RolesPage>),
     Invites(Box<InvitesPage>),
@@ -135,6 +138,7 @@ impl ServerSettings {
             // Saved as they're made, as in Discord's client.
             Page::Emoji(_)
             | Page::Stickers(_)
+            | Page::Soundboard(_)
             | Page::Members(_)
             | Page::Invites(_)
             | Page::Safety(_)
@@ -149,6 +153,7 @@ impl ServerSettings {
             self.section,
             SettingsSection::Emoji
                 | SettingsSection::Stickers
+                | SettingsSection::Soundboard
                 | SettingsSection::Members
                 | SettingsSection::Invites
                 | SettingsSection::Safety
@@ -166,6 +171,7 @@ impl ServerSettings {
             | Page::BoostPerks(_)
             | Page::Emoji(_)
             | Page::Stickers(_)
+            | Page::Soundboard(_)
             | Page::Members(_)
             | Page::Invites(_)
             | Page::Safety(_)
@@ -200,7 +206,11 @@ impl Application {
         if self.may(server, Permission::ManageExpressions)
             || self.may(server, Permission::CreateExpressions)
         {
-            sections.extend([SettingsSection::Emoji, SettingsSection::Stickers]);
+            sections.extend([
+                SettingsSection::Emoji,
+                SettingsSection::Stickers,
+                SettingsSection::Soundboard,
+            ]);
         }
         // Discord's People.
         let moderates = [
@@ -861,6 +871,7 @@ impl Application {
             Some(
                 Page::Emoji(_)
                 | Page::Stickers(_)
+                | Page::Soundboard(_)
                 | Page::Members(_)
                 | Page::Invites(_)
                 | Page::Safety(_)
@@ -949,6 +960,7 @@ impl Application {
                 Page::Profile(_)
                 | Page::Emoji(_)
                 | Page::Stickers(_)
+                | Page::Soundboard(_)
                 | Page::Members(_)
                 | Page::Roles(_)
                 | Page::AuditLog(_)
@@ -1034,6 +1046,9 @@ impl Page {
             }
             (SettingsSection::Stickers, ServerSettingsPage::Stickers { stickers, settings }) => {
                 Self::Stickers(Box::new(StickersPage::new(stickers, settings)))
+            }
+            (SettingsSection::Soundboard, ServerSettingsPage::Soundboard { sounds, settings }) => {
+                Self::Soundboard(Box::new(SoundboardPage::new(sounds, settings)))
             }
             (SettingsSection::Roles, ServerSettingsPage::Roles(roles)) => {
                 Self::Roles(Box::new(RolesPage::new(roles)))

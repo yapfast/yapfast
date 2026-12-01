@@ -57,6 +57,7 @@ pub mod permission {
     pub const MANAGE_MESSAGES: u64 = 1 << 13;
     pub const VIEW_CHANNEL: u64 = 1 << 10;
     pub const SEND_MESSAGES: u64 = 1 << 11;
+    pub const ATTACH_FILES: u64 = 1 << 15;
     pub const READ_MESSAGE_HISTORY: u64 = 1 << 16;
     pub const MENTION_EVERYONE: u64 = 1 << 17;
     pub const VIEW_GUILD_ANALYTICS: u64 = 1 << 19;
@@ -167,6 +168,11 @@ pub struct Server {
     pub role_names: Arc<HashMap<String, String>>,
     /// The position and RGB colour of each coloured role, by id.
     pub role_colors: Arc<HashMap<String, (i64, u32)>>,
+    /// The second colour of each role whose name is a gradient (its
+    /// `colors.secondary_color`), by id: names run from the role's colour
+    /// to this one.
+    #[serde(default)]
+    pub role_gradients: Arc<HashMap<String, (u32, Option<u32>)>>,
     /// The address of the picture of each role that has one, which a member
     /// list draws by the role's name.
     #[serde(default)]
@@ -195,6 +201,22 @@ pub struct Server {
     /// [`crate::marked::MarkedServer::follows_only`].
     #[serde(default)]
     pub community: bool,
+    /// Server onboarding is active with prompts (`GUILD_ONBOARDING` and
+    /// `GUILD_ONBOARDING_HAS_PROMPTS`).
+    #[serde(default)]
+    pub onboarding: bool,
+    /// Membership verification / rules screening is enabled
+    /// (`MEMBER_VERIFICATION_GATE_ENABLED`).
+    #[serde(default)]
+    pub member_verification: bool,
+    /// Its invites are paused with no end, a feature it lists as
+    /// `INVITES_DISABLED`; see [`Server::invites_paused`].
+    #[serde(default)]
+    pub invites_disabled: bool,
+    /// When its invites resume, in Unix seconds, while its Security
+    /// Actions pause them for a while: its `incidents_data`.
+    #[serde(default)]
+    pub invites_paused_until: Option<u64>,
     /// The channel its rules are in, from `rules_channel_id`.
     #[serde(default)]
     pub rules_channel: Option<String>,
@@ -220,6 +242,12 @@ pub struct Server {
     /// would go on drawing icons the client doesn't.
     #[serde(default)]
     pub role_icons_allowed: bool,
+    /// Whether its roles' names may be gradients: the
+    /// `ENHANCED_ROLE_COLORS` feature, a boost perk. Discord's client draws
+    /// a role's second colour only while the server has it, and keeps the
+    /// colours on the role after it goes.
+    #[serde(default)]
+    pub role_gradients_allowed: bool,
     /// What its owner chose about the member list's Activity panel; see
     /// [`crate::activity_feed::shown_in`].
     pub activity_feed: Option<bool>,
@@ -379,6 +407,9 @@ pub struct Channel {
     /// A stage channel, among the voice channels, where no join sound plays.
     #[serde(default)]
     pub stage: bool,
+    /// The participant limit of a regular voice channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_limit: Option<std::num::NonZeroU8>,
     /// A media channel: a forum whose posts lead with pictures and videos.
     #[serde(default)]
     pub media: bool,
@@ -640,6 +671,18 @@ pub struct Private {
     pub spam: bool,
 }
 
+/// Sorts Discord snowflake ids numerically ascending (falling back to
+/// lexicographical order for non-numeric test ids) and removes duplicates.
+pub fn sort_snowflakes(ids: &mut Vec<String>) {
+    ids.sort_by(|a, b| match (a.parse::<u64>(), b.parse::<u64>()) {
+        (Ok(a), Ok(b)) => a.cmp(&b),
+        (Ok(_), Err(_)) => std::cmp::Ordering::Less,
+        (Err(_), Ok(_)) => std::cmp::Ordering::Greater,
+        (Err(_), Err(_)) => a.cmp(b),
+    });
+    ids.dedup();
+}
+
 /// A DM or group DM, or a message request, from a channel object.
 pub fn private_channel(channel: &Value) -> Option<Private> {
     let group = match channel["type"].as_u64() {
@@ -650,7 +693,7 @@ pub fn private_channel(channel: &Value) -> Option<Private> {
     let spam = channel["is_spam"] == true;
     let id = channel["id"].as_str()?.to_owned();
     // With deduplicated users, READY gives ids and lists the users apart.
-    let recipients = match channel["recipient_ids"].as_array() {
+    let mut recipients: Vec<String> = match channel["recipient_ids"].as_array() {
         Some(ids) => ids
             .iter()
             .filter_map(Value::as_str)
@@ -663,18 +706,22 @@ pub fn private_channel(channel: &Value) -> Option<Private> {
             .filter_map(|user| user["id"].as_str().map(str::to_owned))
             .collect(),
     };
+    sort_snowflakes(&mut recipients);
     Some(Private {
         group,
         name: channel["name"]
             .as_str()
             .filter(|name| !name.is_empty())
             .map(str::to_owned),
-        icon: channel["icon"].as_str().map(|hash| {
-            format!(
-                "{}/channel-icons/{id}/{hash}.png?size={PICTURE_SIZE}",
-                cdn()
-            )
-        }),
+        icon: channel["icon"]
+            .as_str()
+            .filter(|hash| !hash.is_empty())
+            .map(|hash| {
+                format!(
+                    "{}/channel-icons/{id}/{hash}.png?size={PICTURE_SIZE}",
+                    cdn()
+                )
+            }),
         recipients,
         owner: group
             .then(|| channel["owner_id"].as_str().map(str::to_owned))
@@ -818,6 +865,12 @@ impl Server {
     /// connecting to it.
     pub fn may_send(&self, channel: &Channel, user: &str, roles: &[String]) -> bool {
         self.roles.is_empty() || self.channel_permissions(channel, user, roles) & SEND_MESSAGES != 0
+    }
+
+    /// Whether `user`, holding `roles`, may attach files in `channel`.
+    pub fn may_attach(&self, channel: &Channel, user: &str, roles: &[String]) -> bool {
+        self.roles.is_empty()
+            || self.channel_permissions(channel, user, roles) & permission::ATTACH_FILES != 0
     }
 
     /// Whether `user`, holding `roles`, waits out `channel`'s slowmode
@@ -1209,6 +1262,17 @@ impl Server {
         owner == Some(me) || self.top_position(my_roles) > self.top_position(target_roles)
     }
 
+    /// When its paused invites resume, in Unix seconds, while they're
+    /// paused at `now`: by `INVITES_DISABLED`, which has no end
+    /// ([`u64::MAX`]), or by its Security Actions until a time to come, as
+    /// Discord's client asks (its module 347951).
+    pub fn invites_paused(&self, now: u64) -> Option<u64> {
+        if self.invites_disabled {
+            return Some(u64::MAX);
+        }
+        self.invites_paused_until.filter(|&until| until > now)
+    }
+
     /// Whether `me`, holding `my_roles`, may give `role` to someone or take
     /// it away: it takes [`permission::MANAGE_ROLES`] and a highest role
     /// above it, unless `me` owns the server. Nobody grants @everyone, a
@@ -1280,6 +1344,19 @@ impl Server {
                     Arc::make_mut(&mut self.role_colors).remove(&id);
                 }
             }
+            match value["colors"]["secondary_color"].as_u64() {
+                Some(color) => {
+                    // A third colour makes it holographic, as Discord calls it.
+                    let third = value["colors"]["tertiary_color"]
+                        .as_u64()
+                        .map(|third| third as u32);
+                    Arc::make_mut(&mut self.role_gradients)
+                        .insert(id.clone(), (color as u32, third));
+                }
+                None => {
+                    Arc::make_mut(&mut self.role_gradients).remove(&id);
+                }
+            }
             Arc::make_mut(&mut self.roles).insert(id, permissions);
         }
     }
@@ -1289,6 +1366,7 @@ impl Server {
         Arc::make_mut(&mut self.roles).remove(id);
         Arc::make_mut(&mut self.role_names).remove(id);
         Arc::make_mut(&mut self.role_colors).remove(id);
+        Arc::make_mut(&mut self.role_gradients).remove(id);
         Arc::make_mut(&mut self.role_icons).remove(id);
         Arc::make_mut(&mut self.role_positions).remove(id);
         Arc::make_mut(&mut self.mentionable_roles).remove(id);
@@ -1373,10 +1451,44 @@ impl Server {
             .max_by_key(|(position, _)| *position)
             .map(|(_, color)| *color)
     }
+
+    /// Where a member's name's gradient ends: the second colour of the
+    /// highest coloured role they have, when that role's name is a
+    /// gradient, as Discord's enhanced role colours draw it.
+    pub fn gradient(&self, roles: &[String]) -> Option<(u32, Option<u32>)> {
+        if !self.role_gradients_allowed {
+            return None;
+        }
+        let top = roles
+            .iter()
+            .filter_map(|role| Some((role, self.role_colors.get(role)?)))
+            .max_by_key(|(_, (position, _))| *position)?
+            .0;
+        self.role_gradients.get(top).copied()
+    }
 }
 
 pub fn user_id(ready: &Value) -> Option<&str> {
     ready["user"]["id"].as_str()
+}
+
+/// Who the account READY came for is, as the account switcher lists it.
+pub struct OwnAccount {
+    pub username: String,
+    pub name: String,
+    pub avatar: String,
+}
+
+/// The account READY came for, or none if READY doesn't say.
+pub fn own_account(ready: &Value) -> Option<OwnAccount> {
+    let user = &ready["user"];
+    let id = user["id"].as_str()?;
+    let username = user["username"].as_str()?;
+    Some(OwnAccount {
+        username: username.to_owned(),
+        name: display_name(user).unwrap_or(username).to_owned(),
+        avatar: avatar(id, user["avatar"].as_str()),
+    })
 }
 
 /// The login Discord refreshed this one to, which takes the place of the
@@ -1449,6 +1561,7 @@ pub fn server(guild: &Value) -> Option<Server> {
             Some(1 | 3)
         ),
         role_icons_allowed: premium_tier >= 2 || has("ROLE_ICONS"),
+        role_gradients_allowed: has("ENHANCED_ROLE_COLORS"),
         activity_feed: if has("ACTIVITY_FEED_ENABLED_BY_USER") {
             Some(true)
         } else if has("ACTIVITY_FEED_DISABLED_BY_USER") {
@@ -1479,6 +1592,17 @@ pub fn server(guild: &Value) -> Option<Server> {
         forwarding_disabled: has("FORWARDING_DISABLED"),
         verified: has("VERIFIED") || has("PARTNERED"),
         community: has("COMMUNITY"),
+        onboarding: has("GUILD_ONBOARDING") && has("GUILD_ONBOARDING_HAS_PROMPTS"),
+        member_verification: has("MEMBER_VERIFICATION_GATE_ENABLED"),
+        invites_disabled: has("INVITES_DISABLED"),
+        invites_paused_until: crate::server_settings::parse_incidents(
+            if guild["incidents_data"].is_null() {
+                &guild["properties"]["incidents_data"]
+            } else {
+                &guild["incidents_data"]
+            },
+        )
+        .0,
         rules_channel: guild["rules_channel_id"]
             .as_str()
             .or_else(|| guild["properties"]["rules_channel_id"].as_str())
@@ -1641,6 +1765,11 @@ fn parse_channel(channel: &Value) -> Option<Channel> {
         overwrites: Arc::new(overwrites(channel)),
         announcement: channel["type"].as_u64() == Some(GUILD_ANNOUNCEMENT),
         stage: channel["type"].as_u64() == Some(GUILD_STAGE_VOICE),
+        voice_limit: channel["user_limit"]
+            .as_u64()
+            .and_then(|limit| u8::try_from(limit).ok())
+            .and_then(std::num::NonZeroU8::new)
+            .filter(|_| !obfuscated && channel["type"].as_u64() == Some(GUILD_VOICE)),
         media: channel["type"].as_u64() == Some(GUILD_MEDIA),
         nsfw: channel["nsfw"].as_bool().unwrap_or(false),
         archive_after: channel["default_auto_archive_duration"]
@@ -1935,14 +2064,14 @@ mod tests {
                 "id": "10",
                 "properties": {"name": "Test", "icon": "abc"},
                 "channels": [
-                    {"id": "12", "name": "Second", "type": 2, "position": 2},
+                    {"id": "12", "name": "Second", "type": 2, "position": 2, "user_limit": 0},
                     {"id": "11", "name": "general", "type": 0, "position": 0},
-                    {"id": "13", "name": "Lounge", "type": 2, "position": 1},
+                    {"id": "13", "name": "Lounge", "type": 2, "position": 1, "user_limit": 4},
                 ],
             }],
         });
         assert_eq!(user_id(&ready), Some("1"));
-        let servers = servers(&ready);
+        let mut servers = servers(&ready);
         assert_eq!(servers[0].name, "Test");
         assert_eq!(
             servers[0].icon.as_deref(),
@@ -1954,6 +2083,79 @@ mod tests {
             .map(|c| c.name.as_str())
             .collect();
         assert_eq!(names, ["Lounge", "Second"]);
+        assert_eq!(servers[0].voice_channels[0].voice_limit.unwrap().get(), 4);
+        assert_eq!(servers[0].voice_channels[1].voice_limit, None);
+        servers[0].put_channel(
+            &json!({"id": "13", "name": "Lounge", "type": 2, "position": 1, "user_limit": 0}),
+        );
+        assert_eq!(servers[0].voice_channels[0].voice_limit, None);
+    }
+
+    /// A role whose name is a gradient gives its members' names the
+    /// second colour too, from the highest coloured role only.
+    #[test]
+    fn a_gradient_roles_second_colour_ends_its_members_names() {
+        let mut server = Server {
+            role_gradients_allowed: true,
+            ..Server::default()
+        };
+        server.put_role(&json!({"id": "1", "name": "Fade", "position": 5, "color": 0xff0000,
+            "colors": {"primary_color": 0xff0000, "secondary_color": 0x0000ff, "tertiary_color": null}}));
+        server.put_role(
+            &json!({"id": "2", "name": "Plain", "position": 9, "color": 0x00ff00,
+            "colors": {"primary_color": 0x00ff00, "secondary_color": null}}),
+        );
+        server.put_role(
+            &json!({"id": "3", "name": "Low", "position": 1, "color": 0x111111,
+            "colors": {"primary_color": 0x111111, "secondary_color": 0x222222}}),
+        );
+        let has = |roles: &[&str]| {
+            roles
+                .iter()
+                .map(|role| (*role).to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(server.gradient(&has(&["1"])), Some((0x0000ff, None)));
+        assert_eq!(server.color(&has(&["1"])), Some(0xff0000));
+        assert_eq!(
+            server.gradient(&has(&["1", "2"])),
+            None,
+            "the plain role is higher"
+        );
+        assert_eq!(server.gradient(&has(&["1", "3"])), Some((0x0000ff, None)));
+        server.put_role(&json!({"id": "4", "name": "Holo", "position": 20, "color": 0xa9c9ff,
+            "colors": {"primary_color": 0xa9c9ff, "secondary_color": 0xffbbec, "tertiary_color": 0xffc3a0}}));
+        assert_eq!(
+            server.gradient(&has(&["4"])),
+            Some((0xffbbec, Some(0xffc3a0))),
+            "holographic: a third colour"
+        );
+        // Without the server's ENHANCED_ROLE_COLORS the role's colours
+        // stay on it, but its name is the one colour, as in Discord's client.
+        server.role_gradients_allowed = false;
+        assert_eq!(server.gradient(&has(&["4"])), None, "the perk is gone");
+        server.role_gradients_allowed = true;
+        server.put_role(&json!({"id": "1", "name": "Fade", "position": 5, "color": 0xff0000}));
+        assert_eq!(server.gradient(&has(&["1"])), None, "made plain again");
+    }
+
+    /// A server's roles may be gradients only with ENHANCED_ROLE_COLORS.
+    #[test]
+    fn role_gradients_follow_the_servers_feature() {
+        let guild = |features: &[&str]| {
+            json!({
+                "id": "10",
+                "properties": {"name": "Test", "features": features},
+                "roles": [{"id": "20", "name": "Fade", "permissions": "0", "position": 2,
+                    "color": 0xff0000, "colors": {"primary_color": 0xff0000, "secondary_color": 0x0000ff}}],
+            })
+        };
+        let mine = ["20".to_owned()];
+        let plain = server(&guild(&[])).unwrap();
+        assert_eq!(plain.gradient(&mine), None);
+        assert_eq!(plain.color(&mine), Some(0xff0000));
+        let enhanced = server(&guild(&["ENHANCED_ROLE_COLORS"])).unwrap();
+        assert_eq!(enhanced.gradient(&mine), Some((0x0000ff, None)));
     }
 
     #[test]
@@ -2234,6 +2436,29 @@ mod tests {
     }
 
     #[test]
+    fn paused_invites_come_from_features_and_incidents() {
+        let paused = server(&json!({
+            "id": "10",
+            "properties": {
+                "name": "Test",
+                "incidents_data": {"invites_disabled_until": "2030-01-01T00:00:00+00:00"},
+            },
+        }))
+        .unwrap();
+        let until = 1_893_456_000;
+        assert_eq!(paused.invites_paused_until, Some(until));
+        assert_eq!(paused.invites_paused(until - 1), Some(until));
+        assert_eq!(paused.invites_paused(until), None, "resumed");
+        let disabled = server(&json!({
+            "id": "10", "properties": {"name": "Test", "features": ["INVITES_DISABLED"]},
+        }))
+        .unwrap();
+        assert_eq!(disabled.invites_paused(until), Some(u64::MAX), "no end");
+        let open = server(&json!({"id": "10", "properties": {"name": "Test"}})).unwrap();
+        assert_eq!(open.invites_paused(0), None);
+    }
+
+    #[test]
     fn slowmode_and_forwarding_follow_permissions_and_features() {
         use permission::{MANAGE_MESSAGES, READ_MESSAGE_HISTORY};
         let mut server = server(&json!({
@@ -2323,6 +2548,47 @@ mod tests {
         );
         server.my_timeout.as_mut().unwrap().user = "99".into();
         assert!(server.may_send(&general, "99", &[]), "nor the owner");
+    }
+
+    #[test]
+    fn may_attach_follows_attach_files_and_overwrites() {
+        use permission::{ATTACH_FILES, SEND_MESSAGES, VIEW_CHANNEL};
+        let parent = Channel {
+            id: "20".into(),
+            overwrites: vec![Overwrite {
+                id: "10".into(),
+                member: false,
+                allow: 0,
+                deny: ATTACH_FILES,
+            }]
+            .into(),
+            ..Default::default()
+        };
+        let allowed = Channel {
+            id: "21".into(),
+            ..Default::default()
+        };
+        let thread = Channel {
+            id: "30".into(),
+            parent: Some("20".into()),
+            thread: Some(Box::new(Thread::default())),
+            ..Default::default()
+        };
+        let server = Server {
+            id: "10".into(),
+            owner_id: Some("99".into()),
+            roles: HashMap::from([("10".to_owned(), VIEW_CHANNEL | SEND_MESSAGES | ATTACH_FILES)])
+                .into(),
+            text_channels: vec![parent.clone(), allowed.clone()],
+            ..Default::default()
+        };
+        assert!(server.may_attach(&allowed, "1", &[]));
+        assert!(!server.may_attach(&parent, "1", &[]));
+        assert!(
+            !server.may_attach(&thread, "1", &[]),
+            "a thread inherits its parent channel's overwrites"
+        );
+        assert!(server.may_attach(&parent, "99", &[]), "owner may attach");
     }
 
     #[test]
@@ -2599,5 +2865,23 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(dm.owner, None);
+    }
+
+    #[test]
+    fn a_group_dm_sorts_recipients_deterministically_by_snowflake() {
+        let from_ids = private_channel(&json!({
+            "id": "5", "type": 3, "icon": "", "recipient_ids": ["10", "2", "3", "2"],
+        }))
+        .unwrap();
+        assert_eq!(from_ids.recipients, ["2", "3", "10"]);
+        assert_eq!(from_ids.icon, None);
+
+        let from_users = private_channel(&json!({
+            "id": "5",
+            "type": 3,
+            "recipients": [{"id": "30"}, {"id": "5"}, {"id": "12"}],
+        }))
+        .unwrap();
+        assert_eq!(from_users.recipients, ["5", "12", "30"]);
     }
 }

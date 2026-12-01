@@ -82,6 +82,8 @@ pub struct Installed {
     content: content::Content,
     art: ThemeArt,
     layout: theme_layout::Layout,
+    /// Its `window` layer: how much of the desktop shows through.
+    window: Option<yapfast_core::themes::window::Window>,
 }
 
 impl Installed {
@@ -684,7 +686,7 @@ fn resolve_package(
         .map_err(|error| error.to_string())?;
     let palette = resolved_palette(&resolved);
     let shown = theme(&id, &palette);
-    let mut metrics = metrics(&resolved, layout.theme_performance, layout.reduce_motion);
+    let mut metrics = metrics(&resolved, layout.theme_performance, layout.reduced_motion());
     metrics.readable_text = layout.readable_text;
     let Loaded {
         types,
@@ -698,7 +700,7 @@ fn resolve_package(
         &palette,
         &package.options,
         &choices,
-        (layout.theme_performance, layout.reduce_motion),
+        (layout.theme_performance, layout.reduced_motion()),
         window,
     );
     metrics.types = types;
@@ -740,6 +742,7 @@ fn resolve_package(
         content: resolved.content,
         art,
         layout: resolved.layout,
+        window: resolved.window,
     })
 }
 
@@ -791,25 +794,25 @@ fn load(
 fn creator_font_bytes(file: &str) -> Option<&'static [u8]> {
     match file {
         "AtkinsonHyperlegibleNext-Regular.ttf" => Some(include_bytes!(
-            "../../../crates/yapfast-iced-kit/fonts/AtkinsonHyperlegibleNext-Regular.ttf"
+            "../../../assets/fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Regular.ttf"
         )),
         "DisplayName-Tempo.ttf" => Some(include_bytes!(
-            "../../../crates/yapfast-iced-kit/fonts/DisplayName-Tempo.ttf"
+            "../../../assets/fonts/display-names/DisplayName-Tempo.ttf"
         )),
         "DisplayName-Modern.ttf" => Some(include_bytes!(
-            "../../../crates/yapfast-iced-kit/fonts/DisplayName-Modern.ttf"
+            "../../../assets/fonts/display-names/DisplayName-Modern.ttf"
         )),
         "DisplayName-MonkeyBars.ttf" => Some(include_bytes!(
-            "../../../crates/yapfast-iced-kit/fonts/DisplayName-MonkeyBars.ttf"
+            "../../../assets/fonts/display-names/DisplayName-MonkeyBars.ttf"
         )),
         "DisplayName-Journal.ttf" => Some(include_bytes!(
-            "../../../crates/yapfast-iced-kit/fonts/DisplayName-Journal.ttf"
+            "../../../assets/fonts/display-names/DisplayName-Journal.ttf"
         )),
         "DisplayName-8Bit.ttf" => Some(include_bytes!(
-            "../../../crates/yapfast-iced-kit/fonts/DisplayName-8Bit.ttf"
+            "../../../assets/fonts/display-names/DisplayName-8Bit.ttf"
         )),
         "DisplayName-Mainframe.ttf" => Some(include_bytes!(
-            "../../../crates/yapfast-iced-kit/fonts/DisplayName-Mainframe.ttf"
+            "../../../assets/fonts/display-names/DisplayName-Mainframe.ttf"
         )),
         _ => None,
     }
@@ -1360,6 +1363,13 @@ impl Themes {
         palette::chosen(self.chosen.as_deref().or(Some(DEFAULT)), &self.custom).0
     }
 
+    pub fn chosen_name(&self) -> Option<&str> {
+        self.trial
+            .as_ref()
+            .map(|trial| trial.name.as_str())
+            .or_else(|| self.theme_name(self.chosen_id()))
+    }
+
     /// The theme Settings → Themes' Back action would restore, and its
     /// display name. A missing package or deleted custom theme is not
     /// offered, nor is the theme already shown.
@@ -1368,8 +1378,11 @@ impl Themes {
             .previous
             .as_deref()
             .filter(|previous| self.chosen.as_deref() != Some(*previous))?;
-        let name = self
-            .installed
+        Some((id, self.theme_name(id)?))
+    }
+
+    fn theme_name(&self, id: &str) -> Option<&str> {
+        self.installed
             .iter()
             .find(|installed| installed.id == id)
             .map(|installed| installed.name.as_str())
@@ -1379,8 +1392,7 @@ impl Themes {
                     .iter()
                     .find(|custom| custom.id == id)
                     .map(|custom| custom.name.as_str())
-            })?;
-        Some((id, name))
+            })
     }
 
     /// `id`'s theme, if it's one Yapfast has or the person made.
@@ -2194,6 +2206,11 @@ impl Themes {
             .art
             .card_tapes
             .get(&tile_art_key(tile, ArtSurface::Chat))
+    }
+
+    /// The theme's window look, if it sets one (`window` in its package).
+    pub fn window(&self, id: &str) -> Option<yapfast_core::themes::window::Window> {
+        self.package(id)?.window
     }
 
     pub fn package_layout(&self, id: &str) -> Option<&theme_layout::Layout> {
@@ -3320,11 +3337,18 @@ fn sounds(
         if let Some(sound) = slot.app_sound() {
             out.app.insert(sound, ThemedSound { samples, volume });
         } else if matches!(slot, media::SoundSlot::Ring | media::SoundSlot::Ringback) {
+            // Theme rings have always played in mono. Mix them when loading
+            // so the ringer can reuse the samples for every call.
+            let scale = |sample| (f32::from(sample) * volume).round() as i16;
             let scaled: Arc<[i16]> = samples[0]
+                .as_chunks::<2>()
+                .0
                 .iter()
-                .map(|sample| (f32::from(*sample) * volume).round() as i16)
-                .collect::<Vec<_>>()
-                .into();
+                .flat_map(|&[left, right]| {
+                    let mono = (i32::from(scale(left)) + i32::from(scale(right))) / 2;
+                    [mono as i16; 2]
+                })
+                .collect();
             out.rings.insert(slot, scaled);
         } else if slot.interface() {
             out.cues.insert(slot, SoundCue { samples, volume });
@@ -4172,7 +4196,7 @@ mod tests {
             &derived,
             |file| match file {
                 "DisplayName-Tempo.ttf" => Some(include_bytes!(
-                    "../../../crates/yapfast-iced-kit/fonts/DisplayName-Tempo.ttf"
+                    "../../../assets/fonts/display-names/DisplayName-Tempo.ttf"
                 )),
                 _ => None,
             },

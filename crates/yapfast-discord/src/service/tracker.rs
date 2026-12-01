@@ -10,8 +10,8 @@ use std::{
 use serde_json::Value;
 
 use super::{
-    Account, BlockedUser, Conversation, DO_NOT_DISTURB, Friend, FriendRequest, Live, Preview,
-    Snapshot, Status, VoiceMember, VoiceServer, marks::Published, now_ms, server,
+    Account, BlockedUser, Conversation, DO_NOT_DISTURB, Friend, FriendRequest, GroupMemberAvatar,
+    Live, Preview, Snapshot, Status, VoiceMember, VoiceServer, marks::Published, now_ms, server,
 };
 use crate::{
     activity::{self, Activities},
@@ -149,10 +149,14 @@ pub(super) struct Tracker {
     voice_started: Arc<HashMap<String, u64>>,
     /// Who the call's voice server says is connected, while in a call.
     heard: Option<Heard>,
-    /// The calls in DMs and group DMs, by channel id, with whom each rings.
-    calls: HashMap<String, Vec<String>>,
+    /// The ongoing calls in DMs and group DMs, by channel id.
+    calls: HashMap<String, PrivateCall>,
     /// This account's roles, by server id.
     my_roles: HashMap<String, Vec<String>>,
+    /// This account's `pending` flag per server (membership verification gate).
+    my_pending: HashMap<String, bool>,
+    /// This account's guild member `flags` per server (onboarding completion).
+    my_member_flags: HashMap<String, u64>,
     pub(super) unreads: Unreads,
     /// DMs and group DMs.
     private: Vec<Private>,
@@ -184,6 +188,8 @@ pub(super) struct Tracker {
     /// The settings' `status`, as Discord last sent it: what a change to the
     /// status, custom status or game sharing starts from.
     status_settings: Option<Arc<[u8]>>,
+    /// Per-server privacy restrictions from `PreloadedUserSettings.privacy`.
+    privacy: Arc<settings::PrivacySettings>,
     /// Whether Discord lets the account see age-restricted content, and
     /// whether its settings offer age-restricted commands in DMs.
     nsfw_allowed: bool,
@@ -235,6 +241,21 @@ fn premium_type(user: &Value) -> u8 {
         .unwrap_or_default()
 }
 
+#[derive(Default)]
+struct PrivateCall {
+    region: Option<Arc<str>>,
+    /// The region changed since the call began.
+    region_updated: bool,
+    ringing: Vec<String>,
+}
+
+impl PrivateCall {
+    /// The call's region once someone chose one, as Discord's client shows it.
+    fn chosen_region(&self) -> Option<&Arc<str>> {
+        self.region.as_ref().filter(|_| self.region_updated)
+    }
+}
+
 impl Tracker {
     pub(super) fn from_ready(me: String, ready: &Value, names: Arc<RwLock<Names>>) -> Self {
         let mut tracker = Self {
@@ -255,6 +276,8 @@ impl Tracker {
             heard: None,
             calls: HashMap::new(),
             my_roles: HashMap::new(),
+            my_pending: HashMap::new(),
+            my_member_flags: HashMap::new(),
             unreads: Unreads::from_ready(ready),
             private: Vec::new(),
             presences: HashMap::new(),
@@ -271,6 +294,7 @@ impl Tracker {
             // As in Discord's apps, until the settings say otherwise.
             show_game: true,
             status_settings: None,
+            privacy: Arc::default(),
             playing: None,
             here: Vec::new(),
             elsewhere: Vec::new(),
@@ -448,13 +472,24 @@ impl Tracker {
                 let Some(channel) = data["channel_id"].as_str() else {
                     return false;
                 };
-                let ringing = data["ringing"]
+                let known = self.calls.contains_key(channel);
+                let call = self.calls.entry(channel.to_owned()).or_default();
+                // Discord's client names the region only once someone has
+                // changed it during the call; until then it is Automatic.
+                let region = match data.get("region") {
+                    Some(region) => region.as_str().map(Arc::from),
+                    None => call.region.clone(),
+                };
+                call.region_updated = matches!(event, Event::CallUpdate)
+                    && known
+                    && (call.region_updated || call.region != region);
+                call.region = region;
+                call.ringing = data["ringing"]
                     .as_array()
                     .into_iter()
                     .flatten()
                     .filter_map(|user| user.as_str().map(str::to_owned))
                     .collect();
-                self.calls.insert(channel.to_owned(), ringing);
                 for state in data["voice_states"].as_array().into_iter().flatten() {
                     self.voice_state(PRIVATE, state, event);
                 }
@@ -618,11 +653,15 @@ impl Tracker {
                 known.premium_tier = update.premium_tier;
                 known.age_restricted = update.age_restricted;
                 known.role_icons_allowed = update.role_icons_allowed;
+                known.role_gradients_allowed = update.role_gradients_allowed;
                 known.mfa_level = update.mfa_level;
                 known.default_level = update.default_level;
                 known.forwarding_disabled = update.forwarding_disabled;
                 known.verified = update.verified;
                 known.community = update.community;
+                // Pausing invites or resuming them is a GUILD_UPDATE.
+                known.invites_disabled = update.invites_disabled;
+                known.invites_paused_until = update.invites_paused_until;
                 known.rules_channel = update.rules_channel;
                 known.afk_channel = update.afk_channel;
                 // A GUILD_UPDATE may leave these out; that isn't zero boosts.
@@ -691,6 +730,9 @@ impl Tracker {
                     }
                 } else {
                     self.servers.retain(|server| server.id != id);
+                    self.my_roles.remove(id);
+                    self.my_pending.remove(id);
+                    self.my_member_flags.remove(id);
                 }
                 let before = self.voice.len();
                 self.voice.retain(|(guild, _), _| guild != id);
@@ -729,8 +771,9 @@ impl Tracker {
                     return false;
                 };
                 private.recipients.retain(|known| known != user);
-                if *event == Event::ChannelRecipientAdd {
+                if *event == Event::ChannelRecipientAdd && user != self.me {
                     private.recipients.push(user.to_owned());
+                    ready::sort_snowflakes(&mut private.recipients);
                 }
                 true
             }
@@ -1265,9 +1308,10 @@ impl Tracker {
     /// Adds a DM or group DM from a channel object, learning the users it
     /// carries.
     fn put_private(&mut self, channel: &Value) {
-        let Some(private) = ready::private_channel(channel) else {
+        let Some(mut private) = ready::private_channel(channel) else {
             return;
         };
+        private.recipients.retain(|id| id != &self.me);
         for user in channel["recipients"].as_array().into_iter().flatten() {
             self.learn_user(user);
         }
@@ -1275,15 +1319,13 @@ impl Tracker {
         self.private.push(private);
     }
 
-    /// Whether the snapshot shows `user`'s presence: the DM list shows the
-    /// person of each one-to-one DM, and the friends list each friend.
+    /// Whether the snapshot shows `user`'s presence: the DM list shows
+    /// each person in a DM or group DM, and the friends list each friend.
     fn shows_presence(&self, user: Option<&str>) -> bool {
         self.friends
             .iter()
             .any(|friend| Some(friend.as_str()) == user)
-            || self.private.iter().any(|private| {
-                !private.group && private.recipients.first().map(String::as_str) == user
-            })
+            || user.is_some_and(|user| self.in_private(user))
     }
 
     /// Whether `user` is in a DM or group DM with this account.
@@ -1419,6 +1461,7 @@ impl Tracker {
                     group_icon: None,
                     role_icon: None,
                     boosting_since: None,
+                    color_end: None,
                 }
             })
             .collect();
@@ -1473,6 +1516,11 @@ impl Tracker {
         // Each change to the status settings starts from these, whole.
         if let Some(status) = settings::status_field(encoded) {
             self.status_settings = Some(status.into());
+        }
+        if let Some(privacy) = settings::read_privacy(encoded)
+            && *self.privacy != privacy
+        {
+            self.privacy = Arc::new(privacy);
         }
         let read = settings::read(encoded);
         if let Some(status) = read.status.filter(|status| !status.is_empty()) {
@@ -1807,6 +1855,7 @@ impl Tracker {
                     activities: known
                         .map(|known| known.activities.clone())
                         .unwrap_or_default(),
+                    style: names.style(None, user),
                 }
             })
             .collect();
@@ -1878,6 +1927,17 @@ impl Tracker {
         conversations
     }
 
+    /// Whether any other member of a group DM is actively online (desktop,
+    /// web, or mobile).
+    fn group_online(&self, private: &Private) -> bool {
+        private.group
+            && private.recipients.iter().any(|user| {
+                self.presences.get(user).is_some_and(|known| {
+                    matches!(known.presence, Presence::Online | Presence::Mobile)
+                })
+            })
+    }
+
     /// A fingerprint of all [`Self::conversation`] reads, found as it
     /// finds them, so the names it uses stay remembered.
     fn conversation_inputs(&self, private: &Private, marks: Marks, names: &Names) -> u64 {
@@ -1886,7 +1946,16 @@ impl Tracker {
         for user in &private.recipients {
             names.user_name(user).hash(&mut hasher);
         }
-        if let Some(user) = private.recipients.first() {
+        if private.group {
+            self.group_online(private).hash(&mut hasher);
+            if private.icon.is_none()
+                && let [first, second, ..] = private.recipients.as_slice()
+            {
+                for user in [first, second] {
+                    names.avatar_hash(user).hash(&mut hasher);
+                }
+            }
+        } else if let Some(user) = private.recipients.first() {
             (
                 names.avatar_hash(user),
                 self.nicknames.get(user),
@@ -1902,10 +1971,11 @@ impl Tracker {
             )
                 .hash(&mut hasher);
         }
-        let ringing = self.calls.get(&private.id);
-        ringing.is_some().hash(&mut hasher);
+        let call = self.calls.get(&private.id);
+        call.is_some().hash(&mut hasher);
+        call.and_then(PrivateCall::chosen_region).hash(&mut hasher);
         (self.unreads.last_message(&private.id) == 0).hash(&mut hasher);
-        for user in ringing.into_iter().flatten() {
+        for user in call.into_iter().flat_map(|call| &call.ringing) {
             (user, names.user_name(user), names.avatar_hash(user)).hash(&mut hasher);
         }
         if private.request {
@@ -1937,16 +2007,26 @@ impl Tracker {
                 .first()
                 .map(|user| names.avatar(None, user))
         };
-        let call = self.calls.contains_key(&private.id);
+        let group_avatars = if private.group
+            && private.icon.is_none()
+            && let [first, second, ..] = private.recipients.as_slice()
+        {
+            Some([first, second].map(|user| GroupMemberAvatar {
+                id: user.clone(),
+                name: name(user).to_owned(),
+                avatar: names.avatar(None, user),
+            }))
+        } else {
+            None
+        };
+        let call = self.calls.get(&private.id);
         let known = (!private.group)
             .then(|| private.recipients.first())
             .flatten()
             .and_then(|user| self.presences.get(user));
-        let ringing = self
-            .calls
-            .get(&private.id)
+        let ringing = call
             .into_iter()
-            .flatten()
+            .flat_map(|call| &call.ringing)
             .map(|user| VoiceMember {
                 joined: None,
                 user_id: user.clone(),
@@ -1960,6 +2040,8 @@ impl Tracker {
                 streaming: false,
                 video: false,
                 elsewhere: false,
+                style: names.style(None, user),
+                tag: names.server_tag(user).cloned(),
             })
             .collect();
         let preview = private
@@ -1970,6 +2052,7 @@ impl Tracker {
             id: private.id.clone(),
             name: title,
             avatar,
+            group_avatars,
             decoration: (!private.group)
                 .then(|| private.recipients.first())
                 .flatten()
@@ -2006,9 +2089,14 @@ impl Tracker {
             mentions: if private.request { 0 } else { mentions },
             last_read,
             muted,
-            call,
+            call: call.is_some(),
+            call_region: call.and_then(PrivateCall::chosen_region).cloned(),
             ringing,
-            presence: known.map(|known| known.presence),
+            presence: if private.group {
+                self.group_online(private).then_some(Presence::Online)
+            } else {
+                known.map(|known| known.presence)
+            },
             activity: known.and_then(|known| known.activity.clone()),
             activities: known
                 .map(|known| known.activities.clone())
@@ -2024,6 +2112,12 @@ impl Tracker {
             .or_else(|| member["user"]["id"].as_str());
         if user == Some(self.me.as_str()) {
             self.unreads.learn_own_member(guild, member);
+            if let Some(pending) = member["pending"].as_bool() {
+                self.my_pending.insert(guild.to_owned(), pending);
+            }
+            if let Some(flags) = member["flags"].as_u64() {
+                self.my_member_flags.insert(guild.to_owned(), flags);
+            }
         }
         if user == Some(self.me.as_str())
             && let Some(roles) = member["roles"].as_array()
@@ -2110,6 +2204,8 @@ impl Tracker {
                     video: entry.video,
                     elsewhere: *user == self.me && self.elsewhere(entry),
                     joined: entry.joined,
+                    style: names.style(server(guild), user),
+                    tag: names.server_tag(user).cloned(),
                 });
         }
         // Those connected to this account's call whom the gateway's voice
@@ -2141,6 +2237,8 @@ impl Tracker {
                         streaming: false,
                         video: false,
                         elsewhere: false,
+                        style: names.style(server(&heard.guild), user),
+                        tag: names.server_tag(user).cloned(),
                     });
             }
         }
@@ -2161,6 +2259,21 @@ impl Tracker {
         let now = now_ms();
         for server in &self.servers {
             let roles = self.my_roles.get(&server.id).map_or(&[][..], Vec::as_slice);
+            let owner = server.owner_id.as_deref() == Some(self.me.as_str());
+            let member_flags = self.my_member_flags.get(&server.id).copied();
+            let bypass = member_flags
+                .is_some_and(|flags| flags & crate::onboarding::BYPASSES_VERIFICATION != 0);
+            let pending =
+                !owner && !bypass && self.my_pending.get(&server.id).copied().unwrap_or(false);
+            // Discord's client takes a member back to onboarding only once
+            // it started (`STARTED_ONBOARDING`) and didn't finish: one who
+            // joined before the server turned onboarding on has neither.
+            let onboarding_needed = !owner
+                && server.onboarding
+                && member_flags.is_some_and(|flags| {
+                    flags & crate::onboarding::STARTED_ONBOARDING != 0
+                        && flags & crate::onboarding::COMPLETED_ONBOARDING == 0
+                });
             let timeout = names
                 .timed_out_until(&server.id, &self.me)
                 .filter(|until| *until > now);
@@ -2171,10 +2284,12 @@ impl Tracker {
             let last = last.filter(|last| {
                 Arc::ptr_eq(&last.source, server)
                     && last.listed.marks.roles == roles
+                    && last.listed.marks.pending == pending
+                    && last.listed.marks.onboarding_needed == onboarding_needed
                     && last.timeout == timeout
             });
-            // What the account may do stays while the server, its roles
-            // and its timeout do.
+            // What the account may do stays while the server, its roles,
+            // onboarding/verification state, and its timeout do.
             let listed = match last {
                 Some(last) => {
                     let MarkedServer { server, marks } = last.listed;
@@ -2199,7 +2314,15 @@ impl Tracker {
                         }),
                         None => server.clone(),
                     };
-                    let marks = ServerMarks::new(&server, &self.me, roles, &self.unreads, now);
+                    let marks = ServerMarks::new(
+                        &server,
+                        &self.me,
+                        roles,
+                        pending,
+                        onboarding_needed,
+                        &self.unreads,
+                        now,
+                    );
                     MarkedServer {
                         server,
                         marks: Arc::new(marks),
@@ -2253,6 +2376,7 @@ impl Tracker {
                 .filter(|custom| !custom.expired(now_ms())),
             show_game: self.show_game,
             status_settings: self.status_settings.clone(),
+            privacy: self.privacy.clone(),
             soundboard_volume: self.soundboard_volume,
             join_sounds: self.join_sounds.clone(),
             playing: self.playing.clone(),
@@ -2399,6 +2523,48 @@ mod tests {
                 "removed_voice_states": ["3"]}),
         );
         assert_eq!(users(&mut tracker), ["4"]);
+    }
+
+    /// Voice states carry no name style or tag: people in voice take
+    /// theirs from what the member list learned, a server's own style
+    /// over the account's, as their member rows do.
+    #[test]
+    fn voice_members_wear_their_tag_and_name_style() {
+        let ready = json!({
+            "user": {"id": "1", "username": "me"},
+            "guilds": [{"id": "10", "properties": {"name": "Test"}, "channels": [
+                {"id": "11", "name": "Lounge", "type": 2, "position": 0},
+            ]}],
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        tracker.apply(
+            &Event::ReadySupplemental,
+            &json!({
+                "guilds": [{"id": "10", "voice_states": [
+                    {"user_id": "2", "channel_id": "11"},
+                    {"user_id": "3", "channel_id": "11"},
+                ]}],
+                "merged_members": [[
+                    {"user_id": "2", "user": {
+                        "id": "2", "username": "ann", "global_name": "Ann",
+                        "primary_guild": {"identity_guild_id": "99", "identity_enabled": true, "tag": "GUYS"},
+                        "display_name_styles": {"font_id": 3, "effect_id": 2, "colors": [255]},
+                    }},
+                    {"user_id": "3", "user": {
+                        "id": "3", "username": "bob", "global_name": "Bob",
+                        "display_name_styles": {"font_id": 4, "effect_id": 1, "colors": [255]},
+                    }, "display_name_styles": {"font_id": 8, "effect_id": 3, "colors": [65280]}},
+                ]],
+            }),
+        );
+        let snapshot = tracker.snapshot();
+        let (ann, bob) = (&snapshot.voice["11"][0], &snapshot.voice["11"][1]);
+        assert_eq!(ann.tag.as_ref().map(|tag| &*tag.text), Some("GUYS"));
+        let style = ann.style.as_ref().expect("a name style");
+        assert_eq!((style.font, style.effect), (3, 2));
+        assert_eq!(bob.tag, None);
+        let style = bob.style.as_ref().expect("the server's style");
+        assert_eq!((style.font, style.effect), (8, 3), "the server's own wins");
     }
 
     #[test]
@@ -2651,6 +2817,63 @@ mod tests {
     }
 
     #[test]
+    fn tracks_onboarding_and_pending_verification_through_member_updates() {
+        let ready = json!({
+            "user": {"id": "1", "username": "me"},
+            "guilds": [{
+                "id": "10",
+                "owner_id": "99",
+                "properties": {
+                    "name": "Community",
+                    "features": ["COMMUNITY", "GUILD_ONBOARDING", "GUILD_ONBOARDING_HAS_PROMPTS", "MEMBER_VERIFICATION_GATE_ENABLED"]
+                }
+            }],
+            "merged_members": [[{
+                "user_id": "1",
+                "roles": [],
+                "pending": true,
+                "flags": crate::onboarding::STARTED_ONBOARDING
+            }]]
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        let first = tracker.snapshot();
+        assert!(first.servers[0].marks.pending);
+        assert!(first.servers[0].marks.onboarding_needed);
+
+        tracker.apply(
+            &Event::GuildMemberUpdate,
+            &json!({
+                "guild_id": "10",
+                "user": {"id": "1"},
+                "roles": ["20"],
+                "pending": false,
+                "flags": crate::onboarding::COMPLETED_ONBOARDING
+            }),
+        );
+        let updated = tracker.snapshot();
+        assert!(!updated.servers[0].marks.pending);
+        assert!(!updated.servers[0].marks.onboarding_needed);
+    }
+
+    #[test]
+    fn a_member_from_before_onboarding_is_not_sent_to_it() {
+        let ready = json!({
+            "user": {"id": "1", "username": "me"},
+            "guilds": [{
+                "id": "10",
+                "owner_id": "99",
+                "properties": {
+                    "name": "Community",
+                    "features": ["COMMUNITY", "GUILD_ONBOARDING", "GUILD_ONBOARDING_HAS_PROMPTS"]
+                }
+            }],
+            "merged_members": [[{"user_id": "1", "roles": [], "flags": 0}]]
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        assert!(!tracker.snapshot().servers[0].marks.onboarding_needed);
+    }
+
+    #[test]
     fn tells_a_server_mute_from_ones_own() {
         let ready = json!({"user": {"id": "1", "username": "me"}});
         let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
@@ -2749,6 +2972,8 @@ mod tests {
             .map(|person| (person.user_id.as_str(), person.name.as_str()))
             .collect();
         assert_eq!(ringing, [("1", "me")]);
+        // Automatic until someone changes the region, as Discord's client shows it.
+        assert!(snapshot.conversations[0].call_region.is_none());
 
         // Answering: this account joins, without a server, and stops ringing.
         tracker.apply(
@@ -2764,9 +2989,21 @@ mod tests {
         let snapshot = tracker.snapshot();
         assert_eq!(snapshot.voice["20"].len(), 2);
         assert!(snapshot.conversations[0].ringing.is_empty());
+        assert!(snapshot.conversations[0].call_region.is_none());
+
+        tracker.apply(
+            &Event::CallUpdate,
+            &json!({"channel_id": "20", "message_id": "30", "region": "us-east", "ringing": []}),
+        );
+        assert_eq!(
+            tracker.snapshot().conversations[0].call_region.as_deref(),
+            Some("us-east")
+        );
 
         tracker.apply(&Event::CallDelete, &json!({"channel_id": "20"}));
-        assert!(tracker.snapshot().voice.is_empty());
+        let snapshot = tracker.snapshot();
+        assert!(snapshot.voice.is_empty());
+        assert!(snapshot.conversations[0].call_region.is_none());
     }
 
     #[test]
@@ -2811,11 +3048,22 @@ mod tests {
             .iter()
             .find(|dm| dm.id == "30")
             .unwrap();
-        assert_eq!(group.presence, None, "a group has no one person");
-        // Someone with no one-to-one DM doesn't change the list.
-        assert!(!tracker.apply(
+        assert_eq!(group.presence, None, "idle does not mark a group online");
+        assert!(tracker.apply(
             &Event::PresenceUpdate,
             &json!({"user": {"id": "3"}, "status": "online"})
+        ));
+        let snapshot = tracker.snapshot();
+        let group = snapshot
+            .conversations
+            .iter()
+            .find(|dm| dm.id == "30")
+            .unwrap();
+        assert_eq!(group.presence, Some(Presence::Online));
+        // Someone with no DM or group DM doesn't change the list.
+        assert!(!tracker.apply(
+            &Event::PresenceUpdate,
+            &json!({"user": {"id": "4"}, "status": "online"})
         ));
     }
 
@@ -3994,5 +4242,136 @@ mod tests {
             &json!({"channel_id": "11", "message_id": "900", "mention_count": 0}),
         );
         assert_eq!(marks(&mut tracker), (false, 0, 900));
+    }
+
+    #[test]
+    fn group_dms_pick_sorted_member_pairs_keep_custom_icons_and_track_online_presence() {
+        let ready = json!({
+            "user": {"id": "1", "username": "me"},
+            "users": [
+                {"id": "2", "username": "ann", "global_name": "Ann", "avatar": "a2"},
+                {"id": "10", "username": "ten", "global_name": "Ten", "avatar": "a10"},
+                {"id": "30", "username": "bob", "global_name": "Bob", "avatar": "a30"},
+                {"id": "5", "username": "cy", "global_name": "Cy", "avatar": "a5"},
+            ],
+            "private_channels": [
+                {"id": "100", "type": 3, "name": "Two", "recipient_ids": ["2"]},
+                {"id": "101", "type": 3, "name": "Five", "recipient_ids": ["30", "10", "5", "2"]},
+                {"id": "102", "type": 3, "name": "Custom", "icon": "customhash", "recipient_ids": ["30", "10", "5"]},
+            ],
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        let snap = tracker.snapshot();
+        let dm = |id: &str| {
+            snap.conversations
+                .iter()
+                .find(|dm| dm.id == id)
+                .unwrap()
+                .clone()
+        };
+
+        // 2-member group DM (self + 1 recipient), no custom icon.
+        let two = dm("100");
+        assert!(two.group && two.people == 2);
+        assert_eq!(two.avatar, None);
+        assert_eq!(two.group_avatars, None);
+        assert_eq!(two.presence, None);
+
+        // >2-member group DM, no custom icon -> sorted snowflake pair ["2", "5"].
+        let five = dm("101");
+        assert!(five.group && five.people == 5);
+        assert_eq!(five.avatar, None);
+        let pair = five.group_avatars.as_ref().expect("two member avatars");
+        assert_eq!(pair[0].id, "2");
+        assert_eq!(pair[0].name, "Ann");
+        assert!(pair[0].avatar.ends_with("/avatars/2/a2.png?size=128"));
+        assert_eq!(pair[1].id, "5");
+        assert_eq!(pair[1].name, "Cy");
+        assert!(pair[1].avatar.ends_with("/avatars/5/a5.png?size=128"));
+
+        // Custom icon overrides fallback pair even with >2 members.
+        let custom = dm("102");
+        assert!(
+            custom
+                .avatar
+                .as_deref()
+                .is_some_and(|url| url.contains("/channel-icons/102/customhash.png"))
+        );
+        assert_eq!(custom.group_avatars, None);
+
+        // Mobile online counts as online (green dot) for group DMs; idle/dnd do not.
+        tracker.apply(
+            &Event::ReadySupplemental,
+            &json!({
+                "lazy_private_channels": [
+                    {"id": "103", "type": 3, "name": "Lazy", "recipient_ids": ["30", "5", "10"]}
+                ],
+                "merged_presences": {"friends": [], "guilds": [[
+                    {"user_id": "2", "status": "online", "client_status": {"mobile": "online"}},
+                    {"user_id": "10", "status": "dnd"},
+                ]]},
+            }),
+        );
+        let snap = tracker.snapshot();
+        let find = |id: &str| snap.conversations.iter().find(|dm| dm.id == id).unwrap();
+        assert_eq!(find("100").presence, Some(Presence::Online));
+        assert_eq!(find("101").presence, Some(Presence::Online));
+        assert_eq!(find("102").presence, None);
+        let lazy_pair = find("103").group_avatars.as_ref().unwrap();
+        assert_eq!(
+            [lazy_pair[0].id.as_str(), lazy_pair[1].id.as_str()],
+            ["5", "10"]
+        );
+
+        // Recipient add/remove updates sorted pair and falls back to 2-member when down to 1 other.
+        tracker.apply(
+            &Event::ChannelRecipientAdd,
+            &json!({"channel_id": "103", "user": {"id": "3", "username": "amy", "avatar": "a3"}}),
+        );
+        let snap = tracker.snapshot();
+        let lazy_pair = snap
+            .conversations
+            .iter()
+            .find(|dm| dm.id == "103")
+            .unwrap()
+            .group_avatars
+            .as_ref()
+            .unwrap();
+        assert_eq!(
+            [lazy_pair[0].id.as_str(), lazy_pair[1].id.as_str()],
+            ["3", "5"]
+        );
+
+        for gone in ["3", "5", "10"] {
+            tracker.apply(
+                &Event::ChannelRecipientRemove,
+                &json!({"channel_id": "103", "user": {"id": gone}}),
+            );
+        }
+        let snap = tracker.snapshot();
+        let lazy = snap.conversations.iter().find(|dm| dm.id == "103").unwrap();
+        assert_eq!(lazy.people, 2);
+        assert_eq!(lazy.group_avatars, None);
+
+        // CHANNEL_UPDATE setting or clearing custom icon toggles group_avatars.
+        tracker.apply(
+            &Event::ChannelUpdate,
+            &json!({"id": "101", "type": 3, "name": "Five", "icon": "newhash",
+                    "recipients": [{"id": "30"}, {"id": "5"}, {"id": "10"}, {"id": "2"}]}),
+        );
+        let snap = tracker.snapshot();
+        let five = snap.conversations.iter().find(|dm| dm.id == "101").unwrap();
+        assert!(five.avatar.as_deref().unwrap().contains("newhash"));
+        assert_eq!(five.group_avatars, None);
+
+        tracker.apply(
+            &Event::ChannelUpdate,
+            &json!({"id": "101", "type": 3, "name": "Five", "icon": null,
+                    "recipients": [{"id": "30"}, {"id": "5"}, {"id": "10"}, {"id": "2"}]}),
+        );
+        let snap = tracker.snapshot();
+        let five = snap.conversations.iter().find(|dm| dm.id == "101").unwrap();
+        assert_eq!(five.avatar, None);
+        assert!(five.group_avatars.is_some());
     }
 }

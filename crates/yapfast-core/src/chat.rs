@@ -22,10 +22,16 @@ pub const PREVIEW_HEIGHT: u32 = 400;
 pub const FOUND_PICTURES: usize = 4;
 /// How many of a channel's newest messages peeking at it shows.
 pub const PEEK_MESSAGES: usize = 6;
+/// How many of a channel's unread messages the inbox's Unreads tab shows,
+/// the oldest first, before its "View all unreads", as Discord's does.
+pub const INBOX_UNREADS: usize = 25;
 /// The image viewer shows pictures up to this size, so a full-size photo
 /// costs at most about 9 MiB while it's open.
 pub const VIEW_WIDTH: u32 = 1920;
 pub const VIEW_HEIGHT: u32 = 1200;
+pub const VIEW_AVATAR_SIDE: u32 = 512;
+/// A larger avatar used only by the image viewer, like the marked profile effects.
+pub const VIEW_AVATAR: &str = "#avatar-view";
 
 /// What someone is doing on Discord: a game, music, a stream or a Hang
 /// status, shared as the gateway parsed it.
@@ -63,6 +69,15 @@ pub use yapfast_discord::commands::CommandIndex;
 #[derive(Clone, Debug, PartialEq)]
 pub enum CommandIndex {}
 
+/// One of the two members shown on a group DM's fallback icon when it has no
+/// custom icon and more than two members.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct GroupAvatar {
+    pub id: String,
+    pub name: String,
+    pub avatar: String,
+}
+
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct ChatRoom {
     pub id: String,
@@ -73,6 +88,8 @@ pub struct ChatRoom {
     pub name: String,
     pub direct: bool,
     pub voice: bool,
+    /// Maximum participants in a capped Discord voice channel.
+    pub voice_limit: Option<std::num::NonZeroU8>,
     pub encrypted: bool,
     pub members: u64,
     pub unread: u64,
@@ -92,6 +109,9 @@ pub struct ChatRoom {
     /// Readable, but this account may not send here, such as a Discord
     /// announcement channel.
     pub read_only: bool,
+    /// Whether this account may attach files here, which a Discord channel
+    /// decides by Attach Files.
+    pub can_attach: bool,
     /// What reacting this account may do here, which a Discord channel
     /// decides apart from sending: a read-only channel may still take
     /// reactions.
@@ -120,11 +140,16 @@ pub struct ChatRoom {
     pub people: Vec<VoicePerson>,
     /// Whom a Discord DM call here is ringing, other than this account.
     pub ringing: Vec<VoicePerson>,
+    /// The region of the ongoing Discord DM call.
+    pub call_region: Option<Arc<str>>,
     /// A Discord DM call here is ringing this account.
     pub incoming: bool,
     /// The address of a Discord DM's picture: the other person's avatar or
     /// the group's icon. See [`DiscordCommand::Pictures`].
     pub avatar: Option<String>,
+    /// When a group DM has no custom icon and more than two members, the two
+    /// members whose overlapping avatars form its fallback icon.
+    pub group_avatars: Option<[GroupAvatar; 2]>,
     /// The address of the decoration the other person in a one-to-one DM
     /// wears around their avatar, their nameplate, and how they draw their
     /// name.
@@ -301,6 +326,8 @@ pub struct Friend {
     /// When they became friends, in Unix milliseconds; written out only for
     /// the profile on screen.
     pub since: Option<u64>,
+    /// How they draw their name, on Discord.
+    pub style: Option<Arc<NameStyle>>,
 }
 
 /// A file waiting in the composer to go with the next message.
@@ -511,6 +538,10 @@ pub struct VoicePerson {
     /// When Yapfast saw them join the call, in Unix seconds; none for those
     /// already in it when it started.
     pub joined: Option<u64>,
+    /// How they draw their name in the call's server, or everywhere, and
+    /// the server tag they wear by it, on Discord.
+    pub style: Option<Arc<NameStyle>>,
+    pub tag: Option<ServerTag>,
 }
 
 #[derive(Clone, Default, PartialEq, Eq, Hash)]
@@ -537,6 +568,12 @@ pub struct ChatServer {
     /// A Discord Community server, whose channel list opens Browse
     /// Channels.
     pub community: bool,
+    /// Server onboarding is enabled with prompts (`GUILD_ONBOARDING_HAS_PROMPTS`).
+    pub onboarding: bool,
+    /// This account has not yet completed the server's onboarding prompts.
+    pub onboarding_needed: bool,
+    /// This account is still pending membership verification (rules gate).
+    pub pending_verification: bool,
     /// The room id of its inactive (AFK) voice channel, which the rail
     /// leaves out of who is in voice, as Discord's server list does.
     pub afk_channel: Option<String>,
@@ -547,6 +584,11 @@ pub struct ChatServer {
     pub banner: Option<String>,
     /// Verified or partnered, which its name carries a tick for.
     pub verified: bool,
+    /// When its paused invites resume, in Unix seconds ([`u64::MAX`] for
+    /// no end), for an account that may Manage Server, which its rail
+    /// tooltip tells while they're paused, as Discord's does. None for
+    /// anyone else, or invites that aren't paused.
+    pub invites_paused_until: Option<u64>,
     /// Its scheduled events that haven't ended, soonest first, which its
     /// channel list counts in an "N Events" row.
     pub events: Vec<ServerEvent>,
@@ -556,6 +598,9 @@ pub struct ChatServer {
     /// Its boost level, 1 to 3, which its header shows as a badge; none
     /// below level 1.
     pub premium_tier: Option<u8>,
+    /// How many boosts it has, whether or not its progress bar shows,
+    /// which the Server Boosts row's dialog counts.
+    pub boost_count: u32,
 }
 
 /// A Discord server's scheduled event, as its events list shows it.
@@ -647,6 +692,9 @@ pub enum Permission {
     /// Create scheduled events, as Discord's client asks before showing its
     /// Events row: managing them all isn't enough on its own.
     CreateEvents,
+    /// Administrator, which Discord's client asks before showing its
+    /// Server Boosts row.
+    Administrator,
 }
 
 /// Which messages notify, in a Discord server or channel.
@@ -672,6 +720,26 @@ pub struct Notifications {
     /// The level that applies when `level` is none, as a menu's subtitle
     /// shows it.
     pub inherited: NotifyLevel,
+}
+
+/// Effective privacy settings for one Discord server (true = allowed).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ServerPrivacy {
+    pub direct_messages: bool,
+    pub message_requests: bool,
+    pub activity_status: bool,
+    pub activity_joining: bool,
+}
+
+impl Default for ServerPrivacy {
+    fn default() -> Self {
+        Self {
+            direct_messages: true,
+            message_requests: true,
+            activity_status: true,
+            activity_joining: true,
+        }
+    }
 }
 
 /// How a Discord server notifies this account, and its switches.
@@ -711,6 +779,13 @@ pub enum ChannelKind {
     Category,
 }
 
+/// A voice datacenter Discord offers for manual selection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VoiceRegion {
+    pub id: String,
+    pub name: String,
+}
+
 /// What a Discord channel's dialog sets: its name, and for a text channel
 /// its topic, how many seconds its slowmode makes each person wait between
 /// messages, and whether it's age-restricted.
@@ -720,6 +795,9 @@ pub struct ChannelSettings {
     pub topic: String,
     pub slowmode: u32,
     pub nsfw: bool,
+    pub rtc_region: Option<String>,
+    pub voice_regions: Arc<[VoiceRegion]>,
+    pub voice_regions_unavailable: bool,
 }
 
 /// A folder of servers on the rail, as Discord's server list keeps them.
@@ -1152,8 +1230,10 @@ pub struct ChatMember {
     pub role_icon: Option<Arc<str>>,
     /// Whether they're around; Matrix members have no presence here.
     pub presence: Option<Presence>,
-    /// The RGB colour of their name, from their highest coloured Discord role.
+    /// The RGB colour of their name, from their highest coloured Discord role,
+    /// and where its gradient ends when that role's name is one.
     pub color: Option<u32>,
+    pub color_end: Option<(u32, Option<u32>)>,
     /// Their custom status, else what they're doing, from Discord, and
     /// what they're doing in full.
     pub activity: Option<String>,
@@ -1397,6 +1477,14 @@ pub struct SearchHit {
     /// A thread it's in that isn't listed, as Discord sent it with the
     /// results: its name, and its channel's room id.
     pub thread: Option<(String, Option<String>)>,
+}
+
+/// A room's unread messages, as the inbox's Unreads tab shows them: the
+/// oldest first, and whether more came after them than it shows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UnreadPage {
+    pub messages: Vec<ChatMessage>,
+    pub more: bool,
 }
 
 /// What a request for this account's recent mentions asks Discord for, as
@@ -1819,6 +1907,9 @@ pub struct Attachment {
     /// A video that plays in place of its picture, which is its poster:
     /// [`Command::PlayVideo`].
     pub video: bool,
+    /// A sound file, such as an MP3 or a WAV, that plays in its card as a
+    /// video without pictures: [`Command::PlayVideo`].
+    pub audio: bool,
     /// A GIF that can be a favourite: a linked one, or an attached `.gif`.
     pub gif: Option<Gif>,
     /// Its address on the web, which Copy Link and Open Link give, and from
@@ -1856,8 +1947,14 @@ pub struct Video {
     pub item: String,
     /// Its attachment's index in the item's attachments.
     pub index: usize,
+    /// A sound file, which has no pictures: its time comes as `played_ms`
+    /// rather than with its frames.
+    pub audio: bool,
     /// Its pictures, while it plays.
     pub frames: Option<Arc<crate::frames::Frames>>,
+    /// How far a sound file has played, in milliseconds, as its worker
+    /// says a few times a second.
+    pub played_ms: Option<u64>,
     /// How long it plays, once the file says.
     pub duration_ms: Option<u64>,
     /// Its pictures' full width and height, once its file opens.
@@ -2053,6 +2150,17 @@ pub enum ButtonStyle {
     Premium,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ForwardOrigin {
+    /// The conversation the original message was sent in (its room id).
+    pub room: String,
+    /// The original message's timeline item (`d:{id}` on Discord).
+    pub item: String,
+    /// When the original message was sent, in seconds since the Unix epoch;
+    /// zero when unknown.
+    pub timestamp: u64,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChatMessage {
     /// Stable row key across the local echo and its remote event.
@@ -2081,15 +2189,26 @@ pub struct ChatMessage {
     /// The RGB colour of the author's name, from their highest coloured
     /// Discord role.
     pub color: Option<u32>,
+    /// The author's role colour's second colour, and its third for a
+    /// holographic one, when it is a gradient.
+    pub color_end: Option<(u32, Option<u32>)>,
     /// The author is a Discord bot or webhook.
     pub bot: bool,
     /// The server tag the author wears by their name, on Discord.
     pub tag: Option<ServerTag>,
     /// Forwarded on Discord: its body, files and embeds are the original's.
     pub forwarded: bool,
+    /// Where a forwarded message came from, when known, so the timeline can
+    /// show its source and jump to the original.
+    pub forward_origin: Option<ForwardOrigin>,
     /// The author joined the server in the last week, which Discord marks
     /// by their name as a new member.
     pub new_member: bool,
+    /// When the author's Discord timeout ends, in Unix milliseconds, for an
+    /// account that may time them out: Moderate Members and a higher role,
+    /// as Discord's client asks before it marks their name with a clock.
+    /// None for anyone else; it may have ended since.
+    pub author_timed_out_until: Option<u64>,
     pub body: String,
     /// The body is Markdown source whose sender also sent formatting.
     pub formatted: bool,
@@ -2564,6 +2683,10 @@ pub struct Sticker {
     /// This account may use it where it is looking: another server's sticker
     /// or Discord's own needs Nitro, which the picker marks with a lock.
     pub usable: bool,
+    /// What its search matches besides the name: a server sticker's related
+    /// emoji's name. A pack sticker's keywords are kept too, which Discord's
+    /// search doesn't match.
+    pub tags: String,
 }
 
 /// Stickers the picker lists under one heading: a server's own, or one of
@@ -2574,6 +2697,8 @@ pub struct StickerCollection {
     pub id: String,
     pub name: String,
     pub stickers: Vec<Sticker>,
+    /// A pack's cover sticker's id, whose picture is the pack's on the rail.
+    pub cover: String,
 }
 
 /// How often a Discord server or channel was used: in all, and when lately,
@@ -2595,6 +2720,10 @@ pub struct DiscordEmojis {
     pub used: Option<Vec<(String, PlaceUses)>>,
     /// Those it reacts with, which its clients count apart.
     pub reactions: Option<Vec<(String, PlaceUses)>>,
+    /// The favourite stickers' ids, in the order the account favourited them.
+    pub sticker_favorites: Option<Vec<String>>,
+    /// The stickers it uses, by id.
+    pub stickers_used: Option<Vec<(String, PlaceUses)>>,
 }
 
 /// A favourite GIF, as Discord's settings keep it.
@@ -2697,6 +2826,80 @@ pub struct JoinedServer {
     /// Whether the server asks new members to fill in its form, such as
     /// accepting its rules, before they may talk.
     pub form: bool,
+}
+
+/// What Discord returned for a server's onboarding and/or membership
+/// verification flow.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OnboardingData {
+    pub prompts: Vec<OnboardingPrompt>,
+    pub responses: Vec<String>,
+    pub verification: Option<VerificationForm>,
+}
+
+/// One onboarding question presented by a server.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OnboardingPrompt {
+    pub id: String,
+    pub title: String,
+    pub single_select: bool,
+    pub required: bool,
+    pub in_onboarding: bool,
+    pub options: Vec<OnboardingOption>,
+}
+
+/// One selectable answer to an [`OnboardingPrompt`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OnboardingOption {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub emoji: Option<ShownEmoji>,
+}
+
+/// A server's membership verification / rules screening form.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct VerificationForm {
+    pub version: Option<String>,
+    pub description: Option<String>,
+    pub fields: Vec<VerificationField>,
+}
+
+/// One field of a server's membership verification form.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerificationField {
+    pub kind: VerificationKind,
+    pub label: String,
+    pub required: bool,
+    pub values: Vec<String>,
+    pub choices: Vec<String>,
+    pub answer: Option<VerificationAnswer>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VerificationKind {
+    Terms,
+    TextInput,
+    Paragraph,
+    MultipleChoice,
+    Other(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VerificationAnswer {
+    Terms(bool),
+    Text(String),
+    Choice(usize),
+}
+
+/// Onboarding answers sent back to Discord when submitting.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OnboardingSubmission {
+    pub responses: Vec<String>,
+    pub prompts_seen: Vec<(String, u64)>,
+    pub responses_seen: Vec<(String, u64)>,
+    /// True when updating existing answers (`PUT`) rather than initial onboarding (`POST`).
+    pub update: bool,
 }
 
 /// What a Discord server's scheduled event shows from its link.
@@ -2938,6 +3141,9 @@ pub enum DiscordCommand {
     /// Keep these as the account's favourite emoji, in place of the old: each
     /// a custom emoji's id or a Unicode emoji's Discord name.
     SetFavoriteEmojis(Vec<String>),
+    /// Keep these as the account's favourite stickers, in place of the old,
+    /// by id.
+    SetFavoriteStickers(Vec<String>),
     /// Download a GIF's picture and decode it to fit `width` by `height`;
     /// [`Event::GifPicture`] follows. A favourite's comes from a thumbnail
     /// kept on disk, made the first time.
@@ -2957,10 +3163,14 @@ pub enum DiscordCommand {
         url: String,
     },
     /// Post sticker `id` in `room` as a message of its own, as Discord's
-    /// client does; the gateway shows it.
+    /// client does, as a reply to timeline item `reply` when the composer
+    /// replies to one (`quiet_reply`: without notifying its author); the
+    /// gateway shows it.
     SendSticker {
         room: String,
         id: String,
+        reply: Option<String>,
+        quiet_reply: bool,
     },
     /// The members of a Discord role in the room's server, as far as they're known;
     /// [`Event::RoleMembers`] follows.
@@ -2978,6 +3188,13 @@ pub enum DiscordCommand {
     AnswerRequest {
         room: String,
         accept: bool,
+    },
+    /// Load the regions offered for private calls.
+    CallRegions,
+    /// Change the region of an ongoing private call.
+    SetCallRegion {
+        room: String,
+        region: String,
     },
     /// Decline a Discord DM call ringing this account.
     DeclineCall {
@@ -3040,17 +3257,28 @@ pub enum DiscordCommand {
     Peek {
         room: String,
     },
+    /// A Discord DM's or channel's unread messages, for the inbox's
+    /// Unreads tab: the oldest [`INBOX_UNREADS`] after `after`, the last
+    /// item read there, or its newest that many without one;
+    /// [`Event::Unreads`] follows. Nothing is opened, read or kept.
+    Unreads {
+        room: String,
+        after: Option<String>,
+    },
     /// This account's recent mentions, the newest first, of the kinds and
     /// from the server the query asks for: Discord's Mentions inbox;
     /// [`Event::RecentMentions`] follows.
     RecentMentions(MentionsQuery),
     /// A page of a Discord server channel's threads, by its room id, as its
-    /// list of threads shows them: the archived ones from the `offset`th,
-    /// or with a `query`, those of any kind whose name it finds.
+    /// list of threads or forum shows them: the archived ones from the
+    /// `offset`th, or with a `query`, those of any kind whose name it finds;
+    /// in a forum, those with some of its `tags`, or all with `match_all`.
     /// [`Event::Threads`] follows.
     Threads {
         room: String,
         query: Option<String>,
+        tags: Vec<String>,
+        match_all: bool,
         offset: u32,
     },
     /// The list of threads closed: forget what it found.
@@ -3087,6 +3315,20 @@ pub enum DiscordCommand {
         body: String,
         files: Vec<OutgoingFile>,
     },
+    /// Load a Discord server's onboarding prompts and/or membership
+    /// verification form; [`Event::OnboardingLoaded`] follows.
+    LoadOnboarding {
+        server: String,
+        prompts: bool,
+        verification: bool,
+    },
+    /// Submit onboarding answers and/or membership verification form for a
+    /// Discord server; [`Event::OnboardingSubmitted`] follows.
+    SubmitOnboarding {
+        server: String,
+        onboarding: Option<Box<OnboardingSubmission>>,
+        verification: Option<Box<VerificationForm>>,
+    },
     /// Look for messages a search box's `query`, filters and all, finds: in
     /// a Discord DM, by its room id, or a server, by its server id; a page
     /// in `sort`'s order from the `offset`th found. [`Event::Found`]
@@ -3114,6 +3356,14 @@ pub enum DiscordCommand {
     /// back as [`Event::Error`].
     Notifications {
         place: String,
+        change: NotificationChange,
+    },
+    /// Make the same change to the notification settings of several Discord
+    /// servers, by their server ids, in one request, as a rail folder's menu
+    /// does for its servers. Snapshots show it once Discord confirms it; a
+    /// failure comes back as [`Event::Error`].
+    FolderNotifications {
+        servers: Vec<String>,
         change: NotificationChange,
     },
     /// Mark a Discord channel, by its room id, unread after the message
@@ -3255,6 +3505,7 @@ pub enum DiscordCommand {
     /// dialog; [`Event::ChannelLoaded`] follows.
     ChannelSettings {
         room: String,
+        voice: bool,
     },
     /// Change a Discord channel's or category's settings, or delete it;
     /// [`Event::ChannelSaved`] follows.
@@ -3262,6 +3513,7 @@ pub enum DiscordCommand {
         room: String,
         kind: ChannelKind,
         settings: Box<ChannelSettings>,
+        change_region: bool,
     },
     DeleteChannel {
         room: String,
@@ -3281,6 +3533,12 @@ pub enum DiscordCommand {
     /// Leave a Discord server, by its server id; [`Event::Left`] follows.
     LeaveServer {
         server: String,
+    },
+    /// Save a Discord server's privacy settings (DMs, message requests,
+    /// activity status, activity joining); [`Event::ServerPrivacySaved`] follows.
+    SetServerPrivacy {
+        server: String,
+        privacy: ServerPrivacy,
     },
     /// Leave a Discord group DM, by its room id, telling its other members
     /// or not; [`Event::Left`] follows, and its CHANNEL_DELETE takes it out
@@ -3353,10 +3611,26 @@ pub enum DiscordCommand {
         since: Option<u64>,
         show_idle: bool,
     },
-    /// Connect the Discord account that was just linked.
+    /// Connect the Discord account that is active on this device, in place
+    /// of the one running: after linking another, which becomes the active
+    /// one. [`Event::DiscordAccounts`] follows.
     Start,
-    /// Forget the linked Discord account on this device, ending its session
-    /// on Discord; [`Event::DiscordUnlinked`] follows.
+    /// Make the linked Discord account with this id the active one and
+    /// connect it in place of the one running; [`Event::DiscordSwitched`]
+    /// and [`Event::DiscordAccounts`] follow, or [`Event::Error`] when it
+    /// can't.
+    SwitchAccount(String),
+    /// Forget the linked Discord account with this id on this device, ending
+    /// its session on Discord if Yapfast's QR login made it.
+    /// [`Event::DiscordAccounts`] follows; so does [`Event::DiscordSwitched`]
+    /// when it was the active one and another takes its place, or
+    /// [`Event::DiscordUnlinked`] when it was the last, then
+    /// [`Event::DiscordSessionKept`] for a pasted token.
+    RemoveAccount(String),
+    /// Forget every linked Discord account on this device, ending the
+    /// running one's session on Discord if Yapfast's QR login made it;
+    /// [`Event::DiscordUnlinked`] follows, then [`Event::DiscordSessionKept`]
+    /// for a pasted token.
     Unlink,
     /// Change a member of a Discord server, by its server id; a nickname,
     /// a timeout, a kick or a ban answers with [`Event::PersonSaved`], and
@@ -3371,12 +3645,15 @@ pub enum DiscordCommand {
     /// the effect it names as [`Event::ProfileEffect`] when `effect` asks
     /// for it; without, the shop isn't asked what the effect is made of.
     /// Its frame comes with it, or as [`Event::ProfileFrame`] the first time,
-    /// when `frame` asks for it.
+    /// when `frame` asks for it. The levels of its badges come as
+    /// [`Event::BadgeLevels`] when `badges` asks for them; without, they
+    /// aren't asked for.
     Profile {
         room: String,
         user: String,
         effect: bool,
         frame: bool,
+        badges: bool,
     },
     /// Download server icons and avatars by address. Each that arrives comes
     /// back as [`Event::Picture`]; one that fails doesn't.
@@ -3507,6 +3784,17 @@ pub enum DiscordCommand {
         /// bigger.
         action: Box<StickerAction>,
     },
+    /// What Soundboard in Server Settings asks of Discord;
+    /// [`Event::SoundboardChanged`] follows.
+    SoundboardAdmin {
+        server: String,
+        action: Box<SoundAction>,
+    },
+    /// Read an MP3 or OGG file chosen for a new server soundboard sound;
+    /// [`Event::ServerSoundFile`] follows.
+    ServerSoundFile {
+        path: PathBuf,
+    },
 }
 
 /// What Emoji asks of Discord. Each is followed by the server's emoji
@@ -3548,6 +3836,47 @@ pub struct StickerForm {
     pub name: String,
     pub tags: String,
     pub description: String,
+}
+
+/// What Soundboard in Server Settings asks of Discord.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SoundAction {
+    Upload {
+        form: SoundForm,
+        file: PickedSound,
+    },
+    Edit {
+        id: String,
+        form: SoundForm,
+        emoji_id: Option<String>,
+    },
+    Delete(String),
+}
+
+/// A soundboard sound's editable fields: name (2-32 chars), volume percentage
+/// (0-100), and optional emoji name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SoundForm {
+    pub name: String,
+    pub volume_pct: u8,
+    pub emoji_name: Option<String>,
+}
+
+impl Default for SoundForm {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            volume_pct: 100,
+            emoji_name: None,
+        }
+    }
+}
+
+/// An MP3 or OGG file validated and encoded as a data URI for upload.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PickedSound {
+    pub data_uri: String,
+    pub size: usize,
 }
 
 /// Which members Members asks Discord for: those named like `text`, in an
@@ -3650,6 +3979,7 @@ pub enum SettingsSection {
     BoostPerks,
     Emoji,
     Stickers,
+    Soundboard,
     Members,
     Roles,
     Invites,
@@ -3703,6 +4033,10 @@ pub enum ServerSettingsPage {
     },
     Stickers {
         stickers: Vec<ServerSticker>,
+        settings: GuildSettings,
+    },
+    Soundboard {
+        sounds: Vec<ServerSound>,
         settings: GuildSettings,
     },
 }
@@ -3922,6 +4256,19 @@ pub struct ServerSticker {
     pub user: Option<RoleMember>,
     /// Its picture's address; none for Lottie, which isn't drawn.
     pub picture: Option<String>,
+}
+
+/// A server's soundboard sound, as Soundboard in Server Settings lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServerSound {
+    pub id: String,
+    pub form: SoundForm,
+    pub emoji_id: Option<String>,
+    /// Its custom emoji's picture, when it has one.
+    pub emoji_picture: Option<String>,
+    pub available: bool,
+    pub user_id: Option<String>,
+    pub user: Option<RoleMember>,
 }
 
 /// An invite to a Discord server, as Invites lists it.
@@ -4448,13 +4795,33 @@ pub enum Event {
     SoundCatalog(Result<Arc<[crate::voice::SoundGroup]>, String>),
     /// Whether [`DiscordCommand::SetJoinSound`] changed it, or why not.
     JoinSoundSet(Result<(), String>),
-    /// [`DiscordCommand::Unlink`] forgot the account.
+    /// [`DiscordCommand::Unlink`] forgot the account, or
+    /// [`DiscordCommand::RemoveAccount`] forgot the last one.
     DiscordUnlinked,
+    /// The Discord accounts linked on this device, and which is active. Sent
+    /// when Yapfast starts with any, and after each change to them.
+    DiscordAccounts {
+        accounts: Vec<DiscordAccount>,
+        /// The active account's id; empty when none is linked.
+        active: String,
+    },
+    /// The active Discord account is another now: what Yapfast showed of the
+    /// one before belongs to it no longer.
+    DiscordSwitched,
+    /// The account just unlinked, or signed out of, with none left, was
+    /// linked with a pasted token, or before Yapfast kept how, so its session
+    /// stays signed in: a pasted token's is the app or browser it came from.
+    DiscordSessionKept,
     /// [`DiscordCommand::Peek`]'s messages, oldest first, or why they didn't
     /// come.
     Peeked {
         room: String,
         result: Result<Vec<ChatMessage>, String>,
+    },
+    /// [`DiscordCommand::Unreads`]'s messages, or why they didn't come.
+    Unreads {
+        room: String,
+        result: Result<UnreadPage, String>,
     },
     /// [`DiscordCommand::Pins`]'s messages, the latest pinned first, or why
     /// they didn't come.
@@ -4485,6 +4852,7 @@ pub enum Event {
     Threads {
         room: String,
         query: Option<String>,
+        tags: Vec<String>,
         offset: u32,
         result: Result<(Vec<ListedThread>, bool), String>,
         /// In a forum, its posts' first messages.
@@ -4513,6 +4881,7 @@ pub enum Event {
     /// The group [`DiscordCommand::AddToGroup`] made or added to, by room id,
     /// or why it couldn't.
     GroupChanged(Result<String, String>),
+    CallRegions(Result<Vec<VoiceRegion>, String>),
     /// A Discord channel's settings [`DiscordCommand::ChannelSettings`]
     /// asked for, by its room id, or why they didn't come.
     ChannelLoaded {
@@ -4687,6 +5056,20 @@ pub enum Event {
         server: String,
         stickers: Vec<ServerSticker>,
     },
+    /// What Soundboard in Server Settings asked of Discord, and the server's
+    /// sounds after it.
+    SoundboardChanged {
+        server: String,
+        form: bool,
+        result: Result<(), String>,
+        sounds: Option<Vec<ServerSound>>,
+    },
+    /// The audio file [`DiscordCommand::ServerSoundFile`] read, or why it was
+    /// refused.
+    ServerSoundFile {
+        path: PathBuf,
+        result: Result<PickedSound, String>,
+    },
     /// Whether Discord lifted a user's ban, or why not.
     Unbanned {
         server: String,
@@ -4723,6 +5106,11 @@ pub enum Event {
     /// server or room id, or why not.
     Left {
         place: String,
+        result: Result<(), String>,
+    },
+    /// Whether a Discord server's privacy settings were saved, or why not.
+    ServerPrivacySaved {
+        server: String,
         result: Result<(), String>,
     },
     /// Whether Discord deleted a server, or why not.
@@ -4770,6 +5158,16 @@ pub enum Event {
     ServerJoined {
         code: String,
         result: Result<JoinedServer, String>,
+    },
+    /// What [`DiscordCommand::LoadOnboarding`] fetched for `server`.
+    OnboardingLoaded {
+        server: String,
+        result: Result<OnboardingData, String>,
+    },
+    /// Whether [`DiscordCommand::SubmitOnboarding`] succeeded for `server`.
+    OnboardingSubmitted {
+        server: String,
+        result: Result<(), String>,
     },
     /// What the scheduled event [`DiscordCommand::ResolveEvent`] looked
     /// up by its id shows, or why Discord showed nothing.
@@ -5411,6 +5809,37 @@ pub fn can_restore(root: &std::path::Path) -> bool {
     }
 }
 
+/// A Discord account linked on this device, as the account switcher lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiscordAccount {
+    /// Discord's id for the account, or an id of Yapfast's own for a login
+    /// that hasn't said whose it is yet.
+    pub id: String,
+    /// The account's username, which is empty until it has connected once.
+    pub username: String,
+    /// The name it shows, which is the username when it has none.
+    pub name: String,
+    /// The address of its picture, if it has one; see [`DiscordCommand::Pictures`].
+    pub avatar: Option<String>,
+}
+
+impl DiscordAccount {
+    /// What the switcher calls the account: its username, as Discord lists
+    /// accounts, else its name. An account that hasn't said either yet is
+    /// shown by its user id, and as "Account" when it hasn't even one, so a
+    /// row is never blank.
+    pub fn label(&self) -> &str {
+        [self.username.as_str(), self.name.as_str()]
+            .into_iter()
+            .find(|label| !label.is_empty())
+            .or_else(|| {
+                Some(self.id.as_str())
+                    .filter(|id| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()))
+            })
+            .unwrap_or("Account")
+    }
+}
+
 /// A new message that should notify the person, by their notification settings on its
 /// network.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -5521,6 +5950,8 @@ pub async fn run(
     if let Some(error) = &discord_error {
         let _ = events.send(Event::Error(error.clone()));
     }
+    #[cfg(feature = "discord")]
+    send_discord_accounts(&events);
     #[cfg(not(feature = "matrix"))]
     let _ = events.send(Event::Connected {
         user: "Discord".into(),
@@ -5575,31 +6006,88 @@ pub async fn run(
                 #[cfg(feature = "discord")]
                 Route::Discord => match command {
                     Command::Discord(DiscordCommand::Start) => {
-                        if discord.is_none() {
-                            // Linking saved the login just before.
-                            let started = crate::discord_text::Chat::start().and_then(|started| {
-                                started.ok_or_else(|| anyhow::anyhow!("its login wasn't saved"))
-                            });
-                            match started {
-                                Ok(started) => {
-                                    discord = Some(started);
+                        // Linking saved the login and made it the active one.
+                        let replacing = discord.is_some();
+                        connect_discord(&mut discord, &mut discord_error, &linked, &voice, &events);
+                        if replacing {
+                            let _ = events.send(Event::DiscordSwitched);
+                        }
+                        send_discord_accounts(&events);
+                    }
+                    Command::Discord(DiscordCommand::SwitchAccount(id)) => {
+                        match yapfast_discord::token::switch(&id) {
+                            Ok(()) => {
+                                connect_discord(
+                                    &mut discord,
+                                    &mut discord_error,
+                                    &linked,
+                                    &voice,
+                                    &events,
+                                );
+                                let _ = events.send(Event::DiscordSwitched);
+                            }
+                            Err(error) => {
+                                tracing::warn!(%error, "could not switch the Discord account");
+                                let _ = events.send(Event::Error(
+                                    "Could not switch to that Discord account.".into(),
+                                ));
+                            }
+                        }
+                        send_discord_accounts(&events);
+                    }
+                    Command::Discord(DiscordCommand::RemoveAccount(id)) => {
+                        let active = yapfast_discord::token::listing()
+                            .ok()
+                            .and_then(|listing| listing.active);
+                        if active.as_deref() == Some(id.as_str()) {
+                            // Its session ends, if Yapfast's QR login made it, and
+                            // the next account, if any, takes its place.
+                            let kept = stop_discord(&mut discord, &linked, &voice, true);
+                            let remaining = yapfast_discord::token::forget_account(&id);
+                            match remaining {
+                                Ok(Some(_)) => {
+                                    connect_discord(
+                                        &mut discord,
+                                        &mut discord_error,
+                                        &linked,
+                                        &voice,
+                                        &events,
+                                    );
+                                    let _ = events.send(Event::DiscordSwitched);
+                                }
+                                Ok(None) => {
                                     discord_error = None;
+                                    let _ = events.send(Event::DiscordUnlinked);
+                                    if kept {
+                                        let _ = events.send(Event::DiscordSessionKept);
+                                    }
                                 }
                                 Err(error) => {
-                                    let error = discord_failed(&error);
-                                    let _ = events.send(Event::Error(error.clone()));
-                                    discord_error = Some(error);
+                                    tracing::warn!(%error, "could not forget the Discord login");
+                                    let _ = events.send(Event::Error(
+                                        "Could not log out of that Discord account.".into(),
+                                    ));
                                 }
                             }
-                            linked.send_replace(
-                                discord.as_ref().map(crate::discord_text::Chat::service),
-                            );
+                        } else {
+                            end_other_session(&id);
+                            if let Err(error) = yapfast_discord::token::forget_account(&id) {
+                                tracing::warn!(%error, "could not forget the Discord login");
+                                let _ = events.send(Event::Error(
+                                    "Could not log out of that Discord account.".into(),
+                                ));
+                            }
                         }
+                        send_discord_accounts(&events);
                     }
                     Command::Discord(DiscordCommand::Unlink) => {
-                        unlink_discord(&mut discord, &linked, &voice);
+                        let kept = unlink_discord(&mut discord, &linked, &voice);
                         discord_error = None;
                         let _ = events.send(Event::DiscordUnlinked);
+                        if kept {
+                            let _ = events.send(Event::DiscordSessionKept);
+                        }
+                        send_discord_accounts(&events);
                     }
                     command => match discord.as_mut() {
                         Some(discord) => discord.command(command, &events),
@@ -5621,9 +6109,40 @@ pub async fn run(
                 #[cfg(not(feature = "matrix"))]
                 Route::Matrix => {
                     if let Command::Logout = command {
+                        // Only the active account logs out; another one, if
+                        // linked, takes its place.
                         #[cfg(feature = "discord")]
-                        unlink_discord(&mut discord, &linked, &voice);
+                        let mut kept = false;
+                        #[cfg(feature = "discord")]
+                        {
+                            let active = yapfast_discord::token::listing()
+                                .ok()
+                                .and_then(|listing| listing.active);
+                            if let Some(active) = active {
+                                kept = stop_discord(&mut discord, &linked, &voice, true);
+                                if matches!(
+                                    yapfast_discord::token::forget_account(&active),
+                                    Ok(Some(_))
+                                ) {
+                                    connect_discord(
+                                        &mut discord,
+                                        &mut discord_error,
+                                        &linked,
+                                        &voice,
+                                        &events,
+                                    );
+                                    let _ = events.send(Event::DiscordSwitched);
+                                    send_discord_accounts(&events);
+                                    continue;
+                                }
+                            }
+                        }
                         let _ = events.send(Event::LoggedOut);
+                        // After the reset, for the sign-in screen to say.
+                        #[cfg(feature = "discord")]
+                        if kept {
+                            let _ = events.send(Event::DiscordSessionKept);
+                        }
                         break;
                     }
                 }
@@ -5658,14 +6177,76 @@ fn discord_failed(error: &anyhow::Error) -> String {
     format!("Discord couldn't start: {error}")
 }
 
-/// Forgets the linked Discord account on this device: leaves its call, ends
-/// its session on Discord, and stops it.
+/// Connects the active Discord account in place of the one running, which
+/// is stopped first so that what it kept goes to disk before the next one
+/// takes its files. Why it couldn't connect answers the commands that need it.
 #[cfg(feature = "discord")]
-fn unlink_discord(
+fn connect_discord(
+    discord: &mut Option<crate::discord_text::Chat>,
+    discord_error: &mut Option<String>,
+    linked: &tokio::sync::watch::Sender<Option<yapfast_discord::service::Discord>>,
+    voice: &voice::Controller,
+    events: &UnboundedSender<Event>,
+) {
+    stop_discord(discord, linked, voice, false);
+    let started = crate::discord_text::Chat::start()
+        .and_then(|started| started.ok_or_else(|| anyhow::anyhow!("its login wasn't saved")));
+    match started {
+        Ok(started) => {
+            *discord = Some(started);
+            *discord_error = None;
+        }
+        Err(error) => {
+            let error = discord_failed(&error);
+            let _ = events.send(Event::Error(error.clone()));
+            *discord_error = Some(error);
+        }
+    }
+    linked.send_replace(discord.as_ref().map(crate::discord_text::Chat::service));
+}
+
+/// Says which Discord accounts are linked, and which is active.
+#[cfg(feature = "discord")]
+fn send_discord_accounts(events: &UnboundedSender<Event>) {
+    let listing = match yapfast_discord::token::listing() {
+        Ok(listing) => listing,
+        Err(error) => {
+            tracing::warn!(%error, "could not list the Discord accounts");
+            return;
+        }
+    };
+    let accounts = listing
+        .accounts
+        .into_iter()
+        .map(|account| DiscordAccount {
+            avatar: Some(account.avatar).filter(|avatar| !avatar.is_empty()),
+            id: account.id,
+            name: if account.name.is_empty() {
+                account.username.clone()
+            } else {
+                account.name
+            },
+            username: account.username,
+        })
+        .collect();
+    let _ = events.send(Event::DiscordAccounts {
+        accounts,
+        active: listing.active.unwrap_or_default(),
+    });
+}
+
+/// Stops the running Discord account, the active one: leaves its call and,
+/// with `log_out`, ends its session on Discord if Yapfast's QR login made
+/// it. A pasted token's session is the app or browser it came from, which
+/// stays signed in; says whether it was one. Called before the account is
+/// forgotten, which takes how it was linked.
+#[cfg(feature = "discord")]
+fn stop_discord(
     discord: &mut Option<crate::discord_text::Chat>,
     linked: &tokio::sync::watch::Sender<Option<yapfast_discord::service::Discord>>,
     voice: &voice::Controller,
-) {
+    log_out: bool,
+) -> bool {
     if voice
         .states
         .borrow()
@@ -5676,20 +6257,64 @@ fn unlink_discord(
         voice.command(voice::Command::Leave);
     }
     linked.send_replace(None);
-    if let Some(chat) = discord.take() {
-        let service = chat.service();
-        tokio::spawn(async move {
-            if let Err(error) = service.logout().await {
-                tracing::warn!(
-                    error = format!("{error:#}"),
-                    "could not end the Discord session"
-                );
-            }
-        });
+    let Some(chat) = discord.take() else {
+        return false;
+    };
+    if !log_out {
+        return false;
     }
+    let origin = yapfast_discord::token::origin();
+    let service = chat.service();
+    tokio::spawn(async move {
+        if let Err(error) = service.sign_out(origin).await {
+            tracing::warn!(
+                error = format!("{error:#}"),
+                "could not end the Discord session"
+            );
+        }
+    });
+    !origin.ends_session()
+}
+
+/// Ends the session on Discord of a linked account that isn't running, if
+/// Yapfast's QR login made it; a pasted token's stays, as the running one's
+/// does.
+#[cfg(feature = "discord")]
+fn end_other_session(id: &str) {
+    if !yapfast_discord::token::origin_of(id).ends_session() {
+        return;
+    }
+    let Ok(token) = yapfast_discord::token::token_of(id) else {
+        return;
+    };
+    tokio::spawn(async move {
+        let ended = match yapfast_discord::api::Api::new(token) {
+            Ok(api) => api.logout().await,
+            Err(error) => Err(error),
+        };
+        if let Err(error) = ended {
+            tracing::warn!(
+                error = format!("{error:#}"),
+                "could not end the Discord session"
+            );
+        }
+    });
+}
+
+/// Forgets every linked Discord account on this device: leaves the call,
+/// ends the running session on Discord if Yapfast's QR login made it, and
+/// stops it; says whether that session stays, as [`stop_discord`] does.
+#[cfg(feature = "discord")]
+fn unlink_discord(
+    discord: &mut Option<crate::discord_text::Chat>,
+    linked: &tokio::sync::watch::Sender<Option<yapfast_discord::service::Discord>>,
+    voice: &voice::Controller,
+) -> bool {
+    let kept = stop_discord(discord, linked, voice, true);
     if let Err(error) = yapfast_discord::token::forget() {
         tracing::warn!(%error, "could not forget the Discord login");
     }
+    kept
 }
 
 #[cfg(test)]

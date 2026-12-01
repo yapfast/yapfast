@@ -81,6 +81,11 @@ pub struct VoiceMember {
     /// When this session saw them join the channel, in Unix seconds; none
     /// for those already there when it started.
     pub joined: Option<u64>,
+    /// The display name style they draw their name with in the call's
+    /// server, or everywhere, and the server tag they wear by it, as their
+    /// member row has them: voice states carry neither.
+    pub style: Option<crate::collectibles::Style>,
+    pub tag: Option<crate::message::Tag>,
 }
 
 /// The linked account, as Discord shows it outside any server.
@@ -120,13 +125,27 @@ pub struct Account {
     pub nsfw_commands_in_dms: bool,
 }
 
+/// One of the two members shown on a group DM's fallback icon when it has no
+/// custom icon and more than two members.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct GroupMemberAvatar {
+    pub id: String,
+    pub name: String,
+    pub avatar: String,
+}
+
 /// A DM or group DM, as the DM list shows it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Conversation {
     pub id: String,
     pub name: String,
-    /// The other person's avatar in a DM, or a group DM's icon.
+    /// The other person's avatar in a DM, or a group DM's custom icon.
     pub avatar: Option<String>,
+    /// When a group DM has no custom icon and more than two members, the first
+    /// two other members (sorted by user id) whose avatars layer to form its
+    /// fallback icon.
+    #[serde(default)]
+    pub group_avatars: Option<[GroupMemberAvatar; 2]>,
     /// The decoration the other person in a DM wears around their avatar.
     #[serde(default)]
     pub decoration: Option<Arc<str>>,
@@ -170,6 +189,8 @@ pub struct Conversation {
     pub muted: bool,
     /// A call is going on here. Who is in it is in [`Snapshot::voice`].
     pub call: bool,
+    #[serde(skip)]
+    pub call_region: Option<Arc<str>>,
     /// Whom Discord is ringing for the call, this account perhaps among them.
     #[serde(skip)]
     pub ringing: Vec<VoiceMember>,
@@ -245,6 +266,9 @@ pub struct Friend {
     pub activity: Option<String>,
     #[serde(skip)]
     pub activities: crate::activity::Activities,
+    /// Their display name style, as `Names` knows it.
+    #[serde(skip)]
+    pub style: Option<crate::collectibles::Style>,
 }
 
 /// Someone this account can start a DM with.
@@ -425,6 +449,9 @@ pub struct Snapshot {
     /// READY sends it again.
     #[serde(skip)]
     pub status_settings: Option<Arc<[u8]>>,
+    /// Per-server privacy restriction lists from `PreloadedUserSettings.privacy`.
+    #[serde(default)]
+    pub privacy: Arc<settings::PrivacySettings>,
     /// The game this account shows it plays now.
     #[serde(skip)]
     pub playing: Option<Arc<crate::own_activity::Playing>>,
@@ -835,6 +862,17 @@ enum Request {
     },
 }
 
+/// A voice server region available for manual selection.
+#[derive(Clone, Debug, serde::Deserialize, PartialEq, Eq)]
+pub struct VoiceRegion {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    deprecated: bool,
+    #[serde(default)]
+    hidden: bool,
+}
+
 /// What a channel's dialog edits; see [`Discord::channel_settings`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChannelSettings {
@@ -842,6 +880,7 @@ pub struct ChannelSettings {
     pub topic: String,
     pub slowmode: u32,
     pub nsfw: bool,
+    pub rtc_region: Option<String>,
 }
 
 impl ChannelSettings {
@@ -854,6 +893,7 @@ impl ChannelSettings {
                 .and_then(|seconds| u32::try_from(seconds).ok())
                 .unwrap_or_default(),
             nsfw: channel["nsfw"].as_bool().unwrap_or(false),
+            rtc_region: channel["rtc_region"].as_str().map(str::to_owned),
         }
     }
 }
@@ -1537,6 +1577,36 @@ impl Discord {
         let mut messages = self.learn_authors(guild, &values).await;
         messages.sort_by_key(Message::order);
         Ok(messages)
+    }
+
+    /// A channel's unread messages for the inbox, oldest first: the oldest
+    /// `limit` after the message `after` (the last one read), or its newest
+    /// `limit` without one; and whether more are unread than those. A
+    /// server's channel, or with [`PRIVATE`] a DM. It reads nothing, and
+    /// keeps nothing of them but their authors' names.
+    pub async fn unreads(
+        &self,
+        guild: &str,
+        channel: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<(Vec<Message>, bool)> {
+        // One more than shown says whether there are more.
+        let values = match after {
+            Some(after) => self.api.after(channel, after, limit + 1).await?,
+            None => self.api.newest(channel, limit + 1).await?,
+        };
+        let more = values.len() > limit;
+        let mut messages = self.learn_authors(guild, &values).await;
+        messages.sort_by_key(Message::order);
+        if more {
+            if after.is_some() {
+                messages.truncate(limit);
+            } else {
+                messages.remove(0);
+            }
+        }
+        Ok((messages, more))
     }
 
     /// A channel's pinned messages, the latest pinned first: a server's
@@ -2357,6 +2427,68 @@ impl Discord {
         self.api.delete_sticker(guild, sticker).await
     }
 
+    pub async fn guild_soundboard_sounds(
+        &self,
+        guild: &str,
+    ) -> Result<Vec<server_settings::GuildSoundboardSound>> {
+        let sounds = self.api.guild_soundboard_sounds(guild).await?;
+        let items = sounds["items"]
+            .as_array()
+            .or_else(|| sounds.as_array())
+            .into_iter()
+            .flatten();
+        Ok(items
+            .filter_map(server_settings::parse_soundboard_sound)
+            .collect())
+    }
+
+    pub async fn create_soundboard_sound(
+        &self,
+        guild: &str,
+        name: &str,
+        sound_data_uri: &str,
+        volume: f32,
+        emoji_name: Option<&str>,
+    ) -> Result<()> {
+        let mut body = serde_json::json!({
+            "name": name,
+            "sound": sound_data_uri,
+            "volume": volume,
+        });
+        if let Some(emoji) = emoji_name.filter(|s| !s.is_empty()) {
+            body["emoji_name"] = serde_json::json!(emoji);
+        }
+        self.api
+            .create_soundboard_sound(guild, &body)
+            .await
+            .map(drop)
+    }
+
+    pub async fn edit_soundboard_sound(
+        &self,
+        guild: &str,
+        sound: &str,
+        name: &str,
+        volume: f32,
+        emoji_id: Option<&str>,
+        emoji_name: Option<&str>,
+    ) -> Result<()> {
+        let body = serde_json::json!({
+            "name": name,
+            "volume": volume,
+            "emoji_id": emoji_id,
+            "emoji_name": emoji_name,
+        });
+        self.api
+            .edit_soundboard_sound(guild, sound, &body)
+            .await
+            .map(drop)
+    }
+
+    pub async fn delete_soundboard_sound(&self, guild: &str, sound: &str) -> Result<()> {
+        self.api.delete_soundboard_sound(guild, sound).await
+    }
+
     /// Pauses invites and DMs for `hours`, or resumes them; gives back when
     /// each pause ends, in Unix seconds.
     pub async fn pause_server(
@@ -2692,6 +2824,18 @@ impl Discord {
         self.api.logout().await
     }
 
+    /// Signs this device out, as unlinking does, for a login linked as
+    /// `origin`: ends the session only if it's Yapfast's own, by QR code. A
+    /// pasted token's session is the app or browser it came from, which
+    /// Discord would sign out too, so it stays. Says whether it ended it.
+    pub async fn sign_out(&self, origin: crate::token::Origin) -> Result<bool> {
+        if !origin.ends_session() {
+            return Ok(false);
+        }
+        self.logout().await?;
+        Ok(true)
+    }
+
     /// Sends a friend request to whoever has this username.
     pub async fn add_friend_by_username(&self, username: &str) -> Result<()> {
         self.api.add_friend_by_username(username).await
@@ -2934,10 +3078,28 @@ impl Discord {
     }
 
     /// Posts sticker `id` in `channel`, as Discord's client does when one is
-    /// clicked in the picker. The gateway shows the message.
-    pub async fn send_sticker(&self, guild: &str, channel: &str, id: &str) -> Result<()> {
+    /// clicked in the picker: a reply to message `reply` of the channel when
+    /// one is given, notifying its author with `ping_reply`. The gateway
+    /// shows the message.
+    pub async fn send_sticker(
+        &self,
+        guild: &str,
+        channel: &str,
+        id: &str,
+        reply: Option<&str>,
+        ping_reply: bool,
+    ) -> Result<()> {
         let nonce = crate::message::nonce();
-        let sent = self.api.send_sticker(channel, id, &nonce).await?;
+        let options = crate::api::Sending {
+            nonce: &nonce,
+            reply,
+            ping_reply,
+            silent: false,
+        };
+        let sent = self
+            .api
+            .send_sticker(server(guild), channel, id, options)
+            .await?;
         self.write_names().learn_message(server(guild), &sent);
         Ok(())
     }
@@ -2992,6 +3154,14 @@ impl Discord {
     pub async fn set_favorite_emojis(&self, favorites: &[String]) -> Result<()> {
         self.api
             .set_frecency_settings(&crate::frecency::write_favorite_emojis(favorites))
+            .await
+    }
+
+    /// Puts the account's favourite stickers (by id) in Discord's settings, as
+    /// its client's star in the sticker picker does.
+    pub async fn set_favorite_stickers(&self, favorites: &[String]) -> Result<()> {
+        self.api
+            .set_frecency_settings(&crate::frecency::write_favorite_stickers(favorites))
             .await
     }
 
@@ -3239,6 +3409,22 @@ impl Discord {
         self.api.guild_settings(guild, &body).await
     }
 
+    /// Makes the same change to this account's notification settings for
+    /// each server of `guilds`, in one request, as a rail folder's menu
+    /// does; see [`crate::notifications::servers_body`]. Snapshots show it
+    /// when Discord confirms it.
+    pub async fn change_servers_notifications(
+        &self,
+        guilds: &[&str],
+        change: Change,
+    ) -> Result<()> {
+        if guilds.is_empty() {
+            return Ok(());
+        }
+        let body = crate::notifications::servers_body(guilds, change);
+        self.api.guilds_settings(&body).await
+    }
+
     /// Sets the `flags` of a server's channel's override, which pin it to
     /// the top of the channel list or unpin it, see
     /// [`crate::notifications::Override::pin_flags`], and add it to the
@@ -3381,6 +3567,45 @@ impl Discord {
         self.api.redeem_gift_code(code, channel).await.map(drop)
     }
 
+    /// A server's onboarding prompts and options.
+    pub async fn guild_onboarding(&self, guild: &str) -> Result<crate::onboarding::Onboarding> {
+        let answer = self.api.guild_onboarding(guild).await?;
+        Ok(crate::onboarding::Onboarding::parse(&answer))
+    }
+
+    /// Submits this account's onboarding answers for `guild`.
+    pub async fn submit_onboarding(
+        &self,
+        guild: &str,
+        responses: &[String],
+        prompts_seen: &std::collections::HashMap<String, u64>,
+        responses_seen: &std::collections::HashMap<String, u64>,
+        update: bool,
+    ) -> Result<()> {
+        let body = crate::onboarding::responses_body(responses, prompts_seen, responses_seen);
+        self.api.submit_onboarding(guild, update, &body).await
+    }
+
+    /// A server's membership verification form (rules / questions).
+    pub async fn member_verification(
+        &self,
+        guild: &str,
+    ) -> Result<crate::onboarding::VerificationForm> {
+        let answer = self.api.member_verification(guild).await?;
+        Ok(crate::onboarding::VerificationForm::parse(&answer))
+    }
+
+    /// Submits this account's completed membership verification form for `guild`.
+    pub async fn submit_member_verification(
+        &self,
+        guild: &str,
+        version: Option<&str>,
+        fields: &[crate::onboarding::VerificationField],
+    ) -> Result<()> {
+        let body = crate::onboarding::verification_body(version, fields);
+        self.api.submit_member_verification(guild, &body).await
+    }
+
     /// What authorizing the application `request` names would do; see
     /// [`Api::oauth_preview`].
     pub async fn oauth_preview(&self, request: &oauth::Request) -> Result<oauth::Preview> {
@@ -3467,19 +3692,36 @@ impl Discord {
             .ok_or_else(|| anyhow!("Discord made no channel."))
     }
 
+    /// The voice regions on offer, by name: a server's for its channels'
+    /// Region Override, which leaves out deprecated and hidden ones, or all
+    /// for a call's Region, as Discord's client lists them.
+    pub async fn voice_regions(&self, guild: Option<&str>) -> Result<Vec<VoiceRegion>> {
+        let mut regions: Vec<VoiceRegion> =
+            serde_json::from_value(self.api.voice_regions(guild).await?)?;
+        if guild.is_some() {
+            regions.retain(|region| !region.deprecated && !region.hidden);
+        }
+        regions.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(regions)
+    }
+
     /// Renames a channel or category, and for a text channel sets its
-    /// topic, slowmode and age restriction too.
+    /// topic, slowmode and age restriction. Sends the region only when changed.
     pub async fn edit_channel(
         &self,
         channel: &str,
         text: bool,
         settings: &ChannelSettings,
+        change_region: bool,
     ) -> Result<()> {
         let mut body = json!({"name": settings.name});
         if text {
             body["topic"] = json!(settings.topic);
             body["rate_limit_per_user"] = json!(settings.slowmode);
             body["nsfw"] = json!(settings.nsfw);
+        }
+        if change_region {
+            body["rtc_region"] = json!(settings.rtc_region);
         }
         self.api.edit_channel(channel, &body).await
     }
@@ -3607,19 +3849,25 @@ impl Discord {
     /// A page of a server channel's threads, as its list of threads shows
     /// them: the archived ones, [`api::THREAD_PAGE`] from the `offset`th,
     /// those with the newest messages first; or with a `name`, the active
-    /// and archived ones Discord finds by it. Their owners' names are
-    /// learnt, waiting a while for them. Discord indexes a channel the
+    /// and archived ones Discord finds by it. In a forum, `tags` keeps the
+    /// posts with some of them, or all with `match_all`. Their owners' names
+    /// are learnt, waiting a while for them. Discord indexes a channel the
     /// first time it's searched, and asks to be asked again until it has.
     pub async fn threads(
         &self,
         guild: &str,
         channel: &str,
         name: Option<&str>,
+        tags: &[String],
+        match_all: bool,
         offset: u32,
     ) -> Result<ThreadPage> {
         let mut waited = Duration::ZERO;
         loop {
-            let answer = self.api.search_threads(channel, name, offset).await?;
+            let answer = self
+                .api
+                .search_threads(channel, name, tags, match_all, offset)
+                .await?;
             if let Some(found) = answer["threads"].as_array() {
                 return Ok(self.thread_page(guild, &answer, found).await);
             }
@@ -3967,6 +4215,11 @@ impl Discord {
         self.api.leave_group(channel, silent).await
     }
 
+    /// Changes the voice server region of an active private call.
+    pub async fn set_call_region(&self, channel: &str, region: &str) -> Result<()> {
+        self.api.set_call_region(channel, region).await
+    }
+
     /// Declines a call ringing this account; the call goes on without it.
     pub async fn decline(&self, channel: &str) -> Result<()> {
         let me = self.snapshots.borrow().user_id.clone().unwrap_or_default();
@@ -4100,6 +4353,12 @@ impl Discord {
     /// When a user joined a server, in Unix milliseconds, if Discord has said.
     pub fn joined_at(&self, guild: &str, user: &str) -> Option<u64> {
         self.read_names().joined_at(guild, user)
+    }
+
+    /// When a member's timeout ends, in Unix milliseconds, if they're timed
+    /// out as far as Yapfast knows; it may have ended already.
+    pub fn timed_out_until(&self, guild: &str, user: &str) -> Option<u64> {
+        self.read_names().timed_out_until(guild, user)
     }
 
     /// The server tag a user wears beside their name, if they do.
@@ -4259,6 +4518,12 @@ impl Discord {
         server.color(self.read_names().roles(&server.id, user))
     }
 
+    /// Where a member's name's gradient ends in a server, when their
+    /// highest coloured role's name is one; see [`Server::gradient`].
+    pub fn gradient(&self, server: &Server, user: &str) -> Option<(u32, Option<u32>)> {
+        server.gradient(self.read_names().roles(&server.id, user))
+    }
+
     /// [`Discord::render`], with the users and roles the message mentions and
     /// where.
     pub fn render_mentions(
@@ -4324,6 +4589,24 @@ impl Discord {
         let _ = self.requests.send(Request::Leave {
             guild: guild.into(),
         });
+    }
+
+    /// Shows a note from Clyde in `channel`, as Discord's client's
+    /// `sendBotMessage` does: an ephemeral message made here, which Discord
+    /// never hears of. It shows until dismissed or Yapfast closes.
+    pub fn bot_message(&self, channel: &str, content: &str) {
+        let data = json!({
+            "id": message::nonce(),
+            "type": 0,
+            "flags": message::EPHEMERAL,
+            "channel_id": channel,
+            "content": content,
+            "author": {"id": "1", "username": "Clyde", "discriminator": "0000", "bot": true},
+        });
+        self.write_names().learn_message(None, &data);
+        if let Some(message) = message::parse(&data) {
+            let _ = self.live.send(Live::Created(message));
+        }
     }
 
     /// Shows others whether this account is muted or deafened, and whether
@@ -4427,6 +4710,21 @@ impl Discord {
         let current = self.api.user_settings().await?;
         self.api
             .set_user_settings(&soundboard::write_volume(&current, volume))
+            .await
+    }
+
+    /// Sets a server's privacy switches (DMs, message requests, activity
+    /// status, activity joining) in `PreloadedUserSettings.privacy`.
+    pub async fn set_server_privacy(
+        &self,
+        guild: &str,
+        privacy: settings::ServerPrivacy,
+    ) -> Result<()> {
+        let current = self.api.user_settings().await?;
+        let raw = settings::privacy_field(&current).unwrap_or_default();
+        let next = settings::write_server_privacy(&raw, guild, privacy);
+        self.api
+            .set_user_settings(&settings::encode_privacy(&next))
             .await
     }
 

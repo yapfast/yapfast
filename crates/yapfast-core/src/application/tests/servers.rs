@@ -436,6 +436,7 @@ fn a_discord_servers_menu_and_header_offer_its_notifications() {
             MarkRead,
             MuteServer,
             ServerNotifications,
+            ServerPrivacy,
             HideMuted,
             // Her role manages roles.
             ServerSettings,
@@ -448,8 +449,10 @@ fn a_discord_servers_menu_and_header_offer_its_notifications() {
     assert_eq!(
         app.header_choices("discord:10"),
         [
+            ServerBoost,
             ServerSettings,
             ServerNotifications,
+            ServerPrivacy,
             EditServerProfile,
             HideMuted,
             LeaveServer,
@@ -575,7 +578,7 @@ fn discord_invites_go_to_a_channel_this_account_may_invite_to() {
         );
     });
     assert_eq!(app.menu_choices("discord:10")[1], Invite);
-    assert_eq!(app.header_choices("discord:10")[0], Invite);
+    assert_eq!(app.header_choices("discord:10")[..2], [ServerBoost, Invite]);
     assert_eq!(
         app.menu_choices("discord:10:11"),
         [
@@ -739,4 +742,69 @@ fn leaving_a_discord_server_asks_first_and_is_not_for_its_owner() {
             .is_empty()
     );
     assert!(app.state.leave.is_none());
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn server_privacy_reads_saves_and_reverts_on_failure() {
+    use chat::ServerPrivacy;
+    use yapfast_discord::settings::PrivacySettings;
+
+    let mut app = discord_server();
+    let server = "discord:10".to_owned();
+    let mut snapshot = yapfast_discord::service::Snapshot::clone(app.discord.as_ref().unwrap());
+    snapshot.privacy = Arc::new(PrivacySettings {
+        restricted_guilds: vec!["10".into()],
+        ..Default::default()
+    });
+    app.apply(discord_event(snapshot.clone()));
+
+    app.dispatch(Action::OpenServerPrivacy(server.clone()));
+    let dialog = app.state.server_privacy.as_ref().expect("privacy dialog");
+    assert!(!dialog.privacy.direct_messages);
+    assert!(dialog.privacy.message_requests);
+    assert!(dialog.privacy.activity_status);
+    assert!(dialog.privacy.activity_joining);
+
+    let next = ServerPrivacy {
+        direct_messages: true,
+        activity_status: false,
+        ..dialog.privacy
+    };
+    let effects = app.dispatch(Action::SetServerPrivacy(next));
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::SetServerPrivacy {
+            server: id,
+            privacy,
+        }))] if *id == server && *privacy == next
+    ));
+    assert!(app.state.server_privacy.as_ref().unwrap().saving);
+
+    // A failure reverts the dialog to the snapshot's values and records the error.
+    app.apply(Event::ServerPrivacySaved {
+        server,
+        result: Err("Couldn't save privacy settings: nope".into()),
+    });
+    let dialog = app.state.server_privacy.as_ref().unwrap();
+    assert!(!dialog.saving);
+    assert!(!dialog.privacy.direct_messages);
+    assert!(dialog.privacy.activity_status);
+    assert_eq!(
+        dialog.error.as_deref(),
+        Some("Couldn't save privacy settings: nope")
+    );
+
+    // A snapshot update from another device refreshes the open dialog.
+    snapshot.privacy = Arc::new(PrivacySettings {
+        activity_restricted_guilds: vec!["10".into()],
+        ..Default::default()
+    });
+    app.apply(discord_event(snapshot));
+    let dialog = app.state.server_privacy.as_ref().unwrap();
+    assert!(dialog.privacy.direct_messages);
+    assert!(!dialog.privacy.activity_status);
+
+    app.dispatch(Action::CloseServerPrivacy);
+    assert!(app.state.server_privacy.is_none());
 }

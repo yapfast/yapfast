@@ -507,8 +507,8 @@ async fn connected(
                         state.camera_phase = CameraPhase::Off;
                     }
                     Some(Command::StreamAudio(audio)) => { state.share_audio(audio); Chosen::write(remembered, state); },
-                    Some(Command::GoLive(_)) => state.error = Some("Screen sharing works in Discord calls for now.".into()),
-                    Some(Command::StopLive | Command::SwitchLive | Command::Watch(_) | Command::StopWatching | Command::Soundboard(_) | Command::PreviewSound(_) | Command::FavoriteSound(..) | Command::LeaveStale) => {}
+                    Some(Command::GoLive { .. }) => state.error = Some("Screen sharing works in Discord calls for now.".into()),
+                    Some(Command::StopLive | Command::SwitchLive | Command::Watch(_) | Command::StopWatching(_) | Command::Soundboard(_) | Command::PreviewSound(_) | Command::FavoriteSound(..) | Command::LeaveStale) => {}
                 },
                 result = camera::opened(&mut opening) => {
                     opening = None;
@@ -739,7 +739,8 @@ fn set_volumes(call: &Call, users: &HashMap<String, String>, set: &mut HashMap<S
         let Some(user) = users.get(identity.as_str()) else {
             continue;
         };
-        let volume = crate::volume::heard(crate::volume::Kind::Voice, user);
+        // WebRTC accepts source gains up to 10, even when two boosts combine.
+        let volume = crate::volume::heard(crate::volume::Kind::Voice, user).min(10.0);
         for publication in participant.track_publications().values() {
             if let Some(RemoteTrack::Audio(track)) = publication.track() {
                 let id = track.rtc_track().id();

@@ -196,7 +196,9 @@ pub(super) fn preview_room(id: &str, name: &str, direct: bool, members: u64) -> 
         locked: false,
         join_locked: false,
         read_only: false,
+        can_attach: true,
         reacts: Reacts::Any,
+        voice_limit: None,
         slowmode: 0,
         slowed: false,
         timed_out_until: None,
@@ -206,8 +208,10 @@ pub(super) fn preview_room(id: &str, name: &str, direct: bool, members: u64) -> 
         person: (direct && members <= 2).then(|| format!("@{id}:preview.local")),
         people: vec![],
         ringing: vec![],
+        call_region: None,
         incoming: false,
         avatar: None,
+        group_avatars: None,
         decoration: None,
         nameplate: None,
         style: None,
@@ -267,6 +271,7 @@ pub(super) fn preview_members(room: &str) -> Vec<ChatMember> {
             group_icon: None,
             role_icon: None,
             boosting_since: None,
+            color_end: None,
         })
         .collect();
     chat::sort_members(&mut members);

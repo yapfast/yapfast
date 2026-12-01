@@ -9,16 +9,27 @@ member list, the DMs, and the lists still to come build on it.
 - The member list (`members.rs`) shows role groups with
   their counts, the offline section, each member's decoration, nameplate,
   name style, server tag, role icon, boosting gem, timeout clock and
-  activity line; the nameplate and the decoration play under the pointer
+  activity line (one's own row shows what this account shares now, the
+  Spotify it follows or the game it found, since Discord's list doesn't
+  send that back, and is made again when that changes); the nameplate
+  and the decoration play under the pointer
   or while their card is open. Over the list, a server's Activity panel
   shows the first three cards of Discord's activity feed (what each person
   plays, listens to or watches, and since when); its eye hides the cards,
   kept in `layout.json`, and its arrow opens the whole feed. Under it a
-  note says the list is loading, why it failed, or that no one else has
-  joined. Hidden (its toggle off, a thread or search in its place), the
+  note and placeholder rows show while the list loads. The rows fade into
+  the roster when it arrives. The note also reports a failure or an empty
+  roster. In the list layout, visible arrivals and departures fade as the
+  roster changes (Discord's list has no such fade). Someone who left
+  keeps their row's place while it fades out, and the rows under it move
+  up once it's gone, so no row slides under a fading one. Online and Do
+  Not Disturb dots transition in colour and shape. Hidden (its toggle off, a thread or search in its place), the
   list keeps no lines, cards or pictures and builds none as the roster
   changes; shown again, it's built as the roster is then.
-- A DM's row (`sidebar/dms.rs`) shows the person's face, styled name and server
+- A DM's row (`sidebar/dms.rs`) shows the person's face (or for a group DM
+  without a custom icon, Discord's coloured group-people placeholder for two
+  members or two overlapping circular member avatars with a cutout for more, and
+  an online dot while any other member is online), styled name and server
   tag (OFFICIAL on Discord's own), the voice channel they're in (a click
   goes to it, in its server) or what they're up to, a group's members, and its
   nameplate under the pointer or while open, filling the row to its edges and
@@ -67,7 +78,11 @@ member list, the DMs, and the lists still to come build on it.
   (which opens the full profile on its tab; in the docked card with no
   mutual friend it leads with the first three mutual servers' icons, 16 px
   and overlapping, then the servers' count), the bio cut to three lines
-  with View full bio, the roles, and a box that messages them. The full
+  with View full bio, the roles, the connections when Appearance's "Show
+  connections on profile cards" is on (`Prefs.card_connections`, the
+  floating card only, drawn by the full profile's `connections`), and a box
+  that messages them. Right-click an avatar on a profile card or click it
+  in the full profile to open it in the image viewer. The full
   profile (`full.rs`) has the card down its left, with Friends, Message and
   More under the name, Member Since, Friends Since, the roles, connections
   and the note (saved on Enter, and as the profile closes, grows or goes
@@ -75,7 +90,8 @@ member list, the DMs, and the lists still to come build on it.
   right: Board, Activity (with recent activity), Wishlist, Mutual Friends and
   Mutual Servers (a server clicked shows its card over the profile:
   its banner and icon, name, members and
-  channels, their nickname there, and Go to server), the tab settled as
+  channels, their nickname there, and Go to server; clicking its icon
+  opens it in the image viewer), the tab settled as
   the profile opens or goes to another person, so a Board that comes with
   Discord's answer doesn't take over, rows the shape of
   what's coming while Discord hasn't said, and Discord's words while a tab is empty. A one-to-one DM has the
@@ -154,7 +170,9 @@ member list, the DMs, and the lists still to come build on it.
   `Unsaved` bar offers Reset and Save Changes, which waits while a text is
   too long or a picture is read. Escape ends the editing, closes what's
   open, then the editor.
-- The friends list (`friends/`, the Requests screen in `friends/requests.rs`), from Friends on the DM home: the
+- The friends list (`friends/`, the Requests screen in
+  `friends/requests.rs`) opens on the Online tab when Discord starts on
+  the DM home. It can also be opened from Friends in the sidebar. The
   header's Online, All and Pending tabs (Pending goes to Requests), Add Friend, which
   takes the list's place with Discord's Add Friend page (below), and at its end a button for a
   new group DM, which opens the same chooser as a new message; under it,
@@ -165,8 +183,9 @@ member list, the DMs, and the lists still to come build on it.
   their avatar decoration (animated while pointed at), ruled apart from 6 px in to
   20 px short of the right, with a message button and a kebab that opens
   their menu; a click opens their DM, a right click their menu. Only
-  the rows in view are built. With the conversation at least 1000 px wide,
-  Active Now (`active_now.rs`) stands beside it: friends together in a
+  the rows in view are built. In a window wider than 1200 px,
+  Active Now (`active_now.rs`) stands beside it, in a column 30% of the
+  page wide, from 360 to 420 px: friends together in a
   voice channel, in one game party, or each doing something Discord can
   name, a card each, made as Discord's `NowPlayingViewStore` makes them,
   only while the list shows and has that room (narrower, none are made,
@@ -207,9 +226,17 @@ glyph cache. The card shows if the restore fails.
   hands each step to the core, and the screen shows the QR code (drawn once
   per code, whole pixels per module), who scanned it, the captcha's notice
   with "Open it again", or the error with "Try again". "Use a token" opens
-  the field instead; Link checks it with Discord. A refused token stays
+  the field instead; Link checks it with Discord. Under the buttons, a note
+  says a pasted token can make Discord sign its app out, and that the QR
+  code is the safe way. After unlinking or signing out of the last account
+  when it was a pasted token's (the core's `discord_session_kept`), the panel
+  says Yapfast forgot the login and that the app a pasted token came from is
+  still signed in, until linking starts again. A refused token stays
   to fix; once the account is linked it's let go, its field closed. A
-  linked account starts the workspace. The screen's secrets (token,
+  linked account starts the workspace. Manage Accounts' "Add an account" shows
+  the same steps over the workspace (see [Dialogs](dialogs.md)), so with an
+  account in use the code and the token stay while that dialog is open.
+  The screen's secrets (token,
   password, recovery key) are overwritten as they go and never show in a
   log line of the screen or what's typed.
 - Matrix, with `matrix`: the homeserver, Matrix ID and password go to the

@@ -22,6 +22,7 @@ mod message;
 mod screens;
 mod settle;
 mod subscription;
+mod theme_fade;
 mod view;
 mod window;
 
@@ -161,7 +162,7 @@ pub struct App {
     /// The person dialog's field and tick.
     pub person: crate::person_menu::Dialog,
     /// Video: what [`video::frames`] looks at, and the newest frame of
-    /// each camera (by participant id), of the watched stream ("stream:"
+    /// each camera (by participant id), of each watched stream ("stream:"
     /// and the streamer's id), of this account's screen and of a message's
     /// video, with its size, which `video::Video` draws.
     pub video: Arc<video::Shared>,
@@ -198,6 +199,9 @@ pub struct App {
     /// push to talk keybind, which types nothing during a call.
     pub keybinds: crate::keybinds::Keybinds,
     pub talk_pressed: bool,
+    /// Where on the keyboard the key being handled is, while it's handled:
+    /// a menu's quick reactions take the digits' keys whatever they type.
+    pub pressed_physical: Option<keyboard::key::Physical>,
     /// The size the picture viewer opened at.
     pub viewer: crate::image_viewer::Viewed,
     /// The thread beside the channel, while it shows, the last message it
@@ -217,6 +221,7 @@ pub struct App {
     pub theme: Theme,
     pub themes: Themes,
     pub accent_started: std::time::Instant,
+    theme_fade: theme_fade::Transition,
     /// Whether the window was last shown in the stock look because a
     /// protected screen was up ([`App::protected`]).
     pub shown_protected: bool,
@@ -226,6 +231,8 @@ pub struct App {
     pub backend_events: Option<iced::task::Handle>,
     pub linking: Option<iced::task::Handle>,
     pub mfa: mfa::Mfa,
+    /// Manage Accounts' Add Account step.
+    pub accounts: crate::accounts::Accounts,
 }
 
 impl App {
@@ -272,7 +279,9 @@ impl App {
         let (width, height) = (size.0 as f32, size.1 as f32);
         let layout = crate::layout::Layout::open(client.root(), &crate::build().version);
         let themes = Themes::at_start(client.root(), &layout, size);
-        let theme = themes.shown();
+        let shown = themes.shown();
+        let see = layout.see_through.with_theme(themes.window(&shown.id));
+        let theme = shown.see_through(see.clear());
         crate::fonts::set_default_family(view::body_family(&theme));
         let theme_icons = themes.icons(&theme.id);
         crate::themes::register_cue_handler();
@@ -288,6 +297,7 @@ impl App {
         layout.voice.apply();
         layout.prefs.apply_clock();
         yapfast_core::discord::set_custom_games(&layout.prefs.game_executables);
+        layout.prefs.apply_blocked_games();
         client.share_typing = layout.prefs.share_typing.unwrap_or(true);
         // The window opens at its size in the desktop's pixels whatever the
         // zoom, and its layout gets fewer.
@@ -301,7 +311,7 @@ impl App {
         let shell = crate::shell::Shell {
             zoom,
             own_title_bar: crate::window_bar::own(layout.system_title_bar),
-            bar_under_frame: !cfg!(test),
+            bar_under_frame: !cfg!(test) && layout.discord_bar.unwrap_or(true),
             frame: Size::new(width / zoom, height / zoom),
             ..Default::default()
         };
@@ -372,6 +382,7 @@ impl App {
             build: crate::build(),
             keybinds: Default::default(),
             talk_pressed: false,
+            pressed_physical: None,
             viewer: Default::default(),
             aside: None,
             seen_aside: None,
@@ -384,11 +395,13 @@ impl App {
             theme,
             themes,
             accent_started: std::time::Instant::now(),
+            theme_fade: Default::default(),
             shown_protected: false,
             sign_in: SignIn::default(),
             backend_events: None,
             linking: None,
             mfa: mfa::Mfa::default(),
+            accounts: Default::default(),
         };
         crate::window_bar::fit_window(&mut app);
         app.follow_protected();
@@ -414,10 +427,21 @@ impl App {
             Task::none()
         };
         let away = crate::away::watch_away();
-        let system_theme = iced::system::theme().map(Message::SystemTheme);
+        // On Linux the subscription's first reading gives it; see
+        // `system_theme`.
+        let system_theme = if cfg!(target_os = "linux") {
+            Task::none()
+        } else {
+            iced::system::theme().map(Message::SystemTheme)
+        };
+        let motion = if app.layout.sync_reduced_motion {
+            crate::shell::read_system_motion()
+        } else {
+            Task::none()
+        };
         (
             app,
-            Task::batch([sync, frames, focus, away, talk, system_theme]),
+            Task::batch([sync, frames, focus, away, talk, system_theme, motion]),
         )
     }
 
@@ -515,6 +539,7 @@ impl App {
                 let mut cx = crate::ctx::cx!(self);
                 self.mfa.update(event, &mut cx)
             }
+            Message::Accounts(event) => crate::accounts::update(self, event),
             Message::Control(command) => crate::control_file::control(self, &command),
             Message::Timeline(event) => crate::timeline::update(self, event),
             Message::DismissNotice => crate::banners::dismiss_notice(self),
@@ -586,8 +611,10 @@ impl App {
                     }
                     _ => key,
                 };
+                self.pressed_physical = Some(physical);
                 let task = self.key(key, modifiers, typed);
                 self.talk_pressed = false;
+                self.pressed_physical = None;
                 task
             }
             Message::Modifiers(modifiers) => {
@@ -657,6 +684,13 @@ impl App {
                 }
                 Task::none()
             }
+            Message::ThemeCaptured(token, screenshot) => {
+                self.finish_theme_transition(token, screenshot)
+            }
+            Message::ThemeFadeFinished(started) => {
+                self.theme_fade.finish_fade(started);
+                Task::none()
+            }
             Message::ThemeAccentTick(now) => {
                 self.step_accent(now, false);
                 Task::none()
@@ -696,6 +730,7 @@ impl App {
             }
             Message::Forum(event) => crate::forum::update(self, event),
             Message::BrowseChannels(event) => crate::browse_channels::update(self, event),
+            Message::Onboarding(event) => crate::onboarding::update(self, event),
             Message::Search(crate::search::Event::Focus { channel }) => {
                 crate::search::focus(self, channel)
             }
@@ -770,7 +805,19 @@ impl App {
     /// asked for after half a second on it, as Discord's client waits.
     pub fn point_reaction(&mut self, item: String, key: String, entered: bool) -> Task<Message> {
         if entered {
+            let same = self
+                .client
+                .state()
+                .hovered_reaction
+                .as_ref()
+                .is_some_and(|(i, k)| *i == item && *k == key);
+            if !same && self.client.state().hovered_reaction.is_some() {
+                self.client.dispatch(Action::HoverReaction(None));
+            }
             self.pointed.reaction = Some((item.clone(), key.clone()));
+            if same {
+                return Task::none();
+            }
             let due = crate::timeline::Event::ReactionDue(item, key);
             return after(Duration::from_millis(500), Message::Timeline(due));
         }
@@ -781,9 +828,15 @@ impl App {
             .is_some_and(|(i, k)| *i == item && *k == key)
         {
             self.pointed.reaction = None;
-            if self.client.state().hovered_reaction.is_some() {
-                self.client.dispatch(Action::HoverReaction(None));
-            }
+        }
+        if self
+            .client
+            .state()
+            .hovered_reaction
+            .as_ref()
+            .is_some_and(|(i, k)| *i == item && *k == key)
+        {
+            self.client.dispatch(Action::HoverReaction(None));
         }
         Task::none()
     }

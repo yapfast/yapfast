@@ -5,7 +5,9 @@ use iced::{
     Element, Point, Task,
     widget::{column, operation, text},
 };
-use yapfast_core::{application::MenuChoice, chat::MemberChange, voice::Command};
+use yapfast_core::{
+    application::MenuChoice, chat::MemberChange, voice::Command, volume::MAX_PERCENT,
+};
 
 use crate::call::Event;
 use crate::{
@@ -35,6 +37,7 @@ pub(in crate::call) fn person_volume(app: &mut App, stream: bool, value: u32, do
     let Some(volumes) = app.win.menu.as_mut().and_then(|menu| menu.volumes.as_mut()) else {
         return;
     };
+    let value = value.min(u32::from(MAX_PERCENT));
     if stream {
         volumes.stream = value;
     } else {
@@ -66,9 +69,13 @@ pub(in crate::call) fn person_volume(app: &mut App, stream: bool, value: u32, do
 }
 
 /// Someone's menu in a call: their volumes, while they're someone else,
-/// over what one may do with them there.
+/// over what one may do with them there. Opened from a stage tile, it
+/// pops that `tile` out, as Discord's tile menus do; from a pop-out, it
+/// shows in that `window`, kept inside its room.
 pub(in crate::call) fn open_voice_menu(
     app: &mut App,
+    window: Option<(iced::window::Id, iced::Size)>,
+    tile: Option<crate::call::Focus>,
     room: String,
     user: String,
     at: Point,
@@ -107,7 +114,7 @@ pub(in crate::call) fn open_voice_menu(
     let developer = app.layout.developer_mode;
     let voice = &state.voice;
     let mut group = None;
-    let rows: Vec<MenuRow> = choices
+    let mut rows: Vec<MenuRow> = choices
         .into_iter()
         .filter(|choice| developer || *choice != MenuChoice::CopyId)
         .map(|choice| {
@@ -144,6 +151,27 @@ pub(in crate::call) fn open_voice_menu(
             row
         })
         .collect();
+    if let Some(tile) = tile {
+        // In its own group, before Copy User ID, as Discord's.
+        let at = rows.len()
+            - usize::from(
+                rows.last()
+                    .is_some_and(|row| row.act == MenuAct::Person(MenuChoice::CopyId)),
+            );
+        let label = crate::call::popout::pop_out_label(app, &tile);
+        rows.insert(
+            at,
+            MenuRow {
+                icon: Some(crate::pictures::Icon::Link),
+                separated: at > 0,
+                key: crate::call::popout::key(&tile),
+                ..MenuRow::plain(MenuAct::PopOut, label)
+            },
+        );
+        if let Some(next) = rows.get_mut(at + 1) {
+            next.separated = true;
+        }
+    }
     if rows.is_empty() && volumes.is_none() {
         return Task::none();
     }
@@ -151,6 +179,7 @@ pub(in crate::call) fn open_voice_menu(
         place: Some(person.clone()),
         voice: Some((room, person)),
         volumes,
+        window,
         ..Menu::new(at, rows).width(crate::menus::FIELD_WIDTH)
     });
     operation::focus(NOBODY)
@@ -224,7 +253,7 @@ pub fn choose_voice(
 pub fn volumes_view<'a>(ctx: crate::ctx::Ctx<'a>, volumes: &'a Volumes) -> Element<'a, Message> {
     let theme = ctx.look.theme;
     let slider = |label, stream: bool, value| {
-        controls::slider(label, value, 200, move |value| {
+        controls::slider(label, value, u32::from(MAX_PERCENT), move |value| {
             Message::Call(Event::Volume(stream, value, false))
         })
         .on_release(Message::Call(Event::Volume(stream, value, true)))

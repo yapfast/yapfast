@@ -27,6 +27,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> impl Iterator<Item = Element<'a, Me
         preview_banner(ctx),
         gpu_banner(ctx),
         crate::signin::verify_banner(ctx),
+        crate::onboarding::banner(ctx),
         notice_banner(ctx),
     ]
     .into_iter()

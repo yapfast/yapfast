@@ -41,6 +41,8 @@ pub enum Message {
     /// prompt.
     SignIn(signin::Event),
     Mfa(mfa::Event),
+    /// Manage Accounts (`accounts.rs`).
+    Accounts(crate::accounts::Event),
     /// A command from the test display's control file.
     Control(String),
     /// The timeline: its scrolling, its rows and what's done on them
@@ -107,6 +109,8 @@ pub enum Message {
     ThemeDevTick,
     /// Frame tick for declared `Slot::Accent` colour animations.
     ThemeAccentTick(std::time::Instant),
+    ThemeCaptured(std::time::Instant, Option<iced::window::Screenshot>),
+    ThemeFadeFinished(std::time::Instant),
     /// A retained conversation reached the end of its theme transition.
     ThemeTransitionDone(std::time::Instant),
     /// Nothing to do: a click a backdrop takes.
@@ -169,6 +173,7 @@ pub enum Message {
     Modal(crate::bot_modal::Event),
     Forum(crate::forum::Event),
     BrowseChannels(crate::browse_channels::Event),
+    Onboarding(crate::onboarding::Event),
     Search(crate::search::Event),
     /// The keys go to the field with this id.
     Focus(&'static str),

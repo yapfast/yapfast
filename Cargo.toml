@@ -71,7 +71,7 @@ yapfast-iced = { path = "crates/yapfast-iced", default-features = false, optiona
 arboard = { version = "3.6", default-features = false, features = ["image-data", "wayland-data-control"], optional = true }
 # Saves pictures pasted as pixels to PNG files to attach, after decoding the
 # bitmaps Windows pastes, and reads pictures copied from messages.
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"], optional = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"], optional = true }
 tempfile = { workspace = true, optional = true }
 tracing.workspace = true
 # The About page's one request, for the list of releases; the same TLS as the
@@ -115,7 +115,7 @@ x11rb = { version = "0.13.2", default-features = false, features = ["xinput"], o
 # later start sets to show the window, the clipboard's files and pictures for
 # a paste, and keybinds' keys. Already in the tree through winit.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_Security", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"], optional = true }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_Security", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_UI_Controls", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"], optional = true }
 # Keybinds' hook names keys as the window's winit does.
 winit = { version = "0.30.13", default-features = false, optional = true }
 # Toasts, through WinRT, in the version yapfast-core already builds.
@@ -159,6 +159,7 @@ const_panic = { git = "https://github.com/jplatte/const_panic", rev = "e0b317a9a
 # iced 0.14's renderers with Yapfast's patches; see docs/building.md.
 iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
 iced_wgpu = { path = "vendor/iced_wgpu" }
+cryoglyph = { path = "vendor/cryoglyph" }
 # cosmic-text with a hook for characters no loaded font has; see
 # vendor/cosmic-text/README.yapfast.md.
 cosmic-text = { path = "vendor/cosmic-text" }
@@ -186,18 +187,25 @@ opt-level = 3
 [profile.dev.package.rustfft]
 opt-level = 3
 
-# No LTO: on one source, thin LTO grew the Linux binary from 216.5 MiB to
-# 226.6 (zstd 60.8 to 63.1) and the Windows installer from 57.0 MiB to 60.8,
-# by inlining more, for CPU and memory that measured the same. "off", as
-# false still runs LTO within each crate.
+# Thin LTO with one codegen unit per crate. On one source, on Linux, it took
+# the stripped binary from 131.0 MiB to 115.9 (zstd 43.6 to 42.7) and the
+# cold build from 5 min 39 s to 11 min 19 s. Thin LTO with the default 16
+# units had made the binary bigger. No panic = "abort": the catch_unwind
+# guards around theme fonts and sounds need unwinding.
 [profile.release]
-lto = "off"
+codegen-units = 1
+lto = "thin"
 strip = true
 
 # Optimized like release, with symbols and incremental builds: for
-# measurements and profiling. Builds people use stay release.
+# measurements and profiling. Builds people use stay release. LTO and codegen
+# units stay as they were, so local builds stay quick: "off", as false still
+# runs LTO within each crate, and 256 is rustc's default for incremental
+# builds.
 [profile.measure]
 inherits = "release"
+codegen-units = 256
+lto = "off"
 strip = false
 incremental = true
 

@@ -23,6 +23,8 @@ const VISITED: usize = 8;
 const VISITED_KEPT: usize = 16;
 /// The most places the quick switcher lists for a search.
 const FOUND: usize = 50;
+/// How many places the header search suggests to jump to.
+const SUGGESTED: usize = 3;
 /// The most used places that count, and the uses of each kept.
 const FREQUENT: usize = 100;
 const SAMPLES: usize = 10;
@@ -149,6 +151,14 @@ fn frecency_by(weight: fn(i64) -> u32, uses: &PlaceUses, now: u64) -> u32 {
 /// `used`'s emoji as Discord's client ranks them, the most used lately first,
 /// and as many as it keeps.
 pub(super) fn rank_emojis(used: Vec<(String, PlaceUses)>, now: u64) -> Vec<String> {
+    let mut ranked = rank_used(used, now);
+    ranked.truncate(FREQUENT_EMOJIS);
+    ranked
+}
+
+/// `used`, the most used lately first, by Discord's client's weights for
+/// emoji and stickers alike, those not used lately left out.
+pub(super) fn rank_used(used: Vec<(String, PlaceUses)>, now: u64) -> Vec<String> {
     let mut ranked: Vec<(String, u32)> = used
         .into_iter()
         .map(|(name, uses)| {
@@ -158,7 +168,6 @@ pub(super) fn rank_emojis(used: Vec<(String, PlaceUses)>, now: u64) -> Vec<Strin
         .filter(|(_, frecency)| *frecency > 0)
         .collect();
     ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    ranked.truncate(FREQUENT_EMOJIS);
     ranked.into_iter().map(|(name, _)| name).collect()
 }
 
@@ -489,7 +498,37 @@ impl AppState {
                 .map(Place::Room)
                 .collect();
         }
-        let (only, query) = Only::of(&query, true);
+        self.matching_places(places, &ranking, &query, FOUND)
+    }
+
+    /// Where the header search's suggestions jump to: the conversations
+    /// and servers whose names hold what's typed, the best first, three at
+    /// most. The quick switcher's ranking and prefix keys serve as they
+    /// are, so `@`, `#`, `!` and `*` at the start narrow the search as
+    /// they do there. Conversations this account may not read stay out,
+    /// and so do message requests.
+    pub fn search_suggestions(&self, query: &str) -> Vec<Place<'_>> {
+        let query = query.trim().to_lowercase();
+        if query.is_empty() {
+            return vec![];
+        }
+        let places = self.rooms.iter().map(Arc::as_ref).filter(|room| {
+            !room.locked && room.category != discord::REQUESTS && room.category != discord::SPAM
+        });
+        self.matching_places(places, &Ranking::new(self), &query, SUGGESTED)
+    }
+
+    /// The conversations among `places`, and the servers, that match
+    /// `query` (in lower case, its prefix key read as the quick
+    /// switcher's), the best first, `most` at most.
+    fn matching_places<'a>(
+        &'a self,
+        places: impl Iterator<Item = &'a ChatRoom>,
+        ranking: &Ranking<'_>,
+        query: &str,
+        most: usize,
+    ) -> Vec<Place<'a>> {
+        let (only, query) = Only::of(query, true);
         let rooms = places.map(|room| (ranking.room(room, only, query), Place::Room(room)));
         let servers = self
             .servers
@@ -497,7 +536,7 @@ impl AppState {
             .filter(|_| matches!(only, Only::Everything | Only::Servers))
             .map(|server| (ranking.server(server, query), Place::Server(server)));
         let mut found = found(rooms.chain(servers), Place::name);
-        found.truncate(FOUND);
+        found.truncate(most);
         found
     }
 

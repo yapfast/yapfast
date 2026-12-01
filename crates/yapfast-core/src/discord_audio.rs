@@ -3,7 +3,8 @@
 //! itself, through [`crate::audio_io`]. The microphone goes through WebRTC's
 //! echo cancellation, DeepFilterNet's noise suppression (or RNNoise's), WebRTC's
 //! gain control, Yapfast's leveling and the microphone's volume, and a gate
-//! that speech opens.
+//! that speech opens; or, raw, as it comes, in mono or stereo
+//! ([`crate::voice_modules`]).
 use std::{
     collections::{HashMap, VecDeque},
     sync::{
@@ -458,7 +459,9 @@ impl GateMeter {
         let microphone = microphone.map(str::to_owned);
         // Keep capture independent of the speakers and bound preview latency.
         let playback = listen.then(|| {
-            let (send, receive) = mpsc::sync_channel::<[i16; BLOCK]>(4);
+            let (send, receive) = mpsc::sync_channel::<Vec<i16>>(4);
+            // A stereo microphone plays back in stereo.
+            let channels = crate::voice_modules::get().channels();
             let speaker = speaker.map(str::to_owned);
             let worker = shared.clone();
             let spawned = thread::Builder::new()
@@ -470,7 +473,7 @@ impl GateMeter {
                             speaker.as_deref(),
                             "Yapfast microphone test",
                             SAMPLE_RATE,
-                            1,
+                            channels,
                             Some(Duration::from_millis(30)),
                         )?;
                         while !worker.stop.load(Ordering::Relaxed) {
@@ -795,19 +798,7 @@ impl Processing {
                     .block(samples);
             }
         }
-        // A push-to-mute key held sends nothing in either mode.
-        let muting = crate::push_to_talk::muting();
-        let talking = if crate::push_to_talk::on() {
-            let (held, delay) = (
-                crate::push_to_talk::held(),
-                crate::push_to_talk::release_delay_ms(),
-            );
-            // Each block counts toward the release delay.
-            let talking = [(); PAIR].map(|()| self.talk.block(held, delay));
-            Some(talking.contains(&true) && !muting)
-        } else {
-            muting.then_some(false)
-        };
+        let talking = keys(&mut self.talk);
         let sent = match talking {
             None => Sent::Gated,
             Some(true) => Sent::Always,
@@ -856,26 +847,97 @@ impl Processing {
     }
 }
 
+/// What the keys say of a pair: `Some(true)` sends it, `Some(false)` doesn't,
+/// and `None` leaves it to the voice gate. Push to talk sends while its key
+/// is down and for the release delay after; a push-to-mute key held sends
+/// nothing in either mode.
+fn keys(talk: &mut crate::push_to_talk::Talk) -> Option<bool> {
+    let muting = crate::push_to_talk::muting();
+    if crate::push_to_talk::on() {
+        let (held, delay) = (
+            crate::push_to_talk::held(),
+            crate::push_to_talk::release_delay_ms(),
+        );
+        // Each block counts toward the release delay.
+        let talking = [(); PAIR].map(|()| talk.block(held, delay));
+        Some(talking.contains(&true) && !muting)
+    } else {
+        muting.then_some(false)
+    }
+}
+
+/// Raises a block of the microphone by `gain`, clipping at full scale, as
+/// the boost does before anything else hears it.
+fn boost(block: &mut [i16], gain: f32) {
+    if gain == 1.0 {
+        return;
+    }
+    for sample in block {
+        *sample = (f32::from(*sample) * gain).clamp(-32768.0, 32767.0) as i16;
+    }
+}
+
+/// The raw microphone: sent as it comes, mono or interleaved stereo, at its
+/// volume and no more, while the keys allow. Nothing listens for speech, so
+/// in voice activity it's always sent.
+#[derive(Default)]
+struct Raw {
+    talk: crate::push_to_talk::Talk,
+    /// The last pair's level, in RMS dBFS at its volume.
+    level: f32,
+    /// What the last pair sends, in full scale.
+    samples: Vec<f32>,
+}
+
+impl Raw {
+    /// Takes a pair of 10 ms blocks, interleaved, and returns them to send
+    /// as the keys say, or with the key up too for the mic test's
+    /// `preview`.
+    fn take(&mut self, pair: &[i16], preview: bool) -> Option<&[f32]> {
+        let sending = keys(&mut self.talk).unwrap_or(true) || preview;
+        self.pair(pair, sending, crate::volume::microphone())
+    }
+
+    /// The pair at `volume`, in full scale, if `sending`.
+    fn pair(&mut self, pair: &[i16], sending: bool, volume: f32) -> Option<&[f32]> {
+        self.level = decibels(pair) + 20.0 * volume.log10();
+        self.samples.clear();
+        self.samples.extend(
+            pair.iter()
+                .map(|sample| (f32::from(*sample) * volume / 32768.0).clamp(-1.0, 1.0)),
+        );
+        sending.then_some(&self.samples[..])
+    }
+}
+
 /// Runs the microphone through a call's processing for [`GateMeter`]
 /// until it stops. The level falls 90 dB a second, as the input menu's
 /// does, and rises at once.
 fn measure(
     microphone: Option<&str>,
     shared: &MeterShared,
-    playback: Option<SyncSender<[i16; BLOCK]>>,
+    playback: Option<SyncSender<Vec<i16>>>,
 ) -> Result<()> {
     if playback.is_some() {
         crate::audio_io::raise_capture_priority();
     }
-    let mut stream = open_microphone(microphone)?;
+    // Voice settings start the meter again when these change.
+    let modules = crate::voice_modules::get();
+    let channels = modules.channels();
+    let mut stream = open_microphone(microphone, channels)?;
+    if !modules.processed() {
+        return measure_raw(&mut stream, shared, playback, channels);
+    }
     let mut processing = Processing::new(None);
     processing.preview = playback.is_some();
     let mut blocks = [[0i16; BLOCK]; PAIR];
     let mut shown = f32::NEG_INFINITY;
     let mut silent = 0u32;
     while !shared.stop.load(Ordering::Relaxed) {
+        let gain = crate::voice_modules::get().boost();
         for block in &mut blocks {
             stream.read(block);
+            boost(block, gain);
             // Nothing at all from the device, as a muted or wrong one
             // gives, before the processing makes its own quiet.
             silent = if block.iter().all(|sample| *sample == 0) {
@@ -891,7 +953,7 @@ fn measure(
             && !shared.stop.load(Ordering::Relaxed)
         {
             for block in &blocks {
-                let _ = playback.try_send(*block);
+                let _ = playback.try_send(block.to_vec());
             }
         }
         shared.silent_blocks.store(silent, Ordering::Relaxed);
@@ -901,6 +963,45 @@ fn measure(
         shared
             .open
             .store(processing.gate.is_open(), Ordering::Relaxed);
+    }
+    Ok(())
+}
+
+/// [`measure`] for the raw microphone: its level as it's sent, and whether
+/// the keys send it.
+fn measure_raw(
+    stream: &mut LastingInput<i16>,
+    shared: &MeterShared,
+    playback: Option<SyncSender<Vec<i16>>>,
+    channels: u16,
+) -> Result<()> {
+    let mut raw = Raw::default();
+    let mut pair = vec![0i16; PAIR * BLOCK * usize::from(channels)];
+    let mut shown = f32::NEG_INFINITY;
+    let mut silent = 0u32;
+    while !shared.stop.load(Ordering::Relaxed) {
+        let gain = crate::voice_modules::get().boost();
+        for block in pair.chunks_mut(BLOCK * usize::from(channels)) {
+            stream.read(block);
+            silent = if block.iter().all(|sample| *sample == 0) {
+                silent.saturating_add(1)
+            } else {
+                0
+            };
+            boost(block, gain);
+        }
+        let sending = raw.take(&pair, playback.is_some()).is_some();
+        if let Some(playback) = &playback
+            && !shared.stop.load(Ordering::Relaxed)
+        {
+            for block in pair.chunks(BLOCK * usize::from(channels)) {
+                let _ = playback.try_send(block.to_vec());
+            }
+        }
+        shared.silent_blocks.store(silent, Ordering::Relaxed);
+        shown = raw.level.max(shown - 1.8);
+        shared.level.store(shown.to_bits(), Ordering::Relaxed);
+        shared.open.store(sending, Ordering::Relaxed);
     }
     Ok(())
 }
@@ -943,7 +1044,8 @@ impl CaptureRequest {
     /// chosen, and returns the one it used, or `denoiser` if the microphone
     /// didn't open.
     fn run(self, denoiser: Option<Denoiser>) -> Option<Denoiser> {
-        let mut stream = match open_microphone(self.microphone.as_deref()) {
+        let mut channels = crate::voice_modules::get().channels();
+        let mut stream = match open_microphone(self.microphone.as_deref(), channels) {
             Ok(stream) => {
                 let _ = self.opened.send(Ok(()));
                 stream
@@ -963,39 +1065,98 @@ impl CaptureRequest {
         let mut blocks = [[0i16; BLOCK]; PAIR];
         let mut pace = Pace::default();
         let mut lightly = false;
+        let mut raw = Raw::default();
+        let mut raw_pair = Vec::new();
+        // The channels last asked for, opened or not, so a microphone that
+        // won't open in stereo isn't asked again every block.
+        let mut asked = channels;
+        let mut sending = false;
+        let mut processed = true;
         while !self.stop.load(Ordering::Relaxed) {
-            // Each block's read, and the time after it until the next read.
-            let mut times = [(Duration::ZERO, Instant::now()); PAIR];
-            for (block, time) in blocks.iter_mut().zip(&mut times) {
-                let reading = Instant::now();
-                stream.read(block);
-                let read = Instant::now();
-                while let Ok(mut played) = reverse.try_recv() {
-                    processing.played(&mut played);
+            let modules = crate::voice_modules::get();
+            if modules.channels() != asked {
+                asked = modules.channels();
+                match open_microphone(self.microphone.as_deref(), asked) {
+                    Ok(opened) => {
+                        stream = opened;
+                        channels = asked;
+                        tracing::info!(channels, "the Discord microphone opened again");
+                    }
+                    Err(error) => tracing::warn!(
+                        %error,
+                        channels = asked,
+                        "the Discord microphone keeps its channels"
+                    ),
+                }
+            }
+            let gain = modules.boost();
+            // Processing hears one channel; a stereo microphone goes raw.
+            let open = if modules.processed() && channels == 1 {
+                if !processed {
+                    // Back from raw, the gate starts as when the microphone
+                    // opens: what it kept from before going raw, maybe
+                    // minutes old, would go out ahead of the next word.
+                    processing.gate = Gate::default();
+                    processed = true;
+                }
+                let mut times = [(Duration::ZERO, Instant::now()); PAIR];
+                for (block, time) in blocks.iter_mut().zip(&mut times) {
+                    let reading = Instant::now();
+                    stream.read(block);
+                    let read = Instant::now();
+                    boost(block, gain);
+                    while let Ok(mut played) = reverse.try_recv() {
+                        processing.played(&mut played);
+                        recycle(played);
+                    }
+                    processing.hear(block);
+                    *time = (read - reading, read);
+                }
+                let sent = processing.pair(&mut blocks, lightly);
+                // The gate sends while it's open.
+                let open = !sent.is_empty();
+                if open && !sending {
+                    self.out.clear();
+                }
+                for samples in sent {
+                    self.out.push(samples);
+                }
+                let [(first_read, first), (second_read, second)] = times;
+                pace.note(first_read, second - first - second_read);
+                lightly = pace.note(second_read, second.elapsed());
+                open
+            } else {
+                processed = false;
+                raw_pair.resize(PAIR * BLOCK * usize::from(channels), 0);
+                for block in raw_pair.chunks_mut(BLOCK * usize::from(channels)) {
+                    stream.read(block);
+                    boost(block, gain);
+                }
+                // What played isn't heard for echo, but mustn't pile up.
+                while let Ok(played) = reverse.try_recv() {
                     recycle(played);
                 }
-                processing.hear(block);
-                *time = (read - reading, read);
-            }
-            let was_open = processing.gate.is_open();
-            let sent = processing.pair(&mut blocks, lightly);
-            // The gate sends while it's open.
-            let open = !sent.is_empty();
-            if open != was_open {
+                let sent = raw.take(&raw_pair, false);
+                let open = sent.is_some();
+                if open && !sending {
+                    self.out.clear();
+                }
+                match sent {
+                    Some(samples) if channels == 2 => self.out.push_stereo(samples),
+                    Some(samples) => self.out.push(samples),
+                    None => {}
+                }
+                open
+            };
+            if open != sending {
+                sending = open;
                 self.talking.store(open, Ordering::Relaxed);
                 let _ = if open {
-                    self.out.clear();
                     self.track.play()
                 } else {
                     self.track.pause()
                 };
             }
-            for samples in sent {
-                self.out.push(samples);
-            }
-            let [(first_read, first), (second_read, second)] = times;
-            pace.note(first_read, second - first - second_read);
-            lightly = pace.note(second_read, second.elapsed());
         }
         self.talking.store(false, Ordering::Relaxed);
         let _ = self.track.pause();
@@ -1145,14 +1306,14 @@ fn processes_a_recording() {
     }
 }
 
-/// Opens the microphone, mono in 10 ms blocks, to open again if it goes
-/// away and comes back.
-fn open_microphone(microphone: Option<&str>) -> Result<LastingInput<i16>> {
+/// Opens the microphone in `channels` in 10 ms blocks, to open again if it
+/// goes away and comes back.
+fn open_microphone(microphone: Option<&str>, channels: u16) -> Result<LastingInput<i16>> {
     LastingInput::open(
         microphone,
         "Discord microphone",
         SAMPLE_RATE,
-        1,
+        channels,
         Duration::from_millis(10),
     )
 }
@@ -1199,6 +1360,54 @@ mod tests {
         assert_eq!(out[FRAME_SAMPLES / 2 - 1], 1000);
         assert_eq!(out[FRAME_SAMPLES / 2], 0);
         assert!(sounds.is_empty(), "the sound ended");
+    }
+
+    #[test]
+    fn the_raw_microphone_goes_out_as_it_came() {
+        // Interleaved stereo, left then right, each 16-bit sample as the
+        // same value in full scale: nothing filters, gates or levels it.
+        let pair: Vec<i16> = (0..PAIR * BLOCK * 2)
+            .map(|at| {
+                if at % 2 == 0 {
+                    (at as i16).wrapping_mul(7)
+                } else {
+                    -1_000
+                }
+            })
+            .collect();
+        let mut raw = Raw::default();
+        let sent = raw
+            .pair(&pair, true, 1.0)
+            .expect("voice activity sends")
+            .to_vec();
+        assert_eq!(sent.len(), pair.len());
+        for (sample, value) in pair.iter().zip(&sent) {
+            assert_eq!(*value, f32::from(*sample) / 32768.0);
+        }
+        // Silence stays silence, with no gate holding it back or noise
+        // added.
+        let silent = vec![0i16; PAIR * BLOCK];
+        assert!(
+            raw.pair(&silent, true, 1.0)
+                .unwrap()
+                .iter()
+                .all(|value| *value == 0.0)
+        );
+        assert_eq!(raw.level, -100.0);
+        // The key up sends nothing; the volume still applies, clipping at
+        // full scale.
+        assert!(raw.pair(&pair, false, 1.0).is_none());
+        let loud = raw.pair(&[16_384, -32_768], true, 4.0).unwrap();
+        assert_eq!(loud, [1.0, -1.0]);
+    }
+
+    #[test]
+    fn the_boost_raises_and_clips() {
+        let mut block = [100i16, -100, 20_000, -20_000, 0];
+        boost(&mut block, 1.0);
+        assert_eq!(block, [100, -100, 20_000, -20_000, 0], "none leaves it");
+        boost(&mut block, 10.0);
+        assert_eq!(block, [1_000, -1_000, 32_767, -32_768, 0]);
     }
 
     #[test]

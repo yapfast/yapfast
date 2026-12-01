@@ -8,14 +8,22 @@ titles in the header's search box (`search::search_field`, its Clear
 showing the posts again) and New Post, then its posts as cards (tags, title with NEW, who
 wrote the first message and how it starts, the top reaction or the
 forum's own, replies, how long ago, the first picture), the active ones
-first and older ones a page at a time as the list nears its end. A click
-opens a post beside the forum, Shift and a click in its place. New Post
+first and older ones a page at a time as the list nears its end. Cards for
+read and archived posts show the title, author and preview in muted text.
+A click opens a post beside the forum, Shift and a click in its place. New Post
 shows the form in the list's place (`new_post_view`): the title, tags from
 a menu of up to five, the forum's post guidelines folding away, and the
 first message with files in a `thread::SideComposer`; Post makes it and
 opens it beside, and closing with something written asks first. The cards
 are built again only when what they show changed, and go as the forum
 closes.
+
+Under the header, Sort & View (`sort_view_menu`) picks the order and,
+outside a media channel, List or Gallery View, and the forum's tags
+(`filter_tag_pill`) filter the posts, with Clear while any is picked.
+Gallery View (`gallery_view`) lays the cards out in up to four columns at
+least 250 px wide, each topped by its first picture cut to fit, a spoiler's
+placeholder, or the start of its first message.
 
 A post opened in place has its bar under the header (`post_bar_view`):
 React to post, opening the picker under itself for the post's first

@@ -11,7 +11,8 @@
 //! - `dm.rs`, a DM's call: its invitation above the messages, a call
 //!   ringing elsewhere, and the question before switching calls;
 //! - `corner.rs`, the stream or camera kept in a corner while the call is
-//!   off screen, and the large tile full screen.
+//!   off screen, and the large tile full screen;
+//! - `popout.rs`, a tile popped out into a window of its own.
 //!
 //! The tiles are the kit's [`crate::tile`]; a frame is drawn by
 //! [`crate::video`].
@@ -20,6 +21,7 @@ pub mod corner;
 pub mod details;
 pub mod dm;
 pub mod dock;
+pub mod popout;
 pub(crate) mod popups;
 pub mod stage;
 
@@ -50,9 +52,11 @@ use crate::app::{App, Message};
 #[derive(Default)]
 pub struct Call {
     pub focus: Option<Focus>,
-    /// Whose stream was watched as the window last looked, so a new one
-    /// starts large.
-    pub watched: Option<String>,
+    /// The large stream's zoom, from the wheel and drags over it.
+    pub stream_zoom: crate::media_zoom::StreamZoom,
+    /// Whose streams were watched as the window last looked, so one
+    /// watched in place of another starts large.
+    pub watched: Vec<String>,
     /// The large tile over the whole window.
     pub full: bool,
     /// The voice channels whose strip of members under a large tile is
@@ -68,6 +72,10 @@ pub struct Call {
     pub spot: Cell<Rectangle>,
     /// The device list open in a device menu.
     pub listing: bool,
+    /// The soundboard slider's position while it is being adjusted.
+    pub soundboard_volume: Option<u32>,
+    /// The DM call whose region menu is open in the call's details.
+    pub region_picker: Option<String>,
     /// The share menu's choices, once its sources are listed; while
     /// they're being listed, which listing the menu waits for, by its
     /// count (`listings`), so one answering after a cancel opens nothing.
@@ -106,6 +114,8 @@ pub struct Call {
     /// whether the desktop had it so already, in which case leaving keeps
     /// it so.
     pub screen: Option<(iced::window::Id, bool)>,
+    /// The tiles popped out, each in a window of its own.
+    pub popouts: Vec<popout::Popout>,
 }
 
 /// The corner picture's grip held: where the pointer took it, and how wide
@@ -123,6 +133,7 @@ pub enum Popup {
     Output,
     Share,
     Soundboard,
+    SoundboardVolume,
     /// The connection's details, from the signal.
     Link,
 }
@@ -133,6 +144,8 @@ pub enum Event {
     /// A voice channel's Join, or a DM's call joined.
     Join(String),
     Leave,
+    ToggleRegionPicker(String),
+    SetRegion(String, String),
     Mute,
     Deafen,
     Camera,
@@ -140,10 +153,20 @@ pub enum Event {
     Noise,
     StopSharing,
     Watch(String),
-    StopWatching,
+    /// Start watching multiple streams on someone's tile: theirs beside
+    /// those watched, leaving what's large.
+    WatchAlongside(String),
+    /// Stop watching someone's stream, by their id.
+    StopWatching(String),
     /// A tile shown large, by its place, or none.
     Focus(Option<usize>),
     Full(bool),
+    /// The wheel over the large stream: its notches, and where the
+    /// pointer is from the tile's middle as a part of its size.
+    ZoomStream(f32, iced::Vector),
+    /// A drag over the large stream while it's closer, as a part of the
+    /// tile's size.
+    PanStream(iced::Vector),
     /// The bottom participant strip hidden or shown while a tile is large.
     ToggleMembers,
     Scrolled(f32),
@@ -159,6 +182,7 @@ pub enum Event {
     /// A device menu's volume, the microphone's or the speakers', and
     /// whether it's the drag's last.
     DeviceVolume(bool, u32, bool),
+    SoundboardVolume(u32, bool),
     Suppressor(yapfast_core::noise::Suppressor),
     /// A soundboard sound played for everyone, heard here first, or starred.
     Play(String),
@@ -170,6 +194,29 @@ pub enum Event {
     /// Someone in a call right clicked, by the call's room and their id,
     /// where in the window.
     Person(String, String, Point),
+    /// A stage tile right clicked: its person's voice menu, with the
+    /// tile's Pop Out.
+    TileMenu(String, String, Focus, Point),
+    /// A tile popped out into a window of its own, from its menu.
+    PopOut(Focus),
+    /// The pop-out's tile right clicked, in that window.
+    PopoutMenu(iced::window::Id, String, String, Point),
+    /// The pop-out's Return button: the window closes, its tile back in
+    /// the call.
+    PopoutReturn(iced::window::Id),
+    /// The pop-out's Stay On Top, on or off.
+    PopoutOnTop(iced::window::Id),
+    /// The pointer onto the pop-out's tile, or off it.
+    PopoutPoint(iced::window::Id, bool),
+    /// The pop-out laid out at this size.
+    PopoutResized(iced::window::Id, iced::Size),
+    /// The wheel and a drag over the pop-out's stream, as over the large
+    /// stream's (`ZoomStream`, `PanStream`).
+    PopoutZoom(iced::window::Id, f32, iced::Vector),
+    PopoutPan(iced::window::Id, iced::Vector),
+    /// The zoom controls' magnifiers and slider: the stream in the
+    /// pop-out's window, or the stage's large one, at this scale.
+    ZoomTo(Option<iced::window::Id>, f32),
     /// Someone's stream from their LIVE in the sidebar.
     ShowPerson(String, String),
     /// Someone's row in a voice channel clicked: their card, at the
@@ -179,6 +226,8 @@ pub enum Event {
     /// dock's line to it under the pointer.
     OpenCall,
     DetailLit(bool),
+    /// The line over the call saying it stays connected, closed for good.
+    HideHint,
     /// A second of the call's clock.
     Second,
     /// In the connection's details, or on the signal.
@@ -211,7 +260,22 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
     let voice = &app.client.state().voice;
     let action = match event {
         Event::Join(room) => Action::RequestJoinVoice(room),
-        Event::Leave => Action::Voice(Command::Leave),
+        Event::Leave => {
+            app.call.region_picker = None;
+            Action::Voice(Command::Leave)
+        }
+        Event::ToggleRegionPicker(room) => {
+            if app.call.region_picker.as_ref() == Some(&room) {
+                app.call.region_picker = None;
+                return Task::none();
+            }
+            app.call.region_picker = Some(room);
+            Action::LoadCallRegions
+        }
+        Event::SetRegion(room, region) => {
+            app.call.region_picker = None;
+            Action::SetCallRegion { room, region }
+        }
         Event::Mute => Action::Voice(Command::Mute(!voice.muted)),
         Event::Deafen => Action::Voice(Command::Deafen(!voice.deafened)),
         // A click while the camera starts cancels it.
@@ -223,8 +287,18 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             return Task::none();
         }
         Event::StopSharing => Action::Voice(Command::StopLive),
-        Event::Watch(user) => Action::Voice(Command::Watch(user)),
-        Event::StopWatching => Action::Voice(Command::StopWatching),
+        // A click on a stream's tile shows it large; with Shift it's
+        // watched beside those watched, as in Discord's client.
+        Event::Watch(user) => {
+            app.call.focus = Some(Focus::Stream(user.clone()));
+            if app.modifiers.shift() {
+                Action::WatchAlongside(user)
+            } else {
+                Action::Voice(Command::Watch(user))
+            }
+        }
+        Event::WatchAlongside(user) => Action::WatchAlongside(user),
+        Event::StopWatching(user) => Action::Voice(Command::StopWatching(user)),
         Event::Focus(place) => {
             crate::call::stage::focus_tile(app, place);
             return Task::none();
@@ -233,6 +307,14 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             app.call.full = full && app.call.focus.is_some();
             app.call.pointed = None;
             crate::call::stage::place_videos(app);
+            return Task::none();
+        }
+        Event::ZoomStream(notches, at) => {
+            app.call.stream_zoom.wheel(notches, at);
+            return Task::none();
+        }
+        Event::PanStream(by) => {
+            app.call.stream_zoom.pan(by);
             return Task::none();
         }
         Event::ToggleMembers => {
@@ -294,6 +376,14 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             crate::call::popups::device::device_volume(app, input, value, done);
             return Task::none();
         }
+        Event::SoundboardVolume(value, done) => {
+            let draft = &mut app.call.soundboard_volume;
+            if !done {
+                *draft = Some(value);
+                return Task::none();
+            }
+            Action::SoundboardVolume(draft.take().unwrap_or(value) as f32)
+        }
         Event::Suppressor(suppressor) => {
             choose_suppressor(app, suppressor);
             return Task::none();
@@ -306,7 +396,63 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             return Task::none();
         }
         Event::Person(room, user, at) => {
-            return crate::call::popups::person::open_voice_menu(app, room, user, at);
+            return crate::call::popups::person::open_voice_menu(app, None, None, room, user, at);
+        }
+        Event::TileMenu(room, user, tile, at) => {
+            return crate::call::popups::person::open_voice_menu(
+                app,
+                None,
+                Some(tile),
+                room,
+                user,
+                at,
+            );
+        }
+        Event::PopOut(tile) => return popout::open(app, tile),
+        Event::PopoutMenu(id, room, user, at) => {
+            let place = popout::find(app, id).map(|popout| (id, popout.size));
+            return crate::call::popups::person::open_voice_menu(app, place, None, room, user, at);
+        }
+        Event::PopoutReturn(id) => return popout::close(app, id),
+        Event::PopoutOnTop(id) => return popout::on_top(app, id),
+        Event::PopoutPoint(id, pointed) => {
+            if let Some(popout) = popout::find_mut(app, id) {
+                popout.pointed = pointed;
+            }
+            return Task::none();
+        }
+        Event::PopoutResized(id, size) => {
+            let Some(popout) = popout::find_mut(app, id) else {
+                return Task::none();
+            };
+            if popout.size != size {
+                popout.size = size;
+                crate::call::stage::place_videos(app);
+            }
+            return Task::none();
+        }
+        Event::PopoutZoom(id, notches, at) => {
+            if let Some(popout) = popout::find_mut(app, id) {
+                popout.zoom.wheel(notches, at);
+            }
+            return Task::none();
+        }
+        Event::PopoutPan(id, by) => {
+            if let Some(popout) = popout::find_mut(app, id) {
+                popout.zoom.pan(by);
+            }
+            return Task::none();
+        }
+        Event::ZoomTo(window, scale) => {
+            match window {
+                Some(id) => {
+                    if let Some(popout) = popout::find_mut(app, id) {
+                        popout.zoom.set(scale);
+                    }
+                }
+                None => app.call.stream_zoom.set(scale),
+            }
+            return Task::none();
         }
         Event::ShowPerson(room, user) => Action::ShowVoicePerson { room, user },
         Event::Profile(user) => {
@@ -319,6 +465,11 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 crate::call::stage::focus_tile(app, Some(place));
             }
             Action::GoToCall
+        }
+        Event::HideHint => {
+            app.layout.hide_voice_hint = true;
+            crate::layout::store(app.client.root(), "hide_voice_hint", true);
+            return Task::none();
         }
         Event::DetailLit(lit) => {
             app.call.detail_lit = lit;
@@ -393,22 +544,31 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
 
 /// After the core's state changed: a new stream starts large, the call
 /// unmutes or deafens as it connects, as the next one should, a call
-/// rings while one does, and the frames follow what shows.
-pub fn call_sync(app: &mut App) {
+/// rings while one does, a pop-out whose tile went closes, and the frames
+/// follow what shows.
+pub fn call_sync(app: &mut App) -> Task<Message> {
     for sound in app.client.take_sounds() {
         play(app, sound);
     }
     let voice = &app.client.state().voice;
-    let watching = voice
+    let watching: Vec<String> = voice
         .watching
-        .as_ref()
-        .map(|watching| watching.user.clone());
+        .iter()
+        .map(|watching| watching.user.clone())
+        .collect();
     if watching != app.call.watched {
-        if let Some(user) = &watching {
-            app.call.focus = Some(Focus::Stream(user.clone()));
-        } else if matches!(&app.call.focus, Some(Focus::Stream(user)) if app.call.watched.as_ref() == Some(user))
+        // As Discord's client: a stream watched in place of another shows
+        // large; one beside others doesn't, unless a click on its tile
+        // showed it. One stopped while large leaves the grid.
+        if let [only] = watching.as_slice()
+            && !app.call.watched.contains(only)
+        {
+            app.call.focus = Some(Focus::Stream(only.clone()));
+            app.call.stream_zoom = crate::media_zoom::StreamZoom::default();
+        } else if matches!(&app.call.focus, Some(Focus::Stream(user)) if app.call.watched.contains(user) && !watching.contains(user))
         {
             app.call.focus = None;
+            app.call.stream_zoom = crate::media_zoom::StreamZoom::default();
         }
         app.call.watched = watching;
     }
@@ -433,18 +593,29 @@ pub fn call_sync(app: &mut App) {
         app.call.details.pointed = false;
     }
     let voice = &app.client.state().voice;
+    if app.call.region_picker.is_some()
+        && (!voice.active()
+            || app.call.region_picker != voice.room
+            || app.call.popup != Some(Popup::Link))
+    {
+        app.call.region_picker = None;
+    }
     if !voice.active() {
         app.call.full = false;
-        if matches!(app.call.popup, Some(Popup::Share | Popup::Soundboard))
-            || app.call.share_listing.is_some()
+        if matches!(
+            app.call.popup,
+            Some(Popup::Share | Popup::Soundboard | Popup::SoundboardVolume)
+        ) || app.call.share_listing.is_some()
         {
             crate::call::popups::close_popup(app);
         }
     }
     crate::call::stage::keep_focus(app);
+    let closed = popout::close_gone(app);
     crate::call::dock::time_call(app);
     ring(app);
     crate::call::stage::place_videos(app);
+    closed
 }
 
 /// One of Yapfast's sounds, as loud as Voice's settings say, unless a
@@ -454,12 +625,7 @@ pub(crate) fn play(app: &App, sound: Sound) {
     if voice.active() && voice.deafened && !matches!(sound, Sound::Deafen | Sound::Undeafen) {
         return;
     }
-    yapfast_core::sounds::play(
-        app.layout.voice.sound_set,
-        sound,
-        app.layout.voice.sound_gain(sound),
-        voice.speaker.as_deref(),
-    );
+    app.layout.voice.play_sound(sound, voice.speaker.as_deref());
 }
 
 /// Out of a call, the account's toggles mute or deafen the next one, or

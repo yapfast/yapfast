@@ -298,6 +298,8 @@ pub enum Event {
     Density(Density),
     Outline(u8),
     Glass(bool),
+    /// The window look the theme ships: its `window` layer.
+    Window(WindowChange),
     Body(String),
     Headings(Option<String>),
     PickFont(bool),
@@ -314,6 +316,17 @@ pub enum Event {
     ExportTo(u64, Option<PathBuf>),
     Delete,
     Cancel,
+}
+
+/// A change to the theme's window look in Shape's WINDOW section.
+#[derive(Clone, Debug)]
+pub enum WindowChange {
+    Amount(u8),
+    Look(usize),
+    Frost(u8),
+    Edges(bool),
+    Grain(bool),
+    EachPane(bool),
 }
 
 fn message(event: Event) -> Message {
@@ -436,26 +449,26 @@ fn font_bytes(file: &str) -> Option<&'static [u8]> {
     Some(match file {
         "AtkinsonHyperlegibleNext-Regular.ttf" => {
             include_bytes!(
-                "../../../../crates/yapfast-iced-kit/fonts/AtkinsonHyperlegibleNext-Regular.ttf"
+                "../../../../assets/fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Regular.ttf"
             )
         }
         "DisplayName-Tempo.ttf" => {
-            include_bytes!("../../../../crates/yapfast-iced-kit/fonts/DisplayName-Tempo.ttf")
+            include_bytes!("../../../../assets/fonts/display-names/DisplayName-Tempo.ttf")
         }
         "DisplayName-Modern.ttf" => {
-            include_bytes!("../../../../crates/yapfast-iced-kit/fonts/DisplayName-Modern.ttf")
+            include_bytes!("../../../../assets/fonts/display-names/DisplayName-Modern.ttf")
         }
         "DisplayName-MonkeyBars.ttf" => {
-            include_bytes!("../../../../crates/yapfast-iced-kit/fonts/DisplayName-MonkeyBars.ttf")
+            include_bytes!("../../../../assets/fonts/display-names/DisplayName-MonkeyBars.ttf")
         }
         "DisplayName-Journal.ttf" => {
-            include_bytes!("../../../../crates/yapfast-iced-kit/fonts/DisplayName-Journal.ttf")
+            include_bytes!("../../../../assets/fonts/display-names/DisplayName-Journal.ttf")
         }
         "DisplayName-8Bit.ttf" => {
-            include_bytes!("../../../../crates/yapfast-iced-kit/fonts/DisplayName-8Bit.ttf")
+            include_bytes!("../../../../assets/fonts/display-names/DisplayName-8Bit.ttf")
         }
         "DisplayName-Mainframe.ttf" => {
-            include_bytes!("../../../../crates/yapfast-iced-kit/fonts/DisplayName-Mainframe.ttf")
+            include_bytes!("../../../../assets/fonts/display-names/DisplayName-Mainframe.ttf")
         }
         _ => return None,
     })
@@ -484,7 +497,7 @@ fn based(spec: &Spec, mut derived: core::Derived) -> core::Derived {
 }
 
 fn palette_of(derived: &core::Derived) -> (&'static str, palette::Theme) {
-    let base = palette::find(derived.base).unwrap_or(&palette::BUILT_IN[0]);
+    let base = palette::find(derived.base).unwrap_or(&palette::YAP_BUILT_IN);
     let mut theme = base.theme;
     theme.dark = derived.dark;
     for (token, colour) in &derived.colours {
@@ -658,6 +671,20 @@ impl Settings {
                 self.creator_change(cx, false, |spec| spec.outline = outline.min(4));
             }
             Event::Glass(glass) => self.creator_change(cx, false, |spec| spec.glass = glass),
+            Event::Window(change) => self.creator_change(cx, false, |spec| {
+                use yapfast_core::themes::window::{Look, MOST};
+                let window = &mut spec.window;
+                match change {
+                    WindowChange::Amount(amount) => window.amount = amount.min(MOST),
+                    WindowChange::Look(index) => {
+                        window.look = Look::ALL.get(index).copied().unwrap_or_default();
+                    }
+                    WindowChange::Frost(frost) => window.frost = frost.min(100),
+                    WindowChange::Edges(on) => window.edges = on,
+                    WindowChange::Grain(on) => window.grain = on,
+                    WindowChange::EachPane(on) => window.each_pane = on,
+                }
+            }),
             Event::Body(body) => self.creator_change(cx, false, |spec| spec.body = body),
             Event::Headings(headings) => {
                 self.creator_change(cx, false, |spec| spec.headings = headings);
@@ -761,7 +788,7 @@ impl Settings {
                 custom.folder.clone(),
             )
         } else {
-            let built_in = &palette::BUILT_IN[0];
+            let built_in = &palette::YAP_BUILT_IN;
             (
                 built_in.id,
                 built_in.theme,
@@ -919,6 +946,8 @@ impl Settings {
             },
         );
         cx.request(Request::Changed(Shown::Theme));
+        // The draft's window look shows on the window as it's chosen.
+        cx.request(Request::SeeThrough);
     }
 
     pub(super) fn close_creator(&mut self, cx: &mut Cx<'_>) {
@@ -2652,9 +2681,96 @@ impl<'a> Page<'a> {
                 ],
                 None,
             ),
+            section(theme, "WINDOW", self.creator_window_controls(creator), None),
         ]
         .spacing(SECTIONS)
         .into()
+    }
+
+    /// WINDOW: the see-through look the theme ships (its `window` layer),
+    /// shown on the window as it's chosen; people follow it unless they
+    /// keep their own.
+    fn creator_window_controls(self, creator: &'a Creator) -> Vec<Element<'a, Message>> {
+        use yapfast_core::themes::window::{Look, MOST};
+        let theme = self.cx.look.theme;
+        let look = self.cx.look;
+        let window = creator.spec.window;
+        let change = |change: WindowChange| message(Event::Window(change));
+        let mut controls = vec![
+            slider(
+                "See-through",
+                u32::from(window.amount),
+                u32::from(MOST),
+                move |value| change(WindowChange::Amount(value as u8)),
+            )
+            .step(5)
+            .mark(false)
+            .shown(if window.amount == 0 {
+                "Solid".to_owned()
+            } else {
+                format!("{}%", window.amount)
+            })
+            .view(theme),
+            crate::form::note(
+                theme,
+                "How much of the desktop shows through the window with this theme. People can keep their own instead in Appearance.",
+            ),
+        ];
+        if !crate::renderer::gpu() {
+            controls.push(crate::form::note(
+                theme,
+                "This window draws on the processor, so it stays solid here; the theme still keeps the look.",
+            ));
+        }
+        if window.amount == 0 {
+            return controls;
+        }
+        let at = Look::ALL
+            .iter()
+            .position(|&kind| kind == window.look)
+            .unwrap_or(0);
+        controls.push(crate::controls::choices(
+            theme,
+            &["Clear", "Blurred", "Frosted glass"],
+            at,
+            move |index| change(WindowChange::Look(index)),
+        ));
+        if window.look == Look::Frosted {
+            controls.push(
+                slider("Frost", u32::from(window.frost), 100, move |value| {
+                    change(WindowChange::Frost(value as u8))
+                })
+                .step(5)
+                .mark(false)
+                .shown(format!("{}%", window.frost))
+                .view(theme),
+            );
+            controls.push(
+                crate::form::switch(
+                    "Glass edges",
+                    window.edges,
+                    Some(change(WindowChange::Edges(!window.edges))),
+                )
+                .view(look),
+            );
+            controls.push(
+                crate::form::switch(
+                    "Grain",
+                    window.grain,
+                    Some(change(WindowChange::Grain(!window.grain))),
+                )
+                .view(look),
+            );
+            controls.push(
+                crate::form::switch(
+                    "Frost each pane",
+                    window.each_pane,
+                    Some(change(WindowChange::EachPane(!window.each_pane))),
+                )
+                .view(look),
+            );
+        }
+        controls
     }
 
     /// Fonts: one for reading, and another for headings if wanted.

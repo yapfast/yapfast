@@ -550,6 +550,77 @@ impl NamePicture {
 mod tests {
     use super::*;
 
+    /// Each glyph that draws something of `text` set in DM Sans, but
+    /// spaces, with the family of the font it's from.
+    fn drawn_by(text: &str) -> Vec<(String, String)> {
+        crate::tests::install_fonts();
+        let mut system = iced::advanced::graphics::text::font_system()
+            .write()
+            .expect("font system");
+        let system = system.raw();
+        let mut buffer = cosmic_text::Buffer::new(system, cosmic_text::Metrics::new(16.0, 20.0));
+        let attrs =
+            cosmic_text::Attrs::new().family(cosmic_text::Family::Name(crate::fonts::FAMILY));
+        buffer.set_text(system, text, &attrs, cosmic_text::Shaping::Advanced, None);
+        buffer.shape_until_scroll(system, false);
+        let run = buffer.layout_runs().next().expect("a line");
+        run.glyphs
+            .iter()
+            .filter(|glyph| glyph.w > 0.0 && !text[glyph.start..glyph.end].trim().is_empty())
+            .map(|glyph| {
+                let face = system.db().face(glyph.font_id).expect("a face");
+                (
+                    text[glyph.start..glyph.end].to_owned(),
+                    face.families[0].0.clone(),
+                )
+            })
+            .collect()
+    }
+
+    /// An emoji draws Twemoji's picture even where DM Sans has the
+    /// character as text (©, ↔, a keycap's digit): it asks to be an emoji
+    /// with its selector, or is one by default. Without one it stays text.
+    #[test]
+    fn an_emoji_is_twemojis_even_where_the_text_font_has_its_character() {
+        for emoji in ["©️", "®️", "™️", "↔️", "1️⃣", "#️⃣", "*️⃣", "⚽", "☀️", "❤"]
+        {
+            assert_eq!(
+                drawn_by(emoji),
+                [(emoji.to_owned(), TWEMOJI.to_owned())],
+                "{emoji}"
+            );
+        }
+        for text in ["©", "™", "↔", "1", "#"] {
+            assert_eq!(
+                drawn_by(text),
+                [(text.to_owned(), crate::fonts::FAMILY.to_owned())],
+                "{text}"
+            );
+        }
+        // In a line, only the emoji's cluster changes font.
+        let line = drawn_by("a1 1️⃣ ©©️");
+        let families: Vec<_> = line
+            .iter()
+            .map(|(text, family)| (text.as_str(), family == TWEMOJI))
+            .collect();
+        assert_eq!(
+            families,
+            [
+                ("a", false),
+                ("1", false),
+                ("1️⃣", true),
+                ("©", false),
+                ("©️", true)
+            ]
+        );
+        // So the picker has the keycaps, as Discord's does.
+        let mut system = iced::advanced::graphics::text::font_system()
+            .write()
+            .expect("font system");
+        assert!(has_emoji(system.raw(), "1️⃣"));
+        assert!(!has_emoji(system.raw(), "1"));
+    }
+
     #[test]
     fn a_picture_cut_to_cover_keeps_its_middle() {
         // Four columns, red, green, green, blue, made two wide: the cover
@@ -623,6 +694,49 @@ mod tests {
     const LIVE_TEST: u32 = 0x3ecf7e;
 }
 
+/// Scales `source` to a `mini` square (cut to cover), clips it to a circle,
+/// and punches out a transparent notch centred at `(cut_cx, cut_cy)` of
+/// radius `cut_radius` for the front avatar of a group DM icon.
+pub fn group_back_avatar(
+    source: &[u8],
+    from: (u32, u32),
+    mini: u32,
+    cut_cx: f32,
+    cut_cy: f32,
+    cut_radius: f32,
+    premultiplied: bool,
+) -> Vec<u8> {
+    let mut out = fitted(source, from, (mini, mini), true);
+    let side = mini as f32;
+    let center = side / 2.0;
+    let radius = side / 2.0;
+    for py in 0..mini {
+        for px in 0..mini {
+            let (x, y) = (px as f32 + 0.5, py as f32 + 0.5);
+            let d_circle = (x - center).hypot(y - center) - radius;
+            let circle_cov = (0.5 - d_circle).clamp(0.0, 1.0);
+            let d_cut = (x - cut_cx).hypot(y - cut_cy) - cut_radius;
+            let cut_keep = (d_cut + 0.5).clamp(0.0, 1.0);
+            let mask = circle_cov * cut_keep;
+            if mask < 1.0 {
+                let at = ((py * mini + px) * 4) as usize;
+                if premultiplied {
+                    for channel in &mut out[at..at + 4] {
+                        *channel = (f32::from(*channel) * mask).round().min(255.0) as u8;
+                    }
+                } else {
+                    let a = (f32::from(out[at + 3]) * mask).round().min(255.0) as u8;
+                    out[at + 3] = a;
+                    if a == 0 {
+                        out[at..at + 3].fill(0);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The vendored tiny-skia renderer (vendor/iced_tiny_skia) keeps a round
 /// quad inside its layer's clip, which its patches 2, 3 and 11 draw
 /// without a mask. The tests draw with it, as Yapfast does unless its GPU
@@ -683,5 +797,19 @@ mod renderer_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn group_back_avatar_clips_to_circle_and_cuts_out_front_notch() {
+        let source = [220u8, 220, 220, 255].repeat(32 * 32);
+        let out = super::group_back_avatar(&source, (32, 32), 21, 21.5, 21.5, 13.06, false);
+        // Outside circle corner (0, 0) is transparent.
+        assert_eq!(pixel(&out, 21, 0, 0)[3], 0);
+        // Top-left visible area (7, 7) is opaque.
+        assert_eq!(pixel(&out, 21, 7, 7), [220, 220, 220, 255]);
+        // Inside front avatar cutout at (13, 13) is punched transparent.
+        assert_eq!(pixel(&out, 21, 13, 13)[3], 0);
+        // Bottom-right corner of the 21x21 tile (20, 20) is punched transparent.
+        assert_eq!(pixel(&out, 21, 20, 20)[3], 0);
     }
 }

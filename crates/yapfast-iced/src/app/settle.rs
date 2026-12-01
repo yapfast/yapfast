@@ -33,7 +33,7 @@ impl App {
                 self.shell.focused,
                 self.win.settings.get().is_some(),
                 self.layout.theme_performance,
-                self.layout.reduce_motion,
+                self.layout.reduced_motion(),
                 self.themes.unfocused(&self.theme.id),
             ),
             account: &self.account,
@@ -78,6 +78,7 @@ impl App {
             open: crate::ctx::Open {
                 members: crate::header::members_shown(self),
                 aside: crate::thread::aside_shown(self),
+                header_tools: crate::window_bar::header_tools(self),
             },
         }
     }
@@ -162,6 +163,7 @@ impl App {
         if self.follow_protected() {
             tasks.push(self.settle_pass());
         }
+        self.theme.reduced_motion = self.layout.reduced_motion();
         let videos = self
             .win
             .settings
@@ -186,6 +188,7 @@ impl App {
         // A resize's glass or a sound choice's cues reach the theme shown.
         self.themes.refresh_metrics(&mut self.theme);
         self.sync_cues();
+        self.check_theme_transition();
         Task::batch(tasks)
     }
 
@@ -227,6 +230,8 @@ impl App {
                     Request::TitleBar(system) => {
                         tasks.push(crate::window_bar::choose_title_bar(self, system));
                     }
+                    Request::DiscordBar(on) => crate::window_bar::show_discord_bar(self, on),
+                    Request::SeeThrough => tasks.push(self.see_through_changed()),
                     Request::LookForUpdates(announce) => {
                         crate::updates::look_for_updates(self, announce);
                     }
@@ -235,6 +240,7 @@ impl App {
                         crate::picker::keep_emoji(self, near, first);
                     }
                     Request::Restart => tasks.push(self.restart()),
+                    Request::ReadSystemMotion => tasks.push(crate::shell::read_system_motion()),
                     Request::PlaceEmoji { target, key } => {
                         tasks.push(crate::picker::place_emoji(self, target, key));
                     }
@@ -244,10 +250,22 @@ impl App {
                             self, &user, at, location,
                         ));
                     }
+                    Request::DetectedGamesMenu => {
+                        let at = self.pressed.get();
+                        tasks.push(crate::settings::open_detected_games_menu(self, at));
+                    }
                 }
             }
         }
         for pref in heard {
+            if pref == Pref::Theme
+                && theme_applied
+                && let Some(capture) = self.capture_theme_transition()
+            {
+                tasks.push(capture);
+                theme_applied = false;
+                continue;
+            }
             tasks.push(self.changed(pref));
         }
         if theme_applied {
@@ -301,7 +319,7 @@ impl App {
 
     /// A preference others show changed: the root does its part, then each
     /// screen open hears of it.
-    fn changed(&mut self, pref: Pref) -> Task<Message> {
+    pub(super) fn changed(&mut self, pref: Pref) -> Task<Message> {
         let mut task = Task::none();
         match pref {
             Pref::Clock | Pref::Rows => {
@@ -314,8 +332,14 @@ impl App {
             Pref::Idle => crate::away::idle_setting_changed(self),
             Pref::Theme => {
                 self.shown_protected = self.protected();
+                let before = self.theme.id.clone();
                 self.show_wanted_theme();
+                // Another theme may bring its own window look.
+                if self.theme.id != before {
+                    task = self.see_through_changed();
+                }
             }
+            Pref::DesktopIcon(target) => task = self.change_desktop_icon(target),
             Pref::Noise => {
                 let suppressor = self.layout.voice.noise_suppression;
                 if suppressor != yapfast_core::noise::Suppressor::Off {

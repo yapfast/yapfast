@@ -5,51 +5,73 @@
 On Windows, build, run and test directly with Cargo in PowerShell; see
 [Windows](#windows) for prerequisites. On Linux, Nix brings the pinned
 toolchain and libraries for development, building and testing
-([without Nix](../README.md#without-nix) works too). Three Nix shells cover
-that work:
+([without Nix](../README.md#without-nix) works too). The Nix shells cover
+development and cross-builds:
 
-- `nix develop path:./nix` is the Linux development shell. Run every `cargo` command
+- `nix develop path:./nix` is the x86_64 and aarch64 Linux development shell.
+  Run every `cargo` command
   in it, as `nix develop path:./nix --command cargo ...`. It also provides
   `bun` for the fake Discord.
 - `nix-shell --impure testing/display/shell.nix` adds Weston,
   PulseAudio, the ALSA plugins and FFmpeg to it, for the private display that
   `scripts/ui-session` starts.
-- `nix develop path:./nix#windows` cross-builds for Windows; see the
-  [Windows beta guide](windows-beta.md).
+- On x86_64 Linux, `nix develop path:./nix#windows` and
+  `nix develop path:./nix#windows-arm64` cross-build for Windows x64 and ARM64
+  with MSVC. See the [Windows beta guide](windows-beta.md).
 
 The repository's own `flake.nix` builds no shell, only the package that
 `nix profile add github:yapfast/yapfast#yapfast` installs: the Discord-only
 release build, from `nix/package.nix`. It shares libwebrtc and the
-system libraries with the development shell through `nix/native.nix`, and pins
-the same nixpkgs in its own `flake.lock`. `nix build` puts it in `result`.
+system libraries with the development shell through `nix/native.nix`. Both
+flakes pin the same revision of `nixos-unstable`. CI and nightly use Ubuntu
+26.04, and nightly installs Nix 2.36.0. `nix build` puts the package in `result`.
 It also builds the AppDir that the [AppImage](packaging.md#linux-appimage) is packed from.
 `nix/package.nix` holds one hash per Git dependency's repository and commit,
 in `outputHashes`. Moving a Git dependency to another commit needs a new
 hash there; a `nix build` with the old one prints it.
 
+## App assets
+
+The repository's `assets/` directory holds the app icons in `icons/app/`
+and the interface icons in `icons/ui/`. The `fonts/` directory is split into
+`dm-sans/`, `atkinson-hyperlegible-next/` and `display-names/`.
+Screenshots for the README and AppStream are in `images/`, recorded
+instruments in `sounds/instruments/`, Twemoji artwork in `twemoji/`,
+and the built-in template for `yapfast theme new` in `themes/template/`.
+Third-party licences are in `licenses/`. The window embeds
+`keybinds/default.json` for its [built-in shortcuts](keybinds.md).
+See the attribution
+for [fonts](third-party/fonts.md), [icons](third-party/icons.md) and
+[Twemoji](third-party/twemoji.md).
+
+`docs/images/yapfast.png` is a copy of `assets/images/yapfast.png` kept for
+older releases: their AppStream metadata (v0.2.0 to v0.4.1 and the 0.5.0
+nightlies before the move) links to it on `main`, and software centres show
+it as the screenshot. It can go once those releases are out of use.
+
 ## Dependencies
 
-Yapfast pins Rust 1.100 and iced 0.14.0. Cargo.lock pins the complete Rust
-graph. iced's two renderers and its text shaper, cosmic-text, are patched in
-`vendor/`; see [dependency sources](#dependency-sources) and [the vendored
+Yapfast pins Rust 1.100.1 and iced 0.14.0. Cargo.lock pins the complete Rust
+graph. iced's two renderers, its text shaper and its GPU glyph atlas are
+patched in `vendor/`. See [dependency sources](#dependency-sources) and [the vendored
 toolkit](client/toolkit.md).
 
 The Matrix SDK revision follows the pinned MatrixRTC revision. Keep those two
 sources together when upgrading.
 
 Every emoji Yapfast draws, in the picker, reactions, suggestions, names and
-message text, is drawn from Twemoji's pictures, the artwork Discord's client uses: `vendor/twemoji` is
+message text, is drawn from Twemoji's pictures, the artwork Discord's client
+uses. `assets/twemoji` contains
 `assets/72x72` from https://github.com/discord/twemoji at the revision
-`vendor/twemoji/REVISION` names, under CC-BY 4.0, which asks for the attribution
-`vendor/twemoji/README.yapfast.md` gives. `crates/yapfast-iced/build.rs` makes them
+`assets/twemoji/REVISION` names, under CC-BY 4.0. The [Twemoji attribution](third-party/twemoji.md)
+lists the source and credits. `crates/yapfast-iced/build.rs` makes them
 one font the window loads (`emoji_font_tables.rs` beside it writes the font's
 tables). The font maps each single emoji's own code point and joins each sequence
 of several, such as a flag or a skin tone, into its picture with GSUB ligatures, so
 text draws Twemoji's picture for an emoji as typed; no system emoji font is used,
 and the picker lists only the emoji Twemoji has a picture for. `scripts/release_package.py` copies the
-licences and attribution into each package and `THIRD-PARTY.json`. Update by
-taking the new commit's files over these, as `vendor/twemoji/README.yapfast.md`
-says.
+licences and attribution into each package and lists Twemoji in `THIRD-PARTY.json`.
+See [how to update the artwork](third-party/twemoji.md#updating).
 
 LiveKit's Rust crates must stay on the mutually compatible versions in
 Cargo.lock. The manifests pin the LiveKit API, protocol and WebRTC build
@@ -60,7 +82,7 @@ that crate requires updating the archive URL and checksum in `nix/native.nix`
 (Linux) and `nix/flake.nix` (Windows) too.
 
 The Linux environment includes ALSA, PulseAudio, fontconfig, FreeType, GLib,
-Wayland, X11, Vulkan, OpenGL, OpenSSL, Clang 21, CMake, pkg-config, Protobuf
+Wayland, X11, Vulkan, OpenGL, OpenSSL, Clang 23, CMake, pkg-config, Protobuf
 and NASM. It uses the host's graphics driver under `/run/opengl-driver/lib`. A
 real display session is required to open the window. It draws on the CPU, with
 tiny-skia, by default; `--renderer gpu` or the GPU setting draws with wgpu, and
@@ -74,9 +96,10 @@ SDK and the C++ media bindings do not exhaust it.
 Development builds omit debug symbols for dependencies; the app keeps line
 tables. They optimize DeepFilterNet's crates and turn off tract-core's debug
 assertions, which reject its model; see Cargo.toml. Release builds strip
-symbols and use no LTO, which made both platforms' binaries bigger for no
-measured speed. Use them for builds people run. The `measure` profile
-optimizes like release, keeps symbols and builds incrementally. Use it for
+symbols and use thin LTO with one codegen unit per crate, for a smaller
+binary at about twice the cold build time. Use them for builds people run.
+The `measure` profile optimizes like release, without LTO and with many
+codegen units so it builds quickly, keeps symbols and builds incrementally. Use it for
 [measurements](measurements/README.md) and profiling: `cargo build --profile
 measure`. The `fast` profile has the same settings in a target folder of its
 own, `target/fast/`. Use it for tests, local runs and checks: `cargo build
@@ -127,6 +150,8 @@ dependency in Cargo.toml:
   the quad shader puts them, each corner's own radius, pictures up to 4K
   uploaded in the frame that draws them, so a stream's frames show, and a
   layer inside another cut to it.
+- `cryoglyph`: cryoglyph 0.1.0, iced's GPU glyph atlas, with an RGB mask
+  texture and dual-source blending for subpixel text.
 - `cosmic-text`: cosmic-text 0.15.0, the text shaper, telling
   the client which characters no loaded font has, so it can load a system
   font that covers them.
@@ -178,7 +203,7 @@ files named here are in `crates/yapfast-core/native/`.
 - `vendor/ffmpeg-src` holds only the GPU encoders, which `hwenc.c` drives,
   and the HEVC decoder for watched H265 streams, in `hevc.c`, and video
   attachments, in `video_hevc.c`. HEVC file playback is enabled on targets
-  where this library is built (currently Windows and Linux x86-64).
+  where this library is built (currently Windows, Linux x86-64 and Linux aarch64).
 - `vendor/x264-src` encodes H264 on the CPU, in `h264.c`, for Go Live and
   the camera.
 
@@ -376,16 +401,16 @@ with nix-direnv, which caches the shell.
 
 ## Windows
 
-The Linux cross-build and portable ZIP route is documented in the
-[Windows beta guide](windows-beta.md). It supplies the matching Windows WebRTC
+The Linux cross-build supplies the matching x64 or ARM64 Windows WebRTC
 archive through the Windows Nix shell. The executable uses static CRT linkage
-to match LiveKit.
+to match LiveKit. See [Windows ZIPs and installer](packaging.md#windows-zips-and-installer)
+for the steps to package both architectures.
 `scripts/build-windows [discord|full] [options]` builds the Discord-only release,
 the default, or the full preview with Matrix, and passes the options to
 `scripts/package-windows.py`, such as `--no-installer`.
 `scripts/package-windows.py`, which `scripts/build-windows` runs, makes the
-flavour's portable ZIP and compiles the installer, `packaging/windows/yapfast.iss`, with
-Inno Setup 7.1.0 under Wine. The first run downloads Inno Setup's installer,
+flavour's portable ZIP. On x64 it also compiles the Inno Setup installer,
+`packaging/windows/yapfast.iss`, with Wine. The first run downloads Inno Setup's installer,
 pinned by SHA-256, and installs it into its own Wine prefix in
 `.local/windows/inno-setup`, under `xvfb-run`, since it opens windows even
 when silent. `--no-installer` makes only the ZIP.
@@ -413,13 +438,13 @@ required. Published packages are still made by the Linux MSVC cross-build.
 A native development build names this machine's folders and must not be
 shipped. Install these prerequisites before running Cargo:
 
-- Rust through rustup; `rust-toolchain.toml` pins Rust 1.100. Use the
-  `x86_64-pc-windows-msvc` toolchain.
+- Rust through rustup; `rust-toolchain.toml` pins Rust 1.100.1. Use the host's
+  MSVC toolchain, `x86_64-pc-windows-msvc` or `aarch64-pc-windows-msvc`.
 - Visual Studio Build Tools with the **Desktop development with C++**
-  workload, including the MSVC x64/x86 build tools and a Windows 10 or 11 SDK.
+  workload, including the MSVC build tools for the target and a Windows 10 or 11 SDK.
   These supply the MSVC linker, headers and libraries; Cargo alone does not.
-- LLVM/Clang for Windows, including `clang-cl`, `libclang.dll`, the x64
-  Rust linker `lld-link.exe`, and preferably `llvm-rc`. Standalone LLVM or
+- LLVM/Clang for Windows, including `clang-cl`, `libclang.dll`, the Rust
+  linker `lld-link.exe`, and preferably `llvm-rc`. Standalone LLVM or
   Visual Studio's **C++ Clang tools for Windows** can supply these tools.
   Ensure `libclang.dll` is installed and `lld-link.exe` is on `PATH`. The SDK's
   `rc.exe` can replace `llvm-rc`.
