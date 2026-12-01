@@ -946,6 +946,7 @@ pub fn inbox_key(
     if !inbox_shown(app) {
         return None;
     }
+    let held = app.keys_held();
     let inbox = app.inbox.as_mut()?;
     if inbox.confirm_all {
         return match key {
@@ -954,7 +955,9 @@ pub fn inbox_key(
             _ => Some(Task::none()),
         };
     }
-    if inbox.tab != Tab::Unreads {
+    // A menu over it, such as a room's Notification Settings, or a dialog
+    // keeps its own keys.
+    if inbox.tab != Tab::Unreads || held {
         return None;
     }
     if modifiers.command() && !modifiers.shift() && !modifiers.alt() {
