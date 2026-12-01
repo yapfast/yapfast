@@ -485,7 +485,7 @@ impl App {
         }
         let taker = self.layers().find(|layer| layer.takes_keys());
         if let Some(layer) = taker {
-            return self.layer_key(layer, named, modifiers);
+            return self.layer_key(layer, &key, named, modifiers);
         }
         if let Some(task) = crate::picker::gifs_key(self, &key, modifiers) {
             return task;
@@ -519,6 +519,7 @@ impl App {
     fn layer_key(
         &mut self,
         layer: Layer,
+        key: &keyboard::Key,
         named: Option<key::Named>,
         modifiers: keyboard::Modifiers,
     ) -> Task<Message> {
@@ -544,7 +545,7 @@ impl App {
                 let mut cx = crate::ctx::cx!(self);
                 self.person.key(named, &mut cx)
             }
-            (Layer::Menu, _) => crate::menus::menu_key(self, named),
+            (Layer::Menu, _) => crate::menus::menu_key(self, key, named),
             (Layer::ClipFull, _) => crate::playback::clip_key(self, named),
             (Layer::SwitchVoice, Some(key::Named::Enter)) => {
                 crate::call::update(self, crate::call::Event::Switch(true))
