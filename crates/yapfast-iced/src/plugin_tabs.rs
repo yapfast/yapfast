@@ -57,7 +57,6 @@ struct Drag {
     from: usize,
     at: Point,
     left: f32,
-    width: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -83,11 +82,25 @@ fn strip<'a>(ctx: Ctx<'a>) -> Option<(&'a PluginName, &'a TabStrip)> {
 }
 
 /// Whether a strip shows at `place`.
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "the window's tests and yplug read the strip's state"
+    )
+)]
 pub fn shown(app: &App, place: StripPlace) -> bool {
     strip(app.ctx()).is_some_and(|(_, strip)| strip.place == place)
 }
 
 /// How tall the strip at `place` is, for the window's geometry.
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "the window's tests and yplug read the strip's state"
+    )
+)]
 pub fn height(app: &App, place: StripPlace) -> f32 {
     match strip(app.ctx()) {
         Some((_, strip)) if strip.place == place => {
@@ -356,9 +369,7 @@ fn tab_view<'a>(
     let dragged = tabs.dragging.as_ref().is_some_and(|drag| drag.id == tab.id);
     let width = tab_width(strip, tab);
     let (unread, mentions) = marks(ctx, tab);
-    let ink = if tab.active {
-        theme.text
-    } else if unread || mentions > 0 {
+    let ink = if tab.active || unread || mentions > 0 {
         theme.text
     } else {
         theme.secondary
@@ -374,7 +385,7 @@ fn tab_view<'a>(
             container(
                 elide(tab.label.clone())
                     .size(theme.header_size(14.0))
-                    .font(theme.font("body", if tab.active { MEDIUM } else { MEDIUM }))
+                    .font(theme.font("body", MEDIUM))
                     .color(ink),
             )
             .width(Length::Fill),
@@ -461,7 +472,7 @@ fn tab_view<'a>(
         })
         .tracking(tracking, |_| Message::Nothing)
         .into();
-    let menu_id = id.clone();
+    let menu_id = id;
     let tile: Element<'a, Message> = RightPress::new(tile, move |_| {
         Message::PluginTabs(Event::Menu(menu_id.clone()))
     })
@@ -523,7 +534,7 @@ fn bookmark_view<'a>(
         .on_exit(Message::PluginTabs(Event::Point(id.clone(), false)))
         .on_press(Message::PluginTabs(Event::Select(id.clone(), true)))
         .into();
-    let menu_id = id.clone();
+    let menu_id = id;
     let tile: Element<'a, Message> = RightPress::new(tile, move |_| {
         Message::PluginTabs(Event::Menu(menu_id.clone()))
     })
@@ -605,12 +616,14 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                         .sum()
                 })
                 .unwrap_or_default();
+            // The tab's own width is the strip's to know; the drag keeps
+            // the pointer and the strip's edge.
+            let _ = width;
             app.plugin_tabs.dragging = Some(Drag {
                 id,
                 from,
                 at,
                 left: at.x - grab.x - before,
-                width,
             });
             Task::none()
         }
@@ -628,7 +641,6 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             let Some(drag) = app.plugin_tabs.dragging.take() else {
                 return Task::none();
             };
-            let _ = drag.width;
             let to = strip(app.ctx()).and_then(|(_, strip)| drop_index(&drag, strip));
             if let Some(to) = to {
                 // Dropped past itself: the slot after the tab's own counts

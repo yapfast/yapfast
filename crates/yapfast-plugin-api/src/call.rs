@@ -311,6 +311,7 @@ pub mod method {
     pub const UI_CLEAR_TABS: &str = "ui.clear_tabs";
     pub const UI_SET_COLUMN: &str = "ui.set_column";
     pub const UI_CLEAR_COLUMN: &str = "ui.clear_column";
+    pub const UI_OPEN_FOLDER: &str = "ui.open_folder";
 
     /// Every name above, in the order they are declared.
     ///
@@ -319,7 +320,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 183] = [
+    pub const ALL: [&str; 184] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -503,6 +504,7 @@ pub mod method {
         UI_CLEAR_TABS,
         UI_SET_COLUMN,
         UI_CLEAR_COLUMN,
+        UI_OPEN_FOLDER,
     ];
 
     /// The Spotify calls, which share one capability.

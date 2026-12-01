@@ -145,6 +145,8 @@ pub enum MoreCall {
     UiSetColumn(call::UiSetColumn),
     /// `ui.clear_column`.
     UiClearColumn(call::UiClearColumn),
+    /// `ui.open_folder`: a folder of the rail to open or close.
+    UiOpenFolder(call::UiOpenFolder),
 }
 
 /// The methods [`MoreCall`] carries.
@@ -187,6 +189,7 @@ const METHODS: &[&str] = &[
     call::method::UI_CLEAR_TABS,
     call::method::UI_SET_COLUMN,
     call::method::UI_CLEAR_COLUMN,
+    call::method::UI_OPEN_FOLDER,
 ];
 
 /// Whether `method` is one of them.
@@ -724,6 +727,19 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             .parse::<call::UiClearColumn>()
             .map(MoreCall::UiClearColumn)
             .map_err(|error| wrong(method, error)),
+        call::method::UI_OPEN_FOLDER => {
+            let asked: call::UiOpenFolder =
+                request.parse().map_err(|error| wrong(method, error))?;
+            if asked.folder.is_empty() || asked.folder.len() > call::UiOpenFolder::ID_BYTES {
+                return Err(HostReturn::Error {
+                    message: format!(
+                        "a folder's id is 1 to {} bytes",
+                        call::UiOpenFolder::ID_BYTES
+                    ),
+                });
+            }
+            Ok(MoreCall::UiOpenFolder(asked))
+        }
         _ => Err(HostReturn::Unsupported),
     }
 }
@@ -789,6 +805,7 @@ impl MoreCall {
     /// The capability it needs.
     pub fn capability(&self) -> Option<Capability> {
         match self {
+            MoreCall::UiOpenFolder(_) => Some(Capability::UiModify),
             // A strip over the conversation and a column by the rail change
             // the window's layout, as hiding a part does.
             MoreCall::UiClearColumn(_)
@@ -895,6 +912,7 @@ impl MoreCall {
     /// The message it is about, for the timeline's form of its id.
     pub fn message_mut(&mut self) -> Option<(&str, &mut String)> {
         match self {
+            MoreCall::UiOpenFolder(_) => None,
             MoreCall::UiClearColumn(_) => None,
             MoreCall::UiSetColumn(_) => None,
             MoreCall::UiClearTabs(_) => None,

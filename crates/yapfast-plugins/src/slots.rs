@@ -1424,6 +1424,12 @@ impl Slots {
         self.prefs.take_reveals()
     }
 
+    /// The folders plugins asked the rail to open or close (`ui.open_folder`),
+    /// for the window to take once.
+    pub fn take_folder_acts(&mut self) -> Vec<(String, bool)> {
+        self.prefs.take_folder_acts()
+    }
+
     /// How many times what plugins ask of Yapfast's surfaces changed.
     pub fn pref_changes(&self) -> u64 {
         self.prefs.changes()

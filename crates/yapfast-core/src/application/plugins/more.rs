@@ -709,6 +709,30 @@ impl Application {
             MoreCall::UiClearColumn(_) => {
                 self.plugins_set_look(plugin, crate::plugins::prefs::Pref::Column(None))
             }
+            // The rail's folders are the window's: the ask is kept for it to
+            // take once, and it tells every plugin `folder_toggle` after.
+            MoreCall::UiOpenFolder(asked) => {
+                if !self.state.servers.iter().any(|server| {
+                    server
+                        .folder
+                        .as_ref()
+                        .is_some_and(|folder| folder.id == asked.folder)
+                }) {
+                    return (
+                        Vec::new(),
+                        HostReturn::Error {
+                            message: format!("the rail has no folder `{}`", asked.folder),
+                        },
+                    );
+                }
+                self.plugins_set_look(
+                    plugin,
+                    crate::plugins::prefs::Pref::FolderOpen {
+                        folder: asked.folder,
+                        open: asked.open,
+                    },
+                )
+            }
             _ => (
                 Vec::new(),
                 HostReturn::Error {

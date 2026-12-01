@@ -932,6 +932,23 @@ impl ColumnItem {
 #[serde(deny_unknown_fields)]
 pub struct UiClearColumn {}
 
+/// `ui.open_folder`, with `ui.modify`: opens or closes one of the rail's
+/// folders (`discord-folder:<n>`) as the person's click on it would, so a
+/// plugin keeps the folders as it means (BetterFolders' close others, force
+/// open). The window applies it and tells every plugin `folder_toggle`.
+/// Answers `true`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiOpenFolder {
+    pub folder: String,
+    pub open: bool,
+}
+
+impl UiOpenFolder {
+    /// The longest folder id, in bytes.
+    pub const ID_BYTES: usize = 128;
+}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;

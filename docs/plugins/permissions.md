@@ -379,6 +379,7 @@ using another plugin's button, is no gesture for this one.
 | `ui.clear_tabs` | `ui.modify` |
 | `ui.set_column` | `ui.modify` (a column by the rail changes the layout, and keeps its folders closed in the rail) |
 | `ui.clear_column` | `ui.modify` |
+| `ui.open_folder` | `ui.modify` (it changes the rail as the person's click would) |
 
 A curated action wraps something Yapfast already does, so the capability is the
 first of two gates and the person's own permissions are the second: a plugin may

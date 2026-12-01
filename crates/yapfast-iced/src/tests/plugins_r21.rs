@@ -122,7 +122,7 @@ fn a_plugins_tab_strip_draws_and_a_tab_opens_its_room() {
         &mut app,
         Pref::Tabs(Some(TabStrip {
             place: StripPlace::Bottom,
-            ..strip.clone()
+            ..strip
         })),
     );
     assert!(!crate::plugin_tabs::shown(&app, StripPlace::Top));
@@ -273,7 +273,7 @@ fn a_plugins_column_lists_a_folder_and_keeps_it_closed_in_the_rail() {
         &mut app,
         Pref::Column(Some(SideColumn {
             folder_faces: false,
-            ..column.clone()
+            ..column
         })),
     );
     assert_eq!(app.plugin_column.items[0].id, first);
@@ -282,13 +282,40 @@ fn a_plugins_column_lists_a_folder_and_keeps_it_closed_in_the_rail() {
     let _ = crate::rail::update(&mut app, crate::rail::Event::ColumnServer(second.clone()));
     assert_eq!(
         app.client.state().navigation,
-        yapfast_core::application::Navigation::Server(second.clone())
+        yapfast_core::application::Navigation::Server(second)
     );
     // Cleared, the rail opens the folder again and the column goes.
     ask(&mut app, Pref::Column(None));
     assert!(!crate::plugin_column::shown(&app));
     assert_eq!(open_in_rail(&app), Some(true));
     assert_eq!(app.layout.plugin_column_width, 0.0);
+}
+
+/// A plugin's `ui.open_folder` opens and closes a rail folder as a click
+/// would: the layout keeps it and the core hears the new set.
+#[test]
+fn a_plugin_opens_and_closes_a_rail_folder() {
+    let (mut app, _data) = preview();
+    let source = folder_plugin();
+    load(&mut app, source.path());
+    ask(
+        &mut app,
+        Pref::FolderOpen {
+            folder: "discord-folder:9".into(),
+            open: true,
+        },
+    );
+    assert!(app.layout.open_folders.contains("discord-folder:9"));
+    assert!(app.client.state().open_folders.contains("discord-folder:9"));
+    ask(
+        &mut app,
+        Pref::FolderOpen {
+            folder: "discord-folder:9".into(),
+            open: false,
+        },
+    );
+    assert!(!app.layout.open_folders.contains("discord-folder:9"));
+    assert!(!app.client.state().open_folders.contains("discord-folder:9"));
 }
 
 /// The rail's open folders reach the core, every one, once per change.

@@ -1105,6 +1105,7 @@ The `ui` calls take a widget tree, the rows of cells
 | `ui.clear_tabs` | `{}`, with `ui.modify` | `true`: the strip goes |
 | `ui.set_column` | `{ items: [entry], folder_faces?, keep_open? }`, with `ui.modify`; an entry is `{ kind: "folder" \| "server" \| "divider" \| "item", id?, label?, icon?, badge?, unread?, selected?, tooltip?, colour? }` (at most 256) | `true`: the plugin's column between the rail and the channel list, drawn as the rail is ([the column](interface.md#the-column-by-the-rail)); a folder listed stays closed in the rail; clicks come back as `column_click` |
 | `ui.clear_column` | `{}`, with `ui.modify` | `true`: the column goes |
+| `ui.open_folder` | `{ folder, open }`, with `ui.modify`; the folder one of the rail's (`discord-folder:<n>`) | `true`: the window opens or closes the folder as a click on it would, and every plugin hears `folder_toggle` ([the column by the rail](interface.md#the-column-by-the-rail)) |
 
 A drawing doesn't wait for the interface: the call is answered as soon as the
 tree is checked, and what reaches the screen is coalesced to a frame and capped

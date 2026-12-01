@@ -210,6 +210,48 @@ fn a_column_is_kept_and_lists_its_folders() {
     );
 }
 
+/// `ui.open_folder` is kept as an act for the window to take once, for a
+/// folder the rail has; one it hasn't is refused.
+#[test]
+fn open_folder_is_kept_for_the_window_and_checked() {
+    use yapfast_plugin_api::call::UiOpenFolder;
+    let (mut app, plugin) = with_plugin("com.example.folders");
+    let (_, answer) = app.plugins_more_call(
+        &plugin,
+        MoreCall::UiOpenFolder(UiOpenFolder {
+            folder: "discord-folder:404".into(),
+            open: true,
+        }),
+    );
+    assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
+    let folder = chat::ServerFolder {
+        id: "discord-folder:7".into(),
+        name: None,
+        color: None,
+    };
+    let mut servers = owned(&app.state.servers);
+    servers[0].folder = Some(folder);
+    app.apply(Event::Rooms(RoomIndex {
+        rooms: owned(&app.state.rooms),
+        servers,
+    }));
+    let (effects, answer) = app.plugins_more_call(
+        &plugin,
+        MoreCall::UiOpenFolder(UiOpenFolder {
+            folder: "discord-folder:7".into(),
+            open: true,
+        }),
+    );
+    assert!(matches!(answer, HostReturn::Ok(_)), "{answer:?}");
+    assert!(!effects.is_empty(), "the window is told");
+    let slots = app.state.plugin_slots.as_deref_mut().unwrap();
+    assert_eq!(
+        slots.take_folder_acts(),
+        vec![("discord-folder:7".to_owned(), true)]
+    );
+    assert!(slots.take_folder_acts().is_empty(), "taken once");
+}
+
 /// The window reports the rail's open folders (`Action::OpenFolders`): the
 /// state keeps them, the lists are published again so plugins read a
 /// folder's `open` from `servers.folders`, and the same set again changes

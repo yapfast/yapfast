@@ -466,3 +466,13 @@ pub fn clear_column() -> Result<()> {
     call::ok(method::UI_CLEAR_COLUMN, serde_json::json!({}))?;
     Ok(())
 }
+
+/// Opens or closes one of the rail's folders (`discord-folder:<n>`) as a
+/// click on it would (`ui.modify`); every plugin then hears `folder_toggle`.
+pub fn open_folder(folder: &str, open: bool) -> Result<()> {
+    call::ok(
+        method::UI_OPEN_FOLDER,
+        serde_json::json!({ "folder": folder, "open": open }),
+    )?;
+    Ok(())
+}

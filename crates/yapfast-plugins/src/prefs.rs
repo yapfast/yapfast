@@ -388,6 +388,8 @@ pub struct Prefs {
     changes: u64,
     /// Spoilers to show, for the window to take.
     reveals: Vec<(String, Option<String>)>,
+    /// Folders to open or close, for the window to take.
+    folder_acts: Vec<(String, bool)>,
 }
 
 /// One of the things a plugin asks, as it arrives.
@@ -419,6 +421,11 @@ pub enum Pref {
         room: String,
         message: Option<String>,
     },
+    /// Open or close a folder of the rail: an act the window takes once.
+    FolderOpen {
+        folder: String,
+        open: bool,
+    },
 }
 
 impl Prefs {
@@ -428,6 +435,13 @@ impl Prefs {
         if let Pref::Reveal { room, message } = pref {
             if self.reveals.len() < 64 {
                 self.reveals.push((room, message));
+            }
+            self.changes += 1;
+            return true;
+        }
+        if let Pref::FolderOpen { folder, open } = pref {
+            if self.folder_acts.len() < 64 {
+                self.folder_acts.push((folder, open));
             }
             self.changes += 1;
             return true;
@@ -713,6 +727,12 @@ impl Prefs {
             .iter()
             .filter(|asked| !off.contains(&asked.plugin))
             .find_map(|asked| asked.column.as_ref().map(|column| (asked.plugin, column)))
+    }
+
+    /// The folders plugins asked to open or close since the window last took
+    /// them (`ui.open_folder`), in order.
+    pub fn take_folder_acts(&mut self) -> Vec<(String, bool)> {
+        std::mem::take(&mut self.folder_acts)
     }
 
     /// The spoilers plugins asked to show since the window last took them.

@@ -539,6 +539,7 @@ pub mod method {
     pub const UI_CLEAR_TABS: &str = "ui.clear_tabs";
     pub const UI_SET_COLUMN: &str = "ui.set_column";
     pub const UI_CLEAR_COLUMN: &str = "ui.clear_column";
+    pub const UI_OPEN_FOLDER: &str = "ui.open_folder";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.

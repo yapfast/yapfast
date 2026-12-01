@@ -1020,6 +1020,13 @@ puts an open folder's servers in a bar of their own.
   `ui.set_slot` refuses the `rail.column` slot: it takes entries, not a
   tree.
 
+`ui.open_folder`, with `ui.modify`, opens or closes one of the rail's
+folders (`{ folder, open }`) as the person's click on it would: the window
+takes it once, keeps it in its layout, and tells every plugin `folder_toggle`,
+so a plugin that closes other folders as one opens, or opens a server's
+folder as the server opens (BetterFolders), does it with the rail's own
+state. A folder the rail doesn't have is refused.
+
 ## Slots
 
 [`plugins/slots.rs`](../../crates/yapfast-plugins/src/slots.rs) keeps what

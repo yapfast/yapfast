@@ -151,6 +151,33 @@ fn a_column_parses_needs_ui_modify_and_is_checked() {
     refused(column(serde_json::json!({ "items": many })), "at most");
 }
 
+/// `ui.open_folder` names a folder and whether it opens, needs `ui.modify`,
+/// and refuses an empty or overlong id.
+#[test]
+fn open_folder_parses_and_needs_ui_modify() {
+    let request = HostCall::new(
+        call::method::UI_OPEN_FOLDER,
+        serde_json::json!({ "folder": "discord-folder:7", "open": true }),
+    )
+    .expect("a call");
+    let parsed = more_calls::parse(call::method::UI_OPEN_FOLDER, &request).expect("it parses");
+    assert_eq!(
+        parsed,
+        MoreCall::UiOpenFolder(call::UiOpenFolder {
+            folder: "discord-folder:7".into(),
+            open: true,
+        })
+    );
+    assert_eq!(parsed.capability(), Some(Capability::UiModify));
+    assert!(!parsed.needs_gesture());
+    let request = HostCall::new(
+        call::method::UI_OPEN_FOLDER,
+        serde_json::json!({ "folder": "", "open": false }),
+    )
+    .expect("a call");
+    assert!(more_calls::parse(call::method::UI_OPEN_FOLDER, &request).is_err());
+}
+
 /// The strip and the column are slots with ids, as every surface is, which
 /// `ui.set_slot` refuses with a pointer to the right call: they take tabs and
 /// entries, not a tree.
