@@ -706,10 +706,16 @@ impl Application {
         vec![]
     }
 
-    /// A sticker's star: keeps it among the favorites, or lets it go. The
-    /// Discord account's favourites are shared with its other clients, as an
-    /// emoji's are, at most [`yapfast_discord::frecency::MOST_FAVORITE_STICKERS`].
+    /// A sticker's star: keeps it among the favorites, or lets it go. With a
+    /// Discord account the star is the account's, shared with its other
+    /// clients as an emoji's is, and refused past
+    /// [`yapfast_discord::frecency::MOST_FAVORITE_STICKERS`] as Discord's
+    /// client refuses it; without one it is this device's.
     pub(super) fn favorite_sticker(&mut self, id: String) -> Vec<Effect> {
+        #[cfg(feature = "discord")]
+        let account = !self.state.preview && self.discord.is_some();
+        #[cfg(not(feature = "discord"))]
+        let account = false;
         let picker = &mut self.state.stickers;
         if picker.is_favorite_sticker(&id) {
             picker.favorites.retain(|sticker| sticker.id != id);
@@ -727,15 +733,25 @@ impl Application {
             else {
                 return vec![];
             };
-            self.state.stickers.favorites.push(sticker);
-            self.state.stickers.discord_favorites.push(id);
+            if !account {
+                self.state.stickers.favorites.push(sticker);
+                return vec![];
+            }
+            #[cfg(feature = "discord")]
+            {
+                let most = yapfast_discord::frecency::MOST_FAVORITE_STICKERS;
+                if self.state.stickers.discord_favorites.len() >= most {
+                    self.state.notice =
+                        Some(format!("You can have up to {most} favourite stickers."));
+                    return vec![];
+                }
+                self.state.stickers.discord_favorites.push(id);
+            }
         }
         #[cfg(feature = "discord")]
-        if !self.state.preview && self.discord.is_some() {
-            let favorites = &mut self.state.stickers.discord_favorites;
-            favorites.truncate(yapfast_discord::frecency::MOST_FAVORITE_STICKERS);
+        if account {
             return vec![Effect::Backend(Command::Discord(
-                DiscordCommand::SetFavoriteStickers(favorites.clone()),
+                DiscordCommand::SetFavoriteStickers(self.state.stickers.discord_favorites.clone()),
             ))];
         }
         vec![]

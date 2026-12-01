@@ -1087,9 +1087,11 @@ the width is the same for all three tabs and comes back at the next start
   same weights as the emoji's) and keeps 20, those whose server or pack is
   known. A sticker sent counts at once in the same list, and the stickers this
   device sent, kept in `layout.json`, follow after. Nothing is listed before a
-  sticker is used. A star puts a sticker among `favorite_stickers` (at most
-  250) and writes only that field back; the account's other clients share it.
-  Favorites also keeps the stickers only this device starred. The rail
+  sticker is used. A star puts a sticker among `favorite_stickers` and writes
+  only that field back; the account's other clients share it. Past 250 the
+  star is refused with a notice, as Discord's client refuses it. Without a
+  Discord account a star is this device's, and Favorites also lists the
+  stickers this device starred before. The rail
   buttons carry a star and a clock, Yapfast's own drawing, rather than a
   system emoji.
 - A collection's rail button is its picture, 32px: a server's icon, or a

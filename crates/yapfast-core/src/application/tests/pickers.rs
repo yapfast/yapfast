@@ -1169,3 +1169,52 @@ fn the_accounts_favourite_and_used_stickers_come_with_its_settings() {
     }));
     assert_eq!(app.state.stickers.discord_favorites, ["5", "6"]);
 }
+
+#[test]
+#[cfg(feature = "discord")]
+fn a_sticker_star_is_the_discord_accounts_and_stops_at_its_limit() {
+    use crate::chat::{Sticker, StickerCollection};
+    let mut app = discord_server();
+    app.state.stickers.packs = vec![StickerCollection {
+        id: "1".into(),
+        name: "Wumpus".into(),
+        cover: String::new(),
+        stickers: vec![Sticker {
+            id: "7".into(),
+            name: "Party".into(),
+            usable: true,
+            ..Default::default()
+        }],
+    }];
+    app.state.stickers.discord_favorites = vec!["5".into()];
+    let saved = |effects: Vec<Effect>| -> Option<Vec<String>> {
+        effects.into_iter().find_map(|effect| match effect {
+            Effect::Backend(Command::Discord(DiscordCommand::SetFavoriteStickers(favorites))) => {
+                Some(favorites)
+            }
+            _ => None,
+        })
+    };
+    // A star puts it last among the account's, and only there: another
+    // client's unstar takes it away here too.
+    assert_eq!(
+        saved(app.dispatch(Action::FavoriteSticker("7".into()))),
+        Some(vec!["5".to_owned(), "7".to_owned()])
+    );
+    assert!(app.state.stickers.favorites.is_empty());
+    assert!(app.state.stickers.is_favorite_sticker("7"));
+    app.apply(Event::DiscordEmojis(crate::chat::DiscordEmojis {
+        sticker_favorites: Some(vec!["5".into()]),
+        ..Default::default()
+    }));
+    assert!(!app.state.stickers.is_favorite_sticker("7"));
+    // Discord's client refuses one past 250, and says so.
+    app.state.stickers.discord_favorites = (1000..1250).map(|index| index.to_string()).collect();
+    assert_eq!(
+        saved(app.dispatch(Action::FavoriteSticker("7".into()))),
+        None
+    );
+    assert_eq!(app.state.stickers.discord_favorites.len(), 250);
+    assert!(app.state.notice.is_some());
+    assert!(!app.state.stickers.is_favorite_sticker("7"));
+}
