@@ -1360,6 +1360,13 @@ impl Themes {
         palette::chosen(self.chosen.as_deref().or(Some(DEFAULT)), &self.custom).0
     }
 
+    pub fn chosen_name(&self) -> Option<&str> {
+        self.trial
+            .as_ref()
+            .map(|trial| trial.name.as_str())
+            .or_else(|| self.theme_name(self.chosen_id()))
+    }
+
     /// The theme Settings → Themes' Back action would restore, and its
     /// display name. A missing package or deleted custom theme is not
     /// offered, nor is the theme already shown.
@@ -1368,8 +1375,11 @@ impl Themes {
             .previous
             .as_deref()
             .filter(|previous| self.chosen.as_deref() != Some(*previous))?;
-        let name = self
-            .installed
+        Some((id, self.theme_name(id)?))
+    }
+
+    fn theme_name(&self, id: &str) -> Option<&str> {
+        self.installed
             .iter()
             .find(|installed| installed.id == id)
             .map(|installed| installed.name.as_str())
@@ -1379,8 +1389,7 @@ impl Themes {
                     .iter()
                     .find(|custom| custom.id == id)
                     .map(|custom| custom.name.as_str())
-            })?;
-        Some((id, name))
+            })
     }
 
     /// `id`'s theme, if it's one Yapfast has or the person made.
@@ -3320,11 +3329,18 @@ fn sounds(
         if let Some(sound) = slot.app_sound() {
             out.app.insert(sound, ThemedSound { samples, volume });
         } else if matches!(slot, media::SoundSlot::Ring | media::SoundSlot::Ringback) {
+            // Theme rings have always played in mono. Mix them when loading
+            // so the ringer can reuse the samples for every call.
+            let scale = |sample| (f32::from(sample) * volume).round() as i16;
             let scaled: Arc<[i16]> = samples[0]
+                .as_chunks::<2>()
+                .0
                 .iter()
-                .map(|sample| (f32::from(*sample) * volume).round() as i16)
-                .collect::<Vec<_>>()
-                .into();
+                .flat_map(|&[left, right]| {
+                    let mono = (i32::from(scale(left)) + i32::from(scale(right))) / 2;
+                    [mono as i16; 2]
+                })
+                .collect();
             out.rings.insert(slot, scaled);
         } else if slot.interface() {
             out.cues.insert(slot, SoundCue { samples, volume });

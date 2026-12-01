@@ -1,6 +1,7 @@
-"""Binary packages must carry notices for embedded artwork and fonts."""
+"""Binary packages must carry notices for embedded artwork, fonts and palettes."""
 
 import importlib.util
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -51,6 +52,13 @@ class FontNoticesTest(unittest.TestCase):
             (asset_licenses / "twemoji").mkdir()
             (asset_licenses / "twemoji/LICENSE-GRAPHICS").write_text("Twemoji graphics license")
             (twemoji / "REVISION").write_text("revision")
+            palette_licenses = {
+                "LICENSE-theme-palettes.txt": "MIT",
+                "LICENSE-tokyonight.nvim.txt": "Apache-2.0",
+            }
+            palette_source = release_package.ROOT / "assets/licenses"
+            for filename in palette_licenses:
+                shutil.copy2(palette_source / filename, asset_licenses / filename)
             licenses = package / "licenses"
             with patch.object(release_package, "ROOT", root):
                 dependencies = release_package.dependency_notices(
@@ -68,7 +76,10 @@ class FontNoticesTest(unittest.TestCase):
             self.assertEqual((licenses / "icons/LICENSE").read_text(), "Lucide license")
             self.assertEqual((licenses / "icons/ATTRIBUTION.md").read_text(), "icon provenance")
             twemoji_notices = {
-                name: (package / name).read_text() for name in dependencies[0]["license_files"]
+                name: (package / name).read_text()
+                for entry in dependencies
+                for name in entry["license_files"]
+                if name.startswith("licenses/twemoji-")
             }
             self.assertEqual(
                 twemoji_notices,
@@ -77,6 +88,11 @@ class FontNoticesTest(unittest.TestCase):
                     "licenses/twemoji-ATTRIBUTION.md": "Twemoji provenance",
                 },
             )
+            indexed = {file: entry["license"] for entry in dependencies for file in entry["license_files"]}
+            for filename, license_id in palette_licenses.items():
+                relative = f"licenses/{filename}"
+                self.assertEqual((package / relative).read_bytes(), (palette_source / filename).read_bytes())
+                self.assertEqual(indexed[relative], license_id)
 
 
 if __name__ == "__main__":

@@ -1,10 +1,8 @@
 //! A message's reaction chips, and the tooltip naming who reacted.
 
-use std::time::Duration;
-
 use iced::{
     Alignment, Color, Element, Length,
-    widget::{Row, Space, container, mouse_area, row, text, tooltip},
+    widget::{Row, container, mouse_area, row, text},
 };
 use yapfast_core::chat::{ChatMessage, Reacts};
 
@@ -12,6 +10,7 @@ use crate::{
     app::Message,
     controls,
     fonts::{BOLD, MEDIUM},
+    popover::{Popover, Side, Width},
     widgets::Pic,
 };
 
@@ -69,8 +68,8 @@ const CHIP_EMOJI: f32 = 16.0;
 
 /// A message's reaction chips, on as many lines as the message's width
 /// asks. A click adds this account's reaction or takes it back, where it
-/// may react at all. Each has its tooltip from the start, so it knows the
-/// pointer is on the chip when the names come: empty until then.
+/// may react at all. Half a second on one opens a tooltip above it once
+/// the names come, which stays open while the pointer crosses into it.
 pub(super) fn reactions<'a>(
     ctx: crate::ctx::Ctx<'a>,
     index: usize,
@@ -167,30 +166,39 @@ pub(super) fn reactions<'a>(
                 )))
                 .interaction(iced::mouse::Interaction::Pointer);
         }
-        let chip = chip
-            .on_enter(Message::Timeline(crate::timeline::Event::PointReaction(
-                message.item.clone(),
-                reaction.key.clone(),
-                true,
-            )))
-            .on_exit(Message::Timeline(crate::timeline::Event::PointReaction(
+        let tip = reaction_tip(ctx, &message.item, &reaction.key, clicks);
+        let has_tip = tip.is_some();
+        let mut chip = chip.on_enter(Message::Timeline(crate::timeline::Event::PointReaction(
+            message.item.clone(),
+            reaction.key.clone(),
+            true,
+        )));
+        // While the tooltip is open, the popover's leave check owns closing it
+        // so moving across the gap from the chip into the tooltip keeps it up.
+        if !has_tip {
+            chip = chip.on_exit(Message::Timeline(crate::timeline::Event::PointReaction(
                 message.item.clone(),
                 reaction.key.clone(),
                 false,
             )));
-        let words = reaction_tip(ctx, &message.item, &reaction.key)
-            .unwrap_or_else(|| Space::new().width(0).height(0).into());
-        chips.push(
-            tooltip(
-                crate::theme_effects::reaction_stamp(chip, ctx, reaction.mine),
-                words,
-                tooltip::Position::Top,
-            )
-            .gap(6)
-            .delay(Duration::from_millis(500))
-            .style(|_| container::Style::default())
-            .into(),
-        );
+        }
+        let mut chip_popover = Popover::new(
+            crate::theme_effects::reaction_stamp(chip, ctx, reaction.mine),
+            tip,
+            Side::Above,
+        )
+        .width(Width::Own(288.0))
+        .gap(6.0)
+        .centred();
+        if has_tip {
+            chip_popover =
+                chip_popover.on_leave(Message::Timeline(crate::timeline::Event::PointReaction(
+                    message.item.clone(),
+                    reaction.key.clone(),
+                    false,
+                )));
+        }
+        chips.push(chip_popover.into());
     }
     // Discord's button after the last reaction, which adds another.
     if message.can_react && reacts(ctx, index) == Reacts::Any {
@@ -250,11 +258,13 @@ fn add_chip<'a>(
 }
 
 /// A reaction's tooltip, once the core has the names, for the chip the
-/// pointer stays on.
+/// pointer stays on. A click on it opens View Reactions on that reaction,
+/// where the chip takes a click too: Discord's read-only tooltip takes none.
 pub(super) fn reaction_tip<'a>(
     ctx: crate::ctx::Ctx<'a>,
     item: &str,
     key: &str,
+    clicks: bool,
 ) -> Option<Element<'a, Message>> {
     let (tip_of, reaction) = ctx.state.reaction_tip()?;
     if tip_of.item != item || tip_of.key != key {
@@ -286,14 +296,26 @@ pub(super) fn reaction_tip<'a>(
     .max_width(288)
     .style(controls::tip_style(theme));
     let tip = controls::tip_wrap(theme, tip);
-    Some(controls::themed_outline(
+    let tip = controls::themed_outline(
         tip,
         theme,
         "tooltip",
         theme.line,
         1.0,
         theme.surface_radius("tooltip", 6.0),
-    ))
+    );
+    if !clicks {
+        return Some(tip);
+    }
+    Some(
+        mouse_area(tip)
+            .on_press(Message::Timeline(crate::timeline::Event::OpenReactions(
+                item.to_owned(),
+                key.to_owned(),
+            )))
+            .interaction(iced::mouse::Interaction::Pointer)
+            .into(),
+    )
 }
 
 #[cfg(test)]
