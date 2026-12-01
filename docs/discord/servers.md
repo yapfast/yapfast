@@ -239,8 +239,11 @@ and its refusals (`application/join.rs`, `invite.rs`).
 ## Server onboarding and membership verification
 
 When a server enables onboarding prompts (`GUILD_ONBOARDING` and
-`GUILD_ONBOARDING_HAS_PROMPTS`) and this account's guild member flags lack
-`COMPLETED_ONBOARDING` (`1 << 1`), or when its member record is still
+`GUILD_ONBOARDING_HAS_PROMPTS`) and this account's guild member flags have
+`STARTED_ONBOARDING` (`1 << 3`) without `COMPLETED_ONBOARDING` (`1 << 1`),
+as Discord's client checks before taking a member back to onboarding (a
+member from before the server turned it on has neither), or when its
+member record is still
 `pending` under `MEMBER_VERIFICATION_GATE_ENABLED`, opening the server opens
 the onboarding and membership verification flow in place of the conversation
 (`yapfast-discord/src/onboarding.rs`, `application/onboarding.rs`,

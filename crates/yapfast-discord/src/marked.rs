@@ -38,8 +38,9 @@ pub struct ServerMarks {
     /// gate (`member.pending`), so Discord blocks talking there.
     #[serde(default)]
     pub pending: bool,
-    /// This server has onboarding prompts that this account has not yet
-    /// completed (`COMPLETED_ONBOARDING` unset on its member flags).
+    /// This server has onboarding prompts that this account started and
+    /// has not yet completed (`STARTED_ONBOARDING` set and
+    /// `COMPLETED_ONBOARDING` unset on its member flags).
     #[serde(default)]
     pub onboarding_needed: bool,
     /// Each text channel's, each voice channel's, then each thread's, in

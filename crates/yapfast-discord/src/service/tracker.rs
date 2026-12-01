@@ -2102,10 +2102,15 @@ impl Tracker {
                 .is_some_and(|flags| flags & crate::onboarding::BYPASSES_VERIFICATION != 0);
             let pending =
                 !owner && !bypass && self.my_pending.get(&server.id).copied().unwrap_or(false);
+            // Discord's client takes a member back to onboarding only once
+            // it started (`STARTED_ONBOARDING`) and didn't finish: one who
+            // joined before the server turned onboarding on has neither.
             let onboarding_needed = !owner
                 && server.onboarding
-                && member_flags
-                    .is_some_and(|flags| flags & crate::onboarding::COMPLETED_ONBOARDING == 0);
+                && member_flags.is_some_and(|flags| {
+                    flags & crate::onboarding::STARTED_ONBOARDING != 0
+                        && flags & crate::onboarding::COMPLETED_ONBOARDING == 0
+                });
             let timeout = names
                 .timed_out_until(&server.id, &self.me)
                 .filter(|until| *until > now);
@@ -2535,7 +2540,7 @@ mod tests {
                 "user_id": "1",
                 "roles": [],
                 "pending": true,
-                "flags": 0
+                "flags": crate::onboarding::STARTED_ONBOARDING
             }]]
         });
         let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
@@ -2556,6 +2561,24 @@ mod tests {
         let updated = tracker.snapshot();
         assert!(!updated.servers[0].marks.pending);
         assert!(!updated.servers[0].marks.onboarding_needed);
+    }
+
+    #[test]
+    fn a_member_from_before_onboarding_is_not_sent_to_it() {
+        let ready = json!({
+            "user": {"id": "1", "username": "me"},
+            "guilds": [{
+                "id": "10",
+                "owner_id": "99",
+                "properties": {
+                    "name": "Community",
+                    "features": ["COMMUNITY", "GUILD_ONBOARDING", "GUILD_ONBOARDING_HAS_PROMPTS"]
+                }
+            }],
+            "merged_members": [[{"user_id": "1", "roles": [], "flags": 0}]]
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        assert!(!tracker.snapshot().servers[0].marks.onboarding_needed);
     }
 
     #[test]
