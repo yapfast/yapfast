@@ -258,8 +258,8 @@ connection carrying video with DAVE. It also leaves one libopus, libwebrtc's.
 `yapfast_core` drives a call through `Call`, `Microphone`, `Track` and
 `Listener`, and the fake voice server exchanges audio both ways to test it.
 
-A call's connection sends Opus stereo at 128 kbit/s in its music mode, 20 ms
-a packet, with five silent frames when the microphone pauses, as Discord's
+A call's connection sends Opus stereo in its music mode, at 128 kbit/s
+unless [Voice modules](#voice-modules) change it, 20 ms a packet, with five silent frames when the microphone pauses, as Discord's
 clients do. It marks speaking with op 5 when it starts. A tick with less than
 20 ms of the microphone waiting, as when the microphone's thread is held up,
 sends nothing, and what waited goes in the next packet: others' clients
@@ -770,6 +770,42 @@ To hear the processing, run a recording through it: raw mono 16-bit 48 kHz in
 out and `YAPFAST_LEVELING=off` turns leveling off. `YAPFAST_AUDIO_FAR`, in the same
 format and as long, is what the speakers played, for echo cancellation;
 `YAPFAST_AUDIO_ECHOED` then gets the microphone with only echo cancelled.
+
+
+## Voice modules
+
+Settings > Voice & video has a group like the voice modules people patch into
+Discord's app: one `voice_modules` object in `layout.json`
+(`crates/yapfast-core/src/voice_modules.rs`), so anything reading Yapfast's
+settings finds them in one place.
+
+- Raw microphone (`raw`) sends the microphone as it comes. None of the
+  processing above runs: no echo cancellation or high-pass filter, no noise
+  suppression with its declicking and dereverb, no gain control, no leveling
+  and no voice gate, so voice activity sends all the time. The microphone's
+  volume still applies, clipping at full scale, and push to talk and push to
+  mute still decide when it's sent. On Windows, turning it on also turns on
+  "Let Windows process your microphone", since WASAPI's raw mode skips the
+  system's effects, Equalizer APO among them; it can be turned off again.
+- Stereo microphone (`stereo`) records two channels and sends them apart.
+  The processing hears one channel, so a stereo microphone goes out raw. The
+  call always encoded stereo; before, the microphone went in both channels
+  the same.
+- Bitrate (`bitrate_kbps`, 8 to 384, 128 unless changed) sets libopus's
+  bitrate, which a call going on takes at its next frame, and
+  `constant_bitrate` turns off variable bitrate. Discord's own client sends
+  the voice channel's bitrate (`SET_CHANNEL_BITRATE` to the engine's
+  `encodingVoiceBitRate`, raised to 128 kbit/s while it shares a screen's
+  sound). Its channel settings let that go from 8 kbit/s to the server's
+  limit, by boost level 96, 128, 256 and 384 kbit/s (the guild premium
+  tiers' `limits.bitrate`; a stage channel 64), so 384 is the most it ever
+  sends. Patched voice modules send up to 510 or 512; Yapfast stops at 384,
+  so Discord's servers never see more than its own app sends. A bitrate
+  kept past 384 by an earlier build reads as 384, and
+  `yapfast_discord::voice::set_bitrate` holds the encoder within 8 to 384
+  too.
+- Microphone boost (`boost_db`, 0 to 40 dB) raises the microphone as it's
+  read, before anything else hears it, clipping at full scale.
 
 ## Push to talk
 

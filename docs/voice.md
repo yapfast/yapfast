@@ -51,7 +51,9 @@ suppression and its strength, the room's echo, leveling, the microphone's
 volume) before the gate, so it plays without holding push to talk, and at
 the speakers' volume. The gate's meter (`GateMeter`) runs it: started with
 playback, it sends each processed block to a playback thread through a
-channel four blocks deep, dropping blocks rather than falling behind.
+channel four blocks deep, dropping blocks rather than falling behind. With
+the microphone raw or stereo ([Voice modules](discord/voice.md#voice-modules))
+it plays it as it's sent, in stereo for a stereo microphone.
 Tests open no device.
 
 As in Discord's client, a meter of notches lights to the microphone's
