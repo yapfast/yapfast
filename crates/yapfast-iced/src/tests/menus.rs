@@ -119,8 +119,6 @@ fn a_right_click_on_a_servers_tile_opens_its_menu() {
 #[test]
 fn a_servers_menu_shows_and_changes_its_notifications() {
     let (mut app, _folder) = discord_server(0, |_, _| {});
-    // Chosen in Appearance: submenus open beside the menu.
-    app.layout.submenus_beside = Some(true);
     let _ = crate::place_menus::open_place_menu(&mut app, SERVER, Point::new(100.0, 100.0), false);
     assert_eq!(
         labels(&app),
@@ -270,8 +268,6 @@ fn the_bell_and_a_channels_menu_offer_the_same_notification_choices() {
 #[test]
 fn a_submenu_opens_beside_its_row_in_a_menu_with_art() {
     let (mut app, folder) = discord_server(0, |_, _| {});
-    // Beside, as this checks: submenus fold down by default.
-    app.layout.submenus_beside = Some(true);
     let fetched = yapfast_core::themes::install::Fetched::new(
         "https://github.com/ada/papery".into(),
         String::new(),
@@ -312,8 +308,6 @@ fn a_submenu_opens_beside_its_row_in_a_menu_with_art() {
 #[test]
 fn a_submenu_opens_beside_its_row_and_follows_the_keys() {
     let (mut app, _folder) = discord_server(0, |_, _| {});
-    // Chosen in Appearance: submenus open beside the menu.
-    app.layout.submenus_beside = Some(true);
     let _ = crate::place_menus::open_place_menu(&mut app, SERVER, Point::new(100.0, 100.0), false);
     let _ = app.update(Message::Menu(crate::menus::Event::Light(2)));
     let row = bounds(&app, "Notification settings");
@@ -385,8 +379,10 @@ fn a_submenu_opens_beside_its_row_and_follows_the_keys() {
 }
 
 #[test]
-fn a_submenu_folds_down_under_its_row_by_default() {
+fn a_submenu_folds_down_under_its_row_when_chosen() {
     let (mut app, _folder) = discord_server(0, |_, _| {});
+    // Chosen in Appearance: submenus fold down inside the menu.
+    app.layout.submenus_beside = Some(false);
     // Snapping, so its rows are in place at once.
     app.layout.submenus_slide = Some(false);
     let _ = crate::place_menus::open_place_menu(&mut app, SERVER, Point::new(100.0, 100.0), false);
@@ -693,8 +689,6 @@ fn a_messages_menu_takes_its_apps_in_place_once_they_come() {
     use std::sync::Arc;
     use yapfast_core::chat::{ChatMessage, CommandIndex, Event};
     let (mut app, _folder) = discord_server(0, |_, _| {});
-    // Chosen in Appearance: submenus open beside the menu.
-    app.layout.submenus_beside = Some(true);
     app.client
         .dispatch(Action::Navigate(Navigation::Server(SERVER.into())));
     app.client.dispatch(Action::SelectRoom(GENERAL.into()));
@@ -1012,8 +1006,6 @@ fn every_row_of_a_persons_and_a_places_menu_has_its_icon() {
 fn a_folders_menu_changes_its_servers_together_and_lists_them() {
     const FOLDER: &str = "discord-folder:7";
     let (mut app, _folder) = discord_server(0, |_, _| {});
-    // Chosen in Appearance: submenus open beside the menu.
-    app.layout.submenus_beside = Some(true);
     super::change(&mut app, |state| {
         state.discord_online = true;
         for server in &mut state.servers {

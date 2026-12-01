@@ -1477,8 +1477,8 @@ fn preview<'a>(palette: &palette::Theme, width: f32) -> Element<'a, Message> {
 }
 
 impl<'a> Page<'a> {
-    /// Appearance's Menus: a row's submenu folds down inside the menu (the
-    /// default) or opens beside it, and whether folding slides.
+    /// Appearance's Submenus: a row's submenu opens beside the menu (the
+    /// default) or folds down inside it, and whether folding slides.
     fn menus(self) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let layout = self.cx.layout;
@@ -1487,9 +1487,9 @@ impl<'a> Page<'a> {
             form::heading(theme, "SUBMENUS"),
             crate::controls::choices(
                 theme,
-                &["Fold down", "Open beside"],
-                usize::from(!crate::menus::folds(layout)),
-                move |index| set(super::pages::Pref::SubmenusBeside(index == 1)),
+                &["Open beside", "Fold down"],
+                usize::from(crate::menus::folds(layout)),
+                move |index| set(super::pages::Pref::SubmenusBeside(index == 0)),
             ),
         ];
         if crate::menus::folds(layout) {

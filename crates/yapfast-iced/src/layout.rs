@@ -103,9 +103,9 @@ pub struct Layout {
     pub hide_voice_hint: bool,
     /// Long messages fold to twelve lines, with Show more.
     pub collapse_long: bool,
-    /// A menu row's submenu folds down inside the menu under it, sliding
-    /// open, unless the person chose it to open beside the menu, or to
-    /// snap open without sliding. Unset, `menus::SUBMENUS_BESIDE` decides.
+    /// Whether a menu row's submenu opens beside the menu, or folds down
+    /// inside it under its row; and whether a folding list slides open or
+    /// snaps. Unset, `menus::SUBMENUS_BESIDE` decides the first (beside).
     pub submenus_beside: Option<bool>,
     pub submenus_slide: Option<bool>,
     /// Holding Alt over a channel or DM in the sidebar peeks at its newest

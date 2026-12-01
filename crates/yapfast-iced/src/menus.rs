@@ -1,13 +1,13 @@
 //! Context menus (a message's, the composer's, a place's, someone's). While
 //! one is open it has the keys: the window's focus goes to [`NOBODY`]. A
 //! row may have a submenu (mute times, notification levels, roles, servers
-//! to invite to, apps, channels to move to). By default it folds down under
-//! its row, inside the menu, on a click, Enter, Space or Right, one at a
-//! time, its chevron turning down and the menu sliding taller; another
-//! click, Left or Escape folds it. Chosen in Appearance, it opens beside
-//! the menu instead, under the pointer, on a click, or with Right; there a
-//! row whose submenu is a choice of how (a mute's times) does its own thing
-//! when clicked itself.
+//! to invite to, apps, channels to move to). By default it opens beside the
+//! menu, as Discord's do, under the pointer, on a click, or with Right; Left
+//! or Escape closes it, and a row whose submenu is a choice of how (a mute's
+//! times) does its own thing when clicked itself. Chosen in Appearance, it
+//! folds down under its row instead, inside the menu, on a click, Enter,
+//! Space or Right, one at a time, its chevron turning down and the menu
+//! sliding taller; another click, Left or Escape folds it.
 
 use std::time::{Duration, Instant};
 
@@ -433,11 +433,12 @@ const LIST_INDENT: f32 = 12.0;
 const FOLD_TIME: Duration = Duration::from_millis(120);
 
 /// Whether a submenu opens beside its menu, rather than folding down under
-/// its row, for anyone who hasn't chosen. The one place the default lives.
-pub const SUBMENUS_BESIDE: bool = false;
+/// its row, for anyone who hasn't chosen: beside, as Discord's client opens
+/// them. The one place the default lives.
+pub const SUBMENUS_BESIDE: bool = true;
 
-/// Whether submenus fold down inside the menu, as they do unless the person
-/// chose them to open beside it.
+/// Whether submenus fold down inside the menu, as they do when the person
+/// chose that in Appearance.
 pub fn folds(layout: &crate::layout::Layout) -> bool {
     !layout.submenus_beside.unwrap_or(SUBMENUS_BESIDE)
 }

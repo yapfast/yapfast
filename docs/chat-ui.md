@@ -688,9 +688,9 @@ The window follows Discord's arrangement:
   `channel_settings.rs` beside it.
 - Menus (`crates/yapfast-iced/src/menus.rs`) are as wide as their rows'
   text needs, 224px at least, and each row may open a submenu of its own,
-  folded down under it inside the menu, one at a time (the default), or,
-  with Settings > Appearance > Submenus on "Open beside", beside the menu,
-  or on its left near the window's right edge. A row can
+  beside the menu, or on its left near the window's right edge, or, with
+  Settings > Appearance > Submenus on "Fold down", folded down under it
+  inside the menu, one at a time. A row can
   carry a second line under its text, such as the level a notification
   submenu has chosen, a check in place of its icon for the current choice,
   or a box to tick. Ticking leaves the menu open. A row can show greyed, as a
