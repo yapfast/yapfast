@@ -73,13 +73,14 @@ pub fn set_keep_backdrop(keep: bool) {
     KEEP_BACKDROP.store(keep, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// How many of the next frames redraw the window whole ([`redraw_whole`]).
+/// Yapfast port (patch 45): how many of the next frames redraw the window
+/// whole ([`redraw_whole`]).
 static REDRAW_WHOLE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-/// Has the next `frames` frames redraw and present the whole window,
-/// forgetting what earlier frames drew: for a card that changes size in
-/// place (the status popover expanding), whose old place the diff of
-/// layers could leave on screen.
+/// Yapfast port (patch 45): has the next `frames` frames redraw and present
+/// the whole window, forgetting what earlier frames drew: for a card that
+/// changes size in place (the status popover expanding), whose old place
+/// the diff of layers could leave on screen.
 pub fn redraw_whole(frames: u32) {
     let _ = REDRAW_WHOLE.fetch_max(frames, std::sync::atomic::Ordering::Relaxed);
 }
