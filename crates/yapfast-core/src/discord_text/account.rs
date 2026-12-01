@@ -1572,6 +1572,10 @@ pub(super) fn command(
         leave(command, discord, events);
         return None;
     }
+    if let Command::Discord(DiscordCommand::SetServerPrivacy { server, privacy }) = command {
+        set_server_privacy(server, privacy, discord, events);
+        return None;
+    }
     if let Command::Discord(
         command @ (DiscordCommand::CreateChannel { .. }
         | DiscordCommand::ChannelSettings { .. }
@@ -1661,6 +1665,48 @@ fn leave(
             format!("Couldn't leave the {what}: {error}")
         });
         let _ = events.send(Event::Left { place, result });
+    });
+}
+
+/// Saves a Discord server's privacy settings, answering with
+/// [`Event::ServerPrivacySaved`].
+fn set_server_privacy(
+    server: String,
+    privacy: crate::chat::ServerPrivacy,
+    discord: Result<&Discord, &str>,
+    events: &UnboundedSender<Event>,
+) {
+    let guild = discord::parse_server(&server).map(str::to_owned);
+    let (discord, guild) = match (discord, guild) {
+        (Ok(discord), Some(guild)) => (discord.clone(), guild),
+        (discord, _) => {
+            let _ = events.send(Event::ServerPrivacySaved {
+                server,
+                result: Err(discord.err().unwrap_or(NOT_DISCORD).into()),
+            });
+            return;
+        }
+    };
+    let events = events.clone();
+    tokio::spawn(async move {
+        let settings = yapfast_discord::settings::ServerPrivacy {
+            direct_messages: privacy.direct_messages,
+            message_requests: privacy.message_requests,
+            activity_status: privacy.activity_status,
+            activity_joining: privacy.activity_joining,
+        };
+        let result = discord
+            .set_server_privacy(&guild, settings)
+            .await
+            .map_err(|error| {
+                tracing::warn!(
+                    error = format!("{error:#}"),
+                    guild,
+                    "could not save server privacy settings"
+                );
+                format!("Couldn't save privacy settings: {error}")
+            });
+        let _ = events.send(Event::ServerPrivacySaved { server, result });
     });
 }
 

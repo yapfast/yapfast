@@ -173,6 +173,8 @@ pub(super) struct Tracker {
     /// The settings' `status`, as Discord last sent it: what a change to the
     /// status, custom status or game sharing starts from.
     status_settings: Option<Arc<[u8]>>,
+    /// Per-server privacy restrictions from `PreloadedUserSettings.privacy`.
+    privacy: Arc<settings::PrivacySettings>,
     /// Whether Discord lets the account see age-restricted content, and
     /// whether its settings offer age-restricted commands in DMs.
     nsfw_allowed: bool,
@@ -276,6 +278,7 @@ impl Tracker {
             // As in Discord's apps, until the settings say otherwise.
             show_game: true,
             status_settings: None,
+            privacy: Arc::default(),
             playing: None,
             here: Vec::new(),
             elsewhere: Vec::new(),
@@ -1395,6 +1398,11 @@ impl Tracker {
         if let Some(status) = settings::status_field(encoded) {
             self.status_settings = Some(status.into());
         }
+        if let Some(privacy) = settings::read_privacy(encoded)
+            && *self.privacy != privacy
+        {
+            self.privacy = Arc::new(privacy);
+        }
         let read = settings::read(encoded);
         if let Some(status) = read.status.filter(|status| !status.is_empty()) {
             self.status = status;
@@ -2213,6 +2221,7 @@ impl Tracker {
                 .filter(|custom| !custom.expired(now_ms())),
             show_game: self.show_game,
             status_settings: self.status_settings.clone(),
+            privacy: self.privacy.clone(),
             soundboard_volume: self.soundboard_volume,
             join_sounds: self.join_sounds.clone(),
             playing: self.playing.clone(),

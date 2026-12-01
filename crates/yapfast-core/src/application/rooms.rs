@@ -92,6 +92,9 @@ pub enum MenuChoice {
     UnmuteServer,
     /// A Discord server's notification level and its switches, in a submenu.
     ServerNotifications,
+    /// Open a Discord server's privacy settings (DMs, message requests,
+    /// activity status, activity joining).
+    ServerPrivacy,
     /// A box to tick that keeps a Discord server's muted channels out of
     /// its channel list.
     HideMuted,

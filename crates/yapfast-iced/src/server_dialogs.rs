@@ -16,7 +16,7 @@ use iced::{
 };
 use yapfast_core::{
     application::{Action, AppState, ChannelAsk, INVITE_AGES, INVITE_USES},
-    chat::{ChannelKind, ChannelSettings},
+    chat::{ChannelKind, ChannelSettings, ServerPrivacy},
 };
 
 use crate::{
@@ -57,6 +57,8 @@ pub struct Dialogs {
     channel: Option<ChannelDraft>,
     /// Whether the leave dialog showed at the last sync.
     leave_shown: bool,
+    /// Whether the server privacy dialog showed at the last sync.
+    privacy_shown: bool,
 }
 
 struct InviteChoice {
@@ -90,6 +92,8 @@ pub enum Event {
     Leave,
     ToggleSilent,
     CloseLeave,
+    SetPrivacy(ServerPrivacy),
+    ClosePrivacy,
     /// The moved channel takes its category's permissions (true), keeps
     /// its own (false), or stays where it was (none).
     MoveSync(Option<bool>),
@@ -105,6 +109,7 @@ pub fn is_open(state: &AppState) -> bool {
         || state.join.is_some()
         || state.channel_dialog.is_some()
         || state.leave.is_some()
+        || state.server_privacy.is_some()
         || state.move_sync.is_some()
 }
 
@@ -170,6 +175,10 @@ impl Dialogs {
             focus = Some(NOBODY);
         }
         local.leave_shown = state.leave.is_some();
+        if state.server_privacy.is_some() && !local.privacy_shown {
+            focus = Some(NOBODY);
+        }
+        local.privacy_shown = state.server_privacy.is_some();
         match focus {
             Some(id) => operation::focus(Id::new(id)),
             None => Task::none(),
@@ -274,6 +283,8 @@ impl Dialogs {
             Event::Leave => Action::Leave,
             Event::ToggleSilent => Action::ToggleSilentLeave,
             Event::CloseLeave => Action::CloseLeave,
+            Event::SetPrivacy(privacy) => Action::SetServerPrivacy(privacy),
+            Event::ClosePrivacy => Action::CloseServerPrivacy,
             Event::MoveSync(sync) => Action::AnswerMoveSync(sync),
         };
         cx.dispatch(action);
@@ -289,6 +300,8 @@ impl Dialogs {
         let state = cx.state();
         let (close, enter) = if state.move_sync.is_some() {
             (Event::MoveSync(None), Some(Event::MoveSync(Some(true))))
+        } else if state.server_privacy.is_some() {
+            (Event::ClosePrivacy, None)
         } else if state.leave.is_some() {
             (Event::CloseLeave, Some(Event::Leave))
         } else if state.channel_dialog.is_some() {
@@ -327,6 +340,9 @@ impl<'a> View<'a> {
         let state = self.cx.state;
         if state.move_sync.is_some() {
             return self.move_sync_view();
+        }
+        if state.server_privacy.is_some() {
+            return self.privacy_view();
         }
         if state.leave.is_some() {
             return self.leave_view();
@@ -736,6 +752,92 @@ impl<'a> View<'a> {
             body,
             WIDE,
             message(Event::CloseLeave),
+        ))
+    }
+
+    /// Per-server privacy settings: DMs, message requests, activity status,
+    /// and activity joining, in Discord's client's words. Message requests
+    /// show off and can't change while DMs are off, as there.
+    fn privacy_view(self) -> Option<Element<'a, Message>> {
+        let dialog = self.cx.state.server_privacy.as_ref()?;
+        let theme = self.cx.look.theme;
+        let privacy = dialog.privacy;
+        let ready = !dialog.saving;
+        let toggle = |label: &'static str,
+                      description: &'static str,
+                      on: bool,
+                      enabled: bool,
+                      next: ServerPrivacy| {
+            form::switch(
+                label,
+                on,
+                (ready && enabled).then(|| message(Event::SetPrivacy(next))),
+            )
+            .description(description)
+            .view(self.cx.look)
+        };
+        let mut body = vec![
+            self.cx
+                .look
+                .dialog_head("Privacy settings".to_owned(), message(Event::ClosePrivacy)),
+            form::note(theme, dialog.name.as_str()),
+            toggle(
+                "Direct Messages",
+                "Allow DMs from other members in this server",
+                privacy.direct_messages,
+                true,
+                ServerPrivacy {
+                    direct_messages: !privacy.direct_messages,
+                    ..privacy
+                },
+            ),
+            toggle(
+                "Message requests",
+                "Filter messages from server members you may not know.",
+                privacy.direct_messages && privacy.message_requests,
+                privacy.direct_messages,
+                ServerPrivacy {
+                    message_requests: !privacy.message_requests,
+                    ..privacy
+                },
+            ),
+            toggle(
+                "Share my activity",
+                "Share activity information from games and connected apps I use, \
+                 including when and how I engage.",
+                privacy.activity_status,
+                true,
+                ServerPrivacy {
+                    activity_status: !privacy.activity_status,
+                    ..privacy
+                },
+            ),
+            toggle(
+                "Activity joining",
+                "Allow users to join your activity in this server.",
+                privacy.activity_joining,
+                true,
+                ServerPrivacy {
+                    activity_joining: !privacy.activity_joining,
+                    ..privacy
+                },
+            ),
+        ];
+        if let Some(error) = &dialog.error {
+            body.push(form::note_in(error.as_str(), theme.danger));
+        }
+        body.push(buttons([action(
+            theme,
+            "Done",
+            Kind::Primary,
+            Some(message(Event::ClosePrivacy)),
+        )
+        .into()]));
+        Some(crate::theme_art::framed_dialog(
+            self.cx,
+            body,
+            WIDE,
+            message(Event::ClosePrivacy),
         ))
     }
 }
