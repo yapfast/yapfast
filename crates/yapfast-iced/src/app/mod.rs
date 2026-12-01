@@ -22,6 +22,7 @@ mod message;
 mod screens;
 mod settle;
 mod subscription;
+mod theme_fade;
 mod view;
 mod window;
 
@@ -217,6 +218,7 @@ pub struct App {
     pub theme: Theme,
     pub themes: Themes,
     pub accent_started: std::time::Instant,
+    theme_fade: theme_fade::Transition,
     /// Whether the window was last shown in the stock look because a
     /// protected screen was up ([`App::protected`]).
     pub shown_protected: bool,
@@ -387,6 +389,7 @@ impl App {
             theme,
             themes,
             accent_started: std::time::Instant::now(),
+            theme_fade: Default::default(),
             shown_protected: false,
             sign_in: SignIn::default(),
             backend_events: None,
@@ -667,6 +670,13 @@ impl App {
                 }
                 Task::none()
             }
+            Message::ThemeCaptured(token, screenshot) => {
+                self.finish_theme_transition(token, screenshot)
+            }
+            Message::ThemeFadeFinished(started) => {
+                self.theme_fade.finish_fade(started);
+                Task::none()
+            }
             Message::ThemeAccentTick(now) => {
                 self.step_accent(now, false);
                 Task::none()
@@ -780,7 +790,19 @@ impl App {
     /// asked for after half a second on it, as Discord's client waits.
     pub fn point_reaction(&mut self, item: String, key: String, entered: bool) -> Task<Message> {
         if entered {
+            let same = self
+                .client
+                .state()
+                .hovered_reaction
+                .as_ref()
+                .is_some_and(|(i, k)| *i == item && *k == key);
+            if !same && self.client.state().hovered_reaction.is_some() {
+                self.client.dispatch(Action::HoverReaction(None));
+            }
             self.pointed.reaction = Some((item.clone(), key.clone()));
+            if same {
+                return Task::none();
+            }
             let due = crate::timeline::Event::ReactionDue(item, key);
             return after(Duration::from_millis(500), Message::Timeline(due));
         }
@@ -791,9 +813,15 @@ impl App {
             .is_some_and(|(i, k)| *i == item && *k == key)
         {
             self.pointed.reaction = None;
-            if self.client.state().hovered_reaction.is_some() {
-                self.client.dispatch(Action::HoverReaction(None));
-            }
+        }
+        if self
+            .client
+            .state()
+            .hovered_reaction
+            .as_ref()
+            .is_some_and(|(i, k)| *i == item && *k == key)
+        {
+            self.client.dispatch(Action::HoverReaction(None));
         }
         Task::none()
     }

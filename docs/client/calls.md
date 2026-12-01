@@ -43,6 +43,13 @@ The call's views and what they do are in `call/`.
   window the desktop had full screen already stays so after. Closed to
   the tray meanwhile, the tile is back in the call and the next window
   opens as a window; brought forward while full screen, it stays so. A
+  stream or screen share shown large (not a camera) comes closer with the
+  wheel, as Discord's client zooms a focused stream: 1.1 times a notch
+  about the pointer, from its fitted size up to 5 times, and a drag moves
+  it while it's closer, never past its tile's edges (`media_zoom`). Its
+  frames are then wanted that much larger, which a stream's worker holds
+  to the size the stream is sent at. The zoom holds into and out of full
+  screen and goes when another tile is shown large. A
   right click opens the person's voice menu.
 - Participants whose speaking permission Discord denies show a red blocked
   microphone. The local microphone control shows the restriction in both
@@ -56,8 +63,9 @@ The call's views and what they do are in `call/`.
   went away shows as not connected), its volume, which plays while it's
   dragged and is kept in `layout.json` when let go, and on the input side
   the microphone's level, measured only while the menu shows and read
-  as it's drawn, and the
-  noise suppression kind.
+  as it's drawn, and the noise suppression kind. Right-clicking deafen
+  opens the output menu, as Discord's does, and right-clicking the
+  soundboard button opens Discord's Soundboard volume slider on its own.
 - Go Live's menu (`call/popups/share.rs`) lists what to share: screen and
   window previews two to a row, the system dialog where supported and the
   available cameras, which scroll past two rows of previews. The preview
