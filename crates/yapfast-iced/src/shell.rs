@@ -214,6 +214,9 @@ impl App {
             Event::Heard(heard) => self.heard(heard),
             Event::Opened(id) => self.opened(id),
             Event::CloseRequested(id) if self.shell.window == Some(id) => self.close_requested(),
+            Event::CloseRequested(id) if crate::call::popout::find(self, id).is_some() => {
+                crate::call::popout::close(self, id)
+            }
             Event::CloseRequested(_) => Task::none(),
             Event::Focused(id, focused) if self.shell.window == Some(id) => {
                 self.focus_changed(focused);
@@ -239,6 +242,10 @@ impl App {
             Event::Focused(..) => Task::none(),
             Event::Closed(id) => {
                 // Closed by the desktop rather than by Yapfast.
+                if crate::call::popout::find(self, id).is_some() {
+                    crate::call::popout::closed(self, id);
+                    return Task::none();
+                }
                 if self.shell.window == Some(id) {
                     self.shell.window = None;
                     return self.forget_window(crate::app::Keep::default());
@@ -557,7 +564,8 @@ impl App {
         settings
     }
 
-    fn window_icon(&self) -> Option<window::Icon> {
+    /// The app's own icon, which its windows carry, a pop-out's too.
+    pub(crate) fn window_icon(&self) -> Option<window::Icon> {
         let (pixels, width, height) = desktop::desktop()
             .window_icon(self.client.root(), &self.layout.prefs.application_icon)?;
         window::icon::from_rgba(pixels, width, height).ok()
@@ -575,7 +583,7 @@ impl App {
             && let Some(id) = self.shell.window
         {
             #[cfg(windows)]
-            return self.set_native_window_icon(id);
+            return self.set_native_window_icon(id, self.desktop_unread());
             #[cfg(not(windows))]
             if let Some(icon) = self.window_icon() {
                 return window::set_icon(id, icon);
@@ -585,10 +593,9 @@ impl App {
     }
 
     #[cfg(windows)]
-    fn set_native_window_icon(&self, id: window::Id) -> Task<Message> {
+    fn set_native_window_icon(&self, id: window::Id, unread: u8) -> Task<Message> {
         let root = self.client.root().to_owned();
         let choice = self.layout.prefs.application_icon.clone();
-        let unread = self.desktop_unread();
         window::run(id, move |window| {
             desktop::desktop().set_window_icon(window, &root, &choice, unread);
         })
@@ -598,6 +605,14 @@ impl App {
     /// The window opened: what iced doesn't give it, then the focus with a
     /// later start's token, and what was waiting for it.
     fn opened(&mut self, id: window::Id) -> Task<Message> {
+        // A pop-out carries the app's icon too (made with it elsewhere),
+        // and no unread mark.
+        if crate::call::popout::find(self, id).is_some() {
+            #[cfg(windows)]
+            return self.set_native_window_icon(id, 0);
+            #[cfg(not(windows))]
+            return Task::none();
+        }
         if self.shell.window != Some(id) {
             return Task::none();
         }
@@ -624,7 +639,7 @@ impl App {
             Self::read_monitor_scale(id),
         ];
         #[cfg(windows)]
-        tasks.push(self.set_native_window_icon(id));
+        tasks.push(self.set_native_window_icon(id, self.desktop_unread()));
         let maximize = self.shell.maximized.then(|| window::maximize(id, true));
         tasks.push(match self.shell.position {
             // Made hidden: put where the last one was, maximized on the
@@ -922,6 +937,9 @@ impl App {
 
     /// Each window's view: Yapfast has one.
     pub fn view_of(&self, id: window::Id) -> iced::Element<'_, Message> {
+        if crate::call::popout::find(self, id).is_some() {
+            return crate::call::popout::view(self, id);
+        }
         if self.shell.window == Some(id) {
             self.view()
         } else {
@@ -931,7 +949,11 @@ impl App {
 
     /// The window's title, counting the mentions waiting, as a browser
     /// tab's does; every message in a DM counts as one.
-    pub fn title(&self, _: window::Id) -> String {
+    pub fn title(&self, id: window::Id) -> String {
+        // A pop-out is named by whose tile it shows, as Discord's.
+        if crate::call::popout::find(self, id).is_some() {
+            return crate::call::popout::title(self, id);
+        }
         let waiting: u64 = self
             .client
             .state()

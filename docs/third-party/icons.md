@@ -26,7 +26,8 @@ glyphs such as check, x and chevrons.
 - Adapted from Solar: headphone-off, eye-off, pin-off and video-off are the
   icon of the same name with a slash, and a gap cut around it; screen-share is
   Solar's monitor with an arrow cut out of its screen, and screen-share-off
-  that monitor with the slash; search is the
+  that monitor with the slash; window-return is external-link with its
+  arrow turned to point in; search is the
   Linear magnifier with a 2-unit stroke, and zoom-in and zoom-out that
   magnifier with a plus or a minus in its glass.
 - Drawn for Yapfast in Solar's manner: user-circle (a filled disc with a

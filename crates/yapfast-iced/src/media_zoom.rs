@@ -317,7 +317,10 @@ impl<M> Hooks<M> for PictureArea<M> {
 // A stream shown large
 
 /// The most a stream comes closer, as Discord's client lets it.
-const STREAM_MOST: f32 = 5.0;
+pub const STREAM_MOST: f32 = 5.0;
+/// How much closer or further a press of the zoom controls' magnifiers
+/// brings it, as Discord's buttons step.
+pub const STREAM_STEP: f32 = 0.25;
 /// How much closer a wheel's notch brings it.
 const STREAM_NOTCH: f32 = 1.1;
 
@@ -355,6 +358,18 @@ impl StreamZoom {
     pub fn wheel(&mut self, notches: f32, at: Vector) {
         let scale =
             (self.scale * STREAM_NOTCH.powf(notches.clamp(-1.0, 1.0))).clamp(1.0, STREAM_MOST);
+        self.about(scale, at);
+    }
+
+    /// Brought to `scale` about the tile's middle, as the zoom controls'
+    /// magnifiers and slider do.
+    pub fn set(&mut self, scale: f32) {
+        self.about(scale.clamp(1.0, STREAM_MOST), Vector::ZERO);
+    }
+
+    /// At `scale`, what's `at` (from the tile's middle, as a part of its
+    /// size) kept where it is.
+    fn about(&mut self, scale: f32, at: Vector) {
         if scale == self.scale {
             return;
         }
@@ -388,15 +403,15 @@ impl StreamZoom {
     pub fn view<'a, M: 'a>(
         self,
         frame: impl Into<iced::Element<'a, M>>,
-        wheel: fn(f32, Vector) -> M,
-        pan: fn(Vector) -> M,
+        wheel: impl Fn(f32, Vector) -> M + 'a,
+        pan: impl Fn(Vector) -> M + 'a,
     ) -> iced::Element<'a, M> {
         Wrap::new(
             frame,
             StreamArea {
                 zoomed: self.zoomed(),
-                wheel,
-                pan,
+                wheel: Box::new(wheel),
+                pan: Box::new(pan),
             },
         )
         .into()
@@ -410,17 +425,17 @@ fn kept_in_tile(offset: Vector, scale: f32) -> Vector {
     Vector::new(offset.x.clamp(-most, most), offset.y.clamp(-most, most))
 }
 
-struct StreamArea<M> {
+struct StreamArea<'a, M> {
     zoomed: bool,
-    wheel: fn(f32, Vector) -> M,
-    pan: fn(Vector) -> M,
+    wheel: Box<dyn Fn(f32, Vector) -> M + 'a>,
+    pan: Box<dyn Fn(Vector) -> M + 'a>,
 }
 
 /// Where the pointer was last while the left button is down on it.
 #[derive(Default)]
 struct Dragged(Option<Point>);
 
-impl<M> Hooks<M> for StreamArea<M> {
+impl<M> Hooks<M> for StreamArea<'_, M> {
     type State = Dragged;
 
     fn update(
@@ -570,6 +585,21 @@ mod tests {
             "{:?}",
             zoom.offset
         );
+    }
+
+    #[test]
+    fn the_zoom_controls_step_about_the_middle_within_fitted_and_five_times() {
+        let mut zoom = StreamZoom::default();
+        zoom.set(zoom.scale() + STREAM_STEP);
+        assert_eq!(zoom.scale(), 1.25);
+        assert_eq!(zoom.offset, Vector::ZERO, "about the middle");
+        // Moved to a side, a step out keeps the picture over its tile.
+        zoom.pan(Vector::new(0.125, 0.0));
+        zoom.set(zoom.scale() - STREAM_STEP);
+        assert!(!zoom.zoomed());
+        assert_eq!(zoom.offset, Vector::ZERO);
+        zoom.set(9.0);
+        assert_eq!(zoom.scale(), STREAM_MOST);
     }
 
     #[derive(Clone, Debug, PartialEq)]
