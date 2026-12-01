@@ -1004,8 +1004,14 @@ several people (a group chat), `nsfw`, `unread` (messages this account hasn't
 read there, as its row counts them: a Discord room says 1 for any, since
 Discord says whether, not how many), `mentions` (those that mention it, its
 row's badge) and `muted`, each left out at none, so a server's count is its
-rooms' added up, and for a Discord channel listed under a
-category its `category_id` and `category_name`; `rooms.get` of a category's id
+rooms' added up, `kind` (`text`, `voice`, `stage`, `announcement`, `forum`,
+`media`, `rules`, `thread`, `dm`, `group` or `category`, as its sidebar icon
+says), a thread's `parent` channel, a voice channel's `user_limit` when it
+has one, `locked` (this account may not read it or join its call, the lock on
+its icon), `read_only` (readable, but it may not send there), and for a group
+DM `members`, everyone else in it by bare id (`people.get` says who they are;
+how MutualGroupDMs finds the groups two people share), and for a Discord
+channel listed under a category its `category_id` and `category_name`; `rooms.get` of a category's id
 answers the category itself, `category: true` with its name and server (the id
 the `category` menu target names it with); `messages.get` and `messages.history` the
 conversation on screen from the timeline Yapfast keeps, and any other Discord

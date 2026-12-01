@@ -1933,6 +1933,11 @@ impl Tracker {
                 && !private.request
                 && self.unreads.last_message(&private.id) == 0,
             group: private.group,
+            members: if private.group {
+                private.recipients.clone()
+            } else {
+                Vec::new()
+            },
             people: private.recipients.len() + 1,
             owner: private.owner.clone(),
             request: private.request,

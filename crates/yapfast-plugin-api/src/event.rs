@@ -489,6 +489,31 @@ pub struct RoomView {
     /// Muted in the account's notification settings.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub muted: bool,
+    /// What kind of room it is, as its icon in the sidebar says: `text`,
+    /// `voice`, `stage`, `announcement`, `forum`, `media`, `rules`, `thread`
+    /// (a thread or a forum post, listed under its `parent`), `dm`, `group`
+    /// or `category`. Empty from a build before round 20.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    /// The channel or forum a thread is listed under, by room id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// The most people a Discord voice channel takes, when it has a limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_limit: Option<u8>,
+    /// This account may not read it, or may not join its call, as the lock
+    /// on its icon says.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
+    /// Age-restricted, which a warning sign on its icon shows.
+    /// Readable, but this account may not send here (an announcement
+    /// channel it doesn't manage, a message request).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_only: bool,
+    /// Everyone else in a group DM, by bare id, as Discord lists them:
+    /// `people.get` says who they are. Empty for every other room.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<String>,
 }
 
 #[cfg(test)]

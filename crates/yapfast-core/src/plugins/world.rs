@@ -648,6 +648,38 @@ pub fn room_view(room: &ChatRoom, account: Option<&str>) -> RoomView {
         unread: room.unread,
         mentions: room.mentions,
         muted: room.muted,
+        kind: room_kind(room).to_owned(),
+        parent: room.parent.clone(),
+        user_limit: room.voice_limit.map(std::num::NonZeroU8::get),
+        locked: room.locked || room.join_locked,
+        read_only: room.read_only,
+        members: room.recipients.clone(),
+    }
+}
+
+/// What kind of room it is, as the sidebar's icon says.
+pub fn room_kind(room: &ChatRoom) -> &'static str {
+    use crate::chat::MarkKind;
+    if room.direct {
+        return if is_group(room) { "group" } else { "dm" };
+    }
+    if room.parent.is_some() {
+        return "thread";
+    }
+    if room.forum {
+        return if room.mark.kind == MarkKind::Media {
+            "media"
+        } else {
+            "forum"
+        };
+    }
+    match room.mark.kind {
+        MarkKind::Stage => "stage",
+        MarkKind::Announcement => "announcement",
+        MarkKind::Rules => "rules",
+        MarkKind::Media => "media",
+        MarkKind::Plain if room.voice => "voice",
+        MarkKind::Plain => "text",
     }
 }
 
@@ -675,6 +707,12 @@ fn category_view(id: &str, under: &RoomView) -> RoomView {
         unread: 0,
         mentions: 0,
         muted: false,
+        kind: "category".to_owned(),
+        parent: None,
+        user_limit: None,
+        locked: false,
+        read_only: false,
+        members: Vec::new(),
     }
 }
 
@@ -1001,6 +1039,12 @@ mod tests {
             unread: 0,
             mentions: 0,
             muted: false,
+            kind: String::new(),
+            parent: None,
+            user_limit: None,
+            locked: false,
+            read_only: false,
+            members: Vec::new(),
         }
     }
 

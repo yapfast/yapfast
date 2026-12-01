@@ -944,6 +944,25 @@ pub struct RoomView {
     pub mentions: u64,
     #[serde(default)]
     pub muted: bool,
+    /// `text`, `voice`, `stage`, `announcement`, `forum`, `media`, `rules`,
+    /// `thread`, `dm`, `group` or `category`; empty from an older build.
+    #[serde(default)]
+    pub kind: String,
+    /// A thread's channel, by room id.
+    #[serde(default)]
+    pub parent: Option<String>,
+    /// A voice channel's user limit, when it has one.
+    #[serde(default)]
+    pub user_limit: Option<u8>,
+    /// This account may not read it or join its call.
+    #[serde(default)]
+    pub locked: bool,
+    /// This account may not send here.
+    #[serde(default)]
+    pub read_only: bool,
+    /// Everyone else in a group DM, by id.
+    #[serde(default)]
+    pub members: Vec<String>,
 }
 
 /// Base64, standard alphabet with padding.

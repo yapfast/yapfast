@@ -168,6 +168,12 @@ fn a_read_is_answered_from_what_the_application_published() {
             unread: 0,
             mentions: 0,
             muted: false,
+            kind: String::new(),
+            parent: None,
+            user_limit: None,
+            locked: false,
+            read_only: false,
+            members: Vec::new(),
         }],
     );
     world.publish_selected(Some("discord:1:2"));
