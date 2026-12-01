@@ -126,6 +126,34 @@ impl Bridge {
                     click: click.clone(),
                 },
             ),
+            crate::Input::Tab { plugin, act } => (
+                plugin.clone(),
+                match act {
+                    crate::TabAct::Select { id, bookmark } => {
+                        yapfast_plugin_api::message::InputEvent::TabSelect {
+                            id: id.clone(),
+                            bookmark: *bookmark,
+                        }
+                    }
+                    crate::TabAct::Close { id } => {
+                        yapfast_plugin_api::message::InputEvent::TabClose { id: id.clone() }
+                    }
+                    crate::TabAct::Reorder { id, to } => {
+                        yapfast_plugin_api::message::InputEvent::TabReorder {
+                            id: id.clone(),
+                            to: *to,
+                        }
+                    }
+                    crate::TabAct::Add => yapfast_plugin_api::message::InputEvent::TabAdd {},
+                },
+            ),
+            crate::Input::Column { plugin, kind, id } => (
+                plugin.clone(),
+                yapfast_plugin_api::message::InputEvent::ColumnClick {
+                    entry: kind.clone(),
+                    id: id.clone(),
+                },
+            ),
             crate::Input::Clicked {
                 plugin,
                 notification,

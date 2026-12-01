@@ -136,6 +136,17 @@ pub enum MoreCall {
     PresenceIdleOptions(call::PresenceIdleOptions),
     /// `presence.wake`: an idle the plugin kept lets go.
     PresenceWake(call::PresenceWake),
+    /// `ui.set_tabs`: the plugin's tab strip, checked (ids, lengths, the
+    /// closed lists); the application reads the rooms it names.
+    UiSetTabs(call::UiSetTabs),
+    /// `ui.clear_tabs`.
+    UiClearTabs(call::UiClearTabs),
+    /// `ui.set_column`: the plugin's column by the rail, checked.
+    UiSetColumn(call::UiSetColumn),
+    /// `ui.clear_column`.
+    UiClearColumn(call::UiClearColumn),
+    /// `ui.open_folder`: a folder of the rail to open or close.
+    UiOpenFolder(call::UiOpenFolder),
 }
 
 /// The methods [`MoreCall`] carries.
@@ -174,11 +185,184 @@ const METHODS: &[&str] = &[
     call::method::UI_COLORS,
     call::method::PRESENCE_IDLE_OPTIONS,
     call::method::PRESENCE_WAKE,
+    call::method::UI_SET_TABS,
+    call::method::UI_CLEAR_TABS,
+    call::method::UI_SET_COLUMN,
+    call::method::UI_CLEAR_COLUMN,
+    call::method::UI_OPEN_FOLDER,
 ];
 
 /// Whether `method` is one of them.
 pub fn is_method(method: &str) -> bool {
     METHODS.contains(&method)
+}
+
+/// One of a strip's tabs or bookmarks, checked: an id of its own, words on
+/// one line, a known icon or picture address, a colour that is one.
+fn check_tab(tab: &call::TabView, kind: &str, seen: &mut Vec<String>) -> Result<(), String> {
+    if tab.id.is_empty() || tab.id.len() > call::TabView::ID_BYTES {
+        return Err(format!(
+            "a {kind}'s id is 1 to {} bytes",
+            call::TabView::ID_BYTES
+        ));
+    }
+    if seen.contains(&tab.id) {
+        return Err(format!("two {kind}s share the id `{}`", tab.id));
+    }
+    seen.push(tab.id.clone());
+    if tab.label.chars().count() > call::TabView::LABEL_CHARS {
+        return Err(format!(
+            "a {kind}'s label is at most {} characters",
+            call::TabView::LABEL_CHARS
+        ));
+    }
+    yapfast_plugin_api::text::check(&tab.label)
+        .map_err(|why| format!("a {kind}'s label: {why}"))?;
+    if let Some(tooltip) = &tab.tooltip {
+        if tooltip.chars().count() > call::TabView::TOOLTIP_CHARS {
+            return Err(format!(
+                "a {kind}'s tooltip is at most {} characters",
+                call::TabView::TOOLTIP_CHARS
+            ));
+        }
+        yapfast_plugin_api::text::check(tooltip)
+            .map_err(|why| format!("a {kind}'s tooltip: {why}"))?;
+    }
+    if let Some(icon) = &tab.icon
+        && !icon.starts_with("https://")
+        && !crate::ui::ICONS.contains(&icon.as_str())
+    {
+        return Err(format!(
+            "a {kind}'s icon is one of the kit's icons or an https address, not `{icon}`"
+        ));
+    }
+    yapfast_plugin_api::text::check_colour(&format!("a {kind}'s colour"), tab.colour.as_deref())?;
+    if tab.label.trim().is_empty() && tab.room.is_none() && tab.icon.is_none() {
+        return Err(format!("a {kind} needs a label, a room or an icon"));
+    }
+    Ok(())
+}
+
+/// A whole strip, checked.
+fn check_tabs(asked: &call::UiSetTabs) -> Result<(), String> {
+    if asked.tabs.len() > call::UiSetTabs::MOST {
+        return Err(format!(
+            "a strip holds at most {} tabs",
+            call::UiSetTabs::MOST
+        ));
+    }
+    if asked.bookmarks.len() > call::UiSetTabs::MOST {
+        return Err(format!(
+            "a strip holds at most {} bookmarks",
+            call::UiSetTabs::MOST
+        ));
+    }
+    let mut seen = Vec::new();
+    for tab in &asked.tabs {
+        check_tab(tab, "tab", &mut seen)?;
+    }
+    let mut seen = Vec::new();
+    for bookmark in &asked.bookmarks {
+        check_tab(bookmark, "bookmark", &mut seen)?;
+    }
+    if asked.tabs.iter().filter(|tab| tab.active).count() > 1 {
+        return Err("one tab is active at a time".to_owned());
+    }
+    if let Some(position) = &asked.position
+        && !call::UiSetTabs::POSITIONS.contains(&position.as_str())
+    {
+        return Err(format!(
+            "the strip's position is one of {}, not `{position}`",
+            call::UiSetTabs::POSITIONS.join(", ")
+        ));
+    }
+    if let Some(numbers) = &asked.numbers
+        && !call::UiSetTabs::NUMBERS.contains(&numbers.as_str())
+    {
+        return Err(format!(
+            "the tab numbers go one of {}, not `{numbers}`",
+            call::UiSetTabs::NUMBERS.join(", ")
+        ));
+    }
+    if let Some(percent) = asked.width_percent
+        && !call::UiSetTabs::WIDTH_PERCENT.contains(&percent)
+    {
+        return Err(format!(
+            "a tab's width is {} to {} percent",
+            call::UiSetTabs::WIDTH_PERCENT.start(),
+            call::UiSetTabs::WIDTH_PERCENT.end()
+        ));
+    }
+    Ok(())
+}
+
+/// A whole column, checked: known kinds, an id where the kind needs one,
+/// short words, a known icon or picture address.
+fn check_column(asked: &call::UiSetColumn) -> Result<(), String> {
+    if asked.items.len() > call::UiSetColumn::MOST {
+        return Err(format!(
+            "a column holds at most {} entries",
+            call::UiSetColumn::MOST
+        ));
+    }
+    for item in &asked.items {
+        if !call::ColumnItem::KINDS.contains(&item.kind.as_str()) {
+            return Err(format!(
+                "an entry's kind is one of {}, not `{}`",
+                call::ColumnItem::KINDS.join(", "),
+                item.kind
+            ));
+        }
+        let id = item.id.as_deref().unwrap_or_default();
+        if item.kind != "divider" && (id.is_empty() || id.len() > call::ColumnItem::ID_BYTES) {
+            return Err(format!(
+                "a {} entry's id is 1 to {} bytes",
+                item.kind,
+                call::ColumnItem::ID_BYTES
+            ));
+        }
+        if let Some(label) = &item.label {
+            if label.chars().count() > call::ColumnItem::LABEL_CHARS {
+                return Err(format!(
+                    "an entry's label is at most {} characters",
+                    call::ColumnItem::LABEL_CHARS
+                ));
+            }
+            yapfast_plugin_api::text::check(label)
+                .map_err(|why| format!("an entry's label: {why}"))?;
+        }
+        if let Some(badge) = &item.badge
+            && badge.chars().count() > call::ColumnItem::BADGE_CHARS
+        {
+            return Err(format!(
+                "an entry's badge is at most {} characters",
+                call::ColumnItem::BADGE_CHARS
+            ));
+        }
+        if let Some(tooltip) = &item.tooltip {
+            if tooltip.chars().count() > call::ColumnItem::TOOLTIP_CHARS {
+                return Err(format!(
+                    "an entry's tooltip is at most {} characters",
+                    call::ColumnItem::TOOLTIP_CHARS
+                ));
+            }
+            yapfast_plugin_api::text::check(tooltip)
+                .map_err(|why| format!("an entry's tooltip: {why}"))?;
+        }
+        if let Some(icon) = &item.icon
+            && !icon.starts_with("https://")
+            && !crate::ui::ICONS.contains(&icon.as_str())
+        {
+            return Err(format!(
+                "an entry's icon is one of the kit's icons or an https address, not `{icon}`"
+            ));
+        }
+        yapfast_plugin_api::text::check_colour("an entry's colour", item.colour.as_deref())?;
+        if item.kind == "item" && item.label.as_deref().unwrap_or_default().trim().is_empty() {
+            return Err("an item entry needs a label".to_owned());
+        }
+    }
+    Ok(())
 }
 
 fn wrong(method: &str, error: serde_json::Error) -> HostReturn {
@@ -525,6 +709,37 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             .parse::<call::PresenceWake>()
             .map(MoreCall::PresenceWake)
             .map_err(|error| wrong(method, error)),
+        call::method::UI_SET_TABS => {
+            let asked: call::UiSetTabs = request.parse().map_err(|error| wrong(method, error))?;
+            check_tabs(&asked).map_err(|message| HostReturn::Error { message })?;
+            Ok(MoreCall::UiSetTabs(asked))
+        }
+        call::method::UI_CLEAR_TABS => request
+            .parse::<call::UiClearTabs>()
+            .map(MoreCall::UiClearTabs)
+            .map_err(|error| wrong(method, error)),
+        call::method::UI_SET_COLUMN => {
+            let asked: call::UiSetColumn = request.parse().map_err(|error| wrong(method, error))?;
+            check_column(&asked).map_err(|message| HostReturn::Error { message })?;
+            Ok(MoreCall::UiSetColumn(asked))
+        }
+        call::method::UI_CLEAR_COLUMN => request
+            .parse::<call::UiClearColumn>()
+            .map(MoreCall::UiClearColumn)
+            .map_err(|error| wrong(method, error)),
+        call::method::UI_OPEN_FOLDER => {
+            let asked: call::UiOpenFolder =
+                request.parse().map_err(|error| wrong(method, error))?;
+            if asked.folder.is_empty() || asked.folder.len() > call::UiOpenFolder::ID_BYTES {
+                return Err(HostReturn::Error {
+                    message: format!(
+                        "a folder's id is 1 to {} bytes",
+                        call::UiOpenFolder::ID_BYTES
+                    ),
+                });
+            }
+            Ok(MoreCall::UiOpenFolder(asked))
+        }
         _ => Err(HostReturn::Unsupported),
     }
 }
@@ -590,6 +805,13 @@ impl MoreCall {
     /// The capability it needs.
     pub fn capability(&self) -> Option<Capability> {
         match self {
+            MoreCall::UiOpenFolder(_) => Some(Capability::UiModify),
+            // A strip over the conversation and a column by the rail change
+            // the window's layout, as hiding a part does.
+            MoreCall::UiClearColumn(_)
+            | MoreCall::UiSetColumn(_)
+            | MoreCall::UiClearTabs(_)
+            | MoreCall::UiSetTabs(_) => Some(Capability::UiModify),
             MoreCall::PresenceWake(_) | MoreCall::PresenceIdleOptions(_) => {
                 Some(Capability::PresenceWrite)
             }
@@ -690,6 +912,11 @@ impl MoreCall {
     /// The message it is about, for the timeline's form of its id.
     pub fn message_mut(&mut self) -> Option<(&str, &mut String)> {
         match self {
+            MoreCall::UiOpenFolder(_) => None,
+            MoreCall::UiClearColumn(_) => None,
+            MoreCall::UiSetColumn(_) => None,
+            MoreCall::UiClearTabs(_) => None,
+            MoreCall::UiSetTabs(_) => None,
             MoreCall::PresenceWake(_) => None,
             MoreCall::PresenceIdleOptions(_) => None,
             MoreCall::UiColors(_) => None,

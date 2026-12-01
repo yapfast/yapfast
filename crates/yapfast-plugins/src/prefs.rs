@@ -150,6 +150,214 @@ pub struct Suggestion {
 /// How many suggestions one plugin offers.
 pub const SUGGESTIONS: usize = 512;
 
+/// One tab, or bookmark, of a plugin's strip (`ui.set_tabs`), checked: its
+/// colour read, its room as the plugin named it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tab {
+    pub id: String,
+    pub label: String,
+    pub room: Option<String>,
+    pub icon: Option<String>,
+    pub unread: Option<bool>,
+    pub mentions: Option<u32>,
+    pub compact: bool,
+    pub active: bool,
+    pub closable: bool,
+    pub tooltip: Option<String>,
+    pub colour: Option<u32>,
+}
+
+impl Tab {
+    /// The bridge's checked view, read.
+    pub fn from_view(view: &yapfast_plugin_api::call::TabView) -> Self {
+        Self {
+            id: view.id.clone(),
+            label: view.label.trim().to_owned(),
+            room: view.room.clone().filter(|room| !room.is_empty()),
+            icon: view.icon.clone(),
+            unread: view.unread,
+            mentions: view.mentions,
+            compact: view.compact,
+            active: view.active,
+            closable: view.closable.unwrap_or(true),
+            tooltip: view.tooltip.clone().filter(|tip| !tip.trim().is_empty()),
+            colour: view
+                .colour
+                .as_deref()
+                .and_then(yapfast_plugin_api::text::colour),
+        }
+    }
+}
+
+/// Where a plugin's strip sits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StripPlace {
+    #[default]
+    Top,
+    Bottom,
+}
+
+/// Where a tab's number badge sits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Numbers {
+    #[default]
+    None,
+    Left,
+    Right,
+}
+
+/// A plugin's tab strip over (or under) the conversation.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TabStrip {
+    pub tabs: Vec<Tab>,
+    pub bookmarks: Vec<Tab>,
+    pub place: StripPlace,
+    pub add_button: bool,
+    pub close_buttons: bool,
+    pub numbers: Numbers,
+    pub opens_rooms: bool,
+    /// How wide a tab is, in percent of the window's own width.
+    pub width_percent: u16,
+}
+
+impl TabStrip {
+    /// The bridge's checked call, read.
+    pub fn from_call(asked: &yapfast_plugin_api::call::UiSetTabs) -> Self {
+        Self {
+            tabs: asked.tabs.iter().map(Tab::from_view).collect(),
+            bookmarks: asked.bookmarks.iter().map(Tab::from_view).collect(),
+            place: match asked.position.as_deref() {
+                Some("bottom") => StripPlace::Bottom,
+                _ => StripPlace::Top,
+            },
+            add_button: asked.add_button.unwrap_or(false),
+            close_buttons: asked.close_buttons.unwrap_or(true),
+            numbers: match asked.numbers.as_deref() {
+                Some("left") => Numbers::Left,
+                Some("right") => Numbers::Right,
+                _ => Numbers::None,
+            },
+            opens_rooms: asked.opens_rooms.unwrap_or(true),
+            width_percent: asked.width_percent.unwrap_or(100),
+        }
+    }
+
+    /// Nothing to draw: no tabs, no bookmarks and no plus button.
+    pub fn is_empty(&self) -> bool {
+        self.tabs.is_empty() && self.bookmarks.is_empty() && !self.add_button
+    }
+
+    /// The tab, or bookmark, with `id`.
+    pub fn tab(&self, id: &str) -> Option<&Tab> {
+        self.tabs
+            .iter()
+            .chain(self.bookmarks.iter())
+            .find(|tab| tab.id == id)
+    }
+}
+
+/// What one entry of a plugin's column is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ColumnKind {
+    /// A folder's face over its servers.
+    Folder,
+    /// One server.
+    Server,
+    /// A line.
+    Divider,
+    /// The plugin's own tile.
+    Item,
+}
+
+impl ColumnKind {
+    pub fn id(&self) -> &'static str {
+        match self {
+            Self::Folder => "folder",
+            Self::Server => "server",
+            Self::Divider => "divider",
+            Self::Item => "item",
+        }
+    }
+}
+
+/// One entry of a plugin's column by the rail (`ui.set_column`), checked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ColumnEntry {
+    pub kind: ColumnKind,
+    pub id: String,
+    pub label: String,
+    pub icon: Option<String>,
+    pub badge: String,
+    pub unread: bool,
+    pub selected: bool,
+    pub tooltip: Option<String>,
+    pub colour: Option<u32>,
+}
+
+impl ColumnEntry {
+    /// The bridge's checked view, read; a server's id bare, as the rail
+    /// names it with `discord:` in front.
+    pub fn from_view(view: &yapfast_plugin_api::call::ColumnItem) -> Self {
+        let kind = match view.kind.as_str() {
+            "folder" => ColumnKind::Folder,
+            "server" => ColumnKind::Server,
+            "divider" => ColumnKind::Divider,
+            _ => ColumnKind::Item,
+        };
+        let id = view.id.clone().unwrap_or_default();
+        let id = match kind {
+            ColumnKind::Server => yapfast_plugin_api::shapes::server(&id).to_owned(),
+            _ => id,
+        };
+        Self {
+            kind,
+            id,
+            label: view.label.as_deref().unwrap_or_default().trim().to_owned(),
+            icon: view.icon.clone(),
+            badge: view.badge.clone().unwrap_or_default(),
+            unread: view.unread,
+            selected: view.selected,
+            tooltip: view.tooltip.clone().filter(|tip| !tip.trim().is_empty()),
+            colour: view
+                .colour
+                .as_deref()
+                .and_then(yapfast_plugin_api::text::colour),
+        }
+    }
+}
+
+/// A plugin's column between the rail and the channel list.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SideColumn {
+    pub entries: Vec<ColumnEntry>,
+    pub folder_faces: bool,
+    pub keep_open: bool,
+}
+
+impl SideColumn {
+    /// The bridge's checked call, read.
+    pub fn from_call(asked: &yapfast_plugin_api::call::UiSetColumn) -> Self {
+        Self {
+            entries: asked.items.iter().map(ColumnEntry::from_view).collect(),
+            folder_faces: asked.folder_faces.unwrap_or(true),
+            keep_open: asked.keep_open.unwrap_or(false),
+        }
+    }
+
+    /// Whether the column shows: it has entries, or was asked to stay.
+    pub fn shows(&self) -> bool {
+        !self.entries.is_empty() || self.keep_open
+    }
+
+    /// The folders it lists, which the rail keeps closed.
+    pub fn folders(&self) -> impl Iterator<Item = &str> {
+        self.entries
+            .iter()
+            .filter(|entry| entry.kind == ColumnKind::Folder)
+            .map(|entry| entry.id.as_str())
+    }
+}
+
 /// One plugin's asks, by its place in the names.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Asked {
@@ -167,6 +375,10 @@ struct Asked {
     colours: Vec<(&'static str, u32)>,
     /// How the account goes idle (`presence.idle_options`).
     idle: Option<IdleOptions>,
+    /// Its tab strip (`ui.set_tabs`).
+    tabs: Option<TabStrip>,
+    /// Its column by the rail (`ui.set_column`).
+    column: Option<SideColumn>,
 }
 
 /// Every plugin's asks.
@@ -176,6 +388,8 @@ pub struct Prefs {
     changes: u64,
     /// Spoilers to show, for the window to take.
     reveals: Vec<(String, Option<String>)>,
+    /// Folders to open or close, for the window to take.
+    folder_acts: Vec<(String, bool)>,
 }
 
 /// One of the things a plugin asks, as it arrives.
@@ -197,11 +411,20 @@ pub enum Pref {
     Colours(Vec<(&'static str, u32)>),
     /// How the account goes idle; `None` takes the ask back.
     Idle(Option<IdleOptions>),
+    /// The plugin's tab strip; `None` takes it away.
+    Tabs(Option<TabStrip>),
+    /// The plugin's column by the rail; `None` takes it away.
+    Column(Option<SideColumn>),
     /// Show a message's spoilers, or every message's in a room: an act, not
     /// a setting, which the window takes once.
     Reveal {
         room: String,
         message: Option<String>,
+    },
+    /// Open or close a folder of the rail: an act the window takes once.
+    FolderOpen {
+        folder: String,
+        open: bool,
     },
 }
 
@@ -212,6 +435,13 @@ impl Prefs {
         if let Pref::Reveal { room, message } = pref {
             if self.reveals.len() < 64 {
                 self.reveals.push((room, message));
+            }
+            self.changes += 1;
+            return true;
+        }
+        if let Pref::FolderOpen { folder, open } = pref {
+            if self.folder_acts.len() < 64 {
+                self.folder_acts.push((folder, open));
             }
             self.changes += 1;
             return true;
@@ -268,6 +498,14 @@ impl Prefs {
                 asked.idle = idle;
                 true
             }
+            Pref::Tabs(tabs) if asked.tabs != tabs => {
+                asked.tabs = tabs;
+                true
+            }
+            Pref::Column(column) if asked.column != column => {
+                asked.column = column;
+                true
+            }
             _ => false,
         };
         self.asked.retain(|asked| {
@@ -281,6 +519,8 @@ impl Prefs {
                 || !asked.hidden_parts.is_empty()
                 || !asked.colours.is_empty()
                 || asked.idle.is_some()
+                || asked.tabs.is_some()
+                || asked.column.is_some()
         });
         if changed {
             self.changes += 1;
@@ -469,6 +709,30 @@ impl Prefs {
             }
         }
         colours
+    }
+
+    /// The tab strip the window shows: the first plugin not in `off` that
+    /// set one, with its place in the names.
+    pub fn tabs(&self, off: &[usize]) -> Option<(usize, &TabStrip)> {
+        self.asked
+            .iter()
+            .filter(|asked| !off.contains(&asked.plugin))
+            .find_map(|asked| asked.tabs.as_ref().map(|tabs| (asked.plugin, tabs)))
+    }
+
+    /// The column the window shows by the rail: the first plugin not in
+    /// `off` that set one, with its place in the names.
+    pub fn column(&self, off: &[usize]) -> Option<(usize, &SideColumn)> {
+        self.asked
+            .iter()
+            .filter(|asked| !off.contains(&asked.plugin))
+            .find_map(|asked| asked.column.as_ref().map(|column| (asked.plugin, column)))
+    }
+
+    /// The folders plugins asked to open or close since the window last took
+    /// them (`ui.open_folder`), in order.
+    pub fn take_folder_acts(&mut self) -> Vec<(String, bool)> {
+        std::mem::take(&mut self.folder_acts)
     }
 
     /// The spoilers plugins asked to show since the window last took them.

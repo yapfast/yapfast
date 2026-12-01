@@ -70,10 +70,19 @@ pub enum Slot {
     /// A section of its own on the friends list's Add Friend page, under
     /// the username's box.
     FriendsAdd,
+    /// A plugin's tab strip over (or under) the conversation, set with
+    /// `ui.set_tabs` rather than drawn as a tree: the window draws its tabs
+    /// as its own, and the plugin hears `tab_select`, `tab_close`,
+    /// `tab_reorder` and `tab_add`. One plugin's at a time.
+    Tabs,
+    /// A plugin's column between the rail and the channel list, set with
+    /// `ui.set_column`: folders, servers and the plugin's own tiles, drawn
+    /// as the rail's. One plugin's at a time.
+    Column,
 }
 
 impl Slot {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 23] = [
         Self::Banner,
         Self::Toast,
         Self::Composer,
@@ -95,6 +104,8 @@ impl Slot {
         Self::Aside,
         Self::ChannelRows,
         Self::FriendsAdd,
+        Self::Tabs,
+        Self::Column,
     ];
 
     /// Its name, as a plugin and its input name it.
@@ -121,6 +132,8 @@ impl Slot {
             Self::Aside => "aside",
             Self::ChannelRows => "channel.rows",
             Self::FriendsAdd => "friends.add",
+            Self::Tabs => "tabs",
+            Self::Column => "rail.column",
         }
     }
 
@@ -220,6 +233,8 @@ impl Slot {
             Self::SidebarBanner | Self::AccountIdentity | Self::TimelineIntro => 1,
             // One side panel shows, as one thread does; the next waits.
             Self::Aside => 1,
+            // One strip, one column: the first plugin to set one.
+            Self::Tabs | Self::Column => 1,
             _ => 4,
         }
     }
@@ -1282,6 +1297,26 @@ impl Slots {
         self.places.pictures()
     }
 
+    /// The pictures from the web a plugin's tab strip and column show, with
+    /// the plugin's name, for the window to fetch as it fetches a cell's.
+    pub fn surface_pictures(&self) -> impl Iterator<Item = (&PluginName, &str)> {
+        let tabs = self.tabs().into_iter().flat_map(|(plugin, strip)| {
+            strip
+                .tabs
+                .iter()
+                .chain(strip.bookmarks.iter())
+                .filter_map(move |tab| Some((plugin, tab.icon.as_deref()?)))
+        });
+        let column = self.column().into_iter().flat_map(|(plugin, column)| {
+            column
+                .entries
+                .iter()
+                .filter_map(move |entry| Some((plugin, entry.icon.as_deref()?)))
+        });
+        tabs.chain(column)
+            .filter(|(_, icon)| icon.starts_with("https://"))
+    }
+
     /// How many times the places' marks changed.
     pub fn place_changes(&self) -> u64 {
         self.places.changes()
@@ -1336,6 +1371,19 @@ impl Slots {
             .collect()
     }
 
+    /// The tab strip over the conversation, with the id of the plugin whose
+    /// it is; none when no plugin set one (or the one that did is off here).
+    pub fn tabs(&self) -> Option<(&PluginName, &crate::prefs::TabStrip)> {
+        let (plugin, tabs) = self.prefs.tabs(&self.off_here)?;
+        Some((self.names.get(plugin)?, tabs))
+    }
+
+    /// The column by the rail, with the plugin whose it is.
+    pub fn column(&self) -> Option<(&PluginName, &crate::prefs::SideColumn)> {
+        let (plugin, column) = self.prefs.column(&self.off_here)?;
+        Some((self.names.get(plugin)?, column))
+    }
+
     /// The colours plugins lay over the theme while they run
     /// (`ui.set_colors`): token, colour and the plugin's id.
     pub fn colours(&self) -> Vec<(&'static str, u32, String)> {
@@ -1374,6 +1422,12 @@ impl Slots {
     /// room and message, which the window takes once.
     pub fn take_reveals(&mut self) -> Vec<(String, Option<String>)> {
         self.prefs.take_reveals()
+    }
+
+    /// The folders plugins asked the rail to open or close (`ui.open_folder`),
+    /// for the window to take once.
+    pub fn take_folder_acts(&mut self) -> Vec<(String, bool)> {
+        self.prefs.take_folder_acts()
     }
 
     /// How many times what plugins ask of Yapfast's surfaces changed.

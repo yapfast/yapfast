@@ -307,6 +307,11 @@ pub mod method {
     pub const PRESENCE_IDLE_OPTIONS: &str = "presence.idle_options";
     /// Lets an idle the plugin kept go: `presence.write`.
     pub const PRESENCE_WAKE: &str = "presence.wake";
+    pub const UI_SET_TABS: &str = "ui.set_tabs";
+    pub const UI_CLEAR_TABS: &str = "ui.clear_tabs";
+    pub const UI_SET_COLUMN: &str = "ui.set_column";
+    pub const UI_CLEAR_COLUMN: &str = "ui.clear_column";
+    pub const UI_OPEN_FOLDER: &str = "ui.open_folder";
 
     /// Every name above, in the order they are declared.
     ///
@@ -315,7 +320,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 179] = [
+    pub const ALL: [&str; 184] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -495,6 +500,11 @@ pub mod method {
         UI_COLORS,
         PRESENCE_IDLE_OPTIONS,
         PRESENCE_WAKE,
+        UI_SET_TABS,
+        UI_CLEAR_TABS,
+        UI_SET_COLUMN,
+        UI_CLEAR_COLUMN,
+        UI_OPEN_FOLDER,
     ];
 
     /// The Spotify calls, which share one capability.
@@ -2405,8 +2415,8 @@ pub struct RailEntry {
 }
 
 /// A folder of servers: its id (`discord-folder:<n>`; none for one
-/// `servers.arrange` makes), its name, none for the servers' names, and its
-/// colour, `#rrggbb`, none for Discord's default.
+/// `servers.arrange` makes), its name, none for the servers' names, its
+/// colour, `#rrggbb`, none for Discord's default, and whether it is open.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FolderView {
@@ -2416,6 +2426,10 @@ pub struct FolderView {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colour: Option<String>,
+    /// Whether the folder is open in the rail, as `servers.folders` answers
+    /// it; `servers.arrange` ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<bool>,
 }
 
 /// `servers.arrange`: the whole list, in order.

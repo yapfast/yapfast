@@ -216,7 +216,12 @@ pub(super) async fn run(discord: &Discord, call: MoreCall) -> HostReturn {
             listed(people)
         }
         // The application answers these itself, at once.
-        MoreCall::PresenceWake(_)
+        MoreCall::UiOpenFolder(_)
+        | MoreCall::UiClearColumn(_)
+        | MoreCall::UiSetColumn(_)
+        | MoreCall::UiClearTabs(_)
+        | MoreCall::UiSetTabs(_)
+        | MoreCall::PresenceWake(_)
         | MoreCall::PresenceIdleOptions(_)
         | MoreCall::UiColors(_)
         | MoreCall::UiSetColors(_)

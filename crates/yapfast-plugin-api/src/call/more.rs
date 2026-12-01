@@ -750,6 +750,205 @@ impl PresenceIdleOptions {
 #[serde(deny_unknown_fields)]
 pub struct PresenceWake {}
 
+/// `ui.set_tabs`, with `ui.modify`: the tab strip a plugin keeps over the
+/// conversation (or under it), as a browser's tabs. The window draws it in
+/// Yapfast's own look, scrolls it when the tabs outgrow the window, and tells
+/// the plugin what the person does with it: `tab_select` (a click, or a
+/// bookmark's), `tab_close` (its close button or a middle click),
+/// `tab_reorder` (a drag) and `tab_add` (the plus button), each an input of
+/// the plugin's own; a tab's right-click menu takes the plugin's rows on the
+/// `tab` menu target. One plugin's strip shows at a time, the first to set
+/// one. A tab that names a `room` takes the room's own icon, unread dot and
+/// mention count unless the plugin gives its own, and a click on it opens the
+/// room too unless `opens_rooms` is false. The strip is the plugin's until
+/// `ui.clear_tabs` or the plugin stops. Answers `true`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiSetTabs {
+    #[serde(default)]
+    pub tabs: Vec<TabView>,
+    /// A second, lower row of smaller pills under the tabs; none hides it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bookmarks: Vec<TabView>,
+    /// `top`, over the conversation's header (the default), or `bottom`,
+    /// under its composer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<String>,
+    /// A plus button after the tabs, whose click is `tab_add`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add_button: Option<bool>,
+    /// Close buttons on the tabs; on unless turned off (a middle click still
+    /// closes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub close_buttons: Option<bool>,
+    /// Number badges on the first nine tabs, for keybinds: `left` of the
+    /// icon, `right` after the words, or none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub numbers: Option<String>,
+    /// A click on a tab that names a room opens the room (the default);
+    /// false leaves the opening to the plugin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opens_rooms: Option<bool>,
+    /// How wide a tab is, in percent of Yapfast's own width (50 to 200).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width_percent: Option<u16>,
+}
+
+impl UiSetTabs {
+    /// The most tabs, and bookmarks, one strip takes: a wider strip scrolls
+    /// past any screen, and a plugin that opens tabs in a loop stops here.
+    pub const MOST: usize = 64;
+    /// The positions the strip takes.
+    pub const POSITIONS: [&str; 2] = ["top", "bottom"];
+    /// Where the number badges go.
+    pub const NUMBERS: [&str; 3] = ["none", "left", "right"];
+    /// How wide a tab may be made, in percent.
+    pub const WIDTH_PERCENT: std::ops::RangeInclusive<u16> = 50..=200;
+}
+
+/// One tab, or one bookmark, of a plugin's strip. `id` is the plugin's own
+/// (what its inputs name); `label` is the words on it; `room` the
+/// conversation it stands for, whose icon, unread dot and mention count the
+/// window draws unless `icon`, `unread` or `mentions` say otherwise; `icon`
+/// one of the kit's icons or a picture's address (`https://`, from the
+/// plugin's `images.web` hosts or Discord's CDN); `compact` draws the icon
+/// alone; `active` lights it as the open tab; `closable` false leaves its
+/// close button out; `tooltip` is what shows on hover, else the label.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TabView {
+    pub id: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mentions: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub compact: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub active: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tooltip: Option<String>,
+    /// A tab's own colour for its words or dot, `#rrggbb`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+}
+
+impl TabView {
+    /// The longest id, in bytes.
+    pub const ID_BYTES: usize = 128;
+    /// The longest label, in characters: a tab is a line.
+    pub const LABEL_CHARS: usize = 64;
+    /// The longest tooltip, in characters.
+    pub const TOOLTIP_CHARS: usize = 200;
+}
+
+/// `ui.clear_tabs`, with `ui.modify`: takes the plugin's strip away.
+/// Answers `true` (also when it had none).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiClearTabs {}
+
+/// `ui.set_column`, with `ui.modify`: a narrow column of the plugin's own
+/// between the server rail and the channel list, drawn as the rail is, with
+/// the rail's tiles: a folder (its face, open, over its servers as the rail
+/// nests them), a server, a line, or an item of the plugin's own (a label,
+/// an icon or picture, a badge). A folder listed here stays closed in the
+/// rail, its servers shown here instead, as BetterFolders does; a click on
+/// a server or folder does what the rail's does, and the plugin hears
+/// `column_click` for every click. One plugin's column shows at a time. The
+/// column is the plugin's until `ui.clear_column` or it stops. Answers
+/// `true`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiSetColumn {
+    #[serde(default)]
+    pub items: Vec<ColumnItem>,
+    /// Whether a folder's own face shows over its servers (the default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_faces: Option<bool>,
+    /// Words for the column's tooltip when it is empty of items; the column
+    /// hides without items unless `keep_open`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_open: Option<bool>,
+}
+
+impl UiSetColumn {
+    /// The most items one column takes.
+    pub const MOST: usize = 256;
+}
+
+/// One entry of a plugin's column: `kind` is `folder` (its `id` the folder's,
+/// `discord-folder:<n>`), `server` (a server's id, bare or `discord:`),
+/// `divider`, or `item` (the plugin's own: `label`, `icon` as a kit icon or
+/// a picture's address, `badge` a few characters, `unread`, `selected`,
+/// `tooltip`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ColumnItem {
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badge: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub selected: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tooltip: Option<String>,
+    /// An item's tile colour, `#rrggbb`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+}
+
+impl ColumnItem {
+    /// The kinds an entry may be.
+    pub const KINDS: [&str; 4] = ["folder", "server", "divider", "item"];
+    /// The longest id, in bytes.
+    pub const ID_BYTES: usize = 128;
+    /// The longest label, in characters.
+    pub const LABEL_CHARS: usize = 64;
+    /// The longest badge, in characters.
+    pub const BADGE_CHARS: usize = 4;
+    /// The longest tooltip, in characters.
+    pub const TOOLTIP_CHARS: usize = 200;
+}
+
+/// `ui.clear_column`, with `ui.modify`: takes the plugin's column away.
+/// Answers `true` (also when it had none).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiClearColumn {}
+
+/// `ui.open_folder`, with `ui.modify`: opens or closes one of the rail's
+/// folders (`discord-folder:<n>`) as the person's click on it would, so a
+/// plugin keeps the folders as it means (BetterFolders' close others, force
+/// open). The window applies it and tells every plugin `folder_toggle`.
+/// Answers `true`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiOpenFolder {
+    pub folder: String,
+    pub open: bool,
+}
+
+impl UiOpenFolder {
+    /// The longest folder id, in bytes.
+    pub const ID_BYTES: usize = 128;
+}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;

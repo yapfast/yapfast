@@ -121,6 +121,25 @@ impl App {
                 .into()
         };
         let mut rail_view = Some(rail_view);
+        // A plugin's column between the rail and the list, on the rail's
+        // ground, as wide as the rail (`plugin_column`).
+        #[cfg(feature = "plugins")]
+        let column_view: Option<Element<'_, Message>> =
+            crate::plugin_column::shown(self).then(|| {
+                let column = crate::theme_art::surface(
+                    container(crate::rail::column_view(&self.plugin_column, self.ctx()))
+                        .padding(iced::Padding::ZERO.bottom(foot_room)),
+                    self.ctx(),
+                    yapfast_core::themes::package::art::ArtSurface::Rail,
+                );
+                container(column)
+                    .width(crate::plugin_column::width(self))
+                    .height(Length::Fill)
+                    .into()
+            });
+        #[cfg(not(feature = "plugins"))]
+        let column_view: Option<Element<'_, Message>> = None;
+        let mut column_view = column_view;
         let sidebar_content: Element<'_, Message> =
             if rail_side == Some(yapfast_core::themes::layout::RailSide::Tree) {
                 column![
@@ -201,10 +220,18 @@ impl App {
             // over its foot, across the rail and the sidebar.
             let sidebar_view = column![sidebar_view, Space::new().height(foot_room)];
             let navigation_body = if navigation_right {
-                row![sidebar_view]
+                row![
+                    column_view
+                        .take()
+                        .unwrap_or_else(|| Space::new().width(0).into()),
+                    sidebar_view
+                ]
             } else {
                 row![
                     rail_view
+                        .take()
+                        .unwrap_or_else(|| Space::new().width(0).into()),
+                    column_view
                         .take()
                         .unwrap_or_else(|| Space::new().width(0).into()),
                     sidebar_view
@@ -218,10 +245,18 @@ impl App {
             .into()
         } else {
             let navigation_body = if navigation_right {
-                row![sidebar_view]
+                row![
+                    column_view
+                        .take()
+                        .unwrap_or_else(|| Space::new().width(0).into()),
+                    sidebar_view
+                ]
             } else {
                 row![
                     rail_view
+                        .take()
+                        .unwrap_or_else(|| Space::new().width(0).into()),
+                    column_view
                         .take()
                         .unwrap_or_else(|| Space::new().width(0).into()),
                     sidebar_view
@@ -250,14 +285,15 @@ impl App {
         };
         let navigation_width = if sidebar_hidden {
             // The rail alone, or nothing: the conversation takes the rest.
-            if rail_hidden || navigation_right {
-                0.0
-            } else {
-                crate::rail::resolved_width(
-                    self.themes.package_layout(&self.theme.id),
-                    self.themes.chrome(&self.theme.id),
-                )
-            }
+            self.layout.plugin_column_width
+                + if rail_hidden || navigation_right {
+                    0.0
+                } else {
+                    crate::rail::resolved_width(
+                        self.themes.package_layout(&self.theme.id),
+                        self.themes.chrome(&self.theme.id),
+                    )
+                }
         } else {
             crate::conversation::themed_navigation(
                 &self.layout,

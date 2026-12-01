@@ -95,11 +95,15 @@ mod person_menu;
 mod picker;
 mod pictures;
 #[cfg(feature = "plugins")]
+mod plugin_column;
+#[cfg(feature = "plugins")]
 mod plugin_overlay;
 #[cfg(feature = "plugins")]
 mod plugin_safe;
 #[cfg(feature = "plugins")]
 mod plugin_slots;
+#[cfg(feature = "plugins")]
+mod plugin_tabs;
 #[cfg(feature = "plugins")]
 mod plugin_toasts;
 #[cfg(feature = "plugins")]

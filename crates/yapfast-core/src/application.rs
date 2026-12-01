@@ -840,6 +840,10 @@ pub struct AppState {
     /// room id, as the window reports them ([`Action::FoldedCategories`]):
     /// what plugins read as a room's `collapsed`.
     pub folded_categories: std::collections::BTreeSet<String>,
+    /// The rail's folders open in the window, by folder id, as the window
+    /// reports them ([`Action::OpenFolders`]): what plugins read as a
+    /// folder's `open` and hear as `folder_toggle`.
+    pub open_folders: std::collections::BTreeSet<String>,
     /// The person's theme's colours by token, `0xaarrggbb`, as the window
     /// reports them ([`Action::ThemeColours`]) without any plugin's over
     /// them: what `ui.colors` answers.
@@ -2642,6 +2646,10 @@ pub enum Action {
     /// every one of them: told at start and whenever one is toggled, so
     /// plugins read the folds as a room's `collapsed`.
     FoldedCategories(Vec<String>),
+    /// The rail's folders the window has open, by folder id, every one of
+    /// them: told at start and whenever one is toggled, so plugins read a
+    /// folder's `open` and hear `folder_toggle`.
+    OpenFolders(Vec<String>),
     /// The person's theme's colours by token, `0xaarrggbb`, as the window
     /// shows them before any plugin's: told whenever the theme changes, so
     /// `ui.colors` answers from them.
@@ -4864,6 +4872,19 @@ impl Application {
                     // are published again.
                     self.state.list_changes += 1;
                 }
+                vec![]
+            }
+            Action::OpenFolders(open) => {
+                let open: std::collections::BTreeSet<String> = open.into_iter().collect();
+                if open == self.state.open_folders {
+                    return vec![];
+                }
+                let before = std::mem::replace(&mut self.state.open_folders, open);
+                self.state.list_changes += 1;
+                #[cfg(feature = "plugins")]
+                self.plugins_folders_toggled(&before);
+                #[cfg(not(feature = "plugins"))]
+                let _ = before;
                 vec![]
             }
             Action::ThemeColours(colours) => {
