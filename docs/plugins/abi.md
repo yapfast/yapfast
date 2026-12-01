@@ -274,6 +274,8 @@ one call with several events rather than one call each.
 | `expression_pick` | `{ "kind": "emoji"\|"sticker"\|"gif", "id": …, "name": …, "url"?: …, "inserted": … }` | `drafts.read`. The person picked an emoji, a sticker or a GIF in the picker or the `:` suggestions, in the room the event names: `id` an emoji's picker key (the emoji, or `name:id`), a sticker's or GIF's id, `url` a sticker's or GIF's address, and `inserted` whether it went into the composer rather than being sent or reacted with. A gesture for the plugins told |
 | `media_open` | `{ "kind": "image"\|"video"\|"audio"\|"voice", "message": …, "index": …, "name"?: …, "url"?: …, "width"?: …, "height"?: … }` | `media.read`. A message's picture opened in the viewer, or its video, sound file or voice message started playing (a voice message from its start), `index` the attachment's place in the message and `url` its address |
 | `message_click` | `{ "message": …, "clicks": 1\|2, "own": …, "ctrl": …, "shift": …, "alt": …, "meta": … }` | `messages.read`. The person clicked a message's row (`clicks` 1, as the button comes up) or double-clicked it (2, sent as the second button comes up, then that release as a 1 again: 1, 2, 1), on its text too, with the keys they held, `own` when it is theirs. A gesture for the plugins told, so a double-click may start an edit or a reply. The timeline listens only while a plugin does, and a click on a link, a button or a picture is that one's own |
+| `message_click` | `{ "message": …, "clicks": 1\|2, "own": …, "ctrl": …, "shift": …, "alt": …, "meta": … }` | `messages.read`. The person clicked a message's row (`clicks` 1, as the button comes up) or double-clicked it (2), with the keys they held, `own` when it is theirs. A gesture for the plugins told, so a double-click may start an edit or a reply. The timeline listens only while a plugin does, and a click on a link, a button or a picture is that one's own |
+| `idle_change` | `{ "idle": true\|false, "since_ms": … }` | `presence.write`. Nobody has used Yapfast since `since_ms` (Unix milliseconds), or someone is using it again (`idle` false, `since_ms` null), as Discord is told of it: once as the absence starts and once as it ends; an absence `presence.idle_options` keeps past the return ends at `presence.wake` |  |
 | `call_incoming` | `{ "room": …, "caller": "<user id>", "caller_name": …, "group": true\|false }` | A DM's or group DM's call started ringing this account; told once per call, whether or not Do Not Disturb or `voice.ignore_call` keeps it quiet, so a plugin may `voice.decline` it. `voice.read` |  |
 | `message_click` | `{ "message": …, "clicks": 1\|2, "own": …, "ctrl": …, "shift": …, "alt": …, "meta": … }` | `messages.read`. The person clicked a message's row (`clicks` 1, as the button comes up) or double-clicked it (2), with the keys they held, `own` when it is theirs. A gesture for the plugins told, so a double-click may start an edit or a reply. The timeline listens only while a plugin does, and a click on a link, a button or a picture is that one's own |
 | `privacy_change` | `{ on, why, level, surfaces, sounds_silenced, notifications_silenced }`, as `privacy.state` answers | No capability. Streamer mode came on or went off, or its level or what it covers changed (from the person, a shared screen, a capture app or a plugin's `privacy.request`); not told at startup while it is off |  |
@@ -410,6 +412,31 @@ is answered by `changed` with the `attachment` it should be uploaded as — a ne
 chains answer under a deadline of their own, so the composer never waits longer
 than a table's worth of them ([the helper](host.md#deadlines)).
 
+`toast_pre_show` is asked, with `notifications.intercept`, before another
+plugin's toast (`ui.toast`) or system notification (`notify.send`) shows, the
+chain's plugins in turn within 150 ms; the plugin that posted it isn't asked
+about its own:
+
+```json
+{ "hook": "toast_pre_show",
+  "subject": { "toast": { "plugin": "com.example.timer", "kind": "toast",
+      "title": "Ann", "text": "is back", "from": "Friends", "avatar": "https://…",
+      "icon": "", "room": "d:1/2", "message": "", "timeout_ms": 8000,
+      "sticky": false, "key": "", "show": true } } }
+```
+
+`kind` is `toast` for a card, `notification` for a `notify.send` notification
+(whose `title` is the plugin's name, whose `room` is the one it is about: the
+click's room when the poster named one, else the open conversation; and which
+has no `from`, `avatar`, `icon`, time or key). The answer is `unchanged` (it
+shows as posted), `changed` with the toast as it should be (`title`, `text`,
+`from`, `avatar` (`""` for no picture), `icon`, `timeout_ms`, `sticky`, and
+`show`: `false` keeps it from
+showing; a notification takes only `title`, `text` and `show`), or `block` to
+keep it from showing. `plugin`, `kind`, `room`, `message` and `key` are the
+poster's and don't change. The poster is answered as if its toast was drawn
+either way; a chain that runs late shows it as posted.
+
 ### A file's bytes
 
 `upload` names the file while the chain holds it. A plugin in the chain may read
@@ -524,7 +551,8 @@ the answer is a description of a person and not of a row:
   "avatar": "https://example.test/ada.png",
   "banner": "https://example.test/banner.png",
   "decoration": "https://example.test/decoration.png",
-  "pronouns": "she/her", "badges": ["early", "bug-hunter"] }
+  "pronouns": "she/her", "badges": ["early", "bug-hunter"],
+  "theme_colours": [1122867, 4474111] }
 ```
 
 Every field of the answer is optional: a plugin that changes only the name
@@ -532,8 +560,10 @@ answers only the name, and the rest stays as Yapfast had it. `null`, or an
 answer with nothing in it, says nobody changed this person, which the parent
 keeps as an answer so it isn't asked again. A name, a pronoun line or a badge
 is one line of at most 64 characters, there are at most 8 badges, a colour is
-`0xRRGGBB`, and a picture address is `https` and at most 2048 characters: a
-field that isn't is dropped, and the rest of the answer still applies.
+`0xRRGGBB` (`theme_colours` two of them, the top and bottom of their profile
+card's theme, in place of theirs, as FakeProfileThemes decodes from a bio), and
+a picture address is `https` and at most 2048 characters: a field that isn't
+is dropped, and the rest of the answer still applies.
 
 An answer applies wherever Yapfast draws the person unless it says where:
 `places` lists them (`message`, the author line and its badges; `mention`;
@@ -710,6 +740,8 @@ answer says the voice was asked to speak, not that it finished.
 | `voice.stop_live` | `{}`, with `voice.control` | `true`: stops sharing |
 | `privacy.request` | `{ on?, reason? }`: `on: true` with `ui.modify`, `on: false` with `privacy.override` | `true`: the plugin's say in streamer mode while it runs. `true` holds it on as a capture app running does; `false` keeps it off even while the screen is shared, a capture app runs or other plugins hold it on (the person's own switch still turns it on); `{}` takes the say back, as the plugin stopping does. `reason` (at most 120 characters, trimmed) shows in Settings > Streamer Mode as why. Each call takes the place of the plugin's last; `privacy_change` tells what came of it |
 | `privacy.state` | `{}`, no capability | `{ on, why, level, surfaces, sounds_silenced, notifications_silenced }`: `on`, `why` (any of `hand`, `sharing`, `capture_app`, `plugin`), `level` the default 1 Soft, 2 Strong, 3 Hidden or 4 Redacted, `surfaces` each covered detail's level by name (`usernames`, `display_names`, `avatars`, `messages`, `profiles`, `statuses`, `account`, `invites`, `servers`, `dm_previews`, `notifications`, `plugins`; one it leaves alone is absent, all are while it is off), and whether it silences sounds and notifications |
+| `presence.idle_options` | `{ after_minutes?, stay? }`, with `presence.write` | `true`: how the account goes idle while the plugin runs, as CustomIdle has it. `after_minutes` is how long after the person's last input Discord shows them idle (Discord's client: 10; `0` never shows idle; up to 1440; left out keeps Yapfast's), and `stay` keeps them shown idle once they're back until the plugin calls `presence.wake` (or its options go: the plugin off, or `{}`). Each call takes the place of the plugin's last, and Discord hears the absence again under the new options at once; `{}` takes them back. The first plugin that asked wins while two do |
+| `presence.wake` | `{}`, with `presence.write` | `true`: the account stops showing idle as `stay` kept it, and shows as the window sees the person (also `true` when nothing was kept) |
 | `voice.hide_video` | `{ all?, people? }`, with `voice.control` | `true`: other people's cameras in the call stop showing and stop coming while the plugin runs, everyone's with `all`, else those of the `people` listed by id (bare or `discord:`, at most 256); they show as with their camera off. Each call takes the place of the plugin's last; `{}` shows them again, as turning the plugin off does. This account's own camera and screen shares stay |
 | `voice.decline` | `{ "room": … }`, a room `call_incoming` named, with `voice.control` | `true`: declined as the Decline button does; an error when nothing rings there |
 | `voice.ignore_call` | `{ "room": …, "ignore": true\|false }` (`true` when left out), with `voice.control` | `true`: the room's calls neither ring nor notify on this device while Yapfast runs (the room still shows the call, `call_incoming` is still told); `false` takes it back. The list is the plugin's to keep across runs |
@@ -1044,11 +1076,11 @@ The `ui` calls take a widget tree, the rows of cells
 | --- | --- | --- |
 | `ui.set_slot` | `{ "slot": "banner", "tree": { … } }`, and `"part": "now-playing"` for one of the names the manifest's `parts` gives that slot | `{ "drawn": true }`, or `{ "drawn": false, "reason": … }` for a slot this build has no place for, a tree over its cap, one that isn't a tree, or a part the manifest doesn't give that slot |
 | `ui.clear_slot` | `{ "slot": "banner" }` | `{ "drawn": true }` |
-| `ui.mark_row` | `{ room, person?, badges?, tooltip?, hidden?, buttons?, order?, name?, line? }`: a channel list row or a DM's row on the DM home, or with `person` someone's row under a voice channel; `order` sorts a DM's row before the DMs no plugin orders, lowest first, and `name` (up to 100 characters, one line) shows in place of a room's or, by the category's id, a category's name in the list (both need `ui.modify`); `line` (up to 128 characters) is said under a DM's name in place of what the person is up to; `colour` (`#rrggbb`) draws the name in that colour and `section` (up to 32 characters) groups a DM under a heading of that name (both `ui.modify`); `muted` draws the row as a muted channel's; up to 3 `badges` in a member badge's shape, a `tooltip` of up to 200 characters on 4 lines, `hidden` to keep the row out of the list (an open room, and the call this account is in, still show), up to 3 `buttons` `{ id, icon?, label? }` shown under the pointer; nothing at all takes the plugin's mark away. `channels.decorate` | `{ "drawn": true }`, or an `error` saying what can't be used, refused whole |
+| `ui.mark_row` | `{ room, person?, badges?, tooltip?, hidden?, buttons?, order?, name?, line? }`: a channel list row or a DM's row on the DM home, or with `person` someone's row under a voice channel; `order` sorts a DM's row before the DMs no plugin orders, lowest first, and `name` (up to 100 characters, one line) shows in place of a room's or, by the category's id, a category's name in the list (both need `ui.modify`); `line` (up to 128 characters) is said under a DM's name in place of what the person is up to; `colour` (`#rrggbb`) draws the name in that colour and `section` (up to 32 characters) groups a DM under a heading of that name (both `ui.modify`), `section_colour` (`#rrggbb`) draws that heading in a colour, and Yapfast moves its own "Direct Messages" heading under the sections while any DM has one; `muted` draws the row as a muted channel's; up to 3 `badges` in a member badge's shape, a `tooltip` of up to 200 characters on 4 lines, `hidden` to keep the row out of the list (an open room, and the call this account is in, still show), up to 3 `buttons` `{ id, icon?, label? }` shown under the pointer; nothing at all takes the plugin's mark away. `channels.decorate` | `{ "drawn": true }`, or an `error` saying what can't be used, refused whole |
 | `ui.clear_rows` | `{ room? }`: what the plugin marked on that room's rows and the people under it, or on every row | `{ "drawn": true }` |
 | `ui.notice` | `{ "text": "…", "icon"? }`, markdown; `icon` one of Yapfast's icons (`ui::ICONS`), which leads the line in the notice mark's place | `{ "drawn": true }`; an empty line is an error |
 | `ui.toast` | `{ "text": "…", "title"?, "from"?, "avatar"?, "person"?, "icon"?, "room"?, "message"?, "id"?, "timeout_ms"?, "sticky"?, "key"? }`, plain text | `{ "drawn": true }`; each call adds a card of its own in the window's corner (one with the `key` of a toast still showing changes that one). `title` is bold over the words, `from` small and muted under it (left out with a `room`, the room's place: "Server › #channel", a group's name or "Direct message"), `avatar` (an `https://` address or an asset) or `person` (an id: their avatar, and their name for a missing title) the round picture, `icon` one of Yapfast's icons in its place. It goes after the person's chosen time (6 s unless changed), held while the pointer is on the toasts; `timeout_ms` (at most 60000) or `sticky` replaces that. With `room` or `id`, a click on the toast (not on its X) opens `room` (at `message`) while this account can see it, takes the toast away, is the person's gesture for the plugin and arrives as `{ "kind": "clicked", "from": "toast", "id": … }`. The plugin hears `{ "kind": "dismissed", "slot": "toast" }` once its last toast has gone. A `ui.notice` with any of a toast's fields is an error |
-| `ui.open_dialog` | `{ "tree": { … }, "subject"? }`, `subject` what the dialog is about (a message or person a menu row asked about), which its widgets' inputs name; the open conversation when left out | `{ "drawn": true }`; a second dialog from one plugin replaces the first |
+| `ui.open_dialog` | `{ "tree": { … }, "subject"?, "lock"? }`, `subject` what the dialog is about (a message or person a menu row asked about), which its widgets' inputs name; the open conversation when left out. `lock: true`, with `ui.lock`, is a dialog the person can't close: no close button, Escape and a click outside do nothing, until `ui.clear_slot { "slot": "dialog" }` or the plugin is turned off | `{ "drawn": true }`; a second dialog from one plugin replaces the first; `lock` without `ui.lock` is denied |
 | `overlay.set` | `{ sprites: [{ id, image, x, y, width?, height?, crop?, opacity?, clickable? }], fps?, pointer? }`, with `overlay` | `true`; frames arrive at `yf_input` as `overlay_frame` ([the overlay](interface.md#the-overlay)), and with `pointer` also each time the pointer moves, at any pace, 0 included |
 | `overlay.picture` | `{ bytes_base64 }`, with `overlay` | `{ image: "held:<n>" }`, the name a sprite's `image` uses: a PNG, JPEG, GIF or WebP the plugin holds (a sheet the person chose, one it fetched), at most 8 MiB, 16 held and the oldest let go past that |
 | `overlay.clear` | `{}` | `true` |
@@ -1064,6 +1096,9 @@ The `ui` calls take a widget tree, the rows of cells
 | `ui.media_options` | `{ viewer_zoom?, zoom_speed?, max_zoom?, invert_scroll?, video_loop?, voice_loop?, voice_speed? }`, with `ui.modify` | `true`: how the picture viewer and the players behave while it runs, in place of its last; `{}` takes them back ([the viewer and the players](interface.md#the-picture-viewer-and-the-players)) |
 | `ui.link_options` | `{ ask_masked? }`, with `ui.modify` | `true`: with `ask_masked: false` a masked link opens at once instead of asking first, while the plugin runs ([how links open](interface.md#how-links-open)); `{}` takes it back |
 | `ui.open_page` | `{ "page": "friends" \| "requests" \| "dms" \| "favorites" \| "settings" \| "settings/<section>" }`, a section one of `account`, `voice`, `messages`, `accessibility`, `notifications`, `discord`, `sounds`, `advanced`, `appearance`, `themes`, `games`, `keybinds`, `plugins`, `about`; behind a click as `discord.open_room` is, or once in the first minute with `startup.open` | `true`: opened as its own button opens it; an error for a page Yapfast has none of (there is no Discover, Shop or Quests page) |
+| `ui.hide_parts` | `{ parts: [id] }`, with `ui.modify`; the ids a manifest's `ui.parts.hide` takes (`composer.gif`, `composer.sticker`, `composer.emoji`, `composer.plus`, `timeline.typing`, `sidebar.banner`, `message.actions.reply`, `message.actions.react`, `message.actions.more`, and the panes `rail`, `sidebar`, `header`, `account.panel`), at most 64 | `true`: those parts hidden while the plugin runs, in place of its last list ([parts](interface.md#hiding-parts-and-colouring-the-window-while-running)); `{}` shows them again; an id that isn't a part, or one no plugin may hide (`composer.send`, `call.*`), is an error naming it and changes nothing |
+| `ui.set_colors` | `{ colors: { token: "#rrggbb" } }`, with `ui.modify`; the tokens a manifest's `ui.colors` takes, as `#rgb`, `#rrggbb` or `#rrggbbaa` | `true`: those colours over the person's theme while the plugin runs, in place of its last; `{}` takes them back; a token Yapfast has none of, a locked one (`danger`, `danger-hover`, `on-danger`) or a value that isn't a colour is an error naming it and changes nothing. One that would leave text hard to read is left out as a manifest's is, a manifest's colour keeps over a call's, and the protected screens keep the person's own |
+| `ui.colors` | `{}` | The person's theme's colours by token, each `#rrggbb` (`#rrggbbaa` with an alpha), as the theme has them without any plugin's over it; no capability |
 
 A drawing doesn't wait for the interface: the call is answered as soon as the
 tree is checked, and what reaches the screen is coalesced to a frame and capped

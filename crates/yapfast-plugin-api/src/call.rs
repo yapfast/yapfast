@@ -295,6 +295,18 @@ pub mod method {
     /// Whether streamer mode is on, why, and what it covers how: no
     /// capability.
     pub const PRIVACY_STATE: &str = "privacy.state";
+    /// Hides parts of the window while the plugin runs: `ui.modify`.
+    pub const UI_HIDE_PARTS: &str = "ui.hide_parts";
+    /// Lays colours over the person's theme while the plugin runs:
+    /// `ui.modify`.
+    pub const UI_SET_COLORS: &str = "ui.set_colors";
+    /// The person's theme's colours, as they are.
+    pub const UI_COLORS: &str = "ui.colors";
+    /// When the account shows idle, and whether it stays idle once the
+    /// person is back: `presence.write`.
+    pub const PRESENCE_IDLE_OPTIONS: &str = "presence.idle_options";
+    /// Lets an idle the plugin kept go: `presence.write`.
+    pub const PRESENCE_WAKE: &str = "presence.wake";
 
     /// Every name above, in the order they are declared.
     ///
@@ -303,7 +315,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 174] = [
+    pub const ALL: [&str; 179] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -478,6 +490,11 @@ pub mod method {
         UI_OPEN_PAGE,
         PRIVACY_REQUEST,
         PRIVACY_STATE,
+        UI_HIDE_PARTS,
+        UI_SET_COLORS,
+        UI_COLORS,
+        PRESENCE_IDLE_OPTIONS,
+        PRESENCE_WAKE,
     ];
 
     /// The Spotify calls, which share one capability.
@@ -1846,6 +1863,11 @@ pub struct MarkRow {
     pub muted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
+    /// The colour the section's heading is drawn in, `#rrggbb`, as PinDMs
+    /// shows a category's name in its colour; the first mark that names one
+    /// for a section wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section_colour: Option<String>,
 }
 
 impl MarkRow {
@@ -2021,6 +2043,11 @@ pub struct OpenDialog {
     /// The open conversation when left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subject: Option<String>,
+    /// A dialog the person can't close: no close button, and Escape and a
+    /// click outside do nothing, until the plugin takes it back
+    /// (`ui.clear_slot` on `dialog`) or is turned off. Needs `ui.lock`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lock: bool,
 }
 
 /// `app.version` and `app.locale`'s answer.

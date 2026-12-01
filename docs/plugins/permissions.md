@@ -69,9 +69,10 @@ audio capabilities, which share one line.
 | `overlay` | A layer of its own pictures over the window, which clicks go through, and frames at the pace it asks | Draws moving pictures over Yapfast's window; clicks go through them |
 | `oauth.login` | Sign the person in to the services its `oauth` names, in their browser, with its own app, and use the account through `http.fetch` | Asks you to sign in to another site in your browser, and uses that account |
 | `activity.read` | `game_start` and `game_stop`, the game Yapfast sees this account playing | Sees which game you're playing, even when you hide it |
-| `notifications.intercept` | The `notification_pre_show` hook: each notification about a message, its author and text, before it shows, to retitle, rewrite, keep back or show through Do Not Disturb | Sees your notifications about messages and can change them, keep them back or show them through Do Not Disturb |
+| `notifications.intercept` | The `notification_pre_show` hook: each notification about a message, its author and text, before it shows, to retitle, rewrite, keep back or show through Do Not Disturb; and `toast_pre_show`, the same for other plugins' toasts and notifications | Sees your notifications about messages and other plugins' toasts, and can change them, keep them back or show them through Do Not Disturb |
 | `relationships.write` | Send, accept, ignore and cancel friend requests, end friendships, and make, list and revoke friend invites, each behind a click | Adds and removes friends, answers friend requests and makes friend invites |
 | `startup.open` | `discord.open_room`, `ui.open_beside` or `ui.open_page` once without a click, in the first minute after Yapfast starts | Opens a conversation or page of its choice when Yapfast starts |
+| `ui.lock` | `ui.open_dialog` with `lock`: a dialog with no close button that Escape and a click outside don't close, until the plugin clears it or is turned off; a passcode lock, say. Shown in the warning tone: the review says plainly that Settings > Plugins always gets the person out | Can cover Yapfast with a dialog you can't close until it lets you (turning the plugin off in Settings > Plugins always does) |
 | `servers.arrange` | `servers.arrange`: move servers, and make, rename, recolour and take apart folders, in the server list every client of the account shows | Can rearrange your server list and its folders, on every device you use |
 | `channels.decorate` | `ui.mark_row` and `ui.clear_rows`: badges, a tooltip and buttons on the channel list's rows and on the people under a voice channel, and rows kept out of the list; and the manifest's `row_clicks`, the Ctrl, Shift, Alt and middle clicks on a channel or DM row it takes in place of the room opening | Marks, explains or hides rows in your channel list and the people in voice channels |
 | `privacy.override` | `privacy.request` with `on: false`: streamer mode kept off while the screen is shared, a capture app runs or another plugin holds it on, so what it covers shows on stream | Can keep streamer mode off, even while you share your screen |
@@ -250,8 +251,8 @@ part in `message_pre_send` only if its manifest holds `messages.intercept`,
 because intercepting a send is not something a plugin can do by accident.
 `link_open` asks the plugins with `links.offer`, and only about a link to one of
 the hosts their `link-hosts` list; `switcher_rank` asks the first plugin with
-`switcher.rank`, and `notification_pre_show` the plugins with
-`notifications.intercept`.
+`switcher.rank`, and `notification_pre_show` and `toast_pre_show` the plugins
+with `notifications.intercept` (the latter never the plugin whose toast it is).
 
 | Event | Needs |
 | --- | --- |
@@ -264,6 +265,7 @@ the hosts their `link-hosts` list; `switcher_rank` asks the first plugin with
 | `relationship_add`, `relationship_remove`, `relationship_request` | `relationships.read` |
 | `startup_timing` | `app.timing` |
 | `media_open` | `media.read` |
+| `idle_change` | `presence.write` |
 | `call_incoming` | `voice.read` |
 | `reply_start` | `messages.read` |
 | `app_focus`, `account_ready`, `privacy_change` | Nothing, since they say nothing about a person |
@@ -281,7 +283,7 @@ A read is the same: what it answers is what the capability names.
 | `voice.set` | `voice.control` |
 | `microphone.play` | `microphone` |
 | `assets.list`, `assets.get` | Nothing: they read what the plugin's own package carries, which the review listed |
-| The `decorate` reply's `annotation` and `marks` | `messages.read`: they are about what the message says, and without it there is no text to style |
+| The `decorate` reply's `marks`, `pictures`, `tooltips`, `emoji` and `replace` | `messages.read`: they are about what the message says, and without it there is no text to style. An `annotation` is a line of the plugin's own under the text and takes `decorate` alone |
 | The `decorate` reply's `hide`, `hide_media` and `hide_embeds` | `messages.filter` |
 | Keeping a deleted row on screen | `messages.retain`, declared and nothing more: the parent merges the row |
 | `identity.decorate`, the `identity` activation trigger | `people.read` |
@@ -367,6 +369,11 @@ using another plugin's button, is no gesture for this one.
 | `ui.open_page` | a click, or `startup.open` once at start |
 | `privacy.request` | `ui.modify` to hold streamer mode on or take the say back, `privacy.override` to keep it off |
 | `privacy.state` | Nothing |
+| `ui.hide_parts` | `ui.modify` |
+| `ui.set_colors` | `ui.modify` |
+| `ui.colors` | none |
+| `presence.idle_options` | `presence.write` |
+| `presence.wake` | `presence.write` |
 
 A curated action wraps something Yapfast already does, so the capability is the
 first of two gates and the person's own permissions are the second: a plugin may

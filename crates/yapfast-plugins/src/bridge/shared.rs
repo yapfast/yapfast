@@ -116,6 +116,11 @@ pub(crate) struct Shared {
     /// The files `attachment_pre_upload` holds while plugins read or replace
     /// their bytes.
     pub(super) uploads: Mutex<crate::uploads::Uploads>,
+    /// The toasts `toast_pre_show` holds while the plugins that gate them
+    /// answer, by the chain's id; the ids count down from the top so they
+    /// never meet the supervisor's.
+    pub(super) toasts: Mutex<BTreeMap<u64, super::session_slots::HeldToast>>,
+    pub(super) next_toast: AtomicU64,
     /// Answers too large for one frame, kept on disk for `http.read`: by
     /// number, whose they are, where, how large, and since when.
     pub(super) bodies: Mutex<BTreeMap<u64, KeptBody>>,
@@ -520,6 +525,26 @@ impl Shared {
     /// The held uploads.
     pub(super) fn uploads(&self) -> std::sync::MutexGuard<'_, crate::uploads::Uploads> {
         self.uploads.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Holds a toast while the plugins that gate toasts answer; the id its
+    /// chain runs under. At most 64 wait: the oldest goes unshown past that.
+    pub(super) fn hold_toast(&self, toast: super::session_slots::HeldToast) -> u64 {
+        let id = u64::MAX - self.next_toast.fetch_add(1, Ordering::Relaxed);
+        let mut toasts = self.toasts.lock().unwrap_or_else(PoisonError::into_inner);
+        if toasts.len() >= 64 {
+            toasts.pop_last();
+        }
+        toasts.insert(id, toast);
+        id
+    }
+
+    /// The toast held under `id`, if the bridge holds one.
+    pub(super) fn take_toast(&self, id: u64) -> Option<super::session_slots::HeldToast> {
+        self.toasts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id)
     }
 
     /// Why plugins are off, when they are.

@@ -106,11 +106,17 @@ pub enum EventKind {
     /// Streamer mode came on or went off, or its level or what it covers
     /// changed: the object `privacy.state` answers. No capability.
     PrivacyChange,
+    /// Nobody has used Yapfast for a while, or someone is using it again,
+    /// as Discord is told of it: `idle` and `since_ms` (Unix milliseconds
+    /// of the last input, `null` when someone is back). Told as the absence
+    /// starts and ends, and an absence `presence.idle_options` keeps past the
+    /// return ends at `presence.wake`. `presence.write`.
+    IdleChange,
 }
 
 impl EventKind {
     /// Every kind a manifest may name after `event:`.
-    pub const ALL: [EventKind; 36] = [
+    pub const ALL: [EventKind; 37] = [
         EventKind::MessageCreate,
         EventKind::MessageUpdate,
         EventKind::MessageDelete,
@@ -147,6 +153,7 @@ impl EventKind {
         EventKind::ReplyStart,
         EventKind::CallIncoming,
         EventKind::PrivacyChange,
+        EventKind::IdleChange,
     ];
 
     /// The name written after `event:` in a manifest.
@@ -188,6 +195,7 @@ impl EventKind {
             EventKind::ReplyStart => "reply_start",
             EventKind::CallIncoming => "call_incoming",
             EventKind::PrivacyChange => "privacy_change",
+            EventKind::IdleChange => "idle_change",
         }
     }
 

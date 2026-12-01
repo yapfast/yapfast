@@ -138,7 +138,7 @@ pub fn rows(
 ) -> Vec<MenuRow> {
     let mut rows = Vec::new();
     for (added, index) in &overrides.added {
-        if added.target != target || !added.when.matches(subject) {
+        if !added.target.covers(target) || !added.when.matches(subject) {
             continue;
         }
         // An added row keeps its plain action and its plugin's place, as a
@@ -198,7 +198,7 @@ pub fn edit_rows(
     rows: &mut Vec<MenuRow>,
 ) {
     for (change, plugin) in &overrides.rows {
-        if change.target != target || !change.when.matches(subject) {
+        if !change.target.covers(target) || !change.when.matches(subject) {
             continue;
         }
         let Some(at) = rows
@@ -499,6 +499,63 @@ pub fn keep_sizes(overrides: Option<&UiOverrides>, layout: &mut crate::layout::L
 /// Whether the plugins hide `part`.
 pub fn hides(overrides: Option<&UiOverrides>, part: ui::Part) -> bool {
     overrides.is_some_and(|overrides| overrides.hides(part))
+}
+
+/// The manifests' overrides with what the running plugins asked for
+/// (`ui.hide_parts`, `ui.set_colors`) laid over them: a part hidden by
+/// either is hidden, and a colour a manifest sets keeps over a call's. A
+/// plugin that set a colour and declares no `ui` joins the names. A plugin
+/// whose changes to Yapfast's look the person turned off (`looks_off`) asks
+/// for nothing here, as its manifest's `ui` is set aside: that switch, and
+/// the plugin's own, always bring the window back.
+pub fn with_asked(
+    overrides: Option<Arc<UiOverrides>>,
+    hidden: &[(ui::Part, String)],
+    colours: &[(&'static str, u32, String)],
+    looks_off: &std::collections::BTreeSet<String>,
+) -> Option<Arc<UiOverrides>> {
+    let hidden: Vec<ui::Part> = hidden
+        .iter()
+        .filter(|(_, plugin)| !looks_off.contains(plugin))
+        .map(|(part, _)| *part)
+        .collect();
+    let colours: Vec<_> = colours
+        .iter()
+        .filter(|(_, _, plugin)| !looks_off.contains(plugin))
+        .collect();
+    if hidden.is_empty() && colours.is_empty() {
+        return overrides;
+    }
+    let mut merged = overrides.map_or_else(UiOverrides::default, |overrides| (*overrides).clone());
+    for part in hidden {
+        merged.hide(part);
+    }
+    for (token, colour, plugin) in colours {
+        if merged.colours.iter().any(|(set, _, _)| set == token) {
+            continue;
+        }
+        let index = match merged.plugins.iter().position(|name| name.id == *plugin) {
+            Some(index) => index,
+            None => {
+                merged.plugins.push(ui::PluginName {
+                    id: plugin.clone(),
+                    name: plugin.clone(),
+                });
+                merged.plugins.len() - 1
+            }
+        };
+        merged.colours.push((token, *colour, index));
+    }
+    Some(Arc::new(merged))
+}
+
+/// The theme's colours by the names plugins use, `0xaarrggbb`, for
+/// [`Action::ThemeColours`](yapfast_core::application::Action::ThemeColours).
+pub fn stock_colours(theme: &crate::theme::Theme) -> Vec<(String, u32)> {
+    ui::COLOURS
+        .iter()
+        .filter_map(|token| colour(theme, token).map(|colour| ((*token).to_owned(), argb(colour))))
+        .collect()
 }
 
 /// A colour as the `#rrggbb` a manifest writes, for the tests that make one.

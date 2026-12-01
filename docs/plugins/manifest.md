@@ -174,6 +174,7 @@ The event kinds are `message_create`, `message_update`, `message_delete`,
 `reaction_add`, `reaction_remove`, `room_selected`, `voice_state`, `app_focus`,
 `account_ready`, `spotify_state`, `call_incoming`, `reply_start`, and the opt-in coalesced ones, `typing`,
 `account_ready`, `spotify_state`, `privacy_change`, `reply_start`, and the opt-in coalesced ones, `typing`,
+`account_ready`, `spotify_state`, `idle_change`, `call_incoming`, `reply_start`, and the opt-in coalesced ones, `typing`,
 `presence`, `speaking`, `member_join`, `member_leave` and `profile_open`. A plugin that holds `messages.intercept` is activated at startup
 whether or not it says so, because the first message must not go out before it
 is ready.
@@ -229,7 +230,7 @@ value of its declared type and not a string it has to parse.
 
 Menus are data, so a row appears without loading any WebAssembly: the row's
 label and `when` are all the interface needs. `target` is one of `message`,
-`user`, `user_profile`, `channel`, `thread`, `group_dm`, `server`,
+`user`, `user_profile`, `channel`, `thread`, `dm`, `group_dm`, `server`,
 `server_header`, `folder`, `category`, `role`, `emoji`, `sticker`, `image`, `voice_message`, `stream`, `game`,
 `forum_tag`, `composer` and `attach`, and Yapfast draws the rows of the menus it
 has. `action` names what the plugin receives when the row is chosen, with the
@@ -240,7 +241,7 @@ menu's subject as its `target`:
 | `message` | A message's menu | The message, `d:<id>` |
 | `user` | A person's menu, anywhere | Their id |
 | `user_profile` | A profile's ⋯ menu, after the `user` rows | Their id |
-| `channel`, `thread`, `group_dm` | A conversation's menu in the sidebar | The room |
+| `channel`, `thread`, `dm`, `group_dm` | A conversation's menu in the sidebar: a channel's, a thread's, a one-to-one DM's row on the DM home, a group DM's. A `group_dm` row shows on a one-to-one DM's menu too (every DM's menu was `group_dm` before `dm` came); a row for groups alone adds `"when": { "dm": false }` | The room |
 | `server`, `server_header` | A server's icon, its header's dropdown | The server |
 | `folder` | A folder of servers on the rail | The folder, `discord-folder:<id>` |
 | `category` | A Discord channel category's menu in the sidebar (its rows were the `channel` target's before) | The category, `discord:<server>:<id>`, which `rooms.get` answers with its name and channels name in `category_id` |
@@ -298,7 +299,7 @@ so they show for a plugin that has never run, and both take the same fields:
 | Field | Meaning |
 | --- | --- |
 | `label` | What the button says: plain text on one line, 1 to 64 characters |
-| `action` | What choosing it tells the plugin, as a plain name of up to 64 characters: letters, digits, `-`, `_` and `.` |
+| `action` | What choosing it tells the plugin, as a plain name of up to 64 characters: letters, digits, `-`, `_`, `.`, `:` and `@` |
 | `icon` | Optional: one of Yapfast's icons, by the names a widget's `icon` takes. A header button with one is one of the header's own icon buttons (30 px, a 20 px glyph), its label and plugin in its tooltip; without one it is its words. An unknown name is left out |
 
 A plugin may add up to 64 of each, and needs no capability for either: a button
@@ -435,8 +436,8 @@ capability; without it nothing in the section applies. Its four parts:
 | Field | What it changes |
 | --- | --- |
 | `menu` | A built-in menu row: `target`, `row` (the built-in row's id), and `hide`, `label`, `before` or `after`. A row is hidden, relabelled, or moved before or after another; not before and after both |
-| `parts` | `hide` and `replace`, each a list of part ids such as `sidebar.banner` or `message.actions.react` |
-| `colors` | Theme tokens by name, as `#rgb`, `#rrggbb` or `#rrggbbaa` |
+| `parts` | `hide` and `replace`, each a list of part ids such as `sidebar.banner`, `message.actions.react` or `composer.gif` ([the list](interface.md#the-manifests-interface-changes)); `ui.hide_parts` hides them at run time |
+| `colors` | Theme tokens by name, as `#rgb`, `#rrggbb` or `#rrggbbaa`; `ui.set_colors` sets them at run time, `ui.colors` reads the person's |
 | `sizes` | Sizes by name, in logical pixels, each clamped to its range |
 
 The rows, parts, colours and sizes a plugin may name are closed lists, and a
@@ -529,7 +530,7 @@ in the window changes.
 | Web pictures from nowhere | `images.web` is declared and `network` lists no host |
 | A command with nothing to say | Its name is empty, or its description is an empty string |
 | A label that won't show | A menu row's, rail item's, header button's or `ui` row's label is empty, over 64 characters, or carries a control character |
-| An action that isn't a name | A menu row's or button's `action`, or a `ui` row's `row` and anchor, isn't letters, digits, `-`, `_` and `.` |
+| An action that isn't a name | A menu row's or button's `action`, or a `ui` row's `row` and anchor, isn't letters, digits, `-`, `_`, `.`, `:` and `@` |
 | More than 64 contributions | Menu rows, rail items, header buttons, named parts, or changes to the interface, past 64 |
 | A part a theme can't name | A `parts[].name` that isn't 1 to 32 lowercase letters, digits and `-` starting with a letter, or a `parts[].slot` that isn't a plain name |
 | Two parts with one name | Duplicate `parts[].name` |

@@ -159,6 +159,8 @@ pub fn event_capability(kind: EventKind) -> Option<Capability> {
         // Whether streamer mode is on is the window's own state, as
         // `privacy.state` answers it to any plugin.
         EventKind::AppFocus | EventKind::AccountReady | EventKind::PrivacyChange => None,
+        EventKind::IdleChange => Some(Capability::PresenceWrite),
+        EventKind::AppFocus | EventKind::AccountReady => None,
     }
 }
 
@@ -465,6 +467,7 @@ mod tests {
             (EventKind::ProfileOpen, Capability::PeopleRead),
             (EventKind::ExpressionPick, Capability::DraftsRead),
             (EventKind::MediaOpen, Capability::MediaRead),
+            (EventKind::IdleChange, Capability::PresenceWrite),
             (EventKind::CallIncoming, Capability::VoiceRead),
             (EventKind::ReplyStart, Capability::MessagesRead),
             (EventKind::MessageClick, Capability::MessagesRead),

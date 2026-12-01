@@ -679,6 +679,77 @@ impl PrivacyRequest {
 #[serde(deny_unknown_fields)]
 pub struct PrivacyState {}
 
+/// `ui.hide_parts`, with `ui.modify`: the parts of the window the plugin
+/// hides while it runs, by the ids a manifest's `ui.parts.hide` takes
+/// (`composer.gif`, `composer.sticker`, `composer.emoji`, `composer.plus`,
+/// `timeline.typing`, `sidebar.banner`, `message.actions.reply`,
+/// `message.actions.react`, `message.actions.more`, and the window's panes
+/// `rail`, `sidebar`, `header`, `account.panel`), in place of its last list;
+/// `{}` or an empty list shows them again, as the plugin stopping does. Answers `true`; an id that isn't a part, or one no plugin may hide,
+/// is an error naming it, and nothing changes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiHideParts {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<String>,
+}
+
+impl UiHideParts {
+    /// The most parts one call names: more than the window has.
+    pub const MAX_PARTS: usize = 64;
+}
+
+/// `ui.set_colors`, with `ui.modify`: the theme's colours by token, as a
+/// manifest's `ui.colors` writes them (`#rgb`, `#rrggbb` or `#rrggbbaa`),
+/// laid over the person's theme while the plugin runs, in place of its last;
+/// `{}` takes them back. A colour that would leave text hard to read is left
+/// out as a manifest's is, and the screens no plugin may restyle keep the
+/// person's own. Answers `true`; a token Yapfast has no colour by, a locked
+/// one (the danger tones) or a value that isn't a colour is an error naming
+/// it, and nothing changes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiSetColors {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub colors: std::collections::BTreeMap<String, String>,
+}
+
+/// `ui.colors`, with no capability: the person's theme's colours by token,
+/// each `#rrggbb` (`#rrggbbaa` when it has an alpha), as the theme has them
+/// without any plugin's over it, so a plugin derives its own from them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiColors {}
+
+/// `presence.idle_options`, with `presence.write`: how the account goes
+/// idle while the plugin runs, as Vencord's CustomIdle has it.
+/// `after_minutes` is how long after the person's last input Discord shows
+/// them idle (Discord's client: 10; `0` never shows idle; left out keeps
+/// Yapfast's), and `stay` keeps them shown idle once they're back until the
+/// plugin calls `presence.wake` (or its options go). `{}` takes the options
+/// back. Answers `true`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PresenceIdleOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_minutes: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stay: bool,
+}
+
+impl PresenceIdleOptions {
+    /// The longest a plugin may put off idle: a day, as a number that no
+    /// longer means anything.
+    pub const MAX_MINUTES: u32 = 24 * 60;
+}
+
+/// `presence.wake`, with `presence.write`: the account stops showing idle
+/// as `presence.idle_options`'s `stay` kept it, and shows as the window
+/// sees the person. Answers `true` (also when nothing was kept).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PresenceWake {}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;

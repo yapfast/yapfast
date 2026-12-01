@@ -58,6 +58,9 @@ impl App {
             .themes
             .package_layout(&self.theme.id)
             .and_then(|layout| layout.rail);
+        // A plugin may fold the window down to the conversation
+        // (`ui.hide_parts`: `rail`, `sidebar`, `account.panel`; the header
+        // is the conversation's own).
         let rail_hidden = matches!(
             rail_side,
             Some(
@@ -65,7 +68,9 @@ impl App {
                     | yapfast_core::themes::layout::RailSide::Top
                     | yapfast_core::themes::layout::RailSide::Tree
             )
-        );
+        ) || self.plugin_hides_pane(crate::app::HiddenPane::Rail);
+        let sidebar_hidden = self.plugin_hides_pane(crate::app::HiddenPane::Sidebar);
+        let account_hidden = self.plugin_hides_pane(crate::app::HiddenPane::Account);
         let navigation_right =
             crate::conversation::navigation_right(self.themes.package_layout(&self.theme.id));
         // A theme whose glass has a gap floats its panes apart over the
@@ -75,6 +80,7 @@ impl App {
         let gap = self.themes.glass_gap(&self.theme.id);
         let paned = gap > 0.0;
         let glass_account = paned
+            && !account_hidden
             && self
                 .themes
                 .glass(
@@ -159,13 +165,20 @@ impl App {
             ),
             _ => sidebar_content,
         };
-        let sidebar_view =
-            container(sidebar_content).width(crate::sidebar::width(&self.layout, &self.theme));
-        let account: Element<'_, Message> = crate::theme_art::surface(
-            crate::account::view(self.ctx()),
-            self.ctx(),
-            yapfast_core::themes::package::art::ArtSurface::Account,
-        );
+        let sidebar_view = if sidebar_hidden {
+            container(Space::new().width(0)).width(0)
+        } else {
+            container(sidebar_content).width(crate::sidebar::width(&self.layout, &self.theme))
+        };
+        let account: Element<'_, Message> = if account_hidden {
+            Space::new().height(0).into()
+        } else {
+            crate::theme_art::surface(
+                crate::account::view(self.ctx()),
+                self.ctx(),
+                yapfast_core::themes::package::art::ArtSurface::Account,
+            )
+        };
         // A glass card is bare and fills a pane of the card's height; any
         // other card is that tall itself, with its inset under it, as on
         // main.
@@ -235,15 +248,27 @@ impl App {
         } else {
             rail
         };
-        let navigation_width = crate::conversation::themed_navigation(
-            &self.layout,
-            &self.theme,
-            self.themes.package_layout(&self.theme.id),
-            self.themes.chrome(&self.theme.id),
-        ) - crate::conversation::right_rail(
-            self.themes.package_layout(&self.theme.id),
-            self.themes.chrome(&self.theme.id),
-        );
+        let navigation_width = if sidebar_hidden {
+            // The rail alone, or nothing: the conversation takes the rest.
+            if rail_hidden || navigation_right {
+                0.0
+            } else {
+                crate::rail::resolved_width(
+                    self.themes.package_layout(&self.theme.id),
+                    self.themes.chrome(&self.theme.id),
+                )
+            }
+        } else {
+            crate::conversation::themed_navigation(
+                &self.layout,
+                &self.theme,
+                self.themes.package_layout(&self.theme.id),
+                self.themes.chrome(&self.theme.id),
+            ) - crate::conversation::right_rail(
+                self.themes.package_layout(&self.theme.id),
+                self.themes.chrome(&self.theme.id),
+            )
+        };
         // A floating navigation pane's ground rounds the pane's corners, and
         // without the rail in it (on the right, hidden, on top or in the
         // tree), it's the sidebar's: the account card under the list then
@@ -291,7 +316,12 @@ impl App {
         let splitter = container(splitter)
             .width(navigation_width)
             .align_x(iced::Alignment::End);
-        let navigation = stack![navigation, splitter];
+        // Nothing to drag without the list.
+        let navigation: Element<'_, Message> = if sidebar_hidden {
+            navigation.into()
+        } else {
+            stack![navigation, splitter].into()
+        };
         // The chat's ground, art and glass under the whole conversation,
         // header and member list included, as in the Slint build.
         let conversation = crate::theme_art::outlined(
@@ -901,9 +931,36 @@ impl App {
     /// Shows `theme`, the one the person chose or a screen previews: with the
     /// plugins' colours over it while any sets one and no protected screen
     /// shows (`plugins_ui::dress`).
+    /// Whether a plugin hides one of the window's panes (`ui.hide_parts`).
+    pub(crate) fn plugin_hides_pane(&self, pane: crate::app::HiddenPane) -> bool {
+        #[cfg(feature = "plugins")]
+        {
+            use yapfast_core::plugins::ui::Part;
+            let part = match pane {
+                crate::app::HiddenPane::Rail => Part::Rail,
+                crate::app::HiddenPane::Sidebar => Part::Sidebar,
+                crate::app::HiddenPane::Header => Part::Header,
+                crate::app::HiddenPane::Account => Part::AccountPanel,
+            };
+            crate::plugins_ui::hides(self.plugin_ui.as_deref(), part)
+        }
+        #[cfg(not(feature = "plugins"))]
+        {
+            let _ = pane;
+            false
+        }
+    }
+
     pub fn show_theme(&mut self, theme: Theme) {
         #[cfg(feature = "plugins")]
         {
+            // Plugins read the person's own colours (`ui.colors`), never
+            // another plugin's over them.
+            let colours = crate::plugins_ui::stock_colours(&theme);
+            if self.client.state().theme_colours != colours {
+                self.client
+                    .dispatch(yapfast_core::application::Action::ThemeColours(colours));
+            }
             let overrides = self.plugin_ui.clone();
             self.looks.dress(theme, overrides.as_deref());
             crate::plugins_ui::dress(self);

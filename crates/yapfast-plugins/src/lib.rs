@@ -380,6 +380,7 @@ mod wire {
                 MenuTarget::Channel => ui::Target::Channel,
                 MenuTarget::Thread => ui::Target::Thread,
                 MenuTarget::GroupDm => ui::Target::GroupDm,
+                MenuTarget::Dm => ui::Target::Dm,
                 MenuTarget::Server => ui::Target::Server,
                 MenuTarget::ServerHeader => ui::Target::ServerHeader,
                 MenuTarget::Role => ui::Target::Role,

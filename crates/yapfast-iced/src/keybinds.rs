@@ -316,7 +316,7 @@ pub(crate) fn known_scancode(physical: key::Physical) -> Option<u32> {
 /// here.
 #[cfg_attr(
     not(feature = "plugins"),
-    allow(dead_code, reason = "only plugins suggest keys")
+    allow(dead_code, reason = "only a plugin's keybind action suggests its keys")
 )]
 pub fn suggested(names: &[&str]) -> Option<yapfast_core::keybinds::Shortcut> {
     use winit::keyboard::{KeyCode, PhysicalKey};

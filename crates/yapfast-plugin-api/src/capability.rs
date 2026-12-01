@@ -206,6 +206,11 @@ pub enum Capability {
     /// covers then shows on stream. Holding it on needs only `ui.modify`.
     #[serde(rename = "privacy.override")]
     PrivacyOverride,
+    /// Keep a dialog of its own over the window until it takes the dialog
+    /// back: no close button, Escape and a click outside do nothing
+    /// (`ui.open_dialog` with `lock`).
+    #[serde(rename = "ui.lock")]
+    UiLock,
 }
 
 impl Capability {
@@ -215,7 +220,7 @@ impl Capability {
     /// older version wrote still parses, and the declared list is filtered where
     /// it is read, so a stored name reads back as itself. See
     /// [`Capability::is_implemented`].
-    pub const ALL: [Capability; 58] = [
+    pub const ALL: [Capability; 59] = [
         Capability::Storage,
         Capability::MessagesRead,
         Capability::MessagesIntercept,
@@ -274,6 +279,7 @@ impl Capability {
         Capability::ServersArrange,
         Capability::StartupOpen,
         Capability::PrivacyOverride,
+        Capability::UiLock,
     ];
 
     /// Whether anything in this build looks at this capability.
@@ -376,6 +382,7 @@ impl Capability {
             Capability::ServersArrange => "servers.arrange",
             Capability::StartupOpen => "startup.open",
             Capability::PrivacyOverride => "privacy.override",
+            Capability::UiLock => "ui.lock",
         }
     }
 
@@ -472,6 +479,9 @@ impl Capability {
             Capability::PrivacyOverride => {
                 "Can keep streamer mode off, even while you share your screen"
             }
+            Capability::UiLock => {
+                "Can cover Yapfast with a dialog you can't close until it lets you (turning the plugin off in Settings > Plugins always does)"
+            }
             Capability::ServersArrange => {
                 "Can rearrange your server list and its folders, on every device you use"
             }
@@ -492,6 +502,7 @@ impl Capability {
                 | Capability::MessagesSendBackground
                 | Capability::Microphone
                 | Capability::UiModify
+                | Capability::UiLock
         ) || self.is_powerful()
     }
 }

@@ -304,3 +304,275 @@ fn a_gating_plugin_blanks_a_notifications_words_and_drops_its_picture() {
     assert_eq!(shown.body, "someone wrote");
     assert!(shown.picture.is_none());
 }
+
+/// A plugin's own notification (`notify.send`) held for the plugin that
+/// gates toasts shows as that one answered: with its words, not at all, or
+/// as posted.
+#[test]
+fn a_plugins_notification_held_for_a_toast_gate_shows_as_answered() {
+    use crate::plugins::bridge::more_calls::{MoreNotice, ToastShown};
+    use yapfast_plugin_api::hook::ToastPending;
+    let data = tempfile::tempdir().expect("a data folder");
+    let mut app = connected();
+    let wake: std::sync::Arc<dyn Fn(crate::plugins::state::Notice) + Send + Sync> =
+        std::sync::Arc::new(|_| {});
+    let plugins =
+        crate::plugins::state::PluginState::open(data.path(), "0.1.0", wake).expect("plugins");
+    app.state.plugins = Some(Box::new(plugins));
+    let alert = chat::Alert {
+        room: "dm".into(),
+        title: "Timer plugin".into(),
+        body: "time to go".into(),
+        picture: None,
+        call: false,
+        mention: false,
+        quiet: false,
+        volume: None,
+        plugin: Some(chat::PluginAlert {
+            plugin: "com.example.timer".into(),
+            click: false,
+            id: String::new(),
+            room: None,
+            buttons: Vec::new(),
+        }),
+    };
+    let hold = |app: &mut Application, id: u64| {
+        app.state
+            .plugins
+            .as_mut()
+            .expect("plugins")
+            .held_toasts
+            .push((id, alert.clone()));
+    };
+    hold(&mut app, 1);
+    let effects = app.plugins_more_notice(MoreNotice::Toast {
+        id: 1,
+        shown: ToastShown::Changed(Box::new(ToastPending {
+            title: "Timer".into(),
+            text: " go ".into(),
+            show: true,
+            ..ToastPending::default()
+        })),
+    });
+    let [Effect::Notify(shown)] = effects.as_slice() else {
+        panic!("one notification, not {}", effects.len());
+    };
+    assert_eq!((shown.title.as_str(), shown.body.as_str()), ("Timer", "go"));
+    assert_eq!(shown.plugin, alert.plugin, "still the poster's");
+    hold(&mut app, 2);
+    assert!(
+        app.plugins_more_notice(MoreNotice::Toast {
+            id: 2,
+            shown: ToastShown::Dropped,
+        })
+        .is_empty()
+    );
+    hold(&mut app, 3);
+    assert!(
+        app.plugins_more_notice(MoreNotice::Toast {
+            id: 3,
+            shown: ToastShown::Changed(Box::new(ToastPending {
+                show: false,
+                ..ToastPending::default()
+            })),
+        })
+        .is_empty()
+    );
+    hold(&mut app, 4);
+    let effects = app.plugins_more_notice(MoreNotice::Toast {
+        id: 4,
+        shown: ToastShown::AsIs,
+    });
+    let [Effect::Notify(shown)] = effects.as_slice() else {
+        panic!("one notification, not {}", effects.len());
+    };
+    assert_eq!(shown.body, "time to go");
+    // An answer about nothing held does nothing.
+    assert!(
+        app.plugins_more_notice(MoreNotice::Toast {
+            id: 9,
+            shown: ToastShown::AsIs,
+        })
+        .is_empty()
+    );
+}
+
+/// A plugin hides parts of the window and colours it while it runs, as its
+/// manifest could: the parts are the closed list, the colours Yapfast's
+/// tokens, one wrong id or value refuses the call, and `{}` takes each back.
+/// `ui.colors` answers the person's theme as the window reported it.
+#[test]
+fn a_plugin_moves_idle_and_keeps_it_until_wake() {
+    use crate::plugins::bridge::more_calls::MoreCall;
+    use crate::plugins::slots::Slots;
+    use crate::plugins::ui::PluginName;
+    use yapfast_plugin_api::call::{HostReturn, PresenceIdleOptions, PresenceWake};
+    let plugin = yapfast_plugin_api::PluginId::parse("com.example.idle").expect("an id");
+    let mut app = connected();
+    app.state.plugin_slots = Some(Box::new(Slots::new(vec![PluginName {
+        id: plugin.to_string(),
+        name: "Idle".into(),
+    }])));
+    let told = |effects: &[Effect]| -> Vec<(Option<u64>, bool, Option<u64>)> {
+        effects
+            .iter()
+            .filter_map(|effect| match effect {
+                Effect::Backend(Command::Discord(DiscordCommand::Inactive {
+                    since,
+                    show_idle,
+                    idle_after_ms,
+                })) => Some((*since, *show_idle, *idle_after_ms)),
+                _ => None,
+            })
+            .collect()
+    };
+    let away = |app: &mut Application, since: Option<u64>| {
+        app.dispatch(Action::Inactive {
+            since,
+            show_idle: true,
+        })
+    };
+    // Yapfast's own: the window's word goes to Discord as it is.
+    assert_eq!(told(&away(&mut app, Some(10))), [(Some(10), true, None)]);
+    assert_eq!(app.state.away_since, Some(10));
+    // Idle at two minutes, and stay: Discord hears the absence again under
+    // the options at once.
+    let (effects, answer) = app.plugins_more_call(
+        &plugin,
+        MoreCall::PresenceIdleOptions(PresenceIdleOptions {
+            after_minutes: Some(2),
+            stay: true,
+        }),
+    );
+    assert!(matches!(answer, HostReturn::Ok(_)));
+    assert_eq!(told(&effects), [(Some(10), true, Some(120_000))]);
+    // The person is back: `stay` keeps the absence Discord was told.
+    assert_eq!(
+        told(&away(&mut app, None)),
+        [(Some(10), true, Some(120_000))],
+        "kept past the return"
+    );
+    assert_eq!(app.state.away_since, Some(10));
+    // `presence.wake` lets it go: Discord hears what the window last said.
+    let (effects, answer) = app.plugins_more_call(&plugin, MoreCall::PresenceWake(PresenceWake {}));
+    assert!(matches!(answer, HostReturn::Ok(_)));
+    assert_eq!(told(&effects), [(None, true, Some(120_000))]);
+    assert_eq!(app.state.away_since, None);
+    // Away again, then the options taken back: Yapfast's own, the absence
+    // as the window reports it.
+    let _ = away(&mut app, Some(20));
+    let (effects, _) = app.plugins_more_call(
+        &plugin,
+        MoreCall::PresenceIdleOptions(PresenceIdleOptions::default()),
+    );
+    assert_eq!(told(&effects), [(Some(20), true, None)]);
+    assert_eq!(told(&away(&mut app, None)), [(None, true, None)]);
+    assert!(app.plugin_idle_options().is_none());
+}
+
+#[test]
+fn a_plugin_hides_parts_and_sets_colours_while_it_runs() {
+    use crate::plugins::bridge::more_calls::MoreCall;
+    use crate::plugins::slots::Slots;
+    use crate::plugins::ui::{Part, PluginName};
+    use yapfast_plugin_api::call::{HostReturn, UiColors, UiHideParts, UiSetColors};
+    let plugin = yapfast_plugin_api::PluginId::parse("com.example.looks").expect("an id");
+    let mut app = Application::default();
+    app.state.plugin_slots = Some(Box::new(Slots::new(vec![PluginName {
+        id: plugin.to_string(),
+        name: "Looks".into(),
+    }])));
+    let hide = |app: &mut Application, parts: &[&str]| {
+        app.plugins_more_call(
+            &plugin,
+            MoreCall::UiHideParts(UiHideParts {
+                parts: parts.iter().map(|part| (*part).to_owned()).collect(),
+            }),
+        )
+    };
+    for (wrong, why) in [
+        ("composer.send", "no plugin can hide"),
+        ("account.identity", "can't be hidden"),
+        ("timeline.gone", "isn't a part"),
+    ] {
+        let (effects, answer) = hide(&mut app, &["composer.gif", wrong]);
+        assert!(effects.is_empty());
+        assert!(
+            matches!(&answer, HostReturn::Error { message } if message.contains(why)),
+            "{wrong}: {answer:?}"
+        );
+        assert!(app.plugin_hidden_parts().is_empty(), "nothing changed");
+    }
+    let (effects, answer) = hide(
+        &mut app,
+        &["composer.gif", "composer.sticker", "composer.gif"],
+    );
+    assert!(matches!(answer, HostReturn::Ok(_)));
+    assert!(
+        effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Plugin(super::plugins::Effect::Interface))),
+        "the window builds its overrides again"
+    );
+    assert_eq!(
+        app.plugin_hidden_parts(),
+        [
+            (Part::ComposerGif, plugin.to_string()),
+            (Part::ComposerSticker, plugin.to_string()),
+        ]
+    );
+    let (effects, _) = hide(&mut app, &["composer.gif", "composer.sticker"]);
+    assert!(effects.is_empty(), "the same list changes nothing");
+    let (_, answer) = hide(&mut app, &[]);
+    assert!(matches!(answer, HostReturn::Ok(_)));
+    assert!(app.plugin_hidden_parts().is_empty(), "taken back");
+
+    let colour = |app: &mut Application, colours: &[(&str, &str)]| {
+        app.plugins_more_call(
+            &plugin,
+            MoreCall::UiSetColors(UiSetColors {
+                colors: colours
+                    .iter()
+                    .map(|(token, value)| ((*token).to_owned(), (*value).to_owned()))
+                    .collect(),
+            }),
+        )
+    };
+    for (token, value, why) in [
+        ("danger", "#ff0000", "warnings use"),
+        ("tomato", "#ff0000", "no colour named"),
+        ("accent", "red", "isn't #rgb"),
+    ] {
+        let (_, answer) = colour(&mut app, &[("link", "#7aa2ff"), (token, value)]);
+        assert!(
+            matches!(&answer, HostReturn::Error { message } if message.contains(why)),
+            "{token}: {answer:?}"
+        );
+        assert!(app.plugin_colours().is_empty(), "nothing changed");
+    }
+    let (effects, answer) = colour(&mut app, &[("accent", "#7aa2ff"), ("shimmer", "#ffffff10")]);
+    assert!(matches!(answer, HostReturn::Ok(_)));
+    assert_eq!(effects.len(), 1);
+    assert_eq!(
+        app.plugin_colours(),
+        [
+            ("accent", 0xff7a_a2ff, plugin.to_string()),
+            ("shimmer", 0x10ff_ffff, plugin.to_string()),
+        ]
+    );
+    let (_, answer) = colour(&mut app, &[]);
+    assert!(matches!(answer, HostReturn::Ok(_)));
+    assert!(app.plugin_colours().is_empty(), "taken back");
+
+    // The person's theme, as the window reported it, with an alpha where
+    // it has one.
+    app.dispatch(Action::ThemeColours(vec![
+        ("accent".into(), 0xff7a_a2ff),
+        ("shimmer".into(), 0x10ff_ffff),
+    ]));
+    let (_, answer) = app.plugins_more_call(&plugin, MoreCall::UiColors(UiColors {}));
+    assert_eq!(
+        answer,
+        HostReturn::Ok(serde_json::json!({ "accent": "#7aa2ff", "shimmer": "#ffffff10" }))
+    );
+}
