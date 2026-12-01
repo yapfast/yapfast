@@ -781,6 +781,7 @@ fn dm_room(snapshot: &Snapshot, dm: &Conversation, premium: u8, me: &str) -> Cha
         request: dm.request,
         person: dm.person.clone(),
         people: in_voice(snapshot, &dm.id),
+        call_region: dm.call_region.clone(),
         ringing: dm
             .ringing
             .iter()
@@ -947,6 +948,7 @@ fn server_rooms(
                 people: in_voice(snapshot, &channel.id),
                 voice_started: voice_started(snapshot, &channel.id),
                 ringing: vec![],
+                call_region: None,
                 incoming: false,
                 avatar: None,
                 group_avatars: None,
@@ -1004,6 +1006,7 @@ fn server_rooms(
                 person: None,
                 people: vec![],
                 ringing: vec![],
+                call_region: None,
                 incoming: false,
                 avatar: None,
                 group_avatars: None,
@@ -1069,6 +1072,7 @@ fn server_rooms(
             }),
         boosts: server.boost_bar.then_some(server.boosts),
         premium_tier: (server.premium_tier > 0).then_some(server.premium_tier),
+        boost_count: server.boosts,
         events: server
             .events
             .iter()
@@ -1176,6 +1180,7 @@ fn thread_room(
         person: None,
         people: vec![],
         ringing: vec![],
+        call_region: None,
         incoming: false,
         avatar: None,
         group_avatars: None,

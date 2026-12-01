@@ -36,6 +36,7 @@ const HEADING: f32 = 28.0;
 
 /// What a collection's heading and rail button show.
 pub enum Mark {
+    Star,
     Clock,
     /// A server's icon, by its address.
     Icon(String),
@@ -91,7 +92,13 @@ impl Picker {
         let mut hasher = std::hash::DefaultHasher::new();
         picker_state.query.hash(&mut hasher);
         for collection in &listed {
-            (collection.id, collection.name, collection.stickers.len()).hash(&mut hasher);
+            (collection.id, collection.name).hash(&mut hasher);
+            for (sticker, usable) in &collection.stickers {
+                (&sticker.id, usable).hash(&mut hasher);
+            }
+        }
+        for id in &picker_state.discord_favorites {
+            id.hash(&mut hasher);
         }
         for sticker in &picker_state.favorites {
             sticker.id.hash(&mut hasher);
@@ -107,13 +114,15 @@ impl Picker {
             return;
         };
         let columns = (((width - 2.0 * PADDING + GAP) / (TILE + GAP)).floor() as usize).max(1);
-        let favorites = &picker_state.favorites;
         let mut grid = Grid::default();
         let mut headings = std::collections::HashMap::new();
         let mut top = 0.0;
         for collection in listed {
             let start = top;
-            let mark = if collection.id == "frequent" {
+            let results = collection.id == yapfast_core::application::SEARCH_RESULTS;
+            let mark = if collection.id == "favorites" {
+                Mark::Star
+            } else if collection.id == "frequent" {
                 Mark::Clock
             } else {
                 let server = yapfast_core::discord::server_id(collection.id);
@@ -124,21 +133,27 @@ impl Picker {
                     .and_then(|server| server.icon.clone())
                 {
                     Some(url) => Mark::Icon(url),
+                    // A pack shows its cover sticker, as Discord's rail does.
                     None => Mark::Sticker(
                         collection
                             .stickers
-                            .first()
+                            .iter()
+                            .find(|(sticker, _)| sticker.id == collection.cover)
+                            .or_else(|| collection.stickers.first())
                             .map(|(sticker, _)| sticker.picture.clone())
                             .unwrap_or_default(),
                     ),
                 }
             };
-            headings.insert(grid.tiles.len(), grid.sections.len());
-            grid.place(
-                Rectangle::new(iced::Point::new(0.0, top), Size::new(width, HEADING)),
-                Item::Heading(collection.name.to_owned()),
-            );
-            top += HEADING;
+            // A search's matches list under no heading, as the emoji's do.
+            if !results {
+                headings.insert(grid.tiles.len(), grid.sections.len());
+                grid.place(
+                    Rectangle::new(iced::Point::new(0.0, top), Size::new(width, HEADING)),
+                    Item::Heading(collection.name.to_owned()),
+                );
+                top += HEADING;
+            }
             for (index, (sticker, usable)) in collection.stickers.iter().enumerate() {
                 let (column, line) = (index % columns, index / columns);
                 grid.place(
@@ -154,17 +169,19 @@ impl Picker {
                         name: sticker.name.clone(),
                         picture: sticker.picture.clone(),
                         usable: *usable,
-                        favorite: favorites.iter().any(|known| known.id == sticker.id),
+                        favorite: picker_state.is_favorite_sticker(&sticker.id),
                     },
                 );
             }
             top += collection.stickers.len().div_ceil(columns) as f32 * (TILE + GAP) + GAP;
-            grid.sections.push(kit::Section {
-                top: start,
-                end: top,
-                mark,
-                name: collection.name.to_owned(),
-            });
+            if !results {
+                grid.sections.push(kit::Section {
+                    top: start,
+                    end: top,
+                    mark,
+                    name: collection.name.to_owned(),
+                });
+            }
         }
         grid.height = top;
         tab.grid = grid;
@@ -254,6 +271,16 @@ impl<'a> View<'a> {
         let size = side as u32;
         let state = self.cx.state;
         match mark {
+            Mark::Star => self
+                .cx
+                .look
+                .glyph(
+                    Icon::StarFilled,
+                    size,
+                    crate::style::hex(crate::style::CROWN),
+                )
+                .boxed(side)
+                .into(),
             Mark::Clock => self
                 .cx
                 .look

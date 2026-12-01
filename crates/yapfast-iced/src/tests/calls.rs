@@ -903,6 +903,60 @@ fn the_signal_opens_the_connections_details_with_their_tabs() {
     assert_eq!(app.call.details.tab, LinkTab::Connection);
 }
 
+/// A Discord DM call's region is in the call's details, not above the
+/// call: Automatic until someone in the call picks one, then its name,
+/// and its menu closes with the details.
+#[test]
+fn a_dm_calls_region_shows_in_its_details() {
+    let (mut app, _folder, _) = in_call();
+    let _ = crate::call::update(&mut app, Event::Open(Popup::Link));
+    assert!(!shows(&app, "Region:"), "a server's channel has none here");
+    let _ = crate::call::update(&mut app, Event::Close);
+    super::change(&mut app, |state| {
+        let riley = state
+            .rooms
+            .iter_mut()
+            .find(|room| room.id == "riley")
+            .expect("Riley's DM");
+        let riley = std::sync::Arc::make_mut(riley);
+        riley.capabilities.dm_calls = true;
+        assert!(riley.direct);
+        state.voice.room = Some("riley".into());
+        state.discord_online = true;
+        state.call_regions = Some(Ok(vec![
+            yapfast_core::chat::VoiceRegion {
+                id: "bucharest".into(),
+                name: "Bucharest".into(),
+            },
+            yapfast_core::chat::VoiceRegion {
+                id: "tel-aviv".into(),
+                name: "Tel Aviv".into(),
+            },
+        ]));
+    });
+    app.client.dispatch(Action::Open("riley".into()));
+    let _ = app.sync();
+    assert!(!shows(&app, "Region"), "nothing above the DM's call");
+    let _ = crate::call::update(&mut app, Event::Open(Popup::Link));
+    assert!(shows(&app, "Region:"));
+    assert!(shows(&app, "Automatic"));
+    super::change(&mut app, |state| {
+        let riley = state
+            .rooms
+            .iter_mut()
+            .find(|room| room.id == "riley")
+            .expect("Riley's DM");
+        std::sync::Arc::make_mut(riley).call_region = Some("bucharest".into());
+    });
+    assert!(shows(&app, "Bucharest"));
+    let _ = crate::call::update(&mut app, Event::ToggleRegionPicker("riley".into()));
+    assert_eq!(app.call.region_picker.as_deref(), Some("riley"));
+    assert!(shows(&app, "Tel Aviv"), "the menu lists Discord's regions");
+    let _ = crate::call::update(&mut app, Event::Close);
+    assert_eq!(app.call.region_picker, None, "closes with the details");
+    assert!(!shows(&app, "Region:"));
+}
+
 #[test]
 fn the_banners_show_over_a_voice_channels_call_too() {
     let (mut app, _folder, _) = in_call();

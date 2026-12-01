@@ -137,7 +137,11 @@ const INSERTION_LINE: f32 = 2.0;
 const ABOVE: f32 = (GAP + INSERTION_LINE) / 2.0;
 /// Room below the tile for its badge.
 const BELOW: f32 = 4.0;
-const LIST_TOP: f32 = TILE + 2.0 * GAP + 1.0;
+/// The room over the home tile, so it starts a tile's gap under the
+/// window's top or the title bar, as the gaps between the tiles.
+const TOP: f32 = GAP;
+/// Where the servers' list starts: under the home tile and its line.
+const LIST_TOP: f32 = TOP + TILE + 2.0 * GAP + 1.0;
 const DROP_EDGE: f32 = 6.0;
 /// How opaque the dragged tile's face is.
 const DRAGGED: f32 = 0.5;
@@ -1190,7 +1194,7 @@ impl<'a> View<'a> {
             }
         });
         let content: Element<'a, Message> = container(items.padding(Padding {
-            top: if tiles.is_some() { inset } else { 0.0 },
+            top: if tiles.is_some() { inset } else { TOP },
             bottom: 12.0_f32.max(inset),
             ..Padding::ZERO
         }))

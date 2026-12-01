@@ -262,17 +262,21 @@ fn command_row<'a>(
         );
     }
     let (active, hover) = (theme.active, theme.hover);
-    button(face)
-        .padding(Padding::ZERO.left(8).right(10))
-        .width(Length::Fill)
-        .height(ROW)
-        .on_press(Message::Write(Event::Suggestion(index)))
-        .style(lit_style(
-            on.then_some(active),
-            if on { active } else { hover },
-            6.0,
-        ))
-        .into()
+    button(
+        container(face)
+            .height(Length::Fill)
+            .align_y(Alignment::Center),
+    )
+    .padding(Padding::ZERO.left(8).right(10))
+    .width(Length::Fill)
+    .height(ROW)
+    .on_press(Message::Write(Event::Suggestion(index)))
+    .style(lit_style(
+        on.then_some(active),
+        if on { active } else { hover },
+        6.0,
+    ))
+    .into()
 }
 
 /// The list's rows and heading, while it's open: the commands of the

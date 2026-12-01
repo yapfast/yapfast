@@ -351,6 +351,11 @@ encoder follows the stream's target". The voice connection logs the voice server
 with a sender Discord accepts. Messages the stream server sends are logged
 too, except those carrying keys.
 
+On Windows, when a Go Live UDP send returns WSAENOBUFS (10055), the
+stream continues and counts the rejected packet in `send_buffer_drops`
+in the same log. Viewers can still request missing video packets or a
+keyframe through RTCP.
+
 Watching works the same way in reverse. Clicking someone's LIVE badge, or their
 tile in the call, sends op 20 and starts a worker with a watch job, one for
 each stream. The worker

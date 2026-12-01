@@ -247,7 +247,7 @@ fn a_channel_with_overview_loads_it_and_closes_once_nothing_is_hers_to_change() 
     });
     assert!(matches!(
         app.dispatch(Action::OpenChannelSettings(NEWS.into())).as_slice(),
-        [Effect::Backend(Command::Discord(DiscordCommand::ChannelSettings { room }))] if room == NEWS
+        [Effect::Backend(Command::Discord(DiscordCommand::ChannelSettings { room, .. }))] if room == NEWS
     ));
     assert_eq!(screen(&app).section, ChannelSection::Overview);
     change_server(&mut app, |server| {

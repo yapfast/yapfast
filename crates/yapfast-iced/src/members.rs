@@ -44,6 +44,9 @@ pub struct Roster {
     pub made: Option<crate::looks::LooksMadeWith>,
     pub(crate) room: Option<String>,
     pub(crate) motion: Option<RosterMotion>,
+    /// What this account shared as the lines were made, which its own row
+    /// shows: a new set makes them again.
+    pub own_activities: yapfast_core::chat::Activities,
     /// When the members shown were taken, and whether newer ones wait for
     /// the pause to end.
     pub shown: Option<std::time::Instant>,
@@ -370,6 +373,7 @@ impl Roster {
             made: None,
             room: None,
             motion: None,
+            own_activities: std::sync::Arc::from([]),
             shown: None,
             waiting: false,
             activity_cards: Vec::new(),

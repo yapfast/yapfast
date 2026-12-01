@@ -480,6 +480,31 @@ fn header_icon_button<'a>(
     .into()
 }
 
+/// With Discord's bar off, its Inbox and Help, at a header's end after
+/// its search, as Discord's header had them before its bar; none while
+/// the bar holds them.
+pub fn bar_tools<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
+    let Some(inbox_open) = ctx.open.header_tools else {
+        return Vec::new();
+    };
+    vec![
+        header_icon_button(
+            ctx,
+            Icon::Inbox,
+            "Inbox",
+            Message::Bar(crate::window_bar::Event::Inbox),
+            inbox_open,
+        ),
+        header_icon_button(
+            ctx,
+            Icon::Help,
+            "Help",
+            Message::Bar(crate::window_bar::Event::Help),
+            false,
+        ),
+    ]
+}
+
 /// The buttons after the name.
 fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
     let header = ctx.header;
@@ -628,6 +653,7 @@ fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
             ctx,
         ));
     }
+    buttons.extend(bar_tools(ctx));
     if !header.members_available && !header.profile_available && !header.members.is_empty() {
         buttons.push(
             row![
