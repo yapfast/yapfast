@@ -163,7 +163,7 @@ async fn run(
     mut orders: mpsc::UnboundedReceiver<Order>,
     ready: oneshot::Sender<Result<()>>,
 ) {
-    let mut connection = match Connection::open(&identity, codecs(), &[]).await {
+    let mut connection = match Connection::open(&identity, codecs(), &[], true).await {
         Ok(connection) => {
             let _ = ready.send(Ok(()));
             connection
@@ -215,7 +215,7 @@ async fn run(
             }
             Ended::Moved(to, reply) => {
                 let _ = connection.ws.close(None).await;
-                match Connection::open(&to, codecs(), &[]).await {
+                match Connection::open(&to, codecs(), &[], true).await {
                     Ok(moved) => {
                         connection = moved;
                         identity = to;
@@ -260,7 +260,7 @@ async fn run(
                         "couldn't resume the call; connecting again"
                     );
                     loop {
-                        let again = match Connection::open(&identity, codecs(), &[]).await {
+                        let again = match Connection::open(&identity, codecs(), &[], true).await {
                             Ok(again) => return Ok(Some(again)),
                             Err(again) => again,
                         };
