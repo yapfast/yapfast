@@ -160,6 +160,12 @@ pub(crate) struct KeptBody {
 
 /// How long a large answer's body is kept unread.
 const KEEP_BODY: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+/// The most one plugin's unread answers may hold on disk, and the most all of
+/// them may: past either the oldest unread answer goes, so a plugin fetching
+/// large files in a loop can't fill the disk inside the ten minutes. A
+/// recording and a file the person picked are theirs to keep and don't count.
+pub(crate) const KEPT_BODIES_PLUGIN: u64 = 64 << 20;
+pub(crate) const KEPT_BODIES_ALL: u64 = 256 << 20;
 
 impl Shared {
     /// Keeps a large answer's body for `http.read`, and lets go of any kept
@@ -187,6 +193,39 @@ impl Shared {
                 held: false,
             },
         );
+        // Over the plugin's share or the whole, the oldest unread answer goes
+        // first; the one just kept stays, since its plugin is about to read it.
+        loop {
+            let unread = |kept: &&KeptBody| kept.voice.is_none() && !kept.held;
+            let (mine, all) = bodies
+                .values()
+                .filter(unread)
+                .fold((0, 0), |(mine, all), kept| {
+                    let own = if kept.plugin == *plugin {
+                        kept.bytes
+                    } else {
+                        0
+                    };
+                    (mine + own, all + kept.bytes)
+                });
+            if mine <= KEPT_BODIES_PLUGIN && all <= KEPT_BODIES_ALL {
+                break;
+            }
+            let oldest = bodies
+                .iter()
+                .filter(|(number, kept)| **number != id && unread(kept))
+                .filter(|(_, kept)| {
+                    mine > KEPT_BODIES_PLUGIN && kept.plugin == *plugin || all > KEPT_BODIES_ALL
+                })
+                .min_by_key(|(_, kept)| kept.at)
+                .map(|(number, _)| *number);
+            let Some(oldest) = oldest else {
+                break;
+            };
+            if let Some(kept) = bodies.remove(&oldest) {
+                let _ = std::fs::remove_file(&kept.path);
+            }
+        }
         id
     }
 

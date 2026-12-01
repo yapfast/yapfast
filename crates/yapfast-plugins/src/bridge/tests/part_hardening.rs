@@ -159,3 +159,58 @@ fn notifications_are_held_to_ten_in_ten_seconds() {
         "the eleventh never reaches the window"
     );
 }
+
+/// A fetched answer too large for a frame is kept on disk for `http.read`,
+/// for ten minutes. A plugin fetching large files in a loop would fill the
+/// disk inside those minutes, so a plugin's unread answers are capped and the
+/// oldest goes first; a recording and a file the person picked don't count.
+#[test]
+fn unread_fetched_bodies_are_capped_oldest_first() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(directory.path(), PAINTER_MANIFEST, b"not a real module");
+    let (wake, _notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let body = |name: &str| {
+        let path = directory.path().join(name);
+        std::fs::write(&path, b"a large answer").expect("a body");
+        path
+    };
+    let third = super::super::shared::KEPT_BODIES_PLUGIN / 3 + 1;
+    let recording = shared.keep_recording(&plugin, body("voice"), third, Some((1200, "ab".into())));
+    let first = shared.keep_body(&plugin, body("one"), third);
+    let second = shared.keep_body(&plugin, body("two"), third);
+    assert!(shared.body_bytes(&plugin, first, u64::MAX).is_ok());
+    // The fourth third puts the plugin over its share: the oldest unread
+    // answer goes, its file with it; the recording stays.
+    let latest = shared.keep_body(&plugin, body("three"), third);
+    assert!(
+        shared.body_bytes(&plugin, first, u64::MAX).is_err(),
+        "the oldest unread answer is let go"
+    );
+    assert!(
+        !directory.path().join("one").exists(),
+        "its file goes with it"
+    );
+    assert!(shared.body_bytes(&plugin, second, u64::MAX).is_ok());
+    assert!(shared.body_bytes(&plugin, latest, u64::MAX).is_ok());
+    assert!(
+        shared.body_bytes(&plugin, recording, u64::MAX).is_ok(),
+        "a recording is the plugin's to keep"
+    );
+}
+
+/// Bodies a gate before this one left behind go when the next gate opens;
+/// anything else in the folder is left alone.
+#[test]
+fn a_new_gate_sweeps_the_bodies_of_the_last_one() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let scratch = crate::network::scratch_dir(directory.path());
+    std::fs::create_dir_all(&scratch).expect("a scratch directory");
+    std::fs::write(scratch.join("old.body"), b"stale").expect("a stale body");
+    std::fs::write(scratch.join("notes.txt"), b"mine").expect("another file");
+    crate::network::sweep_scratch(&scratch);
+    assert!(!scratch.join("old.body").exists(), "a stale body goes");
+    assert!(scratch.join("notes.txt").exists(), "other files stay");
+    // A folder that isn't there yet is nothing to sweep.
+    crate::network::sweep_scratch(&directory.path().join("missing"));
+}
