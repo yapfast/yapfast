@@ -3056,6 +3056,14 @@ impl Discord {
             .await
     }
 
+    /// Puts the account's favourite stickers (by id) in Discord's settings, as
+    /// its client's star in the sticker picker does.
+    pub async fn set_favorite_stickers(&self, favorites: &[String]) -> Result<()> {
+        self.api
+            .set_frecency_settings(&crate::frecency::write_favorite_stickers(favorites))
+            .await
+    }
+
     /// Sends someone a friend request from their profile, or accepts theirs.
     /// The lists change when Discord confirms it.
     pub async fn befriend(&self, user: &str) -> Result<()> {

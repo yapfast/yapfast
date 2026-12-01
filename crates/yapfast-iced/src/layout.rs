@@ -233,6 +233,7 @@ impl KeptSticker {
             format: self.format,
             picture: self.picture.clone(),
             usable: true,
+            tags: String::new(),
         }
     }
 }
