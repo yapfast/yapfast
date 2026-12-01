@@ -235,12 +235,10 @@ pub const LIST: &str = "sidebar-list";
 /// How much taller the header is with the server's banner behind it, and
 /// how far down the banner's shade reaches.
 const BANNER: f32 = 81.0;
-/// The boost goal's row, the pill in it 16 px under the header, and the
-/// progress bar 6 px under the pill and 8 px above the line below.
-const BOOST_ROW: f32 = 61.0;
+/// The boost goal's row, and the pill in it: the pill 16 px under the
+/// header and 12 px above the line below.
+const BOOST_ROW: f32 = 55.0;
 const BOOST_PILL: f32 = 26.0;
-const BOOST_BAR: f32 = 4.0;
-const BOOST_BAR_GAP: f32 = 6.0;
 /// The boosts the goal counts to, as Discord's bar.
 const BOOST_GOAL: u32 = 33;
 /// Discord's boost pink, which the goal's fill fades in.
