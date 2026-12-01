@@ -196,6 +196,12 @@ pub struct Decor {
     pub collapse: bool,
     /// A plugin hides the row's embeds (`hide_embeds`).
     pub hide_embeds: bool,
+    /// Links whose previews plugins hide (`hide_links`): a card with that
+    /// address, or a picture linked from it.
+    pub hide_links: Vec<String>,
+    /// Links whose pictures plugins show as the row's stickers
+    /// (`sticker_links`).
+    pub sticker_links: Vec<String>,
 }
 
 impl Decor {
@@ -226,6 +232,40 @@ impl Decor {
             return yapfast_plugin_api::message::TextReplace::apply(text, &self.replaced());
         }
         std::borrow::Cow::Borrowed(text)
+    }
+
+    /// The text of a message as plugins show it, from its `body` and the
+    /// link Discord left out of it (`left_out`, an image linked on its own):
+    /// a replacement of that link shows in the empty text's place. Custom
+    /// emoji a replacement writes in Discord's markup come back beside it,
+    /// to draw as the message's own do.
+    pub fn shown_with_emoji(
+        &self,
+        body: &str,
+        left_out: &str,
+    ) -> (String, Vec<yapfast_core::chat::CustomEmoji>) {
+        if self.replaced().is_empty() {
+            return (body.to_owned(), Vec::new());
+        }
+        let source = if body.is_empty() && !left_out.is_empty() {
+            match self.shown(left_out) {
+                std::borrow::Cow::Owned(replaced) => replaced,
+                std::borrow::Cow::Borrowed(_) => String::new(),
+            }
+        } else {
+            self.shown(body).into_owned()
+        };
+        yapfast_core::discord::emoji_markup(&source)
+    }
+
+    /// Whether a plugin hides the preview of `link`.
+    pub fn hides_link(&self, link: &str) -> bool {
+        self.hide_links.iter().any(|hidden| hidden == link)
+    }
+
+    /// Whether a plugin shows `link`'s picture as a sticker.
+    pub fn sticker_link(&self, link: &str) -> bool {
+        self.sticker_links.iter().any(|sticker| sticker == link)
     }
 }
 

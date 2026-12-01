@@ -221,6 +221,47 @@ pub fn status_parts(status: &str) -> (Option<String>, &str) {
     (None, status)
 }
 
+/// `text` with each custom emoji in Discord's markup (`<:name:id>`,
+/// `<a:name:id>`) written as the timeline writes it, `:name:`, and those
+/// emoji, each once, with their pictures: what a plugin's replacement says
+/// draws as a message's own emoji do. Text without any comes back as it was.
+pub fn emoji_markup(text: &str) -> (String, Vec<chat::CustomEmoji>) {
+    #[cfg(feature = "discord")]
+    {
+        let found = yapfast_discord::message::custom_emoji(text);
+        if found.is_empty() {
+            return (text.to_owned(), Vec::new());
+        }
+        let mut shown = text.to_owned();
+        let emoji = found
+            .into_iter()
+            .map(|emoji| {
+                let named = format!(":{}:", emoji.name);
+                for markup in [
+                    format!("<:{}:{}>", emoji.name, emoji.id),
+                    format!("<a:{}:{}>", emoji.name, emoji.id),
+                ] {
+                    shown = shown.replace(&markup, &named);
+                }
+                chat::CustomEmoji {
+                    text: named,
+                    picture: yapfast_discord::ready::custom_emoji(
+                        &emoji.id,
+                        emoji.animated,
+                        chat::EMOJI_PICTURE_SIZE,
+                    ),
+                    id: emoji.id,
+                    animated: emoji.animated,
+                    usable: true,
+                }
+            })
+            .collect();
+        (shown, emoji)
+    }
+    #[cfg(not(feature = "discord"))]
+    (text.to_owned(), Vec::new())
+}
+
 /// The address of a custom emoji's picture; none in a build without Discord.
 pub fn emoji_picture(id: &str) -> Option<String> {
     #[cfg(feature = "discord")]

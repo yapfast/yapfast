@@ -552,6 +552,10 @@ pub struct Inline {
     /// What the cover over the row's pictures says, in place of "SPOILER";
     /// empty for the spoiler's own word.
     pub cover: String,
+    /// Links whose previews (a card, a linked picture) are hidden.
+    pub hide_links: Vec<String>,
+    /// Links whose pictures show as the row's stickers.
+    pub sticker_links: Vec<String>,
 }
 
 impl Inline {
@@ -566,6 +570,8 @@ impl Inline {
             && self.replace.is_empty()
             && self.reactions.is_empty()
             && self.cover.is_empty()
+            && self.hide_links.is_empty()
+            && self.sticker_links.is_empty()
     }
 }
 
@@ -1387,16 +1393,19 @@ impl Slots {
             kept.inline
                 .author
                 .iter()
-                .flat_map(Badge::all)
                 .flat_map(|badge| badge.images.iter())
-                .filter_map(move |picture| Some((self.names.get(kept.plugin)?, picture.src.as_str())))
+                .filter_map(move |picture| {
+                    Some((self.names.get(kept.plugin)?, picture.src.as_str()))
+                })
         });
         let member = self.badges.iter().flat_map(move |kept| {
             kept.badge
                 .iter()
                 .flat_map(Badge::all)
                 .flat_map(|badge| badge.images.iter())
-                .filter_map(move |picture| Some((self.names.get(kept.plugin)?, picture.src.as_str())))
+                .filter_map(move |picture| {
+                    Some((self.names.get(kept.plugin)?, picture.src.as_str()))
+                })
         });
         let rows = self.rows.values().flatten().flat_map(move |kept| {
             kept.mark
@@ -1404,7 +1413,9 @@ impl Slots {
                 .iter()
                 .flat_map(Badge::all)
                 .flat_map(|badge| badge.images.iter())
-                .filter_map(move |picture| Some((self.names.get(kept.plugin)?, picture.src.as_str())))
+                .filter_map(move |picture| {
+                    Some((self.names.get(kept.plugin)?, picture.src.as_str()))
+                })
         });
         author.chain(member).chain(rows)
     }
@@ -2354,7 +2365,10 @@ mod tests {
         let picture = serde_json::json!({ "images": [{ "src": "https://cdn.discordapp.com/badge-icons/a.png", "tooltip": "Staff" }] });
         let badge = Badge::parse(&picture).expect("pictures alone are a badge");
         assert_eq!(badge.images.len(), 1);
-        assert!(Badge::parse(&serde_json::json!({ "images": [{ "src": "http://a.test/a.png" }] })).is_err());
+        assert!(
+            Badge::parse(&serde_json::json!({ "images": [{ "src": "http://a.test/a.png" }] }))
+                .is_err()
+        );
         assert!(Badge::parse(&serde_json::json!({})).is_err());
         let mut slots = slots();
         assert!(slots.badge("a.one", "p1", Some(badge)));

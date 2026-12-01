@@ -1213,6 +1213,10 @@ pub fn decor(slots: &Slots, item: &str) -> (u64, crate::markdown::Decor) {
             text: tip.text.clone(),
         }));
         decor.replace.extend(inline.replace.iter().cloned());
+        decor.hide_links.extend(inline.hide_links.iter().cloned());
+        decor
+            .sticker_links
+            .extend(inline.sticker_links.iter().cloned());
         decor.swaps.extend(inline.emoji.iter().map(|swap| Swap {
             emoji: swap.emoji.clone(),
             with: match (&swap.with, swap.replacement()) {
@@ -1276,16 +1280,15 @@ fn picture_chips<'a>(
         .iter()
         .map(|picture| {
             let shown: Element<'a, Message> = match ui::source(&picture.src) {
-                Some(source) if source.discord_cdn() => {
-                    ctx.picture(&picture.src, side as u32, side as u32, false)
-                        .map(|handle| {
-                            iced::widget::image(handle)
-                                .width(side)
-                                .height(side)
-                                .content_fit(iced::ContentFit::Contain)
-                                .into()
-                        })
-                }
+                Some(source) if source.discord_cdn() => ctx
+                    .picture(&picture.src, side as u32, side as u32, false)
+                    .map(|handle| {
+                        iced::widget::image(handle)
+                            .width(side)
+                            .height(side)
+                            .content_fit(iced::ContentFit::Contain)
+                            .into()
+                    }),
                 Some(_) => ctx
                     .plugin_kept
                     .images
@@ -1306,12 +1309,7 @@ fn picture_chips<'a>(
             } else {
                 format!("{} \u{b7} {credit}", picture.tooltip)
             };
-            tooltip(
-                shown,
-                controls::tip(theme, tip),
-                tooltip::Position::Top,
-            )
-            .into()
+            tooltip(shown, controls::tip(theme, tip), tooltip::Position::Top).into()
         })
         .collect()
 }
@@ -1337,9 +1335,10 @@ pub fn member_badges<'a>(ctx: Ctx<'a>, member: &'a str) -> Vec<Element<'a, Messa
                     ctx.look,
                     plugin_tree::BadgeFace {
                         words: &badge.text,
-                        ink: badge
-                            .colour
-                            .map_or_else(|| plugin_tree::tone_colour(theme, badge.tone), style::hex),
+                        ink: badge.colour.map_or_else(
+                            || plugin_tree::tone_colour(theme, badge.tone),
+                            style::hex,
+                        ),
                         words_ink: badge.text_colour.map(style::hex),
                         look: badge.look,
                         icon: plugin_tree::kit_icon(&badge.icon),

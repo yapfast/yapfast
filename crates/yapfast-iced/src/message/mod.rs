@@ -295,8 +295,11 @@ pub fn message_content<'a>(
     // A plugin that hides the row's media (`hide_media`) takes its pictures,
     // stickers and files out of it.
     let media = !look.body.media_hidden;
+    // Pictures a plugin hid or made stickers of (`hide_links`,
+    // `sticker_links`) are placed as it said.
+    let attachments = look.body.attachments(message);
     let gallery = Gallery::of(
-        &message.attachments,
+        attachments,
         Placement::Message,
         content_width_of(ctx, index),
     );
@@ -310,7 +313,9 @@ pub fn message_content<'a>(
             .padding(Padding::ZERO.top(4).bottom(3)),
         );
     }
-    if media && let Some(stickers) = crate::message::attachments::stickers(ctx, message) {
+    if media
+        && let Some(stickers) = crate::message::attachments::stickers(ctx, message, attachments)
+    {
         content = content.push(container(stickers).padding(Padding::ZERO.top(4)));
     }
     for (at, (index, attachment)) in files(message, Placement::Message)
