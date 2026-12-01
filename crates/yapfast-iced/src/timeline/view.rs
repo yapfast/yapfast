@@ -1026,6 +1026,8 @@ pub(super) fn present_bar<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> 
             .size(14)
             .font(SEMIBOLD)
             .color(on_accent)
+            .height(Length::Fill)
+            .align_y(Alignment::Center)
             .wrapping(text::Wrapping::None),
     )
     .padding([0, 11])
