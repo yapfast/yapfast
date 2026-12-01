@@ -132,7 +132,10 @@ impl Session {
         // speaks: a mismatch would otherwise show up as a timeout per request.
         self.send_message(&ToHelper::Hello { api: API_VERSION }, FrameKind::Hello);
         match tokio::time::timeout(HELLO_TIMEOUT, self.await_ready()).await {
-            Ok(Ok(sandboxed)) => shared.set_sandboxed(sandboxed),
+            Ok(Ok((sandboxed, report))) => {
+                shared.set_sandboxed(sandboxed);
+                shared.set_sandbox_report(report);
+            }
             Ok(Err(reason)) => return Ending::Gone(reason),
             Err(_) => return Ending::Gone("it didn't answer the hello".to_owned()),
         }
@@ -188,8 +191,9 @@ impl Session {
     }
 
     /// Waits for the helper's `Ready`, which is the answer to the hello.
-    /// It answers whether the helper's OS sandbox is complete.
-    pub(super) async fn await_ready(&mut self) -> Result<bool, String> {
+    /// It answers whether the helper's OS sandbox is complete, and what the
+    /// helper said of it, written out by [`sandbox_lines`].
+    pub(super) async fn await_ready(&mut self) -> Result<(bool, String), String> {
         if let Some(incoming) = self.inbound.recv().await {
             let frame = match incoming {
                 Inbound::Frame(frame) => frame,
@@ -214,7 +218,7 @@ impl Session {
                     for reason in &sandbox.missing {
                         tracing::warn!("plugin helper sandbox: {reason}");
                     }
-                    return Ok(sandbox.complete());
+                    return Ok((sandbox.complete(), sandbox_lines(&version, &sandbox)));
                 }
                 Ok(_) => return Err("it said something before the hello".to_owned()),
                 Err(_) => return Err("its hello wasn't a message this build knows".to_owned()),
@@ -253,5 +257,70 @@ impl Session {
             .into_iter()
             .flatten()
             .min()
+    }
+}
+
+/// What a helper's `Ready` said about its sandbox, one fact to a line, for the
+/// page's Sandbox check: the part a tester copies and sends back.
+fn sandbox_lines(version: &str, sandbox: &yapfast_plugin_api::message::Sandbox) -> String {
+    let mut lines = vec![
+        format!("plugin helper {version}, {}", std::env::consts::OS),
+        if sandbox.complete() {
+            "sandbox: complete".to_owned()
+        } else {
+            "sandbox: NOT complete".to_owned()
+        },
+    ];
+    if sandbox.applied.is_empty() {
+        lines.push("applied: nothing".to_owned());
+    } else {
+        lines.push("applied:".to_owned());
+        lines.extend(sandbox.applied.iter().map(|part| format!("  {part}")));
+    }
+    if !sandbox.missing.is_empty() {
+        lines.push("missing:".to_owned());
+        lines.extend(sandbox.missing.iter().map(|why| format!("  {why}")));
+    }
+    lines.join("\n")
+}
+
+#[cfg(test)]
+mod sandbox_lines_tests {
+    use super::sandbox_lines;
+    use yapfast_plugin_api::message::Sandbox;
+
+    #[test]
+    fn a_complete_sandbox_lists_each_part_on_its_own_line() {
+        let sandbox = Sandbox {
+            applied: vec!["appcontainer".to_owned(), "job memory 768 MiB".to_owned()],
+            missing: Vec::new(),
+        };
+        let text = sandbox_lines("0.1.0", &sandbox);
+        assert!(text.contains("sandbox: complete"), "{text}");
+        assert!(
+            text.contains("\n  appcontainer\n  job memory 768 MiB"),
+            "{text}"
+        );
+        assert!(!text.contains("missing"), "{text}");
+    }
+
+    #[test]
+    fn a_missing_part_says_why_and_the_sandbox_is_not_complete() {
+        let sandbox = Sandbox {
+            applied: vec!["job".to_owned()],
+            missing: vec!["it runs outside an AppContainer".to_owned()],
+        };
+        let text = sandbox_lines("0.1.0", &sandbox);
+        assert!(text.contains("sandbox: NOT complete"), "{text}");
+        assert!(
+            text.contains("missing:\n  it runs outside an AppContainer"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_helper_that_applied_nothing_says_so() {
+        let text = sandbox_lines("0.1.0", &Sandbox::default());
+        assert!(text.contains("applied: nothing"), "{text}");
     }
 }

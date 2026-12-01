@@ -211,6 +211,7 @@ pub(super) fn shared_with_world(
         helper_installed: false,
         helper: AtomicU32::new(0),
         sandbox: std::sync::atomic::AtomicU8::new(0),
+        sandbox_report: Mutex::new(String::new()),
         limits,
         world,
         uploads: Mutex::new(crate::uploads::Uploads::new(

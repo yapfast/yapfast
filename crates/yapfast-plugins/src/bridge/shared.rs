@@ -108,6 +108,9 @@ pub(crate) struct Shared {
     /// was missing. It outlives the helper, as the page's Advanced dialog
     /// reads it whether or not one runs now.
     pub(super) sandbox: std::sync::atomic::AtomicU8,
+    /// The same `Ready`, written out for a person to read and send back: the
+    /// parts that are on and why a part is off. Empty until a helper starts.
+    pub(super) sandbox_report: Mutex<String>,
     /// What the person allows the helper: its whole memory budget and how long
     /// an instance may sit without a call. The pair a helper is given on its
     /// `Ready` is read from here, so a change made while one was starting
@@ -646,6 +649,23 @@ impl Shared {
     pub(super) fn set_sandboxed(&self, sandboxed: bool) {
         self.sandbox
             .store(if sandboxed { 1 } else { 2 }, Ordering::Relaxed);
+    }
+
+    /// What the last helper reported about its sandbox, as plain lines, or
+    /// nothing before a helper has started this session.
+    pub(crate) fn sandbox_report(&self) -> String {
+        self.sandbox_report
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Keeps the lines [`sandbox_report`](Self::sandbox_report) gives.
+    pub(super) fn set_sandbox_report(&self, report: String) {
+        *self
+            .sandbox_report
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = report;
     }
 
     /// Keeps the helper's process id, or forgets it when the process is gone.
