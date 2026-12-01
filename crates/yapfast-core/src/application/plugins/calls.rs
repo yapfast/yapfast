@@ -1234,12 +1234,21 @@ impl Application {
                     HostReturn::Ok(serde_json::Value::Bool(true)),
                 )
             }
-            Err(error) => (
-                Vec::new(),
-                HostReturn::Error {
-                    message: format!("{error:#}"),
-                },
-            ),
+            Err(error) => {
+                // A sound that won't play says so in the log, with whose it
+                // was and why.
+                tracing::warn!(
+                    %plugin,
+                    why = format!("{error:#}"),
+                    "a plugin's sound was refused"
+                );
+                (
+                    Vec::new(),
+                    HostReturn::Error {
+                        message: format!("{error:#}"),
+                    },
+                )
+            }
         }
     }
 }

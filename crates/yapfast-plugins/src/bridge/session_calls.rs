@@ -839,6 +839,9 @@ impl Session {
         // later through `PluginState::answer_call`, so the interface thread is
         // never waited on and the guest is never left thinking nothing happened.
         if let Some(answer) = self.forward_call(shared, call, &plugin, &request) {
+            if request.method == call::method::AUDIO_PLAY {
+                refused_sound(&plugin, &answer);
+            }
             self.reply(&plugin, call, answer);
         }
         if is_app_call(request.method.as_str()) || fetched {
@@ -854,6 +857,18 @@ impl Session {
         let answer = self.answer(shared, &plugin, request);
         self.reply(&plugin, call, answer);
     }
+}
+
+/// A plugin's sound refused here (no `audio.play`, or bytes that aren't a sound
+/// Yapfast carries) is said in the log: otherwise a plugin that plays nothing
+/// looks the same as one that never asked.
+fn refused_sound(plugin: &PluginId, answer: &HostReturn) {
+    let why = match answer {
+        HostReturn::Denied { reason } => reason,
+        HostReturn::Error { message } => message,
+        _ => return,
+    };
+    tracing::warn!(%plugin, why = %why, "a plugin's sound was refused");
 }
 
 /// What kind of asset a call that carries bytes may name instead.
