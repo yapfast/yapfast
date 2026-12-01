@@ -788,6 +788,7 @@ fn dm_room(snapshot: &Snapshot, dm: &Conversation, premium: u8, me: &str) -> Cha
             .map(voice_person)
             .collect(),
         incoming: dm.ringing.iter().any(|person| person.user_id == me),
+        recipients: dm.members.clone(),
         avatar: dm.avatar.clone(),
         group_avatars: dm.group_avatars.as_ref().map(|pair| {
             pair.clone().map(|member| chat::GroupAvatar {
@@ -947,6 +948,7 @@ fn server_rooms(
                 people: in_voice(snapshot, &channel.id),
                 voice_started: voice_started(snapshot, &channel.id),
                 ringing: vec![],
+                recipients: Vec::new(),
                 incoming: false,
                 avatar: None,
                 group_avatars: None,
@@ -1004,6 +1006,7 @@ fn server_rooms(
                 person: None,
                 people: vec![],
                 ringing: vec![],
+                recipients: Vec::new(),
                 incoming: false,
                 avatar: None,
                 group_avatars: None,
@@ -1176,6 +1179,7 @@ fn thread_room(
         person: None,
         people: vec![],
         ringing: vec![],
+        recipients: Vec::new(),
         incoming: false,
         avatar: None,
         group_avatars: None,

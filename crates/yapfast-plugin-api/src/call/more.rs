@@ -572,6 +572,82 @@ pub struct UiLinkOptions {
     pub ask_masked: Option<bool>,
 }
 
+/// `voice.decline`, with `voice.control`: declines the call ringing this
+/// account in `room` (a DM or group DM, as `call_incoming` named it), as the
+/// Decline button does; the room's call goes on for the others. Answers
+/// `true`, or an error when nothing rings there.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VoiceDecline {
+    pub room: String,
+}
+
+/// `voice.ignore_call`, with `voice.control`: with `ignore` (the default), a
+/// call in `room` neither rings nor notifies on this device while Yapfast
+/// runs (the room still shows the call, and `call_incoming` is still told,
+/// so the plugin may decline it); `false` takes it back. The list is the
+/// plugin's to keep across runs. Answers `true`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VoiceIgnoreCall {
+    pub room: String,
+    #[serde(default = "yes", skip_serializing_if = "std::ops::Not::not")]
+    pub ignore: bool,
+}
+
+/// `ui.open_page`: opens one of Yapfast's own pages, as a click on it does.
+/// `page` is one of [`Self::PAGES`], or `settings/<section>` with a section
+/// of [`Self::SETTINGS`]. Behind a click, as `discord.open_room` is; a plugin
+/// with `startup.open` opens one page once as Yapfast starts (what
+/// StartUpPage does). Answers `true`. Yapfast has no Discover, Shop or Quests
+/// page.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiOpenPage {
+    pub page: String,
+}
+
+impl UiOpenPage {
+    /// The pages: the friends list, friend and message requests, the DM home,
+    /// Favorites, and Settings on its first section.
+    pub const PAGES: [&str; 5] = ["friends", "requests", "dms", "favorites", "settings"];
+    /// Settings' sections, for `settings/<section>`.
+    pub const SETTINGS: [&str; 14] = [
+        "account",
+        "voice",
+        "messages",
+        "accessibility",
+        "notifications",
+        "discord",
+        "sounds",
+        "advanced",
+        "appearance",
+        "themes",
+        "games",
+        "keybinds",
+        "plugins",
+        "about",
+    ];
+
+    /// The Settings section it names, if it names one: `settings` is the
+    /// first, `settings/<section>` that one.
+    pub fn settings_section(&self) -> Option<&str> {
+        match self.page.as_str() {
+            "settings" => Some(Self::SETTINGS[0]),
+            page => page
+                .strip_prefix("settings/")
+                .filter(|section| Self::SETTINGS.contains(section)),
+        }
+    }
+
+    /// Whether `page` is one Yapfast has.
+    pub fn known(&self) -> bool {
+        self.page == "favourites"
+            || Self::PAGES.contains(&self.page.as_str())
+            || self.settings_section().is_some()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;

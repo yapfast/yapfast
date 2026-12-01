@@ -253,6 +253,7 @@ impl App {
     /// Takes in what changed in the client's state; returns the work that
     /// follows (a scroll, pictures to ask for, rows to report).
     pub fn sync(&mut self) -> Task<Message> {
+        self.report_folds();
         // Discord's Mentions inbox fills the inbox's tab as it first shows
         // (`window_bar.rs`), again after Discord went away and came back,
         // and while only one server's list, once another room opened, as
@@ -509,6 +510,27 @@ impl App {
 
     /// Does what the plugin system asked of the window since the last sync:
     /// builds the enabled plugins' changes again, forgets the plugins page's
+    /// Tells the core which Discord categories the channel list has folded
+    /// shut, once at start and again whenever one is toggled, so plugins read
+    /// a room's `collapsed`; the folds of headings that aren't categories
+    /// (voice, a plugin's DM sections) are the window's alone.
+    fn report_folds(&mut self) {
+        let folded: Vec<String> = self
+            .layout
+            .collapsed
+            .values()
+            .flatten()
+            .filter(|fold| yapfast_core::discord::parse_room(fold).is_some())
+            .cloned()
+            .collect();
+        if self.folds_reported.as_ref() == Some(&folded) {
+            return;
+        }
+        self.folds_reported = Some(folded.clone());
+        self.client
+            .dispatch(yapfast_core::application::Action::FoldedCategories(folded));
+    }
+
     /// copy, asks before a plugin's link opens, and puts a plugin's text on
     /// the clipboard.
     #[cfg(feature = "plugins")]
@@ -540,6 +562,11 @@ impl App {
         }
         for ask in outbox.open_file {
             tasks.push(open_for_plugin(ask));
+        }
+        for name in outbox.open_settings {
+            if let Some(section) = crate::settings::Section::named(&name) {
+                tasks.push(self.open_settings(section));
+            }
         }
         for change in outbox.voice {
             let root = self.client.root().to_owned();

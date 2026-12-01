@@ -98,11 +98,16 @@ pub enum EventKind {
     /// `discord.start_reply`: the room, the message and its author, and the
     /// reply bar's @ as it starts. `messages.read`.
     ReplyStart,
+    /// A DM's or group DM's call started ringing this account: the room,
+    /// the caller (`caller`, a bare id, and `caller_name`) and whether it is
+    /// a group's call (`group`). Told whether or not the person is on Do Not
+    /// Disturb or the plugin ignores the room's calls. `voice.read`.
+    CallIncoming,
 }
 
 impl EventKind {
     /// Every kind a manifest may name after `event:`.
-    pub const ALL: [EventKind; 34] = [
+    pub const ALL: [EventKind; 35] = [
         EventKind::MessageCreate,
         EventKind::MessageUpdate,
         EventKind::MessageDelete,
@@ -137,6 +142,7 @@ impl EventKind {
         EventKind::VoiceLeave,
         EventKind::FoldersChange,
         EventKind::ReplyStart,
+        EventKind::CallIncoming,
     ];
 
     /// The name written after `event:` in a manifest.
@@ -176,6 +182,7 @@ impl EventKind {
             EventKind::VoiceLeave => "voice_leave",
             EventKind::FoldersChange => "folders_change",
             EventKind::ReplyStart => "reply_start",
+            EventKind::CallIncoming => "call_incoming",
         }
     }
 
@@ -489,6 +496,39 @@ pub struct RoomView {
     /// Muted in the account's notification settings.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub muted: bool,
+    /// What kind of room it is, as its icon in the sidebar says: `text`,
+    /// `voice`, `stage`, `announcement`, `forum`, `media`, `rules`, `thread`
+    /// (a thread or a forum post, listed under its `parent`), `dm`, `group`
+    /// or `category`. Empty from a build before round 20.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    /// The channel or forum a thread is listed under, by room id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// The most people a Discord voice channel takes, when it has a limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_limit: Option<u8>,
+    /// This account may not read it, or may not join its call, as the lock
+    /// on its icon says.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
+    /// Age-restricted, which a warning sign on its icon shows.
+    /// Readable, but this account may not send here (an announcement
+    /// channel it doesn't manage, a message request).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_only: bool,
+    /// Everyone else in a group DM, by bare id, as Discord lists them:
+    /// `people.get` says who they are. Empty for every other room.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<String>,
+    /// A category folded shut in the channel list on this device, as the
+    /// person left it (the fold is the window's, not Discord's). Only a
+    /// category says it; the rooms are published again when a fold changes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub collapsed: bool,
+    /// A channel whose category is folded shut on this device.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub category_collapsed: bool,
 }
 
 #[cfg(test)]

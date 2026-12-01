@@ -578,12 +578,15 @@ impl Session {
                     };
                     // Sorting the DM list or renaming a row changes Yapfast's
                     // own list, which the review names as an interface change.
-                    if (request.order.is_some() || request.name.is_some())
+                    if (request.order.is_some()
+                        || request.name.is_some()
+                        || request.colour.is_some()
+                        || request.section.is_some())
                         && crate::permissions::check(permissions, Capability::UiModify).is_err()
                     {
                         return HostReturn::Denied {
-                            reason: "an order or a name changes Yapfast's own list, which needs \
-                                     `ui.modify`"
+                            reason: "an order, a name, a colour or a section changes Yapfast's \
+                                     own list, which needs `ui.modify`"
                                 .to_owned(),
                         };
                     }

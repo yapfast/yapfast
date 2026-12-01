@@ -34,6 +34,8 @@ pub struct Room {
     /// A forum's unread posts, as its row counts them (empty for none).
     pub posts: String,
     pub muted: bool,
+    /// The colour a plugin draws the name in (`ui.mark_row` `colour`).
+    pub name_colour: Option<u32>,
     pub locked: bool,
     pub voice: bool,
     pub voice_limit: Option<std::num::NonZeroU8>,
@@ -350,7 +352,40 @@ pub fn sidebar_in(
         // Discord's pins: the DMs no plugin orders keep their place after.
         #[cfg(feature = "plugins")]
         crate::plugin_slots::order_dms(state, &mut listed);
+        // Then a plugin's sections (`ui.mark_row` `section`): the DMs of one
+        // section sit together under its heading, in the order they had,
+        // sections first in the order they first appear, the rest after.
+        #[cfg(feature = "plugins")]
+        if crate::plugin_slots::sections_rows(state) {
+            let mut order: Vec<String> = Vec::new();
+            let section_at = |room: &ChatRoom, order: &mut Vec<String>| {
+                crate::plugin_slots::row_section(state, &room.id).map(|section| {
+                    order
+                        .iter()
+                        .position(|known| *known == section)
+                        .unwrap_or_else(|| {
+                            order.push(section);
+                            order.len() - 1
+                        })
+                })
+            };
+            let mut keyed: Vec<(usize, &ChatRoom)> = listed
+                .iter()
+                .map(|room| (section_at(room, &mut order).unwrap_or(usize::MAX), *room))
+                .collect();
+            keyed.sort_by_key(|(at, _)| *at);
+            listed = keyed.into_iter().map(|(_, room)| room).collect();
+        }
     }
+    // The DM home's folded plugin sections.
+    #[cfg(feature = "plugins")]
+    let dm_folded = collapsed
+        .get(discord::DM_GUILD)
+        .filter(|_| query.is_empty());
+    #[cfg(feature = "plugins")]
+    let mut dm_section: Option<String> = None;
+    #[cfg(feature = "plugins")]
+    let mut dm_under_fold = false;
     let server = match navigation {
         Navigation::Server(id) => state.servers.iter().find(|server| &server.id == id),
         Navigation::DirectMessages | Navigation::Favorites => None,
@@ -452,6 +487,29 @@ pub fn sidebar_in(
         }
         let selected = state.selected.as_ref() == Some(&room.id);
         let unread = room.unread > 0;
+        // A plugin's section heading over the DMs it groups (`ui.mark_row`
+        // `section`), folding as a category does; under a folded one only
+        // the open DM and unread ones stay.
+        #[cfg(feature = "plugins")]
+        if direct {
+            let section = crate::plugin_slots::row_section(state, &room.id);
+            if section != dm_section {
+                dm_under_fold = false;
+                if let Some(name) = &section {
+                    let fold = format!("plugin:{name}");
+                    dm_under_fold = dm_folded.is_some_and(|folded| folded.contains(&fold));
+                    rows.push(SideRow::Heading {
+                        name: name.clone(),
+                        fold,
+                        collapsed: dm_under_fold,
+                    });
+                }
+                dm_section = section;
+            }
+            if dm_under_fold && !(selected || unread) {
+                continue;
+            }
+        }
         // Under a folded category only the open channel, unread ones and
         // voice channels with people in them stay, as in Discord.
         if !direct
@@ -530,9 +588,17 @@ fn room_row(
     let name = crate::plugin_slots::row_name(state, &room.id).unwrap_or_else(|| room.name.clone());
     #[cfg(not(feature = "plugins"))]
     let name = room.name.clone();
+    #[cfg(feature = "plugins")]
+    let (name_colour, plugin_muted) = (
+        crate::plugin_slots::row_colour(state, &room.id),
+        crate::plugin_slots::row_muted(state, &room.id),
+    );
+    #[cfg(not(feature = "plugins"))]
+    let (name_colour, plugin_muted) = (None, false);
     Room {
         id: room.id.clone(),
         name,
+        name_colour,
         icon: room_icon(room),
         selected,
         unread,
@@ -547,7 +613,7 @@ fn room_row(
             .get(room.id.as_str())
             .filter(|_| room.forum)
             .map_or_else(String::new, |&(unread, _)| count_badge(unread)),
-        muted: room.muted && !room.voice,
+        muted: (room.muted && !room.voice) || plugin_muted,
         locked: room.locked || room.join_locked,
         voice: room.voice,
         // As Discord's client: not on the open channel, nor where this

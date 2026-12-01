@@ -642,9 +642,9 @@ fn cell_body<'a, M: Clone + 'a>(
             paint,
             cell,
             words_ink,
-            prose(
-                theme,
-                &cell.text,
+            prose_with_emoji(
+                paint,
+                cell,
                 if strip { 15.0 } else { 14.0 },
                 words_ink,
                 false,
@@ -654,9 +654,14 @@ fn cell_body<'a, M: Clone + 'a>(
             paint,
             cell,
             theme.muted,
-            prose(theme, &cell.text, 13.0, theme.muted, false),
+            prose_with_emoji(paint, cell, 13.0, theme.muted, false),
         ),
-        Kind::Heading => marked(paint, cell, ink, prose(theme, &cell.text, 15.0, ink, true)),
+        Kind::Heading => marked(
+            paint,
+            cell,
+            ink,
+            prose_with_emoji(paint, cell, 15.0, ink, true),
+        ),
         // Settings' group heading (`form::heading`): 12 px bold capitals in
         // the muted ink, whatever case the plugin wrote.
         Kind::Caption => text(cell.text.to_uppercase())
@@ -2666,6 +2671,60 @@ fn prose<'a, M: Clone + 'a>(
         .size(size)
         .wrapping(text::Wrapping::WordOrGlyph)
         .into()
+}
+
+/// A text cell's words, with the custom emoji they name by Discord's markup
+/// drawn as their pictures (`<:name:id>`, `<a:name:id>`), once each has come
+/// from the CDN; `:name:` stands in until then. Words with no emoji are
+/// [`prose`] as they were.
+fn prose_with_emoji<'a, M: Clone + 'a>(
+    paint: Paint<'a>,
+    cell: &'a Cell,
+    size: f32,
+    ink: Color,
+    heading: bool,
+) -> Element<'a, M> {
+    let theme = paint.look.theme;
+    if cell.emoji_pictures.is_empty() {
+        return prose(theme, &cell.text, size, ink, heading);
+    }
+    let found = yapfast_core::plugins::ui::emoji_markup(&cell.text);
+    if found.is_empty() {
+        return prose(theme, &cell.text, size, ink, heading);
+    }
+    // A message's emoji are a little taller than its words.
+    let side = (size * 1.375).round();
+    let mut line = iced::widget::Row::new()
+        .spacing(2)
+        .align_y(Alignment::Center);
+    let mut from = 0;
+    for emoji in found {
+        let before = cell.text[from..emoji.range.start].trim();
+        if !before.is_empty() {
+            line = line.push(prose(theme, before, size, ink, heading));
+        }
+        let handle = paint
+            .images
+            .get(&image_key(paint.plugin, &emoji.url))
+            .and_then(Option::as_ref);
+        line = line.push(match handle {
+            Some(handle) => {
+                let picture: Element<'a, M> =
+                    crate::widgets::Pic::square(handle.clone(), side).into();
+                picture
+            }
+            None => text(format!(":{}:", emoji.name))
+                .size(size)
+                .color(ink)
+                .into(),
+        });
+        from = emoji.range.end;
+    }
+    let after = cell.text[from..].trim();
+    if !after.is_empty() {
+        line = line.push(prose(theme, after, size, ink, heading));
+    }
+    line.wrap().into()
 }
 
 /// A number as a plugin reads it: no trailing zeros.

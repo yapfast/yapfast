@@ -286,7 +286,7 @@ widgets, so a theme styles a plugin's drawing as it styles Yapfast's.
 
 | Kind | What it draws | Its fields |
 | --- | --- | --- |
-| `text`, `muted`, `heading` | Markdown: bold, italic, strikethrough, inline code and links; with `icon`, one of Yapfast's icons before the words, 16 px in their tone (the secondary ink when plain), as a row's icon (in a notice, the notice's mark) | `text`, `icon` |
+| `text`, `muted`, `heading` | Markdown: bold, italic, strikethrough, inline code and links; a custom emoji named by Discord's markup (`<:name:id>`, `<a:name:id>`, as a message's text or `messages.history` carries it) draws as its picture, fetched from Discord's CDN with the tree's other pictures (16 of them a cell at most), `:name:` until it comes; with `icon`, one of Yapfast's icons before the words, 16 px in their tone (the secondary ink when plain), as a row's icon (in a notice, the notice's mark) | `text`, `icon` |
 | `title` | A dialog's or page's title, 20 px bold | `text` |
 | `caption` | A group's heading as Settings draws one (THEME, PROFILES): 12 px bold capitals in the muted ink, whatever case it was written in | `text` |
 | `code` | Monospaced text on the sunken ground | `text` |
@@ -449,8 +449,12 @@ activation:
 When a row comes on screen, the parent asks the plugin for that row with
 `yf_decorate`, naming its author by id (`author`, the person id every other
 surface sends) and by the name the row shows (`author_name`), with its text as
-the row shows it (`body`) and as Discord holds it (`body_raw`). The answer may
-carry four things, each optional:
+the row shows it (`body`) and as Discord holds it (`body_raw`), with the row
+above it (`previous_message`, `previous_author`, empty for the first row kept or
+under a notice) and `first_of_group`, whether the row starts a group of its
+author's rows (shows the name and avatar) rather than following one within
+seven minutes: what BetterBlockedUsers folds a run of blocked rows by. The
+answer may carry these, each optional:
 
 | Part | What it does | Needs |
 | --- | --- | --- |
@@ -458,6 +462,7 @@ carry four things, each optional:
 | `annotation` | One line under the text, such as a translation or a tag: `{ "text": "hello (French)", "tone": "muted" }`, at most 280 characters, in `normal`, `muted`, `accent`, `success` or `warning` | `messages.read` |
 | `marks` | Styles over words the text already says: `[{ "text": "bonjour", "style": "highlight" }]`, at most 16, each naming 1 to 200 characters, styled `bold`, `italic`, `strike`, `highlight`, `spoiler` (covered until clicked, as a spoiler is), `link` (with `"url"`, an `http` or `https` address, which asks before it leaves as a masked link does), `wiggle` or `rainbow` (the letters bob, or run through the rainbow, 20 frames a second while the row is on screen, and still when pictures don't play); any mark may carry a `"tooltip"` shown while the pointer is on its words | `messages.read` |
 | `pictures` | Small pictures set into the text, before (or with `"after": true` after) words it says or a person's mentions: `[{ "src": "https://cdn.discordapp.com/avatars/1/a.png", "mention": "1", "round": true }]` or `{ "src": "emoji:<id>", "text": "France", "after": true }`; `src` is a Discord CDN address (`cdn.discordapp.com`, `media.discordapp.net`, fetched through Yapfast's own session) or `emoji:<id>`; at most 16, each with an optional `tooltip` | `messages.read` |
+| `reactions` | Pictures and words added to the message's reaction chips, as WhoReacted shows who reacted: `[{ "key": "👍", "avatars": ["https://cdn.discordapp.com/avatars/1/a.png"], "text": "+3", "tooltip": "Ada, Bob and 3 others" }]`; `key` is the reaction as the message's `reactions` name it (the emoji, or `name:id` for a custom one), `avatars` up to 8 Discord CDN addresses or `emoji:<id>` drawn 16 px round and stacked after the count, `text` up to 24 characters after them, `tooltip` one line shown on hover with the plugin's name; at most 20 chips; a chip whose key no reaction has draws nothing. The people come from `discord.reaction_users` | `decorate` |
 | `tooltips` | A line shown while the pointer is on a link the message has, or a person's mentions: `[{ "link": "https://bit.ly/x", "text": "goes to example.com" }, { "mention": "1", "text": "Ada, the admin" }]`, at most 16 | `messages.read` |
 | `emoji` | Emoji hidden from the text, or shown as something else: `[{ "emoji": "<custom id>" }, { "emoji": ":kekw:", "with": "lol" }, { "emoji": "\u2764", "with_emoji": "<custom id>" }]`; `emoji` is a custom emoji's id or `:name:` or a typed emoji; `with` is up to 32 characters, `with_emoji` another custom emoji's picture; at most 64 | `messages.read` |
 | `replace` | Words of the text shown as other words, on this screen only, as Vencord's TextReplace does for what you read: `[{ "from": "teh", "to": "the" }, { "from": "?utm_source=x", "to": "" }]`; each `from` (up to 500 characters) is found in the text as Discord holds it, every time it appears, in order, and shown as `to` (up to 4,000, markdown of its own, may be empty) before the text is laid out; at most 32. The message stays as it was sent, for everyone, and a copy, a reply or an edit takes the real text | `messages.read` and `messages.filter` |
@@ -744,6 +749,17 @@ one test.
 - **`hidden`** keeps the row out of the list, or a person out of a voice
   channel's people. An open room and the call this account is in always show,
   so the person never loses where they are.
+- **`colour`**, with `ui.modify`, is the colour (`#rrggbb`) the row's name
+  is drawn in, or a category's heading when the row is the category's id, as
+  EditChannels colours them; the open row keeps the selection's ink. The
+  first plugin that colours a row wins.
+- **`muted`** draws the row as a muted channel's: faded, in the muted ink a
+  theme gives such rows, as ShowHiddenChannels draws the channels it lists.
+- **`section`**, with `ui.modify`, groups a DM's row on the DM home under a
+  heading of that name (up to 32 characters), as PinDMs' categories: the
+  DMs of one section sit together, in the order they had, sections first in
+  the order they first appear, and the heading folds as a category's does,
+  keeping only the open DM and unread ones.
 
 A plugin's marks are its own, as its slots are: they stay while it is evicted
 for being idle, go when it is turned off, and don't show where it is turned
@@ -842,6 +858,16 @@ it goes with Go back and Visit site; a plugin that offers to open the link
 `{}` takes the ask back, and it goes with the plugin. The review names the
 plugin as one that changes Yapfast's interface, since it removes a question
 Yapfast asks to keep a person from being misled.
+
+`ui.open_page { "page": … }` opens one of Yapfast's own pages as a click on its
+button does: `friends` (the friends list), `requests` (friend and message
+requests), `dms` (the DM home), `favorites`, `settings` (on My Account) or
+`settings/<section>` (`account`, `voice`, `messages`, `accessibility`,
+`notifications`, `discord`, `sounds`, `advanced`, `appearance`, `themes`,
+`games`, `keybinds`, `plugins`, `about`). It is a navigation, so it needs a
+click of the person's, or `startup.open`, which lets a plugin open one page
+once in the first minute after Yapfast starts (what StartUpPage does; a room
+goes through `discord.open_room`). Yapfast has no Discover, Shop or Quests page.
 
 ## Slots
 

@@ -91,6 +91,16 @@ pub struct RowMark {
     /// up to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<String>,
+    /// The colour the row's or a category's name is drawn in, `#rrggbb`:
+    /// `ui.modify`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+    /// Drawn as a muted channel's row, faded.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
+    /// The heading a DM's row is grouped under on the DM home: `ui.modify`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
 }
 
 impl RowMark {
@@ -203,5 +213,16 @@ pub fn link_options(ask_masked: Option<bool>) -> Result<()> {
         method::UI_LINK_OPTIONS,
         serde_json::json!({ "ask_masked": ask_masked }),
     )?;
+    Ok(())
+}
+
+/// Opens one of Yapfast's own pages, as a click on it does: `friends`,
+/// `requests`, `dms`, `favorites`, `settings` or `settings/<section>`
+/// (`account`, `voice`, `messages`, `accessibility`, `notifications`,
+/// `discord`, `sounds`, `advanced`, `appearance`, `themes`, `games`,
+/// `keybinds`, `plugins`, `about`). Behind a click, or once at start with
+/// `startup.open`.
+pub fn open_page(page: &str) -> Result<()> {
+    call::ok(method::UI_OPEN_PAGE, serde_json::json!({ "page": page }))?;
     Ok(())
 }

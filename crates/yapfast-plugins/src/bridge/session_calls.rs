@@ -646,8 +646,12 @@ impl Session {
         // person's own hand behind it: a plugin must not move the window or
         // start a reply while nobody is there.
         // A plugin with `startup.open` opens its room once as Yapfast starts.
-        let at_start = matches!(app, AppCall::OpenRoom { .. } | AppCall::OpenBeside { .. })
-            && permissions.allows(Capability::StartupOpen)
+        let at_start = matches!(
+            app,
+            AppCall::OpenRoom { .. }
+                | AppCall::OpenBeside { .. }
+                | AppCall::More(super::more_calls::MoreCall::UiOpenPage(_))
+        ) && permissions.allows(Capability::StartupOpen)
             && !shared.has_gesture(plugin)
             && shared.startup_open(plugin);
         if needs_gesture(&app) && !at_start && !shared.has_gesture(plugin) {

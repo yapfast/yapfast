@@ -119,6 +119,7 @@ fn a_decoration_the_plugin_takes_back_leaves_the_row() {
         tooltips: None,
         emoji: None,
         replace: None,
+        reactions: None,
     };
     let hidden = slots::Hidden {
         row: true,

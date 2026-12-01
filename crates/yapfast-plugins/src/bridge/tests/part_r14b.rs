@@ -761,3 +761,76 @@ fn a_channel_is_made_with_discords_body() {
         ]
     );
 }
+
+/// `voice.decline` and `voice.ignore_call` name a room and need
+/// `voice.control`; `ignore` is true when left out.
+#[test]
+fn declining_and_ignoring_a_call_name_a_room() {
+    use super::super::more_calls::{self, MoreCall};
+    use yapfast_plugin_api::capability::Capability;
+    for method in [call::method::VOICE_DECLINE, call::method::VOICE_IGNORE_CALL] {
+        let bare = HostCall::new(method, serde_json::json!({})).expect("a call");
+        assert!(
+            more_calls::parse(method, &bare).is_err(),
+            "{method} needs a room"
+        );
+        let request =
+            HostCall::new(method, serde_json::json!({ "room": "discord:@me:30" })).expect("a call");
+        let parsed = more_calls::parse(method, &request).expect("it parses");
+        assert_eq!(parsed.capability(), Some(Capability::VoiceControl));
+        assert!(more_calls::is_method(method));
+        match parsed {
+            MoreCall::VoiceDecline(asked) => assert_eq!(asked.room, "discord:@me:30"),
+            MoreCall::VoiceIgnoreCall(asked) => assert!(asked.ignore),
+            other => panic!("{other:?}"),
+        }
+    }
+    let request = HostCall::new(
+        call::method::VOICE_IGNORE_CALL,
+        serde_json::json!({ "room": "discord:@me:30", "ignore": false }),
+    )
+    .expect("a call");
+    let MoreCall::VoiceIgnoreCall(asked) =
+        more_calls::parse(call::method::VOICE_IGNORE_CALL, &request).expect("it parses")
+    else {
+        panic!("ignore_call");
+    };
+    assert!(!asked.ignore);
+}
+
+/// `ui.open_page` names one of Yapfast's pages, or a Settings section, and
+/// is a navigation: no capability, a click (or `startup.open` at start).
+#[test]
+fn opening_a_page_names_one_yapfast_has() {
+    use super::super::more_calls::{self, MoreCall};
+    for page in [
+        "friends",
+        "requests",
+        "dms",
+        "favorites",
+        "settings",
+        "settings/plugins",
+    ] {
+        let request = HostCall::new(
+            call::method::UI_OPEN_PAGE,
+            serde_json::json!({ "page": page }),
+        )
+        .expect("a call");
+        let parsed = more_calls::parse(call::method::UI_OPEN_PAGE, &request).expect("it parses");
+        assert!(matches!(parsed, MoreCall::UiOpenPage(_)), "{page}");
+        assert_eq!(parsed.capability(), None);
+        assert!(parsed.needs_gesture());
+    }
+    for page in ["", "shop", "settings/shop", "discover"] {
+        let request = HostCall::new(
+            call::method::UI_OPEN_PAGE,
+            serde_json::json!({ "page": page }),
+        )
+        .expect("a call");
+        assert!(
+            more_calls::parse(call::method::UI_OPEN_PAGE, &request).is_err(),
+            "{page} isn't a page"
+        );
+    }
+    assert!(more_calls::is_method(call::method::UI_OPEN_PAGE));
+}
