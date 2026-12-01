@@ -825,7 +825,10 @@ impl Media {
                 Some(sending) if sending.playing.load(Ordering::Relaxed) => {
                     let mut buffer = lock(&sending.buffer);
                     let dropped = sending.dropped.swap(0, Ordering::Relaxed);
-                    self.diagnostics.microphone(buffer.len(), dropped);
+                    // It waits interleaved; the diagnostics count
+                    // samples of each channel, as a frame does.
+                    let waiting = buffer.len() / usize::from(crate::voice::CHANNELS);
+                    self.diagnostics.microphone(waiting, dropped);
                     Some(take_frame(&mut buffer, &mut self.pcm))
                 }
                 _ => None,
