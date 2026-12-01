@@ -166,6 +166,9 @@ impl Application {
         if let Some(registry) = &self.plugin_page.registry {
             registry.describe(&mut view.installed);
         }
+        // What "Turn them back on" would restore is safe mode's, not the
+        // runtime's: it outlives the plugins being off.
+        view.all_off = self.plugins_all_off();
         // The routes a plugin's page lists name their channel or server.
         for plugin in &mut view.installed {
             for route in &mut plugin.rates {
@@ -308,6 +311,8 @@ impl Application {
                     ..limits
                 })
             }
+            Request::TurnAllOff => self.plugins_turn_all_off(),
+            Request::TurnBackOn => self.plugins_turn_back_on(),
             Request::SetIdleMinutes(minutes) => {
                 self.plugins_set_limits(|limits| yapfast_plugin_api::limits::Limits {
                     idle_minutes: minutes,

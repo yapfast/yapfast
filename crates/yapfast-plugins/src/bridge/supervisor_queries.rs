@@ -80,6 +80,22 @@ impl Bridge {
         })
     }
 
+    /// The plugins on now, by id, with their names: what safe mode writes
+    /// down for the next start (`crate::safe_mode`).
+    pub fn on_named(&self) -> std::collections::BTreeMap<String, String> {
+        let registry = self.shared.registry();
+        registry
+            .enabled_ids()
+            .map(|id| {
+                let name = registry
+                    .entry(id)
+                    .map(|entry| entry.manifest.name.clone())
+                    .unwrap_or_default();
+                (id.to_string(), name)
+            })
+            .collect()
+    }
+
     /// Whether any plugin is enabled. The tap points test this first, so it
     /// reads a flag rather than the registry.
     pub fn enabled(&self) -> bool {

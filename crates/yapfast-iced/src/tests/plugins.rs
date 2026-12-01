@@ -1471,6 +1471,11 @@ mod more;
 // Round 19's window tests, in a file of their own.
 #[path = "plugins_r19.rs"]
 mod r19;
+
+// Safe mode and plugin settings in Settings' search.
+#[path = "plugins_safe.rs"]
+mod safe;
+
 /// What a plugin marks a channel row with draws on it (`ui.mark_row`): a
 /// badge after the name, and a row it hides leaves the list unless it's open.
 /// A voice channel's person takes a badge of their own.

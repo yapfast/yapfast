@@ -46,6 +46,8 @@ pub use plugins::Tab;
 pub(in crate::settings) use plugins::plugin_dialog;
 #[cfg(feature = "plugins")]
 pub use plugins::{INSTALLED_SEARCH as PLUGIN_SEARCH, marketplace_pictures, searches_installed};
+#[cfg(feature = "plugins")]
+pub use plugins::{found_row, found_settings, reveal as reveal_setting};
 pub(super) mod sounds;
 
 /// The choices of Accessibility's animations, in the order they show.

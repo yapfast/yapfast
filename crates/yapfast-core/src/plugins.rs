@@ -55,3 +55,69 @@ pub fn safe_mode() -> bool {
 pub fn load_from_environment() -> Vec<Found> {
     yapfast_plugins::load_from_environment(safe_mode())
 }
+
+/// Safe mode's watch over the run (`safe_mode`): a panic is written into
+/// the record with the plugin it happened in, and on Linux a signal that
+/// ends Yapfast (a logout, a shutdown, Ctrl+C) while nothing hangs ends the
+/// record cleanly, so a computer turned off with Yapfast open doesn't ask
+/// about plugins at the next start. Called once, before the window opens.
+pub fn watch_the_run() {
+    safe_mode::watch_panics();
+    #[cfg(target_os = "linux")]
+    signals::install();
+}
+
+/// The run ends on purpose: its safe-mode record goes, so the next start
+/// finds nothing to ask about.
+pub fn run_ended() {
+    safe_mode::end_all();
+}
+
+#[cfg(target_os = "linux")]
+mod signals {
+    /// Deletes the record unless the window hangs on a plugin, then lets the
+    /// signal do what it did before: `SA_RESETHAND` put the default back, so
+    /// raising it again ends the process as it would have.
+    extern "C" fn ended(signal: libc::c_int) {
+        // Two atomic loads and two `unlink`s: all safe in a signal handler.
+        if !super::safe_mode::hung_now()
+            && let Some((record, lock)) = super::safe_mode::ending_files()
+        {
+            // SAFETY: both are NUL-terminated paths that live for the
+            // program's life (a `OnceLock`), and `unlink` is
+            // async-signal-safe.
+            unsafe {
+                libc::unlink(record.as_ptr());
+                libc::unlink(lock.as_ptr());
+            }
+        }
+        // SAFETY: `raise` is async-signal-safe.
+        unsafe {
+            libc::raise(signal);
+        }
+    }
+
+    /// Takes the three signals a desktop or a terminal ends a program with,
+    /// each only while nobody else has: a handler someone installed keeps
+    /// its signal.
+    pub fn install() {
+        for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
+            // SAFETY: `sigaction` with zeroed structs and an empty mask is
+            // the documented way to read and set a disposition; the handler
+            // only does async-signal-safe work.
+            unsafe {
+                let mut before: libc::sigaction = std::mem::zeroed();
+                if libc::sigaction(signal, std::ptr::null(), &mut before) != 0
+                    || before.sa_sigaction != libc::SIG_DFL
+                {
+                    continue;
+                }
+                let mut action: libc::sigaction = std::mem::zeroed();
+                action.sa_sigaction = ended as extern "C" fn(libc::c_int) as usize;
+                action.sa_flags = libc::SA_RESETHAND;
+                libc::sigemptyset(&mut action.sa_mask);
+                libc::sigaction(signal, &action, std::ptr::null_mut());
+            }
+        }
+    }
+}

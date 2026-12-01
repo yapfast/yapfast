@@ -704,6 +704,10 @@ pub struct AppState {
     /// reached them or went over, until the person closes it.
     #[cfg(feature = "plugins")]
     pub plugin_rate_warning: Option<crate::application::plugins::RateShown>,
+    /// The last run didn't close properly while plugins were on: what the
+    /// window asks about it, until the person answers.
+    #[cfg(feature = "plugins")]
+    pub plugin_crash: Option<crate::plugins::safe_mode::Crash>,
     /// How kept deleted rows are drawn, as the retaining plugin chose.
     #[cfg(feature = "plugins")]
     pub retained_look: crate::plugins::retention::Look,
@@ -2943,6 +2947,10 @@ pub struct Application {
     /// nothing it draws rebuilds nothing.
     #[cfg(feature = "plugins")]
     plugin_interface: u64,
+    /// Safe mode's part of the run: the question about the last one, and
+    /// what "Turn all plugins off" remembers.
+    #[cfg(feature = "plugins")]
+    plugin_safe: plugins::SafeState,
     /// The room the `typing.pre_send` chain was last asked about, and when, so
     /// a run of keystrokes asks once per indicator rather than once per key.
     #[cfg(feature = "plugins")]
@@ -5784,7 +5792,7 @@ impl Application {
             // The plugin system tells the application what a hook answered and
             // what a tap saw here, on the path every other event takes.
             #[cfg(feature = "plugins")]
-            Event::Plugin(news) => return self.plugins_news(news),
+            Event::Plugin(news) => return self.plugins_news_watched(news),
             #[cfg(feature = "plugins")]
             Event::PluginAnswered {
                 plugin,

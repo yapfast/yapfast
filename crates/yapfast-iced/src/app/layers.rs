@@ -303,7 +303,9 @@ impl App {
             Layer::Reactions => state.reactions.is_some(),
             Layer::AddFriend => state.add_friend.is_some(),
             Layer::Leaving => self.leaving.is_some(),
-            Layer::PluginConsent => plugin_consent_open(state),
+            Layer::PluginConsent => {
+                plugin_consent_open(state) || crate::plugin_safe::asking(self)
+            }
             Layer::PluginDialog => plugin_dialog_open(state),
             Layer::Menu => self.win.menu.is_some(),
             Layer::CallPopup => self.call.popup.is_some() || self.call.share_listing.is_some(),
@@ -642,6 +644,12 @@ impl App {
                 crate::search_filters::update(self, crate::search_filters::FiltersEvent::Close)
             }
             Layer::Leaving => crate::dialogs::leave(self, false),
+            // Escape leaves safe mode's question unanswered: it is asked again
+            // at the next start.
+            #[cfg(feature = "plugins")]
+            Layer::PluginConsent if crate::plugin_safe::asking(self) => {
+                crate::plugin_safe::later(self)
+            }
             // Escape denies the site this time; the plugin may ask again.
             #[cfg(feature = "plugins")]
             Layer::PluginConsent if self.client.state().plugin_consent.is_some() => {
