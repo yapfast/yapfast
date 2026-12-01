@@ -609,7 +609,7 @@ impl BadgeLook {
 
 impl AuthorBadge {
     /// The most a plugin puts on one author line.
-    pub const MAX_BADGES: usize = 3;
+    pub const MAX_BADGES: usize = 4;
     /// The longest badge, in characters: a tag, not a sentence.
     pub const MAX_CHARS: usize = 24;
 
@@ -653,7 +653,8 @@ impl AuthorBadge {
             if badge.tone.is_empty() {
                 badge.tone = "accent".to_owned();
             }
-            if !Annotation::TONES.contains(&badge.tone.as_str()) {
+            // A badge may be red too (a status), as a member badge may.
+            if !Annotation::TONES.contains(&badge.tone.as_str()) && badge.tone != "danger" {
                 return Err(format!("an author badge's tone `{}` isn't one", badge.tone));
             }
         }
@@ -1486,6 +1487,13 @@ pub struct MemberBadge {
     /// words.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub icon: String,
+    /// A word on hover, before whose plugin it is.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tooltip: String,
+    /// More badges of the same plugin after this one, each with its own tone
+    /// and tooltip: one icon per platform, as Discord's own indicators are.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<MemberBadge>,
 }
 
 /// The helper's report to the parent.

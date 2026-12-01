@@ -44,7 +44,7 @@ pub const COLUMNS: usize = 8;
 
 /// The icons a button may name, which Yapfast draws from its own set so a
 /// plugin's button looks like the ones beside it.
-pub const ICONS: [&str; 70] = [
+pub const ICONS: [&str; 72] = [
     "previous",
     "play",
     "shuffle",
@@ -99,6 +99,8 @@ pub const ICONS: [&str; 70] = [
     "mic-off",
     "crown",
     "gamepad",
+    "monitor",
+    "smartphone",
     "lock",
     "reply",
     "translate",

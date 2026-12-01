@@ -562,6 +562,8 @@ pub fn kit_icon(name: &str) -> Option<crate::icons::Icon> {
         "mic-off" => Icon::MicOff,
         "crown" => Icon::Crown,
         "gamepad" => Icon::Gamepad,
+        "monitor" => Icon::Monitor,
+        "smartphone" => Icon::Smartphone,
         "lock" => Icon::Lock,
         "reply" => Icon::Reply,
         "translate" => Icon::Translate,

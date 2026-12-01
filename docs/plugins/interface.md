@@ -336,7 +336,7 @@ is on it, as a list row's Remove), `link` (the accent's words) or `success`. A
 A button may name one of Yapfast's own icons in `icon` — `previous`, `play`,
 `shuffle`, `repeat`, `repeat-one`,
 `pause`, `next`, `stop`, `volume`, `volume-off`, `music`, `star`, `bell`,
-`pin`, `link`, `download`, `refresh`, `search`, `settings`, `inbox`, `users`, `user`, `message`, `image`, `clock`, `eye`, `eye-off`, `shield`, `file`, `sticker`, `gif`, `trash`, `copy`, `pencil`, `plus`, `check`, `close`, `mic`, `hash`, `palette`, `history`, `ban`, `at`, `calendar`, `globe`, `smile`, `forward`, `bell-off`, `pin-off`, `folder`, `headphones`, `mic-off`, `crown`, `gamepad`, `lock`, `reply`, `translate`, `bold`, `italic`, `strikethrough`, `code`, `pencil-off`, `text-case`, `bot`, `sparkles`, `chevron-left`, `chevron-right`, `id`, `external` or `chain` — and is drawn as
+`pin`, `link`, `download`, `refresh`, `search`, `settings`, `inbox`, `users`, `user`, `message`, `image`, `clock`, `eye`, `eye-off`, `shield`, `file`, `sticker`, `gif`, `trash`, `copy`, `pencil`, `plus`, `check`, `close`, `mic`, `hash`, `palette`, `history`, `ban`, `at`, `calendar`, `globe`, `smile`, `forward`, `bell-off`, `pin-off`, `folder`, `headphones`, `mic-off`, `crown`, `gamepad`, `monitor`, `smartphone`, `lock`, `reply`, `translate`, `bold`, `italic`, `strikethrough`, `code`, `pencil-off`, `text-case`, `bot`, `sparkles`, `chevron-left`, `chevron-right`, `id`, `external` or `chain` — and is drawn as
 an icon button with its `text` as what the tooltip and a screen reader say, so
 it looks like the buttons beside it (28 px, or `width` across with a glyph
 three quarters of that; `selected` draws its glyph in its tone, the accent's
@@ -641,7 +641,11 @@ scrolls, one person at a time, and what comes back is a few characters and a
 tone — a mark rather than a tree, with the author badge's `look` and `icon`
 (an icon alone needs no text). [`plugins/slots.rs`](../../crates/yapfast-plugins/src/slots.rs)
 keeps them under `BADGES`: at most 640 people, 3 badges a person and 16
-characters a badge, so a name stays a name. `ui/people.slint` draws a member
+characters a badge, so a name stays a name. A badge may carry a `tooltip`
+(its words on hover, before the plugin's name) and `also`, up to five more
+badges of the same plugin drawn after it, each with its own `tone`
+(`danger` too), `icon` and `tooltip`: one icon per platform a person is on.
+An author badge may be `danger` too, and a line takes four. `ui/people.slint` draws a member
 row's badges beside Discord's own, each saying whose it is to a screen reader,
 and a member list whose snapshot changed — a role, a name, someone leaving —
 forgets them all and asks again, because what a plugin said about a person may

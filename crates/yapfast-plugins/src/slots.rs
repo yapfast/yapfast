@@ -405,14 +405,40 @@ pub struct Badge {
     pub look: yapfast_plugin_api::message::BadgeLook,
     /// One of `ui::ICONS`, or empty.
     pub icon: String,
+    /// What it says on hover, before whose plugin it is; empty for none.
+    pub tooltip: String,
+    /// The same plugin's next badges, drawn after it.
+    pub also: Vec<Badge>,
 }
 
+/// The most badges one answer carries, itself and the `also` after it.
+pub const BADGES_PER_ANSWER: usize = 5;
+
 impl Badge {
+    /// This badge and those after it, in the order they are drawn.
+    pub fn all(&self) -> impl Iterator<Item = &Badge> {
+        std::iter::once(self).chain(self.also.iter())
+    }
+
     /// A plugin's answer, checked: a few characters on one line and a tone the
     /// theme knows, refused with the reason as a tree is.
     pub fn parse(value: &serde_json::Value) -> Result<Self, String> {
         let badge: yapfast_plugin_api::message::MemberBadge =
             serde_json::from_value(value.clone()).map_err(|error| error.to_string())?;
+        if badge.also.len() >= BADGES_PER_ANSWER {
+            return Err(format!("it has more than {BADGES_PER_ANSWER} badges"));
+        }
+        let mut first = Self::one(&badge)?;
+        for next in &badge.also {
+            if !next.also.is_empty() {
+                return Err("a badge after another has none after it".to_owned());
+            }
+            first.also.push(Self::one(next)?);
+        }
+        Ok(first)
+    }
+
+    fn one(badge: &yapfast_plugin_api::message::MemberBadge) -> Result<Self, String> {
         let text = badge.text.trim();
         let icon = if crate::ui::ICONS.contains(&badge.icon.as_str()) {
             badge.icon.clone()
@@ -452,6 +478,13 @@ impl Badge {
                 .and_then(yapfast_plugin_api::text::colour),
             look,
             icon,
+            tooltip: badge
+                .tooltip
+                .chars()
+                .filter(|letter| !letter.is_control() || *letter == '\n')
+                .take(yapfast_plugin_api::message::Annotation::MAX_CHARS)
+                .collect(),
+            also: Vec::new(),
         })
     }
 }
@@ -2227,6 +2260,27 @@ mod tests {
         assert!(parse(serde_json::json!({ "text": "x", "look": "round" })).is_err());
     }
 
+    /// An icon badge carries its own tooltip and tone, and the badges after
+    /// it (one icon per platform); a badge after another has none after it.
+    #[test]
+    fn a_badge_carries_a_tooltip_and_more_badges_after_it() {
+        let parsed = Badge::parse(&serde_json::json!({
+            "text": "", "icon": "monitor", "tone": "success", "tooltip": "Online on Desktop",
+            "also": [{ "text": "", "icon": "smartphone", "tone": "danger", "tooltip": "Do not disturb on Mobile" }],
+        }))
+        .unwrap();
+        assert_eq!(parsed.tooltip, "Online on Desktop");
+        let all: Vec<_> = parsed.all().map(|badge| (badge.icon.as_str(), badge.tone)).collect();
+        assert_eq!(all, [("monitor", Tone::Success), ("smartphone", Tone::Danger)]);
+        assert!(
+            Badge::parse(&serde_json::json!({
+                "icon": "monitor",
+                "also": [{ "icon": "globe", "also": [{ "icon": "gamepad" }] }],
+            }))
+            .is_err()
+        );
+    }
+
     #[test]
     fn a_rebadge_keeps_the_badge_and_asks_again() {
         let mut slots = slots();
@@ -2237,6 +2291,8 @@ mod tests {
             text_colour: None,
             look: Default::default(),
             icon: String::new(),
+            tooltip: String::new(),
+            also: Vec::new(),
         };
         assert!(slots.badge("a.one", "p1", Some(badge.clone())));
         assert!(!slots.badge("a.two", "p1", None));

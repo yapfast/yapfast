@@ -1244,6 +1244,15 @@ pub fn decor(slots: &Slots, item: &str) -> (u64, crate::markdown::Decor) {
     (hasher.finish() | 1, decor)
 }
 
+/// What a badge says on hover: its own words when it has some, then whose it is.
+fn badge_tip(words: &str, plugin: &str) -> String {
+    if words.is_empty() {
+        credit_line(plugin)
+    } else {
+        format!("{words} \u{b7} {}", credit_line(plugin))
+    }
+}
+
 /// A plugin's small badge, as one of Yapfast's own after a name
 /// ([`plugin_tree::badge_face`]), with whose it is on hover.
 fn badge_chip<'a>(
@@ -1268,6 +1277,7 @@ pub fn member_badges<'a>(ctx: Ctx<'a>, member: &'a str) -> Vec<Element<'a, Messa
     };
     slots
         .badges(member)
+        .flat_map(|(plugin, badge)| badge.all().map(move |badge| (plugin, badge)))
         .map(|(plugin, badge)| {
             badge_chip(
                 ctx.look,
@@ -1280,7 +1290,7 @@ pub fn member_badges<'a>(ctx: Ctx<'a>, member: &'a str) -> Vec<Element<'a, Messa
                     look: badge.look,
                     icon: plugin_tree::kit_icon(&badge.icon),
                 },
-                credit_line(&plugin.name),
+                badge_tip(&badge.tooltip, &plugin.name),
             )
         })
         .collect()
@@ -1388,7 +1398,7 @@ pub fn row_marks<'a>(ctx: Ctx<'a>, room: &'a str, person: Option<&'a str>) -> Ro
     let theme = ctx.look.theme;
     let mut tips = Vec::new();
     for (plugin, mark) in slots.row_marks(room, person) {
-        for badge in &mark.badges {
+        for badge in mark.badges.iter().flat_map(yapfast_core::plugins::slots::Badge::all) {
             marks.badges.push(badge_chip(
                 ctx.look,
                 plugin_tree::BadgeFace {
@@ -1400,7 +1410,7 @@ pub fn row_marks<'a>(ctx: Ctx<'a>, room: &'a str, person: Option<&'a str>) -> Ro
                     look: badge.look,
                     icon: plugin_tree::kit_icon(&badge.icon),
                 },
-                credit_line(&plugin.name),
+                badge_tip(&badge.tooltip, &plugin.name),
             ));
         }
         if !mark.tooltip.is_empty() {
@@ -1845,6 +1855,7 @@ fn annotation_tone(tone: &str) -> yapfast_core::plugins::ui::Tone {
         "accent" => Tone::Accent,
         "success" => Tone::Success,
         "warning" => Tone::Warning,
+        "danger" => Tone::Danger,
         _ => Tone::Muted,
     }
 }
@@ -2585,7 +2596,7 @@ pub fn friend_mark<'a>(ctx: Ctx<'a>, person: &str) -> FriendMark<'a> {
         if !mark.tooltip.is_empty() {
             lines.push(mark.tooltip.as_str());
         }
-        for badge in &mark.badges {
+        for badge in mark.badges.iter().flat_map(yapfast_core::plugins::slots::Badge::all) {
             marked.badges.push(badge_chip(
                 ctx.look,
                 plugin_tree::BadgeFace {
@@ -2597,7 +2608,7 @@ pub fn friend_mark<'a>(ctx: Ctx<'a>, person: &str) -> FriendMark<'a> {
                     look: badge.look,
                     icon: plugin_tree::kit_icon(&badge.icon),
                 },
-                credit_line(&plugin.name),
+                badge_tip(&badge.tooltip, &plugin.name),
             ));
         }
     }
