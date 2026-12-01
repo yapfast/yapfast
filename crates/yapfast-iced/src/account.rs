@@ -285,10 +285,10 @@ pub fn update(app: &mut App, event: Event) -> iced::Task<Message> {
 }
 
 /// The card's row at `width`: the avatar, the name over its status line,
-/// then the mic, the headphones and Settings. The name gets the room
-/// first, as Discord's: where the buttons would leave it less than
-/// [`NAME_LEAST`], the carets go (each device's menu stays on a right
-/// click of its button).
+/// then the mic, the headphones and Settings. The name is cut with "…",
+/// as Discord's; where the buttons would leave it less than
+/// [`NAME_LEAST`], the carets go, which Discord's don't (each device's
+/// menu stays on a right click of its button, as in Discord).
 fn card_row<'a>(ctx: crate::ctx::Ctx<'a>, width: f32) -> Element<'a, Message> {
     let theme = ctx.look.theme;
     let account = ctx.account;
@@ -374,14 +374,6 @@ fn card_row<'a>(ctx: crate::ctx::Ctx<'a>, width: f32) -> Element<'a, Message> {
             .interaction(iced::mouse::Interaction::Pointer),
         None => names,
     };
-    // The whole name under the pointer, which a narrow card cuts short.
-    let names: Element<'a, Message> = iced::widget::tooltip(
-        names,
-        crate::controls::tip(theme, account.name.as_str()),
-        iced::widget::tooltip::Position::Top,
-    )
-    .gap(6)
-    .into();
     // What the buttons take with their carets; narrower, the carets go.
     let offline = !ctx.state.preview && !ctx.state.online;
     let face_width = if hide_avatar { 14.0 } else { 50.0 };
