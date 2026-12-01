@@ -66,6 +66,7 @@ pub fn view<'a>(rail: &'a Rail, cx: crate::ctx::Ctx<'a>) -> Element<'a, Message>
 
 /// A plugin's column (`plugin_column`), drawn as the rail is from its own
 /// rows.
+#[cfg(feature = "plugins")]
 pub fn column_view<'a>(column: &'a Rail, cx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     View {
         s: column,
