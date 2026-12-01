@@ -750,6 +750,10 @@ fn windows_char_files(chars: &[char]) -> impl Iterator<Item = &'static (&'static
             c.script(),
             Script::Han | Script::Hiragana | Script::Katakana | Script::Hangul | Script::Bopomofo
         )
+        // Vertical forms and CJK compatibility forms (︱, ︲, ︙), of the
+        // Common script, which only the CJK fonts have: Discord's channel
+        // names put ︱ between an emoji and the name.
+        || matches!(c, '\u{fe10}'..='\u{fe1f}' | '\u{fe30}'..='\u{fe4f}')
     });
     let cjk: &[_] = if cjk { WINDOWS_CJK } else { &[] };
     cjk.iter().chain(WINDOWS_SYMBOLS)
@@ -1266,6 +1270,10 @@ mod tests {
             let tried = files(&[ideograph]);
             assert_eq!(tried[..2], ["msyh.ttc", "msjh.ttc"], "{ideograph}");
             assert_eq!(tried.len(), WINDOWS_CJK.len() + WINDOWS_SYMBOLS.len());
+        }
+        // ︱ and ︲ in a channel's name: only the CJK fonts have them.
+        for form in ['︱', '︲', '︙'] {
+            assert_eq!(files(&[form])[0], "msyh.ttc", "{form}");
         }
         assert_eq!(files(&['⓪']), files(&[]));
         assert_eq!(files(&['⓪'])[0], "segoeui.ttf");

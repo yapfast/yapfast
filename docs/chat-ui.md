@@ -820,7 +820,9 @@ fontconfig, the first of Segoe UI, Segoe UI Symbol, Cambria Math, Segoe UI
 Historic, Gadugi, Ebrima, Microsoft Himalaya, MS Gothic, SimSun-ExtB and
 Segoe UI Emoji whose character map has it. A Han ideograph, kana or hangul
 tries Microsoft YaHei, Microsoft JhengHei, Yu Gothic, Malgun Gothic and SimSun
-before those: the font for the locale's language, such as Yu Gothic for
+before those, as do the vertical and CJK compatibility forms (︱ and ︲, which
+Discord channel names put between an emoji and the name; Common script, and in
+no other Windows font): the font for the locale's language, such as Yu Gothic for
 Japanese, lacks many of the others' ideographs, which showed as boxes beside
 the ones it has (issue #192). No CJK font is bundled, and one is opened only
 when a character falls through to it.

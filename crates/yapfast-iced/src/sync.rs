@@ -489,6 +489,18 @@ impl App {
             self.show_roster(false);
             return Task::none();
         }
+        // What this account shares changed (a new song): its own row
+        // shows it at once, the others' looks kept.
+        if same
+            && members.is_some()
+            && !Arc::ptr_eq(
+                &self.roster.own_activities,
+                &self.client.state().discord_activities,
+            )
+        {
+            self.show_roster(false);
+            return Task::none();
+        }
         if same || self.roster.waiting {
             return Task::none();
         }
@@ -545,6 +557,7 @@ impl App {
             None => Vec::new(),
         };
         self.roster.made = members.is_some().then_some(made);
+        self.roster.own_activities = state.discord_activities.clone();
         self.roster.members = members;
         self.roster.shown = Some(Instant::now());
         crate::members::make_activity_cards(self);
