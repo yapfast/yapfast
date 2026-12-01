@@ -1393,7 +1393,6 @@ impl Slots {
             kept.inline
                 .author
                 .iter()
-                .flat_map(Badge::all)
                 .flat_map(|badge| badge.images.iter())
                 .filter_map(move |picture| {
                     Some((self.names.get(kept.plugin)?, picture.src.as_str()))
