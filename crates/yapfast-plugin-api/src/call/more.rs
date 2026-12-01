@@ -690,6 +690,35 @@ pub struct UiSetColors {
 #[serde(deny_unknown_fields)]
 pub struct UiColors {}
 
+/// `presence.idle_options`, with `presence.write`: how the account goes
+/// idle while the plugin runs, as Vencord's CustomIdle has it.
+/// `after_minutes` is how long after the person's last input Discord shows
+/// them idle (Discord's client: 10; `0` never shows idle; left out keeps
+/// Yapfast's), and `stay` keeps them shown idle once they're back until the
+/// plugin calls `presence.wake` (or its options go). `{}` takes the options
+/// back. Answers `true`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PresenceIdleOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_minutes: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stay: bool,
+}
+
+impl PresenceIdleOptions {
+    /// The longest a plugin may put off idle: a day, as a number that no
+    /// longer means anything.
+    pub const MAX_MINUTES: u32 = 24 * 60;
+}
+
+/// `presence.wake`, with `presence.write`: the account stops showing idle
+/// as `presence.idle_options`'s `stay` kept it, and shows as the window
+/// sees the person. Answers `true` (also when nothing was kept).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PresenceWake {}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;

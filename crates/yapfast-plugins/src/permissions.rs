@@ -156,6 +156,7 @@ pub fn event_capability(kind: EventKind) -> Option<Capability> {
         EventKind::RelationshipAdd
         | EventKind::RelationshipRemove
         | EventKind::RelationshipRequest => Some(Capability::RelationshipsRead),
+        EventKind::IdleChange => Some(Capability::PresenceWrite),
         EventKind::AppFocus | EventKind::AccountReady => None,
     }
 }
@@ -463,6 +464,7 @@ mod tests {
             (EventKind::ProfileOpen, Capability::PeopleRead),
             (EventKind::ExpressionPick, Capability::DraftsRead),
             (EventKind::MediaOpen, Capability::MediaRead),
+            (EventKind::IdleChange, Capability::PresenceWrite),
             (EventKind::CallIncoming, Capability::VoiceRead),
             (EventKind::ReplyStart, Capability::MessagesRead),
             (EventKind::MessageClick, Capability::MessagesRead),

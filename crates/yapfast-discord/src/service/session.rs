@@ -56,7 +56,7 @@ pub(super) struct Shared {
     pub(super) presence_filter: Option<crate::presence_filter::Filter>,
     /// Nobody has used Yapfast since then, in Unix milliseconds, and whether
     /// it may show idle; see [`settings::Away`].
-    pub(super) inactive: Option<(u64, bool)>,
+    pub(super) inactive: Option<(u64, bool, Option<u64>)>,
     /// The server and channel or thread on screen, and a thread beside it,
     /// kept through reconnecting.
     pub(super) viewing: Option<(String, String)>,
@@ -217,8 +217,8 @@ fn refuse(request: Request, shared: &mut Shared) {
         // The next session shows it once it connects.
         Request::PluginActivity(activity) => shared.plugin_activity = activity,
         Request::PresenceFilter(filter) => shared.presence_filter = filter,
-        Request::Inactive(since, show_idle) => {
-            shared.inactive = since.map(|since| (since, show_idle));
+        Request::Inactive(since, show_idle, idle_after_ms) => {
+            shared.inactive = since.map(|since| (since, show_idle, idle_after_ms));
         }
         // The settings changed already; what finds the game stops or
         // runs now, and the next READY says the same.
@@ -615,8 +615,8 @@ impl Session<'_> {
                 self.publisher.changed();
                 self.show_presence().await
             }
-            Request::Inactive(since, show_idle) => {
-                self.shared.inactive = since.map(|since| (since, show_idle));
+            Request::Inactive(since, show_idle, idle_after_ms) => {
+                self.shared.inactive = since.map(|since| (since, show_idle, idle_after_ms));
                 self.show_presence().await
             }
             Request::PluginActivity(activity) => {
@@ -863,9 +863,14 @@ impl Session<'_> {
 
     async fn show_presence(&mut self) -> Result<()> {
         let (away, next) = Away::after(
-            self.shared.inactive.map(|(since, _)| since),
+            self.shared.inactive.map(|(since, ..)| since),
             self.tracker.afk_timeout,
-            self.shared.inactive.is_some_and(|(_, show_idle)| show_idle),
+            self.shared
+                .inactive
+                .is_some_and(|(_, show_idle, _)| show_idle),
+            self.shared
+                .inactive
+                .and_then(|(.., idle_after_ms)| idle_after_ms),
             now_ms(),
         );
         self.away_change = next;

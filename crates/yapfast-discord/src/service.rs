@@ -869,7 +869,7 @@ enum Request {
     PresenceFilter(Option<crate::presence_filter::Filter>),
     /// Nobody has used Yapfast since then, in Unix milliseconds, or someone
     /// is using it again; and whether it may show idle.
-    Inactive(Option<u64>, bool),
+    Inactive(Option<u64>, bool, Option<u64>),
     /// This gateway session's id, from READY.
     Session(oneshot::Sender<Option<String>>),
     /// Asks for these servers' soundboard sounds.
@@ -3058,8 +3058,10 @@ impl Discord {
     /// sends notifications to the phone, and shows idle after 10 minutes
     /// if `show_idle`. Only this session's presence changes, not the status
     /// setting.
-    pub fn set_inactive(&self, since: Option<u64>, show_idle: bool) {
-        let _ = self.requests.send(Request::Inactive(since, show_idle));
+    pub fn set_inactive(&self, since: Option<u64>, show_idle: bool, idle_after_ms: Option<u64>) {
+        let _ = self
+            .requests
+            .send(Request::Inactive(since, show_idle, idle_after_ms));
     }
 
     /// The GIF picker's home: trending terms with a GIF each.

@@ -103,11 +103,17 @@ pub enum EventKind {
     /// a group's call (`group`). Told whether or not the person is on Do Not
     /// Disturb or the plugin ignores the room's calls. `voice.read`.
     CallIncoming,
+    /// Nobody has used Yapfast for a while, or someone is using it again,
+    /// as Discord is told of it: `idle` and `since_ms` (Unix milliseconds
+    /// of the last input, `null` when someone is back). Told as the absence
+    /// starts and ends, and an absence `presence.idle_options` keeps past the
+    /// return ends at `presence.wake`. `presence.write`.
+    IdleChange,
 }
 
 impl EventKind {
     /// Every kind a manifest may name after `event:`.
-    pub const ALL: [EventKind; 35] = [
+    pub const ALL: [EventKind; 36] = [
         EventKind::MessageCreate,
         EventKind::MessageUpdate,
         EventKind::MessageDelete,
@@ -143,6 +149,7 @@ impl EventKind {
         EventKind::FoldersChange,
         EventKind::ReplyStart,
         EventKind::CallIncoming,
+        EventKind::IdleChange,
     ];
 
     /// The name written after `event:` in a manifest.
@@ -183,6 +190,7 @@ impl EventKind {
             EventKind::FoldersChange => "folders_change",
             EventKind::ReplyStart => "reply_start",
             EventKind::CallIncoming => "call_incoming",
+            EventKind::IdleChange => "idle_change",
         }
     }
 

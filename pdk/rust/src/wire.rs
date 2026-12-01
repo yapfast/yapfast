@@ -509,6 +509,8 @@ pub mod method {
     pub const UI_HIDE_PARTS: &str = "ui.hide_parts";
     pub const UI_SET_COLORS: &str = "ui.set_colors";
     pub const UI_COLORS: &str = "ui.colors";
+    pub const PRESENCE_IDLE_OPTIONS: &str = "presence.idle_options";
+    pub const PRESENCE_WAKE: &str = "presence.wake";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.

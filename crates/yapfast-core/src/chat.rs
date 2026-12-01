@@ -3528,10 +3528,12 @@ pub enum DiscordCommand {
     },
     /// Nobody has used Yapfast since then, in Unix milliseconds, or someone is
     /// using it again; Discord goes AFK, and idle if `show_idle`, as its web
-    /// client does.
+    /// client does, after `idle_after_ms` when a plugin set one
+    /// (`presence.idle_options`; 0 never shows idle).
     Inactive {
         since: Option<u64>,
         show_idle: bool,
+        idle_after_ms: Option<u64>,
     },
     /// Connect the Discord account that is active on this device, in place
     /// of the one running: after linking another, which becomes the active

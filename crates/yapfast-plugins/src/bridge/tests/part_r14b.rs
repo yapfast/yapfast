@@ -834,3 +834,53 @@ fn opening_a_page_names_one_yapfast_has() {
     }
     assert!(more_calls::is_method(call::method::UI_OPEN_PAGE));
 }
+
+/// `presence.idle_options` takes minutes within a day and `stay`, both
+/// optional, and `presence.wake` nothing; both need `presence.write`.
+#[test]
+fn idle_options_and_wake_parse_and_need_presence_write() {
+    use super::super::more_calls::{self, MoreCall};
+    let request = HostCall::new(
+        call::method::PRESENCE_IDLE_OPTIONS,
+        serde_json::json!({ "after_minutes": 2, "stay": true }),
+    )
+    .expect("a call");
+    let parsed =
+        more_calls::parse(call::method::PRESENCE_IDLE_OPTIONS, &request).expect("it parses");
+    assert!(matches!(
+        &parsed,
+        MoreCall::PresenceIdleOptions(asked) if asked.after_minutes == Some(2) && asked.stay
+    ));
+    assert_eq!(
+        parsed.capability(),
+        Some(yapfast_plugin_api::capability::Capability::PresenceWrite)
+    );
+    let bare =
+        HostCall::new(call::method::PRESENCE_IDLE_OPTIONS, serde_json::json!({})).expect("a call");
+    assert!(matches!(
+        more_calls::parse(call::method::PRESENCE_IDLE_OPTIONS, &bare),
+        Ok(MoreCall::PresenceIdleOptions(asked)) if asked == call::PresenceIdleOptions::default()
+    ));
+    for wrong in [
+        serde_json::json!({ "after_minutes": 1441 }),
+        serde_json::json!({ "after_minutes": -1 }),
+        serde_json::json!({ "minutes": 5 }),
+    ] {
+        let request =
+            HostCall::new(call::method::PRESENCE_IDLE_OPTIONS, wrong.clone()).expect("a call");
+        assert!(
+            more_calls::parse(call::method::PRESENCE_IDLE_OPTIONS, &request).is_err(),
+            "{wrong}"
+        );
+    }
+    let request =
+        HostCall::new(call::method::PRESENCE_WAKE, serde_json::json!({})).expect("a call");
+    let parsed = more_calls::parse(call::method::PRESENCE_WAKE, &request).expect("it parses");
+    assert!(matches!(parsed, MoreCall::PresenceWake(_)));
+    assert_eq!(
+        parsed.capability(),
+        Some(yapfast_plugin_api::capability::Capability::PresenceWrite)
+    );
+    assert!(more_calls::is_method(call::method::PRESENCE_IDLE_OPTIONS));
+    assert!(more_calls::is_method(call::method::PRESENCE_WAKE));
+}

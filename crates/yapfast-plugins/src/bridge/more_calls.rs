@@ -126,6 +126,11 @@ pub enum MoreCall {
     UiSetColors(call::UiSetColors),
     /// `ui.colors`: the person's theme's colours.
     UiColors(call::UiColors),
+    /// `presence.idle_options`: when idle shows and whether it stays, the
+    /// minutes within a day.
+    PresenceIdleOptions(call::PresenceIdleOptions),
+    /// `presence.wake`: an idle the plugin kept lets go.
+    PresenceWake(call::PresenceWake),
 }
 
 /// The methods [`MoreCall`] carries.
@@ -160,6 +165,8 @@ const METHODS: &[&str] = &[
     call::method::UI_HIDE_PARTS,
     call::method::UI_SET_COLORS,
     call::method::UI_COLORS,
+    call::method::PRESENCE_IDLE_OPTIONS,
+    call::method::PRESENCE_WAKE,
 ];
 
 /// Whether `method` is one of them.
@@ -475,6 +482,26 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             .parse::<call::UiColors>()
             .map(MoreCall::UiColors)
             .map_err(|error| wrong(method, error)),
+        call::method::PRESENCE_IDLE_OPTIONS => {
+            let asked: call::PresenceIdleOptions =
+                request.parse().map_err(|error| wrong(method, error))?;
+            if asked
+                .after_minutes
+                .is_some_and(|minutes| minutes > call::PresenceIdleOptions::MAX_MINUTES)
+            {
+                return Err(HostReturn::Error {
+                    message: format!(
+                        "after_minutes is 0 (never idle) to {}",
+                        call::PresenceIdleOptions::MAX_MINUTES
+                    ),
+                });
+            }
+            Ok(MoreCall::PresenceIdleOptions(asked))
+        }
+        call::method::PRESENCE_WAKE => request
+            .parse::<call::PresenceWake>()
+            .map(MoreCall::PresenceWake)
+            .map_err(|error| wrong(method, error)),
         _ => Err(HostReturn::Unsupported),
     }
 }
@@ -540,6 +567,9 @@ impl MoreCall {
     /// The capability it needs.
     pub fn capability(&self) -> Option<Capability> {
         match self {
+            MoreCall::PresenceWake(_) | MoreCall::PresenceIdleOptions(_) => {
+                Some(Capability::PresenceWrite)
+            }
             // The theme's colours are on every screen: reading them costs
             // nobody anything.
             MoreCall::UiColors(_) => None,
@@ -628,6 +658,8 @@ impl MoreCall {
     /// The message it is about, for the timeline's form of its id.
     pub fn message_mut(&mut self) -> Option<(&str, &mut String)> {
         match self {
+            MoreCall::PresenceWake(_) => None,
+            MoreCall::PresenceIdleOptions(_) => None,
             MoreCall::UiColors(_) => None,
             MoreCall::UiSetColors(_) => None,
             MoreCall::UiHideParts(_) => None,

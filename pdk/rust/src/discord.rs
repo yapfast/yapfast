@@ -512,3 +512,24 @@ mod tests {
         assert_eq!(snowflake_ms("175928847299117063"), Some(1_462_015_105_796));
     }
 }
+
+/// How the account goes idle while the plugin runs (`presence.idle_options`,
+/// `presence.write`): `after_minutes` after the person's last input Discord
+/// shows them idle (Discord's client: 10; `Some(0)` never; up to 1440; `None`
+/// keeps Yapfast's), and `stay` keeps them shown idle once they're back until
+/// [`wake`]. `(None, false)` takes the options back. Discord hears the
+/// absence again under the new options at once.
+pub fn idle_options(after_minutes: Option<u32>, stay: bool) -> Result<()> {
+    call::ok(
+        method::PRESENCE_IDLE_OPTIONS,
+        serde_json::json!({ "after_minutes": after_minutes, "stay": stay }),
+    )?;
+    Ok(())
+}
+
+/// The account stops showing idle as [`idle_options`]' `stay` kept it, and
+/// shows as the window sees the person (`presence.wake`, `presence.write`).
+pub fn wake() -> Result<()> {
+    call::ok(method::PRESENCE_WAKE, serde_json::json!({}))?;
+    Ok(())
+}

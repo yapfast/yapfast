@@ -296,6 +296,11 @@ pub mod method {
     pub const UI_SET_COLORS: &str = "ui.set_colors";
     /// The person's theme's colours, as they are.
     pub const UI_COLORS: &str = "ui.colors";
+    /// When the account shows idle, and whether it stays idle once the
+    /// person is back: `presence.write`.
+    pub const PRESENCE_IDLE_OPTIONS: &str = "presence.idle_options";
+    /// Lets an idle the plugin kept go: `presence.write`.
+    pub const PRESENCE_WAKE: &str = "presence.wake";
 
     /// Every name above, in the order they are declared.
     ///
@@ -304,7 +309,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 175] = [
+    pub const ALL: [&str; 177] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -480,6 +485,8 @@ pub mod method {
         UI_HIDE_PARTS,
         UI_SET_COLORS,
         UI_COLORS,
+        PRESENCE_IDLE_OPTIONS,
+        PRESENCE_WAKE,
     ];
 
     /// The Spotify calls, which share one capability.

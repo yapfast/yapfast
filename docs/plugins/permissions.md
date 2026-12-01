@@ -264,6 +264,7 @@ with `notifications.intercept` (the latter never the plugin whose toast it is).
 | `relationship_add`, `relationship_remove`, `relationship_request` | `relationships.read` |
 | `startup_timing` | `app.timing` |
 | `media_open` | `media.read` |
+| `idle_change` | `presence.write` |
 | `call_incoming` | `voice.read` |
 | `reply_start` | `messages.read` |
 | `app_focus`, `account_ready` | Nothing, since they say nothing about a person |
@@ -368,6 +369,8 @@ using another plugin's button, is no gesture for this one.
 | `ui.hide_parts` | `ui.modify` |
 | `ui.set_colors` | `ui.modify` |
 | `ui.colors` | none |
+| `presence.idle_options` | `presence.write` |
+| `presence.wake` | `presence.write` |
 
 A curated action wraps something Yapfast already does, so the capability is the
 first of two gates and the person's own permissions are the second: a plugin may

@@ -402,6 +402,75 @@ fn a_plugins_notification_held_for_a_toast_gate_shows_as_answered() {
 /// tokens, one wrong id or value refuses the call, and `{}` takes each back.
 /// `ui.colors` answers the person's theme as the window reported it.
 #[test]
+fn a_plugin_moves_idle_and_keeps_it_until_wake() {
+    use crate::plugins::bridge::more_calls::MoreCall;
+    use crate::plugins::slots::Slots;
+    use crate::plugins::ui::PluginName;
+    use yapfast_plugin_api::call::{HostReturn, PresenceIdleOptions, PresenceWake};
+    let plugin = yapfast_plugin_api::PluginId::parse("com.example.idle").expect("an id");
+    let mut app = connected();
+    app.state.plugin_slots = Some(Box::new(Slots::new(vec![PluginName {
+        id: plugin.to_string(),
+        name: "Idle".into(),
+    }])));
+    let told = |effects: &[Effect]| -> Vec<(Option<u64>, bool, Option<u64>)> {
+        effects
+            .iter()
+            .filter_map(|effect| match effect {
+                Effect::Backend(Command::Discord(DiscordCommand::Inactive {
+                    since,
+                    show_idle,
+                    idle_after_ms,
+                })) => Some((*since, *show_idle, *idle_after_ms)),
+                _ => None,
+            })
+            .collect()
+    };
+    let away = |app: &mut Application, since: Option<u64>| {
+        app.dispatch(Action::Inactive {
+            since,
+            show_idle: true,
+        })
+    };
+    // Yapfast's own: the window's word goes to Discord as it is.
+    assert_eq!(told(&away(&mut app, Some(10))), [(Some(10), true, None)]);
+    assert_eq!(app.state.away_since, Some(10));
+    // Idle at two minutes, and stay: Discord hears the absence again under
+    // the options at once.
+    let (effects, answer) = app.plugins_more_call(
+        &plugin,
+        MoreCall::PresenceIdleOptions(PresenceIdleOptions {
+            after_minutes: Some(2),
+            stay: true,
+        }),
+    );
+    assert!(matches!(answer, HostReturn::Ok(_)));
+    assert_eq!(told(&effects), [(Some(10), true, Some(120_000))]);
+    // The person is back: `stay` keeps the absence Discord was told.
+    assert_eq!(
+        told(&away(&mut app, None)),
+        [(Some(10), true, Some(120_000))],
+        "kept past the return"
+    );
+    assert_eq!(app.state.away_since, Some(10));
+    // `presence.wake` lets it go: Discord hears what the window last said.
+    let (effects, answer) = app.plugins_more_call(&plugin, MoreCall::PresenceWake(PresenceWake {}));
+    assert!(matches!(answer, HostReturn::Ok(_)));
+    assert_eq!(told(&effects), [(None, true, Some(120_000))]);
+    assert_eq!(app.state.away_since, None);
+    // Away again, then the options taken back: Yapfast's own, the absence
+    // as the window reports it.
+    let _ = away(&mut app, Some(20));
+    let (effects, _) = app.plugins_more_call(
+        &plugin,
+        MoreCall::PresenceIdleOptions(PresenceIdleOptions::default()),
+    );
+    assert_eq!(told(&effects), [(Some(20), true, None)]);
+    assert_eq!(told(&away(&mut app, None)), [(None, true, None)]);
+    assert!(app.plugin_idle_options().is_none());
+}
+
+#[test]
 fn a_plugin_hides_parts_and_sets_colours_while_it_runs() {
     use crate::plugins::bridge::more_calls::MoreCall;
     use crate::plugins::slots::Slots;

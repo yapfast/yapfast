@@ -1302,6 +1302,11 @@ impl Slots {
         self.prefs.links(&self.off_here)
     }
 
+    /// How the account goes idle, as a plugin asked (`presence.idle_options`).
+    pub fn idle_options(&self) -> Option<crate::prefs::IdleOptions> {
+        self.prefs.idle(&self.off_here)
+    }
+
     /// The parts of the window plugins hide while they run
     /// (`ui.hide_parts`), each with its plugin's id.
     pub fn hidden_parts(&self) -> Vec<(crate::ui::Part, String)> {
