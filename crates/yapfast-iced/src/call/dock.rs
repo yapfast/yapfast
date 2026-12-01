@@ -419,7 +419,8 @@ fn sharing_line<'a>(
 const LISTED: usize = 8;
 
 /// Who else is in the call, under the dock's status: the first eight and
-/// how many more. As in Discord's panel, this account isn't listed, and
+/// how many more. The named list is Yapfast's own (Discord's panel has only
+/// an opt-in row of faces); like that row it leaves this account out, and
 /// alone in the call there's no list.
 fn people<'a>(ctx: crate::ctx::Ctx<'a>, voice: &'a voice::State) -> Option<Element<'a, Message>> {
     let room = voice.room.as_deref()?;
