@@ -36,6 +36,9 @@ use crate::{
 
 /// The bar's height, which moves the window's content down.
 pub const HEIGHT: f32 = 32.0;
+/// The bar Yapfast draws without Discord's parts: the window's buttons
+/// alone, 22 px tall as Discord's Windows frame was before its 2025 bar.
+pub const SLIM: f32 = 22.0;
 
 /// A caption button's width, and its glyph's size: Discord's frame draws
 /// them as 1 px strokes in a 10 px square.
@@ -331,13 +334,38 @@ pub fn fit_window(app: &mut App) {
 }
 
 /// The room the title bar takes at the window's top: Yapfast's own, or
-/// Discord's bar under the desktop's.
+/// Discord's bar under the desktop's. Yapfast's own without Discord's
+/// parts keeps only the window's buttons, in a slim bar.
 pub fn bar_height(app: &App) -> f32 {
-    if (app.shell.own_title_bar || app.shell.bar_under_frame) && !full_screen(app) {
+    if full_screen(app) {
+        0.0
+    } else if discord_parts(app) {
         HEIGHT
+    } else if app.shell.own_title_bar {
+        SLIM
     } else {
         0.0
     }
+}
+
+/// Whether the bar holds Discord's parts (Back, Forward, the place, the
+/// Inbox and Help), as Appearance's "Show Discord's bar" has it: in
+/// Yapfast's own title bar or under the desktop's. Off, the Inbox and
+/// Help are in the conversation's header ([`header_tools`]).
+pub fn discord_parts(app: &App) -> bool {
+    if app.shell.own_title_bar {
+        app.layout.discord_bar.unwrap_or(true)
+    } else {
+        app.shell.bar_under_frame
+    }
+}
+
+/// Whether the conversation's header holds the Inbox and Help, as
+/// Discord's header did before its bar: while the bar leaves them out, and
+/// lit while the inbox is open; None while the bar holds them.
+pub fn header_tools(app: &App) -> Option<bool> {
+    (!discord_parts(app) && !full_screen(app) && crate::signin::workspace(app))
+        .then_some(app.inbox.is_some())
 }
 
 /// Something full screen covers the window and the bar, or the window
@@ -490,14 +518,12 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
     }
 }
 
-/// Appearance's "Show Discord's bar under it": under the desktop's title
-/// bar, Discord's bar shows or goes, and the content takes its room. Its
-/// Inbox closes with it.
-pub fn show_under_frame(app: &mut App, on: bool) {
+/// Appearance's "Show Discord's bar": under the desktop's title bar
+/// Discord's bar shows or goes, and in Yapfast's own its parts do, the
+/// window's buttons staying; the content takes the room. The Inbox and
+/// Help move to the conversation's header and back, the inbox staying open.
+pub fn show_discord_bar(app: &mut App, on: bool) {
     app.shell.bar_under_frame = on;
-    if !on && !app.shell.own_title_bar {
-        app.inbox = None;
-    }
     fit_window(app);
 }
 
@@ -835,9 +861,11 @@ pub fn inbox_sync(app: &mut App) {
 /// The bar across the window's top: Yapfast's frame, or Discord's bar
 /// under the desktop's.
 pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
-    if bar_height(app) == 0.0 {
+    let height = bar_height(app);
+    if height == 0.0 {
         return None;
     }
+    let discord = discord_parts(app);
     let theme = &app.theme;
     let workspace = crate::signin::workspace(app);
     let state = app.client.state();
@@ -899,7 +927,7 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
     })
     .align_y(Alignment::Center);
     let mut right = row![].align_y(Alignment::Center);
-    if workspace {
+    if workspace && discord {
         right = right.push(
             row![
                 bar_button(
@@ -937,6 +965,7 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
                 Icon::CaptionMin,
                 Event::Minimize,
                 false,
+                height,
             ))
             .push(caption_button(
                 app,
@@ -947,8 +976,15 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
                 },
                 Event::Maximize,
                 false,
+                height,
             ))
-            .push(caption_button(app, Icon::CaptionClose, Event::Close, true));
+            .push(caption_button(
+                app,
+                Icon::CaptionClose,
+                Event::Close,
+                true,
+                height,
+            ));
     } else if workspace {
         right = right.padding(iced::Padding {
             right: 4.0,
@@ -959,7 +995,7 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
     // moves are messages only once pressed: a pointer passing over it
     // sends none.
     let ground: Element<'_, Message> = if framed {
-        let mut ground = mouse_area(container(Space::new()).width(Length::Fill).height(HEIGHT))
+        let mut ground = mouse_area(container(Space::new()).width(Length::Fill).height(height))
             .interaction(Interaction::Idle)
             .on_press(Message::Bar(Event::Press))
             .on_release(Message::Bar(Event::Release))
@@ -971,25 +1007,34 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
     } else {
         container(Space::new())
             .width(Length::Fill)
-            .height(HEIGHT)
+            .height(height)
             .into()
     };
     let rail = theme.rail;
-    let bar = stack![
-        ground,
-        container(middle)
-            .center_x(Length::Fill)
-            .height(HEIGHT)
-            .align_y(Alignment::Center)
-            .padding([0, 230]),
-        row![left, Space::new().width(Length::Fill), right]
-            .height(HEIGHT)
-            .align_y(Alignment::Center),
-    ];
+    let bar = if discord {
+        stack![
+            ground,
+            container(middle)
+                .center_x(Length::Fill)
+                .height(height)
+                .align_y(Alignment::Center)
+                .padding([0, 230]),
+            row![left, Space::new().width(Length::Fill), right]
+                .height(height)
+                .align_y(Alignment::Center),
+        ]
+    } else {
+        stack![
+            ground,
+            row![Space::new().width(Length::Fill), right]
+                .height(height)
+                .align_y(Alignment::Center),
+        ]
+    };
     Some(
         container(bar)
             .width(Length::Fill)
-            .height(HEIGHT)
+            .height(height)
             .style(move |_| crate::style::fill(rail))
             .into(),
     )
@@ -1076,7 +1121,13 @@ fn bar_button<'a>(
 /// The window's minimize, maximize and close: close lights red. The three
 /// sit 2 px nearer the edge than their 36 px boxes put them, as Discord's
 /// do, so the close box is 2 px narrower and its glyph keeps its place.
-fn caption_button(app: &App, icon: Icon, event: Event, close: bool) -> Element<'_, Message> {
+fn caption_button(
+    app: &App,
+    icon: Icon,
+    event: Event,
+    close: bool,
+    height: f32,
+) -> Element<'_, Message> {
     let theme = &app.theme;
     let size = CAPTION_GLYPH as f32;
     let base = app
@@ -1106,7 +1157,7 @@ fn caption_button(app: &App, icon: Icon, event: Event, close: bool) -> Element<'
     }))
     .padding(0)
     .width(width)
-    .height(HEIGHT)
+    .height(height)
     .on_press(Message::Bar(event))
     .style(lit_style(None, lit, 0.0))
     .into()
@@ -1178,10 +1229,12 @@ pub fn resize_edges(app: &App) -> Option<Element<'_, Message>> {
     Some(column![top, sides, bottom].into())
 }
 
-/// Whether the inbox popout shows: open, under Yapfast's own bar, over the
-/// workspace.
+/// Whether the inbox popout shows: open, under its button in the bar or in
+/// the conversation's header, over the workspace.
 pub fn inbox_shown(app: &App) -> bool {
-    app.inbox.is_some() && bar_height(app) > 0.0 && crate::signin::workspace(app)
+    app.inbox.is_some()
+        && (bar_height(app) > 0.0 && discord_parts(app) || header_tools(app).is_some())
+        && crate::signin::workspace(app)
 }
 
 /// The inbox popout under the bar's Inbox button, as Discord's: 440 px
@@ -1194,6 +1247,13 @@ pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
     if !inbox_shown(app) {
         return None;
     }
+    // Its button in the conversation's header, rather than in the bar,
+    // puts it the header's height lower.
+    let header = if header_tools(app).is_some() {
+        crate::header::HEIGHT
+    } else {
+        0.0
+    };
     let theme = &app.theme;
     let tab = |label: &'static str, which: Tab, width: f32| -> Element<'_, Message> {
         let selected = inbox.tab == which;
@@ -1336,11 +1396,15 @@ pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
     ])
     .width(INBOX_WIDTH)
     // `window` is the room under the bar already: the panel starts 4 px
-    // under it and stops 12 px over the window's foot.
-    .height((app.window.height - 4.0 - 12.0).min(INBOX_MOST))
+    // under its button, in the bar or in the conversation's header, and
+    // stops 12 px over the window's foot.
+    .height((app.window.height - header - 4.0 - 12.0).min(INBOX_MOST))
     .style(move |_| crate::style::surface_panel(theme, "popout", raised, line, 8.0));
     let panel = crate::theme_art::surface(panel, app.ctx(), surface);
-    let at = Point::new(app.window.width - INBOX_WIDTH - 8.0, HEIGHT + 4.0);
+    let at = Point::new(
+        app.window.width - INBOX_WIDTH - 8.0,
+        bar_height(app) + header + 4.0,
+    );
     Some(
         stack![
             controls::outside(Message::Bar(Event::CloseInbox), false),

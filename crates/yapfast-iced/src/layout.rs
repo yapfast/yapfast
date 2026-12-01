@@ -137,8 +137,9 @@ pub struct Layout {
     /// desktop's way decides.
     pub zoom: Option<f32>,
     pub system_title_bar: Option<bool>,
-    /// Under the desktop's title bar, Discord's bar (Back and Forward,
-    /// where you are, Inbox and Help) shows unless turned off.
+    /// Discord's bar (Back and Forward, where you are, Inbox and Help)
+    /// shows unless turned off: under the desktop's title bar, or in
+    /// Yapfast's own, which then keeps only the window's buttons.
     pub discord_bar: Option<bool>,
     /// The window's size, its place and whether it was maximized, for the
     /// next start.
