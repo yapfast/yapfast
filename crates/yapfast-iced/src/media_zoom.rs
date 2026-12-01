@@ -388,15 +388,15 @@ impl StreamZoom {
     pub fn view<'a, M: 'a>(
         self,
         frame: impl Into<iced::Element<'a, M>>,
-        wheel: fn(f32, Vector) -> M,
-        pan: fn(Vector) -> M,
+        wheel: impl Fn(f32, Vector) -> M + 'a,
+        pan: impl Fn(Vector) -> M + 'a,
     ) -> iced::Element<'a, M> {
         Wrap::new(
             frame,
             StreamArea {
                 zoomed: self.zoomed(),
-                wheel,
-                pan,
+                wheel: Box::new(wheel),
+                pan: Box::new(pan),
             },
         )
         .into()
@@ -410,17 +410,17 @@ fn kept_in_tile(offset: Vector, scale: f32) -> Vector {
     Vector::new(offset.x.clamp(-most, most), offset.y.clamp(-most, most))
 }
 
-struct StreamArea<M> {
+struct StreamArea<'a, M> {
     zoomed: bool,
-    wheel: fn(f32, Vector) -> M,
-    pan: fn(Vector) -> M,
+    wheel: Box<dyn Fn(f32, Vector) -> M + 'a>,
+    pan: Box<dyn Fn(Vector) -> M + 'a>,
 }
 
 /// Where the pointer was last while the left button is down on it.
 #[derive(Default)]
 struct Dragged(Option<Point>);
 
-impl<M> Hooks<M> for StreamArea<M> {
+impl<M> Hooks<M> for StreamArea<'_, M> {
     type State = Dragged;
 
     fn update(

@@ -1,97 +1,221 @@
-//! The corner picture in a window of its own, over the others, so a share is
-//! watched beside Yapfast while the call is anywhere: the stream at the size
-//! it comes in, in a window the app's own, its title and icon Yapfast's.
+//! A call's tile popped out into a window of its own, as Discord's client
+//! pops one out from its menu (Pop Out Stream, Pop Out Video, Pop Out
+//! User): the window shows that one tile and nothing else of the call,
+//! named by whose it is, with Stay On Top and Return to Yapfast at its
+//! corner under the pointer and, over a stream, its zoom. The call stays
+//! in Yapfast's window without that tile. The window closes with its
+//! tile (they leave, the stream ends) or the call, or by its Return or its
+//! own close, and the tile is back in the call.
 
 use iced::{
-    Alignment, Background, Color, Element, Length, Padding, Size, Task, gradient,
-    widget::{column, container, pin, row, stack, text},
+    Alignment, Color, Element, Length, Point, Size, Task, Vector,
+    widget::{Space, column, container, row, stack},
     window,
 };
+use yapfast_core::{application::Action, voice::SharePhase};
 
 use crate::{
     app::{App, Message},
-    call::Event,
+    call::{
+        Event, Focus,
+        stage::{self, OWN_SCREEN},
+    },
+    media_zoom::StreamZoom,
     pictures::Icon,
-    tile::NOTE,
+    tile::{self, NOTE, Tile},
 };
 
-/// How wide the window opens, at the share's 16:9.
-pub(crate) const WIDE: f32 = 960.0;
+/// The size a pop-out opens at, as Discord's (854 by 480), and the least
+/// it may be made.
+pub const OPENS: Size = Size::new(854.0, 480.0);
+const LEAST: Size = Size::new(320.0, 180.0);
 
-/// The smallest it may be dragged to, at the same shape.
-const NARROW: f32 = 320.0;
-
-/// How far the picture stands in from the window's edge with the members
-/// under it.
-pub(crate) const MARGIN: f32 = 16.0;
-
-/// How far the window's buttons stand in from its edge, and between them.
-pub(crate) const CORNER: f32 = 12.0;
-/// The window's buttons' side and their glyph's: a size down from the call's
-/// controls, so they read over a picture without covering it.
-pub(crate) const BUTTON: f32 = 44.0;
-pub(crate) const BUTTON_GLYPH: u32 = 19;
-/// The picture's own full screen button, in the picture's corner: a couple of
-/// pixels under the window's own, so it sits lightly on the picture.
-pub(crate) const ON_PICTURE: f32 = 42.0;
-const ON_PICTURE_GLYPH: u32 = 18;
-
-/// A picture in a window of its own: the window, the key of what it shows,
-/// and whether it stays over the others and over the whole screen. It is
-/// Yapfast's window, its title and icon the app's (`App::title`).
+/// A tile in a window of its own.
 pub struct Popout {
     pub id: window::Id,
-    pub key: String,
+    /// The tile it shows, which the call's stage leaves out.
+    pub tile: Focus,
+    /// Kept over other windows (Stay On Top).
     pub on_top: bool,
-    pub full_screen: bool,
+    /// Its stream's zoom, its own.
+    pub zoom: StreamZoom,
+    /// The pointer is over it: its buttons show.
+    pub pointed: bool,
+    /// Its room as last laid out: what its camera's frames are made at,
+    /// and what a menu opened in it is kept inside.
+    pub size: Size,
 }
 
-/// Opens `key`'s picture in a window of its own, over the others, or brings
-/// that window to the front while it shows `key` already.
-pub(super) fn open(app: &mut App, key: String) -> Task<Message> {
-    if let Some(popout) = app.call.popout.as_mut() {
-        if popout.key == key {
-            let id = popout.id;
-            return Task::batch([window::minimize(id, false), window::gain_focus(id)]);
-        }
-        // Another picture takes the window's place, the window as it is:
-        // kept where it stands, over the others and as large as it was.
-        popout.key = key;
-        let id = popout.id;
-        return window::gain_focus(id);
+impl Popout {
+    /// Its room in the window's pixels, as frames are made.
+    pub fn pixels(&self, scale: f32) -> (u32, u32) {
+        let side = |length: f32| ((length * scale).round() as u32).max(2);
+        (side(self.size.width), side(self.size.height))
     }
-    let (id, opened) = window::open(settings(app.window_icon()));
-    app.call.popout = Some(Popout {
-        id,
-        key,
-        on_top: true,
-        full_screen: false,
-    });
-    // Made, it's marked with the app's icon, as Yapfast's own window is.
-    opened.map(|id| Message::Shell(crate::shell::Event::Opened(id)))
 }
 
-/// The picture's window gone: no picture, and no menu that opened in it.
-pub(crate) fn closed(app: &mut App) {
-    let Some(popout) = app.call.popout.take() else {
-        return;
+/// The pop-out showing in window `id`.
+pub fn find(app: &App, id: window::Id) -> Option<&Popout> {
+    app.call.popouts.iter().find(|popout| popout.id == id)
+}
+
+pub(super) fn find_mut(app: &mut App, id: window::Id) -> Option<&mut Popout> {
+    app.call.popouts.iter_mut().find(|popout| popout.id == id)
+}
+
+/// A tile as a menu row's key, and back.
+pub fn key(tile: &Focus) -> String {
+    match tile {
+        Focus::OwnScreen => "own".to_owned(),
+        Focus::Stream(id) => format!("stream:{id}"),
+        Focus::Person(id) => format!("person:{id}"),
+    }
+}
+
+pub fn tile_of_key(key: &str) -> Option<Focus> {
+    if key == "own" {
+        return Some(Focus::OwnScreen);
+    }
+    if let Some(id) = key.strip_prefix("stream:") {
+        return Some(Focus::Stream(id.to_owned()));
+    }
+    key.strip_prefix("person:")
+        .map(|id| Focus::Person(id.to_owned()))
+}
+
+/// The tile menu's row, in Discord's words: a stream's, a camera's, or
+/// someone's without one.
+pub fn pop_out_label(app: &App, tile: &Focus) -> &'static str {
+    match tile {
+        Focus::OwnScreen | Focus::Stream(_) => "Pop Out Stream",
+        Focus::Person(id) => {
+            let filming = app
+                .client
+                .state()
+                .voice
+                .participants
+                .iter()
+                .any(|person| &person.id == id && person.video.is_some());
+            if filming {
+                "Pop Out Video"
+            } else {
+                "Pop Out User"
+            }
+        }
+    }
+}
+
+/// Pops `tile` out into a window of its own, or brings its window forward
+/// if it's out already. Shown large in the call, it no longer is; a
+/// stream not watched is watched, beside any others, as Discord's client
+/// pops a stream out.
+pub(super) fn open(app: &mut App, tile: Focus) -> Task<Message> {
+    if let Some(popout) = app.call.popouts.iter().find(|popout| popout.tile == tile) {
+        return window::gain_focus(popout.id);
+    }
+    if app.call.focus.as_ref() == Some(&tile) {
+        app.call.focus = None;
+        app.call.full = false;
+        app.call.stream_zoom = StreamZoom::default();
+    }
+    let (id, opened) = window::open(window::Settings {
+        size: OPENS,
+        min_size: Some(LEAST),
+        exit_on_close_request: false,
+        icon: app.window_icon(),
+        ..window::Settings::default()
+    });
+    let watch = match &tile {
+        Focus::Stream(user)
+            if !app
+                .client
+                .state()
+                .voice
+                .watching
+                .iter()
+                .any(|watching| &watching.user == user) =>
+        {
+            Some(user.clone())
+        }
+        _ => None,
     };
-    app.call.zoom = crate::call::Zoom::default();
+    app.call.popouts.push(Popout {
+        id,
+        tile,
+        on_top: false,
+        zoom: StreamZoom::default(),
+        pointed: false,
+        size: OPENS,
+    });
+    let opened = opened.map(|id| Message::Shell(crate::shell::Event::Opened(id)));
+    if let Some(user) = watch {
+        app.client.dispatch(Action::WatchAlongside(user));
+        return Task::batch([opened, app.sync()]);
+    }
+    stage::place_videos(app);
+    opened
+}
+
+/// The pop-out's window closed by Yapfast: Return, its close button, or
+/// its tile gone.
+pub(crate) fn close(app: &mut App, id: window::Id) -> Task<Message> {
+    closed(app, id);
+    window::close(id)
+}
+
+/// The pop-out's window gone: its tile back in the call, and a menu open
+/// in it gone too.
+pub(crate) fn closed(app: &mut App, id: window::Id) {
+    let before = app.call.popouts.len();
+    app.call.popouts.retain(|popout| popout.id != id);
+    if app.call.popouts.len() == before {
+        return;
+    }
     if app
         .win
         .menu
         .as_ref()
-        .is_some_and(|menu| menu.window.is_some_and(|(id, _)| id == popout.id))
+        .is_some_and(|menu| menu.window.is_some_and(|(window, _)| window == id))
     {
         app.win.menu = None;
     }
-    // The call is Yapfast's own again, and its frames with it.
-    crate::call::stage::place_videos(app);
+    stage::place_videos(app);
 }
 
-/// The window kept over every other, or let under them.
-pub(super) fn on_top(app: &mut App) -> Task<Message> {
-    let Some(popout) = app.call.popout.as_mut() else {
+/// The pop-outs whose tiles went (they left, their stream ended, the call
+/// did) close, as Discord's do.
+pub(super) fn close_gone(app: &mut App) -> Task<Message> {
+    let mut closing = Vec::new();
+    while let Some(id) = gone(app) {
+        closing.push(close(app, id));
+    }
+    Task::batch(closing)
+}
+
+/// A pop-out whose tile went.
+fn gone(app: &App) -> Option<window::Id> {
+    let voice = &app.client.state().voice;
+    let shows = |tile: &Focus| {
+        voice.active()
+            && match tile {
+                Focus::OwnScreen => voice.sharing.is_some(),
+                Focus::Stream(id) => voice
+                    .participants
+                    .iter()
+                    .any(|person| &person.id == id && person.streaming && !person.local),
+                Focus::Person(id) => voice.participants.iter().any(|person| &person.id == id),
+            }
+    };
+    app.call
+        .popouts
+        .iter()
+        .find(|popout| !shows(&popout.tile))
+        .map(|popout| popout.id)
+}
+
+/// Stay On Top, or Remove From Top.
+pub(super) fn on_top(app: &mut App, id: window::Id) -> Task<Message> {
+    let Some(popout) = find_mut(app, id) else {
         return Task::none();
     };
     popout.on_top = !popout.on_top;
@@ -100,123 +224,41 @@ pub(super) fn on_top(app: &mut App) -> Task<Message> {
     } else {
         window::Level::Normal
     };
-    window::set_level(popout.id, level)
+    window::set_level(id, level)
 }
 
-/// The window over the whole screen, or a window at the share's shape again.
-pub(super) fn full_screen(app: &mut App) -> Task<Message> {
-    let Some(popout) = app.call.popout.as_mut() else {
-        return Task::none();
+/// The window's title, as Discord's: their name, or their stream's.
+pub fn title(app: &App, id: window::Id) -> String {
+    let voice = &app.client.state().voice;
+    let name_of =
+        |found: Option<&yapfast_core::voice::Participant>| found.map(|person| person.user.clone());
+    let named = find(app, id).and_then(|popout| match &popout.tile {
+        Focus::OwnScreen => name_of(voice.participants.iter().find(|person| person.local))
+            .map(|name| format!("{name}'s Stream")),
+        Focus::Stream(user) => name_of(voice.participants.iter().find(|person| &person.id == user))
+            .map(|name| format!("{name}'s Stream")),
+        Focus::Person(user) => name_of(voice.participants.iter().find(|person| &person.id == user)),
+    });
+    named.unwrap_or_else(|| "Yapfast".to_owned())
+}
+
+/// The window's view: its tile filling it, and a menu opened in it.
+pub fn view(app: &App, id: window::Id) -> Element<'_, Message> {
+    let Some(popout) = find(app, id) else {
+        return Space::new().into();
     };
-    popout.full_screen = !popout.full_screen;
-    let mode = if popout.full_screen {
-        window::Mode::Fullscreen
-    } else {
-        window::Mode::Windowed
-    };
-    window::set_mode(popout.id, mode)
-}
-
-/// The window as Yapfast makes it: the share's shape, over every other
-/// window, closed by Yapfast so the picture's going is its own, and marked
-/// with the app's own `icon`.
-fn settings(icon: Option<window::Icon>) -> window::Settings {
-    window::Settings {
-        size: Size::new(WIDE, WIDE * 9.0 / 16.0),
-        min_size: Some(Size::new(NARROW, NARROW * 9.0 / 16.0)),
-        level: window::Level::AlwaysOnTop,
-        exit_on_close_request: false,
-        icon,
-        ..window::Settings::default()
-    }
-}
-
-/// The window's view: the picture over the whole window, the call's controls
-/// over its foot while the pointer is on it; or, with the members shown, the
-/// picture standing in on the call's ground with the members' block under it,
-/// sliding in and out as the chevron is pressed; a note once the share has
-/// ended and its frames are gone.
-pub fn view(app: &App) -> Element<'_, Message> {
-    // The room it has, which a menu it opens is kept inside.
-    iced::widget::responsive(move |size| {
-        app.call.popout_room.set(Some(size));
-        drawn(app)
-    })
-    .into()
-}
-
-/// What the window draws, in the room it has.
-fn drawn(app: &App) -> Element<'_, Message> {
-    let revealed = crate::call::popout_revealed(app);
-    let ground = app.theme.stage;
-    // The ground comes up as the block does: black while the picture is the
-    // whole window, the call's own once it stands in.
-    let floor = mix(Color::BLACK, ground, revealed);
-    let corners = (revealed > 0.0).then(|| (crate::tile::RADIUS as u32, crate::theme::rgb(floor)));
-    // Its room here is where its frames are made, and with the members shown
-    // it carries the picture's own button at its corner; over the whole
-    // window both buttons sit in the window's corner, the pin first.
-    let shown = revealed > 0.0;
-    let picture: Element<'_, Message> = iced::widget::responsive(move |size| {
-        app.call.popout_seen.set(Some(size));
-        demo(app, size, floor, corners, shown)
-    })
-    .into();
-    let body: Element<'_, Message> = if revealed <= 0.0 {
-        let foot = crate::call::stage::members_block(app, false);
-        over(picture, with_corner(app, foot))
-    } else {
-        let block = crate::call::stage::members_block(app, true);
-        let tallest = crate::call::stage::members_block_height(app, true);
-        column![
-            container(picture).padding(MARGIN * revealed),
-            // The block rises from the window's foot, cut to what has come up:
-            // its own height kept, so the foot stays put and the top slides.
-            container(
-                stack![
-                    pin(container(block)
-                        .padding(Padding {
-                            left: MARGIN,
-                            right: MARGIN,
-                            ..Padding::ZERO
-                        })
-                        .height(Length::Fixed(tallest)))
-                    .y(tallest * revealed - tallest)
-                ]
-                .width(Length::Fill)
-                .height(Length::Fixed(tallest * revealed))
-            )
-            .width(Length::Fill)
-            .height(Length::Fixed(tallest * revealed))
-            .clip(true),
-        ]
-        .into()
-    };
-    // With the members shown the pin stands at the window's corner, the
-    // picture's own button over the picture; over the whole window both are
-    // under the pointer, as the controls are, and drawn there (`with_corner`).
+    let tile = iced::widget::responsive(move |size| tile_view(app, popout, size));
+    let tile = iced::widget::sensor(tile)
+        .on_show(move |size| Message::Call(Event::PopoutResized(id, size)))
+        .on_resize(move |size| Message::Call(Event::PopoutResized(id, size)));
     let mut layers = stack![
-        container(body)
+        container(tile)
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(move |_| crate::style::fill(floor))
+            .style(|_| crate::style::fill(Color::BLACK))
     ];
-    if revealed > 0.0 {
-        layers = layers.push(
-            container(row![keep_on_top(app)].spacing(CORNER))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .align_x(Alignment::End)
-                .align_y(Alignment::End)
-                .padding(CORNER),
-        );
-    }
-    // A tile's menu opens here, over the picture it was pressed on, and
-    // nowhere in Yapfast's own window.
     if let Some(menu) = app.win.menu.as_ref()
-        && menu
-            .window
-            .is_some_and(|(id, _)| Some(id) == app.call.popout.as_ref().map(|popout| popout.id))
+        && menu.window.is_some_and(|(window, _)| window == id)
         && let Some(menu) = crate::menus::view(menu, app.ctx())
     {
         layers = layers
@@ -229,182 +271,171 @@ fn drawn(app: &App) -> Element<'_, Message> {
     layers.width(Length::Fill).height(Length::Fill).into()
 }
 
-/// The button that puts the window over the whole screen, or a window again,
-/// with the icon of what it does next, at `side` px across.
-fn over_screen<'a>(app: &'a App, side: f32, glyph: u32) -> Element<'a, Message> {
-    let (icon, label) = if app
-        .call
-        .popout
-        .as_ref()
-        .is_some_and(|popout| popout.full_screen)
-    {
-        (Icon::Minimize, "Exit full screen")
-    } else {
-        (Icon::Maximize, "Full screen")
-    };
-    window_button(app, icon, label, Event::PopoutFull, side, glyph)
-}
-
-/// The pin that keeps the window over every other, over it, or lets them
-/// cover it.
-fn keep_on_top<'a>(app: &'a App) -> Element<'a, Message> {
-    let (icon, label) = if app.call.popout.as_ref().is_some_and(|popout| popout.on_top) {
-        (Icon::Pin, "Keep over other windows")
-    } else {
-        (Icon::PinOff, "Let other windows over")
-    };
-    window_button(app, icon, label, Event::PopoutOnTop, BUTTON, BUTTON_GLYPH)
-}
-
-/// A window's own button, as the call's controls under it and a size down:
-/// round, on the theme's raised ground, its icon in the theme's own ink.
-fn window_button<'a>(
-    app: &'a App,
-    icon: Icon,
-    label: &'a str,
-    event: Event,
-    side: f32,
-    glyph: u32,
-) -> Element<'a, Message> {
+/// The tile at `size`, the window's room: as the stage's, square to the
+/// window's edges.
+fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Message> {
     let theme = &app.theme;
-    crate::controls::round_button_of(
-        app.look().glyph(icon, glyph, theme.text),
-        label,
-        theme.raised,
-        side,
-        theme,
-        Some(Message::Call(event)),
+    let look = app.look();
+    let voice = &app.client.state().voice;
+    let id = popout.id;
+    let person_of = |user: &str| voice.participants.iter().find(|person| person.id == user);
+    // A stream's picture, closer with the wheel.
+    let stream = |key: &str| {
+        let framed = stage::zoomed_frame(app, key, None, popout.zoom)?;
+        Some(popout.zoom.view(
+            framed,
+            move |notches, at| Message::Call(Event::PopoutZoom(id, notches, at)),
+            move |by: Vector| Message::Call(Event::PopoutPan(id, by)),
+        ))
+    };
+    let mut viewers = None;
+    let mut on_press = None;
+    let (tile, right) = match &popout.tile {
+        Focus::OwnScreen => {
+            let sharing = voice.sharing.as_ref();
+            let live = sharing.is_some_and(|sharing| sharing.phase == SharePhase::Live);
+            let status = stage::share_status(voice);
+            let framed = stream(OWN_SCREEN);
+            let note = (!live && framed.is_some()).then_some(status);
+            viewers =
+                sharing.and_then(|sharing| stage::stream_viewers(app, &sharing.viewers, None));
+            let content =
+                framed.unwrap_or_else(|| tile::note(look, Some(Icon::ScreenShare), status));
+            let local = voice.participants.iter().find(|person| person.local);
+            (
+                Tile::new(size, content, Some(Color::BLACK)).chip(tile::chip(
+                    look,
+                    Vec::new(),
+                    "Your screen",
+                    live,
+                    note,
+                )),
+                local.map(|person| person.id.clone()),
+            )
+        }
+        Focus::Stream(user) => {
+            let name = person_of(user).map_or("", |person| person.user.as_str());
+            let content = match voice
+                .watching
+                .iter()
+                .find(|watching| &watching.user == user)
+            {
+                Some(watching) => {
+                    viewers = stage::stream_viewers(app, &watching.viewers, Some(&watching.user));
+                    stream(&stage::stream_key(user))
+                        .unwrap_or_else(|| tile::note(look, None, stage::watch_status(watching)))
+                }
+                // Not watched (stopped elsewhere): a click watches it, as
+                // Discord's pop-out does.
+                None => {
+                    on_press = Some(Message::Call(Event::WatchAlongside(user.clone())));
+                    container(
+                        column![
+                            look.glyph(Icon::ScreenShare, 30, NOTE),
+                            tile::pill("Watch Stream", theme.danger, theme.on_danger),
+                        ]
+                        .spacing(10)
+                        .align_x(Alignment::Center),
+                    )
+                    .center(Length::Fill)
+                    .into()
+                }
+            };
+            (
+                Tile::new(size, content, Some(Color::BLACK)).chip(tile::chip(
+                    look,
+                    vec![(Icon::ScreenShare, Color::WHITE)],
+                    name,
+                    true,
+                    None,
+                )),
+                Some(user.clone()),
+            )
+        }
+        Focus::Person(user) => {
+            let Some(person) = person_of(user) else {
+                return Space::new().into();
+            };
+            let filmed = person
+                .video
+                .as_ref()
+                .and_then(|_| stage::frame(app, &person.id, None));
+            let (content, ground) = match filmed {
+                Some(filmed) => (filmed, Color::BLACK),
+                None => {
+                    let side = (size.height * 0.3).clamp(40.0, 160.0).round();
+                    let opacity = if person.connected { 1.0 } else { 0.5 };
+                    let avatar = app.ctx().avatar(
+                        person.avatar.as_deref(),
+                        &person.user,
+                        side,
+                        side / 2.0,
+                        opacity,
+                    );
+                    (container(avatar).center(Length::Fill).into(), theme.raised)
+                }
+            };
+            let mut marks = Vec::new();
+            if person.speaking_blocked || (person.muted && !person.deafened) {
+                marks.push((Icon::MicOff, theme.danger));
+            }
+            if person.deafened {
+                marks.push((Icon::HeadphoneOff, theme.danger));
+            }
+            let said = stage::status(person);
+            let note =
+                (!matches!(said, "Muted" | "Deafened" | "Speaking" | "Listening")).then_some(said);
+            (
+                Tile::new(size, content, Some(ground))
+                    .ring(stage::speaking(person).then_some(theme.live))
+                    .chip(tile::chip_in(
+                        look,
+                        marks,
+                        &person.user,
+                        stage::call_name_font(app, &person.person),
+                        false,
+                        note,
+                    )),
+                Some(person.id.clone()),
+            )
+        }
+    };
+    let mut tile = tile.square();
+    if let Some(viewers) = viewers {
+        tile = tile.top_right(viewers);
+    }
+    // Under the pointer, as Discord's: Stay On Top and Return.
+    if popout.pointed {
+        let (icon, label) = if popout.on_top {
+            (Icon::PinOff, "Remove From Top")
+        } else {
+            (Icon::Pin, "Stay On Top")
+        };
+        tile = tile.top_right(
+            row![
+                tile::glass_button(look, icon, label, Message::Call(Event::PopoutOnTop(id))),
+                tile::glass_button(
+                    look,
+                    Icon::WindowReturn,
+                    "Return to Yapfast",
+                    Message::Call(Event::PopoutReturn(id)),
+                ),
+            ]
+            .spacing(8)
+            .into(),
+        );
+    }
+    if let (Some(user), Some(room)) = (right, voice.room.clone()) {
+        tile = tile.on_right(move |at: Point| {
+            Message::Call(Event::PopoutMenu(id, room.clone(), user.clone(), at))
+        });
+    }
+    if let Some(on_press) = on_press {
+        tile = tile.on_press(on_press);
+    }
+    tile.on_point(
+        Message::Call(Event::PopoutPoint(id, true)),
+        Message::Call(Event::PopoutPoint(id, false)),
     )
-}
-
-/// The members' block over the picture's foot with the window's buttons at
-/// its corner, both under the pointer while the picture is the whole window.
-fn with_corner<'a>(app: &'a App, block: Element<'a, Message>) -> Element<'a, Message> {
-    let mut layers = stack![
-        container(block)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_y(Alignment::End),
-        container(row![keep_on_top(app), over_screen(app, BUTTON, BUTTON_GLYPH)].spacing(CORNER))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_x(Alignment::End)
-            .align_y(Alignment::End)
-            .padding(CORNER)
-    ];
-    // The zoom bar says how close the picture has come, at the other corner
-    // of the window, while it has come closer than its room.
-    if let Some(bar) = crate::call::stage::zoom_bar(app) {
-        layers = layers.push(
-            container(bar)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .align_x(Alignment::Start)
-                .align_y(Alignment::End)
-                .padding(CORNER),
-        );
-    }
-    layers.width(Length::Fill).height(Length::Fill).into()
-}
-
-/// The picture over the whole window, the members' chevron and the call's
-/// controls over its foot while the pointer is on it, over a shade as the
-/// corner card's own.
-fn over<'a>(picture: Element<'a, Message>, foot: Element<'a, Message>) -> Element<'a, Message> {
-    let shade = Background::Gradient(
-        gradient::Linear::new(std::f32::consts::PI)
-            .add_stop(0.58, Color::TRANSPARENT)
-            .add_stop(1.0, Color::from_rgba(0.0, 0.0, 0.0, 0.6))
-            .into(),
-    );
-    // Its foot flush with the window's, the controls' own inset from it.
-    let foot: Element<'a, Message> = container(foot)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .align_y(Alignment::End)
-        .into();
-    crate::widgets::Hover::new(picture, foot)
-        .shade(shade)
-        .into()
-}
-
-/// What the window shows: the picture fitted in `ground`, its corners cut
-/// round on the colour `corners` names, or the note once the share is gone;
-/// with the members shown, the picture's own full screen button in the room
-/// `size` leaves it, at its bottom right corner. It's the wheel's to bring
-/// closer, about the pointer.
-fn demo<'a>(
-    app: &'a App,
-    size: Size,
-    ground: Color,
-    corners: Option<(u32, u32)>,
-    button: bool,
-) -> Element<'a, Message> {
-    use crate::call::stage::{fitted_in, frame_zoom, wheeled};
-
-    let Some(popout) = app.call.popout.as_ref() else {
-        return ended();
-    };
-    // Its size here, which the wheel turns it about.
-    let fitted = fitted_in(app, &popout.key, size);
-    app.call.zoom_seen.set(Some((size, fitted)));
-    // The note once the share has ended, and the window's button still. Cut
-    // at its room: brought closer the frame is drawn larger than that, and
-    // no further than it.
-    // A stream or the share comes closer; a camera doesn't, as in Discord.
-    let stream = popout.key.starts_with("stream:") || popout.key == crate::call::stage::OWN_SCREEN;
-    let picture = if stream {
-        frame_zoom(app, &popout.key, corners, ground).map(wheeled)
-    } else {
-        crate::call::stage::frame_in(app, &popout.key, corners, ground)
-    };
-    let picture: Element<'_, Message> = match picture {
-        Some(picture) => container(picture)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .clip(true)
-            .into(),
-        None => ended(),
-    };
-    if !button {
-        return picture;
-    }
-    // Where the picture itself stands in its room, the bars about it left
-    // out: its corner is where its button goes, `CORNER` in from it.
-    let left = ((size.width - fitted.width) / 2.0).max(0.0);
-    let top = ((size.height - fitted.height) / 2.0).max(0.0);
-    let mut layers = stack![
-        picture,
-        pin(over_screen(app, ON_PICTURE, ON_PICTURE_GLYPH))
-            .x(left + fitted.width - CORNER - ON_PICTURE)
-            .y(top + fitted.height - CORNER - ON_PICTURE)
-    ];
-    // How far the wheel has brought it closer, at the picture's own bottom
-    // left corner, while it has come closer.
-    if let Some(bar) = crate::call::stage::zoom_bar(app) {
-        layers = layers.push(
-            pin(bar)
-                .x(left + CORNER)
-                .y(top + fitted.height - CORNER - crate::call::stage::ZOOM_BAR),
-        );
-    }
-    layers.width(Length::Fill).height(Length::Fill).into()
-}
-
-/// `to`'s share of `from`: the ground a picture stands on as its window's
-/// members come up.
-fn mix(from: Color, to: Color, t: f32) -> Color {
-    Color {
-        r: from.r + (to.r - from.r) * t,
-        g: from.g + (to.g - from.g) * t,
-        b: from.b + (to.b - from.b) * t,
-        a: from.a + (to.a - from.a) * t,
-    }
-}
-
-/// What the window says once the share has ended and its frames are gone.
-fn ended<'a>() -> Element<'a, Message> {
-    container(text("The share ended").size(14).color(NOTE))
-        .center(Length::Fill)
-        .into()
+    .into()
 }

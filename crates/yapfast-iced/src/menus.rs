@@ -84,8 +84,8 @@ pub struct Menu {
     /// How wide its rows need it, and each row's submenu, measured once
     /// as it first shows: the words don't change while it's open.
     pub fits: std::cell::OnceCell<Vec<f32>>,
-    /// The window of its own it shows in, and that window's room, for a menu
-    /// opened from a picture's window's tile; none in Yapfast's own.
+    /// The window it shows in and that window's room, for a menu opened
+    /// in a call's pop-out (`call::popout`); none in Yapfast's own.
     pub window: Option<(iced::window::Id, Size)>,
 }
 
@@ -247,6 +247,9 @@ pub enum MenuAct {
     NotifyServer(yapfast_core::chat::NotificationChange),
     /// A box of the inbox's Mentions filter, by its row's `key`.
     MentionsFilter,
+    /// A call tile popped out into a window of its own, the tile by its
+    /// row's `key` (`call::popout::key`).
+    PopOut,
 }
 
 #[derive(Clone)]
@@ -915,6 +918,13 @@ fn carry_out(app: &mut App, row: &MenuRow, ticked: Option<bool>, stays: bool) ->
             }
             focus
         }
+        MenuAct::PopOut => match crate::call::popout::tile_of_key(&row.key) {
+            Some(tile) => Task::batch([
+                focus,
+                crate::call::update(app, crate::call::Event::PopOut(tile)),
+            ]),
+            None => focus,
+        },
         act => {
             let item = menu.item.clone().unwrap_or_default();
             self::act(app, act, item, menu.at, menu.place)
@@ -1076,6 +1086,7 @@ pub fn act(
         | MenuAct::CloseFolders
         | MenuAct::NotifyServer(_)
         | MenuAct::MentionsFilter
+        | MenuAct::PopOut
         | MenuAct::Notify(_)
         | MenuAct::MuteDm(_)
         | MenuAct::ShowAll

@@ -8,7 +8,7 @@
 
 use iced::{
     Alignment, Background, Color, Element, Length, Padding, Point, Rectangle, Size, gradient,
-    widget::{Space, column, container, mouse_area, pin, row, stack, text},
+    widget::{Space, column, container, mouse_area, pin, stack, text},
 };
 use yapfast_core::voice::SharePhase;
 
@@ -158,8 +158,8 @@ pub(super) fn resize_to(app: &mut App, at: Point) {
 }
 
 /// The grip let go: the picture settles on the nearest 40 px within 200
-/// and 960 and the window's room, as Discord's does; that width is kept for the
-/// next window, and the frames the picture shows are made at it.
+/// and 960 and the window's room, as Discord's does; that width is kept
+/// for the next window, and the frames the picture shows are made at it.
 pub(super) fn let_go(app: &mut App) {
     let dragged = corner_size(app).width;
     app.call.resize = None;
@@ -219,9 +219,6 @@ pub fn corner_view(app: &App) -> Option<Element<'_, Message>> {
             )
         }
     };
-    // The picture the window of its own shows, kept before its title takes
-    // it.
-    let popout = key.clone();
     let theme = &app.theme;
     // Round on the chat behind it, as a tile on the stage is on its ground:
     // the picture is drawn square to its corners, and would spill past them
@@ -282,29 +279,21 @@ pub fn corner_view(app: &App) -> Option<Element<'_, Message>> {
         .y(size.height - 34.0)
     ];
     over = over.width(size.width).height(size.height);
-    // Out into a window of its own, and its stop.
-    let mut buttons = row![].spacing(6).push(tile::glass_button(
-        app.look(),
-        Icon::Link,
-        "Open in a window",
-        Message::Call(Event::PopOut(popout)),
-    ));
     if let Some((icon, label, event)) = stop {
-        buttons = buttons.push(tile::glass_button(
-            app.look(),
-            icon,
-            label,
-            Message::Call(event),
-        ));
-    }
-    over = over.push(
-        container(buttons)
+        over = over.push(
+            container(tile::glass_button(
+                app.look(),
+                icon,
+                label,
+                Message::Call(event),
+            ))
             .padding(8)
             .width(Length::Fill)
             .height(Length::Fill)
             .align_x(Alignment::End)
             .align_y(Alignment::End),
-    );
+        );
+    }
     let dragging = app.call.drag.is_some() || app.call.resize.is_some();
     let face: Element<'_, Message> = if dragging {
         base.into()
