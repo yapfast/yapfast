@@ -326,7 +326,7 @@ const DOWNLOADS: usize = 8;
 impl Api {
     pub fn new(token: String) -> Result<Self> {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        let http = Client::builder()
+        let http = crate::net::with_proxy(Client::builder())
             .user_agent(client::user_agent())
             .cookie_provider(crate::cookies::jar())
             .connect_timeout(std::time::Duration::from_secs(15))
@@ -572,6 +572,17 @@ impl Api {
         }
     }
 
+    /// Up to `limit` of a channel's messages right after `after`, newest
+    /// first, as the inbox's unread messages take them: no read
+    /// acknowledgement goes with them.
+    pub async fn after(&self, channel: &str, after: &str, limit: usize) -> Result<Vec<Value>> {
+        let path = format!("/channels/{channel}/messages?limit={limit}&after={after}");
+        match self.json(self.request(Method::GET, &path)).await? {
+            Value::Array(messages) => Ok(messages),
+            _ => bail!("could not understand Discord's answer"),
+        }
+    }
+
     /// A message of a channel, or none once it's gone. User accounts can't
     /// ask for one message by its id, so this asks as Discord's client does,
     /// for the one around it, which is another message when it's gone.
@@ -616,22 +627,7 @@ impl Api {
         if !uploads.is_empty() {
             body["attachments"] = attachments(uploads);
         }
-        if let Some(reply) = options.reply {
-            body["message_reference"] = json!({
-                "guild_id": guild,
-                "channel_id": channel,
-                "message_id": reply,
-                "type": 0,
-            });
-            // As Discord's client asks for a reply with its mention off:
-            // everyone the text mentions, but not the author replied to.
-            if !options.ping_reply {
-                body["allowed_mentions"] = json!({
-                    "parse": ["users", "roles", "everyone"],
-                    "replied_user": false,
-                });
-            }
-        }
+        reply_to(&mut body, guild, channel, &options);
         let path = format!("/channels/{channel}/messages");
         self.json(with_json(self.request(Method::POST, &path), &body))
             .await
@@ -647,10 +643,18 @@ impl Api {
     }
 
     /// Posts a sticker, a message with nothing else, as Discord's client
-    /// does when a sticker is clicked in its picker.
-    pub async fn send_sticker(&self, channel: &str, sticker: &str, nonce: &str) -> Result<Value> {
-        let mut body = message_body("", nonce);
+    /// does when a sticker is clicked in its picker: as a reply when
+    /// `options` names one, as its composer's send does.
+    pub async fn send_sticker(
+        &self,
+        guild: Option<&str>,
+        channel: &str,
+        sticker: &str,
+        options: Sending<'_>,
+    ) -> Result<Value> {
+        let mut body = message_body("", options.nonce);
         body["sticker_ids"] = json!([sticker]);
+        reply_to(&mut body, guild, channel, &options);
         let path = format!("/channels/{channel}/messages");
         self.json(with_json(self.request(Method::POST, &path), &body))
             .await
@@ -2152,6 +2156,15 @@ impl Api {
         self.json(request).await
     }
 
+    /// Voice regions offered globally or for a particular guild.
+    pub async fn voice_regions(&self, guild: Option<&str>) -> Result<Value> {
+        let path = guild.map_or_else(
+            || "/voice/regions".to_owned(),
+            |guild| format!("/guilds/{guild}/regions"),
+        );
+        self.json(self.request(Method::GET, &path)).await
+    }
+
     /// A channel object, as `GET /channels/{id}` gives it.
     pub async fn channel(&self, channel: &str) -> Result<Value> {
         let path = format!("/channels/{channel}");
@@ -2214,6 +2227,16 @@ impl Api {
         self.empty(with_json(
             self.request(Method::DELETE, &path),
             &json!({"lurking": false}),
+        ))
+        .await
+    }
+
+    /// Changes the region of an active private call.
+    pub async fn set_call_region(&self, channel: &str, region: &str) -> Result<()> {
+        let path = format!("/channels/{channel}/call");
+        self.empty(with_json(
+            self.request(Method::PATCH, &path),
+            &json!({"region": region}),
         ))
         .await
     }
@@ -2717,6 +2740,31 @@ fn context(place: &str) -> String {
 fn encoded_context(context: &Value) -> String {
     use base64::Engine;
     base64::engine::general_purpose::STANDARD.encode(context.to_string())
+}
+
+/// Makes a message a reply when `options` names one, as Discord's client
+/// does for its composer's sends, text or sticker: the reference without
+/// a type (and without a server in a DM), and with the mention off, everyone the text mentions but not
+/// the author replied to.
+fn reply_to(body: &mut Value, guild: Option<&str>, channel: &str, options: &Sending<'_>) {
+    let Some(reply) = options.reply else {
+        return;
+    };
+    let mut reference = json!({
+        "channel_id": channel,
+        "message_id": reply,
+    });
+    // A DM's has no server, which the client leaves out.
+    if let Some(guild) = guild {
+        reference["guild_id"] = guild.into();
+    }
+    body["message_reference"] = reference;
+    if !options.ping_reply {
+        body["allowed_mentions"] = json!({
+            "parse": ["users", "roles", "everyone"],
+            "replied_user": false,
+        });
+    }
 }
 
 /// A new message's body as Discord's client sends it, before attachments

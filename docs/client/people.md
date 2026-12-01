@@ -9,7 +9,10 @@ member list, the DMs, and the lists still to come build on it.
 - The member list (`members.rs`) shows role groups with
   their counts, the offline section, each member's decoration, nameplate,
   name style, server tag, role icon, boosting gem, timeout clock and
-  activity line; the nameplate and the decoration play under the pointer
+  activity line (one's own row shows what this account shares now, the
+  Spotify it follows or the game it found, since Discord's list doesn't
+  send that back, and is made again when that changes); the nameplate
+  and the decoration play under the pointer
   or while their card is open. Over the list, a server's Activity panel
   shows the first three cards of Discord's activity feed (what each person
   plays, listens to or watches, and since when); its eye hides the cards,
@@ -73,7 +76,8 @@ member list, the DMs, and the lists still to come build on it.
   with View full bio, the roles, the connections when Appearance's "Show
   connections on profile cards" is on (`Prefs.card_connections`, the
   floating card only, drawn by the full profile's `connections`), and a box
-  that messages them. The full
+  that messages them. Right-click an avatar on a profile card or click it
+  in the full profile to open it in the image viewer. The full
   profile (`full.rs`) has the card down its left, with Friends, Message and
   More under the name, Member Since, Friends Since, the roles, connections
   and the note (saved on Enter, and as the profile closes, grows or goes
@@ -81,7 +85,8 @@ member list, the DMs, and the lists still to come build on it.
   right: Board, Activity (with recent activity), Wishlist, Mutual Friends and
   Mutual Servers (a server clicked shows its card over the profile:
   its banner and icon, name, members and
-  channels, their nickname there, and Go to server), the tab settled as
+  channels, their nickname there, and Go to server; clicking its icon
+  opens it in the image viewer), the tab settled as
   the profile opens or goes to another person, so a Board that comes with
   Discord's answer doesn't take over, rows the shape of
   what's coming while Discord hasn't said, and Discord's words while a tab is empty. A one-to-one DM has the

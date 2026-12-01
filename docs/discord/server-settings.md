@@ -282,7 +282,12 @@ then sends `PUT /guilds/{id}/incident-actions` with
 `invites_disabled_until` and `dms_disabled_until`, the same time that many
 hours on, or `null`, and `lockdown_duration_hours`. Invites are paused
 while the server's `incidents_data` says so, or it has `INVITES_DISABLED`;
-their rows dim. GUILD_UPDATE keeps it current. The questions Discord's
+their rows dim. GUILD_UPDATE keeps it current. The server's guild object
+from READY, GUILD_CREATE or GUILD_UPDATE carries both
+(`Server::invites_paused`), and for an account that may Manage Server
+its rail tooltip says "Invites paused for this server" under its name,
+as Discord's (module 347951); see
+[navigation](../client/navigation.md). The questions Discord's
 client asks after resuming go only to its analytics, and are left out.
 
 ## Safety Setup
@@ -449,6 +454,12 @@ To test either against the fake, `POST /_control/guild` makes "Server"
 Alice's; its comment says how.
 
 ## Channel settings
+
+A voice channel's Overview has a Region Override for members who can manage
+the channel; a stage channel's has none, as in Discord's client. It lists
+the server's regions that are neither deprecated nor hidden. Automatic lets Discord
+choose a region for the channel. Saving applies the selection to the channel
+for everyone.
 
 Edit channel, in a channel's or category's menu, opens its settings over
 the window, as Discord's client does (`application/channel_settings/`,

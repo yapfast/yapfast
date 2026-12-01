@@ -351,7 +351,9 @@ async fn manages_channels_and_categories() {
                 topic: "Soon".into(),
                 slowmode: 0,
                 nsfw: true,
+                ..Default::default()
             },
+            false,
         )
         .await
         .unwrap();
@@ -388,6 +390,39 @@ async fn manages_channels_and_categories() {
             .as_deref(),
         Some(shelf.as_str())
     );
+
+    let lounge = discord
+        .create_channel(&guild, 2, None, None, &named("Region test"))
+        .await
+        .unwrap();
+    let regions = discord.voice_regions(Some(&guild)).await.unwrap();
+    assert!(regions.iter().any(|region| region.id == "us-east"));
+    let mut voice = discord.channel_settings(&lounge).await.unwrap();
+    assert_eq!(voice.rtc_region, None);
+    voice.rtc_region = Some("us-east".into());
+    discord
+        .edit_channel(&lounge, false, &voice, true)
+        .await
+        .unwrap();
+    assert_eq!(
+        discord
+            .channel_settings(&lounge)
+            .await
+            .unwrap()
+            .rtc_region
+            .as_deref(),
+        Some("us-east")
+    );
+    voice.rtc_region = None;
+    discord
+        .edit_channel(&lounge, false, &voice, true)
+        .await
+        .unwrap();
+    assert_eq!(
+        discord.channel_settings(&lounge).await.unwrap().rtc_region,
+        None
+    );
+    discord.delete_channel(&lounge).await.unwrap();
 
     // Deleting a category leaves its channels outside any; then they go too.
     discord.delete_channel(&shelf).await.unwrap();

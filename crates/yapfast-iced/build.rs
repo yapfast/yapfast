@@ -182,14 +182,14 @@ fn joins(pictures: &[(String, Vec<u8>)]) -> emoji_font_tables::Joins {
             sequences.push((form, glyph_at(index)));
         }
     }
-    // Not a keycap's digit, `#` or `*`: text in this font's family, such as a
-    // reaction's `:name2:` before its picture comes, would draw those as
-    // nothing. A keycap typed as text is shown by the font before this one.
+    // A keycap's digit, `#` and `*` too, so the keycap's ligature can form.
+    // Text only ever takes them from this font as part of a keycap: DM Sans
+    // comes first for any other, and the shaper hands this font only the
+    // clusters that ask to be emoji (`vendor/cosmic-text` patch 5).
     let mut empty: Vec<u32> = sequences
         .iter()
         .flat_map(|(points, _)| points.iter().copied())
         .filter(|point| !own.contains(point))
-        .filter(|point| !matches!(char::from_u32(*point), Some('0'..='9' | '#' | '*')))
         .collect();
     // The selectors, which text puts after a single emoji too.
     empty.extend([0xFE0E, 0xFE0F]);
