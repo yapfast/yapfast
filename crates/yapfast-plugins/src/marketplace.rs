@@ -36,6 +36,7 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 use yapfast_plugin_api::capability::HostPattern;
+use yapfast_plugin_api::manifest::Version;
 use yapfast_plugin_api::{API_VERSION, PluginId};
 
 use super::installing::Fetched;
@@ -165,10 +166,35 @@ impl Entry {
         }
     }
 
+    /// Whether the installed module is the one this entry lists, at a version
+    /// that isn't newer. A registry that pins every entry to its latest commit
+    /// moves the pin of a plugin whose module didn't change; that isn't an
+    /// update, and the pin is adopted silently ([`Registry::adopted`]).
+    pub fn same_build(&self, installed: &Installed) -> bool {
+        !installed.module_sha256.is_empty()
+            && installed.module_sha256.eq_ignore_ascii_case(&self.sha256)
+            && !self.version_is_newer(&installed.version)
+    }
+
+    /// Whether this entry's version is higher than `installed`. A version
+    /// that isn't `major.minor.patch` is newer when the text differs.
+    fn version_is_newer(&self, installed: &str) -> bool {
+        match (
+            self.version.parse::<Version>(),
+            installed.parse::<Version>(),
+        ) {
+            (Ok(listed), Ok(have)) => listed > have,
+            _ => self.version != installed,
+        }
+    }
+
     /// What a listing would add to the version a person already has, and the
-    /// version it would become; `None` when they have this one.
+    /// version it would become; `None` when they have this one, or when the
+    /// module they have is the one listed and the version isn't higher. The
+    /// same version with another module is an update too: the row says it is
+    /// a new build.
     pub fn update_over(&self, installed: &Installed) -> Option<Update> {
-        if installed.commit.eq_ignore_ascii_case(&self.rev) {
+        if installed.commit.eq_ignore_ascii_case(&self.rev) || self.same_build(installed) {
             return None;
         }
         Some(Update {
@@ -779,6 +805,24 @@ impl Catalog {
         }
     }
 
+    /// The plugins whose pin the registry moved without changing the module:
+    /// each plugin's id and the commit its lock should now name. Nothing is
+    /// fetched, since the module is the one that runs; the pin is only moved so
+    /// the row stops comparing it with an older commit.
+    pub fn adopted(&self, installed: &[Installed]) -> Vec<(String, String)> {
+        installed
+            .iter()
+            .filter_map(|plugin| {
+                let entry = self.entry(&plugin.id)?;
+                (entry.repo == plugin.source
+                    && entry.path == plugin.path
+                    && !plugin.commit.eq_ignore_ascii_case(&entry.rev)
+                    && entry.same_build(plugin))
+                .then(|| (plugin.id.clone(), entry.rev.clone()))
+            })
+            .collect()
+    }
+
     /// What a person with one of these plugins has to hear about: an entry
     /// taken down because running it can't be trusted.
     pub fn warnings(&self, installed: &[Installed]) -> Vec<String> {
@@ -1304,6 +1348,64 @@ mod tests {
         catalog.describe(std::slice::from_mut(&mut stranger));
         assert_eq!(stranger.origin, Origin::Url);
         assert!(stranger.update.is_none());
+    }
+
+    /// A registry that re-pins every entry to its newest commit moves the pin
+    /// of a plugin whose module didn't change. That isn't an update: only a
+    /// different module, or a higher version, is. The same version with
+    /// another module is a new build, and a re-pinned plugin's pin is adopted.
+    #[test]
+    fn a_moved_pin_over_the_same_module_is_not_an_update() {
+        let catalog = registry(&["com.example.word-filter"]);
+        let entry = catalog.entry("com.example.word-filter").expect("an entry");
+        let installed = |version: &str, module: &str| Installed {
+            id: entry.id.clone(),
+            version: version.into(),
+            source: entry.repo.clone(),
+            path: entry.path.clone(),
+            commit: "c".repeat(40),
+            module_sha256: module.into(),
+            ..Installed::default()
+        };
+        let mut plugins = [
+            // Same module and version, another pin: nothing to offer.
+            installed("1.4.0", &"0".repeat(64)),
+            // Same module, a lower version: the registry's is higher, so offer it.
+            installed("1.3.0", &"0".repeat(64)),
+            // Another module under the same version: a new build.
+            installed("1.4.0", &"1".repeat(64)),
+            // The lock doesn't say what runs: the pin decides, as before.
+            installed("1.4.0", ""),
+            // The same module with a higher version than the registry's.
+            installed("1.5.0", &"0".repeat(64)),
+        ];
+        catalog.describe(&mut plugins);
+        assert!(plugins[0].update.is_none(), "the module didn't change");
+        assert_eq!(plugins[1].update.as_ref().expect("newer").version, "1.4.0");
+        let build = plugins[2].update.as_ref().expect("a new build");
+        assert_eq!(build.version, "1.4.0", "the same version");
+        assert!(
+            plugins[3].update.is_some(),
+            "an unknown module is compared by pin"
+        );
+        assert!(
+            plugins[4].update.is_none(),
+            "it has a newer one than listed"
+        );
+
+        // Only the plugin whose module didn't change is re-pinned.
+        let adopted = catalog.adopted(&plugins);
+        let rev = entry.rev.clone();
+        let id = entry.id.clone();
+        assert_eq!(adopted, [(id.clone(), rev.clone()), (id, rev)]);
+        assert_eq!(
+            adopted.len(),
+            2,
+            "the unchanged-module rows at 1.4.0 and 1.5.0, not the others"
+        );
+        // One already at the listed pin has nothing to adopt.
+        plugins[0].commit = entry.rev.clone();
+        assert!(catalog.adopted(&plugins[..1]).is_empty());
     }
 
     /// A plugin taken down for a security reason is a notice for whoever has
