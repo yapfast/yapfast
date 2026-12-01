@@ -42,6 +42,7 @@ impl Bridge {
             startup_opens: Mutex::new((Instant::now(), Vec::new())),
             sent_through: crate::permissions::Gestures::default(),
             sends: Mutex::new(BTreeMap::new()),
+            alerts: Mutex::new(BTreeMap::new()),
             off: Mutex::new(None),
             gate: Mutex::new(None),
             pictures: Mutex::new(None),

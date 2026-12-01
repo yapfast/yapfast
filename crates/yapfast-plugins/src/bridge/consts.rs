@@ -105,6 +105,13 @@ pub(super) const DEV_POLL: Duration = Duration::from_secs(1);
 /// that asks in a loop from growing the queue while it waits.
 pub(super) const HELD_CALLS_MAX: usize = 64;
 
+/// The most desktop notifications one plugin may post in [`NOTIFY_WINDOW`]:
+/// past it `notify.send` answers `denied` with the rate. A plugin reacting to
+/// a busy room would otherwise flood the desktop's notification daemon, which
+/// is a stability limit and not a judgement on what a plugin notifies about.
+pub(super) const NOTIFY_LIMIT: usize = 10;
+pub(super) const NOTIFY_WINDOW: Duration = Duration::from_secs(10);
+
 /// How long after the person closes a plugin's dialog the plugin can't open
 /// another without a click of theirs: the window in which a dialog that comes
 /// straight back would be a trap, since `ui.open_dialog` needs no gesture.

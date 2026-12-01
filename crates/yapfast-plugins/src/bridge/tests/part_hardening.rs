@@ -109,3 +109,53 @@ fn three_closed_dialogs_in_a_minute_need_a_click_for_every_later_one() {
     );
 }
 
+/// `notify.send` posts to the desktop's notification daemon, which a burst
+/// would flood: ten in ten seconds, and the rest are refused with the rate.
+#[test]
+fn notifications_are_held_to_ten_in_ten_seconds() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed(
+        directory.path(),
+        r#"{"api":1,"id":"com.example.alerts","name":"Alerts","version":"1.0.0",
+            "wasm":"plugin.wasm","permissions":{"capabilities":["notifications"]}}"#,
+        b"not a real module",
+    );
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let (_session_directory, mut session, written, _inbound) = session_stub();
+    let notify = || HostCall {
+        method: call::method::NOTIFY_SEND.to_owned(),
+        payload: serde_json::json!({ "text": "ping" }),
+    };
+    for _ in 0..NOTIFY_LIMIT {
+        runtime().block_on(async { session.on_call(&shared, 1, plugin.clone(), notify()) });
+    }
+    let forwarded = std::iter::from_fn(|| notices.try_recv().ok())
+        .filter(|notice| matches!(notice, Notice::Call { .. }))
+        .count();
+    assert_eq!(
+        forwarded, NOTIFY_LIMIT,
+        "each of the ten reaches the window"
+    );
+    assert!(
+        written.try_recv().is_err(),
+        "a forwarded call is answered by the window, not here"
+    );
+    runtime().block_on(async { session.on_call(&shared, 2, plugin.clone(), notify()) });
+    let answer = returned(
+        &written
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the eleventh is answered here"),
+    )
+    .1;
+    match answer {
+        HostReturn::Denied { reason } => {
+            assert!(reason.contains("notifications in 10 seconds"), "{reason}");
+        }
+        other => panic!("denied, not {other:?}"),
+    }
+    assert!(
+        notices.try_recv().is_err(),
+        "the eleventh never reaches the window"
+    );
+}

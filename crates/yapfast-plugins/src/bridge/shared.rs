@@ -86,6 +86,9 @@ pub(crate) struct Shared {
     /// When each plugin last sent a message, for the 5-per-10-s the plan puts
     /// on `messages.send`.
     pub(super) sends: Mutex<BTreeMap<PluginId, Vec<Instant>>>,
+    /// When each plugin last posted desktop notifications, inside
+    /// [`NOTIFY_WINDOW`]: what `may_notify` counts.
+    pub(super) alerts: Mutex<BTreeMap<PluginId, Vec<Instant>>>,
     /// Why plugins are off, when they are.
     pub(super) off: Mutex<Option<String>>,
     /// The one place a plugin's HTTP request can be made, once the application
@@ -342,6 +345,20 @@ impl Shared {
         let since = Instant::now() - SEND_WINDOW;
         held.retain(|at| *at > since);
         if held.len() >= SEND_LIMIT {
+            return false;
+        }
+        held.push(Instant::now());
+        true
+    }
+
+    /// Whether `plugin` may post a desktop notification now: [`NOTIFY_LIMIT`]
+    /// in any [`NOTIFY_WINDOW`].
+    pub(super) fn may_notify(&self, plugin: &PluginId) -> bool {
+        let mut alerts = self.alerts.lock().unwrap_or_else(PoisonError::into_inner);
+        let held = alerts.entry(plugin.clone()).or_default();
+        let since = Instant::now() - NOTIFY_WINDOW;
+        held.retain(|at| *at > since);
+        if held.len() >= NOTIFY_LIMIT {
             return false;
         }
         held.push(Instant::now());
