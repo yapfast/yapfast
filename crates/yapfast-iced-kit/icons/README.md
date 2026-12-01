@@ -42,8 +42,10 @@ glyphs such as check, x and chevrons.
   message-circle with a check cut into its corner, the unread banner's mark
   as read) and notice-notch (the point at the "NEW" tag's left end); gem, a hexagonal gem
   drawn as an outline round a solid core, which marks a member boosting
-  their Discord server; monitor (a screen on its stand) and smartphone (a phone with its home bar cut out), the desktop
-  and mobile marks of a person's platform indicators; noise-bars and noise-bars-off (five rounded bars of
+  their Discord server; platform-desktop, platform-web, platform-mobile, platform-console and platform-vr,
+  the platform marks Vencord's PlatformIndicators draws, its paths exactly (GPL-3.0-or-later, by kemo, TheSun,
+  Nuckyz and Vendicated; outlines with hollow insides, each on a square view box so the phone keeps its 2:3
+  shape), for a person's platform indicators; noise-bars and noise-bars-off (five rounded bars of
   a sound, and the same with a slash and a gap cut around it), the call
   panel's noise suppression toggle; and for Discord's channel kinds,
   megaphone (an announcement channel), stage (a broadcast mast) and rules (a

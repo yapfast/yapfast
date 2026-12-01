@@ -44,7 +44,7 @@ pub const COLUMNS: usize = 8;
 
 /// The icons a button may name, which Yapfast draws from its own set so a
 /// plugin's button looks like the ones beside it.
-pub const ICONS: [&str; 72] = [
+pub const ICONS: [&str; 75] = [
     "previous",
     "play",
     "shuffle",
@@ -99,8 +99,11 @@ pub const ICONS: [&str; 72] = [
     "mic-off",
     "crown",
     "gamepad",
-    "monitor",
-    "smartphone",
+    "platform-desktop",
+    "platform-web",
+    "platform-mobile",
+    "platform-console",
+    "platform-vr",
     "lock",
     "reply",
     "translate",
@@ -1431,6 +1434,12 @@ pub enum Tone {
     Danger,
     /// A link's ink, as an embed's title that leads somewhere.
     Link,
+    /// The colour of Discord's status dot for someone online (the theme's live
+    /// green), idle or on do not disturb, so a mark of a status matches the
+    /// dot on the avatar.
+    StatusOnline,
+    StatusIdle,
+    StatusDnd,
 }
 
 /// A button's face, as Yapfast's own buttons have them: one main action in

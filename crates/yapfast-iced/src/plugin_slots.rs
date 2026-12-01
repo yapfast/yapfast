@@ -1277,23 +1277,50 @@ pub fn member_badges<'a>(ctx: Ctx<'a>, member: &'a str) -> Vec<Element<'a, Messa
     };
     slots
         .badges(member)
-        .flat_map(|(plugin, badge)| badge.all().map(move |badge| (plugin, badge)))
-        .map(|(plugin, badge)| {
-            badge_chip(
-                ctx.look,
-                plugin_tree::BadgeFace {
-                    words: &badge.text,
-                    ink: badge
-                        .colour
-                        .map_or_else(|| plugin_tree::tone_colour(theme, badge.tone), style::hex),
-                    words_ink: badge.text_colour.map(style::hex),
-                    look: badge.look,
-                    icon: plugin_tree::kit_icon(&badge.icon),
-                },
-                badge_tip(&badge.tooltip, &plugin.name),
+        .flat_map(|(plugin, badge)| {
+            let chips = badge.all().map(|badge| {
+                badge_chip(
+                    ctx.look,
+                    plugin_tree::BadgeFace {
+                        words: &badge.text,
+                        ink: badge.colour.map_or_else(
+                            || plugin_tree::tone_colour(theme, badge.tone),
+                            style::hex,
+                        ),
+                        words_ink: badge.text_colour.map(style::hex),
+                        look: badge.look,
+                        icon: plugin_tree::kit_icon(&badge.icon),
+                        small: true,
+                    },
+                    badge_tip(&badge.tooltip, &plugin.name),
+                )
+            });
+            // A plugin's icons for one person stand close, as one mark.
+            run(
+                chips.collect(),
+                badge.all().all(|badge| badge.text.is_empty()),
             )
         })
         .collect()
+}
+
+/// How far apart a plugin's icons for one person stand: Vencord's platform
+/// indicators sit 2 px apart.
+const RUN_GAP: f32 = 2.0;
+
+/// `chips` as they stand: when they are several `icons` alone, as one mark
+/// side by side [`RUN_GAP`] apart and centred on the line; else singly, left
+/// to the row they go in.
+fn run<'a>(chips: Vec<Element<'a, Message>>, icons: bool) -> Vec<Element<'a, Message>> {
+    if chips.len() < 2 || !icons {
+        return chips;
+    }
+    vec![
+        row(chips)
+            .spacing(RUN_GAP)
+            .align_y(Alignment::Center)
+            .into(),
+    ]
 }
 
 /// Whether a plugin's side panel (`aside`) shows: one drew there, and no
@@ -1398,7 +1425,11 @@ pub fn row_marks<'a>(ctx: Ctx<'a>, room: &'a str, person: Option<&'a str>) -> Ro
     let theme = ctx.look.theme;
     let mut tips = Vec::new();
     for (plugin, mark) in slots.row_marks(room, person) {
-        for badge in mark.badges.iter().flat_map(yapfast_core::plugins::slots::Badge::all) {
+        for badge in mark
+            .badges
+            .iter()
+            .flat_map(yapfast_core::plugins::slots::Badge::all)
+        {
             marks.badges.push(badge_chip(
                 ctx.look,
                 plugin_tree::BadgeFace {
@@ -1409,6 +1440,7 @@ pub fn row_marks<'a>(ctx: Ctx<'a>, room: &'a str, person: Option<&'a str>) -> Ro
                     words_ink: badge.text_colour.map(style::hex),
                     look: badge.look,
                     icon: plugin_tree::kit_icon(&badge.icon),
+                    small: true,
                 },
                 badge_tip(&badge.tooltip, &plugin.name),
             ));
@@ -1559,6 +1591,7 @@ pub fn author_badges<'a>(
             let Some(plugin) = slots.names().get(decoration.plugin) else {
                 continue;
             };
+            let mut made = Vec::new();
             for badge in &decoration.inline.author {
                 let ink = own(&badge.colour).unwrap_or_else(|| {
                     plugin_tree::tone_colour(theme, annotation_tone(&badge.tone))
@@ -1574,7 +1607,7 @@ pub fn author_badges<'a>(
                     badge.colour.is_some(),
                 )
                 .unwrap_or_default();
-                chips.push(badge_chip(
+                made.push(badge_chip(
                     ctx.look,
                     plugin_tree::BadgeFace {
                         words: &badge.text,
@@ -1582,10 +1615,17 @@ pub fn author_badges<'a>(
                         words_ink: own(&badge.text_colour),
                         look,
                         icon: plugin_tree::kit_icon(&badge.icon),
+                        small: false,
                     },
                     tip,
                 ));
             }
+            let icons = decoration
+                .inline
+                .author
+                .iter()
+                .all(|badge| badge.text.is_empty());
+            chips.extend(run(made, icons));
         }
     }
     let server = ctx
@@ -1610,6 +1650,7 @@ pub fn author_badges<'a>(
                     words_ink: None,
                     look: yapfast_plugin_api::message::BadgeLook::Solid,
                     icon: None,
+                    small: false,
                 },
                 "A plugin's badge".to_owned(),
             ));
@@ -1856,6 +1897,9 @@ fn annotation_tone(tone: &str) -> yapfast_core::plugins::ui::Tone {
         "success" => Tone::Success,
         "warning" => Tone::Warning,
         "danger" => Tone::Danger,
+        "status_online" => Tone::StatusOnline,
+        "status_idle" => Tone::StatusIdle,
+        "status_dnd" => Tone::StatusDnd,
         _ => Tone::Muted,
     }
 }
@@ -2596,7 +2640,11 @@ pub fn friend_mark<'a>(ctx: Ctx<'a>, person: &str) -> FriendMark<'a> {
         if !mark.tooltip.is_empty() {
             lines.push(mark.tooltip.as_str());
         }
-        for badge in mark.badges.iter().flat_map(yapfast_core::plugins::slots::Badge::all) {
+        for badge in mark
+            .badges
+            .iter()
+            .flat_map(yapfast_core::plugins::slots::Badge::all)
+        {
             marked.badges.push(badge_chip(
                 ctx.look,
                 plugin_tree::BadgeFace {
@@ -2607,6 +2655,7 @@ pub fn friend_mark<'a>(ctx: Ctx<'a>, person: &str) -> FriendMark<'a> {
                     words_ink: badge.text_colour.map(style::hex),
                     look: badge.look,
                     icon: plugin_tree::kit_icon(&badge.icon),
+                    small: true,
                 },
                 badge_tip(&badge.tooltip, &plugin.name),
             ));

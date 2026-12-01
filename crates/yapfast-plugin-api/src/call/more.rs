@@ -548,7 +548,7 @@ pub struct ComposerReplyPing {
 /// `people.platforms`, with `people.read`: where each person is signed in
 /// (desktop, mobile, web or a console), as the last presence Discord sent
 /// about them said, answered later as `[{ id, platforms: { desktop?: status,
-/// mobile?, web?, embedded? } }]`; someone no presence named answers `{}`.
+/// mobile?, web?, embedded?, vr? } }]`; someone no presence named answers `{}`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PeoplePlatforms {

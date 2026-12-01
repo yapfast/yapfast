@@ -202,8 +202,11 @@ pub enum Icon {
     Gamepad,
     Music,
     Tv,
-    Monitor,
-    Smartphone,
+    PlatformDesktop,
+    PlatformWeb,
+    PlatformMobile,
+    PlatformConsole,
+    PlatformVr,
     Video,
     Trophy,
     Logo,
@@ -392,6 +395,22 @@ pub enum Icon {
 }
 
 impl Icon {
+    /// The side of the square a platform mark is drawn in, as Vencord's
+    /// PlatformIndicators draws it: 20 for a desktop, web, console or VR mark,
+    /// 17 for the phone (its picture is 2:3 and sits centred in the square),
+    /// each 3 less in a member list (`small`). `None` for any other icon.
+    pub fn platform_side(self, small: bool) -> Option<u32> {
+        let side = match self {
+            Self::PlatformDesktop
+            | Self::PlatformWeb
+            | Self::PlatformConsole
+            | Self::PlatformVr => 20,
+            Self::PlatformMobile => 17,
+            _ => return None,
+        };
+        Some(if small { side - 3 } else { side })
+    }
+
     /// The public theme-icon name for this glyph. The two kit-only drawings
     /// have no package replacement.
     fn name(self) -> Option<Cow<'static, str>> {
@@ -498,8 +517,11 @@ impl Icon {
             Icon::Gamepad => icon!("gamepad.svg"),
             Icon::Music => icon!("music.svg"),
             Icon::Tv => icon!("tv.svg"),
-            Icon::Monitor => icon!("monitor.svg"),
-            Icon::Smartphone => icon!("smartphone.svg"),
+            Icon::PlatformDesktop => icon!("platform-desktop.svg"),
+            Icon::PlatformWeb => icon!("platform-web.svg"),
+            Icon::PlatformMobile => icon!("platform-mobile.svg"),
+            Icon::PlatformConsole => icon!("platform-console.svg"),
+            Icon::PlatformVr => icon!("platform-vr.svg"),
             Icon::Video => icon!("video.svg"),
             Icon::Trophy => icon!("trophy.svg"),
             Icon::Logo => icon!("logo.svg"),
@@ -663,6 +685,17 @@ mod tests {
     use iced::advanced::image::Handle;
 
     use super::{Icon, Icons};
+
+    #[test]
+    fn platform_marks_have_vencords_sizes() {
+        assert_eq!(Icon::PlatformDesktop.platform_side(false), Some(20));
+        assert_eq!(Icon::PlatformWeb.platform_side(true), Some(17));
+        assert_eq!(Icon::PlatformConsole.platform_side(false), Some(20));
+        assert_eq!(Icon::PlatformVr.platform_side(true), Some(17));
+        assert_eq!(Icon::PlatformMobile.platform_side(false), Some(17));
+        assert_eq!(Icon::PlatformMobile.platform_side(true), Some(14));
+        assert_eq!(Icon::Gamepad.platform_side(false), None);
+    }
 
     fn pixels(handle: &Handle) -> (u32, u32) {
         match handle {

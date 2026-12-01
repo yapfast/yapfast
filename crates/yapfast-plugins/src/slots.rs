@@ -2265,16 +2265,25 @@ mod tests {
     #[test]
     fn a_badge_carries_a_tooltip_and_more_badges_after_it() {
         let parsed = Badge::parse(&serde_json::json!({
-            "text": "", "icon": "monitor", "tone": "success", "tooltip": "Online on Desktop",
-            "also": [{ "text": "", "icon": "smartphone", "tone": "danger", "tooltip": "Do not disturb on Mobile" }],
+            "text": "", "icon": "platform-desktop", "tone": "status_online", "tooltip": "Online on Desktop",
+            "also": [{ "text": "", "icon": "platform-mobile", "tone": "status_dnd", "tooltip": "Do not disturb on Mobile" }],
         }))
         .unwrap();
         assert_eq!(parsed.tooltip, "Online on Desktop");
-        let all: Vec<_> = parsed.all().map(|badge| (badge.icon.as_str(), badge.tone)).collect();
-        assert_eq!(all, [("monitor", Tone::Success), ("smartphone", Tone::Danger)]);
+        let all: Vec<_> = parsed
+            .all()
+            .map(|badge| (badge.icon.as_str(), badge.tone))
+            .collect();
+        assert_eq!(
+            all,
+            [
+                ("platform-desktop", Tone::StatusOnline),
+                ("platform-mobile", Tone::StatusDnd)
+            ]
+        );
         assert!(
             Badge::parse(&serde_json::json!({
-                "icon": "monitor",
+                "icon": "platform-desktop",
                 "also": [{ "icon": "globe", "also": [{ "icon": "gamepad" }] }],
             }))
             .is_err()
