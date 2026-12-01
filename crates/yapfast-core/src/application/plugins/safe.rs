@@ -26,7 +26,7 @@ use crate::plugins::store::Store;
 #[derive(Default)]
 pub struct SafeState {
     /// The data directory the plugin store is in, once the system opened.
-    dir: Option<PathBuf>,
+    pub(super) dir: Option<PathBuf>,
     /// Whether this run read what the last one left; once a run.
     looked: bool,
     /// The question and the remembered set, as the lock file has them.
