@@ -280,6 +280,12 @@ pub mod method {
     pub const PEOPLE_PLATFORMS: &str = "people.platforms";
     /// How links open: `ui.modify`.
     pub const UI_LINK_OPTIONS: &str = "ui.link_options";
+    /// Declines a call ringing this account, as its Decline button does:
+    /// `voice.control`.
+    pub const VOICE_DECLINE: &str = "voice.decline";
+    /// Keeps a room's calls from ringing or notifying here, for this run:
+    /// `voice.control`.
+    pub const VOICE_IGNORE_CALL: &str = "voice.ignore_call";
 
     /// Every name above, in the order they are declared.
     ///
@@ -288,7 +294,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 169] = [
+    pub const ALL: [&str; 171] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -458,6 +464,8 @@ pub mod method {
         COMPOSER_REPLY_PING,
         PEOPLE_PLATFORMS,
         UI_LINK_OPTIONS,
+        VOICE_DECLINE,
+        VOICE_IGNORE_CALL,
     ];
 
     /// The Spotify calls, which share one capability.
@@ -1624,6 +1632,14 @@ pub struct VoiceSet {
     /// `deepfilternet`, `rnnoise` or `off`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub noise_suppression: Option<String>,
+    /// This account's own microphone mute, as the Mute button sets it:
+    /// unmuting undeafens too, as the button does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub muted: Option<bool>,
+    /// This account's own deafen, as the Deafen button sets it: deafening
+    /// mutes as well.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deafened: Option<bool>,
 }
 
 impl VoiceSet {

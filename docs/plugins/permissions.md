@@ -263,6 +263,7 @@ the hosts their `link-hosts` list; `switcher_rank` asks the first plugin with
 | `relationship_add`, `relationship_remove`, `relationship_request` | `relationships.read` |
 | `startup_timing` | `app.timing` |
 | `media_open` | `media.read` |
+| `call_incoming` | `voice.read` |
 | `reply_start` | `messages.read` |
 | `app_focus`, `account_ready` | Nothing, since they say nothing about a person |
 
@@ -360,6 +361,8 @@ using another plugin's button, is no gesture for this one.
 | `composer.reply_ping` | `messages.intercept` |
 | `people.platforms` | `people.read` |
 | `ui.link_options` | `ui.modify` |
+| `voice.decline` | `voice.control` |
+| `voice.ignore_call` | `voice.control` |
 
 A curated action wraps something Yapfast already does, so the capability is the
 first of two gates and the person's own permissions are the second: a plugin may

@@ -1698,6 +1698,36 @@ impl Application {
         }
     }
 
+    /// A DM's or group DM's call started ringing this account: the plugins
+    /// with `voice.read` are told the room and the caller, once per call,
+    /// whether or not anything rings for it here.
+    pub(in crate::application) fn plugins_call_incoming(
+        &mut self,
+        room: String,
+        caller: Option<(String, String)>,
+        group: bool,
+    ) {
+        if !self.plugins_want(EventKind::CallIncoming) {
+            return;
+        }
+        let (caller, caller_name) = caller.unwrap_or_default();
+        let payload = serde_json::json!({
+            "room": room,
+            "caller": caller,
+            "caller_name": caller_name,
+            "group": group,
+        });
+        let event = envelope(
+            EventKind::CallIncoming,
+            yapfast_plugin_api::event::Network::Discord,
+            Some(room),
+            Some(caller).filter(|caller| !caller.is_empty()),
+            false,
+            payload,
+        );
+        self.plugins_observe(event);
+    }
+
     /// Who came into or left any voice channel or DM call the sidebar lists,
     /// not only the call this account is in, compared each time the lists
     /// change. The first lists after a plugin wants it say nothing, as the

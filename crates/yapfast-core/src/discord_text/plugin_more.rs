@@ -216,7 +216,9 @@ pub(super) async fn run(discord: &Discord, call: MoreCall) -> HostReturn {
             listed(people)
         }
         // The application answers these itself, at once.
-        MoreCall::UiLinkOptions(_)
+        MoreCall::VoiceIgnoreCall(_)
+        | MoreCall::VoiceDecline(_)
+        | MoreCall::UiLinkOptions(_)
         | MoreCall::ComposerReplyPing(_)
         | MoreCall::SetPersonVolume { .. }
         | MoreCall::PersonVolume { .. }

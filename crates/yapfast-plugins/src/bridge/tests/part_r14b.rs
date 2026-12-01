@@ -761,3 +761,39 @@ fn a_channel_is_made_with_discords_body() {
         ]
     );
 }
+
+/// `voice.decline` and `voice.ignore_call` name a room and need
+/// `voice.control`; `ignore` is true when left out.
+#[test]
+fn declining_and_ignoring_a_call_name_a_room() {
+    use super::super::more_calls::{self, MoreCall};
+    use yapfast_plugin_api::capability::Capability;
+    for method in [call::method::VOICE_DECLINE, call::method::VOICE_IGNORE_CALL] {
+        let bare = HostCall::new(method, serde_json::json!({})).expect("a call");
+        assert!(
+            more_calls::parse(method, &bare).is_err(),
+            "{method} needs a room"
+        );
+        let request =
+            HostCall::new(method, serde_json::json!({ "room": "discord:@me:30" })).expect("a call");
+        let parsed = more_calls::parse(method, &request).expect("it parses");
+        assert_eq!(parsed.capability(), Some(Capability::VoiceControl));
+        assert!(more_calls::is_method(method));
+        match parsed {
+            MoreCall::VoiceDecline(asked) => assert_eq!(asked.room, "discord:@me:30"),
+            MoreCall::VoiceIgnoreCall(asked) => assert!(asked.ignore),
+            other => panic!("{other:?}"),
+        }
+    }
+    let request = HostCall::new(
+        call::method::VOICE_IGNORE_CALL,
+        serde_json::json!({ "room": "discord:@me:30", "ignore": false }),
+    )
+    .expect("a call");
+    let MoreCall::VoiceIgnoreCall(asked) =
+        more_calls::parse(call::method::VOICE_IGNORE_CALL, &request).expect("it parses")
+    else {
+        panic!("ignore_call");
+    };
+    assert!(!asked.ignore);
+}

@@ -98,11 +98,16 @@ pub enum EventKind {
     /// `discord.start_reply`: the room, the message and its author, and the
     /// reply bar's @ as it starts. `messages.read`.
     ReplyStart,
+    /// A DM's or group DM's call started ringing this account: the room,
+    /// the caller (`caller`, a bare id, and `caller_name`) and whether it is
+    /// a group's call (`group`). Told whether or not the person is on Do Not
+    /// Disturb or the plugin ignores the room's calls. `voice.read`.
+    CallIncoming,
 }
 
 impl EventKind {
     /// Every kind a manifest may name after `event:`.
-    pub const ALL: [EventKind; 34] = [
+    pub const ALL: [EventKind; 35] = [
         EventKind::MessageCreate,
         EventKind::MessageUpdate,
         EventKind::MessageDelete,
@@ -137,6 +142,7 @@ impl EventKind {
         EventKind::VoiceLeave,
         EventKind::FoldersChange,
         EventKind::ReplyStart,
+        EventKind::CallIncoming,
     ];
 
     /// The name written after `event:` in a manifest.
@@ -176,6 +182,7 @@ impl EventKind {
             EventKind::VoiceLeave => "voice_leave",
             EventKind::FoldersChange => "folders_change",
             EventKind::ReplyStart => "reply_start",
+            EventKind::CallIncoming => "call_incoming",
         }
     }
 

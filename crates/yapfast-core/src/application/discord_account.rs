@@ -168,11 +168,32 @@ impl Application {
             self.discord_index
                 .update(snapshot, self.state.show_hidden_channels);
             // A call that starts ringing this account notifies once, unless
-            // it's set to Do Not Disturb.
+            // it's set to Do Not Disturb or a plugin keeps the room's calls
+            // quiet; plugins hear of it either way.
             let silent = self.state.do_not_disturb();
+            #[cfg(feature = "plugins")]
+            let mut started: Vec<(String, Option<(String, String)>, bool)> = Vec::new();
             for room in self.discord_index.rooms() {
+                #[cfg(feature = "plugins")]
+                let quiet = self.state.plugin_quiet_calls.contains(&room.id);
+                #[cfg(not(feature = "plugins"))]
+                let quiet = false;
+                if room.incoming
+                    && !rung.contains(&room.id)
+                    && self.state.voice.room.as_ref() != Some(&room.id)
+                {
+                    #[cfg(feature = "plugins")]
+                    started.push((
+                        room.id.clone(),
+                        room.people
+                            .first()
+                            .map(|caller| (caller.id.clone(), caller.name.clone())),
+                        room.person.is_none(),
+                    ));
+                }
                 if room.incoming
                     && !silent
+                    && !quiet
                     && !rung.contains(&room.id)
                     && self.state.voice.room.as_ref() != Some(&room.id)
                 {
@@ -197,6 +218,10 @@ impl Application {
                         volume: None,
                     }));
                 }
+            }
+            #[cfg(feature = "plugins")]
+            for (room, caller, group) in started {
+                self.plugins_call_incoming(room, caller, group);
             }
         }
         effects.extend(self.show_lists());

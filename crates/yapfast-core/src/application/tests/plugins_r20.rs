@@ -54,3 +54,118 @@ fn a_room_says_its_kind_limit_lock_and_group_members() {
     assert_eq!(view.kind, "group");
     assert_eq!(view.members, ["7", "8"]);
 }
+
+/// A plugin's `voice.ignore_call` keeps a room's call from notifying here,
+/// the call still ringing in the room; `voice.decline` declines a ringing
+/// call and refuses a room nothing rings in. `voice.set` mutes and deafens
+/// the account as its own buttons do.
+#[test]
+fn a_plugin_quiets_declines_and_mutes_calls() {
+    use crate::plugins::bridge::more_calls::MoreCall;
+    use yapfast_discord::service::{Conversation, Snapshot, Status, VoiceMember};
+    use yapfast_plugin_api::call::{HostReturn, VoiceDecline, VoiceIgnoreCall, VoiceSet};
+    let person = |id: &str, name: &str| VoiceMember {
+        user_id: id.into(),
+        name: name.into(),
+        avatar: format!("{id}.png"),
+        muted: false,
+        deafened: false,
+        streaming: false,
+        video: false,
+        elsewhere: false,
+        server_muted: false,
+        speaking_blocked: false,
+        server_deafened: false,
+        style: None,
+        tag: None,
+    };
+    let snapshot = |ringing: Vec<VoiceMember>, in_call: Vec<VoiceMember>| Snapshot {
+        status: Status::Online,
+        user_id: Some("1".into()),
+        conversations: vec![Arc::new(Conversation {
+            id: "30".into(),
+            name: "Ann".into(),
+            people: 2,
+            person: Some("2".into()),
+            ringing,
+            ..Default::default()
+        })],
+        voice: [("30".to_owned(), in_call)].into(),
+        ..Default::default()
+    };
+    let plugin = yapfast_plugin_api::PluginId::parse("com.example.calls").expect("an id");
+    let mut app = Application::default();
+    app.apply(discord_event(snapshot(vec![], vec![])));
+    let dm = "discord:@me:30".to_owned();
+    // Nothing rings: declining is refused.
+    let (_, answer) = app.plugins_more_call(
+        &plugin,
+        MoreCall::VoiceDecline(VoiceDecline { room: dm.clone() }),
+    );
+    assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
+    // The room's calls are kept quiet, then Ann calls: no notification.
+    let (_, answer) = app.plugins_more_call(
+        &plugin,
+        MoreCall::VoiceIgnoreCall(VoiceIgnoreCall {
+            room: dm.clone(),
+            ignore: true,
+        }),
+    );
+    assert!(matches!(answer, HostReturn::Ok(_)));
+    let effects = app.apply(discord_event(snapshot(
+        vec![person("1", "Me")],
+        vec![person("2", "Ann")],
+    )));
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Notify(alert) if alert.call)),
+        "a quiet room's call doesn't notify"
+    );
+    let room = app.state.rooms.iter().find(|room| room.id == dm).unwrap();
+    assert!(room.incoming, "the call still shows in the room");
+    // Declining it goes to Discord as the Decline button's does.
+    let (effects, answer) = app.plugins_more_call(
+        &plugin,
+        MoreCall::VoiceDecline(VoiceDecline { room: dm.clone() }),
+    );
+    assert!(matches!(answer, HostReturn::Ok(_)));
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        Effect::Backend(Command::Discord(DiscordCommand::DeclineCall { room })) if *room == dm
+    )));
+    // Taken back, the next call notifies again.
+    let (_, answer) = app.plugins_more_call(
+        &plugin,
+        MoreCall::VoiceIgnoreCall(VoiceIgnoreCall {
+            room: dm.clone(),
+            ignore: false,
+        }),
+    );
+    assert!(matches!(answer, HostReturn::Ok(_)));
+    assert!(!app.state.plugin_quiet_calls.contains(&dm));
+    // Mute and deafen go to the voice backend as the buttons' do.
+    let (effects, answer) = app.plugins_call(
+        &plugin,
+        crate::plugins::state::AppCall::VoiceSet(VoiceSet {
+            muted: Some(true),
+            deafened: Some(true),
+            ..VoiceSet::default()
+        }),
+    );
+    assert!(matches!(answer, HostReturn::Ok(_)));
+    let voice: Vec<&crate::voice::Command> = effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Backend(Command::Voice(command)) => Some(command),
+            _ => None,
+        })
+        .collect();
+    assert!(matches!(
+        voice.as_slice(),
+        [
+            crate::voice::Command::Mute(true),
+            crate::voice::Command::Deafen(true)
+        ]
+    ));
+}

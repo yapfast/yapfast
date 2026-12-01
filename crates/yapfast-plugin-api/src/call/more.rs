@@ -572,6 +572,29 @@ pub struct UiLinkOptions {
     pub ask_masked: Option<bool>,
 }
 
+/// `voice.decline`, with `voice.control`: declines the call ringing this
+/// account in `room` (a DM or group DM, as `call_incoming` named it), as the
+/// Decline button does; the room's call goes on for the others. Answers
+/// `true`, or an error when nothing rings there.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VoiceDecline {
+    pub room: String,
+}
+
+/// `voice.ignore_call`, with `voice.control`: with `ignore` (the default), a
+/// call in `room` neither rings nor notifies on this device while Yapfast
+/// runs (the room still shows the call, and `call_incoming` is still told,
+/// so the plugin may decline it); `false` takes it back. The list is the
+/// plugin's to keep across runs. Answers `true`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VoiceIgnoreCall {
+    pub room: String,
+    #[serde(default = "yes", skip_serializing_if = "std::ops::Not::not")]
+    pub ignore: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;

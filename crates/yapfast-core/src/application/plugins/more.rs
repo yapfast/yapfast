@@ -273,7 +273,7 @@ fn not_in_a_call() -> HostReturn {
 impl Application {
     /// One of round 14b's calls the application answers now; those Discord
     /// answers go by `plugins_ask`.
-    pub(super) fn plugins_more_call(
+    pub(in crate::application) fn plugins_more_call(
         &mut self,
         plugin: &PluginId,
         call: crate::plugins::bridge::more_calls::MoreCall,
@@ -408,6 +408,34 @@ impl Application {
                         plugin: plugin.to_string(),
                         pref: crate::plugins::prefs::Pref::Links(links),
                     });
+                }
+                (Vec::new(), HostReturn::Ok(Value::Bool(true)))
+            }
+            // As the Decline button: only a call ringing this account.
+            MoreCall::VoiceDecline(asked) => {
+                let ringing = self
+                    .state
+                    .rooms
+                    .iter()
+                    .any(|room| room.id == asked.room && room.incoming);
+                if !ringing {
+                    return (
+                        Vec::new(),
+                        HostReturn::Error {
+                            message: format!("no call rings this account in {}", asked.room),
+                        },
+                    );
+                }
+                let effects = self.dispatch(super::super::Action::DeclineCall(asked.room));
+                (effects, HostReturn::Ok(Value::Bool(true)))
+            }
+            // Quiet on this device alone: the window's ringer and the
+            // notification skip the room; the room still shows its call.
+            MoreCall::VoiceIgnoreCall(asked) => {
+                if asked.ignore {
+                    self.state.plugin_quiet_calls.insert(asked.room);
+                } else {
+                    self.state.plugin_quiet_calls.remove(&asked.room);
                 }
                 (Vec::new(), HostReturn::Ok(Value::Bool(true)))
             }
