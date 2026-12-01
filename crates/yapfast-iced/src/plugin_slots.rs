@@ -2056,14 +2056,12 @@ pub fn account_panel<'a>(ctx: Ctx<'a>, subject: &'a str) -> Option<Element<'a, M
             .width(Length::Fill)
             .clip(true)
             .style(move |_| style::fill(ground));
-        panels = panels.push(
-            tooltip(
-                body,
-                controls::tip(theme, from(plugin)),
-                tooltip::Position::Right,
-            )
-            .gap(8),
-        );
+        panels = panels.push(match credit_tip(ctx, plugin) {
+            Some(credit) => tooltip(body, controls::tip(theme, credit), tooltip::Position::Right)
+                .gap(8)
+                .into(),
+            None => Element::from(body),
+        });
         panels = panels.push(crate::form::rule(theme));
         any = true;
     }
@@ -2103,6 +2101,13 @@ pub fn picker_tab<'a>(
         .height(Length::Fill)
         .into(),
     )
+}
+
+/// A tooltip's plugin credit, `from`'s line, only with the credits on
+/// (`plugin_credits`, off by default): a plugin's own tooltips say what they
+/// say and no more until then.
+pub fn credit_tip(ctx: Ctx<'_>, plugin: &PluginName) -> Option<String> {
+    ctx.layout.plugin_credits.then(|| from(plugin))
 }
 
 /// How a plugin's drawing is labelled: its name and id.

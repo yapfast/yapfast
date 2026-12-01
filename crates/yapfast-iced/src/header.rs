@@ -698,18 +698,24 @@ fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
                         Some(Message::Plugin(input)),
                         false,
                     ),
-                    None => iced::widget::tooltip(
-                        controls::action(
+                    None => {
+                        let action = controls::action(
                             theme,
                             button.label.clone(),
                             controls::Kind::Ghost,
                             Some(Message::Plugin(input)),
                         )
-                        .small(),
-                        controls::tip(theme, crate::plugin_slots::from(plugin)),
-                        iced::widget::tooltip::Position::Bottom,
-                    )
-                    .into(),
+                        .small();
+                        match crate::plugin_slots::credit_tip(ctx, plugin) {
+                            Some(credit) => iced::widget::tooltip(
+                                action,
+                                controls::tip(theme, credit),
+                                iced::widget::tooltip::Position::Bottom,
+                            )
+                            .into(),
+                            None => action.into(),
+                        }
+                    }
                 });
             }
         }

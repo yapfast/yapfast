@@ -1278,13 +1278,12 @@ impl<'a> View<'a> {
                             continue;
                         }
                         let label = marked.name.unwrap_or(&button.label);
-                        let mut tip = format!("{label}\n{}", crate::plugin_slots::from(owner));
+                        let mut tip = label.to_owned();
                         if !marked.tip.is_empty() {
-                            tip = format!(
-                                "{label}\n{}\n{}",
-                                marked.tip,
-                                crate::plugin_slots::from(owner)
-                            );
+                            tip = format!("{tip}\n{}", marked.tip);
+                        }
+                        if let Some(credit) = crate::plugin_slots::credit_tip(self.cx, owner) {
+                            tip = format!("{tip}\n{credit}");
                         }
                         let icon = marked
                             .icon
