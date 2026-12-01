@@ -314,6 +314,7 @@ pub(crate) fn known_scancode(physical: key::Physical) -> Option<u32> {
 /// Keybinds page shows it, and on Linux its keysym. A modifier is its left
 /// side, which holds it as either does. `None` for a key with no scan code
 /// here.
+#[cfg_attr(not(feature = "plugins"), allow(dead_code))]
 pub fn suggested(names: &[&str]) -> Option<yapfast_core::keybinds::Shortcut> {
     use winit::keyboard::{KeyCode, PhysicalKey};
     use winit::platform::scancode::PhysicalKeyExtScancode;

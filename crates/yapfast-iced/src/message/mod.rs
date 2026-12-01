@@ -1214,6 +1214,8 @@ fn used_line<'a>(
             .font(theme.font("names", MEDIUM))
             .color(used.color.map_or(theme.secondary, hex)),
     );
+    // Without plugins the cover hands the text back as it is.
+    #[allow(clippy::useless_conversion)]
     let user: Element<'a, Message> = if used.sender.is_empty() {
         user.into()
     } else {

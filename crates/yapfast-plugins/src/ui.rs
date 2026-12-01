@@ -1674,17 +1674,20 @@ pub fn emoji_markup(text: &str) -> Vec<EmojiMarkup> {
     found
 }
 
-/// The surfaces a cell's `private` may name, as streamer mode's settings
+/// The details a cell's `private` may name, as streamer mode's settings
 /// and `privacy.state` name them; `true` is `plugins`.
-pub const PRIVATE_SURFACES: [&str; 9] = [
-    "dms",
-    "dm_messages",
-    "members",
+pub const PRIVATE_SURFACES: [&str; 12] = [
+    "usernames",
+    "display_names",
+    "avatars",
+    "messages",
+    "profiles",
+    "statuses",
     "account",
-    "notifications",
-    "servers",
     "invites",
-    "connections",
+    "servers",
+    "dm_previews",
+    "notifications",
     "plugins",
 ];
 
