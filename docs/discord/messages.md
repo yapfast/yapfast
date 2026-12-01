@@ -1064,9 +1064,11 @@ A Stickers tab in the same picker, beside GIFs and Emoji, and a sticker button
 of its own between the GIF's and the emoji's. A search field heads it, as
 Discord's client's does: what it holds lists the matching stickers alone, the
 best first, and Enter sends the first of them. A sticker matches by its name,
-by its server's or pack's name, and by its tags (a server sticker's related
-emoji, a pack sticker's keywords), as Discord's search scores them: the whole
-word, its start, or within a name. So "wumpus" finds Discord's Wumpus packs.
+by its server's or pack's name, and a server's sticker by its tags (its related
+emoji's name), as Discord's search scores them: the whole word, its start, or
+within a name. Discord's client doesn't match a pack sticker's tags. So
+"wumpus" finds Discord's Wumpus packs. The stickers this account may send there
+come first, those that need Nitro after them, as Discord's client splits them.
 The collections run down its left — Favorites with a star, Frequently Used with
 a clock, every server's stickers (the open server's first, the rest in the
 order of the server list, as the emoji picker has them), then Discord's default

@@ -2635,7 +2635,8 @@ pub struct Sticker {
     /// or Discord's own needs Nitro, which the picker marks with a lock.
     pub usable: bool,
     /// What its search matches besides the name: a server sticker's related
-    /// emoji, a pack sticker's keywords, comma-separated.
+    /// emoji's name. A pack sticker's keywords are kept too, which Discord's
+    /// search doesn't match.
     pub tags: String,
 }
 

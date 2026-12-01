@@ -123,9 +123,12 @@ impl<'a> ListedCollection<'a> {
 }
 
 /// How well a sticker matches `query`, as Discord's client scores one: its
-/// name, its collection's name and its tags, each the whole word, its start,
+/// name, its collection's name and a server sticker's tags (its related
+/// emoji, `tags` set for a server's only), each the whole of it, its start,
 /// or (names only) within it, weighted by which it is. Zero is no match.
-fn search_score(sticker: &Sticker, collection: &str, query: &str) -> u32 {
+/// Discord's client matches a pack's stickers by their names and the pack's
+/// alone.
+fn search_score(sticker: &Sticker, collection: &str, tags: bool, query: &str) -> u32 {
     fn field(value: &str, query: &str, weight: u32, within: bool) -> u32 {
         let value = value.trim().to_lowercase();
         if value == query {
@@ -138,14 +141,11 @@ fn search_score(sticker: &Sticker, collection: &str, query: &str) -> u32 {
             0
         }
     }
-    let tags = field(&sticker.tags, query, 1, false).max(
-        sticker
-            .tags
-            .split(',')
-            .map(|tag| field(tag, query, 1, false))
-            .max()
-            .unwrap_or(0),
-    );
+    let tags = if tags && !sticker.tags.is_empty() {
+        field(&sticker.tags, query, 1, false)
+    } else {
+        0
+    };
     field(&sticker.name, query, 11, true)
         .max(field(collection, query, 8, true))
         .max(tags)
@@ -154,9 +154,10 @@ fn search_score(sticker: &Sticker, collection: &str, query: &str) -> u32 {
 impl StickerPicker {
     /// The collections the picker lists: Favorites, Frequently Used, then
     /// every server's own stickers — the open server's first — and Discord's
-    /// default packs. A search keeps the stickers whose names hold it. A
-    /// sticker this account may not use where it is looking is `usable`
-    /// false, which the picker shows greyed with a lock.
+    /// default packs. A search lists the stickers matching it alone, ranked
+    /// as Discord's client ranks them. A sticker this account may not use
+    /// where it is looking is `usable` false, which the picker shows greyed
+    /// with a lock.
     pub fn collections(&self, nitro: bool) -> Vec<StickerCollection> {
         self.listed(nitro)
             .into_iter()
@@ -224,7 +225,7 @@ impl StickerPicker {
                 let usable = in_server(server);
                 for sticker in &server.stickers {
                     found.push((
-                        search_score(sticker, &server.name, &search),
+                        search_score(sticker, &server.name, true, &search),
                         sticker,
                         usable(sticker),
                     ));
@@ -232,11 +233,18 @@ impl StickerPicker {
             }
             for pack in &self.packs {
                 for sticker in &pack.stickers {
-                    found.push((search_score(sticker, &pack.name, &search), sticker, true));
+                    found.push((
+                        search_score(sticker, &pack.name, false, &search),
+                        sticker,
+                        true,
+                    ));
                 }
             }
             found.retain(|(score, ..)| *score > 0);
-            found.sort_by_key(|(score, ..)| std::cmp::Reverse(*score));
+            // Those this account may send here first, then those it needs
+            // Nitro for, as Discord's client splits them; the best first in
+            // each.
+            found.sort_by_key(|(score, _, usable)| (!*usable, std::cmp::Reverse(*score)));
             let mut seen = HashSet::new();
             let stickers: Vec<(&Sticker, bool)> = found
                 .into_iter()
@@ -928,22 +936,23 @@ mod tests {
     #[test]
     fn a_search_finds_packs_by_name_and_stickers_by_name_and_tags() {
         let mut picker = picker();
+        picker.servers[2].stickers[0].tags = "heart".into();
         picker.query = "wumpus".into();
-        // The pack's name and the tags match, and a name with the word first.
+        // The pack's name matches, and a name with the word first.
         let found = ids(&picker);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].0, SEARCH_RESULTS);
-        assert_eq!(
-            found[0].1,
-            ["301", "201", "202"],
-            "name, then pack and tags"
-        );
-        // A tag finds a sticker alone.
+        assert_eq!(found[0].1, ["301", "201", "202"], "name, then pack");
+        // A server sticker's tag finds it; a pack sticker's tags don't, as
+        // Discord's client doesn't match them.
         picker.query = "heart".into();
-        assert_eq!(ids(&picker)[0].1, ["202"]);
+        assert_eq!(ids(&picker)[0].1, ["102"]);
         // The word within a name finds it, as Discord's does.
         picker.query = "one".into();
         assert_eq!(ids(&picker)[0].1, ["100", "101", "102"]);
+        // Those usable here come before those that need Nitro.
+        picker.server_for = Some("1".into());
+        assert_eq!(ids(&picker)[0].1, ["101", "100", "102"]);
         picker.query = "nothing like it".into();
         assert!(ids(&picker).is_empty());
     }

@@ -334,7 +334,7 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   — Favorites with a star, Frequently Used with a clock's own icon (both the
   Discord account's, as the emoji's are), every server's, the open one's first
   and the rest in the order of the server list, whose icon leads its name,
-  then Discord's default packs, found by the search by their names and tags
+  then Discord's default packs, found by the search by their names
   too — and their stickers as 96px
   tiles in the picker's columns under the collection's name, as the emoji's
   own are. A click sends the sticker as a message of its own. Discord's packs
