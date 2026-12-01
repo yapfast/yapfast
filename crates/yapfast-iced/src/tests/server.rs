@@ -1055,3 +1055,53 @@ fn a_name_begun_in_another_emojis_row_sends_only_the_row_left() {
         "the name still being written in the second row waits"
     );
 }
+
+#[test]
+fn server_privacy_dialog_opens_from_menu_and_saves_toggles() {
+    use yapfast_core::chat::{Command, DiscordCommand, ServerPrivacy};
+
+    let (mut app, _folder) = discord_server(0, |_, _| {});
+    app.client
+        .dispatch(yapfast_core::application::Action::Navigate(
+            yapfast_core::application::Navigation::Server(SERVER.into()),
+        ));
+    let _ = app.sync();
+    let _ = crate::place_menus::open_place_menu(&mut app, SERVER, Point::new(80.0, 44.0), true);
+    interact(&mut app, |ui| {
+        ui.click("Privacy settings")
+            .expect("Privacy settings menu item");
+    });
+    assert!(shows(&app, "Privacy settings"));
+    assert!(shows(&app, "Direct Messages"));
+    assert!(shows(&app, "Message Requests"));
+    assert!(shows(&app, "Activity Status"));
+    assert!(shows(&app, "Activity Joining"));
+
+    app.client.sent.clear();
+    interact(&mut app, |ui| {
+        ui.click("Direct Messages").expect("Direct Messages toggle");
+    });
+    assert!(app.client.sent.iter().any(|command| matches!(
+        command,
+        Command::Discord(DiscordCommand::SetServerPrivacy {
+            server,
+            privacy: ServerPrivacy {
+                direct_messages: false,
+                message_requests: true,
+                activity_status: true,
+                activity_joining: true,
+            },
+        }) if server == SERVER
+    )));
+
+    // Completing the save clears saving and Done closes the dialog.
+    app.client.apply(Event::ServerPrivacySaved {
+        server: SERVER.into(),
+        result: Ok(()),
+    });
+    let _ = app.sync();
+    interact(&mut app, |ui| {
+        ui.click("Done").expect("Done button");
+    });
+    assert!(app.client.state().server_privacy.is_none());
+}
