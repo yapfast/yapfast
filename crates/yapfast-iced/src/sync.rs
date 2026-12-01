@@ -339,6 +339,10 @@ impl App {
             self.composer.editing = None;
             self.composer.edit.reset("");
         }
+        // An edit the core began that the window did not (a plugin's
+        // `discord.start_edit`, as a double click on a message may ask)
+        // opens in its row as the pencil's does.
+        let edit_begun = self.composer.editing.is_none() && state.edit().is_some();
         if switched {
             self.selected = state.selected.clone();
             // Spoilers cover what they hid again, as Discord's client's do
@@ -484,6 +488,9 @@ impl App {
         #[cfg(feature = "plugins")]
         crate::dialogs::follow_consent(self);
         tasks.push(crate::timeline::clocks::arm_clocks(self));
+        if edit_begun {
+            tasks.push(crate::edit::take_edit(self));
+        }
         Task::batch(tasks)
     }
 
