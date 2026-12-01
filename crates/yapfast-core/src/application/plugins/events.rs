@@ -372,8 +372,9 @@ impl Application {
             // A command's answer is a line in the conversation it was typed in,
             // and a failure says why where the person is looking.
             News::Notice(Notice::Fetched { url, result }) => {
-                self.plugins_fetched(url, result);
-                vec![AppEffect::Plugin(Effect::Page)]
+                let mut effects = self.plugins_fetched(url, result);
+                effects.push(AppEffect::Plugin(Effect::Page));
+                effects
             }
             // The marketplace was read: its listings and their icons are held
             // until the page closes, which drops them.

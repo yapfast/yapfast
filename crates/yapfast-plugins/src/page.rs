@@ -22,8 +22,14 @@ pub struct View {
     /// The installed plugins, in the order they're listed.
     pub installed: Vec<Installed>,
     pub catalog: Catalog,
-    /// Installing from a git URL, or from a marketplace entry.
+    /// Installing from a git URL, or the review of a marketplace entry that
+    /// is open.
     pub find: Find,
+    /// Where each marketplace install or update stands, by plugin id: they
+    /// run side by side, and a row says its own.
+    pub progress: std::collections::BTreeMap<String, Progress>,
+    /// The installs a selection asked for in one go, and how each ended.
+    pub bulk: Option<Bulk>,
     pub advanced: Advanced,
 }
 
@@ -303,6 +309,71 @@ pub enum Find {
     },
 }
 
+/// Where one marketplace install or update stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Progress {
+    /// Its repository is being read.
+    Fetching,
+    /// Read, and its review waits behind another that is open.
+    Waiting,
+    /// Said yes to, and being written.
+    Installing,
+    /// Written. The row then lists it as installed.
+    Installed,
+    /// Why it wasn't, in words a person reads.
+    Failed(String),
+}
+
+/// A run of installs started from a selection, and what became of each.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Bulk {
+    pub rows: Vec<BulkRow>,
+    /// Each one that goes in is turned on.
+    pub turn_on: bool,
+}
+
+impl Bulk {
+    /// Whether every row has an answer.
+    pub fn finished(&self) -> bool {
+        self.rows.iter().all(|row| {
+            matches!(
+                row.state,
+                BulkState::Installed | BulkState::Skipped(_) | BulkState::Failed(_)
+            )
+        })
+    }
+
+    /// How many installed, were passed over and failed.
+    pub fn counts(&self) -> (usize, usize, usize) {
+        let count = |wanted: fn(&BulkState) -> bool| {
+            self.rows.iter().filter(|row| wanted(&row.state)).count()
+        };
+        (
+            count(|state| matches!(state, BulkState::Installed)),
+            count(|state| matches!(state, BulkState::Skipped(_))),
+            count(|state| matches!(state, BulkState::Failed(_))),
+        )
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BulkRow {
+    pub id: String,
+    pub name: String,
+    pub state: BulkState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BulkState {
+    Waiting,
+    Fetching,
+    Installing,
+    Installed,
+    /// Not tried, and why: already installed, or stopped.
+    Skipped(String),
+    Failed(String),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Fetching,
@@ -376,6 +447,8 @@ pub struct Review {
     pub id: String,
     pub name: String,
     pub version: String,
+    /// Who made it, as the manifest or the marketplace says.
+    pub authors: Vec<String>,
     /// What it is, in the manifest's own words and whole: the marketplace's
     /// rows show only a line of it.
     pub description: String,
@@ -405,6 +478,38 @@ pub struct Review {
     /// Its powerful permissions, a plain sentence each, which the review shows
     /// in red and asks the person to confirm before it installs.
     pub powerful: Vec<String>,
+}
+
+/// The capabilities that reach nothing past Yapfast's own window: what a
+/// plugin may ask for and still be called one that asks for nothing risky.
+const HARMLESS: [&str; 12] = [
+    "storage",
+    "ui.modify",
+    "notifications",
+    "clipboard.write",
+    "audio.play",
+    "window.title",
+    "switcher.rank",
+    "app.timing",
+    "channels.decorate",
+    "servers.arrange",
+    "keybinds",
+    "overlay",
+];
+
+impl Review {
+    /// Whether it asks for anything risky: a powerful permission, a host to
+    /// connect to, or any capability that reads, sends, shares or saves what
+    /// is yours (every one that isn't in [`HARMLESS`]).
+    pub fn risky(&self) -> bool {
+        !self.powerful.is_empty()
+            || !self.network.is_empty()
+            || self.blocks
+            || self
+                .capabilities
+                .iter()
+                .any(|capability| !HARMLESS.contains(&capability.as_str()))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -481,8 +586,28 @@ pub enum Request {
     Find {
         url: String,
     },
-    /// Install what the review shows.
+    /// Say yes to what the review shows: the row says it is installing, and
+    /// [`Request::Write`] stores it, so the page draws that first.
     Confirm,
+    /// Stores what was confirmed.
+    Write,
+    /// Install these marketplace plugins one after another with no review of
+    /// their own: the person read all of them in one. Each is fetched, checked
+    /// against its listing, and turned on afterwards when `turn_on`.
+    InstallMany {
+        plugins: Vec<String>,
+        turn_on: bool,
+    },
+    /// Stops what a bulk install has not started, or dismisses its summary.
+    EndBulk,
+    /// Whether a marketplace plugin that asks for nothing risky installs
+    /// without its review (Advanced). Sent when the page opens and when the
+    /// switch moves; a review that shows anything risky is never skipped.
+    SkipReview(bool),
+    /// Update these installed plugins, as Update all does for every one.
+    UpdateMany {
+        plugins: Vec<String>,
+    },
     /// Close the review, or stop a fetch; nothing is kept.
     Cancel,
     Uninstall {
@@ -1266,6 +1391,11 @@ impl Fixture {
             id: listing.id.clone(),
             name: listing.name.clone(),
             version: listing.version.clone(),
+            authors: if listing.author.is_empty() {
+                Vec::new()
+            } else {
+                vec![listing.author.clone()]
+            },
             description: listing.description.clone(),
             changes: String::new(),
             icon: listing.icon.clone(),
@@ -1325,6 +1455,7 @@ impl Fixture {
                 title
             },
             version: "0.3.0".into(),
+            authors: Vec::new(),
             description: String::new(),
             changes: String::new(),
             icon: None,
@@ -1427,6 +1558,38 @@ impl Source for Fixture {
                 });
             }
             Request::Cancel => self.view.find = Find::Idle,
+            Request::Write | Request::EndBulk | Request::SkipReview(_) => {}
+            Request::InstallMany { plugins, turn_on } => {
+                for id in plugins {
+                    let Some(listing) = self.listings.iter().find(|listing| listing.id == id)
+                    else {
+                        continue;
+                    };
+                    let review = Self::review_of(listing);
+                    self.view.installed.retain(|plugin| plugin.id != review.id);
+                    self.view.installed.push(Installed {
+                        id: review.id,
+                        name: review.name,
+                        version: review.version,
+                        enabled: turn_on,
+                        status: if turn_on { Status::Idle } else { Status::Off },
+                        origin: Origin::Marketplace,
+                        capabilities: review.capabilities,
+                        memory_pages: review.memory_pages,
+                        ..Installed::default()
+                    });
+                }
+            }
+            Request::UpdateMany { plugins } => {
+                for plugin in &mut self.view.installed {
+                    if plugins.contains(&plugin.id)
+                        && let Some(update) = plugin.update.take_if(|update| update.adds.is_empty())
+                    {
+                        plugin.previous =
+                            Some(std::mem::replace(&mut plugin.version, update.version));
+                    }
+                }
+            }
             Request::Uninstall { plugin, .. } => {
                 self.view
                     .installed
@@ -1533,6 +1696,51 @@ mod tests {
             Tone::Strong,
             "what you click reaches it"
         );
+    }
+
+    #[test]
+    fn a_review_that_asks_for_nothing_risky_says_so() {
+        let review = |capabilities: &[&str], network: &[&str]| Review {
+            capabilities: capabilities.iter().map(ToString::to_string).collect(),
+            network: network.iter().map(ToString::to_string).collect(),
+            ..Review::default()
+        };
+        assert!(!review(&[], &[]).risky());
+        assert!(!review(&["storage", "ui.modify", "audio.play"], &[]).risky());
+        assert!(review(&["messages.read"], &[]).risky(), "it reads");
+        assert!(review(&["storage"], &["api.example.com"]).risky(), "a host");
+        assert!(review(&["files.save"], &[]).risky(), "your files");
+        assert!(
+            review(&["somethingnew"], &[]).risky(),
+            "what isn't known harmless is not"
+        );
+        let mut powerful = review(&["storage"], &[]);
+        powerful.powerful.push("Reads any folder".into());
+        assert!(powerful.risky());
+    }
+
+    #[test]
+    fn a_selections_run_is_over_when_every_row_has_its_answer() {
+        let row = |state| BulkRow {
+            id: "a".into(),
+            name: "A".into(),
+            state,
+        };
+        let bulk = Bulk {
+            rows: vec![
+                row(BulkState::Installed),
+                row(BulkState::Skipped("already installed".into())),
+                row(BulkState::Failed("why".into())),
+            ],
+            turn_on: true,
+        };
+        assert!(bulk.finished());
+        assert_eq!(bulk.counts(), (1, 1, 1));
+        let running = Bulk {
+            rows: vec![row(BulkState::Installed), row(BulkState::Fetching)],
+            turn_on: false,
+        };
+        assert!(!running.finished());
     }
 
     #[test]
