@@ -268,7 +268,11 @@ fn plugin_addition<'a>(
                 .style(move |_| crate::style::rounded(theme.raised, radius))
                 .into(),
         };
-        layers.push(container(face).padding(iced::Padding::ZERO.left(shift)).into());
+        layers.push(
+            container(face)
+                .padding(iced::Padding::ZERO.left(shift))
+                .into(),
+        );
     }
     let mut parts = row![].spacing(4).align_y(Alignment::Center);
     if !layers.is_empty() {
