@@ -121,13 +121,19 @@ fn a_plugin_groups_dms_under_its_own_headings() {
         Some(0xff88_00),
         "the heading's colour"
     );
-    // Discord's own "Direct Messages" heading moves under the section, a
-    // gap over it, right before the DMs no plugin grouped.
+    // Discord's own "Direct Messages" heading moves under the section, right
+    // before the DMs no plugin grouped, spaced as any other heading (no
+    // spacer of its own: the owner found the first one too tall).
     let rows = &app.sidebar.rows;
     let dm_heading = rows
         .iter()
-        .position(|row| matches!(row, crate::sidebar::SideRow::DmHeading { below: true }))
+        .position(|row| matches!(row, crate::sidebar::SideRow::DmHeading))
         .expect("Direct Messages under the section");
+    assert_eq!(
+        rows[dm_heading].height(&app.theme, 2.0),
+        42.0,
+        "the heading's 40 and the list's gap, no spacer of its own"
+    );
     let work = rows
         .iter()
         .position(
@@ -139,10 +145,11 @@ fn a_plugin_groups_dms_under_its_own_headings() {
         matches!(&rows[dm_heading + 1], crate::sidebar::SideRow::Room(room) if room.id != first && room.id != last),
         "the ungrouped DMs follow it"
     );
-    assert!(
-        !rows
-            .iter()
-            .any(|row| matches!(row, crate::sidebar::SideRow::DmHeading { below: false })),
+    assert_eq!(
+        rows.iter()
+            .filter(|row| matches!(row, crate::sidebar::SideRow::DmHeading))
+            .count(),
+        1,
         "not shown twice"
     );
 }

@@ -772,9 +772,9 @@ one test.
   draws the heading in the section's colour, the first mark naming one for
   a section winning. While any DM has a section, Yapfast's own "Direct
   Messages" heading (with Add a friend and New message) leaves the top of
-  the list and sits under the sections, a gap over it, before the DMs no
-  plugin grouped, as Vencord's PinDMs moves Discord's header; it is drawn
-  in the preview too then.
+  the list and sits under the sections, spaced as any heading, before the
+  DMs no plugin grouped, as Vencord's PinDMs moves Discord's header; it is
+  drawn in the preview too then.
 
 A plugin's marks are its own, as its slots are: they stay while it is evicted
 for being idle, go when it is turned off, and don't show where it is turned

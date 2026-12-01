@@ -142,7 +142,7 @@ impl<'a> super::View<'a> {
                 ..Padding::ZERO
             })
             .into(),
-            SideRow::DmHeading { below } => row![
+            SideRow::DmHeading => row![
                 text("Direct Messages")
                     .size(12.0)
                     .font(SEMIBOLD)
@@ -170,10 +170,9 @@ impl<'a> super::View<'a> {
             .spacing(4)
             .padding(Padding {
                 left: 8.0,
-                top: if *below { super::GAP * 4.0 } else { 0.0 },
                 ..Padding::ZERO
             })
-            .height(40.0 + if *below { super::GAP * 4.0 } else { 0.0 })
+            .height(40.0)
             .align_y(Alignment::Center)
             .into(),
             SideRow::Browse { open } => container(self.link_row(
