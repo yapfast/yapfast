@@ -427,7 +427,13 @@ impl App {
             Task::none()
         };
         let away = crate::away::watch_away();
-        let system_theme = iced::system::theme().map(Message::SystemTheme);
+        // On Linux the subscription's first reading gives it; see
+        // `system_theme`.
+        let system_theme = if cfg!(target_os = "linux") {
+            Task::none()
+        } else {
+            iced::system::theme().map(Message::SystemTheme)
+        };
         let motion = if app.layout.sync_reduced_motion {
             crate::shell::read_system_motion()
         } else {
