@@ -176,6 +176,11 @@ pub struct Layout {
     pub plugin_sidebar_width: Option<f32>,
     #[serde(skip)]
     pub plugin_members_width: Option<f32>,
+    /// How wide a plugin's column beside the rail is while one shows
+    /// (`plugin_column`), kept here by the window for the geometry that
+    /// reads the layout alone, never read from the file.
+    #[serde(skip)]
+    pub plugin_column_width: f32,
     /// How wide the thread beside the channel was dragged.
     pub aside_width: Option<f32>,
     /// How wide the picture in the window's corner was dragged: the stream

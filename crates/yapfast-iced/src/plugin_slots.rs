@@ -327,6 +327,7 @@ fn web_sources(slots: &Slots) -> impl Iterator<Item = (&PluginName, &str)> {
                 .flat_map(Cell::pictures)
                 .map(move |src| (plugin, src))
         })
+        .chain(slots.surface_pictures())
 }
 
 /// The Discord CDN pictures plugins' cells show (an avatar `people.get`

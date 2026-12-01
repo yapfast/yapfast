@@ -27,7 +27,7 @@ pub fn themed_navigation(
     } else {
         crate::rail::resolved_width(package, chrome)
     };
-    rail + crate::sidebar::width(layout, theme)
+    rail + layout.plugin_column_width + crate::sidebar::width(layout, theme)
 }
 
 /// Whether a theme puts the server rail on the window's right edge. The
@@ -216,16 +216,20 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
             }
         };
         // What plugins say (their notices and toasts) over the friends
-        // list too, as over a conversation.
-        return column![
-            crate::friends::friends_header(app.ctx(), screen),
-            line,
-            column(friends_strips(app.ctx())),
-            page
-        ]
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into();
+        // list too, as over a conversation, and a plugin's tab strip.
+        let mut screen_view = column![].width(Length::Fill).height(Length::Fill);
+        if let Some(tabs) = plugin_tabs(app, true) {
+            screen_view = screen_view.push(tabs);
+        }
+        screen_view = screen_view
+            .push(crate::friends::friends_header(app.ctx(), screen))
+            .push(line)
+            .push(column(friends_strips(app.ctx())))
+            .push(page);
+        if let Some(tabs) = plugin_tabs(app, false) {
+            screen_view = screen_view.push(tabs);
+        }
+        return screen_view.into();
     }
     if let Some(screen) = crate::browse_channels::view(app.ctx()) {
         return screen;
@@ -381,21 +385,46 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
             app.theme.outline,
         ));
     }
+    // A plugin's tab strip over the header, or under the composer
+    // (`ui.set_tabs`), across the conversation and what stands beside it.
+    let mut whole = column![].width(Length::Fill).height(Length::Fill);
+    if let Some(tabs) = plugin_tabs(app, true) {
+        whole = whole.push(tabs);
+    }
     // A plugin may hide the header (`ui.hide_parts` `header`): the line
     // under it goes with it.
-    if app.plugin_hides_pane(crate::app::HiddenPane::Header) {
-        return body.width(Length::Fill).height(Length::Fill).into();
+    if !app.plugin_hides_pane(crate::app::HiddenPane::Header) {
+        let header = iced::widget::container(crate::theme_art::surface(
+            crate::header::view(app.ctx()),
+            app.ctx(),
+            yapfast_core::themes::package::art::ArtSurface::Header,
+        ))
+        .height(crate::header::HEIGHT);
+        whole = whole.push(header).push(line);
     }
-    let header = iced::widget::container(crate::theme_art::surface(
-        crate::header::view(app.ctx()),
-        app.ctx(),
-        yapfast_core::themes::package::art::ArtSurface::Header,
-    ))
-    .height(crate::header::HEIGHT);
-    column![header, line, body.height(Length::Fill)]
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+    whole = whole.push(body.width(Length::Fill).height(Length::Fill));
+    if let Some(tabs) = plugin_tabs(app, false) {
+        whole = whole.push(tabs);
+    }
+    whole.into()
+}
+
+/// A plugin's tab strip over the header (`top`) or under the composer,
+/// while one draws.
+#[cfg(feature = "plugins")]
+fn plugin_tabs(app: &App, top: bool) -> Option<Element<'_, Message>> {
+    use yapfast_core::plugins::prefs::StripPlace;
+    let place = if top {
+        StripPlace::Top
+    } else {
+        StripPlace::Bottom
+    };
+    crate::plugin_tabs::view(app.ctx(), &app.plugin_tabs, place)
+}
+
+#[cfg(not(feature = "plugins"))]
+fn plugin_tabs(_: &App, _: bool) -> Option<Element<'_, Message>> {
+    None
 }
 
 /// The conversation column's left edge: the navigation's right.

@@ -146,6 +146,14 @@ pub fn lists_key(state: &yapfast_core::application::AppState, theme: &str) -> u6
         .as_deref()
         .map(yapfast_core::plugins::slots::Slots::place_changes)
         .hash(&mut hasher);
+    // What plugins asked of the window (a column by the rail, a tab strip),
+    // which the lists are made with.
+    #[cfg(feature = "plugins")]
+    state
+        .plugin_slots
+        .as_deref()
+        .map(yapfast_core::plugins::slots::Slots::pref_changes)
+        .hash(&mut hasher);
     // What plugins mark the rows with, which may keep a row out of the list.
     #[cfg(feature = "plugins")]
     state
@@ -165,10 +173,19 @@ impl App {
             crate::sidebar::tree::follow_place(self);
         }
         let state = self.client.state();
-        let rail = rail(state, &crate::sidebar::tree::folders_shown(self));
+        let rail = rail(state, &crate::rail::open_folders(self));
         if self.rail.items != rail {
             self.rail.items = rail;
         }
+        #[cfg(feature = "plugins")]
+        {
+            let column = crate::plugin_column::items(self);
+            if self.plugin_column.items != column {
+                self.plugin_column.items = column;
+            }
+            self.layout.plugin_column_width = crate::plugin_column::width(self);
+        }
+        let state = self.client.state();
         let home = crate::rail::home(state);
         if self.rail.home != home {
             self.rail.home = home;
@@ -254,6 +271,8 @@ impl App {
     /// follows (a scroll, pictures to ask for, rows to report).
     pub fn sync(&mut self) -> Task<Message> {
         self.report_folds();
+        #[cfg(feature = "plugins")]
+        self.report_open_folders();
         // Streamer mode follows what turns it on by itself (a share ended
         // lets go of a hand's off) and tells plugins of a change.
         crate::privacy::settle(self);
@@ -532,6 +551,23 @@ impl App {
         self.folds_reported = Some(folded.clone());
         self.client
             .dispatch(yapfast_core::application::Action::FoldedCategories(folded));
+    }
+
+    /// Tells the core which of the rail's folders are open, every one of
+    /// them, when that changes: plugins read a folder's `open` and hear
+    /// `folder_toggle` from it.
+    #[cfg(feature = "plugins")]
+    pub(crate) fn report_open_folders(&mut self) {
+        let open: Vec<String> = crate::sidebar::tree::folders_shown(self)
+            .iter()
+            .cloned()
+            .collect();
+        if self.open_folders_reported.as_ref() == Some(&open) {
+            return;
+        }
+        self.open_folders_reported = Some(open.clone());
+        self.client
+            .dispatch(yapfast_core::application::Action::OpenFolders(open));
     }
 
     /// copy, asks before a plugin's link opens, and puts a plugin's text on

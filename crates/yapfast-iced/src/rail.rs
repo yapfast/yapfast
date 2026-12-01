@@ -56,14 +56,35 @@ struct Destination<'a> {
 
 /// The rail, down the window's left edge.
 pub fn view<'a>(rail: &'a Rail, cx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
-    View { s: rail, cx }.rail_view()
+    View {
+        s: rail,
+        cx,
+        column: false,
+    }
+    .rail_view()
+}
+
+/// A plugin's column (`plugin_column`), drawn as the rail is from its own
+/// rows.
+pub fn column_view<'a>(column: &'a Rail, cx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
+    View {
+        s: column,
+        cx,
+        column: true,
+    }
+    .rail_view()
 }
 
 /// The same server picker laid across the window's top. The item faces and
 /// theme tile art stay on the same path as the vertical rail; only the
 /// scroll axis and edge marks change.
 pub fn top_view<'a>(rail: &'a Rail, cx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
-    View { s: rail, cx }.top_view()
+    View {
+        s: rail,
+        cx,
+        column: false,
+    }
+    .top_view()
 }
 
 /// The rail's view: its rows and the view context.
@@ -71,6 +92,9 @@ pub fn top_view<'a>(rail: &'a Rail, cx: crate::ctx::Ctx<'a>) -> Element<'a, Mess
 struct View<'a> {
     s: &'a Rail,
     cx: crate::ctx::Ctx<'a>,
+    /// A plugin's column beside the rail, drawn as the rail is: its rows'
+    /// clicks are the column's, and nothing in it drags.
+    column: bool,
 }
 
 impl Rail {
@@ -176,6 +200,13 @@ pub enum Event {
     /// A middle click on a server or a folder marks it all read, as its
     /// menu's Mark as read does.
     MarkRead(String),
+    /// A plugin's column scrolled, and clicks on its rows: a server (opened
+    /// as the rail opens one), a folder (toggled as the rail toggles one)
+    /// and the plugin's own item (told to the plugin alone).
+    ColumnScrolled(Scroll),
+    ColumnServer(String),
+    ColumnFolder(String),
+    ColumnItem(String),
 }
 
 /// The DM home's marks.
@@ -797,7 +828,11 @@ impl Rail {
 pub fn drag_face<'a>(rail: &'a Rail, cx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
     let drag = rail.dragging.as_ref()?;
     let item = rail.items.iter().find(|item| item.id == drag.server)?;
-    let view = View { s: rail, cx };
+    let view = View {
+        s: rail,
+        cx,
+        column: false,
+    };
     // Half seen through, as the drag image Discord's client shows, so the
     // line or outline under the pointer stays in sight.
     let face = match &item.kind {
@@ -841,6 +876,23 @@ fn scrolled(offset: f32, height: f32) -> Message {
     Message::Rail(Event::Scrolled(Scroll { offset, height }))
 }
 
+fn column_scrolled(offset: f32, height: f32) -> Message {
+    Message::Rail(Event::ColumnScrolled(Scroll { offset, height }))
+}
+
+/// The folders the rail expands: the open ones, less those a plugin's column
+/// shows in its own rows.
+pub fn open_folders(app: &App) -> BTreeSet<String> {
+    #[cfg(feature = "plugins")]
+    {
+        crate::plugin_column::rail_folders(app)
+    }
+    #[cfg(not(feature = "plugins"))]
+    {
+        crate::sidebar::tree::folders_shown(app).into_owned()
+    }
+}
+
 /// What's done on the rail.
 pub fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
@@ -870,6 +922,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             let view = View {
                 s: &app.rail,
                 cx: app.ctx(),
+                column: false,
             };
             let destination = view
                 .destination()
@@ -910,11 +963,40 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 }
                 crate::layout::store(app.client.root(), "open_folders", &app.layout.open_folders);
             }
-            app.rail.items = rail(
-                app.client.state(),
-                &crate::sidebar::tree::folders_shown(app),
-            );
+            app.rail.items = rail(app.client.state(), &open_folders(app));
+            #[cfg(feature = "plugins")]
+            {
+                app.plugin_column.items = crate::plugin_column::items(app);
+                app.report_open_folders();
+            }
             return app.ask();
+        }
+        Event::ColumnScrolled(viewport) => {
+            #[cfg(feature = "plugins")]
+            {
+                app.plugin_column.scroll = viewport;
+            }
+            #[cfg(not(feature = "plugins"))]
+            let _ = viewport;
+            return app.ask();
+        }
+        Event::ColumnServer(id) => {
+            #[cfg(feature = "plugins")]
+            crate::plugin_column::tell(app, "server", &id);
+            app.client
+                .dispatch(Action::Navigate(Navigation::Server(id)));
+        }
+        Event::ColumnFolder(id) => {
+            #[cfg(feature = "plugins")]
+            crate::plugin_column::tell(app, "folder", &id);
+            return update(app, Event::Folder(id));
+        }
+        Event::ColumnItem(id) => {
+            #[cfg(feature = "plugins")]
+            crate::plugin_column::tell(app, "item", &id);
+            #[cfg(not(feature = "plugins"))]
+            let _ = id;
+            return Task::none();
         }
         Event::Dm(id) => app.client.dispatch(Action::Open(id)),
         Event::Join => app.client.dispatch(Action::OpenJoinServer),
@@ -1109,7 +1191,11 @@ impl<'a> View<'a> {
             );
         }
         let list = scroll_view(rows)
-            .on_vertical_viewport(scrolled)
+            .on_vertical_viewport(if self.column {
+                column_scrolled
+            } else {
+                scrolled
+            })
             .height(Length::Fill)
             .style(scrollbar(theme));
         // As Slint lays a theme's tiles: the home tile in a slot of its own
@@ -2284,11 +2370,28 @@ impl<'a> View<'a> {
             };
         }
         let lit = item.selected || pointed;
+        // A plugin's column tells its clicks apart from the rail's.
+        let folder_event = |id: String| {
+            Message::Rail(if self.column {
+                Event::ColumnFolder(id)
+            } else {
+                Event::Folder(id)
+            })
+        };
+        let server_event = |id: String| {
+            Message::Rail(if !self.column {
+                Event::Server(id)
+            } else if id.starts_with(crate::plugin_column::ITEM) {
+                Event::ColumnItem(id)
+            } else {
+                Event::ColumnServer(id)
+            })
+        };
         let (face, side, message) = match &item.kind {
             Kind::Folder { open: false, .. } if item.icon.is_some() => (
                 self.server_face(item, lit),
                 (folder_width, folder_height),
-                Message::Rail(Event::Folder(item.id.clone())),
+                folder_event(item.id.clone()),
             ),
             Kind::Folder {
                 open,
@@ -2297,7 +2400,7 @@ impl<'a> View<'a> {
             } => (
                 self.folder_face(*open, *tint, preview, pointed, 1.0),
                 (folder_width, folder_height),
-                Message::Rail(Event::Folder(item.id.clone())),
+                folder_event(item.id.clone()),
             ),
             Kind::Dm => (
                 self.server_face(item, lit),
@@ -2312,7 +2415,7 @@ impl<'a> View<'a> {
             _ => (
                 self.server_face(item, lit),
                 (tile_width, tile_height),
-                Message::Rail(Event::Server(item.id.clone())),
+                server_event(item.id.clone()),
             ),
         };
         let place = self.s.items[..index]
@@ -2340,14 +2443,16 @@ impl<'a> View<'a> {
             pointed,
             folder: matches!(item.kind, Kind::Folder { .. }),
             open_folder,
-            menu: item.kind != Kind::Add,
-            draggable: self.can_drag()
+            menu: item.kind != Kind::Add && !item.id.starts_with(crate::plugin_column::ITEM),
+            draggable: !self.column
+                && self.can_drag()
                 && !self.cx.state.preview
                 && self.cx.state.discord_user.is_some()
                 && (matches!(item.kind, Kind::Folder { .. })
                     || (matches!(item.kind, Kind::Server | Kind::Nested { .. })
                         && discord::parse_server(&item.id).is_some())),
-            read: !matches!(item.kind, Kind::Add | Kind::Dm | Kind::Divider),
+            read: !matches!(item.kind, Kind::Add | Kind::Dm | Kind::Divider)
+                && !item.id.starts_with(crate::plugin_column::ITEM),
         };
         // A server out of reach in a Discord outage says so, besides
         // fading.

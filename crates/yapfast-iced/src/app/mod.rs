@@ -109,6 +109,16 @@ pub struct App {
     /// The folded categories last told to the core (`App::report_folds`),
     /// none before the first.
     pub folds_reported: Option<Vec<String>>,
+    /// The rail's open folders last told to the core
+    /// (`App::report_open_folders`), none before the first.
+    #[cfg(feature = "plugins")]
+    pub open_folders_reported: Option<Vec<String>>,
+    /// A plugin's column beside the rail and its tab strip over the
+    /// conversation: their rows, scroll and the person's hand on them.
+    #[cfg(feature = "plugins")]
+    pub plugin_column: crate::rail::Rail,
+    #[cfg(feature = "plugins")]
+    pub plugin_tabs: crate::plugin_tabs::Tabs,
     /// What the window keeps of what plugins draw between their draws: the
     /// text typed in their fields, their open tabs, their pictures.
     #[cfg(feature = "plugins")]
@@ -382,6 +392,12 @@ impl App {
             #[cfg(feature = "plugins")]
             plugin_previews: false,
             folds_reported: None,
+            #[cfg(feature = "plugins")]
+            open_folders_reported: None,
+            #[cfg(feature = "plugins")]
+            plugin_column: crate::rail::Rail::new(height),
+            #[cfg(feature = "plugins")]
+            plugin_tabs: Default::default(),
             #[cfg(feature = "plugins")]
             plugin_kept: Default::default(),
             #[cfg(feature = "plugins")]
@@ -728,6 +744,8 @@ impl App {
                 self.dirty = true;
                 Task::none()
             }
+            #[cfg(feature = "plugins")]
+            Message::PluginTabs(event) => crate::plugin_tabs::update(self, event),
             #[cfg(feature = "plugins")]
             Message::PluginStopAgent(plugin) => {
                 self.client
