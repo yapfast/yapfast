@@ -467,11 +467,13 @@ impl Settings {
                 #[cfg(feature = "plugins")]
                 if let pages::PluginEvent::OpenSetting { key, .. } = &event {
                     let key = key.clone();
-                    if self.section != Some(Section::Plugins) {
-                        let _ = self.show(Section::Plugins, cx);
-                    }
+                    let shown = if self.section != Some(Section::Plugins) {
+                        self.show(Section::Plugins, cx)
+                    } else {
+                        Task::none()
+                    };
                     self.plugin(event, cx);
-                    return to_top().chain(pages::reveal_setting(&key));
+                    return Task::batch([shown, to_top().chain(pages::reveal_setting(&key))]);
                 }
                 // A plugin's own page, the list, or another tab is another
                 // page: it starts at its top, not where the last one was.

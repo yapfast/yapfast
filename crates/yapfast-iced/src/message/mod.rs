@@ -1215,7 +1215,10 @@ fn used_line<'a>(
             .color(used.color.map_or(theme.secondary, hex)),
     );
     // Without plugins the cover hands the text back as it is.
-    #[allow(clippy::useless_conversion)]
+    #[allow(
+        clippy::useless_conversion,
+        reason = "with the plugin system the cover makes an element, without it the text stays text"
+    )]
     let user: Element<'a, Message> = if used.sender.is_empty() {
         user.into()
     } else {
