@@ -328,6 +328,7 @@ fn web_sources(slots: &Slots) -> impl Iterator<Item = (&PluginName, &str)> {
                 .map(move |src| (plugin, src))
         })
         .chain(slots.surface_pictures())
+        .chain(slots.badge_pictures())
 }
 
 /// The Discord CDN pictures plugins' cells show (an avatar `people.get`
@@ -1250,6 +1251,65 @@ fn badge_chip<'a>(
     .into()
 }
 
+/// A badge's pictures, each its own small picture with its words on hover
+/// (ShowBadgesInChat's profile badges): a Discord CDN picture from the core's
+/// store as an avatar is, any other from what the plugin's manifest lets it
+/// show. One that hasn't come keeps its room.
+fn picture_chips<'a>(
+    ctx: Ctx<'a>,
+    plugin: &yapfast_core::plugins::ui::PluginName,
+    images: &'a [yapfast_plugin_api::message::BadgePicture],
+    credit: &str,
+) -> Vec<Element<'a, Message>> {
+    let theme = ctx.look.theme;
+    let side = PICTURE_BADGE;
+    images
+        .iter()
+        .map(|picture| {
+            let shown: Element<'a, Message> = match ui::source(&picture.src) {
+                Some(source) if source.discord_cdn() => {
+                    ctx.picture(&picture.src, side as u32, side as u32, false)
+                        .map(|handle| {
+                            iced::widget::image(handle)
+                                .width(side)
+                                .height(side)
+                                .content_fit(iced::ContentFit::Contain)
+                                .into()
+                        })
+                }
+                Some(_) => ctx
+                    .plugin_kept
+                    .images
+                    .get(&plugin_tree::image_key(&plugin.id, &picture.src))
+                    .and_then(Option::as_ref)
+                    .map(|handle| {
+                        iced::widget::image(handle.clone())
+                            .width(side)
+                            .height(side)
+                            .content_fit(iced::ContentFit::Contain)
+                            .into()
+                    }),
+                None => None,
+            }
+            .unwrap_or_else(|| iced::widget::Space::new().width(side).height(side).into());
+            let tip = if picture.tooltip.is_empty() {
+                credit.to_owned()
+            } else {
+                format!("{} \u{b7} {credit}", picture.tooltip)
+            };
+            tooltip(
+                shown,
+                controls::tip(theme, tip),
+                tooltip::Position::Top,
+            )
+            .into()
+        })
+        .collect()
+}
+
+/// A profile badge's side beside a name, as Discord's role icons draw (20).
+const PICTURE_BADGE: f32 = 20.0;
+
 /// What plugins badge a person with in the member list (`member.decorate`),
 /// each naming its plugin on hover.
 pub fn member_badges<'a>(ctx: Ctx<'a>, member: &'a str) -> Vec<Element<'a, Message>> {
@@ -1257,10 +1317,11 @@ pub fn member_badges<'a>(ctx: Ctx<'a>, member: &'a str) -> Vec<Element<'a, Messa
     let Some(slots) = ctx.state.plugin_slots.as_deref() else {
         return Vec::new();
     };
-    slots
-        .badges(member)
-        .map(|(plugin, badge)| {
-            badge_chip(
+    let mut chips = Vec::new();
+    for (plugin, badge) in slots.badges(member) {
+        // A badge of pictures alone has no chip of words.
+        if !badge.text.is_empty() || !badge.icon.is_empty() || badge.images.is_empty() {
+            chips.push(badge_chip(
                 ctx.look,
                 plugin_tree::BadgeFace {
                     words: &badge.text,
@@ -1272,9 +1333,16 @@ pub fn member_badges<'a>(ctx: Ctx<'a>, member: &'a str) -> Vec<Element<'a, Messa
                     icon: plugin_tree::kit_icon(&badge.icon),
                 },
                 credit_line(&plugin.name),
-            )
-        })
-        .collect()
+            ));
+        }
+        chips.extend(picture_chips(
+            ctx,
+            plugin,
+            &badge.images,
+            &credit_line(&plugin.name),
+        ));
+    }
+    chips
 }
 
 /// Whether a plugin's side panel (`aside`) shows: one drew there, and no
@@ -1380,18 +1448,27 @@ pub fn row_marks<'a>(ctx: Ctx<'a>, room: &'a str, person: Option<&'a str>) -> Ro
     let mut tips = Vec::new();
     for (plugin, mark) in slots.row_marks(room, person) {
         for badge in &mark.badges {
-            marks.badges.push(badge_chip(
-                ctx.look,
-                plugin_tree::BadgeFace {
-                    words: &badge.text,
-                    ink: badge
-                        .colour
-                        .map_or_else(|| plugin_tree::tone_colour(theme, badge.tone), style::hex),
-                    words_ink: badge.text_colour.map(style::hex),
-                    look: badge.look,
-                    icon: plugin_tree::kit_icon(&badge.icon),
-                },
-                credit_line(&plugin.name),
+            if !badge.text.is_empty() || !badge.icon.is_empty() || badge.images.is_empty() {
+                marks.badges.push(badge_chip(
+                    ctx.look,
+                    plugin_tree::BadgeFace {
+                        words: &badge.text,
+                        ink: badge.colour.map_or_else(
+                            || plugin_tree::tone_colour(theme, badge.tone),
+                            style::hex,
+                        ),
+                        words_ink: badge.text_colour.map(style::hex),
+                        look: badge.look,
+                        icon: plugin_tree::kit_icon(&badge.icon),
+                    },
+                    credit_line(&plugin.name),
+                ));
+            }
+            marks.badges.extend(picture_chips(
+                ctx,
+                plugin,
+                &badge.images,
+                &credit_line(&plugin.name),
             ));
         }
         if !mark.tooltip.is_empty() {
@@ -1555,16 +1632,24 @@ pub fn author_badges<'a>(
                     badge.colour.is_some(),
                 )
                 .unwrap_or_default();
-                chips.push(badge_chip(
-                    ctx.look,
-                    plugin_tree::BadgeFace {
-                        words: &badge.text,
-                        ink,
-                        words_ink: own(&badge.text_colour),
-                        look,
-                        icon: plugin_tree::kit_icon(&badge.icon),
-                    },
-                    tip,
+                if !badge.text.is_empty() || !badge.icon.is_empty() || badge.images.is_empty() {
+                    chips.push(badge_chip(
+                        ctx.look,
+                        plugin_tree::BadgeFace {
+                            words: &badge.text,
+                            ink,
+                            words_ink: own(&badge.text_colour),
+                            look,
+                            icon: plugin_tree::kit_icon(&badge.icon),
+                        },
+                        tip,
+                    ));
+                }
+                chips.extend(picture_chips(
+                    ctx,
+                    plugin,
+                    &badge.images,
+                    &credit_line(&plugin.name),
                 ));
             }
         }

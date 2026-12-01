@@ -405,6 +405,8 @@ pub struct Badge {
     pub look: yapfast_plugin_api::message::BadgeLook,
     /// One of `ui::ICONS`, or empty.
     pub icon: String,
+    /// Pictures after its words, each with its own words on hover.
+    pub images: Vec<yapfast_plugin_api::message::BadgePicture>,
 }
 
 impl Badge {
@@ -419,9 +421,10 @@ impl Badge {
         } else {
             String::new()
         };
-        if text.is_empty() && icon.is_empty() {
-            return Err("its text is empty and it names no icon".to_owned());
+        if text.is_empty() && icon.is_empty() && badge.images.is_empty() {
+            return Err("its text is empty and it names no icon or picture".to_owned());
         }
+        yapfast_plugin_api::message::BadgePicture::check_all(&badge.images)?;
         let look = yapfast_plugin_api::message::BadgeLook::named(
             &badge.look,
             &badge.tone,
@@ -452,6 +455,7 @@ impl Badge {
                 .and_then(yapfast_plugin_api::text::colour),
             look,
             icon,
+            images: badge.images,
         })
     }
 }
@@ -1340,6 +1344,33 @@ impl Slots {
         });
         tabs.chain(column)
             .filter(|(_, icon)| icon.starts_with("https://"))
+    }
+
+    /// The pictures plugins' badges carry, with the plugin's name, for the
+    /// window to fetch as it fetches a cell's: the author line's, the member
+    /// list's and the rows'.
+    pub fn badge_pictures(&self) -> impl Iterator<Item = (&PluginName, &str)> {
+        let author = self.decorations.iter().flat_map(move |kept| {
+            kept.inline
+                .author
+                .iter()
+                .flat_map(|badge| badge.images.iter())
+                .filter_map(move |picture| Some((self.names.get(kept.plugin)?, picture.src.as_str())))
+        });
+        let member = self.badges.iter().flat_map(move |kept| {
+            kept.badge
+                .iter()
+                .flat_map(|badge| badge.images.iter())
+                .filter_map(move |picture| Some((self.names.get(kept.plugin)?, picture.src.as_str())))
+        });
+        let rows = self.rows.values().flatten().flat_map(move |kept| {
+            kept.mark
+                .badges
+                .iter()
+                .flat_map(|badge| badge.images.iter())
+                .filter_map(move |picture| Some((self.names.get(kept.plugin)?, picture.src.as_str())))
+        });
+        author.chain(member).chain(rows)
     }
 
     /// How many times the places' marks changed.
@@ -2253,6 +2284,19 @@ mod tests {
     }
 
     #[test]
+    fn a_badge_may_be_pictures_alone_and_they_are_listed_for_the_window() {
+        let picture = serde_json::json!({ "images": [{ "src": "https://cdn.discordapp.com/badge-icons/a.png", "tooltip": "Staff" }] });
+        let badge = Badge::parse(&picture).expect("pictures alone are a badge");
+        assert_eq!(badge.images.len(), 1);
+        assert!(Badge::parse(&serde_json::json!({ "images": [{ "src": "http://a.test/a.png" }] })).is_err());
+        assert!(Badge::parse(&serde_json::json!({})).is_err());
+        let mut slots = slots();
+        assert!(slots.badge("a.one", "p1", Some(badge)));
+        let listed: Vec<&str> = slots.badge_pictures().map(|(_, src)| src).collect();
+        assert_eq!(listed, ["https://cdn.discordapp.com/badge-icons/a.png"]);
+    }
+
+    #[test]
     fn a_rebadge_keeps_the_badge_and_asks_again() {
         let mut slots = slots();
         let badge = Badge {
@@ -2262,6 +2306,7 @@ mod tests {
             text_colour: None,
             look: Default::default(),
             icon: String::new(),
+            images: Vec::new(),
         };
         assert!(slots.badge("a.one", "p1", Some(badge.clone())));
         assert!(!slots.badge("a.two", "p1", None));
