@@ -1395,14 +1395,18 @@ impl Slots {
                 .iter()
                 .flat_map(Badge::all)
                 .flat_map(|badge| badge.images.iter())
-                .filter_map(move |picture| Some((self.names.get(kept.plugin)?, picture.src.as_str())))
+                .filter_map(move |picture| {
+                    Some((self.names.get(kept.plugin)?, picture.src.as_str()))
+                })
         });
         let member = self.badges.iter().flat_map(move |kept| {
             kept.badge
                 .iter()
                 .flat_map(Badge::all)
                 .flat_map(|badge| badge.images.iter())
-                .filter_map(move |picture| Some((self.names.get(kept.plugin)?, picture.src.as_str())))
+                .filter_map(move |picture| {
+                    Some((self.names.get(kept.plugin)?, picture.src.as_str()))
+                })
         });
         let rows = self.rows.values().flatten().flat_map(move |kept| {
             kept.mark
@@ -1410,7 +1414,9 @@ impl Slots {
                 .iter()
                 .flat_map(Badge::all)
                 .flat_map(|badge| badge.images.iter())
-                .filter_map(move |picture| Some((self.names.get(kept.plugin)?, picture.src.as_str())))
+                .filter_map(move |picture| {
+                    Some((self.names.get(kept.plugin)?, picture.src.as_str()))
+                })
         });
         author.chain(member).chain(rows)
     }
@@ -2360,7 +2366,10 @@ mod tests {
         let picture = serde_json::json!({ "images": [{ "src": "https://cdn.discordapp.com/badge-icons/a.png", "tooltip": "Staff" }] });
         let badge = Badge::parse(&picture).expect("pictures alone are a badge");
         assert_eq!(badge.images.len(), 1);
-        assert!(Badge::parse(&serde_json::json!({ "images": [{ "src": "http://a.test/a.png" }] })).is_err());
+        assert!(
+            Badge::parse(&serde_json::json!({ "images": [{ "src": "http://a.test/a.png" }] }))
+                .is_err()
+        );
         assert!(Badge::parse(&serde_json::json!({})).is_err());
         let mut slots = slots();
         assert!(slots.badge("a.one", "p1", Some(badge)));
