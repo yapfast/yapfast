@@ -274,14 +274,15 @@ fn ask_app(
 }
 
 /// Suppressing a message's embeds is an edit's: `messages.send` and a click,
-/// then the application's; an unfurl needs `messages.read` and takes web
-/// links alone.
+/// then the application's; an unfurl takes web links alone, on the hosts the
+/// manifest lists (`part_perm_holes` checks the hosts).
 #[test]
 fn embeds_are_suppressed_behind_a_click_and_links_unfurled() {
     use super::super::more_calls::MoreCall;
     const EMBEDDER: &str = r#"{"api":1,"id":"com.example.embeds","name":"Embeds",
         "version":"1.0.0","wasm":"plugin.wasm",
-        "permissions":{"capabilities":["messages.send","messages.read"]}}"#;
+        "permissions":{"capabilities":["messages.send","messages.read","network"],
+            "network":["example.com"]}}"#;
     let directory = tempfile::tempdir().expect("a temporary directory");
     let plugin = installed(directory.path(), EMBEDDER, b"not a real module");
     let (wake, notices) = notice_channel();

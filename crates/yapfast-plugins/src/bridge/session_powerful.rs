@@ -87,6 +87,24 @@ impl Session {
             // its switch.
             call::method::PROFILE_SET => Capability::ProfileWrite,
             call::method::MICROPHONE_START => Capability::Microphone,
+            // An unfurl of a host the manifest doesn't list goes through
+            // `net.any`, as a fetch to one does.
+            call::method::DISCORD_UNFURL if permissions.allows(Capability::NetAny) => {
+                let urls: Vec<String> = request
+                    .payload
+                    .get("urls")
+                    .and_then(serde_json::Value::as_array)
+                    .map(|urls| {
+                        urls.iter()
+                            .filter_map(|url| url.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if super::more_calls::unlisted_link(&permissions, &urls).is_none() {
+                    return None;
+                }
+                Capability::NetAny
+            }
             call::method::NET_LISTEN => Capability::NetListen,
             call::method::NET_CONNECT => Capability::NetSocket,
             // A plugin with hosts of its own reaches those while `net.any`

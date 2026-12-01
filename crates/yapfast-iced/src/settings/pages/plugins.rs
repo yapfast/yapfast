@@ -4800,7 +4800,7 @@ impl Reach {
             | "messages.attach"
             | "messages.intercept"
             | "uploads.intercept" => Reach::Sends,
-            "net.any" | "net.socket" | "net.listen" | "images.web" | "oauth.login" => {
+            "network" | "net.any" | "net.socket" | "net.listen" | "images.web" | "oauth.login" => {
                 Reach::Network
             }
             "audio.play" | "audio.speak" | "microphone" | "voice.control" | "sounds.replace" => {

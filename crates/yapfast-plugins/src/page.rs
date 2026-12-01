@@ -858,6 +858,12 @@ pub fn capability(name: &str) -> (String, Tone) {
             Tone::Normal,
         ),
         "images.web" => ("Shows pictures from the sites it lists", Tone::Normal),
+        // Its hosts are lines of their own; this says what reaching them
+        // covers, Discord's link previews (`discord.unfurl`) included.
+        "network" => (
+            "Connects to the sites it lists, and can have Discord open links to them as you",
+            Tone::Normal,
+        ),
         "overlay" => (
             "Draws moving pictures over Yapfast's window; clicks go through them",
             Tone::Normal,

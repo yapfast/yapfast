@@ -141,6 +141,14 @@ pub(super) fn app_capability(call: &AppCall) -> Option<Capability> {
     }
 }
 
+/// Another capability that does as well as [`app_capability`]'s.
+pub(super) fn app_also_allowed_by(call: &AppCall) -> Option<Capability> {
+    match call {
+        AppCall::More(call) => call.also_allowed_by(),
+        _ => None,
+    }
+}
+
 /// Whether a call stands behind a person's own gesture.
 ///
 /// §9.1: opening a room, jumping to a message, starting a reply, starting an

@@ -430,7 +430,9 @@ impl Capability {
                 "Copy text to your clipboard when you click something in it."
             }
             Capability::UiModify => "Can change Yapfast's interface",
-            Capability::Network => "Connects to the sites it lists",
+            Capability::Network => {
+                "Connects to the sites it lists, and can have Discord open links to them as you"
+            }
             Capability::NetworkLocal => "Connects to an app on this computer",
             Capability::OpenApp => "Opens other applications",
             Capability::MessagesAttach => "Sends files it makes with the messages it sends",

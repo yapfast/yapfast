@@ -48,7 +48,7 @@ audio capabilities, which share one line.
 | `notifications` | OS notifications | Shows notifications |
 | `clipboard.write` | Write text to the clipboard, up to 1 MB, on a gesture | Copy text to your clipboard when you click something in it. |
 | `ui.modify` | Change, hide or replace named parts of the interface, and hide, rename, picture, dot, tint or reorder the rail's places and the friends page's rows (`ui.mark_place`), how the expression picker and the `:` suggestions behave (`ui.picker_options`), how the picture viewer and the players do (`ui.media_options`), and the pattern messages' times show in (`ui.time_options`) | Can change Yapfast's interface |
-| `network` | HTTPS to the hosts the manifest lists, and to no other | Uses network |
+| `network` | HTTPS to the hosts the manifest lists, and to no other; and `discord.unfurl`, Discord's servers opening links on those hosts as the account | Connects to the sites it lists, and can have Discord open links to them as you |
 | `network.local` | One exact loopback port, which the manifest names | Connects to an app on this computer |
 | `open.app` | Open other applications through listed URI schemes | Opens other apps |
 | `messages.attach` | Send files it made, fetched, or its own assets, with the messages it sends | Sends files it makes with the messages it sends, as you |
@@ -360,6 +360,7 @@ using another plugin's button, is no gesture for this one.
 | `servers.arrange` | `servers.arrange` |
 | `ui.open_invite` | none, and a recent user gesture |
 | `voice.leave` | `voice.control` |
+| `discord.unfurl` | `network`, and every link on a host the manifest's `network` lists, as `http.fetch` reaches; or `net.any`, with the switch and the person's first yes, for any host |
 | `ui.mark_place` | Nothing for `badges` and a `tooltip`; `ui.modify` to hide, rename, picture, dot, tint or order; an `https://` `icon` off Discord's CDN also needs `images.web` and its host in `network` |
 | `ui.mark_row`, `ui.clear_rows` | `channels.decorate` |
 | `voice.hide_video` | `voice.control` |
@@ -545,6 +546,15 @@ What a plugin does reach through the gate is what it declared and what was
 agreed to. Installing a plugin from a git URL is not a review: the dialog says so,
 and the person's own answer is the only thing standing between a declared host
 and the plugin's request.
+
+`discord.unfurl` reaches the same hosts by another road: Discord's servers
+open each link, as the account, to make its embed, and whatever the link's
+address carries goes with it. So it is checked as `http.fetch` is, before
+anything is sent: `network` declared and every link's host on the manifest's
+`network` list (matched as above, `http` links too, since Discord opens those),
+or `net.any` behind its switch and the person's first yes. `messages.read` alone
+reaches nothing. The review's `network` line says so: *Connects to the sites it
+lists, and can have Discord open links to them as you*.
 
 ## Grants
 

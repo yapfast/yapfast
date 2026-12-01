@@ -528,10 +528,26 @@ impl Session {
         let permissions = entry.manifest.permissions.clone();
         if let Some(capability) = app_capability(&app)
             && let Err(denial) = crate::permissions::check(&permissions, capability)
+            && !app_also_allowed_by(&app).is_some_and(|other| permissions.allows(other))
         {
             return Some(HostReturn::Denied {
                 reason: denial.reason().to_owned(),
             });
+        }
+        // An unfurl is Discord's servers opening each link as the account: the
+        // links reach what `http.fetch` would, the listed hosts, or any with
+        // `net.any` once the person allowed it.
+        if let AppCall::More(super::more_calls::MoreCall::Unfurl { urls }) = &app
+            && let Some(reason) = super::more_calls::unlisted_link(&permissions, urls)
+        {
+            if !permissions.allows(Capability::NetAny) {
+                return Some(HostReturn::Denied { reason });
+            }
+            if let Err(answer) =
+                self.powerful_gate(shared, plugin, &permissions, Capability::NetAny)
+            {
+                return Some(answer);
+            }
         }
         // The desktop's notifications are the one surface a plugin posts to
         // that isn't Yapfast's own: a burst is held to a rate the daemon takes.
