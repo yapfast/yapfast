@@ -319,6 +319,20 @@ mod tests {
     }
 
     #[test]
+    fn ctrl_shift_e_marks_the_inbox_top_read_and_ctrl_e_stays_emoji() {
+        let e = Key::Character("e".into());
+        let physical = key::Physical::Code(key::Code::KeyE);
+        assert_eq!(
+            pressed(&e, physical, Modifiers::CTRL | Modifiers::SHIFT),
+            Some(Shortcut::MarkTopInbox)
+        );
+        assert_eq!(
+            pressed(&e, physical, Modifiers::CTRL),
+            Some(Shortcut::Emoji)
+        );
+    }
+
+    #[test]
     fn ctrl_slash_takes_shift_where_the_layout_needs_it() {
         let slash = Key::Character("/".into());
         let physical = key::Physical::Code(key::Code::Digit7);
