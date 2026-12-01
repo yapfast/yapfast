@@ -423,10 +423,12 @@ about its own:
 ```
 
 `kind` is `toast` for a card, `notification` for a `notify.send` notification
-(whose `title` is the plugin's name, and which has no `from`, `avatar`, `icon`,
-time or key). The answer is `unchanged` (it shows as posted), `changed` with
-the toast as it should be (`title`, `text`, `from`, `avatar` (empty for no
-picture), `icon`, `timeout_ms`, `sticky`, and `show`: `false` keeps it from
+(whose `title` is the plugin's name, whose `room` is the one it is about: the
+click's room when the poster named one, else the open conversation; and which
+has no `from`, `avatar`, `icon`, time or key). The answer is `unchanged` (it
+shows as posted), `changed` with the toast as it should be (`title`, `text`,
+`from`, `avatar` (`""` for no picture), `icon`, `timeout_ms`, `sticky`, and
+`show`: `false` keeps it from
 showing; a notification takes only `title`, `text` and `show`), or `block` to
 keep it from showing. `plugin`, `kind`, `room`, `message` and `key` are the
 poster's and don't change. The poster is answered as if its toast was drawn

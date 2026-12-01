@@ -138,7 +138,7 @@ pub fn rows(
 ) -> Vec<MenuRow> {
     let mut rows = Vec::new();
     for (added, index) in &overrides.added {
-        if added.target != target || !added.when.matches(subject) {
+        if !added.target.covers(target) || !added.when.matches(subject) {
             continue;
         }
         // An added row keeps its plain action and its plugin's place, as a
@@ -198,7 +198,7 @@ pub fn edit_rows(
     rows: &mut Vec<MenuRow>,
 ) {
     for (change, plugin) in &overrides.rows {
-        if change.target != target || !change.when.matches(subject) {
+        if !change.target.covers(target) || !change.when.matches(subject) {
             continue;
         }
         let Some(at) = rows

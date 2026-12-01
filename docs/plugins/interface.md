@@ -99,7 +99,7 @@ rest, in words a plugin's page can show:
   menu row's path exactly: the action goes to the runtime as `Input::Menu`,
   with the open conversation as its target.
 - **Menu rows** are named by `target` and the row's id. `target` is a closed
-  list (`message`, `user`, `channel`, `thread`, `group_dm`, `server`,
+  list (`message`, `user`, `channel`, `thread`, `dm`, `group_dm`, `server`,
   `server_header` and the rest), and Yapfast applies the rows of a menu it has.
   The input of a row the plugin added names what the menu was about by its
   one id ([Ids](abi.md#ids)): a message `d:<id>`, a person's bare snowflake, a
@@ -207,9 +207,10 @@ application, and a change applies where Yapfast already builds that part:
   button's `icon` draws beside it. Its id is
   `plugin/<index>/<action>`, by the plugin's place in `UiOverrides`. A
   server's menu is `server`, its header's dropdown `server_header`; a
-  person's, someone's in a call, and a one-to-one DM's menu are `user`; a
-  group DM's is `group_dm`, a thread's `thread`, and any other channel's
-  `channel`. A message's menu is `message`. A running plugin also adds rows
+  person's and someone's in a call are `user`; a one-to-one DM's row on the
+  DM home is `dm` (a `group_dm` row shows there too), a group DM's is
+  `group_dm`, a thread's `thread`, and any other channel's `channel`. A
+  message's menu is `message`. A running plugin also adds rows
   from what it draws in the `menu.message` and `menu.user` slots
   ([Slots](#slots)).
 - **Choosing a plugin's row.** `choose` checks for the `plugin/` prefix
@@ -386,7 +387,8 @@ draws it:
 - **Counts.** A `tabs` cell has 1 to 8 tabs, each with a label; a table or a
   grid has 8 columns at most; a select or a drop-down 64 options.
 - **Ids.** Every interactive cell, and every `tabs` and `section`, has a plain
-  id (letters, digits, `-`, `_`, `.`, up to 64).
+  id (letters, digits, `-`, `_`, `.`, `:` and `@`, up to 64, so a DM's
+  `discord:@me:123` is one).
 - **Text.** Characters that hide themselves or turn a line around (N5,
   `yapfast_plugin_api::text`) are taken out of every text, value, item, cell,
   label and tooltip; a cell's text is cut to 4 KiB, a label or an option to 64
@@ -468,9 +470,9 @@ answer may carry these, each optional:
 | Part | What it does | Needs |
 | --- | --- | --- |
 | `tree` | A small drawing under the message, from the widget set, as its own accessories are | `decorate` |
-| `annotation` | One line under the text, such as a translation or a tag: `{ "text": "hello (French)", "tone": "muted" }`, at most 280 characters, in `normal`, `muted`, `accent`, `success` or `warning` | `messages.read` |
+| `annotation` | One line under the text, such as a translation or a tag: `{ "text": "hello (French)", "tone": "muted" }`, at most 280 characters, in `normal`, `muted`, `accent`, `success` or `warning` | `decorate` (a plugin without `messages.read` has no words to echo, and may still say "2 more hidden") |
 | `marks` | Styles over words the text already says: `[{ "text": "bonjour", "style": "highlight" }]`, at most 16, each naming 1 to 200 characters, styled `bold`, `italic`, `strike`, `highlight`, `spoiler` (covered until clicked, as a spoiler is), `link` (with `"url"`, an `http` or `https` address, which asks before it leaves as a masked link does), `wiggle` or `rainbow` (the letters bob, or run through the rainbow, 20 frames a second while the row is on screen, and still when pictures don't play); any mark may carry a `"tooltip"` shown while the pointer is on its words | `messages.read` |
-| `pictures` | Small pictures set into the text, before (or with `"after": true` after) words it says or a person's mentions: `[{ "src": "https://cdn.discordapp.com/avatars/1/a.png", "mention": "1", "round": true }]` or `{ "src": "emoji:<id>", "text": "France", "after": true }`; `src` is a Discord CDN address (`cdn.discordapp.com`, `media.discordapp.net`, fetched through Yapfast's own session) or `emoji:<id>`; at most 16, each with an optional `tooltip` | `messages.read` |
+| `pictures` | Small pictures set into the text, before (or with `"after": true` after) words it says, a person's mentions or a role's: `[{ "src": "https://cdn.discordapp.com/avatars/1/a.png", "mention": "1", "round": true }]`, `{ "src": "https://cdn.discordapp.com/role-icons/30/i.png", "role": "30" }` (in every `@role` pill, the icon `servers.details` lists for it) or `{ "src": "emoji:<id>", "text": "France", "after": true }`; `src` is a Discord CDN address (`cdn.discordapp.com`, `media.discordapp.net`, fetched through Yapfast's own session) or `emoji:<id>`; at most 16, each with an optional `tooltip` | `messages.read` |
 | `reactions` | Pictures and words added to the message's reaction chips, as WhoReacted shows who reacted: `[{ "key": "👍", "avatars": ["https://cdn.discordapp.com/avatars/1/a.png"], "text": "+3", "tooltip": "Ada, Bob and 3 others" }]`; `key` is the reaction as the message's `reactions` name it (the emoji, or `name:id` for a custom one), `avatars` up to 8 Discord CDN addresses or `emoji:<id>` drawn 16 px round and stacked after the count, `text` up to 24 characters after them, `tooltip` one line shown on hover with the plugin's name; at most 20 chips; a chip whose key no reaction has draws nothing. The people come from `discord.reaction_users` | `decorate` |
 | `tooltips` | A line shown while the pointer is on a link the message has, or a person's mentions: `[{ "link": "https://bit.ly/x", "text": "goes to example.com" }, { "mention": "1", "text": "Ada, the admin" }]`, at most 16 | `messages.read` |
 | `emoji` | Emoji hidden from the text, or shown as something else: `[{ "emoji": "<custom id>" }, { "emoji": ":kekw:", "with": "lol" }, { "emoji": "\u2764", "with_emoji": "<custom id>" }]`; `emoji` is a custom emoji's id or `:name:` or a typed emoji; `with` is up to 32 characters, `with_emoji` another custom emoji's picture; at most 64 | `messages.read` |

@@ -282,7 +282,7 @@ A read is the same: what it answers is what the capability names.
 | `voice.set` | `voice.control` |
 | `microphone.play` | `microphone` |
 | `assets.list`, `assets.get` | Nothing: they read what the plugin's own package carries, which the review listed |
-| The `decorate` reply's `annotation` and `marks` | `messages.read`: they are about what the message says, and without it there is no text to style |
+| The `decorate` reply's `marks`, `pictures`, `tooltips`, `emoji` and `replace` | `messages.read`: they are about what the message says, and without it there is no text to style. An `annotation` is a line of the plugin's own under the text and takes `decorate` alone |
 | The `decorate` reply's `hide`, `hide_media` and `hide_embeds` | `messages.filter` |
 | Keeping a deleted row on screen | `messages.retain`, declared and nothing more: the parent merges the row |
 | `identity.decorate`, the `identity` activation trigger | `people.read` |

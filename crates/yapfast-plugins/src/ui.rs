@@ -137,6 +137,7 @@ pub enum Target {
     Channel,
     Thread,
     GroupDm,
+    Dm,
     Server,
     ServerHeader,
     Role,
@@ -151,6 +152,16 @@ pub enum Target {
     Folder,
     Category,
     VoiceMessage,
+}
+
+impl Target {
+    /// Whether a row named for `self` belongs on the menu `shown`: its own,
+    /// and a `group_dm` row on a one-to-one DM's too, as every DM's menu was
+    /// `group_dm` before `dm` came (a row for groups alone says
+    /// `"when": { "dm": false }`).
+    pub fn covers(self, shown: Target) -> bool {
+        self == shown || (self == Target::GroupDm && shown == Target::Dm)
+    }
 }
 
 /// When a menu row applies: each field given must match, and an empty one
@@ -874,14 +885,14 @@ fn label(text: &str) -> Result<String, String> {
     Ok(text.to_owned())
 }
 
-/// An action's or widget's id: letters, digits, `-`, `_`, `.` and `:`, as it
-/// travels inside `plugin/<index>/<action>`, so an id may name what it is
-/// about (`vote:d:123`).
+/// An action's or widget's id: letters, digits, `-`, `_`, `.`, `:` and `@`,
+/// as it travels inside `plugin/<index>/<action>`, so an id may name what it
+/// is about (`vote:d:123`, a DM's `discord:@me:123`).
 fn plain_id(id: &str) -> bool {
     (1..=LABEL_CHARS).contains(&id.len())
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':'))
+        && id.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':' | b'@')
+        })
 }
 
 /// Checks a plugin's interface changes and menu rows against what Yapfast
@@ -2862,6 +2873,29 @@ mod tests {
                 .is_ok(),
             "a bar without an id is only shown"
         );
+    }
+
+    /// A widget's id may carry `:` and `@`, so it can name a DM's room
+    /// (`discord:@me:123`); a space or a slash isn't an id.
+    #[test]
+    fn an_id_may_name_a_dm() {
+        let tree = Tree::parse(
+            r#"{ "rows": [{ "cells": [{ "kind": "button", "id": "open:discord:@me:123", "text": "Open" }] }] }"#,
+        )
+        .expect("an id with a DM's room in it");
+        assert_eq!(tree.rows[0].cells[0].id, "open:discord:@me:123");
+        for bad in ["open discord", "open/123", ""] {
+            let text = format!(
+                r#"{{ "rows": [{{ "cells": [{{ "kind": "button", "id": "{bad}", "text": "Open" }}] }}] }}"#
+            );
+            let refused = Tree::parse(&text).err();
+            assert!(
+                refused
+                    .as_deref()
+                    .is_some_and(|why| why.contains("plain id")),
+                "{bad:?}: {refused:?}"
+            );
+        }
     }
 
     #[test]

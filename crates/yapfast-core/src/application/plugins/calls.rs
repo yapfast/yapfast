@@ -223,10 +223,6 @@ impl Application {
                     .and_then(|click| click.room.clone())
                     .or_else(|| self.state.selected.clone())
                     .unwrap_or_default();
-                let asked_room = click
-                    .as_ref()
-                    .and_then(|click| click.room.clone())
-                    .unwrap_or_default();
                 let alert = crate::chat::Alert {
                     room,
                     title: format!("{name} plugin"),
@@ -257,7 +253,9 @@ impl Application {
                         kind: "notification".to_owned(),
                         title: alert.title.clone(),
                         text: alert.body.clone(),
-                        room: asked_room,
+                        // The room it is about: the click's, or the open
+                        // one, so a gating plugin applies that room's level.
+                        room: alert.room.clone(),
                         show: true,
                         ..Default::default()
                     };
