@@ -61,6 +61,14 @@ pub struct Local {
     /// own: a plugin's settings page shows each setting's saved value in the
     /// cell named by its key.
     pub bound: BTreeMap<String, String>,
+    /// What a person chose in a select, a row of choices, a switch or a
+    /// slider, by its cell's id, until the plugin says otherwise: the cell
+    /// shows the choice at once, so a plugin that keeps it without drawing
+    /// again isn't left showing the old one ([`Local::settle_picks`]).
+    pub picked: BTreeMap<String, String>,
+    /// The drawing the picks were last settled against, for a page whose
+    /// drawing nothing else follows ([`Local::follow`]).
+    pub seen: Option<std::sync::Arc<Tree>>,
 }
 
 impl std::fmt::Debug for Local {
@@ -107,10 +115,11 @@ impl Local {
                 self.drafts.insert(id.clone(), value.clone());
                 true
             }
-            Act::Set { id, .. } => {
-                // A choice closes the list it was made in, and the field
-                // shows what the plugin settles on from now on; a seek bar
-                // let go shows the plugin's position again.
+            Act::Set { id, value } => {
+                // A choice closes the list it was made in and shows until the
+                // plugin settles on a value of its own; a seek bar let go
+                // shows the plugin's position again.
+                self.picked.insert(id.clone(), value.clone());
                 self.open.remove(&format!("open:{id}"));
                 self.open.remove(&format!("seek:{id}"));
                 true
@@ -131,12 +140,63 @@ impl Local {
             .map_or(cell.value.as_str(), String::as_str)
     }
 
+    /// What a select, a row of choices or a slider shows: what the window
+    /// holds for the cell, else what was chosen in it, else the plugin's.
+    fn choice<'a>(&'a self, cell: &'a Cell) -> &'a str {
+        self.bound
+            .get(&cell.id)
+            .or_else(|| self.picked.get(&cell.id))
+            .map_or(cell.value.as_str(), String::as_str)
+    }
+
     /// Whether a toggle shows on.
     fn checked(&self, cell: &Cell) -> bool {
         self.bound
             .get(&cell.id)
+            .or_else(|| self.picked.get(&cell.id))
             .map_or(cell.checked, |value| value == "true")
     }
+
+    /// A plugin drew `tree` again over `before`: a pick it answered (the
+    /// cell's value moved) or lost (the cell went) is the plugin's from now
+    /// on; one it left alone stays shown.
+    pub fn settle_picks(&mut self, before: Option<&Tree>, tree: &Tree) {
+        let held = |tree: &Tree, id: &str| {
+            tree.cells()
+                .into_iter()
+                .find(|cell| cell.id == id && picks(cell.kind))
+                .map(|cell| match cell.kind {
+                    Kind::Toggle => cell.checked.to_string(),
+                    _ => cell.value.clone(),
+                })
+        };
+        self.picked.retain(|id, picked| {
+            let now = held(tree, id);
+            let then = before.and_then(|before| held(before, id));
+            now.is_some() && now.as_deref() != Some(picked.as_str()) && now == then
+        });
+    }
+
+    /// Settles the picks against `tree` once for each drawing the plugin makes.
+    pub fn follow(&mut self, tree: &std::sync::Arc<Tree>) {
+        if self
+            .seen
+            .as_ref()
+            .is_some_and(|seen| std::sync::Arc::ptr_eq(seen, tree))
+        {
+            return;
+        }
+        let before = self.seen.replace(std::sync::Arc::clone(tree));
+        self.settle_picks(before.as_deref(), tree);
+    }
+}
+
+/// Whether a cell's kind holds a choice a person makes in it ([`Local::picked`]).
+fn picks(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::Select | Kind::Segmented | Kind::Dropdown | Kind::Toggle | Kind::Slider
+    )
 }
 
 /// The pictures a plugin's image cells show, by `<plugin>\u{1f}<src>`, made
@@ -723,7 +783,7 @@ fn cell_body<'a, M: Clone + 'a>(
         Kind::Select => {
             // A plugin's own list, as buttons with the chosen one accented.
             let mut choices = row![].spacing(4).align_y(Alignment::Center);
-            let value = paint.local.value(cell);
+            let value = paint.local.choice(cell);
             for option in &cell.options {
                 let chosen = option == value;
                 let on_press = cell.enabled.then(|| set(option.clone()));
@@ -742,7 +802,7 @@ fn cell_body<'a, M: Clone + 'a>(
         Kind::Segmented => {
             // Settings' row of choices: as wide as its options' words need,
             // never more than the kit's widest.
-            let value = paint.local.value(cell);
+            let value = paint.local.choice(cell);
             let current = cell
                 .options
                 .iter()
@@ -773,7 +833,7 @@ fn cell_body<'a, M: Clone + 'a>(
         Kind::Dropdown => {
             let key = format!("open:{}", cell.id);
             let open = paint.local.shown(&key) == Some(1);
-            let value = paint.local.value(cell);
+            let value = paint.local.choice(cell);
             let current = cell.options.iter().position(|option| option == value);
             let options = cell.options.clone();
             let toggle = message(Act::Local {
@@ -887,7 +947,7 @@ fn cell_body<'a, M: Clone + 'a>(
         Kind::Slider => {
             let span = (cell.max - cell.min).max(f32::EPSILON);
             let position =
-                ((paint.local.value(cell).parse::<f32>().unwrap_or(cell.min) - cell.min) / span)
+                ((paint.local.choice(cell).parse::<f32>().unwrap_or(cell.min) - cell.min) / span)
                     .clamp(0.0, 1.0);
             const STEPS: u32 = 1000;
             let current = (position * STEPS as f32).round() as u32;
@@ -2720,6 +2780,54 @@ mod tests {
         assert_eq!(local.areas["notes"].text(), "one\ntwo");
         local.prepare(&Tree::default());
         assert!(local.areas.is_empty(), "an area gone takes its editor");
+    }
+
+    /// A select, a switch or a slider shows what was chosen in it at once, and
+    /// the plugin's value again when it answers with another; a plugin that
+    /// draws again for other reasons leaves the choice shown.
+    #[test]
+    fn a_choice_shows_until_the_plugin_settles_on_a_value_of_its_own() {
+        let drawn = |kind: &str, value: &str, checked: bool| {
+            std::sync::Arc::new(
+                Tree::parse(&format!(
+                    r#"{{ "rows": [{{ "cells": [{{ "kind": "{kind}", "id": "pick", "options": ["a", "b", "c"], "value": "{value}", "checked": {checked} }}] }}] }}"#
+                ))
+                .unwrap(),
+            )
+        };
+        let shown = |local: &Local, tree: &Tree| local.choice(tree.cells()[0]).to_owned();
+        let mut local = Local::default();
+        let first = drawn("dropdown", "a", false);
+        local.follow(&first);
+        assert_eq!(shown(&local, &first), "a");
+        local.apply(&Act::Set {
+            id: "pick".into(),
+            value: "b".into(),
+        });
+        assert_eq!(shown(&local, &first), "b", "the choice shows at once");
+        let again = drawn("dropdown", "a", false);
+        local.follow(&again);
+        assert_eq!(shown(&local, &again), "b", "an unrelated drawing leaves it");
+        let answered = drawn("dropdown", "b", false);
+        local.follow(&answered);
+        assert!(local.picked.is_empty(), "the plugin's value took over");
+        local.apply(&Act::Set {
+            id: "pick".into(),
+            value: "b".into(),
+        });
+        let other = drawn("dropdown", "c", false);
+        local.follow(&other);
+        assert_eq!(shown(&local, &other), "c", "the plugin chose another");
+        // A switch the plugin keeps without drawing again.
+        let off = drawn("toggle", "", false);
+        local.follow(&off);
+        local.apply(&Act::Set {
+            id: "pick".into(),
+            value: "true".into(),
+        });
+        assert!(local.checked(off.cells()[0]));
+        local.follow(&drawn("toggle", "", true));
+        assert!(local.picked.is_empty());
     }
 
     #[test]

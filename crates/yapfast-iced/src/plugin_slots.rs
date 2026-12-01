@@ -260,6 +260,8 @@ fn redrawn(local: &mut Local, before: Option<&Tree>, tree: &Tree) {
         let then = before.and_then(|before| value(before, id));
         now.is_some() && now.as_deref() != Some(draft.as_str()) && now == then
     });
+    // A choice the plugin answered shows its value from now on.
+    local.settle_picks(before, tree);
     // A text area the plugin gave other text starts over from it.
     for cell in tree.cells() {
         if cell.kind == Kind::Textarea
@@ -482,6 +484,7 @@ pub fn follow(app: &mut App) {
         && let Some(drawn) = slots.drawn_by(open, Slot::SettingsPage)
     {
         settings.plugins.local.prepare(&drawn.tree);
+        settings.plugins.local.follow(&drawn.tree);
     }
 }
 

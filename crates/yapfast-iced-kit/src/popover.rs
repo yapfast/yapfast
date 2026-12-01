@@ -36,6 +36,9 @@ pub enum Width {
     /// Its own, laid out at most this wide, with its left edge level with
     /// the widget's (or its right, `Popover::right`).
     Own(f32),
+    /// At least the widget's own width, wider where its content needs it, up
+    /// to this wide (and the window's): a list of long names.
+    Fit(f32),
 }
 
 /// The space kept between a popup and the window's edges.
@@ -274,6 +277,10 @@ impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Open<'_, '_, M> {
         let (min, max) = match self.width {
             Width::Same => (base.width, base.width),
             Width::Own(width) => (0.0, width.min(bounds.width - 2.0 * MARGIN)),
+            Width::Fit(width) => (
+                base.width,
+                width.min(bounds.width - 2.0 * MARGIN).max(base.width),
+            ),
         };
         let limits = layout::Limits::new(Size::new(min, 0.0), Size::new(max, room));
         let node = self
@@ -414,6 +421,44 @@ mod tests {
         .width(Width::Own(40.0))
         .gap(0.0);
         column![under, base].into()
+    }
+
+    /// A 100 px base with a popup of `width` under it, which says when the
+    /// pointer comes onto it.
+    fn wide(width: Width) -> iced::Element<'static, Message> {
+        let popup = mouse_area(container(Space::new().height(10)).width(iced::Length::Fill))
+            .on_enter(Message::Copied("popup".into()));
+        Popover::new(
+            Space::new().width(100).height(20),
+            Some(popup.into()),
+            Side::Below,
+        )
+        .width(width)
+        .gap(0.0)
+        .into()
+    }
+
+    #[test]
+    fn a_fitting_popup_is_as_wide_as_its_content_needs_and_never_narrower_than_its_base() {
+        install_fonts();
+        let entered = |width: Width, at: Point| {
+            let mut ui =
+                Simulator::with_size(Settings::default(), Size::new(400.0, 200.0), wide(width));
+            ui.point_at(at);
+            ui.simulate([Event::Mouse(iced::mouse::Event::CursorMoved {
+                position: at,
+            })]);
+            ui.into_messages()
+                .any(|message| matches!(message, Message::Copied(_)))
+        };
+        let beside = Point::new(200.0, 25.0);
+        assert!(!entered(Width::Same, beside), "as wide as the base");
+        assert!(entered(Width::Fit(250.0), beside), "as wide as it asks");
+        assert!(
+            entered(Width::Fit(40.0), Point::new(90.0, 25.0)),
+            "the base's width at least"
+        );
+        assert!(!entered(Width::Fit(40.0), Point::new(120.0, 25.0)));
     }
 
     #[test]

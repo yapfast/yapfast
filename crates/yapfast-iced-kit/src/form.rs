@@ -47,6 +47,12 @@ pub const BOX: f32 = 36.0;
 pub const DROPDOWN: f32 = 32.0;
 /// A dropdown's list at its tallest.
 const LIST: f32 = 320.0;
+/// The widest a dropdown's list grows to show its longest option whole.
+const LIST_WIDEST: f32 = 480.0;
+/// What a 14 px letter of an option's name takes, and what a row takes besides
+/// its name: its tick's slot, its sides, the list's padding and its scrollbar.
+const OPTION_LETTER: f32 = 8.0;
+const OPTION_SIDES: f32 = 64.0;
 
 /// A page's title: 24 px bold.
 pub fn title<'a, M: Clone + 'a>(
@@ -661,8 +667,22 @@ impl<'a, M: Clone + 'a> Dropdown<'a, M> {
                 .style(controls::menu_panel(theme)),
             )
         });
+        // The list is as wide as the box, wider where a name is longer, so no
+        // name is cut off.
+        let longest = self
+            .options
+            .iter()
+            .map(|option| {
+                option
+                    .chars()
+                    .map(|letter| if letter.is_ascii() { 1.0 } else { 2.0 })
+                    .sum::<f32>()
+            })
+            .fold(0.0, f32::max);
+        let wanted =
+            longest * OPTION_LETTER + OPTION_SIDES + if pictured { PICTURE + 8.0 } else { 0.0 };
         Popover::new(base, list, Side::Below)
-            .width(Width::Same)
+            .width(Width::Fit(wanted.min(LIST_WIDEST)))
             .gap(4.0)
             .outside(self.toggle)
             .into()
