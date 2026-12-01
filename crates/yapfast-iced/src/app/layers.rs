@@ -303,9 +303,10 @@ impl App {
             Layer::Reactions => state.reactions.is_some(),
             Layer::AddFriend => state.add_friend.is_some(),
             Layer::Leaving => self.leaving.is_some(),
-            Layer::PluginConsent => {
-                plugin_consent_open(state) || crate::plugin_safe::asking(self)
-            }
+            #[cfg(feature = "plugins")]
+            Layer::PluginConsent => plugin_consent_open(state) || crate::plugin_safe::asking(self),
+            #[cfg(not(feature = "plugins"))]
+            Layer::PluginConsent => plugin_consent_open(state),
             Layer::PluginDialog => plugin_dialog_open(state),
             Layer::Menu => self.win.menu.is_some(),
             Layer::CallPopup => self.call.popup.is_some() || self.call.share_listing.is_some(),

@@ -591,15 +591,34 @@ fn cell_view<'a, M: Clone + 'a>(
     let drawn = cell_body(paint, cell, message);
     // An icon button says its tooltip itself, as Yapfast's do: a second one
     // round it would show both at once.
-    if cell.tooltip.is_empty() || (cell.kind == Kind::Button && kit_icon(&cell.icon).is_some()) {
+    let drawn = if cell.tooltip.is_empty()
+        || (cell.kind == Kind::Button && kit_icon(&cell.icon).is_some())
+    {
+        drawn
+    } else {
+        tooltip(
+            drawn,
+            controls::tip(paint.look.theme, cell.tooltip.as_str()),
+            tooltip::Position::Top,
+        )
+        .into()
+    };
+    private(cell, drawn)
+}
+
+/// A cell its plugin marked `private` under streamer mode's cover, by the
+/// surface it names (what plugins mark private, unless it names another);
+/// its tooltip goes under the cover with it.
+fn private<'a, M: 'a>(cell: &Cell, drawn: Element<'a, M>) -> Element<'a, M> {
+    use crate::privacy::Detail;
+    let Some(surface) = cell.private.as_deref() else {
         return drawn;
+    };
+    let surface = Detail::from_key(surface).unwrap_or(Detail::Plugins);
+    match crate::privacy::current().look(surface) {
+        Some(look) => yapfast_iced_kit::widgets::cover::cover(drawn, look).into(),
+        None => drawn,
     }
-    tooltip(
-        drawn,
-        controls::tip(paint.look.theme, cell.tooltip.as_str()),
-        tooltip::Position::Top,
-    )
-    .into()
 }
 
 /// One cell, drawn for its kind alone.

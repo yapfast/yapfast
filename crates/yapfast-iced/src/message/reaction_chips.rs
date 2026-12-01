@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use iced::{
-    Alignment, Color, Element, Length, Padding,
+    Alignment, Color, Element, Length,
     widget::{Row, Space, container, mouse_area, row, text, tooltip},
 };
 use yapfast_core::chat::{ChatMessage, Reacts};
@@ -134,7 +134,7 @@ pub(super) fn reactions<'a>(
             .chrome(&theme.id)
             .and_then(|chrome| chrome.font)
             .map_or("body", yapfast_core::themes::package::Role::name);
-        let mut inside = row![
+        let inside = row![
             face,
             // iced's default size with no theme, as main's; a theme's
             // chips at Slint's 14 px.
@@ -155,13 +155,17 @@ pub(super) fn reactions<'a>(
         // What plugins add after the count: who reacted, as small round
         // pictures stacked over one another, and a few words.
         #[cfg(feature = "plugins")]
-        if let Some(slots) = ctx.state.plugin_slots.as_deref() {
-            for (plugin, added) in
-                crate::plugin_slots::reaction_chips(slots, &message.item, &reaction.key)
-            {
-                inside = inside.push(plugin_addition(ctx, plugin, added, count));
+        let inside = {
+            let mut inside = inside;
+            if let Some(slots) = ctx.state.plugin_slots.as_deref() {
+                for (plugin, added) in
+                    crate::plugin_slots::reaction_chips(slots, &message.item, &reaction.key)
+                {
+                    inside = inside.push(plugin_addition(ctx, plugin, added, count));
+                }
             }
-        }
+            inside
+        };
         let chip = container(inside)
             .padding([0, 8])
             .height(CHIP_HEIGHT)
@@ -264,7 +268,11 @@ fn plugin_addition<'a>(
                 .style(move |_| crate::style::rounded(theme.raised, radius))
                 .into(),
         };
-        layers.push(container(face).padding(Padding::ZERO.left(shift)).into());
+        layers.push(
+            container(face)
+                .padding(iced::Padding::ZERO.left(shift))
+                .into(),
+        );
     }
     let mut parts = row![].spacing(4).align_y(Alignment::Center);
     if !layers.is_empty() {

@@ -216,6 +216,15 @@ impl App {
                     .map(|_| Message::PluginRate(crate::plugin_slots::RateAct::Tick)),
             );
         }
+        // Streamer mode looks for capture programs while it's to come on
+        // with one.
+        if self.layout.streamer_mode.while_capturing {
+            subscriptions.push(
+                iced::time::every(crate::privacy::SCAN_EVERY)
+                    .map(|_| Message::Privacy(crate::privacy::Event::Scan)),
+            );
+        }
+        subscriptions.extend(crate::privacy_notice::subscriptions(self));
         // A plugin's toast goes on its own after a while, and comes and goes
         // in the theme's motion.
         #[cfg(feature = "plugins")]

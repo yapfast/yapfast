@@ -1299,6 +1299,25 @@ impl Slots {
         self.prefs.links(&self.off_here)
     }
 
+    /// What running plugins say of streamer mode (`privacy.request`), by
+    /// their names.
+    pub fn privacy_asks(&self) -> crate::prefs::PrivacyAsks {
+        let mut asks = crate::prefs::PrivacyAsks::default();
+        for (plugin, ask) in self.prefs.privacy(&self.off_here) {
+            let name = self
+                .names
+                .get(plugin)
+                .map_or_else(String::new, |name| name.name.clone());
+            let said = (name, ask.reason);
+            if ask.on {
+                asks.on.push(said);
+            } else {
+                asks.off.push(said);
+            }
+        }
+        asks
+    }
+
     /// Whose cameras plugins keep from showing in the call
     /// (`voice.hide_video`).
     pub fn hidden_video(&self) -> crate::prefs::HiddenVideo {

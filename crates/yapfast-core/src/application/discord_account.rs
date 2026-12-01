@@ -2,6 +2,11 @@
 
 use super::{members, *};
 
+/// A call that began ringing: its room, its caller's id and name, and
+/// whether it is a group's, for `call_incoming`.
+#[cfg(feature = "plugins")]
+type StartedCall = (String, Option<(String, String)>, bool);
+
 impl Application {
     pub(super) fn open_dm_screen(&mut self, screen: DmScreen) -> Vec<Effect> {
         if self.state.dm_screen == Some(screen)
@@ -172,7 +177,7 @@ impl Application {
             // quiet; plugins hear of it either way.
             let silent = self.state.do_not_disturb();
             #[cfg(feature = "plugins")]
-            let mut started: Vec<(String, Option<(String, String)>, bool)> = Vec::new();
+            let mut started: Vec<StartedCall> = Vec::new();
             for room in self.discord_index.rooms() {
                 #[cfg(feature = "plugins")]
                 let quiet = self.state.plugin_quiet_calls.contains(&room.id);

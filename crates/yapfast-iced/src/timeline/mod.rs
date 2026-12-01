@@ -198,6 +198,10 @@ pub struct Timeline {
     pub pressed_link: Option<(String, Point)>,
     /// The message the button last came up on and when, which a second
     /// release on it soon after makes a double click.
+    #[cfg_attr(
+        not(feature = "plugins"),
+        allow(dead_code, reason = "only plugins hear of a double click")
+    )]
     pub last_release: Option<(Arc<str>, iced::time::Instant)>,
     /// The "New" divider's message and the last read, as the looks were
     /// worked out for.

@@ -74,6 +74,7 @@ audio capabilities, which share one line.
 | `startup.open` | `discord.open_room`, `ui.open_beside` or `ui.open_page` once without a click, in the first minute after Yapfast starts | Opens a conversation or page of its choice when Yapfast starts |
 | `servers.arrange` | `servers.arrange`: move servers, and make, rename, recolour and take apart folders, in the server list every client of the account shows | Can rearrange your server list and its folders, on every device you use |
 | `channels.decorate` | `ui.mark_row` and `ui.clear_rows`: badges, a tooltip and buttons on the channel list's rows and on the people under a voice channel, and rows kept out of the list; and the manifest's `row_clicks`, the Ctrl, Shift, Alt and middle clicks on a channel or DM row it takes in place of the room opening | Marks, explains or hides rows in your channel list and the people in voice channels |
+| `privacy.override` | `privacy.request` with `on: false`: streamer mode kept off while the screen is shared, a capture app runs or another plugin holds it on, so what it covers shows on stream | Can keep streamer mode off, even while you share your screen |
 
 Two of those sentences are shown in the dialog's danger tone:
 `messages.send.background`, the one that lets a plugin act as the person without
@@ -265,7 +266,7 @@ the hosts their `link-hosts` list; `switcher_rank` asks the first plugin with
 | `media_open` | `media.read` |
 | `call_incoming` | `voice.read` |
 | `reply_start` | `messages.read` |
-| `app_focus`, `account_ready` | Nothing, since they say nothing about a person |
+| `app_focus`, `account_ready`, `privacy_change` | Nothing, since they say nothing about a person |
 
 A read is the same: what it answers is what the capability names.
 
@@ -364,6 +365,8 @@ using another plugin's button, is no gesture for this one.
 | `voice.decline` | `voice.control` |
 | `voice.ignore_call` | `voice.control` |
 | `ui.open_page` | a click, or `startup.open` once at start |
+| `privacy.request` | `ui.modify` to hold streamer mode on or take the say back, `privacy.override` to keep it off |
+| `privacy.state` | Nothing |
 
 A curated action wraps something Yapfast already does, so the capability is the
 first of two gates and the person's own permissions are the second: a plugin may

@@ -218,6 +218,8 @@ pub struct Layout {
     /// ([`crate::window_bar::MENTION_FILTER_KEY`]).
     #[serde(rename = "recent_mention_filter")]
     pub mention_filter: crate::window_bar::MentionFilter,
+    /// Streamer mode's choices; see [`crate::privacy::Prefs`].
+    pub streamer_mode: crate::privacy::Prefs,
     /// What calls send and play; see [`Voice`].
     #[serde(flatten)]
     pub voice: Voice,

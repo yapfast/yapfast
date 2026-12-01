@@ -280,12 +280,16 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         Some(theme.panel),
     );
     let second: Element<'a, Message> = if pointed && !account.username.is_empty() {
-        text(account.username.as_str())
-            .size(theme.type_size("small", 13.0))
-            .font(theme.font("small", crate::fonts::REGULAR))
-            .color(theme.muted)
-            .wrapping(text::Wrapping::None)
-            .into()
+        // The username is personal information to streamer mode, as
+        // Discord's panel hides it; the name shown stays.
+        ctx.cover(
+            crate::privacy::Detail::Usernames,
+            text(account.username.as_str())
+                .size(theme.type_size("small", 13.0))
+                .font(theme.font("small", crate::fonts::REGULAR))
+                .color(theme.muted)
+                .wrapping(text::Wrapping::None),
+        )
     } else {
         ctx.status_line(&account.status, StatusInk::under_name(ctx.look.theme, 1.0))
     };
@@ -297,23 +301,28 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         container(
             column![
                 // As Slint's dock: 15 px bold in the window's own face (a
-                // theme's body), not the theme's names.
-                if theme.packaged() {
-                    crate::elide::elide(account.name.as_str())
-                        .size(15.0)
-                        .font(theme.font("body", BOLD))
-                        .color(theme.text)
-                        .into()
-                } else {
-                    // The stock look, as main's.
-                    Element::from(
-                        text(account.name.as_str())
-                            .size(15)
-                            .font(BOLD)
+                // theme's body), not the theme's names. Streamer mode
+                // covers it with the display names.
+                ctx.cover_name(
+                    account.name.as_str(),
+                    Some(account.username.as_str()),
+                    if theme.packaged() {
+                        crate::elide::elide(account.name.as_str())
+                            .size(15.0)
+                            .font(theme.font("body", BOLD))
                             .color(theme.text)
-                            .wrapping(text::Wrapping::None),
-                    )
-                },
+                            .into()
+                    } else {
+                        // The stock look, as main's.
+                        Element::from(
+                            text(account.name.as_str())
+                                .size(15)
+                                .font(BOLD)
+                                .color(theme.text)
+                                .wrapping(text::Wrapping::None),
+                        )
+                    }
+                ),
                 second
             ]
             .width(Length::Fill),
@@ -541,8 +550,13 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
             })
             .align_y(Alignment::Center),
         container(names).padding([6, 0]).height(Length::Fill),
-        controls,
-    ]
+    ];
+    // Streamer mode's pill, while it's on (`privacy_notice`).
+    let card = match crate::privacy_notice::pill(ctx) {
+        Some(pill) => card.push(pill),
+        None => card,
+    }
+    .push(controls)
     .spacing(5)
     .padding(Padding {
         right: 14.0,

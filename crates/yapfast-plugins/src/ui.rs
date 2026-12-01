@@ -1631,6 +1631,11 @@ pub struct Cell {
     /// the tree is checked, never read from a plugin.
     #[serde(skip)]
     pub emoji_pictures: Vec<String>,
+    /// Streamer mode covers it: `true` as what plugins mark private, or a
+    /// surface's name ([`PRIVATE_SURFACES`]) to follow that surface's
+    /// switch and level; `false` or none leaves it as it is.
+    #[serde(default, deserialize_with = "private_cover")]
+    pub private: Option<String>,
 }
 
 /// One custom emoji named in a text by Discord's markup: where its markup
@@ -1667,6 +1672,48 @@ pub fn emoji_markup(text: &str) -> Vec<EmojiMarkup> {
         from = end;
     }
     found
+}
+
+/// The details a cell's `private` may name, as streamer mode's settings
+/// and `privacy.state` name them; `true` is `plugins`.
+pub const PRIVATE_SURFACES: [&str; 12] = [
+    "usernames",
+    "display_names",
+    "avatars",
+    "messages",
+    "profiles",
+    "statuses",
+    "account",
+    "invites",
+    "servers",
+    "dm_previews",
+    "notifications",
+    "plugins",
+];
+
+/// A cell's `private`: `true` is `plugins`, `false` none, a name one of
+/// [`PRIVATE_SURFACES`]; any other name is `plugins` too, so a name from a
+/// later version still covers.
+fn private_cover<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Private {
+        Flag(bool),
+        Name(String),
+    }
+    Ok(match Option::<Private>::deserialize(deserializer)? {
+        None | Some(Private::Flag(false)) => None,
+        Some(Private::Flag(true)) => Some("plugins".to_owned()),
+        Some(Private::Name(name)) => Some(
+            PRIVATE_SURFACES
+                .iter()
+                .find(|surface| **surface == name.trim())
+                .map_or("plugins", |surface| surface)
+                .to_owned(),
+        ),
+    })
 }
 
 /// The largest an image's or a tile's picture is drawn, either way.
@@ -1817,6 +1864,7 @@ impl Default for Cell {
             hover_src: String::new(),
             hover_crop: None,
             emoji_pictures: Vec::new(),
+            private: None,
         }
     }
 }

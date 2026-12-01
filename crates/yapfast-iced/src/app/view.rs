@@ -596,8 +596,12 @@ impl App {
         }
         // Plugins' toasts float in a corner over the window, under the
         // dialogs plugins ask and Yapfast's own questions.
+        // Streamer mode's own card stands in their stack, or alone.
         #[cfg(feature = "plugins")]
-        if let Some(toasts) = crate::plugin_toasts::layer(self.ctx()) {
+        let toasts = crate::plugin_toasts::layer(self.ctx());
+        #[cfg(not(feature = "plugins"))]
+        let toasts: Option<Element<'_, Message>> = None;
+        if let Some(toasts) = toasts.or_else(|| crate::privacy_notice::layer(self.ctx())) {
             layers = layers.push(toasts);
         }
         // The dialogs plugins ask, over the window, under Yapfast's own

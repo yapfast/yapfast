@@ -114,6 +114,10 @@ pub struct Ctx<'a> {
     pub aside_width: f32,
     /// What shows beside and over the conversation, as the root decides.
     pub open: Open,
+    /// Streamer mode: whether it's on and how it covers each surface.
+    pub privacy: crate::privacy::Shown,
+    /// The card saying it came on by itself, while it shows.
+    pub toast: Option<&'a crate::privacy_notice::Toast>,
 }
 
 /// What shows beside and over the conversation, which the root works out

@@ -171,19 +171,26 @@ impl<'a> View<'a> {
             let pointed = self.s.pointed.as_deref() == Some(person.id.as_str());
             let avatar = (!person.avatar.is_empty()).then_some(person.avatar.as_str());
             let mut words = column![
-                text(person.name.as_str())
-                    .size(16)
-                    .font(MEDIUM)
-                    .color(theme.text)
-                    .wrapping(text::Wrapping::None)
+                self.cx.cover_name(
+                    person.name.as_str(),
+                    Some(person.username.as_str()),
+                    text(person.name.as_str())
+                        .size(16)
+                        .font(MEDIUM)
+                        .color(theme.text)
+                        .wrapping(text::Wrapping::None)
+                )
             ]
             .width(Length::Fill);
             if !person.username.is_empty() {
                 words = words.push(
-                    text(person.username.as_str())
-                        .size(12)
-                        .color(theme.muted)
-                        .wrapping(text::Wrapping::None),
+                    self.cx.cover(
+                        crate::privacy::Detail::Usernames,
+                        text(person.username.as_str())
+                            .size(12)
+                            .color(theme.muted)
+                            .wrapping(text::Wrapping::None),
+                    ),
                 );
             }
             let mut line = row![self.cx.avatar(avatar, &person.name, 32.0, 16.0, 1.0), words]

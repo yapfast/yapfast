@@ -254,6 +254,9 @@ impl App {
     /// follows (a scroll, pictures to ask for, rows to report).
     pub fn sync(&mut self) -> Task<Message> {
         self.report_folds();
+        // Streamer mode follows what turns it on by itself (a share ended
+        // lets go of a hand's off) and tells plugins of a change.
+        crate::privacy::settle(self);
         // Discord's Mentions inbox fills the inbox's tab as it first shows
         // (`window_bar.rs`), again after Discord went away and came back,
         // and while only one server's list, once another room opened, as

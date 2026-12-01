@@ -1062,8 +1062,26 @@ impl<'a> crate::ctx::Ctx<'a> {
     }
 
     /// [`App::avatar`], its tint picked by `key` rather than the name, as
-    /// the inbox tints a room's by its id.
+    /// the inbox tints a room's by its id. Streamer mode's cover takes it
+    /// whole, in its own shape.
     pub fn avatar_tinted(
+        self,
+        url: Option<&str>,
+        name: &str,
+        key: &str,
+        size: f32,
+        radius: f32,
+        opacity: f32,
+    ) -> Element<'a, Message> {
+        let drawn = self.avatar_drawn(url, name, key, size, radius, opacity);
+        self.private_shape(
+            crate::privacy::Detail::Avatars,
+            drawn,
+            self.look.theme.avatar_radius(size, radius),
+        )
+    }
+
+    fn avatar_drawn(
         self,
         url: Option<&str>,
         name: &str,
@@ -1211,8 +1229,15 @@ impl<'a> crate::ctx::Ctx<'a> {
 
     /// An avatar of `size` with the decoration round it (a fifth larger,
     /// centred over its edge, as Discord draws it), playing while `play`,
-    /// and a presence dot ringed in `ring` at `dot`.
+    /// and a presence dot ringed in `ring` at `dot`. Streamer mode's cover
+    /// takes it whole, as a circle.
     pub fn face(self, face: Face<'_>) -> Element<'a, Message> {
+        let size = face.size;
+        let drawn = self.face_drawn(face);
+        self.private_shape(crate::privacy::Detail::Avatars, drawn, size)
+    }
+
+    fn face_drawn(self, face: Face<'_>) -> Element<'a, Message> {
         let Face {
             url,
             name,

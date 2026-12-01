@@ -380,6 +380,9 @@ pub struct HookRequest {
 /// What a plugin answers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+// The subject is the hook's whole payload; boxing it would put every step of
+// every chain through the heap for a lint's sake.
+#[allow(clippy::large_enum_variant)]
 pub enum HookOutcome {
     /// It touched nothing, or doesn't handle this hook. The chain moves on.
     Unchanged,

@@ -75,6 +75,23 @@ pub struct LinkOptions {
     pub ask_masked: Option<bool>,
 }
 
+/// A plugin's say in streamer mode (`privacy.request`): held on, or kept
+/// off, and the reason Settings shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PrivacyAsk {
+    pub on: bool,
+    pub reason: Option<String>,
+}
+
+/// Every running plugin's say in streamer mode, with the plugins' names.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PrivacyAsks {
+    /// Those holding it on: the plugin's name and its reason.
+    pub on: Vec<(String, Option<String>)>,
+    /// Those keeping it off.
+    pub off: Vec<(String, Option<String>)>,
+}
+
 /// Whose cameras a plugin keeps from showing in the call (`voice.hide_video`):
 /// everyone's, or these people's, by their bare ids.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -133,6 +150,7 @@ struct Asked {
     time: Option<TimeOptions>,
     hidden_video: Option<HiddenVideo>,
     links: Option<LinkOptions>,
+    privacy: Option<PrivacyAsk>,
 }
 
 /// Every plugin's asks.
@@ -155,6 +173,8 @@ pub enum Pref {
     HideVideo(Option<HiddenVideo>),
     /// How links open; `None` takes the ask back.
     Links(Option<LinkOptions>),
+    /// Streamer mode held on or kept off; `None` takes the say back.
+    Privacy(Option<PrivacyAsk>),
     /// Show a message's spoilers, or every message's in a room: an act, not
     /// a setting, which the window takes once.
     Reveal {
@@ -210,6 +230,10 @@ impl Prefs {
                 asked.links = links;
                 true
             }
+            Pref::Privacy(privacy) if asked.privacy != privacy => {
+                asked.privacy = privacy;
+                true
+            }
             _ => false,
         };
         self.asked.retain(|asked| {
@@ -219,6 +243,7 @@ impl Prefs {
                 || asked.time.is_some()
                 || asked.hidden_video.is_some()
                 || asked.links.is_some()
+                || asked.privacy.is_some()
         });
         if changed {
             self.changes += 1;
@@ -292,8 +317,16 @@ impl Prefs {
         options
     }
 
-    /// Whose cameras plugins not in `off` keep from showing: everyone's if
-    /// one hides all, else everyone any of them names.
+    /// Every say in streamer mode from plugins not in `off`, each with its
+    /// plugin's place in the names, in the order they asked.
+    pub fn privacy(&self, off: &[usize]) -> Vec<(usize, PrivacyAsk)> {
+        self.asked
+            .iter()
+            .filter(|asked| !off.contains(&asked.plugin))
+            .filter_map(|asked| Some((asked.plugin, asked.privacy.clone()?)))
+            .collect()
+    }
+
     /// How links open, from every plugin not in `off`, the first to set each
     /// thing winning.
     pub fn links(&self, off: &[usize]) -> LinkOptions {
@@ -309,6 +342,8 @@ impl Prefs {
         options
     }
 
+    /// Whose cameras plugins not in `off` keep from showing: everyone's if
+    /// one hides all, else everyone any of them names.
     pub fn hidden_video(&self, off: &[usize]) -> HiddenVideo {
         let mut hidden = HiddenVideo::default();
         for asked in self

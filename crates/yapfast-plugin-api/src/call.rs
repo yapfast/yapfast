@@ -289,6 +289,12 @@ pub mod method {
     /// Opens one of Yapfast's own pages (friends, requests, DMs, favourites,
     /// Settings): behind a click, or once at start with `startup.open`.
     pub const UI_OPEN_PAGE: &str = "ui.open_page";
+    /// Streamer mode held on (`ui.modify`) or kept off
+    /// (`privacy.override`).
+    pub const PRIVACY_REQUEST: &str = "privacy.request";
+    /// Whether streamer mode is on, why, and what it covers how: no
+    /// capability.
+    pub const PRIVACY_STATE: &str = "privacy.state";
 
     /// Every name above, in the order they are declared.
     ///
@@ -297,7 +303,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 172] = [
+    pub const ALL: [&str; 174] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -470,6 +476,8 @@ pub mod method {
         VOICE_DECLINE,
         VOICE_IGNORE_CALL,
         UI_OPEN_PAGE,
+        PRIVACY_REQUEST,
+        PRIVACY_STATE,
     ];
 
     /// The Spotify calls, which share one capability.

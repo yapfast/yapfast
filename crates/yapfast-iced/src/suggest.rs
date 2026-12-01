@@ -640,18 +640,45 @@ fn mention_row<'a>(
         index,
         row![
             mark,
-            text(candidate.name.clone())
-                .size(14)
-                .font(SEMIBOLD)
-                .color(color.unwrap_or(theme.text))
-                .wrapping(text::Wrapping::None),
-            text(detail)
-                .size(13)
-                .color(theme.muted)
-                .wrapping(text::Wrapping::None),
+            // Streamer mode covers who is suggested: the name, and the
+            // username after it.
+            people(
+                ctx,
+                candidate,
+                ctx.name_detail(&candidate.name, candidate.username.as_deref()),
+                text(candidate.name.clone())
+                    .size(14)
+                    .font(SEMIBOLD)
+                    .color(color.unwrap_or(theme.text))
+                    .wrapping(text::Wrapping::None)
+            ),
+            people(
+                ctx,
+                candidate,
+                crate::privacy::Detail::Usernames,
+                text(detail)
+                    .size(13)
+                    .color(theme.muted)
+                    .wrapping(text::Wrapping::None)
+            ),
         ],
         lit,
     )
+}
+
+/// What a suggestion says of a person under streamer mode's cover for
+/// `detail`; a role or everyone is no one's.
+fn people<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    candidate: &mention::Candidate,
+    detail: crate::privacy::Detail,
+    child: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    if candidate.group {
+        child.into()
+    } else {
+        ctx.cover(detail, child)
+    }
 }
 
 /// A row of the list: lit by the keys, or lighter under the pointer.
