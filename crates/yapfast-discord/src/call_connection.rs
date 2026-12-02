@@ -44,11 +44,8 @@ const MICROPHONE: u8 = 1;
 /// How often UDP carries a keepalive, so a quiet connection stays open
 /// through NAT, as songbird, which ran calls before, sent one.
 const KEEPALIVE: Duration = Duration::from_secs(5);
-/// A speaker with irregular arrivals starts with 60 ms of audio.
+/// A speaker's audio starts playing once this many packets wait: 60 ms.
 const START: usize = 3;
-const START_STEADY: usize = 2;
-const ARRIVAL_TOLERANCE: Duration = Duration::from_millis(8);
-const STEADY_PACKETS: u8 = 3;
 /// At most this many packets wait, 400 ms; beyond, the oldest go, so a
 /// stall never turns into lasting delay.
 const MOST: usize = 20;
@@ -1067,8 +1064,6 @@ struct Speaker {
     /// What of `pcm` is still to play, 20 ms a tick.
     left: std::ops::Range<usize>,
     heard: std::time::Instant,
-    last_audio: Option<(u16, u32)>,
-    steady: u8,
 }
 
 /// The most samples per channel an Opus packet decodes to: 120 ms.
@@ -1106,32 +1101,11 @@ impl Speaker {
             pcm: vec![0; LONGEST * usize::from(crate::voice::CHANNELS)],
             left: 0..0,
             heard: std::time::Instant::now(),
-            last_audio: None,
-            steady: STEADY_PACKETS - 1,
         })
     }
 
     fn push(&mut self, sequence: u16, timestamp: u32, opus: Vec<u8>) {
-        self.push_at(sequence, timestamp, opus, std::time::Instant::now());
-    }
-
-    fn push_at(&mut self, sequence: u16, timestamp: u32, opus: Vec<u8>, now: std::time::Instant) {
-        if let Some((previous, rtp)) = self.last_audio {
-            let elapsed = now.saturating_duration_since(self.heard);
-            let consecutive =
-                sequence == previous.wrapping_add(1) && timestamp == rtp.wrapping_add(FRAME as u32);
-            if consecutive || elapsed < Duration::from_millis(100) {
-                let frame = Duration::from_millis(20);
-                if consecutive && elapsed.abs_diff(frame) <= ARRIVAL_TOLERANCE {
-                    self.steady = (self.steady + 1).min(STEADY_PACKETS);
-                } else {
-                    self.steady = 0;
-                    self.surplus.set_cushion(START - 1);
-                }
-            }
-        }
-        self.last_audio = Some((sequence, timestamp));
-        self.heard = now;
+        self.heard = std::time::Instant::now();
         self.insert(sequence, timestamp, opus);
     }
 
@@ -1212,18 +1186,8 @@ impl Speaker {
         let frame = FRAME * usize::from(crate::voice::CHANNELS);
         let next = match self.next {
             Some(next) => next,
-            None => {
-                let start = if self.steady == STEADY_PACKETS {
-                    START_STEADY
-                } else {
-                    START
-                };
-                if self.queued() < start {
-                    return None;
-                }
-                self.surplus = Surplus::with_cushion(start - 1);
-                self.waiting.front()?.0
-            }
+            None if self.queued() >= START => self.waiting.front()?.0,
+            None => return None,
         };
         let mut next = next;
         loop {
@@ -1272,6 +1236,7 @@ impl Speaker {
                     self.next = None;
                     self.follows = None;
                     self.missing = 0;
+                    self.surplus = Surplus::with_cushion(START - 1);
                     return None;
                 }
                 let concealed = match waiting {
@@ -1406,32 +1371,6 @@ mod tests {
         let length = encoder.encode_float(&pcm, &mut packet).unwrap();
         packet.truncate(length);
         packet
-    }
-
-    #[test]
-    fn steady_audio_starts_one_frame_earlier_than_jittery_audio() {
-        let mut encoder = opus::Encoder::new(1, opus::Application::Voice, BITRATE).unwrap();
-        let packets: Vec<_> = (0..3).map(|frame| tone(&mut encoder, frame)).collect();
-        let started = std::time::Instant::now();
-        for (spacing, starts_early) in [(20, true), (35, false), (0, false)] {
-            let mut speaker = Speaker::new(7).unwrap();
-            speaker.push_at(0, at(0), packets[0].clone(), started);
-            assert!(speaker.next().is_none());
-            speaker.push_at(
-                1,
-                at(1),
-                packets[1].clone(),
-                started + Duration::from_millis(spacing),
-            );
-            assert_eq!(speaker.next().is_some(), starts_early);
-            speaker.push_at(
-                2,
-                at(2),
-                packets[2].clone(),
-                started + Duration::from_millis(spacing + 20),
-            );
-            assert!(speaker.next().is_some());
-        }
     }
 
     #[test]

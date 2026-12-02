@@ -97,10 +97,6 @@ impl Surplus {
         }
     }
 
-    pub(crate) fn set_cushion(&mut self, cushion: usize) {
-        self.cushion = cushion;
-    }
-
     /// Notes how many frames wait as one is taken to play.
     pub fn note(&mut self, waiting: usize) {
         self.fewest = Some(self.fewest.map_or(waiting, |fewest| fewest.min(waiting)));
