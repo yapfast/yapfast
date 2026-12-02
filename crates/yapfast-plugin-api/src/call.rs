@@ -213,6 +213,9 @@ pub mod method {
     pub const SPOTIFY_VOLUME: &str = "spotify.volume";
     pub const SPOTIFY_SHUFFLE: &str = "spotify.shuffle";
     pub const SPOTIFY_REPEAT: &str = "spotify.repeat";
+    /// Listen along to someone's Spotify, as Discord's Listen Along, and stop.
+    pub const SPOTIFY_LISTEN_ALONG: &str = "spotify.listen_along";
+    pub const SPOTIFY_STOP_LISTEN_ALONG: &str = "spotify.stop_listen_along";
     // The microphone: a recording the person sees being made, and a voice
     // message sent from one. `microphone`.
     pub const MICROPHONE_START: &str = "microphone.start";
@@ -333,6 +336,9 @@ pub mod method {
     pub const UI_FOLD_PANES: &str = "ui.fold_panes";
     /// Pins a folded pane open, or unpins it: `ui.modify`, behind a click.
     pub const UI_PIN_PANE: &str = "ui.pin_pane";
+    /// Discord's Spotify rules as Vencord's SpotifyCrack changes them.
+    /// `spotify.overrides`.
+    pub const SPOTIFY_SET_OVERRIDES: &str = "spotify.set_overrides";
 
     /// Every name above, in the order they are declared.
     ///
@@ -341,7 +347,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 193] = [
+    pub const ALL: [&str; 196] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -465,6 +471,8 @@ pub mod method {
         SPOTIFY_VOLUME,
         SPOTIFY_SHUFFLE,
         SPOTIFY_REPEAT,
+        SPOTIFY_LISTEN_ALONG,
+        SPOTIFY_STOP_LISTEN_ALONG,
         RELATIONSHIPS_AFFINITIES,
         OVERLAY_SET,
         OVERLAY_CLEAR,
@@ -535,10 +543,11 @@ pub mod method {
         UI_MARK_BESIDE,
         UI_FOLD_PANES,
         UI_PIN_PANE,
+        SPOTIFY_SET_OVERRIDES,
     ];
 
     /// The Spotify calls, which share one capability.
-    pub const SPOTIFY: [&str; 9] = [
+    pub const SPOTIFY: [&str; 11] = [
         SPOTIFY_NOW,
         SPOTIFY_PLAY,
         SPOTIFY_PAUSE,
@@ -548,6 +557,8 @@ pub mod method {
         SPOTIFY_VOLUME,
         SPOTIFY_SHUFFLE,
         SPOTIFY_REPEAT,
+        SPOTIFY_LISTEN_ALONG,
+        SPOTIFY_STOP_LISTEN_ALONG,
     ];
 }
 

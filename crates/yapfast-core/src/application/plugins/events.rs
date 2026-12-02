@@ -508,6 +508,7 @@ impl Application {
             || plugins.subscribes(EventKind::GroupDmRemove);
         let wants_game =
             plugins.subscribes(EventKind::GameStart) || plugins.subscribes(EventKind::GameStop);
+        let wants_spotify = plugins.subscribes(EventKind::SpotifyActivity);
         let state = &self.state;
         world.publish_account(
             plugin_account(state).as_deref(),
@@ -598,6 +599,11 @@ impl Application {
             self.plugins_friend_presence();
         } else {
             self.plugin_friend_presences = None;
+        }
+        if wants_spotify {
+            self.plugins_spotify_activity();
+        } else {
+            self.plugin_spotify_songs = None;
         }
         self.plugins_dress();
         if !wants_presence && !wants_roster {
@@ -725,6 +731,8 @@ impl Application {
         effects.extend(self.plugins_interface_moved());
         // A plugin that stopped shows no activity on the account.
         effects.extend(self.plugins_activity_gone(plugin));
+        // Nor changes Discord's Spotify rules.
+        effects.extend(self.plugins_spotify_overrides_moved());
         effects
     }
 
@@ -1126,6 +1134,68 @@ impl Application {
                 Some(person.clone()),
                 false,
                 serde_json::json!({ "person": person, "presence": presence, "name": name, "friend": true }),
+            ));
+        }
+    }
+
+    /// Tells the plugins with `people.read` subscribed to `spotify_activity`
+    /// when someone's Spotify song changes, among the friends and the open
+    /// room's members Yapfast keeps presences for: the song, where they are
+    /// in it and their party, or that they stopped. Compared when the
+    /// people lists change; the first read after a plugin starts listening
+    /// says nothing.
+    fn plugins_spotify_activity(&mut self) {
+        let at = (self.state.people_changes, self.state.list_changes);
+        if self
+            .plugin_spotify_songs
+            .as_ref()
+            .is_some_and(|(kept, _)| *kept == at)
+        {
+            return;
+        }
+        let now = spotify_songs(&self.state);
+        let Some((_, before)) = self.plugin_spotify_songs.replace((at, now.clone())) else {
+            return;
+        };
+        if before == now {
+            return;
+        }
+        let network = yapfast_plugin_api::event::Network::Discord;
+        let friends: std::collections::BTreeSet<&str> = self
+            .state
+            .friends
+            .iter()
+            .map(|friend| friend.id.as_str())
+            .collect();
+        let mut told = Vec::new();
+        for (person, (name, song)) in &now {
+            if before.get(person).map(|(_, song)| song) == Some(song) {
+                continue;
+            }
+            let mut payload = song.clone();
+            payload["person"] = serde_json::json!(person);
+            payload["name"] = serde_json::json!(name);
+            payload["friend"] = serde_json::json!(friends.contains(person.as_str()));
+            told.push((person.clone(), payload));
+        }
+        for (person, (name, _)) in &before {
+            if now.contains_key(person) {
+                continue;
+            }
+            told.push((
+                person.clone(),
+                serde_json::json!({ "person": person, "name": name, "stopped": true,
+                    "friend": friends.contains(person.as_str()) }),
+            ));
+        }
+        for (person, payload) in told {
+            self.plugins_observe(envelope(
+                EventKind::SpotifyActivity,
+                network,
+                None,
+                Some(person),
+                false,
+                payload,
             ));
         }
     }
@@ -2331,4 +2401,49 @@ fn continues_group(before: &crate::chat::ChatMessage, message: &crate::chat::Cha
         || message.timestamp == 0
         || message.timestamp.abs_diff(before.timestamp) <= 7 * 60;
     message.reply.is_none() && message.used.is_none() && sender(before) == sender(message) && close
+}
+
+/// Everyone's Spotify song among the friends and members kept, by person:
+/// their name and the `spotify_activity` payload's song fields.
+fn spotify_songs(
+    state: &crate::application::AppState,
+) -> std::collections::BTreeMap<String, (String, serde_json::Value)> {
+    let friends = state
+        .friends
+        .iter()
+        .map(|friend| (&friend.id, &friend.name, &friend.activities));
+    let members = state
+        .members
+        .as_ref()
+        .and_then(|members| members.as_ref().ok())
+        .into_iter()
+        .flat_map(|members| members.iter())
+        .map(|member| (&member.id, &member.name, &member.activities));
+    let mut songs = std::collections::BTreeMap::new();
+    for (id, name, activities) in friends.chain(members) {
+        let Some(song) = activities.iter().find(|activity| activity.spotify()) else {
+            continue;
+        };
+        songs.entry(id.clone()).or_insert_with(|| {
+            let artists: Vec<&str> = song
+                .state
+                .as_deref()
+                .map(|state| state.split("; ").collect())
+                .unwrap_or_default();
+            (
+                name.clone(),
+                serde_json::json!({
+                    "track": song.sync_id.as_deref().map(|id| format!("spotify:track:{id}")),
+                    "title": song.details,
+                    "artists": artists,
+                    "album": song.large_text,
+                    "start_ms": song.start,
+                    "end_ms": song.end,
+                    "party": song.party_id,
+                    "listen_along": song.sync,
+                }),
+            )
+        });
+    }
+    songs
 }

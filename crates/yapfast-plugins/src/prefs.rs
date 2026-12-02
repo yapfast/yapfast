@@ -77,6 +77,15 @@ pub struct IdleOptions {
     pub stay: bool,
 }
 
+/// What a plugin changes of Discord's Spotify rules
+/// (`spotify.set_overrides`), each switch Vencord SpotifyCrack's patch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SpotifyOverrides {
+    pub premium: bool,
+    pub no_auto_pause: bool,
+    pub keep_activity_on_idle: bool,
+}
+
 /// How links open (`ui.link_options`); `None` leaves a thing as Yapfast has
 /// it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -427,6 +436,8 @@ struct Asked {
     colours: Vec<(&'static str, u32)>,
     /// How the account goes idle (`presence.idle_options`).
     idle: Option<IdleOptions>,
+    /// What it changes of Discord's Spotify rules (`spotify.set_overrides`).
+    spotify: Option<SpotifyOverrides>,
     /// Its tab strip (`ui.set_tabs`).
     tabs: Option<TabStrip>,
     /// Its column by the rail (`ui.set_column`).
@@ -473,6 +484,8 @@ pub enum Pref {
     Colours(Vec<(&'static str, u32)>),
     /// How the account goes idle; `None` takes the ask back.
     Idle(Option<IdleOptions>),
+    /// Discord's Spotify rules changed; `None` takes the ask back.
+    Spotify(Option<SpotifyOverrides>),
     /// The plugin's tab strip; `None` takes it away.
     Tabs(Option<TabStrip>),
     /// The plugin's column by the rail; `None` takes it away.
@@ -589,6 +602,10 @@ impl Prefs {
                 asked.idle = idle;
                 true
             }
+            Pref::Spotify(spotify) if asked.spotify != spotify => {
+                asked.spotify = spotify;
+                true
+            }
             Pref::Tabs(tabs) if asked.tabs != tabs => {
                 asked.tabs = tabs;
                 true
@@ -621,6 +638,7 @@ impl Prefs {
                 || !asked.hidden_parts.is_empty()
                 || !asked.colours.is_empty()
                 || asked.idle.is_some()
+                || asked.spotify.is_some()
                 || asked.tabs.is_some()
                 || asked.column.is_some()
                 || asked.fold_sidebar.is_some()
@@ -779,6 +797,20 @@ impl Prefs {
             .iter()
             .filter(|asked| !off.contains(&asked.plugin))
             .find_map(|asked| asked.idle)
+    }
+
+    /// Discord's Spotify rules as every plugin's asks change them together:
+    /// a switch is on when any plugin turned it on. A plugin's look being
+    /// off in one place doesn't count here, as these aren't drawn.
+    pub fn spotify(&self) -> SpotifyOverrides {
+        self.asked.iter().filter_map(|asked| asked.spotify).fold(
+            SpotifyOverrides::default(),
+            |all, one| SpotifyOverrides {
+                premium: all.premium || one.premium,
+                no_auto_pause: all.no_auto_pause || one.no_auto_pause,
+                keep_activity_on_idle: all.keep_activity_on_idle || one.keep_activity_on_idle,
+            },
+        )
     }
 
     /// The parts every plugin not in `off` hides, each with its plugin's

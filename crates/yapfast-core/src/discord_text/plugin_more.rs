@@ -222,6 +222,7 @@ pub(super) async fn run(discord: &Discord, call: MoreCall) -> HostReturn {
         | MoreCall::UiFoldPanes(_)
         | MoreCall::UiMarkBeside(_)
         | MoreCall::UiFocusBeside(_)
+        | MoreCall::SpotifySetOverrides(_)
         | MoreCall::UiOpenFolder(_)
         | MoreCall::UiClearColumn(_)
         | MoreCall::UiSetColumn(_)

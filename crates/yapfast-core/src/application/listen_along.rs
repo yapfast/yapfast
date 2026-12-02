@@ -104,6 +104,23 @@ impl Application {
         self.state.listen_along = status;
     }
 
+    /// Tells Discord what the plugins change of its Spotify rules, when
+    /// that changed: on a plugin's ask, when one stops, and when the
+    /// account connects.
+    pub(super) fn tell_spotify_overrides(
+        &mut self,
+        overrides: chat::SpotifyOverrides,
+        again: bool,
+    ) -> Vec<Effect> {
+        if overrides == self.state.spotify_overrides && !again {
+            return vec![];
+        }
+        self.state.spotify_overrides = overrides;
+        vec![Effect::Backend(Command::Discord(
+            DiscordCommand::SpotifyOverrides(overrides),
+        ))]
+    }
+
     /// Tells Discord whether this account talks in a call here now, for its
     /// Spotify auto-pause: in a call on this client, speaking.
     pub(super) fn tell_transmitting(&mut self) -> Vec<Effect> {

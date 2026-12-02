@@ -268,6 +268,7 @@ one call with several events rather than one call each.
 | `member_join` | `{ "person": …, "name": … }` | The open room's member list, once per person who appeared in it since its last list; the first list of a conversation says nothing |
 | `member_leave` | `{ "person": … }` | The same list, once per person who left it |
 | `spotify_state` | `spotify.now`'s answer, or `{ "playing": false }` | The song the session shares for the linked Spotify, once per change |
+| `spotify_activity` | `{ "person": …, "name": …, "friend": bool, "track"?: "spotify:track:…", "title"?, "artists": […], "album"?, "start_ms"?, "end_ms"?, "party"?: "spotify:…", "listen_along": bool }`, or `{ "person", "name", "friend", "stopped": true }` | Someone's Spotify song changed, among the friends and the open room's members Yapfast keeps presences for: a new song, a seek, or they stopped; `people.read`. `listen_along` says whether others may play along (`sync_id`, a `spotify:` party and the SYNC flag); compared when the people lists change, and the first read after a plugin starts listening says nothing |
 | `voice_join` | `{ "person": …, "name": …, "room": … }` | `voice.read`, opt-in and coalesced. Someone came into a voice channel's or a DM's call the sidebar lists, any of them, not only the one this account is in; compared each time the lists change, and the first lists after the plugin starts say nothing |
 | `voice_leave` | `{ "person": …, "room": … }` | `voice.read`, opt-in and coalesced. Someone left one |
 | `folders_change` | `{ "entries": … }`, as `servers.folders` answers | `servers.read`. The rail's server list changed, here or on another client; the first lists after the plugin starts say nothing |
@@ -980,10 +981,14 @@ the services' own, and the sources).
 | `relationships.affinities` | `{ of?: "users" \| "servers", detailed? }`, or none for the people | `{ users: [{ person, affinity, is_friend?, user_segment?, other_user_segment?, dm_probability?, dm_rank?, vc_probability?, vc_rank?, server_message_probability?, server_message_rank?, communication_probability?, communication_rank? }] }` or `{ servers: [{ server, affinity }] }`, highest first |
 | `spotify.now` | none | `{ playing, track?, artists, album?, album_art?, uri?, duration_ms?, position_ms?, shuffle?, repeat?, volume?, device? }`, or `null` |
 | `spotify.play`, `pause`, `next`, `previous` | none | `true` |
+| `spotify.play` | `{ uri, position_ms? }`: a `spotify:` address, from this far in | `true`: Spotify's Web API played it (`PUT /me/player/play`; Premium accounts, as Spotify says) |
+| `spotify.listen_along` | `{ user }` | `true`: as the card's Listen Along, Discord's way: nothing without an active Spotify device, then Discord's Premium check (a free account gets Discord's "Sorry pal" dialog), then `user`'s song plays here from where they are and follows them; the window shows the party and its stop. An error, in Discord's words, for this account itself or someone with no song to follow |
+| `spotify.stop_listen_along` | none | `true` |
 | `spotify.seek` | `{ position_ms }` | `true` |
 | `spotify.volume` | `{ percent }`, 0 to 100 | `true` |
 | `spotify.shuffle` | `{ on }` | `true` |
 | `spotify.repeat` | `{ mode }`: `off`, `track` or `context` | `true` |
+| `spotify.set_overrides` | `{ premium?, no_auto_pause?, keep_activity_on_idle? }`, each `false` when left out, with `spotify.overrides` | `true`: Discord's Spotify rules while the plugin runs, as Vencord's SpotifyCrack changes them: `premium` passes Discord's Premium check before a Listen Along (Spotify still decides on the play), `no_auto_pause` stops the pause after 30 seconds of talking in a call, `keep_activity_on_idle` keeps the song shared while idle. `{}` takes the ask back; a switch is on while any plugin has it on |
 
 An attachment is `{ name, bytes_base64 }`, `{ name, asset }` or `{ name, body }`,
 exactly one of them, and `spoiler: true` covers it until clicked. `body` is the
@@ -998,7 +1003,11 @@ wait.
 
 `spotify_state` is an event, with `spotify.control`: what the session shares
 for the linked Spotify changed, and the payload is `spotify.now`'s shape, or
-`{ "playing": false }` when nothing plays. A keybind arrives at `yf_input` as
+`{ "playing": false }` when nothing plays. `spotify_activity`, with
+`people.read`, is someone else's: a friend's or a member's Spotify song, where
+they are in it and their party, by which a plugin can play along itself with
+`spotify.play`'s `uri` and `position_ms` (`now - start_ms`), or ask Yapfast to
+with `spotify.listen_along`. A keybind arrives at `yf_input` as
 `{ "kind": "keybind", "action": "next" }`, the action as the manifest's
 `keybinds` names it; it is a person's gesture, as a menu row is.
 

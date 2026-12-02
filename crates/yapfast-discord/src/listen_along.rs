@@ -28,7 +28,7 @@ use tokio::{
     time::Instant,
 };
 
-use crate::spotify::{Command, Control, Own};
+use crate::spotify::{Command, Control, Overrides, Own};
 
 /// How long the host's song may be gone before following ends.
 pub const HOST_GONE: Duration = Duration::from_secs(5 * 60);
@@ -54,7 +54,7 @@ pub struct Following {
     pub track: String,
 }
 
-/// Where listening along stands, for the window.
+/// Where listening along stands, for the window and the plugins.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Status {
     #[default]
@@ -126,9 +126,14 @@ pub(crate) struct Follows {
     pub(crate) not_premium: watch::Receiver<u64>,
 }
 
-/// Starts the follower over the account's own Spotify (`own`).
-pub(crate) fn start(control: Arc<Control>, own: watch::Receiver<Own>) -> Follows {
-    start_with(control, own, Waits::default())
+/// Starts the follower over the account's own Spotify (`own`) and the
+/// plugins' overrides.
+pub(crate) fn start(
+    control: Arc<Control>,
+    own: watch::Receiver<Own>,
+    overrides: watch::Receiver<Overrides>,
+) -> Follows {
+    start_with(control, own, overrides, Waits::default())
 }
 
 /// How long the follower waits before it gives up, which tests shorten.
@@ -150,6 +155,7 @@ impl Default for Waits {
 pub(crate) fn start_with(
     control: Arc<Control>,
     own: watch::Receiver<Own>,
+    overrides: watch::Receiver<Overrides>,
     waits: Waits,
 ) -> Follows {
     let (inputs, receiver) = mpsc::unbounded_channel();
@@ -159,6 +165,7 @@ pub(crate) fn start_with(
     let follower = Follower {
         control,
         own,
+        overrides,
         inputs: inputs.clone(),
         status,
         party,
@@ -190,6 +197,7 @@ struct Live {
 struct Follower {
     control: Arc<Control>,
     own: watch::Receiver<Own>,
+    overrides: watch::Receiver<Overrides>,
     inputs: mpsc::UnboundedSender<Input>,
     status: watch::Sender<Status>,
     party: watch::Sender<Option<Arc<str>>>,
@@ -250,7 +258,8 @@ impl Follower {
     }
 
     /// A click: Discord's checks on a task of their own, the device first
-    /// (`dM`), then Premium (`G8`).
+    /// (`dM`), then Premium (`G8`), unless a plugin counts every account
+    /// Premium.
     fn start(&mut self, start: Start) {
         if self.live.is_none() {
             self.status.send_replace(Status::Starting {
@@ -260,11 +269,13 @@ impl Follower {
         self.generation += 1;
         let generation = self.generation;
         let device = self.own.borrow().device.clone();
+        let premium = self.overrides.borrow().premium;
         let control = self.control.clone();
         let inputs = self.inputs.clone();
         tokio::spawn(async move {
             let result = match &device {
                 None => Err(Stopped::NoDevice),
+                Some(_) if premium => Ok(()),
                 Some(_) => match control.premium().await {
                     Ok(true) => Ok(()),
                     Ok(false) => Err(Stopped::NotPremium),
@@ -648,7 +659,8 @@ pub(crate) mod tests {
     async fn a_premium_account_plays_the_hosts_song_on_its_device_and_follows_them() {
         let (base, mut taken) = spotify("premium", 204, "").await;
         let (own_tx, own_rx) = watch::channel(own(true, None));
-        let mut follows = start_with(control(base), own_rx, Waits::default());
+        let (_overrides, overrides) = watch::channel(Overrides::default());
+        let mut follows = start_with(control(base), own_rx, overrides, Waits::default());
         follows.inputs.send(start("host", SONG, 30_000)).unwrap();
         assert_eq!(
             next_status(&mut follows.status).await,
@@ -751,7 +763,8 @@ pub(crate) mod tests {
     async fn a_free_account_gets_discords_dialog_and_nothing_plays() {
         let (base, mut taken) = spotify("free", 204, "").await;
         let (_own, own_rx) = watch::channel(own(true, None));
-        let mut follows = start_with(control(base), own_rx, Waits::default());
+        let (_overrides, overrides) = watch::channel(Overrides::default());
+        let mut follows = start_with(control(base), own_rx, overrides, Waits::default());
         follows.inputs.send(start("host", SONG, 10_000)).unwrap();
         next_status(&mut follows.status).await;
         let (method, path, _) = next_taken(&mut taken).await;
@@ -768,19 +781,22 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_play_spotify_refuses_is_only_logged() {
-        // Spotify itself refuses the play after Discord's check passed:
-        // logged, as Discord's client leaves it, and the following stands.
-        let (base, mut taken) = spotify("premium", 403, PREMIUM_REQUIRED).await;
+    async fn the_premium_override_skips_the_check_and_spotify_decides() {
+        // Spotify itself refuses a free account's play: logged, as
+        // Discord's client leaves it, and the following stands.
+        let (base, mut taken) = spotify("free", 403, PREMIUM_REQUIRED).await;
         let (_own, own_rx) = watch::channel(own(true, Some(("other", true))));
-        let mut follows = start_with(control(base), own_rx, Waits::default());
+        let (_overrides, overrides) = watch::channel(Overrides {
+            premium: true,
+            ..Overrides::default()
+        });
+        let mut follows = start_with(control(base), own_rx, overrides, Waits::default());
         follows.inputs.send(start("host", SONG, 10_000)).unwrap();
-        let (method, path, _) = next_taken(&mut taken).await;
-        assert_eq!((method.as_str(), path.as_str()), ("GET", "/me"));
         let (method, path, body) = next_taken(&mut taken).await;
         assert_eq!(
             (method.as_str(), path.as_str()),
-            ("PUT", "/me/player/play?device_id=dev1")
+            ("PUT", "/me/player/play?device_id=dev1"),
+            "no profile asked"
         );
         assert_eq!(body["uris"], json!([uri(SONG)]));
         let now = timeout(
@@ -802,7 +818,8 @@ pub(crate) mod tests {
     async fn no_active_device_does_nothing() {
         let (base, mut taken) = spotify("premium", 204, "").await;
         let (_own, own_rx) = watch::channel(own(false, None));
-        let mut follows = start_with(control(base), own_rx, Waits::default());
+        let (_overrides, overrides) = watch::channel(Overrides::default());
+        let mut follows = start_with(control(base), own_rx, overrides, Waits::default());
         follows.inputs.send(start("host", SONG, 10_000)).unwrap();
         let now = timeout(
             WAIT,
@@ -833,7 +850,8 @@ pub(crate) mod tests {
         };
         let (base, mut taken) = spotify("premium", 204, "").await;
         let (own_tx, own_rx) = watch::channel(own(true, None));
-        let mut follows = start_with(control(base), own_rx, waits);
+        let (_overrides, overrides) = watch::channel(Overrides::default());
+        let mut follows = start_with(control(base), own_rx, overrides, waits);
 
         // The host's song goes, then comes back within the wait: still on.
         follows.inputs.send(start("host", SONG, 1_000)).unwrap();

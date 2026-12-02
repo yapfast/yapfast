@@ -977,6 +977,18 @@ impl std::fmt::Display for Refusal {
     }
 }
 
+/// What a plugin changes of Discord's Spotify rules (`spotify.set_overrides`),
+/// each one of Vencord's SpotifyCrack patches to Discord's client: every
+/// account counts as Premium for Discord's own check before listening along
+/// (the play still goes to Spotify, which decides); talking in voice never
+/// pauses Spotify; and the song stays shared while idle.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Overrides {
+    pub premium: bool,
+    pub no_auto_pause: bool,
+    pub keep_activity_on_idle: bool,
+}
+
 /// Spotify's player, as a plugin controls it: Yapfast asks with the token
 /// Discord lends the linked account, as the follower above does and as
 /// Discord's own client and Vencord's SpotifyControls do, and the token never

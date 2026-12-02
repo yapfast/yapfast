@@ -9,12 +9,15 @@
 //! Spotify window with its sound; Yapfast's share picker doesn't know which
 //! app a window is (the desktop portal doesn't say), so that half isn't
 //! here.
+//!
+//! A plugin's `no_auto_pause` override is Vencord SpotifyCrack's patch,
+//! which makes the pausing function return at once: no pause, no notice.
 
 use std::{sync::Arc, time::Duration};
 
 use tokio::{sync::watch, time::Instant};
 
-use crate::spotify::{Command, Control, Own};
+use crate::spotify::{Command, Control, Overrides, Own};
 
 /// How long talking over Spotify lasts before it's paused (`U`).
 pub const TALKING: Duration = Duration::from_secs(30);
@@ -28,14 +31,16 @@ pub(crate) fn start(
     control: Arc<Control>,
     transmitting: watch::Receiver<bool>,
     own: watch::Receiver<Own>,
+    overrides: watch::Receiver<Overrides>,
 ) -> watch::Receiver<u64> {
-    start_with(control, transmitting, own, (TALKING, BREAK))
+    start_with(control, transmitting, own, overrides, (TALKING, BREAK))
 }
 
 pub(crate) fn start_with(
     control: Arc<Control>,
     mut transmitting: watch::Receiver<bool>,
     mut own: watch::Receiver<Own>,
+    overrides: watch::Receiver<Overrides>,
     (talking, gap): (Duration, Duration),
 ) -> watch::Receiver<u64> {
     let (paused, paused_seen) = watch::channel(0);
@@ -67,7 +72,10 @@ pub(crate) fn start_with(
                     pause_at = None;
                     let own = own.borrow().clone();
                     // `eo`: only while something plays, on an active device.
-                    if own.playing.is_none() || own.device.is_none() {
+                    if overrides.borrow().no_auto_pause
+                        || own.playing.is_none()
+                        || own.device.is_none()
+                    {
                         continue;
                     }
                     paused.send_modify(|count| *count += 1);
@@ -104,11 +112,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn talking_over_spotify_pauses_it() {
+    async fn talking_over_spotify_pauses_it_unless_a_plugin_says_not() {
         let (base, mut taken) = spotify("premium", 204, "").await;
         let (talk, talk_rx) = watch::channel(false);
         let (_own, own_rx) = watch::channel(playing(true));
-        let mut paused = start_with(control(base), talk_rx, own_rx, WAITS);
+        let (overrides_tx, overrides) = watch::channel(Overrides::default());
+        let mut paused = start_with(control(base), talk_rx, own_rx, overrides, WAITS);
 
         // Talking with short breaks for the whole wait: paused once.
         talk.send_replace(true);
@@ -137,6 +146,15 @@ mod tests {
         talk.send_replace(false);
         tokio::time::sleep(Duration::from_millis(400)).await;
         assert!(!paused.has_changed().unwrap());
+
+        // SpotifyCrack's override: the wait runs out, nothing happens.
+        overrides_tx.send_replace(Overrides {
+            no_auto_pause: true,
+            ..Overrides::default()
+        });
+        talk.send_replace(true);
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert!(!paused.has_changed().unwrap());
         assert!(taken.try_recv().is_err());
     }
 
@@ -145,7 +163,8 @@ mod tests {
         let (base, mut taken) = spotify("premium", 204, "").await;
         let (_talk, talk_rx) = watch::channel(true);
         let (_own, own_rx) = watch::channel(playing(false));
-        let paused = start_with(control(base), talk_rx, own_rx, WAITS);
+        let (_overrides, overrides) = watch::channel(Overrides::default());
+        let paused = start_with(control(base), talk_rx, own_rx, overrides, WAITS);
         tokio::time::sleep(Duration::from_millis(600)).await;
         assert!(!paused.has_changed().unwrap());
         assert!(taken.try_recv().is_err());

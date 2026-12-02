@@ -370,11 +370,14 @@ pub(super) fn command(
                 waveform,
             } => voice(&discord, &room, &path, duration_ms, &waveform).await,
             PluginAsk::More(call) => super::plugin_more::run(&discord, call).await,
-            PluginAsk::Spotify(action) => match discord.spotify(spotify_command(action)).await {
-                Ok(value) => HostReturn::Ok(value),
-                Err(refusal) => HostReturn::Error {
-                    message: refusal.to_string(),
+            PluginAsk::Spotify(action) => match spotify_command(action) {
+                Ok(command) => match discord.spotify(command).await {
+                    Ok(value) => HostReturn::Ok(value),
+                    Err(refusal) => HostReturn::Error {
+                        message: refusal.to_string(),
+                    },
                 },
+                Err(message) => HostReturn::Error { message },
             },
         };
         answered(answer);
@@ -428,11 +431,21 @@ pub(crate) fn gateway_activity(
     }
 }
 
-fn spotify_command(action: SpotifyAction) -> yapfast_discord::spotify::Command {
+fn spotify_command(action: SpotifyAction) -> Result<yapfast_discord::spotify::Command, String> {
     use yapfast_discord::spotify::Command;
-    match action {
+    Ok(match action {
         SpotifyAction::Now => Command::Now,
         SpotifyAction::Play => Command::Play,
+        SpotifyAction::PlayTrack { uri, position_ms } => Command::PlayTrack {
+            uri,
+            position_ms,
+            device: None,
+            context: None,
+            repeat_off: false,
+        },
+        SpotifyAction::ListenAlong { .. } | SpotifyAction::StopListenAlong => {
+            return Err("listening along is the application's to do".to_owned());
+        }
         SpotifyAction::Pause => Command::Pause,
         SpotifyAction::Next => Command::Next,
         SpotifyAction::Previous => Command::Previous,
@@ -440,7 +453,7 @@ fn spotify_command(action: SpotifyAction) -> yapfast_discord::spotify::Command {
         SpotifyAction::Volume { percent } => Command::Volume(percent),
         SpotifyAction::Shuffle { on } => Command::Shuffle(on),
         SpotifyAction::Repeat { mode } => Command::Repeat(mode),
-    }
+    })
 }
 
 /// The devices Discord lists, read-only, as a plugin is told them.

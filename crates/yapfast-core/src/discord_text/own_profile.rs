@@ -187,6 +187,15 @@ pub(super) fn command(
                 });
             }
         }
+        DiscordCommand::SpotifyOverrides(overrides) => {
+            if let Ok(discord) = discord {
+                discord.set_spotify_overrides(yapfast_discord::spotify::Overrides {
+                    premium: overrides.premium,
+                    no_auto_pause: overrides.no_auto_pause,
+                    keep_activity_on_idle: overrides.keep_activity_on_idle,
+                });
+            }
+        }
         DiscordCommand::Transmitting(talking) => {
             if let Ok(discord) = discord {
                 discord.set_transmitting(talking);

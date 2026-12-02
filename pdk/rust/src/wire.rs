@@ -496,6 +496,8 @@ pub mod method {
     pub const SPOTIFY_VOLUME: &str = "spotify.volume";
     pub const SPOTIFY_SHUFFLE: &str = "spotify.shuffle";
     pub const SPOTIFY_REPEAT: &str = "spotify.repeat";
+    pub const SPOTIFY_LISTEN_ALONG: &str = "spotify.listen_along";
+    pub const SPOTIFY_STOP_LISTEN_ALONG: &str = "spotify.stop_listen_along";
     // Round 14b: more of what ported plugins need.
     pub const UI_MARK_PLACE: &str = "ui.mark_place";
     pub const UI_CLEAR_PLACES: &str = "ui.clear_places";
@@ -558,6 +560,7 @@ pub mod method {
     pub const UI_MARK_BESIDE: &str = "ui.mark_beside";
     pub const UI_FOLD_PANES: &str = "ui.fold_panes";
     pub const UI_PIN_PANE: &str = "ui.pin_pane";
+    pub const SPOTIFY_SET_OVERRIDES: &str = "spotify.set_overrides";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.

@@ -189,6 +189,25 @@ impl Application {
             .and_then(crate::plugins::slots::Slots::idle_options)
     }
 
+    /// Discord's Spotify rules as the plugins change them now, told to
+    /// Discord when they moved (`spotify.set_overrides`).
+    pub(in crate::application) fn plugins_spotify_overrides_moved(&mut self) -> Vec<AppEffect> {
+        let overrides = self
+            .state
+            .plugin_slots
+            .as_deref()
+            .map(crate::plugins::slots::Slots::spotify_overrides)
+            .unwrap_or_default();
+        self.tell_spotify_overrides(
+            crate::chat::SpotifyOverrides {
+                premium: overrides.premium,
+                no_auto_pause: overrides.no_auto_pause,
+                keep_activity_on_idle: overrides.keep_activity_on_idle,
+            },
+            false,
+        )
+    }
+
     /// Tells Discord again of the absence the window last reported, as the
     /// plugins' say changed.
     fn retell_discord_away(&mut self) -> Vec<AppEffect> {
@@ -972,6 +991,24 @@ impl Application {
                         pinned: asked.pinned,
                     },
                 )
+            }
+            // Kept with the plugin's other asks, which go when it stops;
+            // Discord hears every plugin's switches together.
+            MoreCall::SpotifySetOverrides(asked) => {
+                let overrides = crate::plugins::prefs::SpotifyOverrides {
+                    premium: asked.premium,
+                    no_auto_pause: asked.no_auto_pause,
+                    keep_activity_on_idle: asked.keep_activity_on_idle,
+                };
+                let any = overrides != crate::plugins::prefs::SpotifyOverrides::default();
+                if let Some(slots) = self.state.plugin_slots.as_mut() {
+                    slots.apply(crate::plugins::slots::Output::Pref {
+                        plugin: plugin.to_string(),
+                        pref: crate::plugins::prefs::Pref::Spotify(any.then_some(overrides)),
+                    });
+                }
+                let effects = self.plugins_spotify_overrides_moved();
+                (effects, HostReturn::Ok(Value::Bool(true)))
             }
             _ => (
                 Vec::new(),

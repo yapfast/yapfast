@@ -1169,6 +1169,27 @@ pub struct UiPinPane {
     pub pinned: bool,
 }
 
+/// `spotify.set_overrides`, with `spotify.overrides`: Discord's Spotify
+/// rules changed while the plugin runs, each switch one of Vencord
+/// SpotifyCrack's patches to Discord's client. `premium` makes Discord's
+/// Premium check before a Listen Along pass (the play still goes to
+/// Spotify, which decides, and nothing more is shown than Discord shows);
+/// `no_auto_pause` keeps Discord from pausing Spotify after 30 seconds of
+/// talking in voice; `keep_activity_on_idle` keeps the song shared while
+/// the person is idle. Left out is off; `{}` takes the plugin's ask back.
+/// A switch is on while any plugin has it on, and goes when the plugin
+/// stops. Answers `true`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpotifySetOverrides {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub premium: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_auto_pause: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_activity_on_idle: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;

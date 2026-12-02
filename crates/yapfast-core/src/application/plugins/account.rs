@@ -8,6 +8,7 @@
 use super::*;
 use crate::chat::{DiscordCommand, PluginAsk};
 use crate::plugins::state::AppCall;
+use yapfast_plugin_api::account::SpotifyAction;
 
 /// The activity a plugin shows on the account, for the window to say so.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -173,6 +174,29 @@ impl Application {
                 duration_ms,
                 waveform,
             }),
+            // Listening along is the application's own, as a click on the
+            // card: Discord's checks and its dialog included.
+            AppCall::Spotify(SpotifyAction::ListenAlong { user }) => {
+                // A person by Discord's bare id, as plugins name them; the
+                // internal `discord:` form is taken too.
+                let user = user.strip_prefix("discord:").unwrap_or(&user);
+                let answer = match self.listen_along_for(user) {
+                    Ok(started) => {
+                        effects.extend(started);
+                        HostReturn::Ok(Value::Bool(true))
+                    }
+                    Err(why) => HostReturn::Error {
+                        message: why.to_owned(),
+                    },
+                };
+                self.plugins_reply(&plugin, call, answer);
+                return effects;
+            }
+            AppCall::Spotify(SpotifyAction::StopListenAlong) => {
+                effects.extend(self.stop_listen_along());
+                self.plugins_reply(&plugin, call, HostReturn::Ok(Value::Bool(true)));
+                return effects;
+            }
             AppCall::Spotify(action) => Some(PluginAsk::Spotify(action)),
             AppCall::More(call) if call.answered_later() => Some(PluginAsk::More(call)),
             other => {

@@ -1,7 +1,7 @@
 //! Listening along to someone's Spotify: the card's Listen Along picks the
 //! song from the presences kept, the session's word is kept, Discord's
-//! "Sorry pal" dialog follows its Premium check, and the party names its
-//! listeners.
+//! "Sorry pal" dialog follows its Premium check, the party names its
+//! listeners, and the plugins' SpotifyCrack switches reach Discord.
 
 use super::*;
 use crate::application::listen_along::{
@@ -238,4 +238,109 @@ fn the_party_names_its_listeners_with_the_host_first() {
     let (activity, member) = app.state.spotify_activity_of("4").expect("Friend 4's song");
     assert_eq!(activity.party_id.as_deref(), Some("spotify:4"));
     assert_eq!(member.name, "Friend 4");
+}
+
+/// `spotify.set_overrides`: each switch on while any plugin has it on,
+/// told to Discord when that changes, gone with the plugin, and told again
+/// to a session that just connected.
+#[cfg(feature = "plugins")]
+#[test]
+fn the_plugins_spotifycrack_switches_reach_discord_and_go_with_the_plugin() {
+    use crate::chat::SpotifyOverrides;
+    use crate::plugins::bridge::more_calls::MoreCall;
+    use crate::plugins::slots::Slots;
+    use crate::plugins::ui::PluginName;
+    use yapfast_plugin_api::call::{HostReturn, SpotifySetOverrides};
+    let crack = yapfast_plugin_api::PluginId::parse("io.example.crack").expect("an id");
+    let other = yapfast_plugin_api::PluginId::parse("io.example.other").expect("an id");
+    let mut app = connected();
+    app.state.plugin_slots = Some(Box::new(Slots::new(vec![
+        PluginName {
+            id: crack.to_string(),
+            name: "Crack".into(),
+        },
+        PluginName {
+            id: other.to_string(),
+            name: "Other".into(),
+        },
+    ])));
+    let told = |effects: &[Effect]| -> Vec<SpotifyOverrides> {
+        effects
+            .iter()
+            .filter_map(|effect| match effect {
+                Effect::Backend(Command::Discord(DiscordCommand::SpotifyOverrides(told))) => {
+                    Some(*told)
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let (effects, answer) = app.plugins_more_call(
+        &crack,
+        MoreCall::SpotifySetOverrides(SpotifySetOverrides {
+            premium: true,
+            no_auto_pause: true,
+            keep_activity_on_idle: false,
+        }),
+    );
+    assert!(matches!(answer, HostReturn::Ok(_)));
+    let both = SpotifyOverrides {
+        premium: true,
+        no_auto_pause: true,
+        keep_activity_on_idle: false,
+    };
+    assert_eq!(told(&effects), [both]);
+    // The same again tells nothing; another plugin adds its switch.
+    let (effects, _) = app.plugins_more_call(
+        &crack,
+        MoreCall::SpotifySetOverrides(SpotifySetOverrides {
+            premium: true,
+            no_auto_pause: true,
+            keep_activity_on_idle: false,
+        }),
+    );
+    assert!(told(&effects).is_empty());
+    let (effects, _) = app.plugins_more_call(
+        &other,
+        MoreCall::SpotifySetOverrides(SpotifySetOverrides {
+            keep_activity_on_idle: true,
+            ..SpotifySetOverrides::default()
+        }),
+    );
+    assert_eq!(
+        told(&effects),
+        [SpotifyOverrides {
+            keep_activity_on_idle: true,
+            ..both
+        }]
+    );
+    // The first plugin stops: its switches go with it.
+    let effects = app.plugins_forget(&crack);
+    assert_eq!(
+        told(&effects),
+        [SpotifyOverrides {
+            keep_activity_on_idle: true,
+            ..SpotifyOverrides::default()
+        }]
+    );
+    // A session that just learned whose account it is hears them again.
+    let snapshot = yapfast_discord::service::Snapshot {
+        user_id: Some("1".into()),
+        ..Default::default()
+    };
+    app.state.discord_user = None;
+    let effects = app.apply(Event::Discord(std::sync::Arc::new(snapshot)));
+    assert_eq!(
+        told(&effects),
+        [SpotifyOverrides {
+            keep_activity_on_idle: true,
+            ..SpotifyOverrides::default()
+        }]
+    );
+    // `{}` takes the last one back.
+    let (effects, _) = app.plugins_more_call(
+        &other,
+        MoreCall::SpotifySetOverrides(SpotifySetOverrides::default()),
+    );
+    assert_eq!(told(&effects), [SpotifyOverrides::default()]);
 }

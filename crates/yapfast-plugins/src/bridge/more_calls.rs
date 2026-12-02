@@ -161,6 +161,8 @@ pub enum MoreCall {
     UiFoldPanes(call::UiFoldPanes),
     /// `ui.pin_pane`: a pane, checked to be one, pinned or not.
     UiPinPane(call::UiPinPane),
+    /// `spotify.set_overrides`: the three switches.
+    SpotifySetOverrides(call::SpotifySetOverrides),
 }
 
 /// The methods [`MoreCall`] carries.
@@ -210,6 +212,7 @@ const METHODS: &[&str] = &[
     call::method::UI_MARK_BESIDE,
     call::method::UI_FOLD_PANES,
     call::method::UI_PIN_PANE,
+    call::method::SPOTIFY_SET_OVERRIDES,
 ];
 
 /// The host a link names, in lowercase, as a manifest's `network` list is
@@ -895,6 +898,10 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             }
             Ok(MoreCall::UiPinPane(asked))
         }
+        call::method::SPOTIFY_SET_OVERRIDES => request
+            .parse::<call::SpotifySetOverrides>()
+            .map(MoreCall::SpotifySetOverrides)
+            .map_err(|error| wrong(method, error)),
         _ => Err(HostReturn::Unsupported),
     }
 }
@@ -971,6 +978,7 @@ impl MoreCall {
             // Moving typing between two composers of the person's own is a
             // navigation, behind their gesture.
             MoreCall::UiFocusBeside(_) => None,
+            MoreCall::SpotifySetOverrides(_) => Some(Capability::SpotifyOverrides),
             MoreCall::UiOpenFolder(_) => Some(Capability::UiModify),
             // A strip over the conversation and a column by the rail change
             // the window's layout, as hiding a part does.
@@ -1116,6 +1124,7 @@ impl MoreCall {
             MoreCall::UiFoldPanes(_) => None,
             MoreCall::UiMarkBeside(_) => None,
             MoreCall::UiFocusBeside(_) => None,
+            MoreCall::SpotifySetOverrides(_) => None,
             MoreCall::UiOpenFolder(_) => None,
             MoreCall::UiClearColumn(_) => None,
             MoreCall::UiSetColumn(_) => None,

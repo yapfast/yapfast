@@ -239,6 +239,45 @@ pub mod spotify {
     pub fn repeat(mode: &str) -> Result<Pending> {
         ask(method::SPOTIFY_REPEAT, json!({ "mode": mode }))
     }
+    /// Plays a song or episode by its `spotify:` address from `position_ms`
+    /// in, through Spotify's Web API. The answer is `true`.
+    pub fn play_track(uri: &str, position_ms: u64) -> Result<Pending> {
+        ask(
+            method::SPOTIFY_PLAY,
+            json!({ "uri": uri, "position_ms": position_ms }),
+        )
+    }
+    /// Listens along to `user`'s Spotify, as a click on their card's Listen
+    /// Along, Discord's checks included: their song plays here and follows
+    /// them. Answers `true` once asked; the `spotify_activity` event says
+    /// what they play.
+    pub fn listen_along(user: &str) -> Result<Pending> {
+        ask(method::SPOTIFY_LISTEN_ALONG, json!({ "user": user }))
+    }
+    /// `spotify.set_overrides`, with `spotify.overrides`: Discord's Spotify
+    /// rules while this plugin runs, as Vencord's SpotifyCrack changes them.
+    /// `premium` makes Discord's Premium check before a Listen Along pass
+    /// (Spotify still decides on the play); `no_auto_pause` keeps talking in
+    /// voice from pausing Spotify; `keep_activity_on_idle` keeps the song
+    /// shared while idle. All off takes the ask back.
+    pub fn set_overrides(
+        premium: bool,
+        no_auto_pause: bool,
+        keep_activity_on_idle: bool,
+    ) -> Result<()> {
+        crate::call::ok(
+            method::SPOTIFY_SET_OVERRIDES,
+            json!({
+                "premium": premium,
+                "no_auto_pause": no_auto_pause,
+                "keep_activity_on_idle": keep_activity_on_idle,
+            }),
+        )
+        .map(|_| ())
+    }
+    pub fn stop_listen_along() -> Result<Pending> {
+        ask(method::SPOTIFY_STOP_LISTEN_ALONG, Value::Null)
+    }
 }
 
 #[cfg(test)]

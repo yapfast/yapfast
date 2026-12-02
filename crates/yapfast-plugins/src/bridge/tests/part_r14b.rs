@@ -885,3 +885,32 @@ fn idle_options_and_wake_parse_and_need_presence_write() {
     assert!(more_calls::is_method(call::method::PRESENCE_IDLE_OPTIONS));
     assert!(more_calls::is_method(call::method::PRESENCE_WAKE));
 }
+
+/// `spotify.set_overrides` takes SpotifyCrack's three switches, each off when
+/// left out, nothing else, and needs `spotify.overrides`.
+#[test]
+fn spotify_set_overrides_takes_three_switches_and_needs_its_capability() {
+    use super::super::more_calls::{self, MoreCall};
+    let parse = |payload| {
+        let request = HostCall::new(call::method::SPOTIFY_SET_OVERRIDES, payload).expect("a call");
+        more_calls::parse(call::method::SPOTIFY_SET_OVERRIDES, &request)
+    };
+    let parsed =
+        parse(serde_json::json!({"premium": true, "no_auto_pause": true})).expect("it parses");
+    match &parsed {
+        MoreCall::SpotifySetOverrides(asked) => {
+            assert!(asked.premium && asked.no_auto_pause && !asked.keep_activity_on_idle);
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        parsed.capability(),
+        Some(yapfast_plugin_api::capability::Capability::SpotifyOverrides)
+    );
+    assert!(matches!(
+        parse(serde_json::json!({})),
+        Ok(MoreCall::SpotifySetOverrides(asked)) if asked == call::SpotifySetOverrides::default()
+    ));
+    assert!(parse(serde_json::json!({"local_fallback": true})).is_err());
+    assert!(more_calls::is_method(call::method::SPOTIFY_SET_OVERRIDES));
+}

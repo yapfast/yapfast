@@ -991,6 +991,8 @@ pub struct Discord {
     shared_music: watch::Receiver<Option<Arc<Value>>>,
     /// This account's own Spotify: its device, player and what plays.
     spotify_own: watch::Receiver<crate::spotify::Own>,
+    /// What plugins change of Discord's Spotify rules.
+    spotify_overrides: watch::Sender<crate::spotify::Overrides>,
     /// Whether this account talks in a call on this client, for the
     /// auto-pause, and the pauses it made.
     transmitting: watch::Sender<bool>,
@@ -1141,12 +1143,18 @@ impl Discord {
         let spotify_control = Arc::new(crate::spotify::Control::new(api.clone(), accounts.clone()));
         let (music, spotify_own) = crate::spotify::start(api.clone(), accounts);
         let shared_music = music.clone();
-        let follows = crate::listen_along::start(spotify_control.clone(), spotify_own.clone());
+        let (spotify_overrides, overrides) = watch::channel(crate::spotify::Overrides::default());
+        let follows = crate::listen_along::start(
+            spotify_control.clone(),
+            spotify_own.clone(),
+            overrides.clone(),
+        );
         let (transmitting, transmitting_seen) = watch::channel(false);
         let auto_paused = crate::autopause::start(
             spotify_control.clone(),
             transmitting_seen,
             spotify_own.clone(),
+            overrides.clone(),
         );
         tokio::spawn(cache::keep(watcher.clone(), names.clone()));
         tokio::spawn(session::run(
@@ -1172,6 +1180,7 @@ impl Discord {
                 listen_along: follows.inputs.clone(),
                 listen_status: follows.status.clone(),
                 listen_party: follows.party.clone(),
+                spotify_overrides: overrides,
                 plugin_activity: None,
                 presence_filter: None,
                 inactive: None,
@@ -1204,6 +1213,7 @@ impl Discord {
             spotify_control,
             shared_music,
             spotify_own,
+            spotify_overrides,
             transmitting,
             auto_paused,
             listen_along: follows.inputs,
@@ -1289,6 +1299,16 @@ impl Discord {
     /// active device (none is "Spotify is not detected") and what plays.
     pub fn spotify_own(&self) -> watch::Receiver<crate::spotify::Own> {
         self.spotify_own.clone()
+    }
+
+    /// What plugins change of Discord's Spotify rules
+    /// (`spotify.set_overrides`).
+    pub fn set_spotify_overrides(&self, overrides: crate::spotify::Overrides) {
+        self.spotify_overrides.send_if_modified(|old| {
+            let changed = *old != overrides;
+            *old = overrides;
+            changed
+        });
     }
 
     /// Whether this account talks in a call on this client now, which

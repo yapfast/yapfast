@@ -641,14 +641,53 @@ pub struct OAuthToken {
 #[serde(rename_all = "snake_case")]
 pub enum SpotifyAction {
     Now,
+    /// Resume what plays.
     Play,
+    /// Play a song or episode by its `spotify:` address from `position_ms`
+    /// in, through Spotify's Web API (`PUT /me/player/play`).
+    PlayTrack {
+        uri: String,
+        position_ms: u64,
+    },
     Pause,
     Next,
     Previous,
-    Seek { position_ms: u64 },
-    Volume { percent: u8 },
-    Shuffle { on: bool },
-    Repeat { mode: String },
+    Seek {
+        position_ms: u64,
+    },
+    Volume {
+        percent: u8,
+    },
+    Shuffle {
+        on: bool,
+    },
+    Repeat {
+        mode: String,
+    },
+    /// Listen along to `user`'s Spotify, as a click on their card's Listen
+    /// Along, Discord's checks included: the application does it, and
+    /// answers `true` once asked.
+    ListenAlong {
+        user: String,
+    },
+    StopListenAlong,
+}
+
+/// `spotify.play`'s payload, when it names a song: `{ uri, position_ms? }`;
+/// empty, the call resumes what plays.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpotifyPlay {
+    pub uri: String,
+    #[serde(default)]
+    pub position_ms: u64,
+}
+
+/// `spotify.listen_along`'s payload: whose Spotify to follow.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpotifyListenAlong {
+    pub user: String,
 }
 
 /// `spotify.seek`'s payload.
@@ -689,7 +728,30 @@ impl SpotifyAction {
         let wrong = |error: serde_json::Error| format!("`{method}`'s payload: {error}");
         Ok(match method {
             method::SPOTIFY_NOW => SpotifyAction::Now,
-            method::SPOTIFY_PLAY => SpotifyAction::Play,
+            method::SPOTIFY_PLAY
+                if payload.is_null() || payload.as_object().is_some_and(|o| o.is_empty()) =>
+            {
+                SpotifyAction::Play
+            }
+            method::SPOTIFY_PLAY => {
+                let play: SpotifyPlay = serde_json::from_value(payload.clone()).map_err(wrong)?;
+                if !play.uri.starts_with("spotify:") {
+                    return Err("`spotify.play`'s `uri` is a `spotify:` address".to_owned());
+                }
+                SpotifyAction::PlayTrack {
+                    uri: play.uri,
+                    position_ms: play.position_ms,
+                }
+            }
+            method::SPOTIFY_LISTEN_ALONG => {
+                let along: SpotifyListenAlong =
+                    serde_json::from_value(payload.clone()).map_err(wrong)?;
+                if along.user.is_empty() {
+                    return Err("`spotify.listen_along` names a `user`".to_owned());
+                }
+                SpotifyAction::ListenAlong { user: along.user }
+            }
+            method::SPOTIFY_STOP_LISTEN_ALONG => SpotifyAction::StopListenAlong,
             method::SPOTIFY_PAUSE => SpotifyAction::Pause,
             method::SPOTIFY_NEXT => SpotifyAction::Next,
             method::SPOTIFY_PREVIOUS => SpotifyAction::Previous,
@@ -816,6 +878,57 @@ impl KeybindDecl {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spotify_play_names_a_song_or_resumes_and_listen_along_names_a_person() {
+        use serde_json::json;
+        assert_eq!(
+            SpotifyAction::of(method::SPOTIFY_PLAY, &serde_json::Value::Null).unwrap(),
+            SpotifyAction::Play
+        );
+        assert_eq!(
+            SpotifyAction::of(method::SPOTIFY_PLAY, &json!({})).unwrap(),
+            SpotifyAction::Play
+        );
+        assert_eq!(
+            SpotifyAction::of(
+                method::SPOTIFY_PLAY,
+                &json!({ "uri": "spotify:track:5hONokeHHItAVGf3rgnncY", "position_ms": 61500 })
+            )
+            .unwrap(),
+            SpotifyAction::PlayTrack {
+                uri: "spotify:track:5hONokeHHItAVGf3rgnncY".into(),
+                position_ms: 61_500
+            }
+        );
+        assert_eq!(
+            SpotifyAction::of(method::SPOTIFY_PLAY, &json!({ "uri": "spotify:track:x" })).unwrap(),
+            SpotifyAction::PlayTrack {
+                uri: "spotify:track:x".into(),
+                position_ms: 0
+            }
+        );
+        let wrong = SpotifyAction::of(method::SPOTIFY_PLAY, &json!({ "uri": "https://x" }));
+        assert!(wrong.unwrap_err().contains("`spotify:` address"));
+        assert_eq!(
+            SpotifyAction::of(method::SPOTIFY_LISTEN_ALONG, &json!({ "user": "2" })).unwrap(),
+            SpotifyAction::ListenAlong { user: "2".into() }
+        );
+        // No local route: the old `local_fallback` is refused.
+        assert!(
+            SpotifyAction::of(
+                method::SPOTIFY_LISTEN_ALONG,
+                &json!({ "user": "2", "local_fallback": true })
+            )
+            .is_err()
+        );
+        assert!(SpotifyAction::of(method::SPOTIFY_LISTEN_ALONG, &json!({})).is_err());
+        assert_eq!(
+            SpotifyAction::of(method::SPOTIFY_STOP_LISTEN_ALONG, &serde_json::Value::Null).unwrap(),
+            SpotifyAction::StopListenAlong
+        );
+        assert!(method::SPOTIFY.contains(&method::SPOTIFY_LISTEN_ALONG));
+    }
     use crate::call::method;
     use serde_json::json;
 

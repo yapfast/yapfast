@@ -772,6 +772,12 @@ pub fn capability(name: &str) -> (String, Tone) {
         "media.read" => ("Reads attachments and pictures", Tone::Normal),
         "files.save" => ("Saves files where you choose", Tone::Normal),
         "files.open" => ("Reads files you pick for it", Tone::Normal),
+        // Discord's own Spotify rules, as Vencord's SpotifyCrack changes
+        // them; the Premium check is Discord's, Spotify still decides.
+        "spotify.overrides" => (
+            "Can skip Discord's Spotify Premium check for Listen Along, stop Discord pausing Spotify while you talk, and keep your song shown while you're idle",
+            Tone::Normal,
+        ),
         // Red: others hear it, as they hear the person's own soundboard.
         "voice.soundboard" => (
             "Plays soundboard sounds into your calls, which everyone in the call hears",

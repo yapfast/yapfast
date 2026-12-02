@@ -637,6 +637,9 @@ pub struct AppState {
     /// (`listen_along::AUTO_PAUSED`) shows in a card in the window's
     /// corner, never as a strip over the chat, until its X closes it.
     pub spotify_auto_paused: bool,
+    /// What the plugins change of Discord's Spotify rules, as Discord was
+    /// last told.
+    pub spotify_overrides: chat::SpotifyOverrides,
     /// Whether Discord was last told this account talks in a call here.
     pub transmitting: bool,
     /// How loud the Discord account's soundboard plays, as Discord keeps
@@ -2985,6 +2988,15 @@ pub struct DiscordEmojiLists {
     pub reactions: Vec<String>,
 }
 
+/// Everyone's Spotify song as the plugins were last told it (person ->
+/// (song key, what was told)), with the people and list changes it was
+/// read at.
+#[cfg(feature = "plugins")]
+type SpotifySongsTold = (
+    (u64, u64),
+    std::collections::BTreeMap<String, (String, serde_json::Value)>,
+);
+
 #[derive(Default)]
 pub struct Application {
     pub state: AppState,
@@ -3036,6 +3048,10 @@ pub struct Application {
     plugin_caret: Option<crate::application::plugins::Caret>,
     #[cfg(feature = "plugins")]
     plugin_friend_presences: Option<(u64, std::collections::BTreeMap<String, &'static str>)>,
+    /// Everyone's Spotify song as the plugins were last told it, with the
+    /// people and list changes it was read at.
+    #[cfg(feature = "plugins")]
+    plugin_spotify_songs: Option<SpotifySongsTold>,
     feed_asks: activity_panel::FeedAsks,
     /// The lists from Matrix; `state` shows them with Discord's.
     matrix_rooms: Vec<Arc<ChatRoom>>,
@@ -5565,7 +5581,17 @@ impl Application {
                 }
             }
             #[cfg(feature = "discord")]
-            Event::Discord(snapshot) => return self.show_snapshot(snapshot),
+            Event::Discord(snapshot) => {
+                // A session that just learned whose account it is hears what
+                // the plugins change of Discord's Spotify rules.
+                let fresh = self.state.discord_user.is_none() && snapshot.user_id.is_some();
+                let mut effects = self.show_snapshot(snapshot);
+                if fresh && self.state.spotify_overrides != chat::SpotifyOverrides::default() {
+                    let overrides = self.state.spotify_overrides;
+                    effects.extend(self.tell_spotify_overrides(overrides, true));
+                }
+                return effects;
+            }
             Event::Timeline { room, messages }
                 if self
                     .state

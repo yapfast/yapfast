@@ -348,6 +348,18 @@ pub struct SpotifyPlayer {
     pub track: Option<String>,
 }
 
+/// What plugins change of Discord's Spotify rules (`spotify.set_overrides`),
+/// as Vencord's SpotifyCrack does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SpotifyOverrides {
+    /// Discord's Premium check before listening along passes.
+    pub premium: bool,
+    /// Talking in voice never pauses Spotify.
+    pub no_auto_pause: bool,
+    /// The song stays shared while idle.
+    pub keep_activity_on_idle: bool,
+}
+
 /// The game the Discord account shows it plays.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Playing {
@@ -3902,6 +3914,8 @@ pub enum DiscordCommand {
         kind: String,
         context: Option<String>,
     },
+    /// What plugins change of Discord's Spotify rules.
+    SpotifyOverrides(SpotifyOverrides),
     /// Whether this account talks in a call on this client, which Discord's
     /// Spotify auto-pause times.
     Transmitting(bool),

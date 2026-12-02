@@ -46,6 +46,9 @@ pub enum EventKind {
     MemberLeave,
     /// What the linked Spotify plays changed: a song, a pause, a seek.
     SpotifyState,
+    /// Someone's Spotify activity changed, among the friends and members
+    /// Yapfast keeps presences for: a song, a seek, or they stopped.
+    SpotifyActivity,
     /// How long this start of Yapfast took, once a session: `app.timing`.
     StartupTiming,
     /// Someone became a friend: `relationships.read`.
@@ -141,7 +144,7 @@ pub enum EventKind {
 
 impl EventKind {
     /// Every kind a manifest may name after `event:`.
-    pub const ALL: [EventKind; 42] = [
+    pub const ALL: [EventKind; 43] = [
         EventKind::MessageCreate,
         EventKind::MessageUpdate,
         EventKind::MessageDelete,
@@ -157,6 +160,7 @@ impl EventKind {
         EventKind::MemberJoin,
         EventKind::MemberLeave,
         EventKind::SpotifyState,
+        EventKind::SpotifyActivity,
         EventKind::StartupTiming,
         EventKind::RelationshipAdd,
         EventKind::RelationshipRemove,
@@ -204,6 +208,7 @@ impl EventKind {
             EventKind::MemberJoin => "member_join",
             EventKind::MemberLeave => "member_leave",
             EventKind::SpotifyState => "spotify_state",
+            EventKind::SpotifyActivity => "spotify_activity",
             EventKind::StartupTiming => "startup_timing",
             EventKind::RelationshipAdd => "relationship_add",
             EventKind::RelationshipRemove => "relationship_remove",

@@ -1498,6 +1498,12 @@ impl Slots {
         asks
     }
 
+    /// Discord's Spotify rules as the plugins change them
+    /// (`spotify.set_overrides`).
+    pub fn spotify_overrides(&self) -> crate::prefs::SpotifyOverrides {
+        self.prefs.spotify()
+    }
+
     /// How the account goes idle, as a plugin asked (`presence.idle_options`).
     pub fn idle_options(&self) -> Option<crate::prefs::IdleOptions> {
         self.prefs.idle(&self.off_here)

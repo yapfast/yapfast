@@ -80,6 +80,7 @@ audio capabilities, which share one line.
 | `privacy.override` | `privacy.request` with `on: false`: streamer mode kept off while the screen is shared, a capture app runs or another plugin holds it on, so what it covers shows on stream | Can keep streamer mode off, even while you share your screen |
 | `voice.soundboard` | `voice.soundboard_play`: a soundboard sound into the call the account is in, and the `voice_pre_leave` hook to play one as the person leaves, as the soundboard's button plays it, which everyone there hears; and `http.fetch` of a soundboard sound's file on Discord's CDN, `https://cdn.discordapp.com/soundboard-sounds/<id>`, the one form the soundboard downloads it in, to play here (Discord's ExitSounds previews a sound so). Shown in the danger tone: others hear it | Plays soundboard sounds into your calls, which everyone in the call hears |
 | `keys.read` | `key_down` and `key_up`: every key pressed and let go while a Yapfast window has the keyboard, wherever the focus is in it, named as the web's `KeyboardEvent.code` (and `KeyboardEvent.key` for a key that types nothing), never the character typed; nothing pressed in another app. Shown in the danger tone: what is typed in Yapfast could be spelled out from the keys | Sees which keys you press anywhere in Yapfast (not what you type into other apps) |
+| `spotify.overrides` | `spotify.set_overrides`: Discord's Spotify rules changed as Vencord's SpotifyCrack changes them: Discord's Premium check before a Listen Along passes (Spotify still decides on the play), talking in voice never pauses Spotify, and the song stays shared while idle | Can skip Discord's Spotify Premium check for Listen Along, stop Discord pausing Spotify while you talk, and keep your song shown while you're idle |
 
 Six of those sentences are shown in the dialog's danger tone, red and heavier:
 `messages.send.background`, the one that lets a plugin act as the person without
@@ -359,8 +360,9 @@ using another plugin's button, is no gesture for this one.
 | `messages.search` | `messages.search` |
 | `drafts.list` | `drafts.read` |
 | `account.sessions` | `account.sessions` |
-| `spotify.now`, `play`, `pause`, `next`, `previous`, `seek`, `volume`, `shuffle`, `repeat` | `spotify.control` |
+| `spotify.now`, `play`, `pause`, `next`, `previous`, `seek`, `volume`, `shuffle`, `repeat`, `listen_along`, `stop_listen_along` | `spotify.control` |
 | The `spotify_state` event | `spotify.control` |
+| The `spotify_activity` event | `people.read` |
 | A keybind action in the manifest, and the input it sends | `keybinds` |
 | A sound the manifest's `sounds` names | `sounds.replace` |
 | `window.set_title` | `window.title` |
@@ -409,6 +411,7 @@ using another plugin's button, is no gesture for this one.
 | `ui.mark_beside` | `channels.decorate` |
 | `ui.fold_panes` | `ui.modify` |
 | `ui.pin_pane` | `ui.modify`, and a recent user gesture |
+| `spotify.set_overrides` | `spotify.overrides` |
 
 A curated action wraps something Yapfast already does, so the capability is the
 first of two gates and the person's own permissions are the second: a plugin may
@@ -497,6 +500,22 @@ Premium is read the same way). No device playing is an error of its own, and
 Spotify's own 429 is passed back with its wait. `spotify_state` follows the
 song the session already shares, so it needs no request and is quiet while
 "Display Spotify as your status" is off.
+
+`spotify.listen_along` is the card's Listen Along, as Discord's client does it:
+nothing without an active Spotify device; then Discord's own Premium check, the
+profile's `product` (`GET /v1/me`), which a free account fails with Discord's
+"Sorry pal" dialog; then `PUT /v1/me/player/play` on the active device with
+the song from where the host is. What Spotify answers that play is only
+logged, as Discord's client leaves it.
+
+`spotify.set_overrides`, with `spotify.overrides`, changes three of Discord's
+Spotify rules, each one of Vencord SpotifyCrack's patches: `premium` makes
+Discord's Premium check pass (the play still goes to Spotify, which may refuse
+a free account; Yapfast shows what Discord shows, nothing), `no_auto_pause`
+stops Discord's pause of Spotify after 30 seconds of talking in a call, and
+`keep_activity_on_idle` keeps the song shared after 10 minutes without input,
+when Discord's client hides it. A switch is on while any plugin has it on, and
+goes when that plugin stops.
 
 **Keybinds and sounds.** A manifest names its keybind actions; the person binds
 keys to them in Settings → Keybinds, where each shows as *Plugin: action*.

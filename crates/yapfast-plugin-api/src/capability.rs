@@ -237,6 +237,12 @@ pub enum Capability {
     /// character typed. Keys pressed in other apps never reach it.
     #[serde(rename = "keys.read")]
     KeysRead,
+    /// Change Discord's Spotify rules for the person, as Vencord's
+    /// SpotifyCrack does (`spotify.set_overrides`): Discord's Premium check
+    /// before a Listen Along passes, talking in voice never pauses Spotify,
+    /// the song stays shared while idle.
+    #[serde(rename = "spotify.overrides")]
+    SpotifyOverrides,
 }
 
 impl Capability {
@@ -246,7 +252,7 @@ impl Capability {
     /// older version wrote still parses, and the declared list is filtered where
     /// it is read, so a stored name reads back as itself. See
     /// [`Capability::is_implemented`].
-    pub const ALL: [Capability; 63] = [
+    pub const ALL: [Capability; 64] = [
         Capability::Storage,
         Capability::MessagesRead,
         Capability::MessagesIntercept,
@@ -310,6 +316,7 @@ impl Capability {
         Capability::UiLock,
         Capability::VoiceSoundboard,
         Capability::KeysRead,
+        Capability::SpotifyOverrides,
     ];
 
     /// Whether anything in this build looks at this capability.
@@ -425,6 +432,7 @@ impl Capability {
             Capability::UiLock => "ui.lock",
             Capability::VoiceSoundboard => "voice.soundboard",
             Capability::KeysRead => "keys.read",
+            Capability::SpotifyOverrides => "spotify.overrides",
         }
     }
 
@@ -521,6 +529,9 @@ impl Capability {
             Capability::Overlay => "Draws moving pictures over Yapfast's window",
             Capability::VoiceSoundboard => {
                 "Plays soundboard sounds into your calls, which everyone in the call hears"
+            }
+            Capability::SpotifyOverrides => {
+                "Change Discord's Spotify rules for you: listen along without Discord's Premium check, keep Spotify playing while you talk in voice, and keep your song shown while you're idle"
             }
             Capability::RelationshipsWrite => {
                 "Adds and removes friends, answers friend requests and makes friend invites"

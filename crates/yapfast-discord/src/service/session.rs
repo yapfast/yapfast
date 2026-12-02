@@ -55,6 +55,9 @@ pub(super) struct Shared {
     pub(super) listen_along: mpsc::UnboundedSender<crate::listen_along::Input>,
     pub(super) listen_status: watch::Receiver<crate::listen_along::Status>,
     pub(super) listen_party: watch::Receiver<Option<Arc<str>>>,
+    /// What plugins change of Discord's Spotify rules: here, whether the
+    /// song stays shared while idle.
+    pub(super) spotify_overrides: watch::Receiver<crate::spotify::Overrides>,
     /// The activity a plugin shows, as the gateway takes it.
     pub(super) plugin_activity: Option<Arc<Value>>,
     /// What is asked before activities are published.
@@ -402,6 +405,7 @@ impl Session<'_> {
                 () = activity_changed(&mut self.shared.activity) => self.show_presence().await,
                 () = activity_changed(&mut self.shared.music) => self.show_presence().await,
                 () = party_changed(&mut self.shared.listen_party) => self.show_presence().await,
+                () = overrides_changed(&mut self.shared.spotify_overrides) => self.show_presence().await,
                 () = self.away_changes.as_mut(), if self.away_change.is_some() => {
                     self.show_presence().await
                 }
@@ -998,14 +1002,24 @@ async fn activity_changed(activity: &mut watch::Receiver<Option<Arc<Value>>>) {
 impl Shared {
     /// Whether the song is hidden for being idle now, as Discord's client
     /// hides it (`SpotifyStore.shouldShowActivity`: `!IdleStore.isIdle()`),
-    /// and when that next changes.
+    /// unless a plugin keeps it shown; and when that next changes.
     fn hides_music_idle(&self, now_ms: u64) -> (bool, Option<u64>) {
+        if self.spotify_overrides.borrow().keep_activity_on_idle {
+            return (false, None);
+        }
         let (since, idle_after_ms) = match self.inactive {
             Some((since, _, idle_after_ms)) => (Some(since), idle_after_ms),
             None => (None, None),
         };
         crate::settings::Away::idle(since, idle_after_ms, now_ms)
     }
+}
+
+async fn overrides_changed(overrides: &mut watch::Receiver<crate::spotify::Overrides>) {
+    if overrides.changed().await.is_ok() {
+        return;
+    }
+    std::future::pending::<()>().await;
 }
 
 async fn party_changed(party: &mut watch::Receiver<Option<Arc<str>>>) {
@@ -1136,6 +1150,7 @@ mod tests {
         let (listen_along, _listen_inputs) = mpsc::unbounded_channel();
         let (_listen_status, listen_status) = watch::channel(crate::listen_along::Status::Off);
         let (listen_party, listen_party_seen) = watch::channel(None);
+        let (keep_on_idle, overrides) = watch::channel(crate::spotify::Overrides::default());
         let mut shared = Shared {
             snapshots,
             live: live.clone(),
@@ -1151,6 +1166,7 @@ mod tests {
             listen_along,
             listen_status,
             listen_party: listen_party_seen,
+            spotify_overrides: overrides,
             plugin_activity: None,
             presence_filter: None,
             inactive: None,
@@ -1184,11 +1200,18 @@ mod tests {
         listen_party.send_replace(None);
         assert_eq!(sent_activities(&mut peer).await, json!([song]));
         // Ten minutes without input hides the song, as Discord's client
-        // does.
+        // does, unless a plugin keeps it (SpotifyCrack's switch).
         let long_ago = now_ms() - 11 * 60 * 1000;
         requests
             .send(Request::Inactive(Some(long_ago), false, None))
             .unwrap();
+        assert_eq!(sent_activities(&mut peer).await, json!([]));
+        keep_on_idle.send_replace(crate::spotify::Overrides {
+            keep_activity_on_idle: true,
+            ..Default::default()
+        });
+        assert_eq!(sent_activities(&mut peer).await, json!([song]));
+        keep_on_idle.send_replace(crate::spotify::Overrides::default());
         assert_eq!(sent_activities(&mut peer).await, json!([]));
         requests.send(Request::Inactive(None, false, None)).unwrap();
         assert_eq!(sent_activities(&mut peer).await, json!([song]));
