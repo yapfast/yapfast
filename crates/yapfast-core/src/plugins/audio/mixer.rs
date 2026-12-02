@@ -2,17 +2,16 @@
 //! sound and kept while sounds come, which mixes every sound playing into it.
 //!
 //! A browser plays an `Audio` element the same way: its output stream is
-//! shared, stays open for a few seconds after the last sound, and a new sound
-//! is mixed in at the next few milliseconds it writes, rather than opening a
-//! connection to the sound server and a stream of its own. That is what a
-//! sound per key press needs: before, each sound started a thread, connected
-//! to the sound server and opened a stream with the server's default buffer,
-//! and the first after a quiet spell took over a second to be heard on a
-//! private PulseAudio.
+//! shared and stays open for a few seconds after the last sound, and a new
+//! sound is mixed into it rather than opening a connection to the sound
+//! server and a stream of its own, as each plugin sound here used to, with a
+//! thread of its own. While nothing plays, nothing is written, so a sound that
+//! comes then starts at once instead of behind a queue of silence; one that
+//! comes while others play is mixed in at the next piece.
 
 use std::{
     collections::VecDeque,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Condvar, Mutex, PoisonError},
     time::Duration,
 };
 
@@ -22,12 +21,12 @@ use crate::audio_io::{Output, RATE};
 /// mixed in.
 pub(super) const PIECE: usize = RATE as usize / 200;
 
-/// How much the stream keeps queued ahead of what plays: what a sound waits
-/// for after it is mixed in. 20 ms: low enough that a key's click lands with
-/// the key, with room for a busy machine's scheduling (the thread runs at the
-/// audio threads' priority), where a stream that names no queue gets the
-/// sound server's default.
-pub(super) const QUEUE: Duration = Duration::from_millis(20);
+/// How much the stream keeps queued ahead of what plays while sounds play:
+/// what a sound that comes then waits for after it is mixed in. 10 ms, two
+/// pieces: a key's click lands with the key, and the thread runs at the
+/// audio threads' priority so a busy machine doesn't leave a gap. A stream
+/// that names no queue gets the sound server's default.
+pub(super) const QUEUE: Duration = Duration::from_millis(10);
 
 /// How long the stream stays open with nothing playing, as a browser keeps
 /// its output open a few seconds after the last sound, so the next key press
@@ -70,6 +69,9 @@ static MIXING: Mutex<Mixing> = Mutex::new(Mixing {
     running: false,
 });
 
+/// Wakes the stream's thread when a sound comes while it waits.
+static WOKEN: Condvar = Condvar::new();
+
 fn mixing() -> std::sync::MutexGuard<'static, Mixing> {
     MIXING.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -78,6 +80,7 @@ fn mixing() -> std::sync::MutexGuard<'static, Mixing> {
 pub(super) fn start(plugin: &str, samples: Arc<[i16]>, gain: f32) -> anyhow::Result<()> {
     let mut mixing = mixing();
     add(&mut mixing.voices, plugin, samples, gain);
+    WOKEN.notify_one();
     if !mixing.running {
         mixing.running = true;
         let spawned = std::thread::Builder::new()
@@ -139,9 +142,10 @@ fn mix(voices: &mut VecDeque<Voice>, out: &mut [f32]) -> bool {
     playing
 }
 
-/// The stream's thread: mixes a piece, writes it (which waits while
-/// [`QUEUE`] is full, and so keeps time with the speakers), and ends once
-/// nothing has played for [`LINGER`].
+/// The stream's thread: mixes a piece and writes it (which waits while
+/// [`QUEUE`] is full, and so keeps time with the speakers) while sounds play;
+/// waits for the next sound while none does, and ends once none has come for
+/// [`LINGER`].
 fn run() {
     crate::audio_io::raise_thread_priority("plugin sounds");
     let mut output = match Output::<f32>::open(None, "Plugin sounds", RATE, 2, Some(QUEUE)) {
@@ -158,37 +162,51 @@ fn run() {
         }
     };
     let mut piece = [0.0f32; PIECE * 2];
-    let mut quiet = Duration::ZERO;
-    let length = Duration::from_secs_f64(PIECE as f64 / f64::from(RATE));
+    // A queue's worth of silence: written once as the last sound ends, so
+    // a stream that waits for a full queue before it plays (PulseAudio's
+    // prebuffer, WASAPI's start) plays a sound shorter than the queue too.
+    let silence = vec![0.0f32; (RATE as usize * QUEUE.as_millis() as usize / 1_000) * 2];
     loop {
-        {
-            let mut mixing = mixing();
-            if mix(&mut mixing.voices, &mut piece) {
-                quiet = Duration::ZERO;
-            } else {
-                quiet += length;
-                if quiet >= LINGER {
-                    mixing.running = false;
-                    break;
-                }
+        let mut mixing = mixing();
+        if mixing.voices.is_empty() {
+            drop(mixing);
+            if let Err(error) = output.write(&silence) {
+                stopped(&error);
+                return;
+            }
+            let (waited, _) = WOKEN
+                .wait_timeout_while(self::mixing(), LINGER, |mixing| mixing.voices.is_empty())
+                .unwrap_or_else(PoisonError::into_inner);
+            mixing = waited;
+            if mixing.voices.is_empty() {
+                mixing.running = false;
+                break;
             }
         }
+        mix(&mut mixing.voices, &mut piece);
+        drop(mixing);
         for sample in &mut piece {
             *sample = sample.clamp(-1.0, 1.0);
         }
         if let Err(error) = output.write(&piece) {
-            tracing::warn!(
-                error = format!("{error:#}"),
-                "stopped playing plugins' sounds"
-            );
-            let mut mixing = mixing();
-            mixing.voices.clear();
-            mixing.running = false;
+            stopped(&error);
             return;
         }
     }
     // What was written still plays out; nothing new came while it did.
     let _ = output.drain();
+}
+
+/// The stream failed: what played is dropped, and the next sound opens it
+/// again.
+fn stopped(error: &anyhow::Error) {
+    tracing::warn!(
+        error = format!("{error:#}"),
+        "stopped playing plugins' sounds"
+    );
+    let mut mixing = mixing();
+    mixing.voices.clear();
+    mixing.running = false;
 }
 
 #[cfg(test)]

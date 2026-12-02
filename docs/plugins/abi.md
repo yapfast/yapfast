@@ -734,9 +734,10 @@ The sound is decoded before the call answers, so what isn't a sound is an
 `error`; a file decoded once is kept by its contents' SHA-256, so the same
 bytes again aren't decoded again. Plugins' sounds play mixed into one stream
 of the speakers, as a browser's `Audio` elements share its output: the first
-sound opens it, and it stays open five seconds after the last ends, so a sound
-is mixed in at the next 5 ms piece and waits behind 20 ms queued, plus the
-system's own output latency.
+sound opens it, and it stays open five seconds after the last ends. A sound
+that comes while none plays starts at once; one that comes while others play
+is mixed in at the next 5 ms piece, behind at most 10 ms queued. The system's
+own output latency comes on top of either.
 Sounds overlap with no refusal: past 32 of one plugin playing at once, its
 oldest stops for the newest, and past 64 from every plugin, the oldest of all.
 A WAV file is read here in every build: 8-bit unsigned, 16, 24 and 32-bit PCM,

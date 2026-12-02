@@ -698,7 +698,8 @@ mod tests {
                 .map(|sample| sample.unsigned_abs())
                 .max()
                 .unwrap();
-            assert!(peak > 3_000, "{name} peaks at {peak}");
+            // The clicks peak at -28 and -22 dB: quiet, and not silence.
+            assert!(peak > 800, "{name} peaks at {peak}");
             assert!(
                 decoded
                     .as_chunks::<2>()
