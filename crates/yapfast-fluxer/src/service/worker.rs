@@ -232,9 +232,27 @@ pub enum Event {
     Nothing,
 }
 
+/// A connection's codecs, as its compression asks for.
+///
+/// A compressed connection gets one zstd decoder and encoder for its life; a
+/// plain one reads frames as they come. Without a decoder the connection is read
+/// uncompressed rather than not read at all.
+fn codecs(compressed: bool, bounds: &Bounds) -> (Box<dyn Decoder>, Box<dyn Encoder>) {
+    if compressed {
+        match (Zstd::new(bounds.max_frame_bytes), ZstdEncoder::new()) {
+            (Ok(decoder), Ok(encoder)) => return (Box::new(decoder), Box::new(encoder)),
+            _ => return (Box::new(Plain::new()), Box::new(Passthrough)),
+        }
+    }
+    (Box::new(Plain::new()), Box::new(Passthrough))
+}
+
 /// One account, with its connection and its state.
 pub struct Worker {
     account: Account,
+    /// Whether its connection is compressed, which decides what a socket that
+    /// has just opened decodes with.
+    compressed: bool,
     connection: Connection,
 }
 
@@ -261,21 +279,24 @@ impl Worker {
         compressed: bool,
         bounds: Bounds,
     ) -> Self {
-        let (decoder, encoder): (Box<dyn Decoder>, Box<dyn Encoder>) = if compressed {
-            match (Zstd::new(bounds.max_frame_bytes), ZstdEncoder::new()) {
-                (Ok(decoder), Ok(encoder)) => (Box::new(decoder), Box::new(encoder)),
-                // Without a decoder the connection is read uncompressed rather
-                // than not read at all, which an instance's own answer decides.
-                _ => (Box::new(Plain::new()), Box::new(Passthrough)),
-            }
-        } else {
-            (Box::new(Plain::new()), Box::new(Passthrough))
-        };
+        let (decoder, encoder) = codecs(compressed, &bounds);
         let connection = Connection::new(token_, identify, decoder, encoder, bounds);
         Self {
             account,
             connection,
+            compressed,
         }
+    }
+
+    /// Makes the codecs again, for a socket that has just opened.
+    ///
+    /// A `zstd-stream` belongs to one connection: the next starts its own, magic
+    /// and dictionary, and reading it through the old decoder is corruption
+    /// rather than data. The session is untouched, so a resume still names what
+    /// it did.
+    pub fn reopen(&mut self) {
+        let (decoder, encoder) = codecs(self.compressed, self.connection.bounds());
+        self.connection.reopen(decoder, encoder);
     }
 
     /// The account itself.

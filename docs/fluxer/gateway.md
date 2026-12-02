@@ -17,6 +17,11 @@ would lose the dictionary the next frame depends on. A frame may arrive in
 pieces and a piece may carry more than one frame, so the decoder keeps the
 partial input and hands out one frame at a time.
 
+A stream belongs to one connection and starts again, magic and dictionary, on
+the next, so every socket gets fresh codecs: reading a new stream through the
+decoder the last one filled is what shows up as `Data corruption detected` after
+a reconnect. The session is untouched by that, which is what a resume names.
+
 ## The envelope
 
 Every frame is `{ op, d?, s?, t? }`. Every documented opcode has a number here,

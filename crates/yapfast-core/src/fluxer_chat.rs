@@ -1333,6 +1333,10 @@ async fn run_account(
         // Split, so the read future holds only the reading half: a command
         // written from another branch of the selection never has to wait for a
         // read that will not finish. Neither half costs anything while idle.
+        // A zstd stream belongs to one connection, and this one has just
+        // started its own: the decoder the last socket filled is not this
+        // stream's, and feeding it here is what reads as corruption.
+        worker.reopen();
         let (writing, mut reading) = socket.split();
         let mut writer = Socket {
             socket: Some(writing),

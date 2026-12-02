@@ -99,6 +99,17 @@ impl Connection {
         &self.session
     }
 
+    /// Takes fresh codecs for a new socket.
+    ///
+    /// A `zstd-stream` runs for one connection and starts again, magic and
+    /// dictionary, on the next: feeding a new stream into the old decoder is
+    /// what reads as corruption. The session itself stays, because that is what
+    /// a resume names.
+    pub fn reopen(&mut self, decoder: Box<dyn Decoder>, encoder: Box<dyn Encoder>) {
+        self.decoder = decoder;
+        self.encoder = encoder;
+    }
+
     /// The first thing to send on a fresh connection: identify or resume.
     pub fn opening(&self) -> Command {
         self.session

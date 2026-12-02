@@ -35,6 +35,10 @@ const MENU: f32 = 200.0;
 pub enum Event {
     /// Make the account the one in use.
     Switch(String),
+    /// Show a Fluxer account's rooms instead of another's, and open its first.
+    SwitchFluxer(yapfast_core::fluxer::AccountId),
+    /// Open Settings' Fluxer section, which asks for an instance and a login.
+    AddFluxer,
     /// Open the account's menu, or close it when it's open; empty closes.
     Menu(String),
     LogOut(String),
@@ -65,6 +69,14 @@ impl Accounts {
 pub fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
         Event::Switch(id) => app.client.dispatch(Action::SwitchDiscordAccount(id)),
+        Event::SwitchFluxer(account) => switch_fluxer(app, account),
+        Event::AddFluxer => {
+            app.client.dispatch(Action::CloseManageAccounts);
+            let opened = app.settings_event(crate::settings::Event::Open(
+                crate::settings::Section::Fluxer,
+            ));
+            return Task::batch([opened, app.sync()]);
+        }
         Event::Menu(id) => app.client.dispatch(Action::OpenAccountMenu(id)),
         Event::LogOut(id) => app.client.dispatch(Action::LogOutDiscordAccount(id)),
         Event::Add => {
@@ -82,6 +94,33 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         }
     }
     app.sync()
+}
+
+/// Shows a Fluxer account's rooms, and opens the first one it has.
+///
+/// A Fluxer login picks the account, and no more: the rooms are listed by the
+/// account that may read them, so switching is choosing which list the window
+/// is showing, and opening one room so the window is somewhere rather than on an
+/// empty screen.
+fn switch_fluxer(app: &mut App, account: yapfast_core::fluxer::AccountId) {
+    // The step's own request, which the window carries out in `Message::Fluxer`:
+    // here only the shown account changes.
+    app.fluxer.section.show(account);
+    let first = app
+        .client
+        .state()
+        .rooms
+        .iter()
+        .find(|room| {
+            room.id
+                .parse::<yapfast_core::fluxer::RoomId>()
+                .is_ok_and(|read| read.account() == account)
+        })
+        .map(|room| room.id.clone());
+    if let Some(room) = first {
+        app.client.dispatch(Action::SelectRoom(room));
+    }
+    app.client.dispatch(Action::CloseManageAccounts);
 }
 
 /// Leaves Add Account's step: linking stops, and a token pasted goes.
@@ -175,12 +214,72 @@ pub fn view<'a>(accounts: &'a Accounts, cx: Ctx<'a>) -> Option<Element<'a, Messa
             list = list.push(card(cx, account, menu));
         }
         parts.push(list.into());
+        // A Fluxer login is an account of its own, on its own instance, so it is
+        // listed beside Discord's and switched the same way: the row says which
+        // is showing and the others offer to take its place.
+        let shown = cx.fluxer.section.active();
+        for (account, origin, name) in &cx.state.fluxer_accounts {
+            let current = shown == Some(*account);
+            let mut buttons = row![].spacing(8).align_y(Alignment::Center);
+            if current {
+                buttons = buttons.push(text("Showing").size(13).color(theme.secondary));
+            } else {
+                buttons = buttons.push(action(
+                    theme,
+                    "Switch",
+                    Kind::Plain,
+                    Some(Message::Accounts(Event::SwitchFluxer(*account))),
+                ));
+            }
+            parts.push(
+                container(
+                    row![
+                        column![
+                            crate::elide::elide(name.clone())
+                                .size(16)
+                                .font(BOLD)
+                                .color(theme.text),
+                            text(format!("{origin} · Fluxer"))
+                                .size(13)
+                                .color(theme.secondary),
+                        ]
+                        .spacing(2)
+                        .width(Length::Fill),
+                        buttons,
+                    ]
+                    .spacing(12)
+                    .align_y(Alignment::Center),
+                )
+                .padding(Padding {
+                    left: 16.0,
+                    right: 12.0,
+                    ..Padding::ZERO
+                })
+                .height(CARD)
+                .width(Length::Fill)
+                .align_y(Alignment::Center)
+                .style(move |_| rounded(theme.active, 8))
+                .into(),
+            );
+        }
         parts.push(
             action(
                 theme,
                 "Add an account",
                 Kind::Plain,
                 Some(Message::Accounts(Event::Add)),
+            )
+            .wide(40.0)
+            .into(),
+        );
+        // And the Fluxer one, which asks for the instance's address first: its
+        // section owns that step, so this is where people find it.
+        parts.push(
+            action(
+                theme,
+                "Add a Fluxer account",
+                Kind::Plain,
+                Some(Message::Accounts(Event::AddFluxer)),
             )
             .wide(40.0)
             .into(),
