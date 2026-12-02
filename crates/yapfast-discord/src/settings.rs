@@ -14,6 +14,14 @@ use serde_json::{Value, json};
 
 /// `PreloadedUserSettings.status`.
 const STATUS: u64 = 11;
+/// `PreloadedUserSettings.privacy`, a `PrivacySettings`.
+const PRIVACY: u64 = 8;
+/// `PrivacySettings`'s per-guild restriction lists (`repeated fixed64`):
+/// a server listed in one has that feature turned off.
+const PRIVACY_RESTRICTED_GUILDS: u64 = 3;
+const PRIVACY_ACTIVITY_RESTRICTED_GUILDS: u64 = 13;
+const PRIVACY_ACTIVITY_JOINING_RESTRICTED_GUILDS: u64 = 15;
+const PRIVACY_MESSAGE_REQUEST_RESTRICTED_GUILDS: u64 = 16;
 /// Voice and video settings, and in them the AFK timeout.
 const VOICE_AND_VIDEO: u64 = 5;
 const VOICE_AFK_TIMEOUT: u64 = 6;
@@ -556,6 +564,146 @@ pub fn write_show_game(current: &[u8], shown: bool) -> Vec<u8> {
         put_varint(&mut wrapper, 1);
     }
     with_status_field(current, STATUS_SHOW_GAME, Some(&wrapper), &[])
+}
+
+/// Per-server privacy restriction lists from `PreloadedUserSettings.privacy`.
+/// A server listed in a set has that setting turned off.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PrivacySettings {
+    /// Servers where direct messages from members are disabled.
+    #[serde(default)]
+    pub restricted_guilds: Vec<String>,
+    /// Servers where message requests from members are disabled.
+    #[serde(default)]
+    pub message_request_restricted_guilds: Vec<String>,
+    /// Servers where activity status is hidden.
+    #[serde(default)]
+    pub activity_restricted_guilds: Vec<String>,
+    /// Servers where members cannot join your activity without a request.
+    #[serde(default)]
+    pub activity_joining_restricted_guilds: Vec<String>,
+}
+
+/// Effective privacy settings for one server (true = allowed / enabled).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ServerPrivacy {
+    pub direct_messages: bool,
+    pub message_requests: bool,
+    pub activity_status: bool,
+    pub activity_joining: bool,
+}
+
+impl Default for ServerPrivacy {
+    fn default() -> Self {
+        Self {
+            direct_messages: true,
+            message_requests: true,
+            activity_status: true,
+            activity_joining: true,
+        }
+    }
+}
+
+impl PrivacySettings {
+    /// The effective privacy switches for `guild`.
+    pub fn for_server(&self, guild: &str) -> ServerPrivacy {
+        let allowed = |restricted: &[String]| !restricted.iter().any(|id| id == guild);
+        ServerPrivacy {
+            direct_messages: allowed(&self.restricted_guilds),
+            message_requests: allowed(&self.message_request_restricted_guilds),
+            activity_status: allowed(&self.activity_restricted_guilds),
+            activity_joining: allowed(&self.activity_joining_restricted_guilds),
+        }
+    }
+}
+
+/// The settings' `privacy` field as raw protobuf bytes, when present.
+pub fn privacy_field(encoded: &str) -> Option<Vec<u8>> {
+    let data = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .ok()?;
+    message(&data, PRIVACY).map(<[u8]>::to_vec)
+}
+
+/// Reads per-server privacy restrictions from base64 `PreloadedUserSettings`.
+/// `None` when the update does not carry `privacy`.
+pub fn read_privacy(encoded: &str) -> Option<PrivacySettings> {
+    let data = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .ok()?;
+    let privacy = message(&data, PRIVACY)?;
+    let mut parsed = PrivacySettings::default();
+    for (number, value) in fields(privacy) {
+        let target = match number {
+            PRIVACY_RESTRICTED_GUILDS => &mut parsed.restricted_guilds,
+            PRIVACY_ACTIVITY_RESTRICTED_GUILDS => &mut parsed.activity_restricted_guilds,
+            PRIVACY_ACTIVITY_JOINING_RESTRICTED_GUILDS => {
+                &mut parsed.activity_joining_restricted_guilds
+            }
+            PRIVACY_MESSAGE_REQUEST_RESTRICTED_GUILDS => {
+                &mut parsed.message_request_restricted_guilds
+            }
+            _ => continue,
+        };
+        for id in fixed64s(value) {
+            let id = id.to_string();
+            if !target.contains(&id) {
+                target.push(id);
+            }
+        }
+    }
+    Some(parsed)
+}
+
+/// Base64 `PreloadedUserSettings` carrying `privacy` alone, for PATCH.
+pub fn encode_privacy(privacy: &[u8]) -> String {
+    let mut settings = Vec::new();
+    put_bytes(&mut settings, PRIVACY, privacy);
+    base64::engine::general_purpose::STANDARD.encode(settings)
+}
+
+/// Updates `guild`'s entries across the four per-server restriction lists in
+/// `current` (`PrivacySettings` bytes), preserving every other field untouched.
+pub fn write_server_privacy(current: &[u8], guild: &str, privacy: ServerPrivacy) -> Vec<u8> {
+    let Ok(guild_id) = guild.parse::<u64>() else {
+        return current.to_vec();
+    };
+    let mut out = Vec::new();
+    let mut lists = [Vec::<u64>::new(), Vec::new(), Vec::new(), Vec::new()];
+    let field_nums = [
+        PRIVACY_RESTRICTED_GUILDS,
+        PRIVACY_MESSAGE_REQUEST_RESTRICTED_GUILDS,
+        PRIVACY_ACTIVITY_RESTRICTED_GUILDS,
+        PRIVACY_ACTIVITY_JOINING_RESTRICTED_GUILDS,
+    ];
+    for (field, value) in fields(current) {
+        if let Some(slot) = field_nums.iter().position(|&n| n == field) {
+            for id in fixed64s(value) {
+                if !lists[slot].contains(&id) {
+                    lists[slot].push(id);
+                }
+            }
+        } else {
+            put_field(&mut out, field, &value);
+        }
+    }
+    let allowed = [
+        privacy.direct_messages,
+        privacy.message_requests,
+        privacy.activity_status,
+        privacy.activity_joining,
+    ];
+    for ((&field, list), allow) in field_nums.iter().zip(&mut lists).zip(allowed) {
+        list.retain(|&id| id != guild_id);
+        if !allow {
+            list.push(guild_id);
+        }
+        if !list.is_empty() {
+            let packed: Vec<u8> = list.iter().flat_map(|id| id.to_le_bytes()).collect();
+            put_bytes(&mut out, field, &packed);
+        }
+    }
+    out
 }
 
 /// The presence a session sends the gateway, in IDENTIFY or opcode 3: the
@@ -1113,5 +1261,66 @@ mod tests {
         let encoded = base64::engine::general_purpose::STANDARD.encode(settings);
         assert_eq!(read(&encoded).afk_timeout, Some(300));
         assert_eq!(read(&status_only("dnd")).afk_timeout, None);
+    }
+
+    #[test]
+    fn server_privacy_round_trips_and_preserves_other_fields() {
+        // Seed privacy with default_guilds_restricted (field 4 = true) and another
+        // server (99) already restricted for DMs.
+        let mut initial = Vec::new();
+        put_varint(&mut initial, (4 << 3) | VARINT);
+        put_varint(&mut initial, 1);
+        put_bytes(
+            &mut initial,
+            PRIVACY_RESTRICTED_GUILDS,
+            &99u64.to_le_bytes(),
+        );
+
+        let updated = write_server_privacy(
+            &initial,
+            "10",
+            ServerPrivacy {
+                direct_messages: false,
+                message_requests: false,
+                activity_status: false,
+                activity_joining: true,
+            },
+        );
+        let encoded = encode_privacy(&updated);
+        let parsed = read_privacy(&encoded).expect("privacy settings");
+        assert_eq!(parsed.restricted_guilds, ["99", "10"]);
+        assert_eq!(parsed.message_request_restricted_guilds, ["10"]);
+        assert_eq!(parsed.activity_restricted_guilds, ["10"]);
+        assert!(parsed.activity_joining_restricted_guilds.is_empty());
+        assert_eq!(
+            parsed.for_server("10"),
+            ServerPrivacy {
+                direct_messages: false,
+                message_requests: false,
+                activity_status: false,
+                activity_joining: true,
+            }
+        );
+        assert_eq!(
+            parsed.for_server("99"),
+            ServerPrivacy {
+                direct_messages: false,
+                ..ServerPrivacy::default()
+            }
+        );
+        // Unknown/unrelated field 4 stays intact.
+        let raw = privacy_field(&encoded).expect("raw privacy");
+        assert!(
+            fields(&raw).any(|(n, v)| n == 4 && matches!(v, Field::Varint(1))),
+            "preserved unrelated privacy field"
+        );
+
+        // Re-enabling everything for server 10 removes it while keeping server 99.
+        let restored = write_server_privacy(&raw, "10", ServerPrivacy::default());
+        let parsed = read_privacy(&encode_privacy(&restored)).expect("restored");
+        assert_eq!(parsed.restricted_guilds, ["99"]);
+        assert!(parsed.message_request_restricted_guilds.is_empty());
+        assert!(parsed.activity_restricted_guilds.is_empty());
+        assert_eq!(parsed.for_server("10"), ServerPrivacy::default());
     }
 }

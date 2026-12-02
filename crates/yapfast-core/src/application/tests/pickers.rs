@@ -982,13 +982,21 @@ fn another_servers_emoji_and_stickers_need_the_channels_leave() {
         marked::MarkedServer,
         ready::{
             Channel, Emoji, Overwrite, Server,
-            permission::{SEND_MESSAGES, USE_EXTERNAL_EMOJIS, USE_EXTERNAL_STICKERS, VIEW_CHANNEL},
+            permission::{
+                ADD_REACTIONS, READ_MESSAGE_HISTORY, SEND_MESSAGES, USE_EXTERNAL_EMOJIS,
+                USE_EXTERNAL_STICKERS, VIEW_CHANNEL,
+            },
         },
         service::{Account, Snapshot, Status},
         stickers::Sticker,
     };
     let mut app = connected();
-    let everyone = VIEW_CHANNEL | SEND_MESSAGES | USE_EXTERNAL_EMOJIS | USE_EXTERNAL_STICKERS;
+    let everyone = VIEW_CHANNEL
+        | SEND_MESSAGES
+        | READ_MESSAGE_HISTORY
+        | ADD_REACTIONS
+        | USE_EXTERNAL_EMOJIS
+        | USE_EXTERNAL_STICKERS;
     let channel = |id: &str, deny| Channel {
         id: id.into(),
         name: id.into(),
@@ -1079,6 +1087,53 @@ fn another_servers_emoji_and_stickers_need_the_channels_leave() {
         (Some(false), Some(false)),
         "not where it denies Use External Emojis and Stickers, Nitro or not"
     );
+    // emoji_by_id, frequent_reactions and new custom reactions respect Use External Emojis too.
+    app.state.discord_emojis.reactions = vec!["5".into()];
+    app.dispatch(Action::SelectRoom("discord:10:21".into()));
+    assert!(
+        app.emoji_by_id(&["5"].into_iter().collect())[0].usable,
+        "emoji_by_id allows external emoji when channel permits"
+    );
+    assert!(app.frequent_reactions(4).contains(&"wave:5".to_owned()));
+    app.dispatch(Action::SelectRoom("discord:10:22".into()));
+    assert!(
+        !app.emoji_by_id(&["5"].into_iter().collect())[0].usable,
+        "emoji_by_id denies external emoji when channel denies Use External Emojis"
+    );
+    assert!(
+        !app.frequent_reactions(4).contains(&"wave:5".to_owned()),
+        "frequent_reactions omits external emoji when Use External Emojis is denied"
+    );
+    app.apply(Event::Timeline {
+        room: "discord:10:22".into(),
+        messages: timeline(vec![ChatMessage {
+            reactions: vec![Reaction {
+                key: ":existing:".into(),
+                count: 1,
+                mine: false,
+            }],
+            ..message("d:99", false)
+        }]),
+    });
+    assert!(
+        app.dispatch(Action::React {
+            item: "d:99".into(),
+            key: "wave:5".into(),
+        })
+        .is_empty(),
+        "new external custom emoji reaction is blocked without Use External Emojis"
+    );
+    assert!(
+        matches!(
+            app.dispatch(Action::React {
+                item: "d:99".into(),
+                key: ":existing:".into(),
+            })
+            .as_slice(),
+            [Effect::Backend(Command::React { key, .. })] if key == ":existing:"
+        ),
+        "adding to an existing custom reaction still works"
+    );
 }
 
 #[test]
@@ -1148,6 +1203,7 @@ fn only_as_many_frequent_emoji_as_discord_keeps_stay() {
     assert_eq!(frequent[0], "emoji000");
 }
 
+#[cfg(feature = "discord")]
 #[test]
 fn the_accounts_favourite_and_used_stickers_come_with_its_settings() {
     let mut app = discord_server();

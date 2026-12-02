@@ -1107,6 +1107,7 @@ impl App {
         for url in crate::header_popovers::popover_pictures(self)
             .into_iter()
             .chain(crate::forum::forum_pictures(self))
+            .chain(crate::onboarding::onboarding_pictures(self))
         {
             want(Some(url));
         }

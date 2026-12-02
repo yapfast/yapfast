@@ -611,8 +611,8 @@ fn ring_and_dot<'a>(
     if account.speaking {
         let ring = theme.live;
         let side = AVATAR + 6.0;
-        layers = layers.push_under(
-            pin(container(Space::new())
+        layers = layers.push_under(crate::widgets::Overhang::new(
+            container(Space::new())
                 .width(side)
                 .height(side)
                 .style(move |_| iced::widget::container::Style {
@@ -622,10 +622,10 @@ fn ring_and_dot<'a>(
                         radius: (side / 2.0).into(),
                     },
                     ..Default::default()
-                }))
-            .x(-3.0)
-            .y(-3.0),
-        );
+                }),
+            -3.0,
+            -3.0,
+        ));
     }
     if account.presence.is_none() {
         let ink = match account.dot {

@@ -538,8 +538,12 @@ the account is in it, while it asks Discord for the server's profile with
 `GET /guilds/{id}/profile`. Its `name`, `icon_hash`, `member_count`,
 `online_count` and `description` fill in the icon, name, online and member
 counts and description, and the server's id gives "Est." and the month it
-was made. The banner, games and traits Discord's card also shows aren't
-drawn.
+was made. For a server Discord lists in Discover (`DISCOVERABLE` among the
+profile's `features`), its `custom_banner_hash` is a discovery splash across
+the card's top; without one, `brand_color_primary` fills it. Its `traits`,
+at most five, show as pills, each with the emoji its `emoji_name` names by
+shortcode; a custom emoji's `emoji_id` isn't drawn. The games Discord's card
+also shows aren't.
 
 Discord shows the profile to the server's members, and to anyone for a
 server it lists publicly; to anyone else it answers 50001 Missing Access, and
@@ -663,12 +667,26 @@ An empty tab shows rows the shape of what's coming till Discord has said,
 then the client's words in its middle: on Activity, "You don't have any
 activity here" on one's own, and on someone else's "Name doesn't have any
 activity to share here" with a Message button; on a mutual tab, "You don't
-have any friends in common" or "servers in common". Activity lists their activities, then, under "Recent
+have any friends in common" or "servers in common". Activity starts with
+the voice channel they're in, as the client's voice card: "In voice", the
+channel and its server, up to four faces and Join, or Open once this account
+is there, with no button for a channel it may not join. The popout and the
+DM's panel show the same card, worded "Join Voice" and "Open Voice", when
+nothing else is going on, or as one more behind the first. Activity then lists their activities, then, under "Recent
 activity", from `GET /content-inventory/users/{id}/outbox` when the tab first
 opens, what they listened to (`extra.entries[0].media`: its `title`, first
 artist and `image_url`), watched (`extra.media_title`) and played
 (`extra.game_name`), each with how long ago, from `ended_at`, else
-`started_at`, else the snowflake of a listening session's `id`.
+`started_at`, else the snowflake of a listening session's `id`. A game has
+the icon of its `extra.application_id`, and a bolt with "13x Streak" from its
+trait of `type` 8, `streak_count_days`, when that's three or more and the
+entry's `id` is from the last 48 hours, as the client shows it.
+
+The mutual tabs ask only for the pictures of the rows on screen and ten
+either side, following the scroll. Yapfast's own: Mutual Friends has a search
+by name once it lists more than eight, a right click on a row opens that
+person's menu, and on the card the mutual faces and server icons name
+themselves when pointed at.
 
 Board and Wishlist come only for the full profile, and only when their tab
 opens, read-only: a small card and the DM's panel ask for neither. A
@@ -692,6 +710,10 @@ type left out. Their headings are the client's:
 | `application` | The application's name, from `GET /applications/public` | A line that it only shows in Discord |
 | `personal` | Personal | The same line |
 | `clips_gallery` | Clips Gallery | The same line |
+
+A game's `tags`, how they play it (`intermediate`, `looking_for_tips`), show
+under it as small pills in sentence case, which is how the client's labels
+read.
 
 Games are named by `GET /games?game_ids=...`, at most 20 at once as the
 client asks, when the tab first opens, and only if it has any. A game's

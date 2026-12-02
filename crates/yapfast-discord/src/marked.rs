@@ -34,6 +34,15 @@ pub struct ServerMarks {
     /// mentions, from calling on this account.
     pub suppress_everyone: bool,
     pub suppress_roles: bool,
+    /// This account has not yet passed the server's membership verification
+    /// gate (`member.pending`), so Discord blocks talking there.
+    #[serde(default)]
+    pub pending: bool,
+    /// This server has onboarding prompts that this account started and
+    /// has not yet completed (`STARTED_ONBOARDING` set and
+    /// `COMPLETED_ONBOARDING` unset on its member flags).
+    #[serde(default)]
+    pub onboarding_needed: bool,
     /// Each text channel's, each voice channel's, then each thread's, in
     /// the server's order.
     pub channels: Vec<ChannelMarks>,

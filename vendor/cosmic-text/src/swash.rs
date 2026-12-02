@@ -16,8 +16,8 @@ pub use swash::zeno::{Angle, Command, Placement, Transform};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FontSmoothing {
     None,
-    Grayscale,
     #[default]
+    Grayscale,
     Subpixel,
 }
 

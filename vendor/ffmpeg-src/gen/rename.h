@@ -1014,6 +1014,7 @@
 #define ff_get_cpu_max_align_x86 yf_ff_get_cpu_max_align_x86
 #define ff_get_encode_buffer yf_ff_get_encode_buffer
 #define ff_get_format yf_ff_get_format
+#define ff_getauxval yf_ff_getauxval
 #define ff_golomb_vlc_len yf_ff_golomb_vlc_len
 #define ff_guess_coded_bitrate yf_ff_guess_coded_bitrate
 #define ff_h2645_decode_common_vui_params yf_ff_h2645_decode_common_vui_params

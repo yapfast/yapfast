@@ -56,7 +56,9 @@
 // counts the audio each call connection sends: GET /_control/call-audio
 // lists it by connection, and GET /_control/voice-audio by SSRC with op 5's
 // latest speaking value, and whether it ever said it was speaking. POST /_control/bob-speak makes Bob say two
-// seconds of a tone in every call Alice is in. POST /_control/voice-drop closes her call's voice
+// seconds of a tone in every call Alice is in. POST /_control/voice-clients?user=ID
+// has the voice server tell her calls that ID connected (op 11), or with
+// &left that they left (op 13). POST /_control/voice-drop closes her call's voice
 // connections with 4015, as a voice server restarting does, for them to
 // resume with op 7. Add ?failures=N to reject the first N call reconnect
 // handshakes while the voice server restarts. POST /_control/voice-discovery?off makes the voice
@@ -271,6 +273,13 @@
 // the next join ask for an hCaptcha, as the QR ticket's does, and POST
 // /_control/invite-form makes it answer that the server has a form to fill
 // in first.
+// GET /guilds/{id}/onboarding returns a server's onboarding prompts and
+// POST/PUT /guilds/{id}/onboarding-responses records Alice's answers and
+// dispatches GUILD_MEMBER_UPDATE with COMPLETED_ONBOARDING; GET
+// /_control/onboarding-responses lists them. GET
+// /guilds/{id}/member-verification returns the rules form and PUT
+// /guilds/{id}/requests/@me records the submission and clears `pending` via
+// GUILD_MEMBER_UPDATE; GET /_control/member-verifications lists them.
 // Authorizing Alien App from its link previews and authorizes the same
 // way: GET /oauth2/authorize shows it, POST /oauth2/authorize makes it and
 // answers the `location` to go to next, and GET
@@ -2120,6 +2129,10 @@ const polls: unknown[] = [];
 const reactorRemovals: string[] = [];
 /** Each search of a channel's threads, as GET /_control/thread-searches lists them. */
 const threadSearches: string[] = [];
+/** Onboarding responses submitted by Alice, as GET /_control/onboarding-responses lists them. */
+const onboardingResponses: unknown[] = [];
+/** Membership verification forms submitted by Alice, as GET /_control/member-verifications lists them. */
+const memberVerifications: unknown[] = [];
 /** Each time Alice joined or left a thread, as GET /_control/thread-members
  *  lists them: the method, then the `location` Discord's client sends. */
 const threadMemberRequests: string[] = [];
@@ -6146,6 +6159,76 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     return json(incidents() ?? {});
   }
 
+  // Server onboarding prompts and membership verification (rules screening).
+  if ((m = path.match(/^\/guilds\/(\d+)\/onboarding$/)) && method === "GET") {
+    if (m[1] !== GUILD) return notFound("Unknown Guild", 10004);
+    return json({
+      guild_id: GUILD,
+      enabled: true,
+      default_channel_ids: [GENERAL],
+      prompts: [
+        {
+          id: "9001",
+          type: 0,
+          title: "Which system do you use?",
+          single_select: false,
+          required: false,
+          in_onboarding: true,
+          options: [
+            { id: "9011", title: "Windows", description: "", emoji: { id: null, name: "🪟" }, role_ids: [], channel_ids: [] },
+            { id: "9012", title: "Linux", description: "", emoji: { id: null, name: "🐧" }, role_ids: [], channel_ids: [] },
+          ],
+        },
+      ],
+    });
+  }
+  if ((m = path.match(/^\/guilds\/(\d+)\/onboarding-responses$/)) && (method === "POST" || method === "PUT")) {
+    if (m[1] !== GUILD) return notFound("Unknown Guild", 10004);
+    const body: any = await req.json().catch(() => ({}));
+    onboardingResponses.push({ method, ...body });
+    dispatch("GUILD_MEMBER_UPDATE", {
+      guild_id: GUILD,
+      user: users.alice,
+      roles: [...(memberRoles.get(ALICE) ?? [])],
+      pending: false,
+      flags: 2,
+    });
+    return json({
+      guild_id: GUILD,
+      onboarding_responses: body.onboarding_responses ?? [],
+      onboarding_prompts_seen: body.onboarding_prompts_seen ?? {},
+      onboarding_responses_seen: body.onboarding_responses_seen ?? {},
+    });
+  }
+  if ((m = path.match(/^\/guilds\/(\d+)\/member-verification$/)) && method === "GET") {
+    if (m[1] !== GUILD) return notFound("Unknown Guild", 10004);
+    return json({
+      version: "2026-01-01T00:00:00.000000+00:00",
+      description: "Read the rules before chatting.",
+      form_fields: [
+        {
+          field_type: "TERMS",
+          label: "Read and agree to the server rules",
+          required: true,
+          values: ["Be respectful.", "Keep channels on topic."],
+        },
+      ],
+    });
+  }
+  if ((m = path.match(/^\/guilds\/(\d+)\/requests\/@me$/)) && method === "PUT") {
+    if (m[1] !== GUILD) return notFound("Unknown Guild", 10004);
+    const body: any = await req.json().catch(() => ({}));
+    memberVerifications.push(body);
+    dispatch("GUILD_MEMBER_UPDATE", {
+      guild_id: GUILD,
+      user: users.alice,
+      roles: [...(memberRoles.get(ALICE) ?? [])],
+      pending: false,
+      flags: 2,
+    });
+    return json({ guild_id: GUILD, application_status: "APPROVED" });
+  }
+
   // Discord's default sticker packs, which its client offers beside a
   // server's own; the CDN serves their stickers like any other.
   if (method === "GET" && path === "/sticker-packs") return json(STICKER_PACKS);
@@ -6422,6 +6505,53 @@ async function api(req: Request, path: string, origin: string): Promise<Response
   }
 
   if (method === "GET" && path === "/soundboard-default-sounds") return json(DEFAULT_SOUNDS);
+
+  if (method === "GET" && (m = path.match(/^\/guilds\/(\d+)\/soundboard-sounds$/))) {
+    const items = m[1] === GUILD
+      ? serverSounds.map((sound) => ({
+          ...sound,
+          user: Object.values(users).find((u) => u.id === sound.user_id) ?? users.alice,
+        }))
+      : [];
+    return json({ items });
+  }
+  if (method === "POST" && (m = path.match(/^\/guilds\/(\d+)\/soundboard-sounds$/))) {
+    const body: any = await req.json();
+    const added: SoundboardSound = {
+      sound_id: String(1400000000000000400n + BigInt(serverSounds.length)),
+      name: String(body.name ?? "Sound"),
+      volume: typeof body.volume === "number" ? body.volume : 1,
+      emoji_id: body.emoji_id ?? null,
+      emoji_name: body.emoji_name ?? null,
+      guild_id: m[1]!,
+      user_id: ALICE,
+      available: true,
+    };
+    if (m[1] === GUILD) serverSounds.push(added);
+    dispatch("GUILD_SOUNDBOARD_SOUND_CREATE", added);
+    return json({ ...added, user: users.alice }, 201);
+  }
+  if (method === "PATCH" && (m = path.match(/^\/guilds\/(\d+)\/soundboard-sounds\/(\d+)$/))) {
+    const body: any = await req.json();
+    const found = serverSounds.find((sound) => sound.sound_id === m![2] && sound.guild_id === m![1]);
+    if (!found) return notFound("Unknown Sound", 10097);
+    if (typeof body.name === "string") found.name = body.name;
+    if (typeof body.volume === "number") found.volume = body.volume;
+    if ("emoji_id" in body) found.emoji_id = body.emoji_id;
+    if ("emoji_name" in body) found.emoji_name = body.emoji_name;
+    dispatch("GUILD_SOUNDBOARD_SOUND_UPDATE", found);
+    return json({
+      ...found,
+      user: Object.values(users).find((u) => u.id === found.user_id) ?? users.alice,
+    });
+  }
+  if (method === "DELETE" && (m = path.match(/^\/guilds\/(\d+)\/soundboard-sounds\/(\d+)$/))) {
+    const index = serverSounds.findIndex((sound) => sound.sound_id === m![2] && sound.guild_id === m![1]);
+    if (index === -1) return notFound("Unknown Sound", 10097);
+    serverSounds.splice(index, 1);
+    dispatch("GUILD_SOUNDBOARD_SOUND_DELETE", { guild_id: m[1], sound_id: m[2] });
+    return new Response(null, { status: 204 });
+  }
 
   // Playing a sound: only in the call Alice is in, neither deafened nor
   // muted by the server; a server's sound only in its own channels, unless
@@ -7063,12 +7193,20 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     }
     const archived = url.searchParams.get("archived");
     const words = (url.searchParams.get("name") ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+    // A forum's tags come joined by commas in one `tag`, as Discord's client
+    // sends them, kept by some of them or all as `tag_setting` says.
+    const tags = (url.searchParams.get("tag") ?? "").split(",").filter(Boolean);
+    const matchAll = url.searchParams.get("tag_setting") === "match_all";
     const limit = Math.min(25, Math.max(1, Number(url.searchParams.get("limit") ?? 25)));
     const offset = Number(url.searchParams.get("offset") ?? 0);
     const found = [...threads.values()]
       .filter((thread) => thread.parent === parent && visibleThread(thread))
       .filter((thread) => archived === null || thread.archived === (archived === "true"))
       .filter((thread) => words.every((word) => thread.name.toLowerCase().includes(word)))
+      .filter((thread) => {
+        const has = (tag: string) => (thread.tags ?? []).includes(tag);
+        return tags.length === 0 || (matchAll ? tags.every(has) : tags.some(has));
+      })
       .sort((a, b) => (threadActivity(b) > threadActivity(a) ? 1 : -1));
     const page = found.slice(offset, offset + limit);
     return json({
@@ -9397,6 +9535,17 @@ const server = Bun.serve<SocketData>({
       const spoke = calls.filter((ws) => bobSpeaks(ws)).length;
       return new Response(`Bob speaks in ${spoke} call(s)\n`, { status: spoke ? 200 : 409 });
     }
+    if (req.method === "POST" && path === "/_control/voice-clients") {
+      // Someone the gateway hasn't reported connects to Alice's calls, as
+      // the voice server says with op 11, or with ?left leaves, op 13.
+      const user = url.searchParams.get("user") ?? "";
+      const left = url.searchParams.has("left");
+      const calls = [...voiceSockets].filter((ws) => !ws.data.stream && ws.data.callKey);
+      for (const ws of calls) {
+        ws.send(JSON.stringify(left ? { op: 13, d: { user_id: user } } : { op: 11, d: { user_ids: [user] } }));
+      }
+      return new Response(`told ${calls.length} call(s)\n`, { status: calls.length ? 200 : 409 });
+    }
     if (req.method === "POST" && path === "/_control/voice-link") {
       voiceLink.ping = Number(url.searchParams.get("ping") ?? 0);
       voiceLink.loss = Number(url.searchParams.get("loss") ?? 0);
@@ -9827,6 +9976,12 @@ const server = Bun.serve<SocketData>({
     }
     if (req.method === "GET" && path === "/_control/thread-searches") {
       return Response.json(threadSearches);
+    }
+    if (req.method === "GET" && path === "/_control/onboarding-responses") {
+      return Response.json(onboardingResponses);
+    }
+    if (req.method === "GET" && path === "/_control/member-verifications") {
+      return Response.json(memberVerifications);
     }
     if (req.method === "GET" && path === "/_control/thread-creates") {
       return Response.json(threadCreates);
