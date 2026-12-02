@@ -42,10 +42,13 @@ impl<'a> super::View<'a> {
             None if self.cx.layout.dm_search_switcher => {
                 let (ground, hint) = (theme.field, theme.muted);
                 button(
-                    text("Find or start a conversation")
-                        .size(13)
-                        .color(hint)
-                        .wrapping(text::Wrapping::None),
+                    text(crate::i18n::tr!(
+                        self.cx.i18n,
+                        "Find or start a conversation"
+                    ))
+                    .size(13)
+                    .color(hint)
+                    .wrapping(text::Wrapping::None),
                 )
                 .padding([8, 10])
                 .width(Length::Fill)
@@ -61,20 +64,23 @@ impl<'a> super::View<'a> {
             None => {
                 let (ground, ink, hint, selection) =
                     (theme.field, theme.text, theme.muted, theme.selection);
-                text_input("Find a conversation", &self.s.filter)
-                    .id(FILTER)
-                    .on_input(|filter| Message::Side(Event::Filter(filter)))
-                    .size(13)
-                    .padding([8, 10])
-                    .style(move |_, _| text_input::Style {
-                        background: ground.into(),
-                        border: crate::style::round(6),
-                        icon: ink,
-                        placeholder: hint,
-                        value: ink,
-                        selection,
-                    })
-                    .into()
+                text_input(
+                    crate::i18n::tr!(self.cx.i18n, "Find a conversation"),
+                    &self.s.filter,
+                )
+                .id(FILTER)
+                .on_input(|filter| Message::Side(Event::Filter(filter)))
+                .size(13)
+                .padding([8, 10])
+                .style(move |_, _| text_input::Style {
+                    background: ground.into(),
+                    border: crate::style::round(6),
+                    icon: ink,
+                    placeholder: hint,
+                    value: ink,
+                    selection,
+                })
+                .into()
             }
             // As Slint: a server whose name opens no menu has it as a plain
             // title, 16 px bold in the window's face.
@@ -102,7 +108,7 @@ impl<'a> super::View<'a> {
                             .look
                             .icon_button(
                                 Icon::UserPlus,
-                                "Invite people",
+                                crate::i18n::tr!(self.cx.i18n, "Invite people"),
                                 Message::Side(Event::Invite),
                             )
                             .size(INVITE, 20)
@@ -211,11 +217,13 @@ impl<'a> super::View<'a> {
         // Where the pill is narrow, "Boost Goal" stays whole: the count
         // drops "Boosts" first, then the chevron goes, and only then is
         // the goal cut.
+        let goal_label = crate::i18n::tr!(self.cx.i18n, "Boost Goal");
+        let boosts_label = crate::i18n::tr!(self.cx.i18n, "Boosts");
         let words = iced::widget::responsive(move |size| {
             let room = size.width - 2.0 * BOOST_PAD;
             let measure = |words: &str, font, size| crate::elide::natural_width(words, size, font);
-            let goal = measure("Boost Goal", goal_font, 14.0);
-            let long = format!("{boosts}/{BOOST_GOAL} Boosts");
+            let goal = measure(goal_label, goal_font, 14.0);
+            let long = format!("{boosts}/{BOOST_GOAL} {boosts_label}");
             let short = format!("{boosts}/{BOOST_GOAL}");
             let fits = |count: &str, chevron: bool| {
                 goal + BOOST_GAP
@@ -231,7 +239,7 @@ impl<'a> super::View<'a> {
                 (short, false)
             };
             let mut line = row![
-                elide("Boost Goal").size(14.0).font(goal_font).color(ink),
+                elide(goal_label).size(14.0).font(goal_font).color(ink),
                 text(count)
                     .size(count_size)
                     .font(count_font)

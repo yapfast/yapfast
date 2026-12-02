@@ -64,14 +64,17 @@ impl<'a> Page<'a> {
             Tab::Create => self.create_tab(),
             Tab::Marketplace | Tab::AddFromUrl => settings
                 .marketplace
-                .view(self.cx.look, self.cx.themes)
+                .view(self.cx.look, self.cx.themes, self.cx.i18n)
                 .map(marketplace_message),
         };
         let mut parts = vec![
-            form::title(theme, "Themes"),
+            form::title(theme, crate::i18n::tr!(self.cx.i18n, "Themes")),
             form::note(
                 theme,
-                "Themes restyle Yapfast: its colours, fonts, shapes, art and sounds. A theme is data, never code, and you see what one changes before it's installed.",
+                crate::i18n::tr!(
+                    self.cx.i18n,
+                    "Themes restyle Yapfast: its colours, fonts, shapes, art and sounds. A theme is data, never code, and you see what one changes before it's installed."
+                ),
             ),
             self.theme_tabs(),
         ];
@@ -108,10 +111,16 @@ impl<'a> Page<'a> {
             self.s.marketplace.tab
         };
         let tabs = [
-            ("Installed", Tab::Installed),
-            ("Marketplace", Tab::Marketplace),
-            ("Add from URL", Tab::AddFromUrl),
-            ("Create", Tab::Create),
+            (crate::i18n::tr!(self.cx.i18n, "Installed"), Tab::Installed),
+            (
+                crate::i18n::tr!(self.cx.i18n, "Marketplace"),
+                Tab::Marketplace,
+            ),
+            (
+                crate::i18n::tr!(self.cx.i18n, "Add from URL"),
+                Tab::AddFromUrl,
+            ),
+            (crate::i18n::tr!(self.cx.i18n, "Create"), Tab::Create),
         ];
         let focused = tabs
             .iter()
@@ -169,26 +178,26 @@ impl<'a> Page<'a> {
                 self.cx.look,
                 Icon::Brush,
                 theme.muted,
-                "No themes yet",
-                Some("Find one in the Marketplace, add one from its GitHub repository, or make your own in Create.".into()),
+                crate::i18n::tr!(self.cx.i18n, "No themes yet"),
+                Some(crate::i18n::tr!(self.cx.i18n, "Find one in the Marketplace, add one from its GitHub repository, or make your own in Create.").into()),
                 vec![
                     action(
                         theme,
-                        "Browse the Marketplace",
+                        crate::i18n::tr!(self.cx.i18n, "Browse the Marketplace"),
                         Kind::Primary,
                         Some(theme_message(Event::Tab(Tab::Marketplace))),
                     )
                     .into(),
                     action(
                         theme,
-                        "Add from URL",
+                        crate::i18n::tr!(self.cx.i18n, "Add from URL"),
                         Kind::Plain,
                         Some(theme_message(Event::Tab(Tab::AddFromUrl))),
                     )
                     .into(),
                     action(
                         theme,
-                        "Create",
+                        crate::i18n::tr!(self.cx.i18n, "Create"),
                         Kind::Plain,
                         Some(theme_message(Event::Tab(Tab::Create))),
                     )
@@ -215,10 +224,16 @@ impl<'a> Page<'a> {
     fn installed_themes(self) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let cards = self.s.marketplace.gallery;
-        let mut header = row![container(form::heading(theme, "INSTALLED")).width(Length::Fill)]
-            .spacing(8)
-            .height(28)
-            .align_y(Alignment::Center);
+        let mut header = row![
+            container(form::heading(
+                theme,
+                crate::i18n::tr!(self.cx.i18n, "INSTALLED")
+            ))
+            .width(Length::Fill)
+        ]
+        .spacing(8)
+        .height(28)
+        .align_y(Alignment::Center);
         if let Some((_, name)) = self.cx.themes.previous() {
             header = header.push(
                 self.ring(
@@ -488,6 +503,7 @@ impl<'a> Page<'a> {
     fn cost(self, installed: &'a Installed) -> Element<'a, Message> {
         theme_marketplace::cost_line(
             self.cx.look,
+            self.cx.i18n,
             &installed.cost,
             &installed.notes,
             self.s.marketplace.cost_details.contains(&installed.id),
@@ -510,7 +526,7 @@ impl<'a> Page<'a> {
         if self.on_trial(installed) {
             return action(
                 theme,
-                "Keep",
+                crate::i18n::tr!(self.cx.i18n, "Keep"),
                 Kind::Primary,
                 Some(Message::ThemeTrial(true)),
             )
@@ -520,7 +536,7 @@ impl<'a> Page<'a> {
         if self.applied(installed) {
             action(
                 theme,
-                "Turn off theme",
+                crate::i18n::tr!(self.cx.i18n, "Turn off theme"),
                 Kind::Plain,
                 Some(theme_message(Event::TurnOff)),
             )
@@ -529,7 +545,7 @@ impl<'a> Page<'a> {
         } else {
             action(
                 theme,
-                "Apply",
+                crate::i18n::tr!(self.cx.i18n, "Apply"),
                 Kind::Primary,
                 Some(theme_message(Event::Choose(installed.id.clone()))),
             )
@@ -652,10 +668,16 @@ impl<'a> Page<'a> {
             );
         }
         form::group([
-            form::heading(theme, "THEMES THAT COULDN'T BE OPENED"),
+            form::heading(
+                theme,
+                crate::i18n::tr!(self.cx.i18n, "THEMES THAT COULDN'T BE OPENED"),
+            ),
             form::note(
                 theme,
-                "They stay installed, but Yapfast won't use files it can't check.",
+                crate::i18n::tr!(
+                    self.cx.i18n,
+                    "They stay installed, but Yapfast won't use files it can't check."
+                ),
             ),
             rows.into(),
         ])
@@ -671,15 +693,21 @@ impl<'a> Page<'a> {
             .custom
             .iter()
             .any(|custom| self.cx.themes.chosen_id() == custom.id);
-        let mut header = row![container(form::heading(theme, "YOUR THEMES")).width(Length::Fill)]
-            .spacing(8)
-            .height(28)
-            .align_y(Alignment::Center);
+        let mut header = row![
+            container(form::heading(
+                theme,
+                crate::i18n::tr!(self.cx.i18n, "YOUR THEMES")
+            ))
+            .width(Length::Fill)
+        ]
+        .spacing(8)
+        .height(28)
+        .align_y(Alignment::Center);
         if own_applied {
             header = header.push(
                 action(
                     theme,
-                    "Turn off theme",
+                    crate::i18n::tr!(self.cx.i18n, "Turn off theme"),
                     Kind::Plain,
                     Some(theme_message(Event::TurnOff)),
                 )
@@ -689,7 +717,7 @@ impl<'a> Page<'a> {
         header = header.push(
             action(
                 theme,
-                "New theme",
+                crate::i18n::tr!(self.cx.i18n, "New theme"),
                 Kind::Ghost,
                 Some(theme_message(Event::Creator(theme_creator::Event::Open))),
             )
@@ -711,13 +739,13 @@ impl<'a> Page<'a> {
             self.cx.look,
             Icon::Palette,
             theme.accent_text(),
-            "Make a theme of your own",
-            Some("Pick a colour or a picture and Yapfast works out the rest, keeping text readable. Then shape it: message style, corners, fonts, glass. It's saved with your themes, and Export makes it a package you can share.".into()),
+            crate::i18n::tr!(self.cx.i18n, "Make a theme of your own"),
+            Some(crate::i18n::tr!(self.cx.i18n, "Pick a colour or a picture and Yapfast works out the rest, keeping text readable. Then shape it: message style, corners, fonts, glass. It's saved with your themes, and Export makes it a package you can share.").into()),
             vec![self.ring(
                 Spot::NewTheme,
                 action(
                     theme,
-                    "New theme",
+                    crate::i18n::tr!(self.cx.i18n, "New theme"),
                     Kind::Primary,
                     Some(theme_message(Event::Creator(theme_creator::Event::Open))),
                 )
@@ -730,8 +758,14 @@ impl<'a> Page<'a> {
         )];
         if !self.cx.themes.custom.is_empty() {
             parts.push(form::group([
-                form::heading(theme, "YOUR THEMES"),
-                form::note(theme, "Click one to show it, or its pencil to edit it."),
+                form::heading(theme, crate::i18n::tr!(self.cx.i18n, "YOUR THEMES")),
+                form::note(
+                    theme,
+                    crate::i18n::tr!(
+                        self.cx.i18n,
+                        "Click one to show it, or its pencil to edit it."
+                    ),
+                ),
                 self.theme_tiles(false),
             ]));
         }
@@ -760,7 +794,7 @@ impl<'a> Page<'a> {
         if let Some(phrase) = self.cx.themes.content_phrase(id) {
             let on = self.cx.layout.theme_content.contains(id);
             parts.push(form::group([
-                form::heading(theme, "PEOPLE'S CONTENT"),
+                form::heading(theme, crate::i18n::tr!(self.cx.i18n, "PEOPLE'S CONTENT")),
                 switch(
                     "Let the theme style people's profiles and media",
                     on,
@@ -776,7 +810,10 @@ impl<'a> Page<'a> {
             && (notifications || interface)
         {
             let prefs = self.cx.themes.sound_prefs(id).unwrap_or_default();
-            let mut sounds = vec![form::heading(theme, "SOUNDS")];
+            let mut sounds = vec![form::heading(
+                theme,
+                crate::i18n::tr!(self.cx.i18n, "SOUNDS"),
+            )];
             if notifications {
                 sounds.push(
                     switch(
@@ -843,7 +880,7 @@ impl<'a> Page<'a> {
                     .wrapping(text::Wrapping::None),
                 form::note(
                     theme,
-                    "Settings of the theme that's applied. They're kept if you switch away and come back.",
+                    crate::i18n::tr!(self.cx.i18n, "Settings of the theme that's applied. They're kept if you switch away and come back."),
                 ),
             ]
             .spacing(2)
@@ -856,7 +893,11 @@ impl<'a> Page<'a> {
     /// THEME OPTIONS: the applied package's switches, choices and sliders.
     pub(super) fn theme_options(self, installed: &'a Installed) -> Option<Element<'a, Message>> {
         let theme = self.cx.look.theme;
-        let mut rows = column![form::heading(theme, "THEME OPTIONS")].spacing(8);
+        let mut rows = column![form::heading(
+            theme,
+            crate::i18n::tr!(self.cx.i18n, "THEME OPTIONS")
+        )]
+        .spacing(8);
         let mut any = false;
         for option in &installed.options {
             if !option.active(&installed.options, &installed.choices) {
@@ -924,43 +965,56 @@ impl<'a> Page<'a> {
         let theme = self.cx.look.theme;
         let performance = self.cx.layout.theme_performance.index() as usize;
         let said = match performance {
-            0 => "Everything an installed theme has: every animation, at the rate it asks for.",
+            0 => crate::i18n::tr!(
+                self.cx.i18n,
+                "Everything an installed theme has: every animation, at the rate it asks for."
+            ),
             1 => {
-                "Heavy animations stay still, the rest run at up to 30 frames a second and pause while Yapfast isn't focused."
+                crate::i18n::tr!(
+                    self.cx.i18n,
+                    "Heavy animations stay still, the rest run at up to 30 frames a second and pause while Yapfast isn't focused."
+                )
             }
-            _ => "Colours, fonts, shapes and spacing only: no theme animation, effect or motion.",
+            _ => crate::i18n::tr!(
+                self.cx.i18n,
+                "Colours, fonts, shapes and spacing only: no theme animation, effect or motion."
+            ),
         };
         column![
             form::rule(theme),
             form::group([
-                form::heading(theme, "PERFORMANCE"),
-                controls::choices(theme, &["Full", "Balanced", "Light"], performance, |index| {
+                form::heading(theme, crate::i18n::tr!(self.cx.i18n, "PERFORMANCE")),
+                controls::choices(theme, &[
+crate::i18n::tr!(self.cx.i18n, "Full"),
+crate::i18n::tr!(self.cx.i18n, "Balanced"),
+crate::i18n::tr!(self.cx.i18n, "Light"),
+], performance, |index| {
                     theme_message(Event::Performance(index as i32))
                 }),
                 form::note(theme, said),
             ]),
             column![
-                form::heading(theme, "MOTION"),
+                form::heading(theme, crate::i18n::tr!(self.cx.i18n, "MOTION")),
                 switch(
-                    "Reduce motion",
+                    crate::i18n::tr!(self.cx.i18n, "Reduce motion"),
                     self.cx.layout.reduced_motion(),
                     Some(theme_message(Event::ReduceMotion(
                         !self.cx.layout.reduced_motion(),
                     ))),
                 )
                 .description(
-                    "Themes' animations, text effects and hover motion stay still, whatever Performance is set to, and GIFs, emoji and stickers stop playing. Accessibility has it too.",
+                    crate::i18n::tr!(self.cx.i18n, "Themes' animations, text effects and hover motion stay still, whatever Performance is set to, and GIFs, emoji and stickers stop playing. Accessibility has it too."),
                 )
                 .view(self.cx.look),
                 switch(
-                    "Transitions between channels",
+                    crate::i18n::tr!(self.cx.i18n, "Transitions between channels"),
                     self.cx.layout.theme_transitions,
                     Some(theme_message(Event::ThemeTransitions(
                         !self.cx.layout.theme_transitions,
                     ))),
                 )
                 .description(
-                    "A theme's fade or dissolve when you change channel or server, at Full. Off, a channel shows at once.",
+                    crate::i18n::tr!(self.cx.i18n, "A theme's fade or dissolve when you change channel or server, at Full. Off, a channel shows at once."),
                 )
                 .view(self.cx.look),
             ]
@@ -991,14 +1045,14 @@ pub fn trial_banner(cx: crate::ctx::Ctx<'_>) -> Option<Element<'_, Message>> {
             .wrapping(text::Wrapping::None),
             action(
                 theme,
-                "Revert",
+                crate::i18n::tr!(cx.i18n, "Revert"),
                 Kind::Plain,
                 Some(Message::ThemeTrial(false))
             )
             .small(),
             action(
                 theme,
-                "Keep",
+                crate::i18n::tr!(cx.i18n, "Keep"),
                 Kind::Primary,
                 Some(Message::ThemeTrial(true))
             )

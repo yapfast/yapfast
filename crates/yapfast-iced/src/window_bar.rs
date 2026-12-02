@@ -1254,7 +1254,7 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
     let place = if !workspace {
         "Yapfast".to_owned()
     } else if app.sidebar.header.server.is_none() {
-        "Direct Messages".to_owned()
+        crate::i18n::tr!(app.i18n, "Direct Messages").to_owned()
     } else {
         app.sidebar.header.name.clone()
     };
@@ -1269,7 +1269,11 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
     let friends = workspace
         && app.sidebar.header.server.is_none()
         && crate::friends::dm_screen(app) == Some(DmScreen::Friends);
-    let place = if friends { "Friends".to_owned() } else { place };
+    let place = if friends {
+        crate::i18n::tr!(app.i18n, "Friends").to_owned()
+    } else {
+        place
+    };
     let middle = row![
         app.look()
             .glyph(
@@ -1288,7 +1292,7 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
         bar_button(
             app,
             Icon::ArrowLeft,
-            "Back",
+            crate::i18n::tr!(app.i18n, "Back"),
             back.then_some(Event::Back),
             false,
             BarSize::Arrow
@@ -1296,7 +1300,7 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
         bar_button(
             app,
             Icon::ArrowRight,
-            "Forward",
+            crate::i18n::tr!(app.i18n, "Forward"),
             forward.then_some(Event::Forward),
             false,
             BarSize::Arrow
@@ -1314,7 +1318,7 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
                 bar_button(
                     app,
                     Icon::Inbox,
-                    "Inbox",
+                    crate::i18n::tr!(app.i18n, "Inbox"),
                     Some(Event::Inbox),
                     app.inbox.is_some(),
                     BarSize::Tool
@@ -1322,7 +1326,7 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
                 bar_button(
                     app,
                     Icon::Help,
-                    "Help",
+                    crate::i18n::tr!(app.i18n, "Help"),
                     Some(Event::Help),
                     false,
                     BarSize::Tool
@@ -1450,7 +1454,7 @@ impl BarSize {
 fn bar_button<'a>(
     app: &'a App,
     icon: Icon,
-    label: &'static str,
+    label: &'a str,
     event: Option<Event>,
     active: bool,
     size: BarSize,
@@ -1648,7 +1652,7 @@ pub fn inbox_shown(app: &App) -> bool {
 /// something waiting and their unread messages (`unreads.rs`); Mentions
 /// its pings' own messages under a filter, a click jumping to the message,
 /// and the rooms with mentions but no message kept below.
-pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
+pub fn inbox_view<'a>(app: &'a App) -> Option<Element<'a, Message>> {
     let inbox = app.inbox.as_ref()?;
     if !inbox_shown(app) {
         return None;
@@ -1658,7 +1662,7 @@ pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
     let look = app.look();
     // Discord's tab bar ("top", "brand"): each tab an equal share, its
     // label over a 2 px underline in the accent while it's chosen.
-    let tab = |label: &'static str, which: Tab| -> Element<'_, Message> {
+    let tab = |label: &'a str, which: Tab| -> Element<'a, Message> {
         let selected = inbox.tab == which;
         let underline = if selected {
             theme.accent
@@ -1696,14 +1700,14 @@ pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
         Tab::Unreads => look
             .icon_button(
                 Icon::CheckDouble,
-                crate::unreads::MARK_ALL,
+                app.i18n.text(crate::unreads::MARK_ALL),
                 (!inbox.blocks.is_empty()).then_some(Message::Bar(Event::InboxMarkAll(None))),
             )
             .size(FILTER_BUTTON, 18),
         Tab::Mentions => look
             .icon_button(
                 Icon::FiltersHorizontal,
-                "Filter",
+                crate::i18n::tr!(app.i18n, "Filter"),
                 Message::Bar(Event::MentionsFilter),
             )
             .size(FILTER_BUTTON, 18),
@@ -1712,7 +1716,7 @@ pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
     let friends = look
         .icon_button(
             Icon::Users,
-            "View Friend Requests",
+            crate::i18n::tr!(app.i18n, "View Friend Requests"),
             Message::Bar(Event::InboxFriendRequests),
         )
         .size(FILTER_BUTTON, 16);
@@ -1730,7 +1734,7 @@ pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
     let head = column![
         row![
             look.glyph(Icon::Inbox, 20, theme.text),
-            text("Inbox")
+            text(crate::i18n::tr!(app.i18n, "Inbox"))
                 .size(16)
                 .font(theme.font("headings", BOLD))
                 .color(theme.text),
@@ -1740,7 +1744,11 @@ pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
         .spacing(8)
         .height(TITLE_ROW)
         .align_y(Alignment::Center),
-        row![tab("Unreads", Tab::Unreads), tab("Mentions", Tab::Mentions)].spacing(4),
+        row![
+            tab(crate::i18n::tr!(app.i18n, "Unreads"), Tab::Unreads),
+            tab(crate::i18n::tr!(app.i18n, "Mentions"), Tab::Mentions)
+        ]
+        .spacing(4),
     ]
     .spacing(16)
     .padding(iced::Padding {
@@ -1773,14 +1781,20 @@ pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
         if inbox.mentions.is_empty() && inbox.more.is_empty() {
             // As Discord's tab says it with nothing to list.
             column![
-                text("You made it through everything!")
-                    .size(16)
-                    .font(BOLD)
-                    .color(theme.text),
-                text("Whenever someone mentions you it will be saved here for 7 days.")
-                    .size(14)
-                    .color(theme.muted)
-                    .align_x(Alignment::Center),
+                text(crate::i18n::tr!(
+                    app.i18n,
+                    "You made it through everything!"
+                ))
+                .size(16)
+                .font(BOLD)
+                .color(theme.text),
+                text(crate::i18n::tr!(
+                    app.i18n,
+                    "Whenever someone mentions you it will be saved here for 7 days."
+                ))
+                .size(14)
+                .color(theme.muted)
+                .align_x(Alignment::Center),
             ]
             .spacing(8)
             .padding(iced::Padding {
@@ -1799,7 +1813,7 @@ pub fn inbox_view(app: &App) -> Option<Element<'_, Message>> {
             }
             if !inbox.more.is_empty() {
                 list = list.push(
-                    text("More channels with mentions")
+                    text(crate::i18n::tr!(app.i18n, "More channels with mentions"))
                         .size(12)
                         .color(theme.muted),
                 );

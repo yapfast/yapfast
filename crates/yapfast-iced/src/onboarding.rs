@@ -105,7 +105,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
                     .size(15)
                     .font(SEMIBOLD)
                     .color(theme.secondary),
-                text("Loading server onboarding...")
+                text(crate::i18n::tr!(ctx.i18n, "Loading server onboarding..."))
                     .size(18)
                     .font(BOLD)
                     .color(theme.text),
@@ -120,7 +120,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
         let error = screen
             .error
             .as_deref()
-            .unwrap_or("Nothing to complete right now.");
+            .unwrap_or(crate::i18n::tr!(ctx.i18n, "Nothing to complete right now."));
         column![
             text(screen.server_name.as_str())
                 .size(15)
@@ -130,13 +130,13 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
             row![
                 controls::action(
                     theme,
-                    "Retry",
+                    crate::i18n::tr!(ctx.i18n, "Retry"),
                     Kind::Primary,
                     Some(Message::Onboarding(Event::Retry)),
                 ),
                 controls::action(
                     theme,
-                    "Dismiss",
+                    crate::i18n::tr!(ctx.i18n, "Dismiss"),
                     Kind::Ghost,
                     Some(Message::Onboarding(Event::Dismiss)),
                 ),
@@ -181,7 +181,9 @@ fn prompt_view<'a>(
 ) -> Element<'a, Message> {
     let theme = ctx.look.theme;
     let total = screen.total_steps();
-    let step_label = format!("Question {} of {}", screen.step + 1, total);
+    let step_label = crate::i18n::tr!(ctx.i18n, "Question {current} of {total}")
+        .replace("{current}", &(screen.step + 1).to_string())
+        .replace("{total}", &total.to_string());
     let selected = screen.selected_for(&prompt.id);
 
     let mut option_cards: Vec<Element<'a, Message>> = Vec::with_capacity(prompt.options.len());
@@ -251,23 +253,27 @@ fn prompt_view<'a>(
         .vertical_spacing(10);
 
     let hint = if prompt.required && prompt.single_select {
-        "Required. Choose one."
+        crate::i18n::tr!(ctx.i18n, "Required. Choose one.")
     } else if prompt.required {
-        "Required. Choose at least one."
+        crate::i18n::tr!(ctx.i18n, "Required. Choose at least one.")
     } else if prompt.single_select {
-        "Choose one."
+        crate::i18n::tr!(ctx.i18n, "Choose one.")
     } else {
-        "Choose all that apply."
+        crate::i18n::tr!(ctx.i18n, "Choose all that apply.")
     };
 
     let primary_label = if screen.submitting {
-        "Saving..."
+        crate::i18n::tr!(ctx.i18n, "Saving...")
     } else if screen.is_last_step() {
-        if screen.editing { "Save" } else { "Finish" }
+        if screen.editing {
+            crate::i18n::tr!(ctx.i18n, "Save")
+        } else {
+            crate::i18n::tr!(ctx.i18n, "Finish")
+        }
     } else if selected.is_empty() && !prompt.required {
-        "Skip"
+        crate::i18n::tr!(ctx.i18n, "Skip")
     } else {
-        "Next"
+        crate::i18n::tr!(ctx.i18n, "Next")
     };
 
     let mut content = column![
@@ -297,14 +303,14 @@ fn prompt_view<'a>(
     if screen.step > 0 {
         footer = footer.push(controls::action(
             theme,
-            "Back",
+            crate::i18n::tr!(ctx.i18n, "Back"),
             Kind::Ghost,
             (!screen.submitting).then_some(Message::Onboarding(Event::Back)),
         ));
     } else {
         footer = footer.push(controls::action(
             theme,
-            "Dismiss",
+            crate::i18n::tr!(ctx.i18n, "Dismiss"),
             Kind::Ghost,
             (!screen.submitting).then_some(Message::Onboarding(Event::Dismiss)),
         ));
@@ -345,7 +351,7 @@ fn verification_view<'a>(
             .size(13)
             .font(SEMIBOLD)
             .color(theme.secondary),
-        text("Before you can talk here...")
+        text(crate::i18n::tr!(ctx.i18n, "Before you can talk here..."))
             .size(22)
             .font(BOLD)
             .color(theme.text),
@@ -383,10 +389,13 @@ fn verification_view<'a>(
                 let agree_row = button(
                     row![
                         ctx.look.checkbox(agreed, screen.submitting),
-                        text("I have read and agree to the rules")
-                            .size(14)
-                            .font(MEDIUM)
-                            .color(theme.text),
+                        text(crate::i18n::tr!(
+                            ctx.i18n,
+                            "I have read and agree to the rules"
+                        ))
+                        .size(14)
+                        .font(MEDIUM)
+                        .color(theme.text),
                     ]
                     .spacing(10)
                     .align_y(Alignment::Center),
@@ -413,7 +422,7 @@ fn verification_view<'a>(
                 let input = controls::field(
                     theme,
                     iced::widget::Id::unique(),
-                    "Write your answer...",
+                    crate::i18n::tr!(ctx.i18n, "Write your answer..."),
                     value,
                     false,
                     !screen.submitting,
@@ -487,14 +496,14 @@ fn verification_view<'a>(
     if screen.step > 0 {
         footer = footer.push(controls::action(
             theme,
-            "Back",
+            crate::i18n::tr!(ctx.i18n, "Back"),
             Kind::Ghost,
             (!screen.submitting).then_some(Message::Onboarding(Event::Back)),
         ));
     } else {
         footer = footer.push(controls::action(
             theme,
-            "Dismiss",
+            crate::i18n::tr!(ctx.i18n, "Dismiss"),
             Kind::Ghost,
             (!screen.submitting).then_some(Message::Onboarding(Event::Dismiss)),
         ));
@@ -504,9 +513,9 @@ fn verification_view<'a>(
         .push(controls::action(
             theme,
             if screen.submitting {
-                "Submitting..."
+                crate::i18n::tr!(ctx.i18n, "Submitting...")
             } else {
-                "Submit"
+                crate::i18n::tr!(ctx.i18n, "Submit")
             },
             Kind::Primary,
             screen
@@ -547,13 +556,19 @@ pub fn banner<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
     let raised = theme.surface_paint("raised");
     let (words, button_label) = if server.pending_verification {
         (
-            "You must complete a few more steps before you can talk in this server.",
-            "Complete",
+            crate::i18n::tr!(
+                ctx.i18n,
+                "You must complete a few more steps before you can talk in this server."
+            ),
+            crate::i18n::tr!(ctx.i18n, "Complete"),
         )
     } else {
         (
-            "Finish this server's onboarding questions to customize your channels and roles.",
-            "Start",
+            crate::i18n::tr!(
+                ctx.i18n,
+                "Finish this server's onboarding questions to customize your channels and roles."
+            ),
+            crate::i18n::tr!(ctx.i18n, "Start"),
         )
     };
     let note = container(

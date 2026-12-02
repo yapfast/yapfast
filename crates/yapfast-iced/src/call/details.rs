@@ -304,10 +304,10 @@ pub(super) fn link_card<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     };
     let mut card = column![].spacing(10).padding(16);
     if code.is_some() || streaming {
-        let tab = |label, tab| {
+        let tab = |label: &'static str, tab| {
             controls::tab(
                 controls::Tab {
-                    label,
+                    label: label.into(),
                     chosen: shown == tab,
                     ink: theme.text,
                     rest: theme.muted,
@@ -575,7 +575,7 @@ fn privacy_page<'a>(ctx: crate::ctx::Ctx<'a>, code: Vec<String>) -> Element<'a, 
     .small()
     .icon(ctx.look.icon(Icon::Copy, 16, crate::theme::rgb(theme.text)));
     column![
-        text("Voice Privacy Code")
+        text(crate::i18n::tr!(ctx.i18n, "Voice Privacy Code"))
             .size(15)
             .font(BOLD)
             .color(theme.text),

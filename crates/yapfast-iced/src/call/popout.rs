@@ -295,7 +295,7 @@ fn tile_view<'a>(app: &'a App, popout: &'a Popout, size: Size) -> Element<'a, Me
         Focus::OwnScreen => {
             let sharing = voice.sharing.as_ref();
             let live = sharing.is_some_and(|sharing| sharing.phase == SharePhase::Live);
-            let status = stage::share_status(voice);
+            let status = stage::share_status(voice, &app.i18n);
             let framed = stream(OWN_SCREEN);
             zooms = framed.is_some();
             let note = (!live && framed.is_some()).then_some(status);

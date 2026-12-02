@@ -130,11 +130,19 @@ pub(super) fn full_view<'a>(
     let mut tabs = row![].spacing(20).height(40);
     for entry in &look.tabs {
         let label = match entry {
-            Tab::Board => "Board",
-            Tab::Activity => "Activity",
-            Tab::Wishlist => "Wishlist",
-            Tab::Friends => look.friends_label.as_str(),
-            Tab::Servers => look.servers_label.as_str(),
+            Tab::Board => crate::i18n::tr!(ctx.i18n, "Board").into(),
+            Tab::Activity => crate::i18n::tr!(ctx.i18n, "Activity").into(),
+            Tab::Wishlist => crate::i18n::tr!(ctx.i18n, "Wishlist").into(),
+            Tab::Friends => super::look::mutual_label(
+                ctx.i18n,
+                false,
+                look.mutuals_known.then_some(look.profile().friends.len()),
+            ),
+            Tab::Servers => super::look::mutual_label(
+                ctx.i18n,
+                true,
+                look.mutuals_known.then_some(look.profile().servers.len()),
+            ),
         };
         let face = crate::controls::tab(
             crate::controls::Tab {
@@ -449,7 +457,7 @@ fn activity_tab<'a>(
     }
     if !profile.recent.is_empty() {
         list = list.push(
-            text("Recent activity")
+            text(crate::i18n::tr!(ctx.i18n, "Recent activity"))
                 .size(12)
                 .font(MEDIUM)
                 .color(inks.ink2),
@@ -483,15 +491,18 @@ fn activity_tab<'a>(
                 when = when.push(ctx.look.glyph(Icon::Gamepad, 12, inks.ink3));
             }
             when = when.push(
-                text(format!("{music}{}", time_ago(at)))
+                text(format!("{music}{}", time_ago(ctx.i18n, at)))
                     .size(12)
                     .color(inks.ink3),
             );
             if let Some(days) = entry.streak {
                 when = when.push(
-                    text(format!("\u{26a1} {days}x Streak"))
-                        .size(12)
-                        .color(inks.ink3),
+                    text(
+                        crate::i18n::tr!(ctx.i18n, "⚡ {days}x Streak")
+                            .replace("{days}", &days.to_string()),
+                    )
+                    .size(12)
+                    .color(inks.ink3),
                 );
             }
             lines = lines.push(when);
@@ -609,9 +620,12 @@ fn board_cards<'a>(
         }
         if !widget.lists_games {
             card = card.push(
-                text("This one only shows in Discord for now.")
-                    .size(12)
-                    .color(inks.ink3),
+                text(crate::i18n::tr!(
+                    ctx.i18n,
+                    "This one only shows in Discord for now."
+                ))
+                .size(12)
+                .color(inks.ink3),
             );
         }
         list = list.push(
@@ -712,13 +726,19 @@ pub(super) fn editor_tab_page<'a>(
     let profile = look.profile();
     let heading = |words: String| text(words).size(13).font(SEMIBOLD).color(inks.ink2);
     let soon = || {
-        text("Adding more from Yapfast is coming soon.")
-            .size(12)
-            .color(inks.ink3)
+        text(crate::i18n::tr!(
+            ctx.i18n,
+            "Adding more from Yapfast is coming soon."
+        ))
+        .size(12)
+        .color(inks.ink3)
     };
     let page = match tab {
         Tab::Activity => {
-            let mut list = column![heading("Current activity".to_owned())].spacing(10);
+            let mut list = column![heading(
+                crate::i18n::tr!(ctx.i18n, "Current activity").to_owned()
+            )]
+            .spacing(10);
             let voice = crate::profile::activity::voice_card(ctx, &profile.id, inks, false);
             if look.activities.is_empty() && voice.is_none() {
                 list = list.push(note(inks.ink3, "Nothing going on right now."));
@@ -744,7 +764,9 @@ pub(super) fn editor_tab_page<'a>(
                     if profile.widgets.is_empty() {
                         list = list.push(note(inks.ink2, "Nothing on your board yet."));
                     } else {
-                        list = list.push(heading("Your Widgets".to_owned()));
+                        list = list.push(heading(
+                            crate::i18n::tr!(ctx.i18n, "Your Widgets").to_owned(),
+                        ));
                     }
                     list = list.push(soon());
                 }

@@ -175,14 +175,14 @@ impl<'a> Page<'a> {
         // Discord's page: Custom Keybinds with Add a Keybind beside its
         // title, then Default Keybinds, the list's own shortcut first.
         let note = self.cx.keybinds.page_note().unwrap_or_else(|| {
-            "Keybinds mute, deafen or talk from any app. Add one, choose what it does, and record its keys.".to_owned()
+            crate::i18n::tr!(self.cx.i18n, "Keybinds mute, deafen or talk from any app. Add one, choose what it does, and record its keys.").to_owned()
         });
         let mut custom = column![
             form::beside(
-                form::title(theme, "Custom Keybinds"),
+                form::title(theme, crate::i18n::tr!(self.cx.i18n, "Custom Keybinds")),
                 action(
                     theme,
-                    "Add a Keybind",
+                    crate::i18n::tr!(self.cx.i18n, "Add a Keybind"),
                     Kind::Plain,
                     Some(keybind_message(Event::Add)),
                 ),
@@ -193,7 +193,7 @@ impl<'a> Page<'a> {
         if self.cx.layout.keybinds.is_empty() {
             custom = custom.push(form::note(
                 theme,
-                "You haven't added any custom keybinds yet.",
+                crate::i18n::tr!(self.cx.i18n, "You haven't added any custom keybinds yet."),
             ));
         }
         for (row, binding) in self.cx.layout.keybinds.iter().enumerate() {
@@ -202,8 +202,8 @@ impl<'a> Page<'a> {
         let defaults = &*crate::shortcuts::DEFAULTS;
         let help = &defaults.help;
         let heading = column![
-            form::title(theme, "Default Keybinds"),
-            shortcut_card(theme, [(help.0.as_str(), help.1.as_str())]),
+            form::title(theme, crate::i18n::tr!(self.cx.i18n, "Default Keybinds")),
+            shortcut_card(theme, [(help.0.as_str(), help.1.as_str())], self.cx.i18n),
         ]
         .spacing(24);
         let mut parts = column![custom, heading].spacing(40);
@@ -214,18 +214,24 @@ impl<'a> Page<'a> {
                 .map(|(label, keys)| (label.as_str(), keys.as_str()));
             let description = group.description.as_deref();
             let mut group = column![
-                text(group.heading.as_str())
+                text(self.cx.i18n.text(&group.heading))
                     .size(18)
                     .font(crate::fonts::SEMIBOLD)
                     .color(theme.text)
             ]
             .spacing(8);
             if let Some(description) = description {
-                group = group.push(text(description).size(13).color(theme.secondary));
+                group = group.push(
+                    text(self.cx.i18n.text(description))
+                        .size(13)
+                        .color(theme.secondary),
+                );
             }
-            group = group
-                .push(Space::new().height(8))
-                .push(shortcut_card(theme, shortcuts));
+            group = group.push(Space::new().height(8)).push(shortcut_card(
+                theme,
+                shortcuts,
+                self.cx.i18n,
+            ));
             parts = parts.push(group);
         }
         parts.width(Length::Fill).into()
@@ -380,15 +386,19 @@ impl<'a> Page<'a> {
 fn shortcut_card<'a>(
     theme: &Theme,
     shortcuts: impl IntoIterator<Item = (&'a str, &'a str)>,
+    i18n: &'a crate::i18n::I18n,
 ) -> Element<'a, Message> {
     let mut rows = column![];
     for (index, (label, keys)) in shortcuts.into_iter().enumerate() {
         if index > 0 {
             rows = rows.push(crate::controls::bar(theme.line, Length::Fill, 1));
         }
-        let mut chords = column![keycaps(theme, keys.split(" / ").next().unwrap_or(keys))]
-            .spacing(5)
-            .align_x(Alignment::End);
+        let mut chords = column![keycaps(
+            theme,
+            i18n.text(keys.split(" / ").next().unwrap_or(keys))
+        )]
+        .spacing(5)
+        .align_x(Alignment::End);
         if let Some((first, second)) = keys.split_once(" / ") {
             // "Ctrl + Alt + Up / Down" shows the modifiers on both lines.
             let alternative = first.rsplit_once(" + ").map_or_else(
@@ -400,7 +410,7 @@ fn shortcut_card<'a>(
         rows = rows.push(
             container(
                 row![
-                    text(label)
+                    text(i18n.text(label))
                         .size(15)
                         .color(theme.secondary)
                         .width(Length::Fill),

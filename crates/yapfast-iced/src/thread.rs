@@ -244,12 +244,12 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             )
         }
         Event::Send => send_aside(app),
-        Event::Attach => attach_aside(),
+        Event::Attach => attach_aside(app),
         Event::AttachFirst => {
             // Cancelled, the field takes the keys again all the same.
             let chosen =
                 |files| Message::Write(Write::Uploads(crate::uploads::Event::ChosenFirst(files)));
-            crate::uploads::pick_files(chosen, chosen(Vec::new()))
+            crate::uploads::pick_files(&app.i18n, chosen, chosen(Vec::new()))
         }
         Event::CancelReply => {
             app.client.dispatch(Action::CancelAsideCompose);
@@ -631,10 +631,10 @@ fn send_aside(app: &mut App) -> Task<Message> {
     Task::batch([app.sync(), to_end])
 }
 
-fn attach_aside() -> Task<Message> {
+fn attach_aside(app: &App) -> Task<Message> {
     // Cancelled, the field takes the keys again all the same.
     let chosen = |files| Message::Write(Write::Uploads(crate::uploads::Event::ChosenAside(files)));
-    crate::uploads::pick_files(chosen, chosen(Vec::new()))
+    crate::uploads::pick_files(&app.i18n, chosen, chosen(Vec::new()))
 }
 
 /// Whether the panel beside the conversation is the thread's or the
@@ -944,10 +944,13 @@ fn aside_list<'a>(ctx: crate::ctx::Ctx<'a>, aside: &'a Aside) -> Element<'a, Mes
         if !aside.ready {
             return crate::timeline::view::messages_skeleton(ctx);
         }
-        let words = text(format!("This is the start of the {} thread.", aside.name))
-            .size(14)
-            .color(theme.muted)
-            .center();
+        let words = text(
+            crate::i18n::tr!(ctx.i18n, "This is the start of the {name} thread.")
+                .replace("{name}", &aside.name),
+        )
+        .size(14)
+        .color(theme.muted)
+        .center();
         return container(words)
             .padding([0, 16])
             .center(Length::Fill)
@@ -1075,7 +1078,7 @@ fn new_thread_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>>
         };
         fields = fields.push(
             form::switch(
-                "Private Thread",
+                crate::i18n::tr!(ctx.i18n, "Private Thread"),
                 form.private,
                 (!form.only_private && !form.starting)
                     .then_some(Message::Thread(Event::Private(!form.private))),
@@ -1148,17 +1151,30 @@ pub fn leave_question<'a>(
     let (ground, edge) = (theme.sidebar, theme.edge);
     let card = container(
         column![
-            text("Are you sure you want to go?")
+            text(crate::i18n::tr!(ctx.i18n, "Are you sure you want to go?"))
                 .size(17)
                 .font(BOLD)
                 .color(theme.text),
-            text("Any changes you made will be lost if you exit now.")
-                .size(14)
-                .color(theme.secondary),
+            text(crate::i18n::tr!(
+                ctx.i18n,
+                "Any changes you made will be lost if you exit now."
+            ))
+            .size(14)
+            .color(theme.secondary),
             container(
                 row![
-                    controls::action(theme, "Back to editing", Kind::Ghost, Some(stay)),
-                    controls::action(theme, "Exit", Kind::Danger, Some(leave)),
+                    controls::action(
+                        theme,
+                        crate::i18n::tr!(ctx.i18n, "Back to editing"),
+                        Kind::Ghost,
+                        Some(stay)
+                    ),
+                    controls::action(
+                        theme,
+                        crate::i18n::tr!(ctx.i18n, "Exit"),
+                        Kind::Danger,
+                        Some(leave)
+                    ),
                 ]
                 .spacing(8)
             )

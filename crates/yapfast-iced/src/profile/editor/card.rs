@@ -87,7 +87,7 @@ pub(super) fn editor_middle<'a>(
             column![
                 heading(main, "Note (only visible to you)", inks),
                 hover_edit(
-                    text("Click to add a note")
+                    text(crate::i18n::tr!(ctx.i18n, "Click to add a note"))
                         .size(15)
                         .color(inks.ink3)
                         .font(iced::Font {
@@ -131,7 +131,7 @@ pub(super) fn editor_middle<'a>(
                 undo: message(Event::Undo),
                 save: message(Event::Save),
             }
-            .view(theme),
+            .view(theme, |source| ctx.i18n.text(source)),
         );
     }
     middle.into()
@@ -205,9 +205,14 @@ pub(super) fn editor_top<'a>(
     }
     if reading == Some(ProfilePicture::Banner) {
         banner = banner.push(
-            container(text("Reading...").size(14).font(BOLD).color(Color::WHITE))
-                .center(Length::Fill)
-                .height(banner_height),
+            container(
+                text(crate::i18n::tr!(ctx.i18n, "Reading..."))
+                    .size(14)
+                    .font(BOLD)
+                    .color(Color::WHITE),
+            )
+            .center(Length::Fill)
+            .height(banner_height),
         );
     }
     let banner: Element<'a, Message> = if banner_editable || banner_locked {
@@ -266,7 +271,8 @@ pub(super) fn editor_top<'a>(
             banner_height - AVATAR / 2.0 - 6.0,
         ));
     } else {
-        let detail = format!("Your profile in {}", core.server_name);
+        let detail = crate::i18n::tr!(ctx.i18n, "Your profile in {server}")
+            .replace("{server}", &core.server_name);
         top = top.push(placed(
             container(text(detail).size(13).font(SEMIBOLD).color(Color::WHITE))
                 .padding([0, 10])
@@ -350,8 +356,13 @@ pub(super) fn editor_avatar<'a>(
             face,
             container(stack![
                 disc(0.6),
-                container(text("Reading...").size(13).font(BOLD).color(Color::WHITE))
-                    .center(AVATAR)
+                container(
+                    text(crate::i18n::tr!(ctx.i18n, "Reading..."))
+                        .size(13)
+                        .font(BOLD)
+                        .color(Color::WHITE)
+                )
+                .center(AVATAR)
             ])
             .padding(6)
         ]
@@ -405,7 +416,11 @@ pub(super) fn status_thought<'a>(
         }
         words = words.push(text(thought.words.as_str()).size(14).color(inks.ink));
     } else {
-        words = words.push(text("Set a custom status").size(14).color(inks.ink2));
+        words = words.push(
+            text(crate::i18n::tr!(ctx.i18n, "Set a custom status"))
+                .size(14)
+                .color(inks.ink2),
+        );
     }
     let face = button(words)
         .padding([9, 13])
@@ -448,7 +463,7 @@ pub(super) fn editor_names<'a>(
         );
     } else {
         let name: Element<'a, Message> = if core.loading() {
-            text("Loading...")
+            text(crate::i18n::tr!(ctx.i18n, "Loading..."))
                 .size(if main { 24 } else { 26 })
                 .font(BOLD)
                 .color(inks.ink)
@@ -575,7 +590,12 @@ pub(super) fn own_actions<'a>(
     .gap(4.0)
     .outside(message(Event::Pop(None)));
     row![
-        action(theme, "Message", Kind::Plain, None),
+        action(
+            theme,
+            crate::i18n::tr!(ctx.i18n, "Message"),
+            Kind::Plain,
+            None
+        ),
         square(Icon::Shop, Message::Link(SHOP.into(), Point::ORIGIN)),
         more,
     ]
@@ -594,13 +614,13 @@ pub(super) fn nitro_offer<'a>(
         row![
             ctx.look.glyph(Icon::Lock, 20, theme.accent),
             column![
-                text("Make unique profiles for each server")
+                text(crate::i18n::tr!(ctx.i18n, "Make unique profiles for each server"))
                     .size(14)
                     .font(BOLD)
                     .color(theme.text),
                 form::note(
                     theme,
-                    "Customize your profile for every server, from avatar decorations to bios. Only with Nitro."
+                    crate::i18n::tr!(ctx.i18n, "Customize your profile for every server, from avatar decorations to bios. Only with Nitro.")
                 ),
             ]
             .spacing(2)
@@ -686,10 +706,13 @@ pub(super) fn editor_bio<'a>(
         );
         bio = bio.push(
             row![
-                text("You can use markdown and links if you'd like.")
-                    .size(12)
-                    .color(inks.ink3)
-                    .width(Length::Fill),
+                text(crate::i18n::tr!(
+                    ctx.i18n,
+                    "You can use markdown and links if you'd like."
+                ))
+                .size(12)
+                .color(inks.ink3)
+                .width(Length::Fill),
                 count
             ]
             .spacing(8),

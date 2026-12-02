@@ -283,7 +283,7 @@ pub(super) fn profile_body<'a>(
     if mode.large() && !look.friends_since.is_empty() {
         body = body.push(
             column![
-                title("Friends Since", inks.ink),
+                title(crate::i18n::tr!(ctx.i18n, "Friends Since"), inks.ink),
                 text(look.friends_since.as_str()).size(14).color(inks.ink2),
             ]
             .spacing(6),
@@ -315,7 +315,7 @@ pub(super) fn profile_body<'a>(
         body = body.push(
             action(
                 theme,
-                "Edit Profile",
+                crate::i18n::tr!(ctx.i18n, "Edit Profile"),
                 Kind::Primary,
                 Some(Message::Profile(Event::EditProfile)),
             )
@@ -376,7 +376,7 @@ fn private_bar<'a>(ctx: crate::ctx::Ctx<'a>, inks: &Inks) -> Element<'a, Message
     container(
         row![
             ctx.look.glyph(Icon::Lock, 14, Color::WHITE),
-            text("Private Profile")
+            text(crate::i18n::tr!(ctx.i18n, "Private Profile"))
                 .size(14)
                 .font(BOLD)
                 .color(Color::WHITE)
@@ -972,7 +972,7 @@ fn profile_actions<'a>(
         return Some(
             action(
                 theme,
-                "Edit Profile",
+                crate::i18n::tr!(ctx.i18n, "Edit Profile"),
                 Kind::Primary,
                 Some(Message::Profile(Event::EditProfile)),
             )
@@ -1212,10 +1212,14 @@ fn mutual_line<'a>(
         line = line.push(link(
             row![
                 faces,
-                text(look.mutual_friends.as_str())
-                    .size(12)
-                    .font(REGULAR)
-                    .color(ink2),
+                text(super::look::mutual_label(
+                    ctx.i18n,
+                    false,
+                    Some(profile.friends.len())
+                ))
+                .size(12)
+                .font(REGULAR)
+                .color(ink2),
             ]
             .spacing(4)
             .align_y(Alignment::Center)
@@ -1252,10 +1256,14 @@ fn mutual_line<'a>(
             servers = servers.push(icons);
         }
         servers = servers.push(
-            text(look.mutual_servers.as_str())
-                .size(12)
-                .font(REGULAR)
-                .color(ink2),
+            text(super::look::mutual_label(
+                ctx.i18n,
+                true,
+                Some(profile.servers.len()),
+            ))
+            .size(12)
+            .font(REGULAR)
+            .color(ink2),
         );
         line = line.push(link(servers.into(), Tab::Servers));
     }
@@ -1290,10 +1298,15 @@ pub(super) fn bio_view<'a>(
     let three = line_height * 3.0;
     Fold::new(
         shown,
-        button(text("View full bio").size(12).font(BOLD).color(inks.ink))
-            .padding(0)
-            .on_press(Message::Profile(Event::Enlarge(None, false)))
-            .style(|_, _| iced::widget::button::Style::default()),
+        button(
+            text(crate::i18n::tr!(ctx.i18n, "View full bio"))
+                .size(12)
+                .font(BOLD)
+                .color(inks.ink),
+        )
+        .padding(0)
+        .on_press(Message::Profile(Event::Enlarge(None, false)))
+        .style(|_, _| iced::widget::button::Style::default()),
         true,
         (three + 2.0, three, 6.0),
     )
@@ -1394,7 +1407,7 @@ fn connections<'a>(
     inks: &Inks,
 ) -> Element<'a, Message> {
     let profile = shown.look.profile();
-    let mut list = column![title("Connections", inks.ink)].spacing(8);
+    let mut list = column![title(crate::i18n::tr!(ctx.i18n, "Connections"), inks.ink)].spacing(8);
     for connection in &profile.connections {
         let mut name = row![
             text(connection.name.as_str())
@@ -1439,31 +1452,40 @@ fn connections<'a>(
 /// profile closes.
 fn note_editor<'a>(ctx: crate::ctx::Ctx<'a>, inks: &Inks) -> Element<'a, Message> {
     let (ground, ink, hint, accent) = (inks.field, inks.ink, inks.ink3, ctx.look.theme.accent);
-    let field = text_input("Click to add a note", &ctx.profiles.note)
-        .id(iced::widget::Id::new(NOTE_FIELD))
-        .size(14)
-        .padding(8)
-        .on_input(|text| Message::Profile(Event::Note(text)))
-        .on_submit(Message::Profile(Event::SaveNote))
-        .style(move |_, status| text_input::Style {
-            background: ground.into(),
-            border: Border {
-                color: accent,
-                width: if matches!(status, text_input::Status::Focused { .. }) {
-                    1.0
-                } else {
-                    0.0
-                },
-                radius: 4.0.into(),
+    let field = text_input(
+        crate::i18n::tr!(ctx.i18n, "Click to add a note"),
+        &ctx.profiles.note,
+    )
+    .id(iced::widget::Id::new(NOTE_FIELD))
+    .size(14)
+    .padding(8)
+    .on_input(|text| Message::Profile(Event::Note(text)))
+    .on_submit(Message::Profile(Event::SaveNote))
+    .style(move |_, status| text_input::Style {
+        background: ground.into(),
+        border: Border {
+            color: accent,
+            width: if matches!(status, text_input::Status::Focused { .. }) {
+                1.0
+            } else {
+                0.0
             },
-            icon: ink,
-            placeholder: hint,
-            value: ink,
-            selection: Color { a: 0.35, ..accent },
-        });
-    column![title("Note (only visible to you)", inks.ink), field]
-        .spacing(6)
-        .into()
+            radius: 4.0.into(),
+        },
+        icon: ink,
+        placeholder: hint,
+        value: ink,
+        selection: Color { a: 0.35, ..accent },
+    });
+    column![
+        title(
+            crate::i18n::tr!(ctx.i18n, "Note (only visible to you)"),
+            inks.ink
+        ),
+        field
+    ]
+    .spacing(6)
+    .into()
 }
 
 /// The card's box that messages them in their DM, its smile at the end.

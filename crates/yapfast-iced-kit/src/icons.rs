@@ -314,6 +314,7 @@ pub enum Icon {
     Star,
     StarFilled,
     Clock,
+    Languages,
     /// Discord's stopwatch, by a slowmode's note.
     Timer,
     MessageCircle,
@@ -444,6 +445,7 @@ impl Icon {
             Icon::Star => icon!("star.svg"),
             Icon::StarFilled => icon!("star-filled.svg"),
             Icon::Clock => icon!("clock.svg"),
+            Icon::Languages => icon!("languages.svg"),
             Icon::Timer => icon!("timer.svg"),
             Icon::MessageCircle => icon!("message-circle.svg"),
             Icon::PinOff => icon!("pin-off.svg"),

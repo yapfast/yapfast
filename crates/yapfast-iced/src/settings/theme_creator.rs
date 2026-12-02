@@ -333,12 +333,14 @@ fn message(event: Event) -> Message {
     crate::app::settings(SettingsEvent::Theme(appearance::Event::Creator(event)))
 }
 
-fn pick_picture(generation: u64) -> Task<Message> {
+fn pick_picture(generation: u64, i18n: &crate::i18n::I18n) -> Task<Message> {
+    let title = crate::i18n::tr!(i18n, "Choose a picture for your theme").to_owned();
+    let filter = crate::i18n::tr!(i18n, "Pictures").to_owned();
     Task::perform(
-        async {
+        async move {
             rfd::AsyncFileDialog::new()
-                .set_title("Choose a picture for your theme")
-                .add_filter("Pictures", &["jpg", "jpeg", "png", "webp", "bmp", "gif"])
+                .set_title(title)
+                .add_filter(filter, &["jpg", "jpeg", "png", "webp", "bmp", "gif"])
                 .pick_file()
                 .await
                 .map(|file| file.path().to_owned())
@@ -427,15 +429,17 @@ fn suggest_pictures(generation: u64) -> Task<Message> {
     )
 }
 
-fn pick_font(generation: u64, headings: bool) -> Task<Message> {
+fn pick_font(generation: u64, headings: bool, i18n: &crate::i18n::I18n) -> Task<Message> {
+    let title = crate::i18n::tr!(i18n, "Import a font for your theme").to_owned();
+    let filter = crate::i18n::tr!(i18n, "Fonts").to_owned();
     Task::perform(
         async move {
             (
                 generation,
                 headings,
                 rfd::AsyncFileDialog::new()
-                    .set_title("Import a font for your theme")
-                    .add_filter("Fonts", &["ttf", "otf"])
+                    .set_title(title)
+                    .add_filter(filter, &["ttf", "otf"])
                     .pick_file()
                     .await
                     .map(|file| file.path().to_owned()),
@@ -608,18 +612,16 @@ impl Settings {
                         .as_ref()
                         .is_none_or(|creator| creator.spec.picture.is_none())
                 {
-                    return self
-                        .creator
-                        .as_ref()
-                        .map_or_else(Task::none, |creator| pick_picture(creator.generation));
+                    return self.creator.as_ref().map_or_else(Task::none, |creator| {
+                        pick_picture(creator.generation, cx.i18n)
+                    });
                 }
                 self.creator_change(cx, true, |spec| spec.background = background);
             }
             Event::PickPicture => {
-                return self
-                    .creator
-                    .as_ref()
-                    .map_or_else(Task::none, |creator| pick_picture(creator.generation));
+                return self.creator.as_ref().map_or_else(Task::none, |creator| {
+                    pick_picture(creator.generation, cx.i18n)
+                });
             }
             Event::PicturePicked(generation, path) => {
                 if !self.creator_is(generation) {
@@ -691,7 +693,7 @@ impl Settings {
             }
             Event::PickFont(headings) => {
                 return self.creator.as_ref().map_or_else(Task::none, |creator| {
-                    pick_font(creator.generation, headings)
+                    pick_font(creator.generation, headings, cx.i18n)
                 });
             }
             Event::FontPicked(generation, headings, path) => {
@@ -748,10 +750,11 @@ impl Settings {
                     .as_ref()
                     .map(|creator| creator.generation)
                     .unwrap_or_default();
+                let title = crate::i18n::tr!(cx.i18n, "Export the theme as a package").to_owned();
                 return Task::perform(
-                    async {
+                    async move {
                         rfd::AsyncFileDialog::new()
-                            .set_title("Export the theme as a package")
+                            .set_title(title)
                             .pick_folder()
                             .await
                             .map(|folder| folder.path().to_owned())
@@ -1500,7 +1503,10 @@ impl<'a> Page<'a> {
                 self.creator_preview(creator, width),
                 form::note(
                     theme,
-                    "Yapfast itself wears the theme while you make it, behind these settings.",
+                    crate::i18n::tr!(
+                        self.cx.i18n,
+                        "Yapfast itself wears the theme while you make it, behind these settings."
+                    ),
                 ),
             ];
             if let Some((note, moved)) = creator.readable() {
@@ -1510,13 +1516,18 @@ impl<'a> Page<'a> {
                 parts.push(form::note_in(note.clone(), theme.danger_text));
             }
             let mut buttons = row![
-                action(theme, "Export", Kind::Plain, Some(message(Event::Export)))
-                    .small()
-                    .icon(
-                        self.cx
-                            .look
-                            .icon(Icon::Download, 16, crate::theme::rgb(theme.text))
-                    )
+                action(
+                    theme,
+                    crate::i18n::tr!(self.cx.i18n, "Export"),
+                    Kind::Plain,
+                    Some(message(Event::Export))
+                )
+                .small()
+                .icon(self.cx.look.icon(
+                    Icon::Download,
+                    16,
+                    crate::theme::rgb(theme.text)
+                ))
             ]
             .spacing(8);
             if creator.editing.is_some() {
@@ -1577,7 +1588,7 @@ impl<'a> Page<'a> {
                 .push(
                     action(
                         theme,
-                        "Undo",
+                        crate::i18n::tr!(self.cx.i18n, "Undo"),
                         Kind::Ghost,
                         can_undo.then(|| message(Event::Undo)),
                     )
@@ -1586,21 +1597,26 @@ impl<'a> Page<'a> {
                 .push(
                     action(
                         theme,
-                        "Start over",
+                        crate::i18n::tr!(self.cx.i18n, "Start over"),
                         Kind::Ghost,
                         can_undo.then(|| message(Event::StartOver)),
                     )
                     .icon(look.icon(Icon::Refresh, 18, ink)),
                 );
         }
-        bar.push(action(theme, "Cancel", Kind::Plain, Some(cancel)))
-            .push(action(
-                theme,
-                if saved { "Save" } else { "Save theme" },
-                Kind::Primary,
-                save,
-            ))
-            .into()
+        bar.push(action(
+            theme,
+            crate::i18n::tr!(self.cx.i18n, "Cancel"),
+            Kind::Plain,
+            Some(cancel),
+        ))
+        .push(action(
+            theme,
+            if saved { "Save" } else { "Save theme" },
+            Kind::Primary,
+            save,
+        ))
+        .into()
     }
 
     /// What every editor is laid out in: the page's tabs, its bar, the
@@ -2291,7 +2307,7 @@ impl<'a> Page<'a> {
         let backgrounds = row![
             kit::tile(
                 look,
-                "Dark",
+                crate::i18n::tr!(self.cx.i18n, "Dark"),
                 spec.background == Background::Dark,
                 ground_art(
                     Color::from_rgb8(0x1e, 0x1f, 0x24),
@@ -2670,7 +2686,7 @@ impl<'a> Page<'a> {
                 "GLASS",
                 vec![
                     crate::form::switch(
-                        "Frosted glass panes",
+                        crate::i18n::tr!(self.cx.i18n, "Frosted glass panes"),
                         spec.glass,
                         Some(message(Event::Glass(!spec.glass))),
                     )
@@ -2861,7 +2877,7 @@ impl<'a> Page<'a> {
             Space::new().width(Length::Fill),
             action(
                 theme,
-                "Import a font",
+                crate::i18n::tr!(self.cx.i18n, "Import a font"),
                 Kind::Ghost,
                 Some(message(Event::PickFont(headings))),
             )
@@ -2907,7 +2923,7 @@ impl<'a> Page<'a> {
         }
         parts.push(
             crate::form::switch(
-                "Dark",
+                crate::i18n::tr!(self.cx.i18n, "Dark"),
                 creator.theme.dark,
                 Some(message(Event::Dark(!creator.theme.dark))),
             )
@@ -2920,7 +2936,7 @@ impl<'a> Page<'a> {
             vec![
                 form::note(
                     theme,
-                    "Each as #rgb, #rrggbb or #rrggbbaa. The window shows a change as you type it.",
+                    crate::i18n::tr!(self.cx.i18n, "Each as #rgb, #rrggbb or #rrggbbaa. The window shows a change as you type it."),
                 ),
                 colour_rows(theme, &creator.fields, &creator.theme, |index, text| {
                     message(Event::AdvancedColour(index, text))

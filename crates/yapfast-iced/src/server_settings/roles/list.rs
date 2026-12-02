@@ -50,7 +50,11 @@ impl<'a> View<'a> {
             Space::new().width(HANDLE),
             container(form::heading(theme, format!("ROLES – {}", listed.len())))
                 .width(Length::Fill),
-            container(form::heading(theme, "MEMBERS")).width(MEMBERS + 2.0 * BUTTON + HANDLE),
+            container(form::heading(
+                theme,
+                crate::i18n::tr!(self.cx.i18n, "MEMBERS")
+            ))
+            .width(MEMBERS + 2.0 * BUTTON + HANDLE),
         ]
         .spacing(10)
         .padding(Padding {
@@ -61,7 +65,10 @@ impl<'a> View<'a> {
         });
         let mut list = column![header, form::rule(theme)];
         if listed.is_empty() {
-            list = list.push(form::note(theme, "No roles"));
+            list = list.push(form::note(
+                theme,
+                crate::i18n::tr!(self.cx.i18n, "No roles"),
+            ));
         }
         let count = listed.len();
         let mut rows = Vec::with_capacity(count);
@@ -85,10 +92,13 @@ impl<'a> View<'a> {
             .lifted(theme.raised, 6.0),
         );
         form::page([
-            form::title(theme, "Roles"),
+            form::title(theme, crate::i18n::tr!(self.cx.i18n, "Roles")),
             form::note(
                 theme,
-                "Use roles to group your server members and assign permissions.",
+                crate::i18n::tr!(
+                    self.cx.i18n,
+                    "Use roles to group your server members and assign permissions."
+                ),
             ),
             self.everyone_card(page.everyone()),
             row![
@@ -101,7 +111,7 @@ impl<'a> View<'a> {
                 ),
                 action(
                     theme,
-                    "Create Role",
+                    crate::i18n::tr!(self.cx.i18n, "Create Role"),
                     Kind::Primary,
                     ready.then(|| input(RoleInput::Create)),
                 )
@@ -111,7 +121,10 @@ impl<'a> View<'a> {
             .into(),
             form::note(
                 theme,
-                "Members use the color of the highest role they have on this list. Drag roles to reorder them.",
+                crate::i18n::tr!(
+                    self.cx.i18n,
+                    "Members use the color of the highest role they have on this list. Drag roles to reorder them."
+                ),
             ),
             list.into(),
         ])
@@ -131,7 +144,7 @@ impl<'a> View<'a> {
                 .center(CARD_ICON)
                 .style(move |_| rounded(field, CARD_ICON / 2.0)),
             column![
-                text("Default Permissions")
+                text(crate::i18n::tr!(self.cx.i18n, "Default Permissions"))
                     .size(15)
                     .font(SEMIBOLD)
                     .color(theme.text),
@@ -176,7 +189,7 @@ impl<'a> View<'a> {
         if lock.is_some() {
             line = line.push(tooltip(
                 self.cx.look.glyph(Icon::Lock, 14, theme.muted),
-                controls::tip(theme, lock_text(lock)),
+                controls::tip(theme, self.cx.i18n.text(lock_text(lock))),
                 tooltip::Position::Top,
             ));
         }

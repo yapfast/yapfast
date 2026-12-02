@@ -419,16 +419,22 @@ fn stream_frame<'a>(
 
 /// Holds the last frame under a note while the outgoing preview is paused,
 /// in the words of Discord's client.
-pub(super) fn paused_share_preview(content: Element<'_, Message>) -> Element<'_, Message> {
+pub(super) fn paused_share_preview<'a>(
+    content: Element<'a, Message>,
+    i18n: &'a crate::i18n::I18n,
+) -> Element<'a, Message> {
     let note = column![
-        text("Your stream is still running!")
+        text(crate::i18n::tr!(i18n, "Your stream is still running!"))
             .size(14)
             .color(Color::WHITE)
             .align_x(Alignment::Center),
-        text("We’ve paused this preview to save your resources.")
-            .size(13)
-            .color(NOTE)
-            .align_x(Alignment::Center),
+        text(crate::i18n::tr!(
+            i18n,
+            "We’ve paused this preview to save your resources."
+        ))
+        .size(13)
+        .color(NOTE)
+        .align_x(Alignment::Center),
     ]
     .spacing(4)
     .align_x(Alignment::Center);
@@ -587,7 +593,7 @@ fn hint_close(app: &App) -> Element<'_, Message> {
         });
     iced::widget::tooltip(
         close,
-        controls::tip(theme, "Don't show again"),
+        controls::tip(theme, crate::i18n::tr!(app.i18n, "Don't show again")),
         iced::widget::tooltip::Position::Top,
     )
     .gap(6)
@@ -670,10 +676,13 @@ fn join_view(app: &App) -> Element<'_, Message> {
             .is_some_and(|room| room.call_encrypted());
     if !encrypted {
         panel = panel.push(
-            text("This channel is unencrypted. Yapfast only joins encrypted voice channels.")
-                .size(15)
-                .color(theme.accent)
-                .align_x(Alignment::Center),
+            text(crate::i18n::tr!(
+                app.i18n,
+                "This channel is unencrypted. Yapfast only joins encrypted voice channels."
+            ))
+            .size(15)
+            .color(theme.accent)
+            .align_x(Alignment::Center),
         );
     }
     let label = if state.voice.active() {
@@ -853,7 +862,7 @@ fn stage_tile(
         Slot::OwnScreen => {
             let sharing = voice.sharing.as_ref();
             let live = sharing.is_some_and(|sharing| sharing.phase == SharePhase::Live);
-            let status = share_status(voice);
+            let status = share_status(voice, &app.i18n);
             right = voice
                 .participants
                 .iter()
@@ -866,7 +875,7 @@ fn stage_tile(
             let content =
                 framed.unwrap_or_else(|| tile::note(app.look(), Some(Icon::ScreenShare), status));
             let content = if live && !app.shell.focused {
-                paused_share_preview(content)
+                paused_share_preview(content, &app.i18n)
             } else {
                 content
             };
@@ -1178,7 +1187,7 @@ pub fn stream_viewers<'a>(
 
 /// The call's controls under the stage: mute, deafen, the soundboard, the
 /// camera, share the screen, and leave.
-fn call_controls(app: &App) -> Element<'_, Message> {
+fn call_controls<'a>(app: &'a App) -> Element<'a, Message> {
     let theme = &app.theme;
     let voice = &app.client.state().voice;
     let ready = voice_ready(voice);
@@ -1187,9 +1196,9 @@ fn call_controls(app: &App) -> Element<'_, Message> {
     let mic_label = if speaking_blocked {
         "Speaking is restricted in this channel"
     } else if voice.muted {
-        "Unmute"
+        crate::i18n::tr!(app.i18n, "Unmute")
     } else {
-        "Mute"
+        crate::i18n::tr!(app.i18n, "Mute")
     };
     let mic_action = (ready && !speaking_blocked).then_some(Message::Call(Event::Mute));
     let when = |message: Message| ready.then_some(message);
@@ -1199,7 +1208,7 @@ fn call_controls(app: &App) -> Element<'_, Message> {
         use crate::theme_art::{GelTone, gel_call_button};
         let ctx = app.ctx();
         let round = (ROUND, ROUND);
-        let gel = |icon, label: &'static str, tone, message| {
+        let gel = |icon, label: &'a str, tone, message| {
             gel_call_button(ctx, icon, ROUND_GLYPH, label, tone, round, message)
         };
         let mut row_of = row![].spacing(12).align_y(Alignment::Center);
@@ -1219,7 +1228,11 @@ fn call_controls(app: &App) -> Element<'_, Message> {
             } else {
                 Icon::Headphones
             },
-            if voice.deafened { "Undeafen" } else { "Deafen" },
+            if voice.deafened {
+                crate::i18n::tr!(app.i18n, "Undeafen")
+            } else {
+                crate::i18n::tr!(app.i18n, "Deafen")
+            },
             if voice.deafened {
                 GelTone::Danger
             } else {
@@ -1247,9 +1260,9 @@ fn call_controls(app: &App) -> Element<'_, Message> {
                 if starting {
                     "Starting camera..."
                 } else if on {
-                    "Turn off camera"
+                    crate::i18n::tr!(app.i18n, "Turn off camera")
                 } else {
-                    "Turn on camera"
+                    crate::i18n::tr!(app.i18n, "Turn on camera")
                 },
                 if on { GelTone::Lit } else { GelTone::Plain },
                 when(Message::Call(Event::Camera)),
@@ -1264,9 +1277,9 @@ fn call_controls(app: &App) -> Element<'_, Message> {
                     Icon::ScreenShare
                 },
                 if sharing {
-                    "Stop sharing"
+                    crate::i18n::tr!(app.i18n, "Stop sharing")
                 } else {
-                    "Share your screen"
+                    crate::i18n::tr!(app.i18n, "Share your screen")
                 },
                 if sharing {
                     GelTone::Lit
@@ -1287,7 +1300,7 @@ fn call_controls(app: &App) -> Element<'_, Message> {
             ctx,
             Icon::PhoneOff,
             ROUND_GLYPH,
-            "Leave voice",
+            crate::i18n::tr!(app.i18n, "Leave voice"),
             GelTone::Danger,
             (76.0, ROUND),
             (!leaving).then_some(Message::Call(Event::Leave)),
@@ -1330,7 +1343,11 @@ fn call_controls(app: &App) -> Element<'_, Message> {
                     theme.text,
                     false,
                 ),
-                if voice.deafened { "Undeafen" } else { "Deafen" },
+                if voice.deafened {
+                    crate::i18n::tr!(app.i18n, "Undeafen")
+                } else {
+                    crate::i18n::tr!(app.i18n, "Deafen")
+                },
                 if voice.deafened { alert } else { theme.raised },
                 theme,
                 when(Message::Call(Event::Deafen)),
@@ -1360,9 +1377,9 @@ fn call_controls(app: &App) -> Element<'_, Message> {
             if starting {
                 "Starting camera..."
             } else if on {
-                "Turn off camera"
+                crate::i18n::tr!(app.i18n, "Turn off camera")
             } else {
-                "Turn on camera"
+                crate::i18n::tr!(app.i18n, "Turn on camera")
             },
             if on {
                 faded(theme.live, 0.22)
@@ -1382,9 +1399,9 @@ fn call_controls(app: &App) -> Element<'_, Message> {
                 Icon::ScreenShare
             }),
             if sharing {
-                "Stop sharing"
+                crate::i18n::tr!(app.i18n, "Stop sharing")
             } else {
-                "Share your screen"
+                crate::i18n::tr!(app.i18n, "Share your screen")
             },
             if sharing {
                 faded(theme.live, 0.22)
@@ -1421,7 +1438,7 @@ fn call_controls(app: &App) -> Element<'_, Message> {
     ));
     let leave = iced::widget::tooltip(
         leave,
-        controls::tip(theme, "Leave voice"),
+        controls::tip(theme, crate::i18n::tr!(app.i18n, "Leave voice")),
         iced::widget::tooltip::Position::Top,
     )
     .gap(6);

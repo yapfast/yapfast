@@ -555,8 +555,8 @@ pub fn voice_card<'a>(
             },
             match (volume_open, tuning.muted) {
                 (true, _) => "",
-                (false, true) => "Unmute",
-                (false, false) => "Mute",
+                (false, true) => crate::i18n::tr!(ctx.i18n, "Unmute"),
+                (false, false) => crate::i18n::tr!(ctx.i18n, "Mute"),
             },
             Message::Voice(Event::Mute(!tuning.muted)),
         );
@@ -691,11 +691,15 @@ pub fn clip_cell<'a>(
         } else if video.loading {
             layers = layers.push(
                 container(
-                    container(text("Loading...").size(13).color(Color::WHITE))
-                        .padding([0, 10])
-                        .height(28)
-                        .align_y(Alignment::Center)
-                        .style(|_| rounded(crate::style::SMOKE, 14)),
+                    container(
+                        text(crate::i18n::tr!(ctx.i18n, "Loading..."))
+                            .size(13)
+                            .color(Color::WHITE),
+                    )
+                    .padding([0, 10])
+                    .height(28)
+                    .align_y(Alignment::Center)
+                    .style(|_| rounded(crate::style::SMOKE, 14)),
                 )
                 .center(Length::Fill),
             );
@@ -915,13 +919,21 @@ fn media_bar<'a>(
         let mute = if video.muted {
             button(
                 Icon::VolumeOff,
-                if open { "" } else { "Unmute" },
+                if open {
+                    ""
+                } else {
+                    crate::i18n::tr!(ctx.i18n, "Unmute")
+                },
                 Message::Clip(Clip::Mute(false)),
             )
         } else {
             button(
                 Icon::Volume,
-                if open { "" } else { "Mute" },
+                if open {
+                    ""
+                } else {
+                    crate::i18n::tr!(ctx.i18n, "Mute")
+                },
                 Message::Clip(Clip::Mute(true)),
             )
         };

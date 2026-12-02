@@ -34,18 +34,18 @@ pub(super) const SOUND_SETS: [&str; 6] = [
 
 /// Each of Yapfast's sounds, in `Sound::ALL`'s order.
 pub(super) const SOUND_NAMES: [&str; 12] = [
-    "Someone joins the call",
-    "Someone leaves the call",
-    "Muting",
-    "Unmuting",
-    "Deafening",
-    "Undeafening",
-    "A message",
-    "A mention",
-    "Someone starts watching a stream",
-    "Someone stops watching a stream",
-    "Someone starts streaming",
-    "Someone stops streaming",
+    crate::i18n::tr_mark!("Someone joins the call"),
+    crate::i18n::tr_mark!("Someone leaves the call"),
+    crate::i18n::tr_mark!("Muting"),
+    crate::i18n::tr_mark!("Unmuting"),
+    crate::i18n::tr_mark!("Deafening"),
+    crate::i18n::tr_mark!("Undeafening"),
+    crate::i18n::tr_mark!("A message"),
+    crate::i18n::tr_mark!("A mention"),
+    crate::i18n::tr_mark!("Someone starts watching a stream"),
+    crate::i18n::tr_mark!("Someone stops watching a stream"),
+    crate::i18n::tr_mark!("Someone starts streaming"),
+    crate::i18n::tr_mark!("Someone stops streaming"),
 ];
 
 #[derive(Default)]
@@ -63,7 +63,11 @@ pub enum Event {
     Select(SoundSlot, Choice),
     Preview(SoundSlot),
     Choose(SoundSlot),
-    Chosen(widget::Id, SoundSlot, Option<Result<Arc<[i16]>, String>>),
+    Chosen(
+        widget::Id,
+        SoundSlot,
+        Option<Result<Arc<[i16]>, custom_sounds::DecodeError>>,
+    ),
     Remove(SoundSlot),
 }
 
@@ -103,11 +107,13 @@ impl Settings {
                 }
                 let pick = widget::Id::unique();
                 let id = pick.clone();
+                let title = crate::i18n::tr!(cx.i18n, "Choose a custom sound").to_owned();
+                let filter = crate::i18n::tr!(cx.i18n, "Audio").to_owned();
                 let (task, handle) = Task::perform(
                     async move {
                         let picked = rfd::AsyncFileDialog::new()
-                            .set_title("Choose a custom sound")
-                            .add_filter("Audio", &SOUND_EXTENSIONS)
+                            .set_title(title)
+                            .add_filter(filter, &SOUND_EXTENSIONS)
                             .pick_file()
                             .await?;
                         Some(
@@ -115,7 +121,7 @@ impl Settings {
                                 custom_sounds::decode(slot, picked.path())
                             })
                             .await
-                            .unwrap_or_else(|_| Err("Couldn't read the selected sound.".into())),
+                            .unwrap_or(Err(custom_sounds::DecodeError::Worker)),
                         )
                     },
                     move |result| message(Event::Chosen(id.clone(), slot, result)),
@@ -133,11 +139,17 @@ impl Settings {
                 }
                 files.picking = None;
                 if let Some(result) = result {
-                    match result.and_then(|samples| {
-                        custom_sounds::save(cx.client.root(), slot, &samples)
-                            .map_err(|error| format!("Couldn't save the sound. {error}"))?;
-                        Ok(samples)
-                    }) {
+                    match result
+                        .map_err(|error| error.text(cx.i18n))
+                        .and_then(|samples| {
+                            custom_sounds::save(cx.client.root(), slot, &samples).map_err(
+                                |error| {
+                                    crate::i18n::tr!(cx.i18n, "Couldn't save the sound. {error}")
+                                        .replace("{error}", &error.to_string())
+                                },
+                            )?;
+                            Ok(samples)
+                        }) {
                         Ok(samples) => {
                             cx.layout.voice.custom_sounds.insert(slot, samples);
                             select(cx, slot, Choice::File);
@@ -159,7 +171,11 @@ impl Settings {
                     files.error = None;
                 }
                 Err(error) => {
-                    files.error = Some((slot, format!("Couldn't remove the sound. {error}")));
+                    files.error = Some((
+                        slot,
+                        crate::i18n::tr!(cx.i18n, "Couldn't remove the sound. {error}")
+                            .replace("{error}", &error.to_string()),
+                    ));
                 }
             },
         }
@@ -198,7 +214,13 @@ fn preview(cx: &Cx<'_>, files: &mut Editor, slot: SoundSlot) {
     };
     match Ringer::preview(tone, cx.state().voice.speaker.as_deref()) {
         Ok(preview) => files.ring_preview = Some(preview),
-        Err(error) => files.error = Some((slot, format!("Couldn't play the sound. {error}"))),
+        Err(error) => {
+            files.error = Some((
+                slot,
+                crate::i18n::tr!(cx.i18n, "Couldn't play the sound. {error}")
+                    .replace("{error}", &error.to_string()),
+            ));
+        }
     }
 }
 
@@ -213,35 +235,38 @@ impl<'a> Page<'a> {
         let volume = u32::from(voice.sound_volume.unwrap_or(100));
         let custom = voice.uses_custom_sounds();
         let mut parts = vec![
-            form::title(theme, "Sounds"),
+            form::title(theme, crate::i18n::tr!(self.cx.i18n, "Sounds")),
             form::note(
                 theme,
-                "Call tones and sounds for messages, voice and streams play on the speakers chosen for calls.",
+                crate::i18n::tr!(
+                    self.cx.i18n,
+                    "Call tones and sounds for messages, voice and streams play on the speakers chosen for calls."
+                ),
             ),
             form::group([
-                form::heading(theme, "SOUND SET"),
+                form::heading(theme, crate::i18n::tr!(self.cx.i18n, "SOUND SET")),
                 crate::controls::choices_within(theme, &SOUND_SETS, set, 520.0, |index| {
                     pref(Pref::SoundSet(index))
                 }),
             ]),
-            slider("Event volume", volume, 200, |value| {
+            slider(crate::i18n::tr!(self.cx.i18n, "Event volume"), volume, 200, |value| {
                 pref(Pref::SoundVolume(value, false))
             })
             .on_release(pref(Pref::SoundVolume(volume, true)))
             .view(theme),
             self.flip(
-                "Adjust each sound",
-                "Set how loud each one is, as a share of the volume above. 0% turns a sound off.",
+                crate::i18n::tr!(self.cx.i18n, "Adjust each sound"),
+                crate::i18n::tr!(self.cx.i18n, "Set how loud each one is, as a share of the volume above. 0% turns a sound off."),
                 voice.adjust_each_sound,
                 Pref::AdjustEach,
             ),
             form::switch(
-                "Custom sound set",
+                crate::i18n::tr!(self.cx.i18n, "Custom sound set"),
                 custom,
                 Some(message(Event::Enable(!custom))),
             )
             .description(
-                "Play sound files of your own. Choose Custom in a sound's menu to pick its file.",
+                crate::i18n::tr!(self.cx.i18n, "Play sound files of your own. Choose Custom in a sound's menu to pick its file."),
             )
             .view(self.cx.look),
         ];
@@ -252,17 +277,25 @@ impl<'a> Page<'a> {
         if custom {
             each = each.push(form::note(
                 theme,
-                "WAV, Ogg, Opus and MP3 files can be up to 1 MiB, with a 4-second limit for events and a 6-second limit for call tones.",
+                crate::i18n::tr!(self.cx.i18n, "WAV, Ogg, Opus and MP3 files can be up to 1 MiB, with a 4-second limit for events and a 6-second limit for call tones."),
             ));
             for (slot, name) in [
-                (SoundSlot::Ring, "Incoming call"),
-                (SoundSlot::Ringback, "Outgoing call"),
+                (SoundSlot::Ring, crate::i18n::tr_mark!("Incoming call")),
+                (SoundSlot::Ringback, crate::i18n::tr_mark!("Outgoing call")),
             ] {
-                each =
-                    each.push(self.sound_row(slot, text(name).size(14).color(theme.text).into()));
+                each = each.push(
+                    self.sound_row(
+                        slot,
+                        text(self.cx.i18n.text(name))
+                            .size(14)
+                            .color(theme.text)
+                            .into(),
+                    ),
+                );
             }
         }
         for (index, (&name, sound)) in SOUND_NAMES.iter().zip(Sound::ALL).enumerate() {
+            let name = self.cx.i18n.text(name);
             let label: Element<'_, Message> = if voice.adjust_each_sound {
                 let value = u32::from(voice.each_sound.get(&sound).copied().unwrap_or(100));
                 slider(name, value, 100, move |value| {
@@ -284,7 +317,11 @@ impl<'a> Page<'a> {
         let voice = &self.cx.layout.voice;
         let files = &self.s.sound_editor;
         let play = look
-            .icon_button(Icon::Play, "Play", message(Event::Preview(slot)))
+            .icon_button(
+                Icon::Play,
+                crate::i18n::tr!(self.cx.i18n, "Play"),
+                message(Event::Preview(slot)),
+            )
             .size(32.0, 18);
         if !voice.uses_custom_sounds() {
             return form::beside(label, play);
@@ -293,14 +330,20 @@ impl<'a> Page<'a> {
         let has_file = voice.custom_sounds.contains_key(&slot);
         let can_change = files.picking.is_none();
         let open = files.menu == Some(slot);
-        let mut options = vec![("Default", Some(Choice::Default)), ("Custom", None)];
+        let mut options = vec![
+            (crate::i18n::tr_mark!("Default"), Some(Choice::Default)),
+            (crate::i18n::tr_mark!("Custom"), None),
+        ];
         if has_file {
-            options.push(("Uploaded file", Some(Choice::File)));
+            options.push((crate::i18n::tr_mark!("Uploaded file"), Some(Choice::File)));
         }
         let selected = Some(voice.sound_choice(slot));
         let current = options.iter().position(|(_, choice)| *choice == selected);
         let source = form::dropdown(
-            options.iter().map(|(name, _)| (*name).to_owned()).collect(),
+            options
+                .iter()
+                .map(|(name, _)| self.cx.i18n.text(name).to_owned())
+                .collect(),
             current,
             open,
             message(Event::Menu((!open).then_some(slot))),
@@ -319,7 +362,7 @@ impl<'a> Page<'a> {
             actions = actions.push(
                 look.icon_button(
                     Icon::X,
-                    "Remove uploaded file",
+                    crate::i18n::tr!(self.cx.i18n, "Remove uploaded file"),
                     can_change.then(|| message(Event::Remove(slot))),
                 )
                 .size(32.0, 18),

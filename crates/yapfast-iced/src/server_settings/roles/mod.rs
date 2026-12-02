@@ -151,10 +151,14 @@ pub(crate) fn role_colour(colour: u32) -> Color {
 pub(crate) fn lock_text(lock: Option<RoleLock>) -> &'static str {
     match lock {
         Some(RoleLock::Highest) => {
-            "Role is locked because it is your highest ranked role. Please ask a higher rank or Server Owner for help."
+            crate::i18n::tr_mark!(
+                "Role is locked because it is your highest ranked role. Please ask a higher rank or Server Owner for help."
+            )
         }
         Some(RoleLock::Higher) => {
-            "Role is locked because it is a higher rank than your highest role."
+            crate::i18n::tr_mark!(
+                "Role is locked because it is a higher rank than your highest role."
+            )
         }
         None => "",
     }
@@ -299,7 +303,12 @@ impl<'a> View<'a> {
             text(question).size(15).color(theme.secondary),
             row![
                 Space::new().width(Length::Fill),
-                action(theme, "Cancel", Kind::Ghost, Some(input(RoleInput::Cancel))),
+                action(
+                    theme,
+                    crate::i18n::tr!(self.cx.i18n, "Cancel"),
+                    Kind::Ghost,
+                    Some(input(RoleInput::Cancel))
+                ),
                 action(theme, answer, Kind::Danger, Some(input(RoleInput::Confirm))),
             ]
             .spacing(8)

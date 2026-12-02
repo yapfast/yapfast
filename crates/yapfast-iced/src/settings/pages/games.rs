@@ -184,7 +184,10 @@ pub fn open_detected_games_menu(app: &mut App, at: iced::Point) -> iced::Task<Me
     let rows = if names.is_empty() {
         vec![MenuRow {
             disabled: true,
-            ..MenuRow::plain(MenuAct::BlockGame, "No game detected right now")
+            ..MenuRow::plain(
+                MenuAct::BlockGame,
+                crate::i18n::tr_mark!("No game detected right now"),
+            )
         }]
     } else {
         names
@@ -219,19 +222,19 @@ impl<'a> Page<'a> {
         let draft = &settings.game;
         let shown = state.discord_show_game;
         let mut parts = vec![
-            form::title(theme, "Game activity"),
+            form::title(theme, crate::i18n::tr!(self.cx.i18n, "Game activity")),
             switch(
-                "Share the game you play",
+                crate::i18n::tr!(self.cx.i18n, "Share the game you play"),
                 shown,
                 linked.then(|| crate::app::settings(Event::Game(GameEvent::Show(!shown)))),
             )
-            .description("Yapfast looks for games among the programs running, and on Linux takes the Rich Presence games send. Your Discord account keeps this setting, so it's the same in Discord's apps.")
+            .description(crate::i18n::tr!(self.cx.i18n, "Yapfast looks for games among the programs running, and on Linux takes the Rich Presence games send. Your Discord account keeps this setting, so it's the same in Discord's apps."))
             .locked("Link a Discord account first.")
             .view(self.cx.look),
-            form::heading(theme, "CUSTOM GAMES"),
+            form::heading(theme, crate::i18n::tr!(self.cx.i18n, "CUSTOM GAMES")),
             form::note(
                 theme,
-                "Name a game by its executable, a file name or a full path, and what to show after Playing. These come before the games Yapfast knows, but a game's Rich Presence comes first.",
+                crate::i18n::tr!(self.cx.i18n, "Name a game by its executable, a file name or a full path, and what to show after Playing. These come before the games Yapfast knows, but a game's Rich Presence comes first."),
             ),
         ];
         for (index, (executable, name)) in self.cx.layout.prefs.game_executables.iter().enumerate()
@@ -246,14 +249,14 @@ impl<'a> Page<'a> {
                             .wrapping(text::Wrapping::None),
                         action(
                             theme,
-                            "Edit",
+                            crate::i18n::tr!(self.cx.i18n, "Edit"),
                             Kind::Plain,
                             Some(game_message(GameEvent::Edit(index)))
                         )
                         .small(),
                         action(
                             theme,
-                            "Remove",
+                            crate::i18n::tr!(self.cx.i18n, "Remove"),
                             Kind::Plain,
                             Some(game_message(GameEvent::Remove(index)))
                         )
@@ -271,7 +274,7 @@ impl<'a> Page<'a> {
             form::field(
                 theme,
                 "settings-game-executable",
-                "Executable name or full path",
+                crate::i18n::tr!(self.cx.i18n, "Executable name or full path"),
                 &draft.executable,
             )
             .on_input(|text| game_message(GameEvent::Executable(text)))
@@ -281,7 +284,7 @@ impl<'a> Page<'a> {
             form::field(
                 theme,
                 "settings-game-name",
-                "Text after Playing (up to 128 characters)",
+                crate::i18n::tr!(self.cx.i18n, "Text after Playing (up to 128 characters)"),
                 &draft.name,
             )
             .on_input(|text| game_message(GameEvent::Name(text)))
@@ -290,7 +293,10 @@ impl<'a> Page<'a> {
         if draft.invalid {
             parts.push(form::note(
                 theme,
-                "Enter an executable and a name of up to 128 characters, without line breaks.",
+                crate::i18n::tr!(
+                    self.cx.i18n,
+                    "Enter an executable and a name of up to 128 characters, without line breaks."
+                ),
             ));
         }
         let ready = !draft.executable.is_empty() && !draft.name.is_empty();
@@ -300,7 +306,7 @@ impl<'a> Page<'a> {
                 if draft.editing.is_some() {
                     "Save game"
                 } else {
-                    "Add game"
+                    crate::i18n::tr!(self.cx.i18n, "Add game")
                 },
                 Kind::Plain,
                 ready.then(|| game_message(GameEvent::Save)),
@@ -311,7 +317,7 @@ impl<'a> Page<'a> {
             buttons.push(
                 action(
                     theme,
-                    "Cancel",
+                    crate::i18n::tr!(self.cx.i18n, "Cancel"),
                     Kind::Plain,
                     Some(game_message(GameEvent::Cancel)),
                 )
@@ -319,10 +325,13 @@ impl<'a> Page<'a> {
             );
         }
         parts.push(form::buttons(buttons));
-        parts.push(form::heading(theme, "NEVER SHOW AS A GAME"));
+        parts.push(form::heading(
+            theme,
+            crate::i18n::tr!(self.cx.i18n, "NEVER SHOW AS A GAME"),
+        ));
         parts.push(form::note(
             theme,
-            "Some programs Yapfast takes for games aren't. Name one by its executable, a file name or a full path, or by the name shown after Playing, and it isn't shown as the game you play.",
+            crate::i18n::tr!(self.cx.i18n, "Some programs Yapfast takes for games aren't. Name one by its executable, a file name or a full path, or by the name shown after Playing, and it isn't shown as the game you play."),
         ));
         for (index, entry) in self.cx.layout.prefs.blocked_games.iter().enumerate() {
             // On, it's hidden; off, it's allowed to show as a game again,
@@ -351,7 +360,7 @@ impl<'a> Page<'a> {
                     ),
                     action(
                         theme,
-                        "Remove",
+                        crate::i18n::tr!(self.cx.i18n, "Remove"),
                         Kind::Plain,
                         Some(game_message(GameEvent::Unblock(index)))
                     )
@@ -366,7 +375,10 @@ impl<'a> Page<'a> {
             form::field(
                 theme,
                 "settings-game-blocked",
-                "Executable, full path or name shown after Playing",
+                crate::i18n::tr!(
+                    self.cx.i18n,
+                    "Executable, full path or name shown after Playing"
+                ),
                 &draft.blocked,
             )
             .on_input(|text| game_message(GameEvent::Blocked(text)))
@@ -375,7 +387,10 @@ impl<'a> Page<'a> {
         if draft.blocked_invalid {
             parts.push(form::note(
                 theme,
-                "Enter an executable or a name, without line breaks.",
+                crate::i18n::tr!(
+                    self.cx.i18n,
+                    "Enter an executable or a name, without line breaks."
+                ),
             ));
         }
         // The games found among the running programs are only found while the
@@ -384,14 +399,14 @@ impl<'a> Page<'a> {
         parts.push(form::buttons(vec![
             action(
                 theme,
-                "Choose from detected games",
+                crate::i18n::tr!(self.cx.i18n, "Choose from detected games"),
                 Kind::Plain,
                 scanning.then(|| game_message(GameEvent::Detected)),
             )
             .into(),
             action(
                 theme,
-                "Never show",
+                crate::i18n::tr!(self.cx.i18n, "Never show"),
                 Kind::Plain,
                 (!draft.blocked.trim().is_empty()).then(|| game_message(GameEvent::Block)),
             )

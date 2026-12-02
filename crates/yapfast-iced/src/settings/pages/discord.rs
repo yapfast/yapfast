@@ -24,7 +24,10 @@ impl<'a> Page<'a> {
                 form::title(theme, "Discord"),
                 form::note(
                     theme,
-                    "Link your Discord account to see its servers and DMs in Yapfast, and join its calls. The login stays on this computer, in the system's credential store.",
+                    crate::i18n::tr!(
+                        self.cx.i18n,
+                        "Link your Discord account to see its servers and DMs in Yapfast, and join its calls. The login stays on this computer, in the system's credential store."
+                    ),
                 ),
                 crate::signin::link_panel(self.cx),
             ]);
@@ -36,11 +39,14 @@ impl<'a> Page<'a> {
             parts.push(form::beside(
                 form::note(
                     theme,
-                    "Unlinking signs Yapfast out of Discord on this computer.",
+                    crate::i18n::tr!(
+                        self.cx.i18n,
+                        "Unlinking signs Yapfast out of Discord on this computer."
+                    ),
                 ),
                 action(
                     theme,
-                    "Unlink Discord",
+                    crate::i18n::tr!(self.cx.i18n, "Unlink Discord"),
                     Kind::Danger,
                     Some(account_message(AccountEvent::Unlink)),
                 )
@@ -52,26 +58,35 @@ impl<'a> Page<'a> {
             ));
         }
         parts.push(self.flip(
-            "Show channels you can't access",
-            "They appear locked. Server admins hid them on purpose.",
+            crate::i18n::tr!(self.cx.i18n, "Show channels you can't access"),
+            crate::i18n::tr!(
+                self.cx.i18n,
+                "They appear locked. Server admins hid them on purpose."
+            ),
             prefs.show_hidden_channels,
             Pref::ShowHiddenChannels,
         ));
         parts.push(self.flip(
-            "Mark messages read on Discord",
-            "Channels you read in Yapfast show as read in the Discord apps too.",
+            crate::i18n::tr!(self.cx.i18n, "Mark messages read on Discord"),
+            crate::i18n::tr!(
+                self.cx.i18n,
+                "Channels you read in Yapfast show as read in the Discord apps too."
+            ),
             prefs.sync_discord_reads.unwrap_or(true),
             Pref::SyncReads,
         ));
         parts.push(self.flip(
-            "Show me as idle when I'm away",
-            "After 10 minutes without using Yapfast, as in Discord. Either way, your phone gets notifications while you're away.",
+            crate::i18n::tr!(self.cx.i18n, "Show me as idle when I'm away"),
+            crate::i18n::tr!(self.cx.i18n, "After 10 minutes without using Yapfast, as in Discord. Either way, your phone gets notifications while you're away."),
             prefs.show_idle.unwrap_or(true),
             Pref::ShowIdle,
         ));
         parts.push(self.flip(
-            "Hide messages from people you blocked",
-            "Leaves them out entirely, rather than showing a line you can open.",
+            crate::i18n::tr!(self.cx.i18n, "Hide messages from people you blocked"),
+            crate::i18n::tr!(
+                self.cx.i18n,
+                "Leaves them out entirely, rather than showing a line you can open."
+            ),
             self.cx.layout.hide_blocked,
             Pref::HideBlocked,
         ));
@@ -87,7 +102,7 @@ impl<'a> Page<'a> {
                         .boxed(40)
                         .style(move |_| crate::style::rounded(raised, 20)),
                     column![
-                        text("Blocked accounts")
+                        text(crate::i18n::tr!(self.cx.i18n, "Blocked accounts"))
                             .size(16)
                             .font(crate::fonts::SEMIBOLD)
                             .color(theme.text),
@@ -133,7 +148,7 @@ impl<'a> Page<'a> {
                         container(names).width(Length::Fill).clip(true),
                         action(
                             theme,
-                            "Unblock",
+                            crate::i18n::tr!(self.cx.i18n, "Unblock"),
                             Kind::Plain,
                             Some(account_message(AccountEvent::Unblock(person.id.clone()))),
                         )

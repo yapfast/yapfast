@@ -134,11 +134,13 @@ impl Settings {
             Event::Pick(target) => {
                 let picker = widget::Id::unique();
                 icons.picker = Some(picker.clone());
+                let title = crate::i18n::tr!(cx.i18n, "Choose an icon").to_owned();
+                let filter = crate::i18n::tr!(cx.i18n, "Images").to_owned();
                 return Task::perform(
-                    async {
+                    async move {
                         let file = rfd::AsyncFileDialog::new()
-                            .set_title("Choose an icon")
-                            .add_filter("Images", &["png", "ico", "jpg", "jpeg", "webp"])
+                            .set_title(title)
+                            .add_filter(filter, &["png", "ico", "jpg", "jpeg", "webp"])
                             .pick_file()
                             .await?;
                         Some(
@@ -214,11 +216,11 @@ impl<'a> Page<'a> {
                 icons,
             ),
             form::switch(
-                "Use the application icon in the tray",
+                crate::i18n::tr!(self.cx.i18n, "Use the application icon in the tray"),
                 follows,
                 enabled.then(|| message(Event::FollowApplication(!follows))),
             )
-            .description("Show the application icon in the notification area. Turn this off to choose a separate tray icon.")
+            .description(crate::i18n::tr!(self.cx.i18n, "Show the application icon in the notification area. Turn this off to choose a separate tray icon."))
             .view(self.cx.look),
         ];
         if let Some(grid) = &icons.tray {
@@ -315,7 +317,7 @@ impl<'a> Page<'a> {
         }
         let replace = action(
             theme,
-            "Replace",
+            crate::i18n::tr!(self.cx.i18n, "Replace"),
             Kind::Plain,
             Some(message(Event::Pick(target))),
         )

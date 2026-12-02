@@ -527,6 +527,12 @@ fn audit_log_shows_rows_that_open_their_numbered_lines() {
     };
     assert_eq!(log(&app).rows.len(), 2);
     assert!(shows(&app, "All Users") && shows(&app, "All Actions"));
+    for language in crate::i18n::LANGUAGES {
+        app.i18n.select(Some(language.tag));
+        assert!(shows(&app, app.i18n.text("All Users")));
+        assert!(shows(&app, app.i18n.text("All Actions")));
+    }
+    app.i18n.select(Some("en"));
     // A minute ago: yesterday's in the first minute after midnight. The
     // kick is the newest, the first row.
     let when = |app: &mut App| {

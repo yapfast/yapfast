@@ -56,7 +56,7 @@ impl<'a> View<'a> {
                 ),
                 action(
                     theme,
-                    "Add Members",
+                    crate::i18n::tr!(self.cx.i18n, "Add Members"),
                     Kind::Primary,
                     (ready && may_add).then(|| input(RoleInput::AddMembers)),
                 )
@@ -70,17 +70,28 @@ impl<'a> View<'a> {
         if not_all {
             parts = parts.push(form::note(
                 theme,
-                "Not all members are shown, use Search to find specific members",
+                crate::i18n::tr!(
+                    self.cx.i18n,
+                    "Not all members are shown, use Search to find specific members"
+                ),
             ));
         }
         let shown = page.shown_members();
         match &draft.members {
-            None => parts = parts.push(form::note(theme, "Loading...")),
+            None => {
+                parts = parts.push(form::note(
+                    theme,
+                    crate::i18n::tr!(self.cx.i18n, "Loading..."),
+                ));
+            }
             Some(Err(error)) => {
-                parts = parts.push(form::error(theme, error.as_str()));
+                parts = parts.push(form::error(theme, self.cx.i18n.text(error)));
             }
             Some(Ok(_)) if shown.is_empty() => {
-                parts = parts.push(form::note(theme, "No members were found."));
+                parts = parts.push(form::note(
+                    theme,
+                    crate::i18n::tr!(self.cx.i18n, "No members were found."),
+                ));
             }
             Some(Ok(_)) => {}
         }
@@ -177,7 +188,10 @@ impl<'a> View<'a> {
         let picked = adding.chosen.len();
         let height = ADD_HEIGHT.min(self.cx.look.window.height - ADD_ROOM);
         let body = column![
-            text("Add members").size(20).font(BOLD).color(theme.text),
+            text(crate::i18n::tr!(self.cx.i18n, "Add members"))
+                .size(20)
+                .font(BOLD)
+                .color(theme.text),
             text(format!("Select up to 30 members to add to role {role}"))
                 .size(14)
                 .color(theme.secondary),
@@ -195,13 +209,13 @@ impl<'a> View<'a> {
                 Space::new().width(Length::Fill),
                 action(
                     theme,
-                    "Cancel",
+                    crate::i18n::tr!(self.cx.i18n, "Cancel"),
                     Kind::Ghost,
                     Some(input(RoleInput::CloseAdding))
                 ),
                 action(
                     theme,
-                    "Add",
+                    crate::i18n::tr!(self.cx.i18n, "Add"),
                     Kind::Primary,
                     (picked > 0 && picked <= ADD_MEMBERS_LIMIT)
                         .then(|| input(RoleInput::AddPicked)),

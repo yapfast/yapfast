@@ -162,7 +162,7 @@ pub fn view<'a>(accounts: &'a Accounts, cx: Ctx<'a>) -> Option<Element<'a, Messa
         parts.push(
             row![action(
                 theme,
-                "Back",
+                crate::i18n::tr!(cx.i18n, "Back"),
                 Kind::Plain,
                 Some(Message::Accounts(Event::Back))
             )]
@@ -178,7 +178,7 @@ pub fn view<'a>(accounts: &'a Accounts, cx: Ctx<'a>) -> Option<Element<'a, Messa
         parts.push(
             action(
                 theme,
-                "Add an account",
+                crate::i18n::tr!(cx.i18n, "Add an account"),
                 Kind::Plain,
                 Some(Message::Accounts(Event::Add)),
             )
@@ -208,7 +208,7 @@ fn card<'a>(cx: Ctx<'a>, account: &'a DiscordAccount, menu: bool) -> Element<'a,
     .width(Length::Fill);
     if active {
         names = names.push(
-            text("Active account")
+            text(crate::i18n::tr!(cx.i18n, "Active account"))
                 .size(13)
                 .font(SEMIBOLD)
                 .color(theme.live),
@@ -232,7 +232,7 @@ fn card<'a>(cx: Ctx<'a>, account: &'a DiscordAccount, menu: bool) -> Element<'a,
         parts = parts.push(
             action(
                 theme,
-                "Switch",
+                crate::i18n::tr!(cx.i18n, "Switch"),
                 Kind::Plain,
                 Some(Message::Accounts(Event::Switch(account.id.clone()))),
             )

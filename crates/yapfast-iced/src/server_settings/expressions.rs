@@ -113,7 +113,10 @@ impl Line<'_> {
 /// table without emoji isn't shown.
 fn lines(page: &EmojiPage) -> Vec<Line<'_>> {
     let mut lines = Vec::new();
-    for (animated, title) in [(false, "Emoji"), (true, "Animated Emoji")] {
+    for (animated, title) in [
+        (false, crate::i18n::tr_mark!("Emoji")),
+        (true, crate::i18n::tr_mark!("Animated Emoji")),
+    ] {
         let start = lines.len();
         lines.push(Line::Heading {
             title,
@@ -187,11 +190,13 @@ pub(super) fn dialog_field(page: &EmojiPage) -> Option<&'static str> {
 }
 
 /// How many slots are left, in Discord's words.
-fn slots(free: usize) -> String {
+fn slots(free: usize, i18n: &crate::i18n::I18n) -> String {
     match free {
-        0 => "no slots available".to_owned(),
-        1 => "1 slot available".to_owned(),
-        free => format!("{free} slots available"),
+        0 => crate::i18n::tr!(i18n, "no slots available").to_owned(),
+        1 => crate::i18n::tr!(i18n, "1 slot available").to_owned(),
+        free => {
+            crate::i18n::tr!(i18n, "{count} slots available").replace("{count}", &free.to_string())
+        }
     }
 }
 
@@ -203,6 +208,7 @@ fn error_text<'a>(theme: &crate::theme::Theme, error: &'a str) -> Element<'a, Me
 /// A dialog's foot: Cancel, then what it does in `kind`.
 pub(super) fn answers<'a>(
     theme: &crate::theme::Theme,
+    i18n: &'a crate::i18n::I18n,
     cancel: Option<Message>,
     label: &'a str,
     kind: Kind,
@@ -210,8 +216,8 @@ pub(super) fn answers<'a>(
 ) -> Element<'a, Message> {
     row![
         Space::new().width(Length::Fill),
-        action(theme, "Cancel", Kind::Ghost, cancel),
-        action(theme, label, kind, confirm),
+        action(theme, crate::i18n::tr!(i18n, "Cancel"), Kind::Ghost, cancel),
+        action(theme, i18n.text(label), kind, confirm),
     ]
     .spacing(form::TIGHT)
     .into()
@@ -277,13 +283,10 @@ impl<'a> View<'a> {
         let theme = self.cx.look.theme;
         let rules = self.cx.app.expression_rules(&core.server);
         let mut parts = column![
-            form::title(theme, "Emoji"),
+            form::title(theme, crate::i18n::tr!(self.cx.i18n, "Emoji")),
             form::note(
                 theme,
-                format!(
-                    "Add up to {} custom emojis that anyone can use in this server. Animated GIF emojis may be used by members with Discord Nitro. Emoji names must be at least 2 characters long and can only contain alphanumeric characters and underscores. Emoji must be under 256 KB in size.",
-                    page.slots()
-                ),
+                crate::i18n::tr!(self.cx.i18n, "Add up to {count} custom emojis that anyone can use in this server. Animated GIF emojis may be used by members with Discord Nitro. Emoji names must be at least 2 characters long and can only contain alphanumeric characters and underscores. Emoji must be under 256 KB in size.").replace("{count}", &page.slots().to_string()),
             ),
         ]
         .spacing(form::GAP)
@@ -291,7 +294,7 @@ impl<'a> View<'a> {
         if (rules.manage || rules.create) && (page.free(false) > 0 || page.free(true) > 0) {
             parts = parts.push(action(
                 theme,
-                "Upload Emoji",
+                crate::i18n::tr!(self.cx.i18n, "Upload Emoji"),
                 Kind::Primary,
                 (core.reading.is_none() && page.upload.is_none())
                     .then(|| message(Settings::Pick(ServerPicture::Emoji))),
@@ -303,10 +306,16 @@ impl<'a> View<'a> {
                 .push(
                     container(
                         column![
-                            text("No Emoji").size(17).font(BOLD).color(theme.text),
-                            text("Get the party started by uploading an emoji")
-                                .size(15)
-                                .color(theme.secondary),
+                            text(crate::i18n::tr!(self.cx.i18n, "No Emoji"))
+                                .size(17)
+                                .font(BOLD)
+                                .color(theme.text),
+                            text(crate::i18n::tr!(
+                                self.cx.i18n,
+                                "Get the party started by uploading an emoji"
+                            ))
+                            .size(15)
+                            .color(theme.secondary),
                         ]
                         .spacing(8)
                         .align_x(Alignment::Center),
@@ -349,8 +358,11 @@ impl<'a> View<'a> {
         let name = move |name: &'a str| text(name).size(12).font(BOLD).color(ink);
         column![
             row![
-                text(title).size(16).font(BOLD).color(theme.text),
-                text(format!("– {}", slots(free)))
+                text(self.cx.i18n.text(title))
+                    .size(16)
+                    .font(BOLD)
+                    .color(theme.text),
+                text(format!("– {}", slots(free, self.cx.i18n)))
                     .size(16)
                     .color(theme.secondary)
             ]
@@ -358,14 +370,14 @@ impl<'a> View<'a> {
             // The spare height goes between the title and the columns' names.
             Space::new().height(Length::Fill),
             row![
-                container(name("IMAGE")).width(IMAGE_COLUMN),
-                container(name("NAME"))
+                container(name(crate::i18n::tr!(self.cx.i18n, "IMAGE"))).width(IMAGE_COLUMN),
+                container(name(crate::i18n::tr!(self.cx.i18n, "NAME")))
                     .padding(Padding {
                         left: 8.0,
                         ..Padding::ZERO
                     })
                     .width(Length::Fill),
-                container(name("UPLOADED BY")).width(Length::Fill),
+                container(name(crate::i18n::tr!(self.cx.i18n, "UPLOADED BY"))).width(Length::Fill),
                 Space::new().width(BUTTON),
             ]
             .spacing(16),
@@ -521,17 +533,25 @@ impl<'a> View<'a> {
                 .on_submit(emoji(EmojiInput::Finish));
         }
         let mut body = column![
-            text("Upload Emoji").size(20).font(BOLD).color(theme.text),
+            text(crate::i18n::tr!(self.cx.i18n, "Upload Emoji"))
+                .size(20)
+                .font(BOLD)
+                .color(theme.text),
             stage,
-            column![form::heading(theme, "NAME"), field].spacing(6),
+            column![
+                form::heading(theme, crate::i18n::tr!(self.cx.i18n, "NAME")),
+                field
+            ]
+            .spacing(6),
         ]
         .spacing(14)
         .padding(16);
         if let Some(error) = &upload.error {
-            body = body.push(error_text(theme, error));
+            body = body.push(error_text(theme, self.cx.i18n.text(error)));
         }
         body = body.push(answers(
             theme,
+            self.cx.i18n,
             (!saving).then(|| emoji(EmojiInput::Cancel)),
             if saving { "Uploading..." } else { "Upload" },
             Kind::Primary,
@@ -561,10 +581,13 @@ impl<'a> View<'a> {
         let rules = self.cx.app.expression_rules(&core.server);
         let may_upload = (rules.manage || rules.create) && !page.full();
         let mut parts = vec![
-            form::title(theme, "Stickers"),
+            form::title(theme, crate::i18n::tr!(self.cx.i18n, "Stickers")),
             form::note(
                 theme,
-                "Stickers can be static (JPG, PNG) or animated (APNG, GIF). Stickers must be exactly 320 x 320 pixels and no larger than 512 KB. We will automatically resize static JPG, PNG and animated GIF stickers for you.",
+                crate::i18n::tr!(
+                    self.cx.i18n,
+                    "Stickers can be static (JPG, PNG) or animated (APNG, GIF). Stickers must be exactly 320 x 320 pixels and no larger than 512 KB. We will automatically resize static JPG, PNG and animated GIF stickers for you."
+                ),
             ),
         ];
         for card in page.cards() {
@@ -588,15 +611,27 @@ impl<'a> View<'a> {
             head = head.push(self.cx.look.glyph(Icon::Lock, 16, theme.secondary));
         }
         let title = match card.level {
-            0 => "Free Slots".to_owned(),
-            level => format!("Level {level}"),
+            0 => crate::i18n::tr!(self.cx.i18n, "Free Slots").to_owned(),
+            level => crate::i18n::tr!(self.cx.i18n, "Level {level}")
+                .replace("{level}", &level.to_string()),
         };
         let status = if card.unlocked {
             let free = card.slots.saturating_sub(card.stickers.len());
-            let word = if card.slots == 1 { "slot" } else { "slots" };
-            format!("{free} of {} {word} available", card.slots)
+            let template = if card.slots == 1 {
+                crate::i18n::tr!(self.cx.i18n, "{free} of {total} slot available")
+            } else {
+                crate::i18n::tr!(self.cx.i18n, "{free} of {total} slots available")
+            };
+            yapfast_core::themes::chrome::fill(
+                template,
+                &[
+                    ("free", &free.to_string()),
+                    ("total", &card.slots.to_string()),
+                ],
+            )
         } else {
-            format!("{} Boosts", LEVEL_BOOSTS[card.level])
+            crate::i18n::tr!(self.cx.i18n, "{count} Boosts")
+                .replace("{count}", &LEVEL_BOOSTS[card.level].to_string())
         };
         head = head
             .push(
@@ -739,7 +774,7 @@ impl<'a> View<'a> {
                     self.cx
                         .look
                         .glyph(Icon::CirclePlus, ADD_GLYPH, theme.secondary),
-                    text("Upload Sticker")
+                    text(crate::i18n::tr!(self.cx.i18n, "Upload Sticker"))
                         .size(14)
                         .font(SEMIBOLD)
                         .color(theme.secondary),
@@ -790,14 +825,17 @@ impl<'a> View<'a> {
                         .bare(),
                 ),
                 None if editing => Space::new().into(),
-                None => text("Preview").size(14).color(theme.muted).into(),
+                None => text(crate::i18n::tr!(self.cx.i18n, "Preview"))
+                    .size(14)
+                    .color(theme.muted)
+                    .into(),
             };
         let sunken = theme.sunken;
         let mut body = column![
             text(if editing {
                 "Edit Sticker"
             } else {
-                "Upload Sticker"
+                crate::i18n::tr!(self.cx.i18n, "Upload Sticker")
             })
             .size(20)
             .font(BOLD)
@@ -813,7 +851,7 @@ impl<'a> View<'a> {
             let has_file = draft.file.is_some();
             body = body.push(
                 column![
-                    form::heading(theme, "FILE"),
+                    form::heading(theme, crate::i18n::tr!(self.cx.i18n, "FILE")),
                     row![
                         container(
                             text(if has_file {
@@ -833,7 +871,7 @@ impl<'a> View<'a> {
                         .clip(true),
                         action(
                             theme,
-                            "Browse",
+                            crate::i18n::tr!(self.cx.i18n, "Browse"),
                             Kind::Plain,
                             (!saving && core.reading.is_none())
                                 .then(|| message(Settings::Pick(ServerPicture::Sticker))),
@@ -860,14 +898,14 @@ impl<'a> View<'a> {
         };
         body = body
             .push(field(
-                "RELATED EMOJI",
+                crate::i18n::tr!(self.cx.i18n, "RELATED EMOJI"),
                 "sticker-tags",
                 "Type or paste an emoji",
                 &draft.form.tags,
                 StickerInput::Tags,
             ))
             .push(field(
-                "STICKER NAME",
+                crate::i18n::tr!(self.cx.i18n, "STICKER NAME"),
                 "sticker-name",
                 "e.g.: cat hug",
                 &draft.form.name,
@@ -882,16 +920,20 @@ impl<'a> View<'a> {
                     StickerInput::Description,
                 )
                 .push(
-                    text("Descriptions are optional but must be more than 1 character.")
-                        .size(12)
-                        .color(theme.secondary),
+                    text(crate::i18n::tr!(
+                        self.cx.i18n,
+                        "Descriptions are optional but must be more than 1 character."
+                    ))
+                    .size(12)
+                    .color(theme.secondary),
                 ),
             );
         if let Some(error) = &draft.error {
-            body = body.push(error_text(theme, error));
+            body = body.push(error_text(theme, self.cx.i18n.text(error)));
         }
         body = body.push(answers(
             theme,
+            self.cx.i18n,
             (!saving).then(|| sticker(StickerInput::Cancel)),
             if saving {
                 "Saving..."

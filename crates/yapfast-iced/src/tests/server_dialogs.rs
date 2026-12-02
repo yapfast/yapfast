@@ -107,6 +107,20 @@ fn the_invite_dialog_shows_its_link_and_how_long_it_lasts() {
         ui.click("Copy").expect("Copy");
     });
     assert!(shows(&app, "Copied"));
+    for language in crate::i18n::LANGUAGES {
+        app.i18n.select(Some(language.tag));
+        let locale = &app.i18n;
+        let expiry = yapfast_core::themes::chrome::fill(
+            locale.text("This link {expiry}{usage}."),
+            &[
+                ("expiry", locale.text("never expires")),
+                ("usage", locale.text(" and works once")),
+            ],
+        );
+        assert!(shows(&app, &expiry));
+        assert!(shows(&app, locale.text("No limit")));
+    }
+    app.i18n.select(Some("en"));
     press(&mut app, key::Named::Escape);
     assert!(app.client.state().invite.is_none());
     assert!(!shows(&app, "Invite friends to Test"));

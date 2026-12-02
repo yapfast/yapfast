@@ -221,7 +221,7 @@ pub(super) fn device_menu<'a>(ctx: crate::ctx::Ctx<'a>, input: bool) -> Element<
             };
             menu = menu.push(separator(theme)).push(
                 column![
-                    heading(theme, "NOISE SUPPRESSION", 0.0),
+                    heading(theme, crate::i18n::tr!(ctx.i18n, "NOISE SUPPRESSION"), 0.0),
                     controls::choices(
                         theme,
                         &["DeepFilterNet", "RNNoise", "Off"],
@@ -274,9 +274,12 @@ pub(crate) fn soundboard_slider<'a>(
             .clamp(0.0, 100.0) as u32
     });
     let release = event(value, true);
-    controls::slider("Soundboard volume", value, 100, move |value| {
-        event(value, false)
-    })
+    controls::slider(
+        crate::i18n::tr!(ctx.i18n, "Soundboard volume"),
+        value,
+        100,
+        move |value| event(value, false),
+    )
     .mark(false)
     .on_release(release)
     .view(ctx.look.theme)
@@ -310,7 +313,10 @@ pub(super) fn input_level<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> 
         None
     };
     let mut level = column![
-        text("INPUT LEVEL").size(12).font(BOLD).color(theme.muted),
+        text(crate::i18n::tr!(ctx.i18n, "INPUT LEVEL"))
+            .size(12)
+            .font(BOLD)
+            .color(theme.muted),
         segments
     ]
     .spacing(8)
