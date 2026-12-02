@@ -726,7 +726,12 @@ impl Chat {
         std::thread::Builder::new()
             .name(format!("fluxer-{account}"))
             .spawn(move || {
-                let runtime = match tokio::runtime::Builder::new_current_thread()
+                // Multi-threaded with one worker, not current-thread: the
+                // transport blocks in place on its own task, which only a
+                // multi-thread runtime allows, and a current-thread one answers
+                // that with a panic rather than a request.
+                let runtime = match tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(1)
                     .enable_all()
                     .build()
                 {

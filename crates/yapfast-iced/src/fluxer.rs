@@ -40,6 +40,8 @@ pub enum Event {
     Close,
     /// Signing one account out, by its place in the list.
     Remove(usize),
+    /// Showing another signed-in account's rooms and searches.
+    Show(yapfast_core::fluxer::AccountId),
     /// The allow-local choice, for an instance on this computer's network.
     AllowLocal(bool),
     /// What the person typed into the room's compose field.
@@ -175,6 +177,14 @@ impl Fluxer {
             Event::Close => self.rooms.close(),
             Event::Remove(index) => {
                 self.section.removed(index);
+            }
+            // Switching shows the other account's rooms at once: its list was
+            // asked for when it signed in, and its rooms are keyed by it.
+            Event::Show(account) => {
+                self.section.show(account);
+                self.results.clear();
+                self.searching = false;
+                self.queued.push(Request::Rooms(account));
             }
             Event::AllowLocal(on) => self.section.allow_local = on,
             Event::Draft(text) => self.draft = text,

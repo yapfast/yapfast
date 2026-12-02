@@ -76,6 +76,9 @@ pub struct Section {
     pub allow_local: bool,
     /// The error the last attempt left, shown above the list.
     pub error: Option<String>,
+    /// The account whose rooms and searches the section is showing, by its own
+    /// id. None shows the first account, which is what a fresh list does.
+    pub selected: Option<yapfast_core::fluxer::AccountId>,
     /// Which sign-in is open, if one is.
     pub sign_in: Option<SignIn>,
     /// What the last step asked the core for, which the window takes once.
@@ -275,13 +278,34 @@ impl Section {
         }
     }
 
-    /// The account the section is showing, which is the first one listed.
+    /// The account the section is showing: the one chosen, or the first.
     ///
-    /// The section shows one account at a time, so this is what a request that
-    /// is not about a room asks about.
+    /// Two accounts on one instance are two logins, so everything the section
+    /// does that is not about a room -- searching, browsing, a GIF -- belongs to
+    /// exactly one of them, and this is which.
     #[must_use]
     pub fn active(&self) -> Option<yapfast_core::fluxer::AccountId> {
-        self.accounts.first().map(|row| row.account)
+        let chosen = self
+            .selected
+            .filter(|chosen| self.accounts.iter().any(|row| row.account == *chosen));
+        chosen.or_else(|| self.accounts.first().map(|row| row.account))
+    }
+
+    /// Shows one account's rooms and searches instead of another's.
+    ///
+    /// The account it replaces keeps its own login and its own rooms in core;
+    /// what changes here is which of them the section draws, so switching costs
+    /// one request and nothing else.
+    pub fn show(&mut self, account: yapfast_core::fluxer::AccountId) {
+        if self.accounts.iter().any(|row| row.account == account) {
+            self.selected = Some(account);
+        }
+    }
+
+    /// Whether `account` is the one the section is showing.
+    #[must_use]
+    pub fn is_shown(&self, account: yapfast_core::fluxer::AccountId) -> bool {
+        self.active() == Some(account)
     }
 
     /// A guild's active threads, as its instance listed them.
@@ -346,6 +370,9 @@ impl Section {
         };
         self.sign_in = None;
         self.error = None;
+        // The account just added is the one being shown, which is what adding
+        // one is for.
+        self.selected = Some(account);
         // One row per account: a sign-in repeated replaces its old row rather
         // than making a second one.
         match self
@@ -386,6 +413,14 @@ impl Section {
     ///
     /// The sign-out itself is core's: this only says the row is gone.
     pub fn removed(&mut self, index: usize) -> Option<AccountRow> {
+        if self
+            .accounts
+            .get(index)
+            .is_some_and(|row| Some(row.account) == self.selected)
+        {
+            // The account being shown is going, so the list's first is next.
+            self.selected = None;
+        }
         if index < self.accounts.len() {
             return Some(self.accounts.remove(index));
         }

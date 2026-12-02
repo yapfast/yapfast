@@ -419,7 +419,28 @@ impl<'a> Page<'a> {
         let theme = self.cx.look.theme;
         let raised = theme.raised;
         let mut list = column![].spacing(8).width(Length::Fill);
+        let shown = section.active();
         for (index, account) in section.accounts.iter().enumerate() {
+            let current = Some(account.account) == shown;
+            let mut buttons = row![].spacing(8).align_y(Alignment::Center);
+            // Switching is what an account is for: the one being shown says so,
+            // and every other offers to take its place rather than a sign-out.
+            if current {
+                buttons = buttons.push(text("Showing").size(13).color(theme.secondary));
+            } else {
+                buttons = buttons.push(action(
+                    theme,
+                    "Switch",
+                    Kind::Primary,
+                    Some(said(Event::Show(account.account))),
+                ));
+            }
+            buttons = buttons.push(action(
+                theme,
+                "Sign out",
+                Kind::Danger,
+                Some(said(Event::Remove(index))),
+            ));
             list = list.push(
                 container(
                     row![
@@ -438,12 +459,7 @@ impl<'a> Page<'a> {
                             .width(Length::Fill),
                         ]
                         .spacing(2),
-                        action(
-                            theme,
-                            "Sign out",
-                            Kind::Danger,
-                            Some(said(Event::Remove(index))),
-                        ),
+                        buttons,
                     ]
                     .spacing(12)
                     .align_y(Alignment::Center),
