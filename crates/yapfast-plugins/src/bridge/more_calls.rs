@@ -147,6 +147,12 @@ pub enum MoreCall {
     UiClearColumn(call::UiClearColumn),
     /// `ui.open_folder`: a folder of the rail to open or close.
     UiOpenFolder(call::UiOpenFolder),
+    /// `voice.soundboard_play`: a soundboard sound into the call, its id and
+    /// its server's bare.
+    VoiceSoundboardPlay(call::VoiceSoundboardPlay),
+    /// `audio.play_builtin`: one of the app's sounds, its `sound` already the
+    /// event of `SOUND_EVENTS` it names.
+    AudioPlayBuiltin(call::AudioPlayBuiltin),
 }
 
 /// The methods [`MoreCall`] carries.
@@ -190,6 +196,8 @@ const METHODS: &[&str] = &[
     call::method::UI_SET_COLUMN,
     call::method::UI_CLEAR_COLUMN,
     call::method::UI_OPEN_FOLDER,
+    call::method::VOICE_SOUNDBOARD_PLAY,
+    call::method::AUDIO_PLAY_BUILTIN,
 ];
 
 /// The host a link names, in lowercase, as a manifest's `network` list is
@@ -791,6 +799,52 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             }
             Ok(MoreCall::UiOpenFolder(asked))
         }
+        call::method::VOICE_SOUNDBOARD_PLAY => {
+            let mut asked = request
+                .parse::<call::VoiceSoundboardPlay>()
+                .map_err(|error| wrong(method, error))?;
+            let snowflake = |id: &str| {
+                !id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit())
+            };
+            if !snowflake(&asked.sound) {
+                return Err(HostReturn::Error {
+                    message: format!("`{}` isn't a soundboard sound's id", asked.sound),
+                });
+            }
+            if let Some(server) = asked.server.as_mut() {
+                // A plugin that kept `discord:<guild>` names the same server.
+                if let Some(bare) = server.strip_prefix("discord:") {
+                    *server = bare.to_owned();
+                }
+                if !snowflake(server) {
+                    return Err(HostReturn::Error {
+                        message: format!("`{server}` isn't a server's id"),
+                    });
+                }
+            }
+            Ok(MoreCall::VoiceSoundboardPlay(asked))
+        }
+        call::method::AUDIO_PLAY_BUILTIN => {
+            let mut asked = request
+                .parse::<call::AudioPlayBuiltin>()
+                .map_err(|error| wrong(method, error))?;
+            let Some(event) = yapfast_plugin_api::account::builtin_sound(&asked.sound) else {
+                return Err(HostReturn::Error {
+                    message: format!(
+                        "`{}` isn't one of the sounds Yapfast plays: {}, or Discord's {}",
+                        asked.sound,
+                        yapfast_plugin_api::account::SOUND_EVENTS.join(", "),
+                        yapfast_plugin_api::account::DISCORD_SOUNDS
+                            .iter()
+                            .map(|(name, _)| *name)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                });
+            };
+            asked.sound = event.to_owned();
+            Ok(MoreCall::AudioPlayBuiltin(asked))
+        }
         _ => Err(HostReturn::Unsupported),
     }
 }
@@ -856,6 +910,9 @@ impl MoreCall {
     /// The capability it needs.
     pub fn capability(&self) -> Option<Capability> {
         match self {
+            // One of the app's sounds is a sound the plugin plays.
+            MoreCall::AudioPlayBuiltin(_) => Some(Capability::AudioPlay),
+            MoreCall::VoiceSoundboardPlay(_) => Some(Capability::VoiceSoundboard),
             MoreCall::UiOpenFolder(_) => Some(Capability::UiModify),
             // A strip over the conversation and a column by the rail change
             // the window's layout, as hiding a part does.
@@ -993,6 +1050,8 @@ impl MoreCall {
     /// The message it is about, for the timeline's form of its id.
     pub fn message_mut(&mut self) -> Option<(&str, &mut String)> {
         match self {
+            MoreCall::AudioPlayBuiltin(_) => None,
+            MoreCall::VoiceSoundboardPlay(_) => None,
             MoreCall::UiOpenFolder(_) => None,
             MoreCall::UiClearColumn(_) => None,
             MoreCall::UiSetColumn(_) => None,
@@ -1051,6 +1110,9 @@ pub enum MoreNotice {
     /// The `toast_pre_show` chain answered a plugin's notification
     /// (`notify.send`) the application holds under `id`.
     Toast { id: u64, shown: ToastShown },
+    /// The `voice_pre_leave` chain ended for the leave held under `id`: the
+    /// call closes now.
+    VoiceLeave { id: u64 },
 }
 
 /// What becomes of a held toast or plugin notification.

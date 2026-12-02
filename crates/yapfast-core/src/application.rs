@@ -2797,6 +2797,9 @@ pub enum Effect {
     Notify(chat::Alert),
     /// Play one of Yapfast's sounds, as the person set them.
     Sound(crate::sounds::Sound),
+    /// [`Effect::Sound`] at a share of its loudness, from 0 to 1: a plugin's
+    /// `audio.play_builtin` at its volume.
+    SoundAt(crate::sounds::Sound, f32),
     /// List the system's audio devices for the preview, then report them
     /// through [`Application::preview_devices`].
     ListDevices,
@@ -5026,6 +5029,7 @@ impl Application {
             Action::AnswerRequest(accept) => self.answer_request(accept),
             Action::Voice(voice::Command::Join(id)) => self.dispatch(Action::RequestJoinVoice(id)),
             Action::Voice(voice::Command::Watch(user)) => self.watch(user, false),
+            Action::Voice(voice::Command::Leave) => self.leave_voice(),
             Action::Voice(command) => self.voice_command(command),
             Action::WatchAlongside(user) => self.watch(user, true),
             Action::UnmuteOnJoin => self.voice_command_quietly(voice::Command::Mute(false)),

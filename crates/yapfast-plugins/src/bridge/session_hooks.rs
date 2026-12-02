@@ -53,9 +53,9 @@ impl Session {
             | HookKind::ActivityPrePublish
             | HookKind::NotificationPreShow
             | HookKind::ToastPreShow => true,
-            // Nothing to stop: a link opens or not as the person chooses, and
-            // the switcher shows its places either way.
-            HookKind::LinkOpen | HookKind::SwitcherRank => false,
+            // Nothing to stop: a link opens or not as the person chooses, the
+            // switcher shows its places either way, and the call closes.
+            HookKind::LinkOpen | HookKind::SwitcherRank | HookKind::VoicePreLeave => false,
         };
         match outcome {
             HookOutcome::Block { reason } if may_block => match held.hook {
@@ -109,8 +109,12 @@ impl Session {
                         activities: Some(serde_json::Value::Array(Vec::new())),
                     }));
                 }
-                HookKind::LinkOpen | HookKind::SwitcherRank => {}
+                HookKind::LinkOpen | HookKind::SwitcherRank | HookKind::VoicePreLeave => {}
             },
+            // A plugin can't keep the person in a call: the call closes.
+            HookOutcome::Block { .. } if held.hook == HookKind::VoicePreLeave => {
+                held.let_go(shared)
+            }
             HookOutcome::Block { .. } => {
                 tracing::warn!(
                     plugin = %by.as_ref().map_or_else(String::new, PluginId::to_string),
@@ -210,6 +214,11 @@ impl Session {
                         }));
                     }
                 }
+            }
+            HookOutcome::Changed(HookSubject::VoiceLeave(_))
+                if held.hook == HookKind::VoicePreLeave =>
+            {
+                held.let_go(shared);
             }
             HookOutcome::Changed(HookSubject::Typing(_)) => {
                 // There is nothing in an indicator to change; a chain that

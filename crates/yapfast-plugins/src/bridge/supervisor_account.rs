@@ -4,6 +4,35 @@
 
 use super::*;
 
+/// What an enabled plugin plays for one of Yapfast's sound events, and which
+/// plugin it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReplacedSound {
+    pub plugin: PluginId,
+    pub with: Replacement,
+    /// A percentage of the event's loudness, as `audio.play`'s `volume`;
+    /// none plays it as loud as the event's own.
+    pub volume: Option<u8>,
+}
+
+/// What plays in place of an event's sound.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Replacement {
+    /// A sound file: the plugin's, its asset, or one the person picked.
+    File(Arc<[u8]>),
+    /// Another of Yapfast's own sounds, by its event name (one of
+    /// [`yapfast_plugin_api::account::SOUND_EVENTS`]); the event's own name
+    /// plays it as it is, at the replacement's volume.
+    Builtin(&'static str),
+}
+
+/// What one `sounds.replace` set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Replaced {
+    with: Replacement,
+    volume: Option<u8>,
+}
+
 /// A keybind action an enabled plugin offers, as the Keybinds page lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeybindAction {
@@ -32,10 +61,12 @@ impl Bridge {
     }
 
     /// The sound an enabled plugin with `sounds.replace` plays for `event`
-    /// (one of [`yapfast_plugin_api::account::SOUND_EVENTS`]), read from its
-    /// package, and which plugin it is. The first in the registry's order
-    /// wins, so which sound plays doesn't depend on which loaded first.
-    pub fn sound_for(&self, event: &str) -> Option<(PluginId, Vec<u8>)> {
+    /// (one of [`yapfast_plugin_api::account::SOUND_EVENTS`]), and which
+    /// plugin it is: a file the person picked for it, else what the plugin
+    /// asked for while it runs (`sounds.replace`), else its manifest's
+    /// asset. The first in the registry's order wins, so which sound plays
+    /// doesn't depend on which loaded first.
+    pub fn sound_for(&self, event: &str) -> Option<ReplacedSound> {
         self.shared.sound_for(event)
     }
 
@@ -158,26 +189,55 @@ impl Shared {
         self.store().data_dir(plugin).join("sounds")
     }
 
-    pub(super) fn sound_for(&self, event: &str) -> Option<(PluginId, Vec<u8>)> {
-        let wanted: Vec<(PluginId, String)> = {
+    pub(super) fn sound_for(&self, event: &str) -> Option<ReplacedSound> {
+        let wanted: Vec<(PluginId, Option<String>)> = {
             let registry = self.registry();
+            let runtime = self
+                .runtime_sounds
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             registry
                 .enabled_ids()
                 .filter_map(|id| registry.entry(id))
                 .filter(|entry| entry.manifest.permissions.allows(Capability::SoundsReplace))
                 .filter_map(|entry| {
-                    let asset = entry.manifest.sounds.get(event)?;
-                    Some((entry.manifest.id.clone(), asset.clone()))
+                    let asset = entry.manifest.sounds.get(event).cloned();
+                    let replaced = runtime
+                        .get(&entry.manifest.id)
+                        .is_some_and(|events| events.contains_key(event));
+                    (asset.is_some() || replaced).then(|| (entry.manifest.id.clone(), asset))
                 })
                 .collect()
         };
         wanted.into_iter().find_map(|(plugin, asset)| {
+            let file = |bytes: Vec<u8>| ReplacedSound {
+                plugin: plugin.clone(),
+                with: Replacement::File(bytes.into()),
+                volume: None,
+            };
             // A file the person picked for this event comes first.
-            if let Ok(bytes) = std::fs::read(self.picked_sounds(&plugin).join(event)) {
-                return Some((plugin, bytes));
+            if asset.is_some()
+                && let Ok(bytes) = std::fs::read(self.picked_sounds(&plugin).join(event))
+            {
+                return Some(file(bytes));
             }
+            // Then what the plugin asked for while it runs.
+            if let Some(replaced) = self
+                .runtime_sounds
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get(&plugin)
+                .and_then(|events| events.get(event))
+            {
+                return Some(ReplacedSound {
+                    plugin: plugin.clone(),
+                    with: replaced.with.clone(),
+                    volume: replaced.volume,
+                });
+            }
+            let asset = asset?;
             match self.asset(&plugin, &asset) {
-                Ok((kind, bytes)) if kind.is_sound() => Some((plugin, bytes)),
+                Ok((kind, bytes)) if kind.is_sound() => Some(file(bytes)),
                 Ok(_) => None,
                 Err(error) => {
                     tracing::debug!(%plugin, %asset, %error, "a replaced sound couldn't be read");
@@ -185,5 +245,98 @@ impl Shared {
                 }
             }
         })
+    }
+
+    /// `sounds.replace`: what `plugin` plays for one event from now on, while
+    /// it runs. The bytes are checked to be a sound here, so a file that
+    /// isn't one is refused to the plugin rather than failing as it plays.
+    pub(super) fn replace_sound(
+        &self,
+        plugin: &PluginId,
+        asked: yapfast_plugin_api::call::SoundsReplace,
+    ) -> Result<(), String> {
+        use yapfast_plugin_api::account::{SOUND_EVENTS, builtin_sound};
+        use yapfast_plugin_api::call::PlaySound;
+        let Some(event) = SOUND_EVENTS.iter().find(|event| **event == asked.event) else {
+            return Err(format!(
+                "`{}` isn't a sound Yapfast plays; it plays {}",
+                asked.event,
+                SOUND_EVENTS.join(", ")
+            ));
+        };
+        if asked.volume.is_some_and(|volume| volume > 100) {
+            return Err("a replaced sound's `volume` is 0 to 100".to_owned());
+        }
+        let with = match (asked.sound_base64, asked.asset, asked.body, asked.builtin) {
+            (None, None, None, None) => Replacement::Builtin(event),
+            (None, None, None, Some(name)) => Replacement::Builtin(
+                builtin_sound(&name)
+                    .ok_or_else(|| format!("`{name}` isn't one of the sounds Yapfast plays"))?,
+            ),
+            (Some(encoded), None, None, None) => {
+                Replacement::File(super::helpers::brought(&encoded, MAX_PLAYED_SOUND_BYTES)?.into())
+            }
+            (None, Some(asset), None, None) => {
+                let (kind, bytes) = self.asset(plugin, &asset)?;
+                if !kind.is_sound() {
+                    return Err(format!(
+                        "the asset `{asset}` is {kind}, which isn't a sound"
+                    ));
+                }
+                Replacement::File(bytes.into())
+            }
+            (None, None, Some(body), None) => Replacement::File(
+                self.body_bytes(plugin, body, PlaySound::MAX_KEPT_BYTES)?
+                    .into(),
+            ),
+            _ => {
+                return Err(
+                    "`sounds.replace` takes one of `sound_base64`, `asset`, `body` and `builtin`, \
+                     or none for the event's own sound"
+                        .to_owned(),
+                );
+            }
+        };
+        if let Replacement::File(bytes) = &with
+            && !yapfast_plugin_api::assets::AssetKind::sniff(bytes)
+                .is_some_and(|kind| kind.is_sound())
+        {
+            return Err("that file isn't a WAV, Ogg or MP3 sound".to_owned());
+        }
+        self.runtime_sounds
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(plugin.clone())
+            .or_default()
+            .insert(
+                (*event).to_owned(),
+                Replaced {
+                    with,
+                    volume: asked.volume,
+                },
+            );
+        Ok(())
+    }
+
+    /// `sounds.clear`: `plugin`'s replacement for `event` undone, or every
+    /// one of its replacements.
+    pub(super) fn clear_sounds(&self, plugin: &PluginId, event: Option<&str>) {
+        let mut runtime = self
+            .runtime_sounds
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        match event {
+            None => {
+                runtime.remove(plugin);
+            }
+            Some(event) => {
+                if let Some(events) = runtime.get_mut(plugin) {
+                    events.remove(event);
+                    if events.is_empty() {
+                        runtime.remove(plugin);
+                    }
+                }
+            }
+        }
     }
 }

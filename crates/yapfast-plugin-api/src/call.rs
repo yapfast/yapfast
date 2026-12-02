@@ -312,6 +312,14 @@ pub mod method {
     pub const UI_SET_COLUMN: &str = "ui.set_column";
     pub const UI_CLEAR_COLUMN: &str = "ui.clear_column";
     pub const UI_OPEN_FOLDER: &str = "ui.open_folder";
+    /// A soundboard sound into the call: `voice.soundboard`.
+    pub const VOICE_SOUNDBOARD_PLAY: &str = "voice.soundboard_play";
+    /// One of the app's own sounds, by its name or Discord's: `audio.play`.
+    pub const AUDIO_PLAY_BUILTIN: &str = "audio.play_builtin";
+    /// What one of the app's sounds plays while the plugin runs, and undoing
+    /// it: `sounds.replace`.
+    pub const SOUNDS_REPLACE: &str = "sounds.replace";
+    pub const SOUNDS_CLEAR: &str = "sounds.clear";
 
     /// Every name above, in the order they are declared.
     ///
@@ -320,7 +328,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 184] = [
+    pub const ALL: [&str; 188] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -505,6 +513,10 @@ pub mod method {
         UI_SET_COLUMN,
         UI_CLEAR_COLUMN,
         UI_OPEN_FOLDER,
+        VOICE_SOUNDBOARD_PLAY,
+        AUDIO_PLAY_BUILTIN,
+        SOUNDS_REPLACE,
+        SOUNDS_CLEAR,
     ];
 
     /// The Spotify calls, which share one capability.
@@ -1452,9 +1464,24 @@ pub struct PlaySound {
     /// One of the manifest's `assets`, by name, instead of bytes in the call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset: Option<String>,
+    /// A kept body instead: `http.fetch`'s `body_id` for an answer too large
+    /// to come back inside one, or `files.open`'s `body`. The bytes stay in
+    /// Yapfast, so a sound larger than a call can carry still plays, up to
+    /// [`PlaySound::MAX_KEPT_BYTES`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<u64>,
     /// A percentage of the sound's own loudness; absent plays it as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume: Option<u8>,
+}
+
+impl PlaySound {
+    /// The largest sound a kept body or an asset may be: what the person's
+    /// own pick for a replaced sound may be, since both are read whole and
+    /// decoded. It holds any sound of the ten seconds Yapfast plays of a
+    /// plugin's in the forms it reads (a 10 s 16-bit WAV is 1.9 MB at 48 kHz
+    /// stereo, 7.7 MB at 192 kHz), so the cap that counts is the length.
+    pub const MAX_KEPT_BYTES: u64 = 16 << 20;
 }
 
 /// `files.save`: a file the plugin hands the person, who chooses where it goes

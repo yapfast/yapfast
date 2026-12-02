@@ -38,6 +38,11 @@ pub enum HookKind {
     /// `notify.send`), before it shows: a plugin may retitle it, rewrite it,
     /// or keep it from showing. The plugin that posted it isn't asked.
     ToastPreShow,
+    /// The person leaving the call this account is in, before it closes: a
+    /// plugin may play a soundboard sound into it first, as Discord's
+    /// ExitSounds does in its `disconnect()` patch. Nothing in it changes,
+    /// and the call closes whatever a plugin answers.
+    VoicePreLeave,
 }
 
 impl HookKind {
@@ -47,7 +52,7 @@ impl HookKind {
     /// the filter the application installs (`presence_filter.rs`) before it
     /// publishes the account's activities. The bridge's test holds this list
     /// to [`HookKind::ALL`].
-    pub const DISPATCHED: [HookKind; 9] = [
+    pub const DISPATCHED: [HookKind; 10] = [
         HookKind::MessagePreSend,
         HookKind::ActivityPrePublish,
         HookKind::MessagePreEdit,
@@ -57,10 +62,11 @@ impl HookKind {
         HookKind::SwitcherRank,
         HookKind::NotificationPreShow,
         HookKind::ToastPreShow,
+        HookKind::VoicePreLeave,
     ];
 
     /// Every hook kind.
-    pub const ALL: [HookKind; 9] = [
+    pub const ALL: [HookKind; 10] = [
         HookKind::MessagePreSend,
         HookKind::MessagePreEdit,
         HookKind::TypingPreSend,
@@ -70,6 +76,7 @@ impl HookKind {
         HookKind::SwitcherRank,
         HookKind::NotificationPreShow,
         HookKind::ToastPreShow,
+        HookKind::VoicePreLeave,
     ];
 
     /// The name a manifest writes, without the prefix.
@@ -84,6 +91,7 @@ impl HookKind {
             HookKind::SwitcherRank => "switcher_rank",
             HookKind::NotificationPreShow => "notification_pre_show",
             HookKind::ToastPreShow => "toast_pre_show",
+            HookKind::VoicePreLeave => "voice_pre_leave",
         }
     }
 
@@ -99,6 +107,10 @@ impl HookKind {
             HookKind::SwitcherRank => Capability::SwitcherRank,
             HookKind::NotificationPreShow => Capability::NotificationsIntercept,
             HookKind::ToastPreShow => Capability::NotificationsIntercept,
+            // A hook's chain is every plugin with its capability: this one is
+            // for playing into the call before it closes, so only the plugins
+            // that may are asked, and a leave waits on no other.
+            HookKind::VoicePreLeave => Capability::VoiceSoundboard,
         }
     }
 
@@ -148,6 +160,15 @@ impl HookKind {
                 per_plugin_ms: 50,
                 chain_ms: Some(150),
             },
+            // The person waits on the call closing: long enough for a plugin
+            // to make a call the window answers (`voice.soundboard_play`),
+            // short enough that leaving never reads as stuck. A sound sent
+            // here is waited for by the call itself, not by this budget.
+            HookKind::VoicePreLeave => Budget {
+                lane: Lane::Interactive,
+                per_plugin_ms: 250,
+                chain_ms: Some(500),
+            },
         }
     }
 }
@@ -194,6 +215,17 @@ pub enum HookSubject {
     /// A toast or notification another plugin posts, about to show, which a
     /// plugin answers as it should.
     Toast(ToastPending),
+    /// The call the person is leaving, before it closes.
+    VoiceLeave(VoiceLeavePending),
+}
+
+/// `voice_pre_leave`'s subject: the call the person is leaving. A plugin
+/// answers `unchanged`: the call closes as the chain ends, whatever it says.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VoiceLeavePending {
+    /// The call's room: `discord:<guild>:<channel>`, or `discord:@me:<channel>`
+    /// for a DM's call.
+    pub room: String,
 }
 
 /// A notification about a message, before it shows: who wrote where, what

@@ -59,3 +59,4 @@ mod part_r18;
 mod part_r19;
 mod part_r20;
 mod part_r21;
+mod part_sounds;

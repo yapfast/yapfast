@@ -74,6 +74,9 @@ pub struct PluginState {
     /// Activities held while `activity_pre_publish` answers: the chain's id,
     /// the session's, and the activities as they were.
     pub held_presence: Vec<(u64, u64, serde_json::Value)>,
+    /// The person's leave of the call, held while `voice_pre_leave` answers:
+    /// the chain's id.
+    pub held_leave: Option<u64>,
     /// This run's safe-mode record (`crate::plugins::safe_mode`): which
     /// plugins are on and what changed, for the next start to read if this
     /// one doesn't close properly. None until the application begins it.
@@ -207,6 +210,7 @@ impl PluginState {
             web_pictures: WebPictures::default(),
             held_alerts: Vec::new(),
             held_toasts: Vec::new(),
+            held_leave: None,
             held_presence: Vec::new(),
             session: None,
         })
@@ -235,7 +239,7 @@ impl PluginState {
 
     /// The sound a plugin plays for one of Yapfast's sound events, and which
     /// plugin, when one replaces it.
-    pub fn sound_for(&self, event: &str) -> Option<(PluginId, Vec<u8>)> {
+    pub fn sound_for(&self, event: &str) -> Option<bridge::supervisor_account::ReplacedSound> {
         self.bridge.sound_for(event)
     }
 
@@ -663,6 +667,12 @@ impl PluginState {
     /// rewrite them.
     pub fn activities(&mut self, activities: serde_json::Value) -> Option<u64> {
         self.bridge.activities(activities)
+    }
+
+    /// Holds the person's leaving the call in `room` while the plugins with
+    /// `voice_pre_leave` answer; `None` when none is asked.
+    pub fn voice_leaving(&mut self, room: &str) -> Option<u64> {
+        self.bridge.voice_leaving(room)
     }
 
     /// Whether a plugin gates notifications.

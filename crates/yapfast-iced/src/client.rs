@@ -50,7 +50,8 @@ pub struct Client {
     link_stopped: bool,
     /// Sounds the core asked for, for the window to play; new messages to
     /// tell of; a picture to put on the clipboard.
-    sounds: Vec<yapfast_core::sounds::Sound>,
+    /// Each with the share of its loudness it plays at.
+    sounds: Vec<(yapfast_core::sounds::Sound, f32)>,
     alerts: Vec<yapfast_core::chat::Alert>,
     copied_picture: Option<Vec<u8>>,
     /// An address outside Yapfast to ask before opening, as a masked link
@@ -198,7 +199,7 @@ impl Client {
     }
 
     /// The sounds the core asked for since this was last asked.
-    pub fn take_sounds(&mut self) -> Vec<yapfast_core::sounds::Sound> {
+    pub fn take_sounds(&mut self) -> Vec<(yapfast_core::sounds::Sound, f32)> {
         std::mem::take(&mut self.sounds)
     }
 
@@ -271,7 +272,8 @@ impl Client {
                 // Discord's captcha, while linking.
                 Effect::OpenPage(page) => crate::browser::open(&page),
                 // The window plays them, as loud as Voice's settings say.
-                Effect::Sound(sound) => self.sounds.push(sound),
+                Effect::Sound(sound) => self.sounds.push((sound, 1.0)),
+                Effect::SoundAt(sound, share) => self.sounds.push((sound, share)),
                 // The window tells of them, as its focus and the settings
                 // say (`shell.rs`).
                 Effect::Notify(alert) => self.alerts.push(alert),

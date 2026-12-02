@@ -138,6 +138,10 @@ pub(crate) struct Shared {
     /// Pictures a plugin handed over with `overlay.picture`, by plugin, each
     /// under the name its sprites use, oldest first.
     pub(super) overlay_pictures: Mutex<HeldPictures>,
+    /// What each plugin's `sounds.replace` set while it runs, by event: gone
+    /// when it stops, as what it drew is.
+    pub(super) runtime_sounds:
+        Mutex<BTreeMap<PluginId, BTreeMap<String, super::supervisor_account::Replaced>>>,
     pub(super) next_body: AtomicU64,
     /// The sign-ins waiting for a service's server to hand a token back.
     pub(super) oauth_returns: crate::oauth::Returns,
@@ -554,6 +558,11 @@ impl Shared {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .insert(plugin.clone());
+            // And the sounds it replaced while it ran are Yapfast's again.
+            self.runtime_sounds
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(plugin);
             for id in self.uploads().let_go(plugin) {
                 (self.wake)(Notice::Attachment {
                     id,

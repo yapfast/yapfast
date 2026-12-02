@@ -51,6 +51,48 @@ pub const SOUND_EVENTS: [&str; 12] = [
     "stream_stop",
 ];
 
+/// Discord's own names for the sounds the app plays, each with the event of
+/// [`SOUND_EVENTS`] it is: what `audio.play_builtin` and `sounds.replace`'s
+/// `builtin` take beside those, so a port names a sound as its original did
+/// (`SoundUtils.playSound("stream_started")`). Discord's other sounds have no
+/// counterpart here, and are refused by name.
+pub const DISCORD_SOUNDS: [(&str, &str); 17] = [
+    ("user_join", "join"),
+    ("user_leave", "leave"),
+    ("disconnect", "leave"),
+    ("mute", "mute"),
+    ("unmute", "unmute"),
+    ("deafen", "deafen"),
+    ("undeafen", "undeafen"),
+    ("message1", "message"),
+    ("message2", "message"),
+    ("message3", "message"),
+    ("mention1", "mention"),
+    ("mention2", "mention"),
+    ("mention3", "mention"),
+    ("stream_user_joined", "viewer_join"),
+    ("stream_user_left", "viewer_leave"),
+    ("stream_started", "stream_start"),
+    ("stream_ended", "stream_stop"),
+];
+
+/// The event of [`SOUND_EVENTS`] a sound's name is: one of those names, or
+/// one of Discord's ([`DISCORD_SOUNDS`]), with Discord's
+/// seasonal `halloween_` and `winter_` forms read as the plain sound.
+pub fn builtin_sound(name: &str) -> Option<&'static str> {
+    let name = name
+        .strip_prefix("halloween_")
+        .or_else(|| name.strip_prefix("winter_"))
+        .unwrap_or(name);
+    if let Some(event) = SOUND_EVENTS.iter().find(|event| **event == name) {
+        return Some(event);
+    }
+    DISCORD_SOUNDS
+        .iter()
+        .find(|(discord, _)| *discord == name)
+        .map(|(_, event)| *event)
+}
+
 /// `activity.set`: what the account shows it is doing, beside the game and the
 /// music Yapfast already shares.
 ///
@@ -742,6 +784,19 @@ mod tests {
             name: "Pomodoro".into(),
             details: Some("Focus".into()),
             ..ActivitySet::default()
+        }
+    }
+
+    #[test]
+    fn discords_sound_names_are_the_apps_own_sounds() {
+        assert_eq!(builtin_sound("stream_started"), Some("stream_start"));
+        assert_eq!(builtin_sound("stream_ended"), Some("stream_stop"));
+        assert_eq!(builtin_sound("winter_user_join"), Some("join"));
+        assert_eq!(builtin_sound("mention3"), Some("mention"));
+        assert_eq!(builtin_sound("viewer_leave"), Some("viewer_leave"));
+        assert_eq!(builtin_sound("vibing_wumpus"), None);
+        for (_, event) in DISCORD_SOUNDS {
+            assert!(SOUND_EVENTS.contains(&event), "{event}");
         }
     }
 

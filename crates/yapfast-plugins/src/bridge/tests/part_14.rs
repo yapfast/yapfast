@@ -502,9 +502,12 @@ fn keybinds_and_sounds_come_only_from_a_plugin_that_declares_them() {
     assert_eq!(offered[0].name, "Account");
     assert!(shared.declares_keybind(&plugin, "next"));
     assert!(!shared.declares_keybind(&plugin, "delete-everything"));
-    let (from, sound) = shared.sound_for("message").expect("a replaced sound");
-    assert_eq!(from, plugin);
-    assert_eq!(sound, BEEP);
+    let replaced = shared.sound_for("message").expect("a replaced sound");
+    assert_eq!(replaced.plugin, plugin);
+    assert_eq!(
+        replaced.with,
+        crate::bridge::supervisor_account::Replacement::File(BEEP.into())
+    );
     assert!(shared.sound_for("mention").is_none(), "only what it names");
 
     let other = tempfile::tempdir().expect("a temporary directory");
