@@ -1110,6 +1110,10 @@ impl Slots {
             .flat_map(|tree| tree.cells().into_iter().flat_map(super::ui::Cell::pictures))
             .chain(self.surface_pictures().map(|(_, src)| src))
             .chain(self.place_pictures())
+            // A badge's pictures (Discord's profile badges beside a name): left
+            // out, nothing asked the store for them and they never came, or
+            // they came for a profile card and went when it closed.
+            .chain(self.badge_pictures().map(|(_, src)| src))
             .filter_map(|src| match super::ui::source(src) {
                 Some(source @ super::ui::Source::Web { url, .. }) if source.discord_cdn() => {
                     Some(url.to_owned())
@@ -1129,11 +1133,18 @@ impl Slots {
             .flat_map(yapfast_plugin_api::message::ReactionChip::addresses)
     }
 
-    /// What plugins draw under a message, in the order they drew it.
+    /// What plugins draw under a message, in the order of the plugins (their
+    /// place in the names), not of their last answers: a plugin answering
+    /// again moves its decoration to the back of the kept list, and the row
+    /// must not draw its plugins' badges in a new order each time one does.
     pub fn decorations<'a>(&'a self, message: &'a str) -> impl Iterator<Item = &'a Decoration> {
-        self.decorations
+        let mut theirs: Vec<&Decoration> = self
+            .decorations
             .iter()
             .filter(move |kept| kept.message == message && !self.off_here.contains(&kept.plugin))
+            .collect();
+        theirs.sort_by_key(|kept| kept.plugin);
+        theirs.into_iter()
     }
 
     /// What is hidden for one message, across every plugin that asked: a row
@@ -1287,15 +1298,21 @@ impl Slots {
         true
     }
 
-    /// What plugins badge a person with, in the order they first answered, each
+    /// What plugins badge a person with, in the order of the plugins (as
+    /// [`Self::decorations`]: an answer again doesn't reorder the row), each
     /// with its plugin's name for the row's screen reader.
     pub fn badges<'a>(
         &'a self,
         member: &'a str,
     ) -> impl Iterator<Item = (&'a PluginName, &'a Badge)> {
-        self.badges
+        let mut theirs: Vec<&Badged> = self
+            .badges
             .iter()
             .filter(move |kept| kept.member == member && !self.off_here.contains(&kept.plugin))
+            .collect();
+        theirs.sort_by_key(|kept| kept.plugin);
+        theirs
+            .into_iter()
             .filter_map(|kept| Some((self.names.get(kept.plugin)?, kept.badge.as_ref()?)))
     }
 
@@ -1328,9 +1345,21 @@ impl Slots {
         std::mem::take(&mut self.badged)
     }
 
-    /// Forgets every badge, which is what a new member list's snapshot does: a
-    /// person's roles or name changed, so what a plugin said about them may no
-    /// longer hold. The rows keep what they show until the list is built again.
+    /// Marks every badge as to be asked again, keeping each drawn until its
+    /// plugin answers again: what a new snapshot of the same member list does
+    /// (someone's roles or name may have changed). Forgetting them there drew
+    /// every row of the list without its badges for the frames the plugins
+    /// took to answer. False when none is kept.
+    pub fn members_refreshed(&mut self) -> bool {
+        for kept in &mut self.badges {
+            kept.stale = true;
+        }
+        !self.badges.is_empty()
+    }
+
+    /// Forgets every badge, which is what another room's member list does:
+    /// other people, or the same people in another server, so what a plugin
+    /// said about them may not hold there.
     pub fn members_changed(&mut self) -> bool {
         if self.badges.is_empty() {
             return false;
@@ -2374,6 +2403,93 @@ mod tests {
         assert!(slots.badge("a.one", "p1", Some(badge)));
         let listed: Vec<&str> = slots.badge_pictures().map(|(_, src)| src).collect();
         assert_eq!(listed, ["https://cdn.discordapp.com/badge-icons/a.png"]);
+    }
+
+    /// A badge's Discord pictures are asked of the core's picture store with
+    /// the avatars on screen, and kept while a badge names them: one nothing
+    /// asked for never came, and drew a gap after the name.
+    #[test]
+    fn badge_pictures_are_asked_for_and_kept_with_the_avatars() {
+        let staff = "https://cdn.discordapp.com/badge-icons/staff.png";
+        let nitro = "https://cdn.discordapp.com/badge-icons/nitro.png";
+        let mut slots = slots();
+        let author = yapfast_plugin_api::message::AuthorBadge::check_all(
+            &serde_json::json!([{ "images": [{ "src": staff, "tooltip": "Discord Staff" }] }]),
+        )
+        .expect("a picture badge");
+        assert!(slots.decorate_with(
+            "a.one",
+            "m1",
+            None,
+            Hidden::default(),
+            Inline {
+                author,
+                ..Inline::default()
+            }
+        ));
+        let member = Badge::parse(&serde_json::json!({ "images": [{ "src": nitro }] }))
+            .expect("a picture badge");
+        assert!(slots.badge("a.one", "p1", Some(member)));
+        let wanted = slots.discord_pictures();
+        assert!(wanted.iter().any(|url| url == staff), "{wanted:?}");
+        assert!(wanted.iter().any(|url| url == nitro), "{wanted:?}");
+    }
+
+    /// A plugin answering again moves its entry to the back of the kept
+    /// lists; what a row draws stays in the plugins' order, so the badges
+    /// beside a name never trade places as answers come in.
+    #[test]
+    fn answers_again_keep_the_plugins_order_on_a_row() {
+        let badge =
+            |text: &str| Badge::parse(&serde_json::json!({ "text": text })).expect("a badge");
+        let note = |text: &str| Inline {
+            annotation: Some(
+                yapfast_plugin_api::message::Annotation::check(
+                    &serde_json::json!({ "text": text }),
+                )
+                .expect("an annotation"),
+            ),
+            ..Inline::default()
+        };
+        let mut slots = slots();
+        slots.decorate_with("a.one", "m1", None, Hidden::default(), note("one"));
+        slots.decorate_with("a.two", "m1", None, Hidden::default(), note("two"));
+        slots.badge("a.one", "p1", Some(badge("ONE")));
+        slots.badge("a.two", "p1", Some(badge("TWO")));
+        let mut frames = Vec::new();
+        for again in ["a.one", "a.two", "a.one"] {
+            let text = if again == "a.one" { "one" } else { "two" };
+            slots.decorate_with(again, "m1", None, Hidden::default(), note(text));
+            slots.badge(again, "p1", Some(badge(&text.to_uppercase())));
+            let under: Vec<usize> = slots.decorations("m1").map(|kept| kept.plugin).collect();
+            let beside: Vec<&str> = slots
+                .badges("p1")
+                .map(|(_, badge)| badge.text.as_str())
+                .collect();
+            frames.push((under, beside.join(",")));
+        }
+        for (under, beside) in &frames {
+            assert_eq!(under, &[0, 1], "{frames:?}");
+            assert_eq!(beside, "ONE,TWO", "{frames:?}");
+        }
+    }
+
+    /// A new snapshot of the same member list asks every plugin again and
+    /// keeps what each said drawn until it answers.
+    #[test]
+    fn a_refreshed_member_list_keeps_its_badges_until_answered() {
+        let badge = Badge::parse(&serde_json::json!({ "text": "Mod" })).expect("a badge");
+        let mut slots = slots();
+        slots.badge("a.one", "p1", Some(badge.clone()));
+        slots.badge("a.two", "p1", None);
+        assert_eq!(slots.members_asked("p1"), 2);
+        assert!(slots.members_refreshed());
+        assert_eq!(slots.members_asked("p1"), 0, "both asked again");
+        assert_eq!(slots.badges("p1").count(), 1, "and the badge still shows");
+        assert!(!slots.badge("a.one", "p1", Some(badge)), "the same answer");
+        assert_eq!(slots.badges("p1").count(), 1);
+        assert!(slots.members_changed(), "another room's list");
+        assert_eq!(slots.badges("p1").count(), 0);
     }
 
     #[test]
