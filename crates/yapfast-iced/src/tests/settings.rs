@@ -2533,3 +2533,62 @@ fn discords_bar_in_yapfasts_own_can_be_turned_off() {
     );
     assert_eq!(crate::window_bar::header_tools(&app), Some(true));
 }
+
+/// Chat Message Display, Space Between Message Groups and Show user
+/// avatars are kept as Discord's client keeps them: Default and no compact
+/// avatars until chosen, and a display chosen sets the spacing back to its
+/// own.
+#[test]
+fn message_display_is_kept() {
+    let (mut app, folder) = preview();
+    let prefs = &app.layout.prefs;
+    assert!(!prefs.message_display_compact && !prefs.display_compact_avatars);
+    assert_eq!(prefs.group_spacing(), None);
+    open(&mut app, Section::Accessibility);
+    interact(&mut app, |ui| {
+        ui.click("Compact").expect("Chat Message Display");
+    });
+    assert!(app.layout.prefs.message_display_compact);
+    assert_eq!(stored(&folder)["message_display_compact"], true);
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::GroupSpacing(8),
+    ));
+    assert_eq!(stored(&folder)["message_group_spacing"], 8);
+    // Not one of its marks: nothing changes.
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::GroupSpacing(9),
+    ));
+    assert_eq!(app.layout.prefs.group_spacing(), Some(8));
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::CompactAvatars(true),
+    ));
+    assert_eq!(stored(&folder)["display_compact_avatars"], true);
+    let again = start(&folder, true);
+    assert!(again.layout.prefs.message_display_compact);
+    assert!(again.layout.prefs.display_compact_avatars);
+    assert_eq!(again.layout.prefs.group_spacing(), Some(8));
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::CompactDisplay(false),
+    ));
+    assert!(!app.layout.prefs.message_display_compact);
+    assert_eq!(app.layout.prefs.group_spacing(), None);
+    assert!(stored(&folder)["message_group_spacing"].is_null());
+}
+
+/// Show user avatars is Compact's: in Default it shows on and can't change.
+#[test]
+fn show_user_avatars_waits_for_compact() {
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::Messages);
+    assert!(shows(
+        &app,
+        "To hide avatars, go to Accessibility and select Compact under Chat Message Display."
+    ));
+    interact(&mut app, |ui| {
+        let _ = ui.click("Show user avatars");
+    });
+    assert!(
+        !app.layout.prefs.display_compact_avatars,
+        "locked in Default"
+    );
+}

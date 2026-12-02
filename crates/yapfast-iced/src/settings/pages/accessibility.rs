@@ -1,6 +1,7 @@
 //! Accessibility, laid out as Discord's page: a preview, the text size in
-//! chat, and reduced motion with when GIFs, emoji and stickers play; and
-//! what reduced motion changes as it comes and goes.
+//! chat, Discord's Chat Message Display and Space Between Message Groups,
+//! and reduced motion with when GIFs, emoji and stickers play; and what
+//! reduced motion changes as it comes and goes.
 
 use iced::{
     Element,
@@ -15,7 +16,7 @@ use crate::{
     ctx::{Cx, Pref as Shown, Request},
     fonts::MEDIUM,
     form::{self, switch},
-    layout::{SCROLL_SPEEDS, TEXT_SIZES},
+    layout::{GROUP_SPACINGS, SCROLL_SPEEDS, TEXT_SIZES},
 };
 
 impl<'a> Page<'a> {
@@ -60,6 +61,65 @@ impl<'a> Page<'a> {
         .shown(format!("{px}px"))
         .on_release(pref(Pref::KeepTextPx))
         .view(theme);
+        // Discord's Chat Message Display (`messageDisplayCompact`) and
+        // Space Between Message Groups, which sticks to its marks and,
+        // unset, is the display's own: 16 px in Default, none in Compact.
+        let compact = layout.prefs.message_display_compact;
+        let spacing = layout
+            .prefs
+            .group_spacing()
+            .unwrap_or(if compact { 0 } else { 16 });
+        let most = GROUP_SPACINGS[GROUP_SPACINGS.len() - 1];
+        let group_spacing = slider(
+            "Space between message groups",
+            u32::from(spacing),
+            u32::from(most),
+            |value| {
+                let nearest = GROUP_SPACINGS
+                    .iter()
+                    .copied()
+                    .min_by_key(|mark| (i64::from(*mark) - i64::from(value)).abs())
+                    .unwrap_or(0);
+                pref(Pref::GroupSpacing(nearest))
+            },
+        )
+        .step(1)
+        .marks(
+            GROUP_SPACINGS
+                .iter()
+                .map(|&px| (u32::from(px), format!("{px}px")))
+                .collect(),
+        )
+        .shown(format!("{spacing}px"))
+        .view(theme);
+        let mut display = vec![
+            form::heading(theme, "CHAT MESSAGE DISPLAY"),
+            choices(
+                theme,
+                &["Default", "Compact"],
+                usize::from(compact),
+                |index| pref(Pref::CompactDisplay(index == 1)),
+            ),
+            form::note(theme, "Change the appearance of chat messages."),
+        ];
+        // A theme with its own message layout keeps it.
+        if compact
+            && self
+                .cx
+                .themes
+                .package_layout(&theme.id)
+                .and_then(|layout| layout.messages)
+                .is_some_and(|style| style != yapfast_core::themes::layout::MessageStyle::Flat)
+        {
+            display.push(form::note(
+                theme,
+                "Your theme lays messages out its own way, so they keep its layout.",
+            ));
+        }
+        display.extend([
+            group_spacing,
+            form::note(theme, "Adjust the spacing between message groups."),
+        ]);
         let scroll_speed = SCROLL_SPEEDS
             .iter()
             .position(|&speed| speed == layout.prefs.scroll_speed())
@@ -93,6 +153,8 @@ impl<'a> Page<'a> {
                 text_size,
                 form::note(theme, "Adjust the size of the chat font."),
             ]),
+            form::rule(theme),
+            form::group(display),
             form::rule(theme),
             form::group([
                 form::heading(theme, "SCROLL SPEED"),

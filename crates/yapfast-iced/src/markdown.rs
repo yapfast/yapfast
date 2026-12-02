@@ -843,20 +843,53 @@ impl<'c> crate::ctx::Ctx<'c> {
         first: crate::piece::PartNo,
         look: Look,
     ) -> Element<'c, Message> {
+        self.body_view_led(body, row, first, look, None)
+    }
+
+    /// [`Self::body_view`], its first part leaving `lead`'s room before
+    /// its first line (a Compact message's time and name).
+    pub fn body_view_led(
+        self,
+        body: &'c Body,
+        row: usize,
+        first: crate::piece::PartNo,
+        look: Look,
+        lead: Option<yapfast_iced_kit::piece::Lead>,
+    ) -> Element<'c, Message> {
+        let hugs = self.hugs(row);
+        column(self.body_parts(body, row, first, look, lead))
+            .width(if hugs { Length::Shrink } else { Length::Fill })
+            .into()
+    }
+
+    /// In a theme's bubbles the words take only their own width, so the
+    /// bubble hugs them.
+    fn hugs(self, row: usize) -> bool {
+        self.lanes.row_look(row).is_some()
+            && self
+                .themes
+                .package_layout(&self.look.theme.id)
+                .and_then(|layout| layout.messages)
+                == Some(yapfast_core::themes::layout::MessageStyle::Bubbles)
+    }
+
+    /// [`Self::body_view_led`]'s parts, each on its own: a Compact message
+    /// lays its first beside its name.
+    pub fn body_parts(
+        self,
+        body: &'c Body,
+        row: usize,
+        first: crate::piece::PartNo,
+        look: Look,
+        lead: Option<yapfast_iced_kit::piece::Lead>,
+    ) -> Vec<Element<'c, Message>> {
         let theme = self.look.theme;
         // Animated custom emoji play in a message's text in the timeline or
         // the thread beside it; elsewhere (a bio, a topic, a search's
         // results) they show their still.
         let plays = self.lanes.row_look(row).is_some();
-        // In a theme's bubbles the words take only their own width, so the
-        // bubble hugs them.
-        let hugs = plays
-            && self
-                .themes
-                .package_layout(&theme.id)
-                .and_then(|layout| layout.messages)
-                == Some(yapfast_core::themes::layout::MessageStyle::Bubbles);
-        let mut parts = column![].width(if hugs { Length::Shrink } else { Length::Fill });
+        let hugs = self.hugs(row);
+        let mut parts = Vec::with_capacity(body.parts.len());
         for (index, part) in body.parts.iter().enumerate() {
             let number = first.saturating_add(
                 crate::piece::PartNo::try_from(index).unwrap_or(crate::piece::PartNo::MAX),
@@ -913,7 +946,8 @@ impl<'c> crate::ctx::Ctx<'c> {
                 .moving(moving)
                 .size(size, (size * ratio).round())
                 .color(ink)
-                .light(crate::theme_effects::text_light(self, light_role));
+                .light(crate::theme_effects::text_light(self, light_role))
+                .lead(if index == 0 { lead.clone() } else { None });
             // A bubble's words hug them, and still wrap at the bubble's
             // width when the window is narrower than they are long.
             let piece = if hugs { piece.wraps() } else { piece.fill() };
@@ -987,12 +1021,16 @@ impl<'c> crate::ctx::Ctx<'c> {
             } else {
                 shown.into()
             };
-            parts = parts.push(container(shown).padding(Padding {
-                top: part.margin,
-                ..Padding::ZERO
-            }));
+            parts.push(
+                container(shown)
+                    .padding(Padding {
+                        top: part.margin,
+                        ..Padding::ZERO
+                    })
+                    .into(),
+            );
         }
-        parts.into()
+        parts
     }
 
     /// Single-line plain text with inline custom emoji pictures (animating
