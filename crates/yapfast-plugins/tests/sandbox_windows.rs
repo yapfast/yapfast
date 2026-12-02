@@ -115,6 +115,51 @@ fn assert_contained(values: &BTreeMap<String, String>, missing: &[String]) {
     );
 }
 
+/// The smallest start in the AppContainer and the job, with the same UI
+/// limits, token and creation mitigations as the real one: `help`, which
+/// prints and exits. A helper that loads user32 at start (through shell32 or
+/// ole32) dies here before its first instruction with 0xC0000142
+/// (STATUS_DLL_INIT_FAILED), which is what Windows 10 showed in job 7.
+#[test]
+fn the_helper_starts_and_exits_cleanly_in_its_appcontainer_and_job() {
+    let Some(program) = helper() else {
+        eprintln!("YAPFAST_PLUGINS is not set; the Windows launch is not tested here");
+        return;
+    };
+    let folder = tempfile::tempdir().expect("a folder");
+    let confine = Confine {
+        store: folder.path().join("plugins").join("store"),
+        cache: folder
+            .path()
+            .join("plugins")
+            .join("cache")
+            .join("appcontainer"),
+        memory_bytes: 256 << 20,
+    };
+    std::fs::create_dir_all(&confine.store).unwrap();
+    let mut helper = spawn::launch(
+        &program,
+        &[OsString::from("help")],
+        &spawn::environment(),
+        Stderr::Inherit,
+        &confine,
+    )
+    .expect("the helper launches");
+    drop(helper.stdin);
+    let mut text = String::new();
+    let _ = helper.stdout.read_to_string(&mut text);
+    let status = helper.child.wait().expect("it ends");
+    let code = status.code().map(|code| code as u32);
+    assert_eq!(
+        code,
+        Some(0),
+        "exit {}: {}\n{text}",
+        code.map_or("none".to_owned(), |code| format!("{code:#010X}")),
+        code.map_or("", spawn::exit_meaning)
+    );
+    assert!(text.contains("yapfast-plugins"), "{text}");
+}
+
 /// A folder directly under `C:\`, as a tester's `--data-dir C:\yapfast-test`:
 /// there a person who isn't elevated has Modify (through Authenticated Users)
 /// but not `WRITE_OWNER`, which is what labelling an existing folder takes.

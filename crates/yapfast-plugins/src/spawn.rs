@@ -304,7 +304,8 @@ impl Start {
     }
 }
 
-/// Whether a `selftest`'s output came from a helper inside an AppContainer:
+/// Whether a `selftest`'s output came from a helper inside an AppContainer
+/// (for a log reader; the self-test asks the launch itself):
 /// its `applied=` line, read back from the kernel, names it.
 pub fn ran_in_container(output: &str) -> bool {
     output
@@ -396,19 +397,101 @@ pub fn selftest_note() -> Option<String> {
         .clone()
 }
 
+/// One self-test run: what the helper printed, how it ended, and whether the
+/// AppContainer was really made for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SelfTestRun {
+    /// Its standard output: `applied=`, `missing=` and `store=` lines.
+    pub output: String,
+    /// Its exit code, when it ended (as Windows writes it, an NTSTATUS for a
+    /// process that died).
+    pub exit: Option<u32>,
+    /// The last lines it wrote to standard error.
+    pub stderr: String,
+    /// Whether it ran in the AppContainer.
+    pub contained: bool,
+    /// Why the AppContainer couldn't be made, when it was asked for and not
+    /// made (the start then ran without one).
+    pub container_failure: Option<String>,
+}
+
+impl SelfTestRun {
+    /// Whether the helper read the plugin store.
+    pub fn read_store(&self) -> bool {
+        self.output.lines().any(|line| line == "store=ok")
+    }
+}
+
+/// What an exit code means, for the codes a helper that never reported ends
+/// with.
+pub fn exit_meaning(code: u32) -> &'static str {
+    match code {
+        0xC000_0142 => {
+            "STATUS_DLL_INIT_FAILED: a DLL's start-up routine failed before the helper's own code ran (in an AppContainer or a job without the desktop, typically user32 or gdi32 that can't reach a window station or desktop)"
+        }
+        0xC000_0135 => {
+            "STATUS_DLL_NOT_FOUND: a DLL the helper imports could not be found or opened"
+        }
+        0xC000_0022 => "STATUS_ACCESS_DENIED: the process was refused something it needed to start",
+        0xC000_0005 => "STATUS_ACCESS_VIOLATION: it crashed",
+        0xC000_0409 => "STATUS_STACK_BUFFER_OVERRUN / fail fast: it aborted itself",
+        0xC000_0017 | 0xC000_012D => "out of memory or commit (the job's ceiling?)",
+        101 => "a Rust panic",
+        _ => "",
+    }
+}
+
+/// The self-test's line for a start that wasn't taken: the real reason, not
+/// a guess. `name` is the start's name.
+pub fn failed_start_line(name: &str, run: &SelfTestRun) -> String {
+    let mut line = String::new();
+    if let Some(why) = &run.container_failure {
+        line.push_str(&format!(
+            "{name}: the AppContainer could not be made ({why}), so this start ran without one; "
+        ));
+    } else {
+        line.push_str(&format!("{name}: "));
+    }
+    if run.output.lines().any(|line| line.starts_with("store=")) {
+        line.push_str("it started but could not read the plugin store:\n");
+        line.push_str(run.output.trim());
+    } else {
+        line.push_str("the helper ended before it reported anything");
+        match run.exit {
+            Some(code) => {
+                line.push_str(&format!(" (exit code {code:#010X}"));
+                let meaning = exit_meaning(code);
+                if !meaning.is_empty() {
+                    line.push_str(&format!(", {meaning}"));
+                }
+                line.push(')');
+            }
+            None => line.push_str(" (its exit code could not be read)"),
+        }
+        if !run.output.trim().is_empty() {
+            line.push_str(&format!("; it printed: {}", run.output.trim()));
+        }
+    }
+    if !run.stderr.trim().is_empty() {
+        line.push_str(&format!("; its last error output: {}", run.stderr.trim()));
+    }
+    line
+}
+
 /// Runs the helper's `selftest` at each start of [`START_PLAN`], strongest
 /// first, and returns the first at which it reads the plugin store, writing a
 /// canary file the way a plugin is written first so an empty store tests
-/// something. A start other than the strongest is logged with everything the
-/// helper said: which token it held and what the file's own security looked
-/// like.
+/// something. Each start passed over is logged with its real reason: the
+/// AppContainer not made, the helper dying before it reported (its exit code),
+/// or the store unreadable (what the helper said of its token and the file).
 #[cfg(windows)]
 fn choose_start(program: &Path, confine: &Confine) -> Start {
     let _ = std::fs::create_dir_all(&confine.store);
     let _ = std::fs::write(confine.store.join(".canary"), b"yapfast canary\n");
     let mut said = Vec::new();
-    // A container start that couldn't make the container ran as the plain
-    // level-0 start already; that one isn't run twice.
+    // A container start whose container couldn't be made ran as the plain
+    // level-0 start already; that one isn't run twice. A container that was
+    // made and then died says nothing about the plain start, which runs.
     let mut plain_tried = false;
     let mut chosen = None;
     for start in START_PLAN {
@@ -421,25 +504,22 @@ fn choose_start(program: &Path, confine: &Confine) -> Start {
             format!("level {} without an AppContainer", start.level)
         };
         match selftest(program, &confine_for(confine, start), start) {
-            Ok(output) => {
-                let contained = ran_in_container(&output);
-                if start.container && !contained {
+            Ok(run) => {
+                if start.container && !run.contained {
                     plain_tried = true;
-                    said.push(format!(
-                        "{name}: the AppContainer could not be made (the reason is on its own line), so this start ran without one"
-                    ));
                 }
                 // What really ran: a container start may have fallen back.
                 let ran = Start {
-                    container: contained,
+                    container: run.contained,
                     level: start.level,
                 };
-                if output.lines().any(|line| line == "store=ok") {
+                if run.read_store() {
                     chosen = Some(ran);
                     break;
                 }
-                tracing::warn!(level = start.level, container = contained, output = %output.trim(), "the helper's self-test could not read the plugin store");
-                said.push(format!("{name}:\n{}", output.trim()));
+                let line = failed_start_line(&name, &run);
+                tracing::warn!("the helper's self-test passed over a start: {line}");
+                said.push(line);
             }
             Err(error) => {
                 tracing::warn!(level = start.level, container = start.container, %error, "the helper's self-test did not finish");
@@ -450,12 +530,12 @@ fn choose_start(program: &Path, confine: &Confine) -> Start {
     let note = match chosen {
         Some(start) if start == START_PLAN[0] => None,
         Some(start) => Some(format!(
-            "the helper runs {} because each stronger start could not be made or could not read the plugin store:\n{}",
+            "the helper runs {} because each stronger start failed:\n{}",
             start.describe(),
             said.join("\n")
         )),
         None => Some(format!(
-            "even the lightest sandbox could not read the plugin store:\n{}",
+            "no start could read the plugin store:\n{}",
             said.join("\n")
         )),
     };
@@ -470,30 +550,39 @@ fn choose_start(program: &Path, confine: &Confine) -> Start {
     chosen
 }
 
-/// One `selftest` run: its standard output, or why it didn't finish.
+/// One `selftest` run: what it printed and how it ended, or why it didn't
+/// finish. Its standard error goes to a temporary file whose tail is kept.
 #[cfg(windows)]
-fn selftest(program: &Path, confine: &Confine, start: Start) -> Result<String, String> {
+fn selftest(program: &Path, confine: &Confine, start: Start) -> Result<SelfTestRun, String> {
     use std::io::Read;
+    static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let arguments = [
         OsString::from("selftest"),
         OsString::from(start.level.to_string()),
         confine.store.clone().into_os_string(),
         confine.cache.clone().into_os_string(),
     ];
+    let stderr_path = std::env::temp_dir().join(format!(
+        "yapfast-selftest-{}-{}.log",
+        std::process::id(),
+        COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let stderr = File::create(&stderr_path).map_or(Stderr::Null, Stderr::File);
+    if start.container {
+        set_container_failure(None);
+    }
+    let launched = launch_at(program, &arguments, &environment(), stderr, confine, start);
+    let container_failure = if start.container {
+        container_failure()
+    } else {
+        None
+    };
     let Helper {
         mut child,
         stdin,
         stdout,
         job: _job,
-    } = launch_at(
-        program,
-        &arguments,
-        &environment(),
-        Stderr::Null,
-        confine,
-        start,
-    )
-    .map_err(|error| format!("{error:#}"))?;
+    } = launched.map_err(|error| format!("{error:#}"))?;
     drop(stdin);
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -502,17 +591,38 @@ fn selftest(program: &Path, confine: &Confine, start: Start) -> Result<String, S
         let _ = stdout.read_to_end(&mut bytes);
         let _ = sender.send(String::from_utf8_lossy(&bytes).into_owned());
     });
-    match receiver.recv_timeout(std::time::Duration::from_secs(20)) {
-        Ok(text) => {
-            let _ = child.wait();
-            Ok(text)
+    let result = match receiver.recv_timeout(std::time::Duration::from_secs(20)) {
+        Ok(output) => {
+            let exit = child
+                .wait()
+                .ok()
+                .and_then(|status| status.code())
+                .map(|code| code as u32);
+            Ok(SelfTestRun {
+                output,
+                exit,
+                stderr: String::new(),
+                contained: start.container && container_failure.is_none(),
+                container_failure,
+            })
         }
         Err(_) => {
             let _ = child.kill();
             let _ = child.wait();
             Err("it didn't finish in 20 seconds".to_owned())
         }
-    }
+    };
+    let tail = std::fs::read_to_string(&stderr_path)
+        .map(|text| {
+            let lines: Vec<&str> = text.lines().collect();
+            lines[lines.len().saturating_sub(5)..].join(" | ")
+        })
+        .unwrap_or_default();
+    let _ = std::fs::remove_file(&stderr_path);
+    result.map(|run| SelfTestRun {
+        stderr: tail,
+        ..run
+    })
 }
 
 /// The helper's environment: nothing of the parent's but what it needs.
@@ -1034,6 +1144,66 @@ mod tests {
         for start in &START_PLAN[1..] {
             assert_eq!(confine_for(&base, *start), base);
         }
+    }
+
+    #[test]
+    fn a_container_that_died_at_start_says_so_with_its_exit_code() {
+        // Round 3 on Windows 10: the container was made, the helper died in
+        // DLL start-up and printed nothing.
+        let run = SelfTestRun {
+            output: String::new(),
+            exit: Some(0xC000_0142),
+            stderr: String::new(),
+            contained: true,
+            container_failure: None,
+        };
+        assert!(!run.read_store());
+        let line = failed_start_line("level 0 in an AppContainer", &run);
+        assert!(
+            line.starts_with(
+                "level 0 in an AppContainer: the helper ended before it reported anything"
+            ),
+            "{line}"
+        );
+        assert!(line.contains("0xC0000142"), "{line}");
+        assert!(line.contains("STATUS_DLL_INIT_FAILED"), "{line}");
+        assert!(!line.contains("could not be made"), "{line}");
+        assert!(!line.contains("could not read the plugin store"), "{line}");
+    }
+
+    #[test]
+    fn a_container_not_made_names_why_and_what_ran_instead() {
+        let run = SelfTestRun {
+            output: "applied=job\nstore=ERR Access is denied.".to_owned(),
+            exit: Some(0),
+            stderr: "a warning".to_owned(),
+            contained: false,
+            container_failure: Some("error 203".to_owned()),
+        };
+        let line = failed_start_line("level 0 in an AppContainer", &run);
+        assert!(line.contains("could not be made (error 203)"), "{line}");
+        assert!(line.contains("ran without one"), "{line}");
+        assert!(line.contains("could not read the plugin store"), "{line}");
+        assert!(line.contains("store=ERR Access is denied."), "{line}");
+        assert!(line.contains("its last error output: a warning"), "{line}");
+    }
+
+    #[test]
+    fn an_unknown_exit_code_is_still_written_out() {
+        let run = SelfTestRun {
+            exit: Some(7),
+            ..SelfTestRun::default()
+        };
+        let line = failed_start_line("level 1 without an AppContainer", &run);
+        assert!(line.contains("exit code 0x00000007)"), "{line}");
+        assert_eq!(exit_meaning(7), "");
+        assert!(
+            SelfTestRun {
+                output: "applied=\nstore=ok\n".to_owned(),
+                ..SelfTestRun::default()
+            }
+            .read_store()
+        );
     }
 
     #[test]

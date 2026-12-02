@@ -265,6 +265,9 @@ pub enum Access {
     Read,
     ReadExecute,
     ReadWrite,
+    /// Passing through a folder to what is inside it, nothing else: no
+    /// listing, no reading, no writing.
+    Traverse,
 }
 
 impl Access {
@@ -275,10 +278,13 @@ impl Access {
         const EXECUTE: u32 = 0x0012_00a0;
         const WRITE: u32 = 0x0012_0116;
         const DELETE: u32 = 0x0001_0000;
+        /// FILE_TRAVERSE | FILE_READ_ATTRIBUTES | SYNCHRONIZE.
+        const TRAVERSE: u32 = 0x0010_00a0;
         match self {
             Access::Read => READ,
             Access::ReadExecute => READ | EXECUTE,
             Access::ReadWrite => READ | WRITE | DELETE,
+            Access::Traverse => TRAVERSE,
         }
     }
 }
@@ -293,6 +299,29 @@ pub fn grants(program: &Path, confine: &Confine) -> Vec<Grant> {
         grants.push(Grant {
             path: folder.to_path_buf(),
             access: Access::ReadExecute,
+            who: Who::AllPackages,
+            own: false,
+            label_low: false,
+        });
+    }
+    // The folders above the container's cache and the store, passed
+    // through only: an AppContainer token may have no "bypass traverse
+    // checking", and then each folder on the path must let it through.
+    // ALL APPLICATION PACKAGES, this folder only: one package's ACE here
+    // would keep the Low helper out of the cache root again.
+    let mut above: Vec<PathBuf> = Vec::new();
+    for folder in [confine.store.parent(), confine.cache.parent()]
+        .into_iter()
+        .flatten()
+    {
+        if !above.iter().any(|known| known == folder) {
+            above.push(folder.to_path_buf());
+        }
+    }
+    for folder in above {
+        grants.push(Grant {
+            path: folder,
+            access: Access::Traverse,
             who: Who::AllPackages,
             own: false,
             label_low: false,
@@ -326,13 +355,21 @@ pub fn container_cache(cache: &Path) -> PathBuf {
 /// the folders above, whose ACEs this PC can't vouch for: another app's
 /// package SID there denies a Low token), inherited by what it holds: the
 /// person (`user`, a SID string), SYSTEM and Administrators with full
-/// control, and `extra` (a SID string and an access mask) when given.
-pub fn own_dacl_sddl(user: &str, extra: Option<(&str, u32)>) -> String {
+/// control, and each of `extras` (a SID string, an access mask, and whether
+/// what the folder holds inherits it).
+pub fn own_dacl_sddl(user: &str, extras: &[(&str, u32, bool)]) -> String {
     let mut sddl = format!("D:P(A;OICI;FA;;;{user})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)");
-    if let Some((sid, mask)) = extra {
-        sddl.push_str(&format!("(A;OICI;{mask:#x};;;{sid})"));
+    for (sid, mask, inherited) in extras {
+        sddl.push_str(&ace_sddl(sid, *mask, *inherited));
     }
     sddl
+}
+
+/// One allow ACE as SDDL: inherited by folders and files (`OICI`), or for
+/// this folder only.
+pub fn ace_sddl(sid: &str, mask: u32, inherited: bool) -> String {
+    let flags = if inherited { "OICI" } else { "" };
+    format!("(A;{flags};{mask:#x};;;{sid})")
 }
 
 /// Whether a folder's DACL, as SDDL, is already the one [`own_dacl_sddl`]
@@ -760,18 +797,19 @@ mod live {
                 super::Who::Package => self.0,
             };
             if grant.own {
-                return set_own_dacl(&grant.path, Some((sid, grant.access.mask())))
+                return set_own_dacl(&grant.path, &[(sid, grant.access.mask(), true)])
                     .map_err(|reason| anyhow!("{reason}"));
             }
             let revoke = (grant.who == super::Who::AllPackages).then_some(self.0);
-            add_ace(
-                &grant.path,
-                sid,
-                grant.access.mask(),
-                SUB_CONTAINERS_AND_OBJECTS_INHERIT,
-                revoke,
-            )
-            .map_err(|reason| anyhow!("{reason}"))
+            // Passing through is for the folder itself; what it holds keeps
+            // its own ACL.
+            let inheritance = if grant.access == super::Access::Traverse {
+                NO_INHERITANCE
+            } else {
+                SUB_CONTAINERS_AND_OBJECTS_INHERIT
+            };
+            add_ace(&grant.path, sid, grant.access.mask(), inheritance, revoke)
+                .map_err(|reason| anyhow!("{reason}"))
         }
     }
 
@@ -850,20 +888,21 @@ mod live {
     }
 
     /// Gives `path` Yapfast's own protected DACL ([`super::own_dacl_sddl`]),
-    /// with `extra` granted, unless it has it already. What the folder holds
+    /// with `extras` granted, unless it has it already. What the folder holds
     /// inherits it, so nothing the folders above hold reaches a file here.
     /// Writing a DACL takes `WRITE_DAC`, which the folder's owner holds.
-    fn set_own_dacl(path: &Path, extra: Option<(PSID, u32)>) -> std::result::Result<(), String> {
+    fn set_own_dacl(path: &Path, extras: &[(PSID, u32, bool)]) -> std::result::Result<(), String> {
         let user = UserSid::current()?;
         let user = sid_text(user.sid())?;
-        let extra = match extra {
-            Some((sid, mask)) => Some((sid_text(sid)?, mask)),
-            None => None,
-        };
-        let sddl = super::own_dacl_sddl(
-            &user,
-            extra.as_ref().map(|(sid, mask)| (sid.as_str(), *mask)),
-        );
+        let mut texts = Vec::new();
+        for (sid, mask, inherited) in extras {
+            texts.push((sid_text(*sid)?, *mask, *inherited));
+        }
+        let extras: Vec<(&str, u32, bool)> = texts
+            .iter()
+            .map(|(sid, mask, inherited)| (sid.as_str(), *mask, *inherited))
+            .collect();
+        let sddl = super::own_dacl_sddl(&user, &extras);
         let wanted = descriptor(&sddl)?;
         let wanted_text = descriptor_sddl(wanted.0, DACL_SECURITY_INFORMATION)?;
         let name = wide(path.as_os_str());
@@ -942,9 +981,14 @@ mod live {
         std::fs::create_dir_all(store)
             .map_err(|error| format!("`{}` could not be made ({error})", store.display()))?;
         let all_packages = SidString::parse(super::ALL_PACKAGES_SID)?;
-        set_own_dacl(store, Some((all_packages.0, super::Access::Read.mask())))?;
+        set_own_dacl(store, &[(all_packages.0, super::Access::Read.mask(), true)])?;
         let label = prepare_low_folder(cache)?;
-        set_own_dacl(cache, None)?;
+        // AppContainers pass through to the container's own cache inside;
+        // this folder only, so they see nothing the Low helper keeps here.
+        set_own_dacl(
+            cache,
+            &[(all_packages.0, super::Access::Traverse.mask(), false)],
+        )?;
         Ok(label)
     }
 
@@ -960,7 +1004,7 @@ mod live {
     ) -> std::result::Result<(), String> {
         let name = wide(path.as_os_str());
         let mut old_dacl: *mut ACL = std::ptr::null_mut();
-        let mut descriptor = std::ptr::null_mut();
+        let mut old_descriptor = std::ptr::null_mut();
         // SAFETY: a NUL-terminated path; the out-parameters point into a
         // descriptor the call allocates, freed by `Local`.
         let read = unsafe {
@@ -972,15 +1016,35 @@ mod live {
                 std::ptr::null_mut(),
                 &raw mut old_dacl,
                 std::ptr::null_mut(),
-                &raw mut descriptor,
+                &raw mut old_descriptor,
             )
         };
-        let _descriptor = Local(descriptor);
+        let old_descriptor = Local(old_descriptor);
         if read != ERROR_SUCCESS {
             return Err(format!(
                 "the ACL of `{}` could not be read (error {read})",
                 path.display()
             ));
+        }
+        // Already there, and nothing to take away: no write, so a start
+        // doesn't walk everything under the folder again.
+        if let Ok(current) = descriptor_sddl(old_descriptor.0, DACL_SECURITY_INFORMATION) {
+            let wanted = sid_text(sid).and_then(|sid| {
+                let ace = super::ace_sddl(&sid, access, inheritance != NO_INHERITANCE);
+                let written = descriptor(&format!("D:{ace}"))?;
+                descriptor_sddl(written.0, DACL_SECURITY_INFORMATION)
+            });
+            let revoked_gone = match revoke {
+                Some(revoked) => sid_text(revoked).is_ok_and(|sid| !current.contains(&sid)),
+                None => true,
+            };
+            if let Ok(wanted) = wanted
+                && let Some(ace) = wanted.get(wanted.find('(').unwrap_or(0)..)
+                && current.contains(ace)
+                && revoked_gone
+            {
+                return Ok(());
+            }
         }
         let entry = EXPLICIT_ACCESS_W {
             grfAccessPermissions: access,
@@ -1604,10 +1668,17 @@ mod live {
                 // person can't change and which ALL APPLICATION PACKAGES
                 // already reads; if it doesn't, CreateProcess says so below.
                 // The store and the cache are the person's own.
-                if grant.access == Access::ReadExecute {
-                    tracing::debug!(%error, "the helper's folder keeps its ACL");
-                } else {
-                    return Err(error);
+                // A folder above the cache that refuses the pass-through
+                // grant matters only to a token without "bypass traverse
+                // checking"; if the container needs it, its self-test says.
+                match grant.access {
+                    Access::ReadExecute => {
+                        tracing::debug!(%error, "the helper's folder keeps its ACL");
+                    }
+                    Access::Traverse => {
+                        tracing::warn!(%error, "a folder above the plugin cache keeps its ACL");
+                    }
+                    Access::Read | Access::ReadWrite => return Err(error),
                 }
             }
         }
@@ -1837,35 +1908,53 @@ mod tests {
         // Built with `join`, so the test reads the same on a Linux runner,
         // where a backslash is not a separator.
         let data = PathBuf::from("Users").join("a").join("yapfast");
+        let plugins = data.join("plugins");
         let confine = Confine {
-            store: data.join("plugins").join("store"),
-            cache: container_cache(&data.join("plugins").join("cache")),
+            store: plugins.join("store"),
+            cache: container_cache(&plugins.join("cache")),
             memory_bytes: 1,
         };
         let install = PathBuf::from("Program Files").join("Yapfast");
         let list = grants(&install.join("yapfast-plugins.exe"), &confine);
-        assert_eq!(list.len(), 3);
-        assert_eq!(list[0].path, install);
+        let paths: Vec<&PathBuf> = list.iter().map(|grant| &grant.path).collect();
+        assert_eq!(
+            paths,
+            [
+                &install,
+                &plugins,
+                &plugins.join("cache"),
+                &confine.store,
+                &confine.cache
+            ]
+        );
         assert_eq!(list[0].access, Access::ReadExecute);
         // What a Low helper outside the container also reads is never
         // granted to one package: that ACE alone denies a Low token.
         assert_eq!(list[0].who, Who::AllPackages);
         assert!(!list[0].own, "the install folder keeps its own ACL");
-        assert_eq!(list[1].path, confine.store);
-        assert_eq!(list[1].access, Access::Read);
-        assert_eq!(list[1].who, Who::AllPackages);
-        assert!(list[1].own, "the store's DACL is Yapfast's own");
-        assert!(!list[1].label_low, "the store stays Medium: only read");
+        // The folders above the container's cache: passed through only,
+        // by ALL APPLICATION PACKAGES, nothing written there.
+        for grant in &list[1..3] {
+            assert_eq!(grant.access, Access::Traverse);
+            assert_eq!(grant.who, Who::AllPackages);
+            assert!(!grant.own && !grant.label_low);
+        }
+        assert_eq!(Access::Traverse.mask() & 0x1, 0, "no listing");
         assert_eq!(
-            list[2].path,
-            data.join("plugins").join("cache").join("appcontainer")
+            Access::Traverse.mask() & 0x0012_0116 & !0x0012_0000,
+            0,
+            "no writing"
         );
-        assert_eq!(list[2].access, Access::ReadWrite);
+        assert_eq!(list[3].access, Access::Read);
+        assert_eq!(list[3].who, Who::AllPackages);
+        assert!(list[3].own, "the store's DACL is Yapfast's own");
+        assert!(!list[3].label_low, "the store stays Medium: only read");
+        assert_eq!(list[4].access, Access::ReadWrite);
         // Writable cache: only this package, never every AppContainer app.
-        assert_eq!(list[2].who, Who::Package);
-        assert!(list[2].own);
+        assert_eq!(list[4].who, Who::Package);
+        assert!(list[4].own);
         assert!(
-            list[2].label_low,
+            list[4].label_low,
             "the cache is labelled Low so Low may write it"
         );
         // The data directory itself is never granted.
@@ -1925,13 +2014,21 @@ mod tests {
     fn yapfast_s_own_dacl_is_protected_and_names_only_its_own() {
         let sddl = own_dacl_sddl(
             "S-1-5-21-1-2-3-1001",
-            Some((ALL_PACKAGES_SID, Access::Read.mask())),
+            &[(ALL_PACKAGES_SID, Access::Read.mask(), true)],
         );
         assert_eq!(
             sddl,
             "D:P(A;OICI;FA;;;S-1-5-21-1-2-3-1001)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x120089;;;S-1-15-2-1)"
         );
-        assert!(!own_dacl_sddl("S-1-5-21-1-2-3-1001", None).contains("S-1-15"));
+        assert!(!own_dacl_sddl("S-1-5-21-1-2-3-1001", &[]).contains("S-1-15"));
+        // The cache root: passed through by AppContainers, this folder only.
+        assert!(
+            own_dacl_sddl(
+                "S-1-5-21-1-2-3-1001",
+                &[(ALL_PACKAGES_SID, Access::Traverse.mask(), false)]
+            )
+            .ends_with("(A;;0x1000a0;;;S-1-15-2-1)")
+        );
         assert_eq!(Access::ReadExecute.mask(), 0x1200a9);
         assert_eq!(Access::ReadWrite.mask(), 0x13019f);
     }

@@ -317,13 +317,21 @@ suspended, puts it in its walls, then resumes it:
   person can't change), the helper is started the ordinary way and still put
   in the job after the fact; its first milliseconds run its own code, before
   any frame and so before any guest.
+- The helper loads no window code at start: `shell32`, `ole32` (which wasmtime's
+  cache links for a default folder the helper never asks for), `crypt32` and
+  `userenv` are delay-loaded (`crates/yapfast-plugin-host/build.rs`), as
+  Chromium does in its sandboxed processes. Loaded at start, shell32 brings
+  user32, whose start-up needs a window station and desktop; in the
+  AppContainer and the job that fails and the helper dies with 0xC0000142.
 - Before the real start, a start-up self-test runs the helper's `selftest` in
   each way of starting it, strongest first, and keeps the first that still
   reads the plugin store: in the AppContainer; without it at Low integrity
   with privileges removed; without it keeping its token; the job alone. The
   Sandbox check says which one ran (`started:`), the four walls as yes or no
   (`in short:`), what became of the cache's label (`cache:`), and why each
-  stronger start was passed over.
+  stronger start was passed over: the AppContainer not made (and why), the
+  helper ending before it reported (its exit code, named), or the store
+  unreadable (what the helper said).
 
 What is on travels in `Ready` as `sandbox: { applied, missing }`. On Windows the
 helper reads the job and the token back from the kernel for it, so the report
