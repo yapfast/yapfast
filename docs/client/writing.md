@@ -22,6 +22,11 @@ the desktop's primary selection, and a middle click pastes it at the
 pointer, taking no autoscroll; the field that took the keys last, by any
 button, holds them alone.
 
+The emoji picker and composer suggestions include the standalone regional
+indicator letters `:regional_indicator_a:` through `:regional_indicator_z:`.
+Search for `indi` in the picker or type `:indi` in the composer. Choosing a
+letter inserts its Unicode character.
+
 Typing with no field focused takes the text reported by the keyboard layout
 into the composer. A dead key waits for the next key to produce text.
 

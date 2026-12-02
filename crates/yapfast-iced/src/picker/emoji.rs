@@ -75,7 +75,7 @@ fn catalog(system: &mut cosmic_text::FontSystem) -> &'static [Category] {
     let catalog = emojis::Group::iter()
         .map(|group| {
             let (icon, name) = names::category(group);
-            let emoji = group
+            let mut emoji: Vec<_> = group
                 .emojis()
                 .filter(|emoji| {
                     emoji.unicode_version() <= names::NEWEST
@@ -83,6 +83,14 @@ fn catalog(system: &mut cosmic_text::FontSystem) -> &'static [Category] {
                 })
                 .map(emojis::Emoji::as_str)
                 .collect();
+            if group == emojis::Group::Symbols {
+                emoji.extend(
+                    names::regional_indicators()
+                        .iter()
+                        .map(|&(_, glyph)| glyph)
+                        .filter(|glyph| paint::has_emoji(system, glyph)),
+                );
+            }
             Category { icon, name, emoji }
         })
         .collect();
@@ -108,6 +116,14 @@ pub fn drawn(key: &str) -> bool {
                 .collect()
         })
         .contains(key)
+}
+
+#[test]
+fn standalone_regional_indicators_are_drawn() {
+    crate::tests::install_fonts();
+    for &(name, glyph) in names::regional_indicators() {
+        assert!(drawn(glyph), "{name}");
+    }
 }
 
 /// An emoji the grid shows.
@@ -300,7 +316,7 @@ impl Picker {
         // A key of the account's lists as the grid shows it.
         let face = |key: &str| match key.rsplit_once(':') {
             Some((_, id)) => custom.get(id).map(|emoji| Face::Custom((*emoji).clone())),
-            None => emojis::get(key).map(|emoji| Face::Unicode(emoji.as_str())),
+            None => names::unicode_glyph(key).map(Face::Unicode),
         };
         let mut grid = Grid::default();
         let mut headings = HashMap::new();
@@ -362,7 +378,9 @@ impl Picker {
                     .iter()
                     .flat_map(|category| category.emoji.iter().copied())
                     .filter(|key| {
-                        emojis::get(key).is_some_and(|emoji| names::matches(emoji, &query))
+                        names::regional_indicator(key)
+                            .is_some_and(|(name, _)| name.contains(&query))
+                            || emojis::get(key).is_some_and(|emoji| names::matches(emoji, &query))
                     })
                     .map(|key| (Face::Unicode(key), true)),
             );
