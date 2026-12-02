@@ -16,6 +16,8 @@ on:
       - "src/update/**"
       - "src/update.rs"
       - "crates/yapfast-core/src/decode.rs"
+      - "crates/yapfast-core/src/camera.rs"
+      - "crates/yapfast-core/src/picture.rs"
       - "crates/yapfast-core/build.rs"
       - "vendor/webrtc-sys/build.rs"
       - "vendor/x264-src/build.rs"
