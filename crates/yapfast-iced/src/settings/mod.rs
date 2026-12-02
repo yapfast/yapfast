@@ -21,6 +21,7 @@ mod desktop_icons;
 mod font;
 pub mod keybinds;
 mod pages;
+pub use pages::AccountEvent;
 pub(crate) mod theme_creator;
 mod theme_keys;
 pub(crate) mod theme_marketplace;
@@ -235,6 +236,8 @@ pub struct Settings {
     pub record: Option<keybinds::Recording>,
     /// How many people blocked the Discord page lists.
     pub blocked_shown: usize,
+    /// Inline username editor on My account while open.
+    pub username_draft: Option<pages::UsernameDraft>,
     /// What the desktop says of starting at sign-in and Discord's links,
     /// read as Settings opens and after each change.
     pub platform: Platform,

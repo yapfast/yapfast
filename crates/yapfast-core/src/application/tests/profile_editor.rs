@@ -708,3 +708,66 @@ fn the_profile_editor_names_its_boards_games_once() {
         .fallback;
     assert_eq!(fallback.widgets, named);
 }
+
+#[test]
+fn changing_username_validates_dispatches_and_updates_account_state() {
+    let mut app = Application::default();
+    app.state.account_username = Some("alice".into());
+
+    // Rejects invalid inputs locally without hitting the backend.
+    assert!(
+        app.dispatch(Action::ChangeUsername {
+            username: "a".into(),
+            password: "pw".into(),
+        })
+        .is_empty()
+    );
+    assert!(app.state.username_error.is_some());
+
+    assert!(
+        app.dispatch(Action::ChangeUsername {
+            username: "bad..name".into(),
+            password: "pw".into(),
+        })
+        .is_empty()
+    );
+    assert!(app.state.username_error.is_some());
+
+    assert!(
+        app.dispatch(Action::ChangeUsername {
+            username: "alice_2".into(),
+            password: "".into(),
+        })
+        .is_empty()
+    );
+    assert!(app.state.username_error.is_some());
+
+    // Valid input normalizes and dispatches ChangeUsername.
+    let effects = app.dispatch(Action::ChangeUsername {
+        username: " @Alice_2 ".into(),
+        password: "secret".into(),
+    });
+    assert!(app.state.username_saving);
+    assert_eq!(app.state.username_error, None);
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::ChangeUsername {
+            username,
+            password,
+        }))] if username == "alice_2" && password == "secret"
+    ));
+
+    // Error stops saving and surfaces the message.
+    app.apply(Event::UsernameChanged(Err("Password does not match.".into())));
+    assert!(!app.state.username_saving);
+    assert_eq!(
+        app.state.username_error.as_deref(),
+        Some("Password does not match.")
+    );
+
+    // Success updates account_username and clears error.
+    app.apply(Event::UsernameChanged(Ok("alice_2".into())));
+    assert!(!app.state.username_saving);
+    assert_eq!(app.state.username_error, None);
+    assert_eq!(app.state.account_username.as_deref(), Some("alice_2"));
+}

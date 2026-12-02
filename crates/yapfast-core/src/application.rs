@@ -705,6 +705,10 @@ pub struct AppState {
     /// The account's Discord username, shown in place of its status while
     /// the pointer is on the account card.
     pub account_username: Option<String>,
+    /// Whether a Discord username change request is in flight.
+    pub username_saving: bool,
+    /// Error from the last Discord username change attempt, if any.
+    pub username_error: Option<String>,
     pub account_avatar: Option<String>,
     /// The decoration around the account's avatar and its nameplate, which
     /// the account card at the bottom of the sidebar shows; Discord's.
@@ -2462,6 +2466,10 @@ pub enum Action {
     /// Undo every change in the profile editor, as its bar's Reset does.
     UndoProfileEdits,
     SaveProfile,
+    /// Change this account's Discord username, confirmed with its current password.
+    ChangeUsername { username: String, password: String },
+    /// Clear any error shown from a previous username change attempt.
+    ClearUsernameError,
     UnlockNitro,
     CloseProfileEditor,
     /// Open a Discord server's settings, by its server id or one of its
@@ -4332,6 +4340,13 @@ impl Application {
                 vec![]
             }
             Action::SaveProfile => self.save_profile(),
+            Action::ChangeUsername { username, password } => {
+                self.change_username(username, password)
+            }
+            Action::ClearUsernameError => {
+                self.state.username_error = None;
+                vec![]
+            }
             Action::UnlockNitro => self.unlock_nitro(),
             Action::CloseProfileEditor => {
                 self.state.profile_editor_changed();
@@ -5142,6 +5157,7 @@ impl Application {
                 self.profile_picture_read(kind, path, result);
             }
             Event::ProfileSaved { server, result } => return self.profile_saved(server, result),
+            Event::UsernameChanged(result) => self.username_changed(result),
             Event::MfaRequired { id, methods } => return self.mfa_required(id, methods),
             Event::MfaFinished { id, result } => return self.mfa_finished(id, result),
             Event::MfaTexted { id, result } => self.mfa_texted(id, result),
