@@ -130,11 +130,30 @@ pub fn stage(app: &App) -> (Vec<Slot>, Option<usize>, Vec<Rectangle>, f32) {
     stage_in(app, stage_size(app))
 }
 
+pub(super) fn dm_stage(app: &App) -> bool {
+    voice_here(app) && super::dm::dm_call(app).is_some()
+}
+
+fn call_stage(app: &App) -> Stage<'_> {
+    let state = app.client.state();
+    let mut stage = Stage::of(&state.voice);
+    if (app.call.hide_own_camera || app.call.hide_non_video)
+        && state
+            .voice
+            .room
+            .as_deref()
+            .is_some_and(|id| state.rooms.iter().any(|room| room.id == id && room.direct))
+    {
+        stage.hide_own_camera = app.call.hide_own_camera;
+        stage.hide_non_video = app.call.hide_non_video;
+    }
+    stage
+}
+
 /// The same on a stage of `size`.
 fn stage_in(app: &App, size: Size) -> (Vec<Slot>, Option<usize>, Vec<Rectangle>, f32) {
-    let voice = &app.client.state().voice;
     let out = popped(app);
-    let stage = Stage::of(voice).without(&out);
+    let stage = call_stage(app).without(&out);
     let slots = stage.slots();
     let focused = app.call.focus.as_ref().and_then(|focus| stage.slot(focus));
     let full = full_shown(app);
@@ -163,15 +182,14 @@ pub fn corner(app: &App) -> Pip {
         .iter()
         .map(|watching| watching.user.as_str())
         .collect();
-    Stage::of(voice)
+    call_stage(app)
         .without(&popped(app))
         .pip(app.call.focus.as_ref(), &watching)
 }
 
 /// The corner's tile, by its place on the stage.
 pub fn corner_place(app: &App) -> Option<usize> {
-    let voice = &app.client.state().voice;
-    Stage::of(voice).without(&popped(app)).pip_slot(corner(app))
+    call_stage(app).without(&popped(app)).pip_slot(corner(app))
 }
 
 /// The tiles popped out into windows of their own.
@@ -186,9 +204,8 @@ pub fn popped(app: &App) -> Vec<Focus> {
 /// A tile shown large that's gone (its stream ended, they left) shows
 /// none.
 pub fn keep_focus(app: &mut App) {
-    let voice = &app.client.state().voice;
     let out = popped(app);
-    let stage = Stage::of(voice).without(&out);
+    let stage = call_stage(app).without(&out);
     if app
         .call
         .focus
@@ -286,7 +303,7 @@ pub fn place_videos(app: &mut App) {
             Focus::OwnScreen => {}
         }
     }
-    let stage = Stage::of(voice).without(&out);
+    let stage = call_stage(app).without(&out);
     for watching in &voice.watching {
         let Some(frames) = &watching.frames else {
             continue;
@@ -356,9 +373,8 @@ pub fn frames_found(app: &mut App, clip_time: Option<u64>) {
 /// A tile was clicked, by its place, and is shown large; or beside the
 /// tiles, and none is.
 pub fn focus_tile(app: &mut App, place: Option<usize>) {
-    let voice = &app.client.state().voice;
     let out = popped(app);
-    let focus = place.and_then(|place| Stage::of(voice).without(&out).focus_at(place));
+    let focus = place.and_then(|place| call_stage(app).without(&out).focus_at(place));
     if focus != app.call.focus {
         app.call.stream_zoom = StreamZoom::default();
     }
@@ -716,7 +732,7 @@ fn stage_at(app: &App, size: Size) -> Element<'_, Message> {
     let (slots, focused, tiles, content) = stage_in(app, size);
     // Every tile in a window of its own leaves the stage saying so, as
     // Discord's client does.
-    if slots.is_empty() && !app.call.popouts.is_empty() {
+    if slots.is_empty() && !app.call.popouts.is_empty() && !call_stage(app).slots().is_empty() {
         return container(
             text("All Participants Are Popped Out")
                 .size(20)
@@ -1193,6 +1209,8 @@ fn call_controls(app: &App) -> Element<'_, Message> {
     };
     let mic_action = (ready && !speaking_blocked).then_some(Message::Call(Event::Mute));
     let when = |message: Message| ready.then_some(message);
+    let more = Message::Call(Event::Open(Popup::DmOptions));
+    let dm_options = dm_stage(app) && super::details::region_room(app.ctx()).is_some();
     // A gel theme's call buttons are glossy gel buttons (as asked):
     // plain at rest, lit while on, the danger gel while muted and to leave.
     if crate::theme_art::has_gel(app.ctx()) {
@@ -1278,6 +1296,16 @@ fn call_controls(app: &App) -> Element<'_, Message> {
                 } else {
                     Event::Open(Popup::Share)
                 })),
+            )
+        {
+            row_of = row_of.push(ctx.spot(button));
+        }
+        if dm_options
+            && let Some(button) = gel(
+                Icon::Ellipsis,
+                "More call options",
+                GelTone::Plain,
+                when(more),
             )
         {
             row_of = row_of.push(ctx.spot(button));
@@ -1399,6 +1427,15 @@ fn call_controls(app: &App) -> Element<'_, Message> {
             })),
         );
         controls = controls.push(app.ctx().spot(share));
+    }
+    if dm_options {
+        controls = controls.push(app.ctx().spot(controls::round_button(
+            face(Icon::Ellipsis),
+            "More call options",
+            theme.raised,
+            theme,
+            when(more),
+        )));
     }
     let leaving = voice.phase == voice::Phase::Leaving;
     let (danger, danger_hover) = (theme.danger, theme.danger_hover);

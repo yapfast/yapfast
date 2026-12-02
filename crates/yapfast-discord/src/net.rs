@@ -1,16 +1,6 @@
-//! Network settings for places where Discord is blocked or slowed: a proxy
-//! for every HTTPS request and WebSocket Discord's connection makes and for
-//! the hCaptcha its captchas load ([`crate::captcha`]), and
-//! packets sent before a call's address discovery. Both are off unless the
-//! person turns them on (Settings → Advanced → Network).
-//!
-//! Priming is Discord Drover's trick, read from its source
-//! (`drover.dpr`, `MyWSASendTo`): before the first packet on a call's UDP
-//! socket, the 74-byte address discovery, it sends a packet of its own if
-//! one is set, then two one-byte packets, `00` and `01`, to the same server
-//! from the same port, and waits 50 ms. A filter that blocks flows opening
-//! with Discord's discovery sees some other flow. The call's audio itself
-//! is never proxied: Drover's isn't either, and SOCKS5's UDP relay is rare.
+//! The proxy for Discord's HTTPS, WebSockets and captcha, configured in
+//! Settings → Advanced → Network, and the UDP packets sent before voice
+//! address discovery on the call's own socket.
 
 use std::{
     sync::{PoisonError, RwLock},
@@ -24,13 +14,8 @@ use tokio::{
     net::{TcpStream, UdpSocket},
 };
 
-/// The packets Drover sends, in its order: `00`, then `01`.
-pub const DROVER_PACKETS: &str = "00, 01";
 /// Drover's pause before the discovery goes out.
-pub const DROVER_DELAY: Duration = Duration::from_millis(50);
-/// The longest pause the setting allows: discovery waits 1 s for each
-/// answer, and a join shouldn't wait on the pause more than it does.
-pub const MOST_DELAY: Duration = Duration::from_millis(500);
+const DROVER_DELAY: Duration = Duration::from_millis(50);
 
 /// How a proxy is spoken to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -279,53 +264,7 @@ fn percent_decode(text: &str) -> Result<String> {
     Ok(String::from_utf8(out)?)
 }
 
-/// What's sent before address discovery on a call's UDP socket.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Prime {
-    /// Each packet, in order.
-    pub packets: Vec<Vec<u8>>,
-    /// The pause after them, before discovery.
-    pub delay: Duration,
-}
-
-impl Prime {
-    /// Drover's: `00`, `01`, then 50 ms.
-    pub fn drover() -> Self {
-        Self {
-            packets: vec![vec![0], vec![1]],
-            delay: DROVER_DELAY,
-        }
-    }
-
-    /// Packets written in hex, each set apart by a comma (`00, 01`); spaces
-    /// inside one are ignored (`de ad be ef`).
-    pub fn parse_packets(text: &str) -> Result<Vec<Vec<u8>>> {
-        text.split([',', '\n'])
-            .map(str::trim)
-            .filter(|packet| !packet.is_empty())
-            .map(|packet| {
-                let digits: String = packet.chars().filter(|c| !c.is_whitespace()).collect();
-                let digits = digits.strip_prefix("0x").unwrap_or(&digits);
-                if !digits.len().is_multiple_of(2) {
-                    bail!("{packet:?} has an odd number of hex digits");
-                }
-                if digits.len() > 2 * 1200 {
-                    bail!("a packet is at most 1200 bytes, to fit in one datagram");
-                }
-                (0..digits.len())
-                    .step_by(2)
-                    .map(|at| {
-                        u8::from_str_radix(&digits[at..at + 2], 16)
-                            .with_context(|| format!("{packet:?} isn't hex"))
-                    })
-                    .collect()
-            })
-            .collect()
-    }
-}
-
 static PROXY: RwLock<Option<Proxy>> = RwLock::new(None);
-static PRIME: RwLock<Option<Prime>> = RwLock::new(None);
 
 /// Sets the proxy Discord's connections made from now on go through, or
 /// none. Clients already made keep theirs: the setting says it takes a
@@ -336,15 +275,6 @@ pub fn set_proxy(proxy: Option<Proxy>) {
 
 pub fn proxy() -> Option<Proxy> {
     PROXY.read().unwrap_or_else(PoisonError::into_inner).clone()
-}
-
-/// Sets what the next call joined sends before its discovery, or nothing.
-pub fn set_prime(prime: Option<Prime>) {
-    *PRIME.write().unwrap_or_else(PoisonError::into_inner) = prime;
-}
-
-pub fn prime_setting() -> Option<Prime> {
-    PRIME.read().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
 /// The reqwest proxy for a client being built, if one is set.
@@ -359,21 +289,14 @@ pub(crate) fn with_proxy(builder: reqwest::ClientBuilder) -> reqwest::ClientBuil
     }
 }
 
-/// Sends `prime`'s packets on `udp`, connected to the voice server, then
-/// waits its pause. A packet that can't be sent is passed over: discovery
-/// still goes out.
-pub(crate) async fn prime(udp: &UdpSocket, prime: &Prime) {
-    for packet in &prime.packets {
-        if let Err(error) = udp.send(packet).await {
-            tracing::debug!(%error, length = packet.len(), "a priming packet wasn't sent");
+/// Sends the two short datagrams before Discord voice address discovery.
+pub(crate) async fn prime(udp: &UdpSocket) {
+    for packet in [[0], [1]] {
+        if let Err(error) = udp.send(&packet).await {
+            tracing::debug!(%error, "a priming packet wasn't sent");
         }
     }
-    tracing::debug!(
-        packets = prime.packets.len(),
-        delay_ms = prime.delay.as_millis() as u64,
-        "voice UDP primed before address discovery"
-    );
-    tokio::time::sleep(prime.delay.min(MOST_DELAY)).await;
+    tokio::time::sleep(DROVER_DELAY).await;
 }
 
 #[cfg(test)]
@@ -393,21 +316,6 @@ mod tests {
         assert!(Proxy::parse("not a url").is_err());
     }
 
-    #[test]
-    fn reads_packets_in_hex() {
-        assert_eq!(
-            Prime::parse_packets(DROVER_PACKETS).unwrap(),
-            vec![vec![0], vec![1]]
-        );
-        assert_eq!(
-            Prime::parse_packets("0xdeadbeef, 00 ff\n").unwrap(),
-            vec![vec![0xde, 0xad, 0xbe, 0xef], vec![0, 0xff]]
-        );
-        assert!(Prime::parse_packets("abc").is_err());
-        assert!(Prime::parse_packets("zz").is_err());
-        assert!(Prime::parse_packets("").unwrap().is_empty());
-    }
-
     /// Drover's order on the wire: each packet, the pause, then discovery,
     /// from the same port.
     #[tokio::test]
@@ -416,7 +324,7 @@ mod tests {
         let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         udp.connect(server.local_addr().unwrap()).await.unwrap();
         let started = std::time::Instant::now();
-        prime(&udp, &Prime::drover()).await;
+        prime(&udp).await;
         udp.send(&[7u8; 74]).await.unwrap();
         let mut got = Vec::new();
         let mut buffer = [0u8; 1500];
