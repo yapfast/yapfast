@@ -2287,6 +2287,23 @@ pub enum NoticeKind {
     ThreadStarted,
     Call,
     PollResult,
+    /// Its author added `target` (`(user id, name)`) to a group DM (`group`) or thread.
+    RecipientAdd {
+        target: Option<(String, String)>,
+        group: bool,
+    },
+    /// Its author left or removed `target` from a group DM (`group`) or thread.
+    RecipientRemove {
+        target: Option<(String, String)>,
+        group: bool,
+    },
+    /// Its author renamed a group DM (`group`) or thread (empty when cleared).
+    ChannelNameChange {
+        name: String,
+        group: bool,
+    },
+    /// Its author changed a group DM's icon.
+    ChannelIconChange,
 }
 
 /// A Discord poll as a message shows it.
@@ -3355,6 +3372,13 @@ pub enum DiscordCommand {
     AddToGroup {
         room: Option<String>,
         users: Vec<String>,
+    },
+    /// Rename a Discord group DM and/or change or remove its icon;
+    /// [`Event::GroupEdited`] follows.
+    EditGroupDm {
+        room: String,
+        name: Option<String>,
+        icon: Option<Option<std::path::PathBuf>>,
     },
     /// Mute a Discord DM or group DM, or unmute it.
     Mute {
@@ -4892,6 +4916,8 @@ pub enum Event {
     /// The group [`DiscordCommand::AddToGroup`] made or added to, by room id,
     /// or why it couldn't.
     GroupChanged(Result<String, String>),
+    /// Whether [`DiscordCommand::EditGroupDm`] saved the group DM's name/icon.
+    GroupEdited(Result<(), String>),
     CallRegions(Result<Vec<VoiceRegion>, String>),
     /// A Discord channel's settings [`DiscordCommand::ChannelSettings`]
     /// asked for, by its room id, or why they didn't come.

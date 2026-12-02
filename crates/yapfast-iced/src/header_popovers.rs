@@ -45,6 +45,7 @@ const PEOPLE_WIDTH: f32 = 440.0;
 const PEOPLE_MOST: f32 = 520.0;
 const TOPIC_WIDTH: f32 = 440.0;
 const TOPIC_MOST: f32 = 400.0;
+const GROUP_EDIT_WIDTH: f32 = 340.0;
 /// The topic's text and its line.
 const TOPIC_TEXT: f32 = 15.0;
 const TOPIC_LINE: f32 = 20.0;
@@ -57,12 +58,15 @@ const PERSON_ROW: f32 = 44.0;
 /// The threads list's search field.
 pub const THREADS_SEARCH: &str = "threads-search";
 pub const PEOPLE_FIELD: &str = "add-people-field";
+pub const GROUP_NAME_FIELD: &str = "group-edit-name";
 
 /// What the header's popovers keep while they show.
 #[derive(Default)]
 pub struct Popovers {
     /// The right edge of the button the open one came from.
     pub right: f32,
+    /// The group DM header button the group editor opened from.
+    group_under: iced::Rectangle,
     pins: Vec<Found>,
     threads: Vec<ThreadRow>,
     threads_shown: Option<u64>,
@@ -124,6 +128,34 @@ impl Popovers {
                     cx.dispatch(Action::OpenAddPeople);
                 }
             }
+            Event::EditGroup => {
+                let open = group_edit_open(cx.state());
+                self.close(cx);
+                if !open {
+                    self.right = right;
+                    self.group_under = under;
+                    cx.dispatch(Action::OpenGroupEdit);
+                }
+            }
+            Event::GroupName(name) => cx.dispatch(Action::GroupEditName(name)),
+            Event::PickGroupIcon => {
+                return Task::perform(
+                    async {
+                        rfd::AsyncFileDialog::new()
+                            .set_title("Change Group Icon")
+                            .add_filter("Pictures", &["png", "jpg", "jpeg", "gif", "webp"][..])
+                            .pick_file()
+                            .await
+                            .map(|file| file.path().to_owned())
+                    },
+                    |path| match path {
+                        Some(path) => Message::Popover(Event::GroupIcon(Some(path))),
+                        None => Message::Nothing,
+                    },
+                );
+            }
+            Event::GroupIcon(icon) => cx.dispatch(Action::GroupEditIcon(icon)),
+            Event::SaveGroup => cx.dispatch(Action::SaveGroupEdit),
             Event::Topic => {
                 let open = self.topic.is_some();
                 self.close(cx);
@@ -213,12 +245,16 @@ impl Popovers {
         if people_open(cx.state()) {
             cx.dispatch(Action::CloseAddPeople);
         }
+        if group_edit_open(cx.state()) {
+            cx.dispatch(Action::CloseGroupEdit);
+        }
     }
 
     /// Whether a popover is open, for Escape.
     pub fn is_open(&self, state: &AppState) -> bool {
         pins_open(state)
             || people_open(state)
+            || group_edit_open(state)
             || state.thread_list().is_some()
             || self.topic.is_some()
     }
@@ -317,6 +353,14 @@ fn people_open(state: &AppState) -> bool {
         .is_some_and(|picker| state.selected.as_ref() == Some(&picker.room))
 }
 
+/// Whether Edit Group shows for the open group DM.
+fn group_edit_open(state: &AppState) -> bool {
+    state
+        .group_edit
+        .as_ref()
+        .is_some_and(|edit| state.selected.as_ref() == Some(&edit.room))
+}
+
 /// The topic in full, while it shows: whose, where its line was, and its
 /// Markdown with its line breaks, laid out once as it opens.
 struct TopicShown {
@@ -356,6 +400,12 @@ pub enum Event {
     Pins,
     Threads,
     AddPeople,
+    /// Edit the open Discord group DM's name and icon.
+    EditGroup,
+    GroupName(String),
+    PickGroupIcon,
+    GroupIcon(Option<std::path::PathBuf>),
+    SaveGroup,
     /// The header's line of a channel's topic was clicked.
     Topic,
     Close,
@@ -494,6 +544,9 @@ impl<'a> View<'a> {
     fn layer(self) -> Option<Element<'a, Message>> {
         if let Some(topic) = &self.s.topic {
             return Some(self.topic_layer(topic));
+        }
+        if group_edit_open(self.cx.state) {
+            return Some(self.group_edit_layer());
         }
         let (panel, width, most) = if pins_open(self.cx.state) {
             (self.pins_view(), PINS_WIDTH, PINS_MOST)
@@ -1122,6 +1175,151 @@ impl<'a> View<'a> {
         .on_press_maybe(can_choose.then(|| Message::Popover(Event::Choose(person.id.clone()))))
         .style(controls::lit_style(None, theme.hover, 6.0));
         row.into()
+    }
+
+    /// The Edit Group popover, placed under the group name/icon in the header.
+    fn group_edit_layer(self) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        let state = self.cx.state;
+        let Some(edit) = state.group_edit.as_ref() else {
+            return Space::new().into();
+        };
+        let header = self.cx.header;
+        let width = GROUP_EDIT_WIDTH.min(self.cx.look.window.width - 2.0 * MARGIN);
+        let top = crate::header::HEIGHT + GAP;
+        let anchor_x = if self.s.group_under.width > 0.0
+            && self.s.group_under.y < crate::header::HEIGHT
+        {
+            self.s.group_under.x
+        } else {
+            self.s.right - width / 2.0
+        };
+        let x = anchor_x
+            .min(self.cx.look.window.width - width - MARGIN)
+            .max(MARGIN);
+
+        let face = self.cx.face(
+            Face::new(
+                if matches!(edit.icon, Some(None)) {
+                    None
+                } else {
+                    header.avatar.as_deref()
+                },
+                &header.name,
+                56.0,
+            )
+            .group(
+                header
+                    .group_icon
+                    .as_ref()
+                    .map(crate::pictures::GroupIcon::as_face),
+            ),
+        );
+        let mut icon_buttons = row![controls::action(
+            theme,
+            "Change Icon",
+            Kind::Plain,
+            (!edit.saving).then_some(Message::Popover(Event::PickGroupIcon)),
+        )]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        let can_remove =
+            (edit.has_icon || matches!(edit.icon, Some(Some(_)))) && !matches!(edit.icon, Some(None));
+        if can_remove {
+            icon_buttons = icon_buttons.push(controls::action(
+                theme,
+                "Remove Icon",
+                Kind::Danger,
+                (!edit.saving).then_some(Message::Popover(Event::GroupIcon(None))),
+            ));
+        }
+        let icon_note = match &edit.icon {
+            Some(Some(path)) => Some(format!(
+                "Selected: {}",
+                path.file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "image".to_owned())
+            )),
+            Some(None) => Some("Icon will be removed.".to_owned()),
+            None => None,
+        };
+        let mut icon_info = column![icon_buttons].spacing(6);
+        if let Some(note) = icon_note {
+            icon_info = icon_info.push(elide(note).size(12).color(theme.muted));
+        }
+        let icon_row = row![face, icon_info]
+            .spacing(12)
+            .align_y(Alignment::Center);
+
+        let name_field = controls::field(
+            theme,
+            GROUP_NAME_FIELD,
+            "Group name",
+            &edit.name,
+            false,
+            true,
+        )
+        .size(15)
+        .padding([8, 10])
+        .on_input(|name| Message::Popover(Event::GroupName(name)));
+        let dirty = (edit.name_edited && edit.name.trim() != edit.initial_name.trim())
+            || edit.icon.is_some();
+        let name_field = if dirty && !edit.saving {
+            name_field.on_submit(Message::Popover(Event::SaveGroup))
+        } else {
+            name_field
+        };
+
+        let mut body = column![
+            icon_row,
+            column![
+                text("GROUP NAME")
+                    .size(11)
+                    .font(BOLD)
+                    .color(theme.muted),
+                name_field,
+            ]
+            .spacing(6),
+        ]
+        .spacing(14)
+        .padding(14);
+        if let Some(error) = &edit.error {
+            body = body.push(crate::form::error(theme, error.as_str()));
+        }
+        let save_label = if edit.saving { "Saving..." } else { "Save" };
+        let actions = row![
+            Space::new().width(Length::Fill),
+            controls::action(
+                theme,
+                "Cancel",
+                Kind::Plain,
+                (!edit.saving).then_some(Message::Popover(Event::Close)),
+            ),
+            controls::action(
+                theme,
+                save_label,
+                Kind::Primary,
+                (dirty && !edit.saving).then_some(Message::Popover(Event::SaveGroup)),
+            ),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        body = body.push(actions);
+
+        let panel = container(self.frame(
+            false,
+            Icon::Pencil,
+            self.heading("Edit Group"),
+            None,
+            None,
+            body.into(),
+        ))
+        .width(width);
+        stack![
+            controls::outside(Message::Popover(Event::Close), false),
+            placed(crate::widgets::motion::grow(panel), x, top),
+        ]
+        .into()
     }
 }
 

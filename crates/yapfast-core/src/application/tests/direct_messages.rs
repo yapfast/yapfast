@@ -1021,6 +1021,54 @@ fn friends_added_to_a_group_fill_it_to_ten() {
 
 #[test]
 #[cfg(feature = "discord")]
+fn editing_a_group_dm_sends_only_changed_fields_and_closes_on_success() {
+    let mut app = discord_dms(vec![]);
+    let group = "discord:@me:31".to_owned();
+    app.dispatch(Action::SelectRoom(group.clone()));
+
+    // Opening on a 1:1 DM does nothing.
+    app.dispatch(Action::SelectRoom("discord:@me:30".into()));
+    app.dispatch(Action::OpenGroupEdit);
+    assert!(app.state.group_edit.is_none());
+
+    // Opening on a group DM pre-fills its name.
+    app.dispatch(Action::SelectRoom(group.clone()));
+    app.dispatch(Action::OpenGroupEdit);
+    assert!(app.state.group_edit.is_some());
+
+    // Saving with no changes closes without calling the backend.
+    assert!(app.dispatch(Action::SaveGroupEdit).is_empty());
+    assert!(app.state.group_edit.is_none());
+
+    // Renaming and picking an icon dispatches EditGroupDm.
+    app.dispatch(Action::OpenGroupEdit);
+    app.dispatch(Action::GroupEditName("coup d'état".into()));
+    let icon_path = std::path::PathBuf::from("group.png");
+    app.dispatch(Action::GroupEditIcon(Some(icon_path.clone())));
+    assert!(matches!(
+        app.dispatch(Action::SaveGroupEdit).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::EditGroupDm {
+            room,
+            name: Some(name),
+            icon: Some(Some(path)),
+        }))] if *room == group && name == "coup d'état" && *path == icon_path
+    ));
+    assert!(app.state.group_edit.as_ref().unwrap().saving);
+
+    // An error keeps the editor open and surfaces the message.
+    app.apply(Event::GroupEdited(Err("nope".into())));
+    let edit = app.state.group_edit.as_ref().unwrap();
+    assert!(!edit.saving);
+    assert_eq!(edit.error.as_deref(), Some("nope"));
+
+    // A successful save closes the editor.
+    app.dispatch(Action::SaveGroupEdit);
+    app.apply(Event::GroupEdited(Ok(())));
+    assert!(app.state.group_edit.is_none());
+}
+
+#[test]
+#[cfg(feature = "discord")]
 fn a_dm_search_closes_in_another_dm() {
     let mut app = discord_dms(vec![]);
     app.dispatch(Action::SelectRoom("discord:@me:30".into()));

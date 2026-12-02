@@ -91,7 +91,12 @@ pub(super) fn found(
     let ordinary = message.system.is_none();
     let timestamp = message.timestamp();
     let (body, mentions) = rendered(discord, server, &message.content);
-    let body = match &message.system {
+    let notice = chat_notice(discord, guild, message);
+    let body = match notice
+        .as_ref()
+        .map(|notice| notice.text.as_str())
+        .or(message.system.as_deref())
+    {
         Some(system) => system_body(&author, system),
         None => body,
     };
@@ -146,7 +151,7 @@ pub(super) fn found(
         // Shown, not voted in: its author can't end it from here either.
         poll: message.poll.as_ref().map(|poll| chat_poll(poll, false)),
         voice: chat_voice(message),
-        notice: chat_notice(message),
+        notice,
         used: used_command(discord, guild, server, message),
         ..Default::default()
     }
@@ -208,20 +213,70 @@ pub(super) fn chat_voice(message: &Message) -> Option<crate::chat::VoiceMessage>
 }
 
 /// A Discord message's notice, as the timeline marks it.
-pub(super) fn chat_notice(message: &Message) -> Option<crate::chat::Notice> {
+pub(super) fn chat_notice(
+    discord: &Discord,
+    guild: Option<&str>,
+    message: &Message,
+) -> Option<crate::chat::Notice> {
     use crate::chat::NoticeKind;
     use yapfast_discord::message::Notice;
-    let kind = match message.notice.as_ref()? {
-        Notice::Pinned(id) => NoticeKind::Pinned(id.as_ref().map(|id| format!("d:{id}"))),
-        Notice::Joined => NoticeKind::Joined,
-        Notice::ThreadStarted => NoticeKind::ThreadStarted,
-        Notice::Call => NoticeKind::Call,
-        Notice::PollResult => NoticeKind::PollResult,
+    let group = guild.is_none();
+    let resolve = |target: &Option<(String, String)>| {
+        target.as_ref().map(|(id, fallback)| {
+            let name = discord
+                .name(guild.unwrap_or(yapfast_discord::ready::PRIVATE), id)
+                .unwrap_or_else(|| fallback.clone());
+            (id.clone(), name)
+        })
     };
-    Some(crate::chat::Notice {
-        kind,
-        text: message.system.clone()?,
-    })
+    let (kind, text) = match message.notice.as_ref()? {
+        Notice::Pinned(id) => (
+            NoticeKind::Pinned(id.as_ref().map(|id| format!("d:{id}"))),
+            message.system.clone()?,
+        ),
+        Notice::Joined => (NoticeKind::Joined, message.system.clone()?),
+        Notice::ThreadStarted => (NoticeKind::ThreadStarted, message.system.clone()?),
+        Notice::Call => (NoticeKind::Call, message.system.clone()?),
+        Notice::PollResult => (NoticeKind::PollResult, message.system.clone()?),
+        Notice::RecipientAdd(target) => {
+            let target = resolve(target);
+            let place = if group { "group" } else { "thread" };
+            let text = match target.as_ref() {
+                Some((_, name)) => format!("added {name} to the {place}."),
+                None => format!("added someone to the {place}."),
+            };
+            (NoticeKind::RecipientAdd { target, group }, text)
+        }
+        Notice::RecipientRemove(target) => {
+            let target = resolve(target);
+            let place = if group { "group" } else { "thread" };
+            let text = match target.as_ref() {
+                Some((_, name)) => format!("removed {name} from the {place}."),
+                None => format!("left the {place}."),
+            };
+            (NoticeKind::RecipientRemove { target, group }, text)
+        }
+        Notice::ChannelNameChange(name) => {
+            let noun = if group { "group" } else { "channel" };
+            let text = if name.is_empty() {
+                format!("cleared the {noun} name.")
+            } else {
+                format!("changed the {noun} name: {name}.")
+            };
+            (
+                NoticeKind::ChannelNameChange {
+                    name: name.clone(),
+                    group,
+                },
+                text,
+            )
+        }
+        Notice::ChannelIconChange => (
+            NoticeKind::ChannelIconChange,
+            "changed the group icon.".to_owned(),
+        ),
+    };
+    Some(crate::chat::Notice { kind, text })
 }
 
 /// What a notice, such as a pin or a call, says: its author's name, then
