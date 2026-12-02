@@ -76,6 +76,7 @@ pub fn scroll_view<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> ScrollView<
             anchored: false,
             bar: Some(Scroller::default()),
             on_vertical_viewport: None,
+            on_wheel_at_top: None,
         },
     }
 }
@@ -134,6 +135,13 @@ impl<'a, M> ScrollView<'a, M> {
         self
     }
 
+    /// Handles a wheel or touchpad gesture past the top even if the offset
+    /// cannot change and the scrollable has no viewport update to report.
+    pub fn on_wheel_at_top(mut self, on: Option<fn() -> M>) -> Self {
+        self.smooth.on_wheel_at_top = on;
+        self
+    }
+
     /// Scrolls across, not down.
     pub fn across(mut self) -> Self {
         self.smooth.across = true;
@@ -168,6 +176,7 @@ struct Smooth<M> {
     /// Its bar's inks; `None` for a list without one.
     bar: Option<Scroller>,
     on_vertical_viewport: Option<fn(f32, f32) -> M>,
+    on_wheel_at_top: Option<fn() -> M>,
 }
 
 #[derive(Default)]
@@ -252,6 +261,17 @@ impl<M> Smooth<M> {
         }
         let now = Instant::now();
         let rooms = self.rooms(child);
+        if self.down
+            && !self.anchored
+            && by.y < 0.0
+            && rooms.y.offset <= 0.0
+            && let Some(on_top) = self.on_wheel_at_top
+        {
+            state.flick.stop();
+            shell.publish(on_top());
+            shell.capture_event();
+            return;
+        }
         let intercepts = state.flick.intercepts(now, by, pointer, rooms, kind);
         let field = by.y != 0.0 && (intercepts || state.flick.moving()) && {
             let mut find = WheelFieldAt {

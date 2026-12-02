@@ -660,6 +660,60 @@ pub fn skeleton<'a, M: 'a>(
     )
 }
 
+/// Pulses a placeholder while it intersects the viewport.
+pub fn pulsing_skeleton<'a, M: 'a>(
+    animated: bool,
+    paint: impl Fn(&mut Renderer, iced::Rectangle, f32) + 'a,
+) -> Element<'a, M> {
+    if !animated {
+        return skeleton(paint);
+    }
+    Wrap::new(
+        iced::widget::Space::new()
+            .width(iced::Length::Fill)
+            .height(iced::Length::Fill),
+        SkeletonPulse(paint),
+    )
+    .into()
+}
+
+struct SkeletonPulse<P>(P);
+
+impl<M, P: Fn(&mut Renderer, iced::Rectangle, f32)> Hooks<M> for SkeletonPulse<P> {
+    type State = Cell<Option<Instant>>;
+
+    fn update(
+        &mut self,
+        _: &mut Self::State,
+        event: &iced::Event,
+        at: At,
+        shell: &mut Shell<'_, M>,
+        _: &mut Inner<'_, '_, M>,
+    ) {
+        if let iced::Event::Window(window::Event::RedrawRequested(now)) = event
+            && at.bounds.intersects(&at.viewport)
+        {
+            shell.request_redraw_at(*now + Duration::from_millis(33));
+        }
+    }
+
+    fn draw(
+        &self,
+        state: &Self::State,
+        renderer: &mut Renderer,
+        at: At,
+        _: &mut dyn FnMut(&mut Renderer),
+    ) {
+        let started = state.get().unwrap_or_else(|| {
+            let now = Instant::now();
+            state.set(Some(now));
+            now
+        });
+        let phase = started.elapsed().as_secs_f32() * std::f32::consts::TAU / 1.2;
+        (self.0)(renderer, at.bounds, 0.73 + 0.22 * phase.sin());
+    }
+}
+
 pub fn rounded_quad(
     renderer: &mut Renderer,
     bounds: iced::Rectangle,

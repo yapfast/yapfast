@@ -4,7 +4,11 @@
 //! GUILD_MEMBER_LIST_UPDATE events, and keeps them current with operations
 //! on those rows.
 
-use std::{collections::HashMap, sync::Arc, time::Instant};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Instant,
+};
 
 use serde_json::Value;
 
@@ -15,7 +19,7 @@ use crate::{
     ready::Server,
 };
 
-/// The rows Yapfast asks for, group headings included.
+/// Rows in one Discord member list range, group headings included.
 pub const ROWS: usize = 100;
 
 /// One person in the list, ready to show.
@@ -133,9 +137,13 @@ pub struct MemberList {
     /// Whether Discord has sent the list yet.
     #[serde(default)]
     synced: bool,
+    #[serde(default)]
+    page: usize,
     rows: Vec<Row>,
     /// Each group's size, which may exceed the rows Yapfast asked for.
     counts: HashMap<String, u64>,
+    #[serde(default)]
+    leading_group: Option<String>,
     /// How many people can read the channel.
     count: Option<u64>,
     /// The listed members' roles and presence, by user id.
@@ -150,8 +158,10 @@ impl MemberList {
             readers,
             heard: None,
             synced: false,
+            page: 0,
             rows: Vec::new(),
             counts: HashMap::new(),
+            leading_group: None,
             count: None,
             people: HashMap::new(),
         }
@@ -184,9 +194,59 @@ impl MemberList {
         self.heard.map(|heard| heard + within)
     }
 
+    pub(crate) fn page(&self) -> usize {
+        self.page
+    }
+
+    pub(crate) fn next_page(&self, page: usize, backwards: bool) -> Option<usize> {
+        if !self.synced || self.page != page {
+            return None;
+        }
+        if backwards {
+            return page.checked_sub(1);
+        }
+        let next = page + 1;
+        self.has_next().then_some(next)
+    }
+
+    pub(crate) fn has_next(&self) -> bool {
+        self.listed_rows() > ((self.page + 1) * ROWS) as u64
+    }
+
+    pub(crate) fn received_page(&self, page: usize, data: &Value) -> Option<Self> {
+        if data["guild_id"] != self.guild.as_str() || data["id"] != self.readers.as_str() {
+            return None;
+        }
+        let start = (page * ROWS) as u64;
+        let received = data["ops"].as_array().is_some_and(|ops| {
+            ops.iter().any(|op| {
+                op["op"] == "SYNC"
+                    && op["range"][0].as_u64() == Some(start)
+                    && op["items"].as_array().is_some_and(|rows| !rows.is_empty())
+            })
+        });
+        received.then(|| Self {
+            page,
+            ..Self::new(
+                self.guild.clone(),
+                self.channel.clone(),
+                self.readers.clone(),
+            )
+        })
+    }
+
+    fn listed_rows(&self) -> u64 {
+        self.counts.values().sum::<u64>() + self.counts.len() as u64
+    }
+
     /// How many people can read the channel, once Discord has said.
     pub fn count(&self) -> Option<u64> {
         self.count
+    }
+
+    /// The people on the retained roster page.
+    pub(crate) fn users(&self) -> impl Iterator<Item = &str> {
+        self.people.keys().map(String::as_str)
     }
 
     /// Whether it lists `user`.
@@ -216,52 +276,53 @@ impl MemberList {
             self.count = Some(count);
         }
         if let Some(groups) = data["groups"].as_array() {
-            self.counts = groups
-                .iter()
-                .filter_map(|group| {
-                    Some((group["id"].as_str()?.to_owned(), group["count"].as_u64()?))
-                })
-                .collect();
+            self.counts.clear();
+            self.leading_group = None;
+            let mut offset = (self.page * ROWS) as u64;
+            for group in groups {
+                if let (Some(id), Some(count)) = (group["id"].as_str(), group["count"].as_u64()) {
+                    if self.page > 0 && count > 0 && self.leading_group.is_none() {
+                        if offset <= count {
+                            self.leading_group = Some(id.to_owned());
+                        } else {
+                            offset -= count + 1;
+                        }
+                    }
+                    self.counts.insert(id.to_owned(), count);
+                }
+            }
         }
         for op in ops {
-            let index = op["index"].as_u64().map(|index| index as usize);
-            let range = op["range"].as_array().and_then(|range| {
-                Some((
-                    range.first()?.as_u64()? as usize,
-                    range.get(1)?.as_u64()? as usize,
-                ))
-            });
-            match (op["op"].as_str(), index, range) {
-                (Some("SYNC"), _, Some((start, end))) => {
+            let first = self.page * ROWS;
+            let index = op["index"]
+                .as_u64()
+                .and_then(|index| (index as usize).checked_sub(first));
+            let start = op["range"][0].as_u64();
+            match (op["op"].as_str(), index, start) {
+                (Some("SYNC"), _, Some(start)) if start == first as u64 => {
                     let items: Vec<Row> = op["items"]
                         .as_array()
                         .into_iter()
                         .flatten()
+                        .take(ROWS)
                         .map(|item| row(&self.guild, item, names, &mut self.people))
                         .collect();
-                    // Fewer items than asked for: the list ends there.
-                    let ended = items.len() <= end.saturating_sub(start);
-                    if self.rows.len() < start {
-                        self.rows.resize(start, Row::Unknown);
+                    // An empty sync can acknowledge an unchanged range.
+                    if items.is_empty() {
+                        if start == 0 && self.listed_rows() == 0 {
+                            self.rows.clear();
+                        }
+                        continue;
                     }
-                    let after = start + items.len();
-                    let tail = if ended || self.rows.len() <= after {
-                        Vec::new()
-                    } else {
-                        self.rows.split_off(after)
-                    };
-                    self.rows.truncate(start);
-                    self.rows.extend(items);
-                    self.rows.extend(tail);
+                    self.rows = items;
                 }
-                (Some("INSERT"), Some(index), _) => {
+                (Some("INSERT"), Some(index), _) if index <= self.rows.len() => {
                     let row = row(&self.guild, &op["item"], names, &mut self.people);
-                    self.rows.insert(index.min(self.rows.len()), row);
+                    self.rows.insert(index, row);
                 }
                 (Some("UPDATE"), Some(index), _) => {
-                    let row = row(&self.guild, &op["item"], names, &mut self.people);
                     if let Some(slot) = self.rows.get_mut(index) {
-                        *slot = row;
+                        *slot = row(&self.guild, &op["item"], names, &mut self.people);
                     }
                 }
                 (Some("DELETE"), Some(index), _) if index < self.rows.len() => {
@@ -275,11 +336,15 @@ impl MemberList {
         }
         self.rows.truncate(ROWS);
         self.heard = Some(Instant::now());
-        let rows = &self.rows;
-        self.people.retain(|user, _| {
-            rows.iter()
-                .any(|row| matches!(row, Row::Member(listed) if listed == user))
-        });
+        let listed: HashSet<_> = self
+            .rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Member(user) => Some(user.as_str()),
+                _ => None,
+            })
+            .collect();
+        self.people.retain(|user, _| listed.contains(user.as_str()));
         true
     }
 
@@ -309,11 +374,16 @@ impl MemberList {
     /// The members in the rows Yapfast has, in Discord's order.
     pub fn members(&self, server: Option<&Server>, names: &Names) -> Vec<ListedMember> {
         let mut members = Vec::new();
-        let mut group: Option<(&str, String)> = None;
+        let mut seen = HashSet::new();
+        let mut group = self
+            .leading_group
+            .as_deref()
+            .map(|id| (id, self.heading(id, server)));
         for row in &self.rows {
             match row {
                 Row::Group(id) => group = Some((id, self.heading(id, server))),
-                Row::Member(user) => {
+                // Earlier ranges may have stopped receiving updates.
+                Row::Member(user) if seen.insert(user) => {
                     let mut person = self.people.get(user).cloned().unwrap_or_default();
                     // GUILD_MEMBER_UPDATE changes them in Names, without
                     // a list operation for the row.
@@ -351,7 +421,7 @@ impl MemberList {
                         boosting_since: names.boosting_since(&self.guild, user),
                     });
                 }
-                Row::Unknown => {}
+                Row::Member(_) | Row::Unknown => {}
             }
         }
         members
@@ -382,7 +452,7 @@ fn row(guild: &str, item: &Value, names: &mut Names, people: &mut HashMap<String
     let Some(user) = member["user"]["id"].as_str() else {
         return Row::Unknown;
     };
-    names.learn_member(guild, member);
+    names.learn_roster_member(guild, member);
     let presence = &member["presence"];
     people.insert(
         user.to_owned(),
