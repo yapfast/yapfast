@@ -546,15 +546,20 @@ impl Account {
     }
 
     /// A guild's members, paged.
+    ///
+    /// `pages` follows the list past its first page, which is what a member
+    /// sidebar needs: a guild of six hundred people is six pages, and reading
+    /// one would show a hundred.
     pub fn members(
         &mut self,
         transport: &dyn Transport,
         guild: &Id,
         page: &Page,
+        pages: usize,
     ) -> Result<Vec<Value>, Error> {
         let operation = named("GET /v1/guilds/{guild_id}/members")?;
         self.client(transport)
-            .paged(operation, &[guild.as_str()], page, 1)
+            .paged(operation, &[guild.as_str()], page, pages)
     }
 
     /// Bans someone from a guild.

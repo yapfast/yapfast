@@ -548,6 +548,9 @@ impl Worker {
             // guild's channels can meet a limit the first guild did not: waiting
             // it out is what makes a whole account's rooms arrive rather than
             // its first guild's.
+            // The guilds first, then their channels: the guilds are one call,
+            // and each guild's channels is another, so a limit met here is met
+            // on the first list rather than halfway through the second.
             Command::Rooms => match self.account.guilds(transport) {
                 Ok(guilds) => {
                     let mut first_failure: Option<String> = None;
@@ -604,11 +607,17 @@ impl Worker {
                     transport,
                     guild,
                     &Page {
-                        // A whole guild's member list, which is what a
-                        // member sidebar shows rather than one page of it.
-                        limit: 1000,
-                        cursor: None,
+                        // The instance's own page size, followed for ten
+                        // pages: a sidebar lists a thousand people, and a
+                        // limit larger than the route allows is refused rather
+                        // than clamped.
+                        limit: 100,
+                        // Offset, which pages forward: a member list is read
+                        // from its first page on, where a message list starts at
+                        // its newest and pages back.
+                        cursor: Some(Cursor::Offset(0)),
                     },
+                    10,
                 )
                 .map(|listed| Event::Members {
                     guild: guild.clone(),
