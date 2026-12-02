@@ -130,8 +130,10 @@ fn a_new_member_snapshot_keeps_the_badges_drawn_until_they_are_answered_again() 
         );
     }
 
-    // Another room's list is other people: what was said goes with it.
-    app.state.selected = Some("games".into());
+    // Another room's list is other people: what was said goes with it. The
+    // room is opened as a click opens it, which starts its list afresh.
+    app.dispatch(Action::SelectRoom("games".into()));
+    assert_eq!(app.state.selected.as_deref(), Some("games"));
     app.dispatch(Action::VisibleMembers {
         room: "games".into(),
         ids: vec!["@bob:test".into()],
