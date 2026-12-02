@@ -234,8 +234,33 @@ refusal in the dialog.
 
 The in-app join stays in the code, unreached: `POST /invites/{code}` with
 `{"session_id": ...}` and Discord's `X-Context-Properties`, its captcha,
-its refusals, and a server form (`show_verification_form`) sent to
-Discord's web app (`application/join.rs`, `invite.rs`).
+and its refusals (`application/join.rs`, `invite.rs`).
+
+## Server onboarding and membership verification
+
+When a server enables onboarding prompts (`GUILD_ONBOARDING` and
+`GUILD_ONBOARDING_HAS_PROMPTS`) and this account's guild member flags have
+`STARTED_ONBOARDING` (`1 << 3`) without `COMPLETED_ONBOARDING` (`1 << 1`),
+as Discord's client checks before taking a member back to onboarding (a
+member from before the server turned it on has neither), or when its
+member record is still
+`pending` under `MEMBER_VERIFICATION_GATE_ENABLED`, opening the server opens
+the onboarding and membership verification flow in place of the conversation
+(`yapfast-discord/src/onboarding.rs`, `application/onboarding.rs`,
+`yapfast-iced/src/onboarding.rs`).
+
+- `GET /guilds/{id}/onboarding` loads the server's prompts and options;
+  `POST /guilds/{id}/onboarding-responses` submits initial answers (or `PUT`
+  when re-editing answers later via Browse Channels → Customize, the name of
+  the tab Discord's client keeps them on) with
+  `onboarding_responses`, `onboarding_prompts_seen`, and
+  `onboarding_responses_seen`.
+- `GET /guilds/{id}/member-verification?with_guild=false` loads the server's
+  rules and verification fields (`TERMS`, `TEXT_INPUT`, `PARAGRAPH`,
+  `MULTIPLE_CHOICE`), and `PUT /guilds/{id}/requests/@me` submits the filled
+  form so Discord clears `pending` via `GUILD_MEMBER_UPDATE`.
+- Dismissing the flow keeps a banner above the server's channels so the user
+  can reopen and complete it at any time.
 
 ## Event links
 
@@ -306,15 +331,21 @@ Discord also shows the scallop at level 0 once a server has a boost ("No
 Level"); Yapfast doesn't.
 
 When the owner shows the boost progress bar (`premium_progress_bar_enabled`),
-a 26px pill under the header reads "Boost Goal" and "N/33 Boosts", with a pink
-fill for the share of the goal reached. `N` is `premium_subscription_count`
-from GUILD_CREATE and GUILD_UPDATE. The 33 is what Discord's own client
+a 26px pill under the header reads "Boost Goal" and "N/33 Boosts", then a
+chevron, in a row from its start as Discord's, over a pink fill inside the
+pill for the share of the goal reached, as Discord's progress bar draws it.
+In a narrow sidebar "Boost Goal" stays whole: the count drops "Boosts" first
+("7/33"), then the chevron goes, and only then is "Boost Goal" cut with "…".
+`N` is `premium_subscription_count` from GUILD_CREATE and GUILD_UPDATE. The 33 is what Discord's own client
 showed for a server without boosts; it has no per-level goals here.
 
-Under the header, in a server with events, or one where this account may
-create them (Create Events, or Administrator; Manage Events alone isn't
-enough in Discord's client, and a plain member sees no row), a 58px row reads
-"Events" or "N Events" with a calendar icon, where N
+Under the header, rows drawn as channel rows (32px, a 20px icon, 38px apart),
+then a line, head the channel list as in Discord's client: "Events", or "N
+Events", with a calendar icon, in a server with events or one where this
+account may create them (Create Events, or Administrator; Manage Events alone
+isn't enough in Discord's client, and a plain member sees no row); and
+"Server Boosts" with a gem, for an administrator only, as Discord's client
+asks. N
 counts the scheduled events that haven't ended (status 1 scheduled or 2
 active). They come from `guild_scheduled_events` in GUILD_CREATE and are kept
 current by GUILD_SCHEDULED_EVENT_CREATE, UPDATE and DELETE. Clicking the row
@@ -322,6 +353,15 @@ opens a menu (a single "No upcoming events" row when there are none) with one ro
 start time (12 or 24 hours as the clock is set) followed by its place.
 Yapfast doesn't fetch `/guilds/{id}/scheduled-events` and doesn't draw
 Discord's event cards, so interest counts aren't shown.
+
+Server Boosts, or Server Boost first in the header's dropdown (set apart by
+a line, while Discord is connected) as in Discord's client, opens a dialog
+with the server's level ("No Level" or "Level N", `premium_tier`) and its
+boosts (`premium_subscription_count`, kept whether or not the progress bar
+shows), a bar to Level 3 marked where each level starts, at Discord's 2, 7
+and 14 boosts, how many more the next level takes, and each level's perks,
+those reached marked. Boosting itself is left to Discord's client, which
+sells it, so the dialog offers no button for it.
 
 ## A chat's first message
 
@@ -620,9 +660,9 @@ ordinary message in it.
 
 A forum (type 15) lists among the text channels, by its position, with its
 own icon, and shows its posts in place of messages, as Discord's client
-does (`application/forum.rs`, `ForumPanel`). A media channel (type 16) has
-a forum's fields and is one here, with its own icon and a forum's list of
-cards, where Discord's client shows a gallery. Its posts are public threads
+does (`application/forum.rs`, `forum.rs`). A media channel (type 16) has
+a forum's fields and is one here, with its own icon, always in gallery layout.
+Its posts are public threads
 whose parent is the forum, so everything above holds for them: the forum's row
 counts its unread posts, and a post's messages tag the post's author "OP";
 posts the
@@ -630,15 +670,31 @@ account is in list under the forum in the sidebar, the active ones come
 with THREAD_LIST_SYNC once the server is subscribed (with `threads`, but
 no channel, since a forum has no member list), and archived ones come a
 page of 25 at a time from `GET /channels/{id}/threads/search`, as a
-channel's list of threads asks. The service keeps the forum's tags
+channel's list of threads asks, with the tags picked joined by commas in
+one `tag` and the forum's `tag_setting`, as Discord's client sends them.
+The service keeps the forum's tags
 (`available_tags`), whether a post must take one (flag 16), its default
-sort order and its default reaction, and each post's `applied_tags` and
+sort order, its default layout (`default_forum_layout`, 2 for gallery), its
+tag setting (`default_tag_setting`, `match_some` unless it says `match_all`)
+and its default reaction, and each post's `applied_tags` and
 whether it's pinned (flag 2). A post's first message has the post's own id
 and isn't counted in its `message_count`.
 
+Below the search bar, a row holds "Sort & View" ("Sort" in a media
+channel) and the forum's tags, with Clear while any is picked. Sort & View
+switches between "Recently Active" and "Date Posted", and in a forum between
+"List View" and "Gallery View"; they start as the forum's defaults say and
+are forgotten as the forum is left. Picking tags keeps the posts with some
+of them, or with all of them when the forum's tag setting says
+`match_all`, as Discord's client filters its posts, and asks for the older
+posts, and the search that shows, again with them. Changing the sort asks
+for nothing: Discord's client asks for older posts by their latest message
+either way and sorts those it has. Discord's menu also lets a member switch
+the tag setting and reset all three; Yapfast doesn't yet.
+
 The forum shows its active posts, the pinned one first, then by latest
-message, or by when they were made if the forum sorts by creation, then
-"Older posts", the archived ones by latest message, then what a search of
+message, or by when they were made when sorted so, then
+"Older posts", the archived ones in the same order, then what a search of
 their titles finds while one shows. Each card shows, as Discord's list
 layout does: a pin for a pinned post and its first three tags, "+N" for
 more; its title and first message's author and preview, bright only for
@@ -648,8 +704,12 @@ since the forum was last read that has no read state of its own; the
 reaction most given, with super reactions, or the
 forum's default reaction without a count; the replies; how long ago it was
 last active, or made; and its first picture, a 72px thumbnail from a file
-or an embed. Clicking a card opens the post beside the forum, as Discord's
-does, and Shift-click in its place.
+or an embed. In gallery layout (default for forums with
+`default_forum_layout == 2` and always for media channels), posts lay out in
+responsive columns of cards topped by a larger cover image (or a spoiler
+placeholder, or a text preview box when the post has no picture), followed by
+the title, tags, and reaction/reply/time footer. Clicking a card opens the
+post beside the forum, as Discord's does, and Shift-click in its place.
 
 The author keeps their role colour on read cards too. A deleted first
 message shows "Original message was deleted" in the preview.
@@ -699,6 +759,20 @@ first, with Discord's words, then sends `DELETE /users/@me/guilds/{id}` with
 such a GUILD_DELETE, and Yapfast goes to the DMs if it was open. The owner
 isn't offered it: Discord has them transfer or delete the server instead.
 
-A server's privacy settings, which Discord's menu also has, are left for
-later: they live in the settings protobuf's guild entries, which Yapfast
-would have to read and write back whole, beyond a menu's reach.
+## Privacy settings
+
+Privacy settings, in a server's menu and header dropdown right after
+Notification settings, opens a dialog with the four switches of Discord's
+server privacy dialog, in its words: Direct Messages, Message requests, Share
+my activity and Activity joining. As in Discord's client, Message requests
+shows off and can't be changed while Direct Messages is off.
+They live in `PreloadedUserSettings.privacy` (field 8), as four `repeated
+fixed64` restriction lists (`restricted_guild_ids` field 3,
+`activity_restricted_guild_ids` field 13,
+`activity_joining_restricted_guild_ids` field 15, and
+`message_request_restricted_guild_ids` field 16): a server listed in one has
+that switch off. Toggling a switch reads `GET /users/@me/settings-proto/1`,
+updates only those lists while preserving every other field in `privacy`, and
+writes field 8 back whole with `PATCH /users/@me/settings-proto/1`, as
+Discord's client sends a settings group whole; Discord broadcasts
+`USER_SETTINGS_PROTO_UPDATE` back.

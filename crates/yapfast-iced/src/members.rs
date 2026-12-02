@@ -42,6 +42,11 @@ pub struct Roster {
     pub members: Option<std::sync::Arc<Vec<yapfast_core::chat::ChatMember>>>,
     pub lines: Vec<crate::looks::MemberLine>,
     pub made: Option<crate::looks::LooksMadeWith>,
+    pub(crate) room: Option<String>,
+    pub(crate) motion: Option<RosterMotion>,
+    /// What this account shared as the lines were made, which its own row
+    /// shows: a new set makes them again.
+    pub own_activities: yapfast_core::chat::Activities,
     /// When the members shown were taken, and whether newer ones wait for
     /// the pause to end.
     pub shown: Option<std::time::Instant>,
@@ -73,9 +78,142 @@ pub struct Roster {
     pub strip: crate::sync::Scroll,
 }
 
+/// Only newly visible rows and departures near the viewport are retained.
+pub(crate) struct RosterMotion {
+    pub(crate) started: std::time::Instant,
+    entering: std::collections::HashSet<u64>,
+    /// Who left from near the view, in the list's order, each with the line
+    /// of the new list it keeps its place over. Until the fade ends, the
+    /// lines from there down stay a row lower: the row fades out where it
+    /// was, and no row moves up under it.
+    leaving: Vec<(usize, MemberLine)>,
+}
+
+fn member(line: &MemberLine) -> Option<&std::sync::Arc<MemberLook>> {
+    match line {
+        MemberLine::Member(look) => Some(look),
+        MemberLine::Heading { .. } => None,
+    }
+}
+
+/// What a line is known by from one list to the next: a member by their
+/// id, a heading by its group, without the count that changes as people
+/// come and go.
+fn known_by(line: &MemberLine) -> (bool, &str) {
+    match line {
+        MemberLine::Member(look) => (true, look.id.as_str()),
+        MemberLine::Heading { text, .. } => {
+            (false, yapfast_core::themes::chrome::split_group(text).0)
+        }
+    }
+}
+
+impl RosterMotion {
+    pub(crate) fn between(
+        before: &[MemberLine],
+        after: &[MemberLine],
+        theme: &crate::theme::Theme,
+        themed: Option<&yapfast_core::themes::lists::MemberRows>,
+        scroll: &Scroll,
+    ) -> Option<Self> {
+        use std::collections::{HashMap, HashSet};
+        let old_tops = Tops::of(theme, themed, before);
+        let new_tops = Tops::of(theme, themed, after);
+        let (old_first, old_last) = old_tops.in_view(scroll);
+        let (new_first, new_last) = new_tops.in_view(scroll);
+        let mut leaving: HashSet<&str> = before[old_first..old_last]
+            .iter()
+            .filter_map(member)
+            .map(|look| look.id.as_str())
+            .collect();
+        let mut entering: HashSet<&str> = after[new_first..new_last]
+            .iter()
+            .filter_map(member)
+            .map(|look| look.id.as_str())
+            .collect();
+        for look in before.iter().filter_map(member) {
+            if entering.is_empty() {
+                break;
+            }
+            entering.remove(look.id.as_str());
+        }
+        for look in after.iter().filter_map(member) {
+            if leaving.is_empty() {
+                break;
+            }
+            leaving.remove(look.id.as_str());
+        }
+        if entering.is_empty() && leaving.is_empty() {
+            return None;
+        }
+        // A leaving row keeps its place after the nearest line over it
+        // that stays (its group's heading, when it led the group), or
+        // before the nearest under it.
+        let places: HashMap<(bool, &str), usize> = if leaving.is_empty() {
+            HashMap::new()
+        } else {
+            after
+                .iter()
+                .enumerate()
+                .map(|(index, line)| (known_by(line), index))
+                .collect()
+        };
+        let mut held: Vec<(usize, MemberLine)> = (old_first..old_last)
+            .filter(|index| {
+                member(&before[*index]).is_some_and(|look| leaving.contains(look.id.as_str()))
+            })
+            .map(|index| {
+                let place = before[..index]
+                    .iter()
+                    .rev()
+                    .find_map(|line| places.get(&known_by(line)).map(|at| at + 1))
+                    .or_else(|| {
+                        before[index + 1..]
+                            .iter()
+                            .find_map(|line| places.get(&known_by(line)).copied())
+                    })
+                    .unwrap_or(after.len());
+                (place, before[index].clone())
+            })
+            .collect();
+        held.sort_by_key(|(place, _)| *place);
+        Some(Self {
+            started: std::time::Instant::now(),
+            entering: entering.into_iter().map(key).collect(),
+            leaving: held,
+        })
+    }
+
+    /// The leaving rows' names, each with the line of the new list it
+    /// holds its place over.
+    #[cfg(test)]
+    pub(crate) fn held_places(&self) -> Vec<(usize, &str)> {
+        self.leaving
+            .iter()
+            .filter_map(|(place, line)| Some((*place, member(line)?.name.as_str())))
+            .collect()
+    }
+
+    /// How many leaving rows sit over line `index` of the new list.
+    fn held_over(&self, index: usize) -> usize {
+        self.leaving.partition_point(|(place, _)| *place <= index)
+    }
+}
+
 /// The member list beside the conversation, while it shows.
 pub fn view<'a>(roster: &'a Roster, cx: Ctx<'a>) -> Element<'a, Message> {
-    View { s: roster, cx }.members_view()
+    let list = View { s: roster, cx }.members_view();
+    let mut layers = stack![list];
+    if let Some(motion) = roster.motion.as_ref() {
+        layers = layers.push(crate::widgets::motion::timed_fade(
+            Space::new(),
+            motion.started,
+            Color::TRANSPARENT,
+            false,
+            Some(Message::Members(Event::MotionDone(motion.started))),
+        ));
+    }
+    layers.into()
 }
 
 /// The member list's view: the roster and the view context.
@@ -250,7 +388,14 @@ pub fn lines_shown(app: &App) -> Vec<&MemberLine> {
     }
     let tops = Tops::of(&app.theme, app.themes.member_rows(&app.theme.id), lines);
     let (first, last) = tops.in_view(&app.roster.scroll);
-    lines[first..last].iter().collect()
+    let retiring = app
+        .roster
+        .motion
+        .as_ref()
+        .filter(|_| !app.layout.reduced_motion())
+        .into_iter()
+        .flat_map(|motion| motion.leaving.iter().map(|(_, line)| line));
+    lines[first..last].iter().chain(retiring).collect()
 }
 
 impl Roster {
@@ -281,6 +426,9 @@ impl Roster {
             members: None,
             lines: Vec::new(),
             made: None,
+            room: None,
+            motion: None,
+            own_activities: std::sync::Arc::from([]),
             shown: None,
             waiting: false,
             activity_cards: Vec::new(),
@@ -557,6 +705,8 @@ pub enum Event {
     Open(String),
     /// The held member list's changes are due.
     Due,
+    /// Visible roster transitions have finished.
+    MotionDone(std::time::Instant),
     /// The header's toggle: hide the list, or show it.
     Toggle,
     /// The list's edge was dragged this far from where it was pressed, let
@@ -653,6 +803,18 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             app.roster.waiting = false;
             app.show_roster(true);
             app.ask()
+        }
+        Event::MotionDone(started) => {
+            if app
+                .roster
+                .motion
+                .as_ref()
+                .is_some_and(|motion| motion.started == started)
+            {
+                app.roster.motion = None;
+                return app.ask();
+            }
+            Task::none()
         }
         Event::Toggle => {
             app.roster.hidden = !app.roster.hidden;
@@ -1050,7 +1212,16 @@ impl<'a> View<'a> {
             .map_or(0.0, |foot| {
                 foot.size.map_or(48.0, |(_, height)| height) + 8.0
             });
-        let total = total + foot_height;
+        let motion = self.active_motion();
+        // Leaving rows hold their places while they fade, each a member's
+        // pitch, and the lines under them stay that much lower.
+        let held_pitch = pitch(self.cx.look.theme, themed_rows.and_then(|rows| rows.gap));
+        let held = motion.map_or(0, |motion| motion.leaving.len());
+        let lower =
+            |index: usize| motion.map_or(0.0, |motion| motion.held_over(index) as f32 * held_pitch);
+        // Lines over the view come down into it by as much.
+        let first = first.saturating_sub(held);
+        let total = total + held as f32 * held_pitch + foot_height;
         let mut rows = Rows::new(total);
         // A theme's file tree and marks by group: each member's group's
         // place, and whether it ends its group.
@@ -1076,7 +1247,7 @@ impl<'a> View<'a> {
             Walk::default()
         };
         for (index, line) in self.s.lines.iter().enumerate().take(last).skip(first) {
-            let top = tops.top(index);
+            let top = tops.top(index) + lower(index);
             let at = walk.step(line);
             let line_height = match line {
                 MemberLine::Heading { .. } => heading_height(themed_rows).unwrap_or(row_height),
@@ -1200,7 +1371,43 @@ impl<'a> View<'a> {
             } else {
                 row
             };
+            let row = if let Some(motion) = motion
+                && matches!(line, MemberLine::Member(_))
+                && motion.entering.contains(&key(id))
+            {
+                crate::widgets::motion::timed_fade(
+                    row,
+                    motion.started,
+                    self.cx.look.theme.chat,
+                    false,
+                    None,
+                )
+            } else {
+                row
+            };
             rows.push(key(id), top, line_height.max(0.0), row);
+        }
+        if let Some(motion) = motion {
+            for (held, (place, line)) in motion.leaving.iter().enumerate() {
+                let Some(look) = member(line) else { continue };
+                let top = tops.top(*place) + held as f32 * held_pitch;
+                let row = container(self.member_row(look, None, "", 0))
+                    .padding([0, 8])
+                    .width(Length::Fill)
+                    .height(row_height);
+                rows.push(
+                    key(&look.id),
+                    top,
+                    row_height,
+                    crate::widgets::motion::timed_fade(
+                        row,
+                        motion.started,
+                        self.cx.look.theme.chat,
+                        true,
+                        None,
+                    ),
+                );
+            }
         }
         if foot_height > 0.0
             && let Some(foot) = themed_rows.and_then(|rows| rows.foot.as_ref())
@@ -1274,7 +1481,7 @@ impl<'a> View<'a> {
         if themed_rows.is_none_or(|rows| rows.activity) {
             contents = contents.push(self.activity_panel());
         }
-        contents = contents.push(note).push(list);
+        contents = contents.push(note).push(self.loading_list(list));
         if let Some(footer) = self.footer_art() {
             contents = contents.push(footer);
         }
@@ -1387,6 +1594,71 @@ impl<'a> View<'a> {
             .into()
     }
 
+    fn active_motion(self) -> Option<&'a RosterMotion> {
+        self.s.motion.as_ref().filter(|_| self.fades())
+    }
+
+    /// Whether rows fade, which they do by a cover in the list's solid
+    /// ground: not under Reduce Motion, nor over a theme's art or glass,
+    /// which a cover would hide.
+    fn fades(self) -> bool {
+        !self.cx.layout.reduced_motion()
+            && !self.cx.themes.decorates(
+                &self.cx.look.theme.id,
+                yapfast_core::themes::package::art::ArtSurface::Members,
+            )
+    }
+
+    fn loading_list(self, list: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+        use crate::widgets::motion;
+        let theme = self.cx.look.theme;
+        let ready = self.cx.state.members.is_some();
+        let enabled = self.fades();
+        let placeholder = move |renderer: &mut iced::Renderer, bounds: Rectangle, opacity| {
+            use iced::advanced::Renderer as _;
+            renderer.with_layer(bounds, |renderer| {
+                for index in 0..6 {
+                    let x = bounds.x + 16.0;
+                    let y = bounds.y + index as f32 * 44.0;
+                    motion::rounded_quad(
+                        renderer,
+                        Rectangle {
+                            x,
+                            y,
+                            width: 32.0,
+                            height: 32.0,
+                        },
+                        16.0,
+                        theme.raised,
+                        opacity,
+                    );
+                    let width =
+                        (72.0 + (index % 3) as f32 * 22.0).min((bounds.width - 74.0).max(0.0));
+                    if width > 0.0 {
+                        motion::rounded_quad(
+                            renderer,
+                            Rectangle {
+                                x: x + 42.0,
+                                y: y + 10.0,
+                                width,
+                                height: 12.0,
+                            },
+                            6.0,
+                            theme.raised,
+                            opacity,
+                        );
+                    }
+                }
+            });
+        };
+        let list = if ready {
+            list.into()
+        } else {
+            motion::skeleton(placeholder)
+        };
+        motion::loaded(list, ready, theme.chat, enabled, placeholder)
+    }
+
     fn grid_view(self, collapsed: bool) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let package = self
@@ -1422,7 +1694,7 @@ impl<'a> View<'a> {
         if themed.is_none_or(|rows| rows.activity) {
             contents = contents.push(self.activity_panel());
         }
-        contents = contents.push(note).push(list);
+        contents = contents.push(note).push(self.loading_list(list));
         if let Some(footer) = self.footer_art() {
             contents = contents.push(footer);
         }
@@ -1992,7 +2264,7 @@ impl<'a> View<'a> {
             .and_then(|headers| headers.colour)
             .map(crate::themes::argb)
             .or_else(|| theme.surface_text("label"))
-            .unwrap_or_else(|| hex(HEADING));
+            .unwrap_or_else(|| theme.legible(hex(HEADING)));
         let mut line = row![].spacing(8).align_y(Alignment::Center);
         if let Some(icon) = icon.and_then(|icon| self.cx.picture(icon, 20, 20, false)) {
             line = line.push(Pic::square(icon, 20.0));

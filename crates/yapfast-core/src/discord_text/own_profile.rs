@@ -140,6 +140,8 @@ pub(super) fn command(
                             picture: entry.picture,
                             music: entry.music,
                             at: entry.at,
+                            game: entry.game,
+                            streak: entry.streak,
                         })
                         .collect(),
                     Err(error) => {
@@ -257,6 +259,7 @@ fn asked_widget(widget: &crate::chat::ProfileWidget) -> yapfast_discord::widgets
                 comment: None,
                 name: game.name.clone(),
                 icon: game.icon.clone(),
+                tags: game.tags.clone(),
             })
             .collect(),
     }
@@ -280,6 +283,7 @@ fn named_widget(
                 name: named.name,
                 icon: named.icon,
                 comment: game.comment,
+                tags: game.tags,
             })
             .collect(),
     }

@@ -51,7 +51,9 @@ suppression and its strength, the room's echo, leveling, the microphone's
 volume) before the gate, so it plays without holding push to talk, and at
 the speakers' volume. The gate's meter (`GateMeter`) runs it: started with
 playback, it sends each processed block to a playback thread through a
-channel four blocks deep, dropping blocks rather than falling behind.
+channel four blocks deep, dropping blocks rather than falling behind. With
+the microphone raw or stereo ([Voice modules](discord/voice.md#voice-modules))
+it plays it as it's sent, in stereo for a stereo microphone.
 Tests open no device.
 
 As in Discord's client, a meter of notches lights to the microphone's
@@ -200,7 +202,7 @@ default, Felt piano, Soft marimba, Mellow Rhodes, Glow and Flute, all in F
 major pentatonic so any two sound well together. Felt piano, Soft marimba,
 Mellow Rhodes and Glow are synthesized; New Kalimba and Flute play the same
 notes on one recorded note each, made with ElevenLabs' sound generator and kept
-as 24 kHz samples in `crates/yapfast-core/sounds/`, played faster or slower for
+as 24 kHz samples in `assets/sounds/instruments/`, played faster or slower for
 each note. They play on the call's speakers through `audio_io.rs`, on Linux and
 Windows, like ringing. Settings › Sounds chooses the set and the volume, from
 0% to 200%. A slider's percentage becomes a gain by its square, which spreads
@@ -395,6 +397,13 @@ Yapfast reports call problems instead of leaving them in the log:
 - Join failures name the cause users can act on: a homeserver without sticky
   events (MSC4354), a missing MatrixRTC transport, or a calling service that
   refused the connection.
+- The voice panel shows only Yapfast's own sentences (`voice::said`). A
+  library's or the system's words, such as PipeWire's "error input enum
+  formats: No such file or directory", go to the log, and the panel says what
+  stopped in plain words: "No camera found. Connect one and try again." when
+  they name a device that isn't there, "Could not start your camera." or
+  "Screen sharing stopped." otherwise. A camera's error shows only after
+  turning the camera on.
 
 `testing/test_voice_reliability.py` checks these with separate processes, the
 local stack and private PulseAudio null devices; no physical microphone is

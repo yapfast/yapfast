@@ -52,9 +52,10 @@ pub const ITALIC: Font = Font {
 /// The family name of the Twemoji font `crates/yapfast-iced/build.rs` makes.
 pub const TWEMOJI: &str = "Yapfast Twemoji";
 
-const DM_SANS: &[u8] = include_bytes!("../fonts/DMSans[opsz,wght].ttf");
+const DM_SANS: &[u8] = include_bytes!("../../../assets/fonts/dm-sans/DMSans[opsz,wght].ttf");
 /// Its italic, for Markdown's emphasis.
-const DM_SANS_ITALIC: &[u8] = include_bytes!("../fonts/DMSans-Italic[opsz,wght].ttf");
+const DM_SANS_ITALIC: &[u8] =
+    include_bytes!("../../../assets/fonts/dm-sans/DMSans-Italic[opsz,wght].ttf");
 
 /// The theme's body face that text asking for DM Sans takes, and the one
 /// it takes now: none while the person's own font files are loaded.
@@ -242,6 +243,52 @@ impl cosmic_text::Fallback for Fallback {
             wake();
         }
     }
+
+    /// Twemoji draws an emoji ahead of DM Sans and the script's font
+    /// (`vendor/cosmic-text` patch 5), which may have its character as
+    /// text: DM Sans has ©, ®, ™, ↔, ↕ and a keycap's digit, `#` and `*`.
+    fn emoji_fallback(&self) -> &[&'static str] {
+        &[TWEMOJI]
+    }
+
+    fn is_emoji(&self, cluster: &str) -> bool {
+        is_emoji(cluster)
+    }
+}
+
+/// Whether `cluster` asks to be drawn as an emoji, as Unicode's emoji
+/// presentation has it: a character that is one by default (⚽, 🌸), any
+/// asked to be one with variation selector 16 (☀️, ©️), a keycap (1️⃣), a
+/// flag or a skin tone. A character that is text by default stays text on
+/// its own (©, ↔, ☀), as does any with the text selector.
+fn is_emoji(cluster: &str) -> bool {
+    let Some(first) = cluster.chars().next() else {
+        return false;
+    };
+    if first.is_ascii() {
+        return matches!(first, '0'..='9' | '#' | '*') && cluster.contains('\u{20e3}');
+    }
+    !cluster.contains('\u{fe0e}')
+        && (cluster.contains('\u{fe0f}')
+            || emoji_by_default(first)
+            || cluster
+                .chars()
+                .any(|c| ('\u{1f3fb}'..='\u{1f3ff}').contains(&c)))
+}
+
+/// Whether `c` is an emoji without a selector (Unicode's Emoji_Presentation):
+/// a few dozen below U+FFFF, and the pictographs from U+1F300 on.
+fn emoji_by_default(c: char) -> bool {
+    matches!(u32::from(c),
+        0x231a..=0x231b | 0x23e9..=0x23ec | 0x23f0 | 0x23f3 | 0x25fd..=0x25fe
+        | 0x2614..=0x2615 | 0x2648..=0x2653 | 0x267f | 0x2693 | 0x26a1
+        | 0x26aa..=0x26ab | 0x26bd..=0x26be | 0x26c4..=0x26c5 | 0x26ce | 0x26d4
+        | 0x26ea | 0x26f2..=0x26f3 | 0x26f5 | 0x26fa | 0x26fd | 0x2705
+        | 0x270a..=0x270b | 0x2728 | 0x274c | 0x274e | 0x2753..=0x2755 | 0x2757
+        | 0x2795..=0x2797 | 0x27b0 | 0x27bf | 0x2b1b..=0x2b1c | 0x2b50 | 0x2b55
+        | 0x1f004 | 0x1f0cf | 0x1f18e | 0x1f191..=0x1f19a | 0x1f1e6..=0x1f1ff
+        | 0x1f201 | 0x1f21a | 0x1f22f | 0x1f232..=0x1f236 | 0x1f238..=0x1f23a
+        | 0x1f250..=0x1f251 | 0x1f300..=0x1faff)
 }
 
 /// Has the window call [`load_wanted`].
@@ -455,20 +502,22 @@ pub fn load_wanted() -> bool {
     static TRIED: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
     let start = std::time::Instant::now();
     let wanted = std::mem::take(&mut *WANTED.lock().expect("wanted scripts"));
-    // The faces this call loads, which may have a queued character too.
-    let mut added = Vec::new();
+    let mut languages = Vec::new();
     for script in wanted {
         let Some(language) = script_language(script) else {
             continue;
         };
-        {
-            let mut tried = TRIED.lock().expect("tried languages");
-            if tried.contains(&language) {
-                continue;
-            }
+        let mut tried = TRIED.lock().expect("tried languages");
+        if !tried.contains(&language) {
             tried.push(language);
+            languages.push((script, language));
         }
-        let Some((file, index)) = language_font(language) else {
+    }
+    // The faces this call loads, which may have a queued character too.
+    let mut added = Vec::new();
+    let found = each_at_once(&languages, |&(_, language)| language_font(language));
+    for ((script, language), found) in languages.into_iter().zip(found) {
+        let Some((file, index)) = found else {
             tracing::info!(?script, language, "no fallback font");
             continue;
         };
@@ -479,65 +528,114 @@ pub fn load_wanted() -> bool {
     }
     let mut changed = !added.is_empty();
     let clusters = std::mem::take(&mut *MISSING.lock().expect("missing clusters"));
+    // A face chosen for a character of the same block before, or loaded
+    // for a script just now, that has a cluster's characters too saves
+    // asking the system.
+    let reuse = |chars: &[char], blocks: &[u32]| {
+        let mut system = font_system().write().expect("font system");
+        let db = system.raw().db();
+        let faces = FACES.lock().expect("chosen faces");
+        faces
+            .iter()
+            .filter(|(block, _)| blocks.contains(block))
+            .map(|&(_, id)| id)
+            .chain(added.iter().copied())
+            .find(|&id| has_chars(db, id, chars))
+    };
+    let mut asking = Vec::new();
     for cluster in clusters {
         let chars: Vec<char> = cluster.chars().filter(|&c| needs_glyph(c)).collect();
         let blocks: Vec<u32> = chars.iter().map(|&c| u32::from(c) >> 7).collect();
-        // A face chosen for a character of the same block before, or loaded
-        // for a script just now, that has these too saves asking the system.
-        let reused = {
-            let mut system = font_system().write().expect("font system");
-            let db = system.raw().db();
-            let faces = FACES.lock().expect("chosen faces");
-            faces
-                .iter()
-                .filter(|(block, _)| blocks.contains(block))
-                .map(|&(_, id)| id)
-                .chain(added.iter().copied())
-                .find(|&id| has_chars(db, id, &chars))
-        };
-        let found = reused.or_else(|| {
-            char_fonts(&chars).into_iter().find_map(|(file, index)| {
+        match reuse(&chars, &blocks) {
+            Some(id) => changed |= settle(&cluster, chars, &blocks, Some(id)),
+            None => asking.push((cluster, chars, blocks)),
+        }
+    }
+    // The system is asked about every cluster at once: each question runs a
+    // program, and one after another a page of new characters took seconds.
+    let candidates = each_at_once(&asking, |(_, chars, _)| char_fonts(chars));
+    for ((cluster, chars, blocks), candidates) in asking.into_iter().zip(candidates) {
+        // A cluster before it may have taken a face that has these too.
+        let load = |candidates: Vec<(String, u32)>| {
+            candidates.into_iter().find_map(|(file, index)| {
                 let id = load_face(None, &file, index, &chars)?;
                 tracing::info!(cluster = &*cluster, file, index, "fallback font loaded");
                 Some(id)
             })
-        });
-        let Some(id) = found else {
-            tracing::info!(cluster = &*cluster, "no font has it");
-            continue;
         };
-        let Some(family) = font_system()
-            .write()
-            .expect("font system")
-            .raw()
-            .db()
-            .face(id)
-            .and_then(|face| face.families.first())
-            .map(|(family, _)| intern(family))
-        else {
-            continue;
-        };
-        {
-            let mut faces = FACES.lock().expect("chosen faces");
-            for &block in &blocks {
-                if !faces.contains(&(block, id)) {
-                    faces.push((block, id));
-                }
-            }
-        }
-        let mut chosen = CHOSEN.lock().expect("chosen fonts");
-        for c in chars {
-            if let Ok(at) = chosen.binary_search_by_key(&c, |&(known, _)| known) {
-                chosen[at].1 = Some(family);
-            }
-        }
-        changed = true;
+        let found = reuse(&chars, &blocks)
+            .or_else(|| load(candidates))
+            .or_else(|| load(more_char_fonts(&chars)));
+        changed |= settle(&cluster, chars, &blocks, found);
     }
     if changed {
         tracing::info!(elapsed = ?start.elapsed(), "fallback fonts chosen");
         shape_again();
     }
     changed
+}
+
+/// Tells the shaper the family of face `found` for each of a cluster's
+/// `chars`, and keeps the face for their `blocks`: whether there is one.
+fn settle(
+    cluster: &str,
+    chars: Vec<char>,
+    blocks: &[u32],
+    found: Option<cosmic_text::fontdb::ID>,
+) -> bool {
+    let Some(id) = found else {
+        tracing::info!(cluster, "no font has it");
+        return false;
+    };
+    let Some(family) = font_system()
+        .write()
+        .expect("font system")
+        .raw()
+        .db()
+        .face(id)
+        .and_then(|face| face.families.first())
+        .map(|(family, _)| intern(family))
+    else {
+        return false;
+    };
+    {
+        let mut faces = FACES.lock().expect("chosen faces");
+        for &block in blocks {
+            if !faces.contains(&(block, id)) {
+                faces.push((block, id));
+            }
+        }
+    }
+    let mut chosen = CHOSEN.lock().expect("chosen fonts");
+    for c in chars {
+        if let Ok(at) = chosen.binary_search_by_key(&c, |&(known, _)| known) {
+            chosen[at].1 = Some(family);
+        }
+    }
+    true
+}
+
+/// `ask` for each of `items`, a few at a time on threads of their own when
+/// there are several, as each may wait on a program: the answers in order.
+fn each_at_once<T: Sync, A: Send>(items: &[T], ask: impl Fn(&T) -> A + Sync) -> Vec<A> {
+    if items.len() < 2 {
+        return items.iter().map(ask).collect();
+    }
+    let threads = std::thread::available_parallelism()
+        .map_or(4, usize::from)
+        .clamp(2, 16);
+    let share = items.len().div_ceil(threads);
+    let ask = &ask;
+    std::thread::scope(|scope| {
+        let parts: Vec<_> = items
+            .chunks(share)
+            .map(|part| scope.spawn(move || part.iter().map(ask).collect::<Vec<_>>()))
+            .collect();
+        parts
+            .into_iter()
+            .flat_map(|part| part.join().expect("a font lookup"))
+            .collect()
+    })
 }
 
 /// Has iced shape all its text again, after the fonts in the font system
@@ -668,22 +766,11 @@ fn has_chars(
             .unwrap_or(false)
 }
 
-/// The system's fonts that may have `chars`, best first: fontconfig's
-/// best match for them.
+/// The system's font for `chars`: fontconfig's best match for them.
 #[cfg(not(windows))]
 fn char_fonts(chars: &[char]) -> Vec<(String, u32)> {
-    let charset: Vec<String> = chars
-        .iter()
-        .map(|&c| format!("{:x}", u32::from(c)))
-        .collect();
-    let Some(output) = fc_match(&[
-        "-f",
-        "%{file}\n%{index}",
-        &format!(":charset={}", charset.join(" ")),
-    ]) else {
-        return Vec::new();
-    };
-    let mut lines = output.lines();
+    let output = fc_match(&["-f", "%{file}\n%{index}", &charset_pattern(chars)]);
+    let mut lines = output.as_deref().unwrap_or_default().lines();
     match (
         lines.next(),
         lines.next().and_then(|index| index.parse::<u32>().ok()),
@@ -694,19 +781,118 @@ fn char_fonts(chars: &[char]) -> Vec<(String, u32)> {
     }
 }
 
+/// The system's other fonts that have all of `chars`, best first, for when
+/// the best match lacks one of a cluster's characters: fontconfig's ranking
+/// of the fonts that have each, as it prints their character sets.
+#[cfg(not(windows))]
+fn more_char_fonts(chars: &[char]) -> Vec<(String, u32)> {
+    fc_match(&[
+        "-s",
+        "-f",
+        "%{file}\t%{index}\t%{charset}\n",
+        &charset_pattern(chars),
+    ])
+    .map(|output| fonts_with(&output, chars))
+    .unwrap_or_default()
+}
+
+/// Windows' list is every font it has to try already.
+#[cfg(windows)]
+fn more_char_fonts(_chars: &[char]) -> Vec<(String, u32)> {
+    Vec::new()
+}
+
+/// fontconfig's pattern for a font with `chars`.
+#[cfg(not(windows))]
+fn charset_pattern(chars: &[char]) -> String {
+    let charset: Vec<String> = chars
+        .iter()
+        .map(|&c| format!("{:x}", u32::from(c)))
+        .collect();
+    format!(":charset={}", charset.join(" "))
+}
+
+/// The fonts of fontconfig's `file<TAB>index<TAB>charset` lines whose
+/// character set has all of `chars`, in order.
+#[cfg(any(not(windows), test))]
+fn fonts_with(listed: &str, chars: &[char]) -> Vec<(String, u32)> {
+    listed
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.splitn(3, '\t');
+            let (file, index, charset) = (fields.next()?, fields.next()?, fields.next()?);
+            // A variable font's named instance rides in the high bits.
+            let index = index.parse::<u32>().ok()? & 0xffff;
+            (!file.is_empty() && chars.iter().all(|&c| charset_has(charset, c)))
+                .then(|| (file.to_owned(), index))
+        })
+        .collect()
+}
+
+/// Whether fontconfig's printed character set (`20-7e a0 e01-e3a`, ranges
+/// of hexadecimal code points in order) has `c`.
+#[cfg(any(not(windows), test))]
+fn charset_has(charset: &str, c: char) -> bool {
+    let c = u32::from(c);
+    let parse = |hex| u32::from_str_radix(hex, 16).ok();
+    for range in charset.split_ascii_whitespace() {
+        let (low, high) = range.split_once('-').unwrap_or((range, range));
+        let (Some(low), Some(high)) = (parse(low), parse(high)) else {
+            return false;
+        };
+        if c <= high {
+            return c >= low;
+        }
+    }
+    false
+}
+
 /// Windows has no fontconfig: the fonts it ships that may have `chars`, in
-/// the order they're tried ([`windows_char_files`]).
+/// the order they're tried ([`windows_char_files`]), then the fonts the
+/// person installed for themselves, which Windows keeps apart from its own.
 #[cfg(windows)]
 fn char_fonts(chars: &[char]) -> Vec<(String, u32)> {
-    let Ok(windows) = std::env::var("WINDIR") else {
-        return Vec::new();
-    };
-    let fonts = std::path::Path::new(&windows).join("Fonts");
-    windows_char_files(chars)
-        .map(|&(file, index)| (fonts.join(file), index))
-        .filter(|(path, _)| path.exists())
+    let shipped = std::env::var("WINDIR").ok().map(|windows| {
+        let fonts = std::path::Path::new(&windows).join("Fonts");
+        windows_char_files(chars)
+            .map(|&(file, index)| (fonts.join(file), index))
+            .filter(|(path, _)| path.exists())
+            .collect::<Vec<_>>()
+    });
+    let own = std::env::var("LOCALAPPDATA").ok().map(|local| {
+        font_files(&std::path::Path::new(&local).join(r"Microsoft\Windows\Fonts"))
+            .into_iter()
+            .map(|path| (path, 0))
+            .collect::<Vec<_>>()
+    });
+    shipped
+        .into_iter()
+        .chain(own)
+        .flatten()
         .map(|(path, index)| (path.to_string_lossy().into_owned(), index))
         .collect()
+}
+
+/// The font files in `folder`, by name.
+#[cfg(any(windows, test))]
+fn font_files(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut files: Vec<_> = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| {
+                    ["ttf", "otf", "ttc", "otc"]
+                        .iter()
+                        .any(|known| extension.eq_ignore_ascii_case(known))
+                })
+        })
+        .collect();
+    files.sort();
+    files
 }
 
 /// The fonts Windows ships for symbols, letter-like characters and the
@@ -721,6 +907,21 @@ const WINDOWS_SYMBOLS: &[(&str, u32)] = &[
     ("gadugi.ttf", 0),
     ("ebrima.ttf", 0),
     ("himalaya.ttf", 0),
+    // Indic scripts (Nirmala UI, a collection from Windows 11 on), Thai, Lao,
+    // Khmer and Buginese (Leelawadee UI), Myanmar, Mongolian, Yi, Tai Le, New
+    // Tai Lue, Phags-pa, Javanese, Armenian and Georgian (Sylfaen), Thaana.
+    ("Nirmala.ttc", 0),
+    ("Nirmala.ttf", 0),
+    ("LeelawUI.ttf", 0),
+    ("mmrtext.ttf", 0),
+    ("monbaiti.ttf", 0),
+    ("msyi.ttf", 0),
+    ("taile.ttf", 0),
+    ("ntailu.ttf", 0),
+    ("phagspa.ttf", 0),
+    ("javatext.ttf", 0),
+    ("sylfaen.ttf", 0),
+    ("mvboli.ttf", 0),
     ("msgothic.ttc", 0),
     ("simsunb.ttf", 0),
     ("seguiemj.ttf", 0),
@@ -750,6 +951,10 @@ fn windows_char_files(chars: &[char]) -> impl Iterator<Item = &'static (&'static
             c.script(),
             Script::Han | Script::Hiragana | Script::Katakana | Script::Hangul | Script::Bopomofo
         )
+        // Vertical forms and CJK compatibility forms (︱, ︲, ︙), of the
+        // Common script, which only the CJK fonts have: Discord's channel
+        // names put ︱ between an emoji and the name.
+        || matches!(c, '\u{fe10}'..='\u{fe1f}' | '\u{fe30}'..='\u{fe4f}')
     });
     let cjk: &[_] = if cjk { WINDOWS_CJK } else { &[] };
     cjk.iter().chain(WINDOWS_SYMBOLS)
@@ -787,11 +992,11 @@ pub fn name_font(family: Option<&'static str>, weight: u16) -> Font {
     }
 }
 
-/// The bytes of a display name style's font family, from the kit's `fonts/`.
+/// The bytes of a font used by a display name style.
 fn name_font_bytes(family: &str) -> Option<&'static [u8]> {
     macro_rules! font {
         ($file:literal) => {
-            include_bytes!(concat!("../fonts/", $file)).as_slice()
+            include_bytes!(concat!("../../../assets/fonts/display-names/", $file)).as_slice()
         };
     }
     Some(match family {
@@ -1064,8 +1269,9 @@ mod tests {
     #[test]
     fn a_theme_font_is_named_loaded_and_deduplicated() {
         crate::testing::install_fonts();
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("fonts/AtkinsonHyperlegibleNext-Regular.ttf");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(
+            "../../assets/fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Regular.ttf",
+        );
         let bytes = std::fs::read(&path).expect("the checked-in readable font");
         let family = theme_font_family(&bytes).expect("its family");
         let first = load_theme_font(bytes.clone()).expect("loaded");
@@ -1267,8 +1473,137 @@ mod tests {
             assert_eq!(tried[..2], ["msyh.ttc", "msjh.ttc"], "{ideograph}");
             assert_eq!(tried.len(), WINDOWS_CJK.len() + WINDOWS_SYMBOLS.len());
         }
+        // ︱ and ︲ in a channel's name: only the CJK fonts have them.
+        for form in ['︱', '︲', '︙'] {
+            assert_eq!(files(&[form])[0], "msyh.ttc", "{form}");
+        }
         assert_eq!(files(&['⓪']), files(&[]));
         assert_eq!(files(&['⓪'])[0], "segoeui.ttf");
+    }
+
+    /// Windows' list has a font for the scripts its UI font lacks, which
+    /// showed as boxes: Mongolian, Yi, Javanese, Myanmar and so on.
+    #[test]
+    fn windows_tries_a_font_for_each_script_it_ships_one_for() {
+        let files: Vec<&str> = windows_char_files(&['ᠮ']).map(|&(file, _)| file).collect();
+        for file in [
+            "Nirmala.ttc",
+            "LeelawUI.ttf",
+            "mmrtext.ttf",
+            "monbaiti.ttf",
+            "msyi.ttf",
+            "javatext.ttf",
+            "sylfaen.ttf",
+            "mvboli.ttf",
+        ] {
+            assert!(files.contains(&file), "{file}");
+        }
+        assert_eq!(files.last(), Some(&"seguiemj.ttf"), "the emoji font last");
+    }
+
+    /// The person's own fonts are found by their file type, in name order.
+    #[test]
+    fn a_folders_font_files_are_listed_by_name() {
+        let folder =
+            std::env::temp_dir().join(format!("yapfast-font-files-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for name in ["b.TTF", "a.otf", "c.ttc", "notes.txt", "d.woff2"] {
+            std::fs::write(folder.join(name), []).unwrap();
+        }
+        let names: Vec<_> = font_files(&folder)
+            .iter()
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(names, ["a.otf", "b.TTF", "c.ttc"]);
+        assert!(font_files(&folder).is_empty(), "a folder that isn't there");
+    }
+
+    /// fontconfig's character sets are read as it prints them, and only the
+    /// fonts with every one of a cluster's characters are tried, in its
+    /// order: its best match alone may lack one.
+    #[test]
+    fn the_fonts_tried_have_all_of_a_clusters_characters() {
+        let charset = "20-7e a0 e01-e3a 2800-28ff";
+        assert!(charset_has(charset, 'A'));
+        assert!(charset_has(charset, '\u{a0}'));
+        assert!(charset_has(charset, '\u{e01}'));
+        assert!(charset_has(charset, '\u{e3a}'));
+        assert!(charset_has(charset, '⠃'));
+        assert!(!charset_has(charset, '\u{e3b}'));
+        assert!(!charset_has(charset, '\u{1f600}'));
+        assert!(!charset_has("", 'A'));
+        let listed = "/fonts/Thai.ttf\t0\te01-e3a e3f-e5b\n\
+                      /fonts/Big.ttc\t65538\t20-7e e01-e5b 2800-28ff\n\
+                      /fonts/Braille.ttf\t0\t2800-28ff\n\
+                      \t0\t0-10ffff\n";
+        assert_eq!(
+            fonts_with(listed, &['\u{e01}']),
+            [
+                ("/fonts/Thai.ttf".to_owned(), 0),
+                ("/fonts/Big.ttc".to_owned(), 2)
+            ]
+        );
+        assert_eq!(
+            fonts_with(listed, &['\u{e01}', '⠃']),
+            [("/fonts/Big.ttc".to_owned(), 2)]
+        );
+        assert!(fonts_with(listed, &['\u{e000}']).is_empty());
+    }
+
+    /// Lookups run side by side, and their answers keep the questions' order.
+    #[test]
+    fn lookups_at_once_answer_in_order() {
+        let items: Vec<u32> = (0..37).collect();
+        let answers = each_at_once(&items, |&n| {
+            std::thread::sleep(std::time::Duration::from_millis(u64::from(37 - n)));
+            n * 2
+        });
+        assert_eq!(answers, items.iter().map(|n| n * 2).collect::<Vec<_>>());
+        assert_eq!(each_at_once(&[7u32], |&n| n), [7]);
+        assert!(each_at_once(&[] as &[u32], |&n| n).is_empty());
+    }
+
+    /// A cluster that asks to be an emoji is handed to Twemoji first; one
+    /// that is text by default, or asks to be text, stays text.
+    #[test]
+    fn emoji_presentation_decides_what_twemoji_draws() {
+        for emoji in [
+            "©\u{fe0f}",
+            "↔\u{fe0f}",
+            "☀\u{fe0f}",
+            "1\u{fe0f}\u{20e3}",
+            "#\u{20e3}",
+            "*\u{fe0f}\u{20e3}",
+            "⚽",
+            "⭐",
+            "✅",
+            "🌸",
+            "🇯🇵",
+            "👩\u{200d}💻",
+            "✌🏿",
+            "🫩",
+        ] {
+            assert!(is_emoji(emoji), "{emoji}");
+        }
+        for text in [
+            "©",
+            "™",
+            "↔",
+            "☀",
+            "★",
+            "✓",
+            "♥",
+            "1",
+            "#",
+            "a",
+            "1\u{fe0f}",
+            "⚽\u{fe0e}",
+            "ก",
+            "",
+        ] {
+            assert!(!is_emoji(text), "{text}");
+        }
     }
 
     /// The shaper is told the family chosen for a character, and a

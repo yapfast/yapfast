@@ -107,6 +107,7 @@ fn sticker(sticker: yapfast_discord::stickers::Sticker) -> Sticker {
         name: sticker.name,
         format: sticker.format,
         usable: true,
+        tags: sticker.tags,
     }
 }
 
@@ -116,6 +117,7 @@ fn collection(collection: yapfast_discord::stickers::Collection) -> StickerColle
         id: collection.id,
         name: collection.name,
         stickers: collection.stickers.into_iter().map(sticker).collect(),
+        cover: collection.cover,
     }
 }
 

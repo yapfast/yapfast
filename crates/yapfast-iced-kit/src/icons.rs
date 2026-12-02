@@ -276,10 +276,16 @@ pub enum Icon {
     Ellipsis,
     ChartBar,
     Search,
+    /// The magnifier with a plus and a minus: the picture viewer's Zoom In
+    /// and Zoom Out.
+    ZoomIn,
+    ZoomOut,
     /// Up and down arrows: a Sort menu.
     ArrowsUpDown,
     /// Two sliders: a Filter menu, as the inbox's Mentions tab has.
     FiltersHorizontal,
+    /// Two ticks: the inbox's Mark All as Read.
+    CheckDouble,
     ForumPost,
     /// The curve from a reply's line down to its avatar, in the top 13
     /// of its 33 px square.
@@ -368,6 +374,8 @@ pub enum Icon {
     UserCircle,
     FolderPlus,
     CopyPlus,
+    /// A window with an arrow into it: a pop-out's Return.
+    WindowReturn,
 }
 
 impl Icon {
@@ -412,7 +420,7 @@ impl Icon {
     fn svg(self) -> &'static str {
         macro_rules! icon {
             ($file:literal) => {
-                include_str!(concat!("../icons/", $file))
+                include_str!(concat!("../../../assets/icons/ui/", $file))
             };
         }
         match self {
@@ -450,8 +458,11 @@ impl Icon {
             Icon::Ellipsis => icon!("ellipsis.svg"),
             Icon::ChartBar => icon!("chart-bar.svg"),
             Icon::Search => icon!("search.svg"),
+            Icon::ZoomIn => icon!("zoom-in.svg"),
+            Icon::ZoomOut => icon!("zoom-out.svg"),
             Icon::ArrowsUpDown => icon!("arrows-up-down.svg"),
             Icon::FiltersHorizontal => icon!("filters-horizontal.svg"),
+            Icon::CheckDouble => icon!("check-double.svg"),
             Icon::ForumPost => icon!("message-square-text.svg"),
             Icon::SmilePlus => icon!("smile-plus.svg"),
             Icon::Smile => icon!("smile.svg"),
@@ -583,6 +594,7 @@ impl Icon {
             Icon::UserCircle => icon!("user-circle.svg"),
             Icon::FolderPlus => icon!("folder-plus.svg"),
             Icon::CopyPlus => icon!("copy-plus.svg"),
+            Icon::WindowReturn => icon!("window-return.svg"),
             Icon::VideoOff => icon!("video-off.svg"),
             Icon::Maximize => icon!("maximize.svg"),
             Icon::Minimize => icon!("minimize.svg"),

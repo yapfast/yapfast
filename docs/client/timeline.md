@@ -58,8 +58,8 @@ is tinted marigold with an edge. The first row holds the history's edge:
 "Earlier messages" (loading, or failed with a retry), the conversation's
 start, or Discord's welcome at a server channel's start. Until a
 conversation's first messages come, rows the shape of messages hold its
-place, still (`timeline::view::messages_skeleton`), as they do in the
-thread beside the channel. A short history is held down over the composer
+place in the main timeline and the thread beside it. The skeleton fades
+out as the history appears. A short history is held down over the composer
 using the row heights from the current layout. A view within the 8 px padding below the
 last message follows the bottom as messages arrive; scrolling above that
 keeps the earlier messages in place. While the "New" divider is
@@ -121,12 +121,17 @@ slash command, where one may write, is written in the composer
   the core's full picture once it
   comes, the preview until then at the size it opened at, fitted beside
   its bars in the current window layout; its name and place among the
-  message's pictures, Save and Close above, round buttons and the arrow
-  keys stepping through them, a note while the full one loads or why it
-  can't; Escape, Close or a click outside closes it, and the core lets go
-  of it. A right click on a picture or video, there or in the timeline,
-  offers Copy Image, Save
-  Image or Video, Copy Link and Open Link, after the message's own rows
+  message's pictures, Zoom In, Save and Close above, round buttons
+  and the arrow keys stepping through them, and a note while the full one
+  loads or why it can't. Escape, Close or a click outside closes it, and
+  the core lets go of it. Zoom is Discord's one toggle (`media_zoom`): Zoom In, or a click on the
+  picture, grows it to 2.5 times its fitted size (about the point clicked),
+  over as much of the room as it then covers; a drag or the wheel moves it
+  there, and a click without a drag or Zoom Out fits it back. Stepping to
+  another picture fits it too. Reduce Motion zooms without the move.
+  A right click on a picture or
+  video, there or in the timeline, offers Copy Image, Save Image or Video,
+  Copy Link and Open Link, after the message's own rows
   (alone when the message has none).
   Saving, from there or a file's card, asks where with the system's
   dialog, offering only the file's own name.
@@ -206,13 +211,17 @@ slash command, where one may write, is written in the composer
   picker is open. The bar reaches over the row above; the pointer on it
   stays on its message. It stays while what it opened is open, its menu,
   its picker or the question whether to delete it, wherever the pointer
-  goes (`hover_bar::kept`).
+  goes (`hover_bar::kept`), and so does the row's look under the pointer:
+  its tint, a follow-up's time beside it and a bubble's or mention's
+  lit tint (`hover_bar::lit`).
 - A message's reaction chips (`message/reaction_chips.rs`) are 30 px
   tall and wrap onto as
   many lines as its width asks; after the last one, Discord's add
   button (34 by 30 px, a smiling face with a plus, its edge lit under the
   pointer) opens the reaction picker where a new reaction may be added. A click on one adds this account's
-  reaction or takes it back. What the channel allows comes from the core
+  reaction or takes it back, while hovering it shows who reacted in a
+  tooltip above the chip that stays open as the pointer crosses into it
+  and opens View Reactions on that reaction when clicked. What the channel allows comes from the core
   (`reacts_in`): where it allows none, as while timed out, a chip takes
   no click; where it allows only reactions already there, as without Add
   Reactions, the hover bar, the menu and the `+` key offer no new one.
@@ -233,10 +242,17 @@ slash command, where one may write, is written in the composer
   composer lands on the newest, lit with its hover bar and a 3 px
   marigold edge down its left (`Lanes::keyed`); the arrows, Page
   Up and Down, Home and End step; Enter (or the Menu key, or Shift+F10)
-  opens its menu, + reacts, R replies, E edits, P pins or unpins,
-  Delete or Backspace deletes, C copies,
-  F forwards, Alt+Enter marks it unread, and Escape goes back to the
-  composer. A press anywhere but on the list takes the keys from the
+  opens its menu, A or + reacts, R replies, E edits, P pins or unpins,
+  Delete or Backspace deletes, C copies, L copies its link,
+  F forwards, T opens or starts its thread, U or Alt+Enter marks it
+  unread, and Escape goes back to the composer. The message's menu shows
+  these keys at its rows' ends (`MenuRow::shortcut`, drawn muted by the
+  kit's `context_item_keyed`, as Slack's message menu shows its keys), and
+  `menus::menu_key` chooses the row whose key is pressed while no submenu
+  has the keys. With Number keys for quick reactions on (Settings →
+  Messages, `reaction_digits`, off by default), 1 to 4 add its quick
+  reactions, numbered in their corners; where the layout types something else on the digits (Czech's
+  ě, š, č, ř), the keys in their place do (`App::pressed_physical`). A press anywhere but on the list takes the keys from the
   messages too (`follow_press`, before each update, against the list's
   place as it last said it; while stepping, the window's press spot sends
   a message with each press, so one that sends nothing else is heard).

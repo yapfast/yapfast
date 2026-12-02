@@ -227,6 +227,11 @@ pub fn member_lines(
         };
         (old_members.get(at)? == member).then(|| old_looks[at].clone())
     };
+    // One's own row shows what this account shares now, nothing when it
+    // shares nothing, as Discord's client lists it (`SelfPresenceStore`,
+    // never the list's presence): Discord's member list doesn't send back
+    // what this session set (the Spotify it follows, the game it found).
+    let live = state.online && !state.preview;
     let mut lines = Vec::with_capacity(members.len() + 4);
     for (index, member) in members.iter().enumerate() {
         let heading = if let Some(group) = &member.group {
@@ -251,7 +256,12 @@ pub fn member_lines(
                 icon: member.group_icon.clone(),
             });
         }
-        if let Some(look) = kept(index, member) {
+        // Made again each time: what it shares isn't in the member.
+        let own = (live && state.discord_user.as_deref() == Some(member.id.as_str()))
+            .then_some(&state.discord_activities[..]);
+        if own.is_none()
+            && let Some(look) = kept(index, member)
+        {
             lines.push(MemberLine::Member(look));
             continue;
         }
@@ -292,7 +302,10 @@ pub fn member_lines(
                 )
             }),
             presence: member.presence,
-            status: Status::activity(&member.activities, member.activity.as_deref()),
+            status: Status::activity(
+                own.unwrap_or(&member.activities),
+                member.activity.as_deref(),
+            ),
         })));
     }
     lines
@@ -859,6 +872,42 @@ mod tests {
         ];
         let lines = member_lines(&state, &grouped, None, true, None);
         assert_eq!(headings(&lines), ["Online — 2", "Offline — 1"]);
+    }
+
+    #[test]
+    fn ones_own_row_shows_what_this_account_shares() {
+        fn icons(lines: &[MemberLine]) -> Vec<(&str, u8)> {
+            lines
+                .iter()
+                .filter_map(|line| match line {
+                    MemberLine::Member(look) => Some((look.id.as_str(), look.status.icon)),
+                    MemberLine::Heading { .. } => None,
+                })
+                .collect()
+        }
+        let mut state = AppState::default();
+        state.online = true;
+        state.discord_user = Some("me".into());
+        state.discord_activities = yapfast_core::yapfast_discord::activity::activities(
+            &serde_json::json!([{"type": 2, "name": "Spotify", "details": "Les", "state": "Childish Gambino"}]),
+        );
+        let members = [
+            member("me", Role::Member, None),
+            member("bob", Role::Member, None),
+        ];
+        let lines = member_lines(&state, &members, None, true, None);
+        // Listening's icon on one's own row, nothing on another's.
+        assert_eq!(icons(&lines), [("me", 2), ("bob", 0)]);
+        // The song stopped: the row made with it isn't kept.
+        state.discord_activities = Default::default();
+        let lines = member_lines(
+            &state,
+            &members,
+            None,
+            true,
+            Some((&members[..], &lines[..])),
+        );
+        assert_eq!(icons(&lines), [("me", 0), ("bob", 0)]);
     }
 
     #[test]

@@ -1328,7 +1328,7 @@ impl<'a> crate::ctx::Ctx<'a> {
             let reach = 3.0 + width;
             let side = size + reach * 2.0;
             let colour = crate::themes::argb(colour);
-            layers = layers.push(crate::controls::placed(
+            layers = layers.push(crate::widgets::Overhang::new(
                 container(iced::widget::Space::new())
                     .width(side)
                     .height(side)
@@ -1415,7 +1415,62 @@ impl<'a> crate::ctx::Ctx<'a> {
                 0.0
             };
             let at = Rectangle::new(Point::new(at.x, at.y - tall), Size::new(side, side + tall));
-            layers = layers.push(Pic::new(dot, square).at(at));
+            let picture = Pic::new(dot, square).at(at);
+            if matches!(presence, Presence::Online | Presence::DoNotDisturb)
+                && !self.layout.reduced_motion()
+            {
+                use crate::widgets::motion::{FADE, transition};
+                use iced::advanced::{Renderer as _, renderer::Quad};
+                let live = self.look.theme.live;
+                let danger = hex(0xf23f43);
+                let ring = hex(ring);
+                layers = layers.push(transition(
+                    picture,
+                    f32::from(presence == Presence::DoNotDisturb),
+                    FADE,
+                    crate::theme::Curve::EaseInOut,
+                    move |dnd, renderer, layout, draw| {
+                        if dnd <= 0.0 || dnd >= 1.0 {
+                            draw(renderer);
+                            return;
+                        }
+                        let unit = side / 16.0;
+                        let x = layout.child.x + at.x;
+                        let y = layout.child.y + at.y;
+                        // Over the avatar's picture, as the dot's own
+                        // picture is: in one layer, quads go under pictures.
+                        // A layer clips to its own bounds only: to the
+                        // list's viewport too, for a row half out of it.
+                        let Some(dot) = Rectangle::new(Point::new(x, y), Size::new(side, side))
+                            .intersection(&layout.viewport)
+                        else {
+                            return;
+                        };
+                        renderer.with_layer(dot, |renderer| {
+                            for (left, top, width, height, ink) in [
+                                (0.0, 0.0, 16.0, 16.0, ring),
+                                (3.0, 3.0, 10.0, 10.0, crate::theme::mix(danger, live, dnd)),
+                                (8.0 - 3.0 * dnd, 7.0, 6.0 * dnd, 2.0, ring),
+                            ] {
+                                renderer.fill_quad(
+                                    Quad {
+                                        bounds: Rectangle::new(
+                                            Point::new(x + left * unit, y + top * unit),
+                                            Size::new(width * unit, height * unit),
+                                        ),
+                                        border: iced::Border::default()
+                                            .rounded(height * unit / 2.0),
+                                        ..Quad::default()
+                                    },
+                                    ink,
+                                );
+                            }
+                        });
+                    },
+                ));
+            } else {
+                layers = layers.push(picture);
+            }
         }
         layers.width(size).height(size).into()
     }

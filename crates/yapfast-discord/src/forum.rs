@@ -18,6 +18,8 @@ const REQUIRE_TAG: u64 = 1 << 4;
 const PINNED: u64 = 1 << 1;
 /// Its `default_sort_order` that sorts posts by when they were made.
 const CREATION_DATE: u64 = 1;
+/// Its `default_forum_layout` that shows posts in a gallery grid.
+const GALLERY_LAYOUT: u64 = 2;
 
 /// What a forum channel has that a text channel doesn't.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -29,6 +31,13 @@ pub struct Forum {
     /// Its posts sort by when they were made, rather than by their latest
     /// message, as the forum's default sort order says.
     pub by_creation: bool,
+    /// Its posts default to the gallery grid layout (media channels always do).
+    #[serde(default)]
+    pub gallery: bool,
+    /// Filtering by tags keeps the posts with all of them, rather than some,
+    /// as its `default_tag_setting` says.
+    #[serde(default)]
+    pub match_all: bool,
     /// The emoji a post without reactions offers to react with.
     pub reaction: Option<Emoji>,
 }
@@ -97,6 +106,9 @@ pub fn parse(channel: &Value) -> Option<Box<Forum>> {
         tags,
         require_tag: channel["flags"].as_u64().unwrap_or_default() & REQUIRE_TAG != 0,
         by_creation: channel["default_sort_order"].as_u64() == Some(CREATION_DATE),
+        gallery: channel["type"].as_u64() == Some(GUILD_MEDIA)
+            || channel["default_forum_layout"].as_u64() == Some(GALLERY_LAYOUT),
+        match_all: channel["default_tag_setting"].as_str() == Some("match_all"),
         reaction: Emoji::of_tag(&channel["default_reaction_emoji"]),
     }))
 }
@@ -241,9 +253,16 @@ mod tests {
         );
         assert!(parse(&json!({"id": "2", "type": 0})).is_none());
         let plain = parse(&json!({"id": "3", "type": 15})).unwrap();
-        assert!(!plain.require_tag && !plain.by_creation && plain.reaction.is_none());
+        assert!(
+            !plain.require_tag && !plain.by_creation && !plain.gallery && plain.reaction.is_none()
+        );
+        let gallery = parse(&json!({"id": "5", "type": 15, "default_forum_layout": 2})).unwrap();
+        assert!(gallery.gallery && !gallery.match_all);
+        let all =
+            parse(&json!({"id": "6", "type": 15, "default_tag_setting": "match_all"})).unwrap();
+        assert!(all.match_all);
         let media = parse(&json!({"id": "4", "type": 16, "flags": 16})).unwrap();
-        assert!(media.require_tag);
+        assert!(media.require_tag && media.gallery);
     }
 
     #[test]

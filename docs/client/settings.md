@@ -24,7 +24,8 @@ recording. Each change is kept at once in
 - My account (`pages/`, a file a page, with the preferences' changes in
   its `mod.rs`): the account's card, where its login is kept,
   Reconnect while offline, Edit profile, the custom status, and Sign out
-  (Back to sign in in the preview).
+  (Back to sign in in the preview). Clicking the account's avatar opens
+  it in the image viewer.
 - Voice & video (`voice.rs`): the microphone, speakers and camera, each a
   dropdown of the devices the core lists (listed again as the page shows),
   the microphone's and speakers' volumes, which play while dragged and are
@@ -39,7 +40,9 @@ recording. Each change is kept at once in
   keeps it; the slider follows a drag and what it's left at is sent), the entrance sound for every server or one (Choose, with
   Nitro, opens the sounds Discord has as the call's soundboard does,
   `soundboard::sound_board`, a click choosing one), the room's echo and, on Windows,
-  Windows' own effects; the input mode, and either the gate's sensitivity
+  Windows' own effects (the processing ones hidden while the microphone
+  goes raw), and the voice modules (raw, stereo, bitrate and boost; see
+  [Voice modules](../discord/voice.md#voice-modules)); the input mode, and either the gate's sensitivity
   over the microphone's level as the gate hears it (read as it's drawn,
   twenty times a second, only while it shows) or push to talk's keybind and release delay. Where no global key works
   (the root crate's `keybinds` says why), the window's own key events
@@ -67,16 +70,17 @@ recording. Each change is kept at once in
   the page's as one list, started again as they change; a toggle's press
   comes as a message and mutes, deafens or switches the input mode as
   its button does. [Keybinds](../keybinds.md) has the rest.
-  Default Keybinds follows, as Discord's list (`shortcuts::GROUPS`, its
-  words and order, keeping those the app has): the shortcut-list key on
+  Default Keybinds follows, as Discord's list (the groups in
+  `assets/keybinds/default.json`, its words and order, keeping those the
+  app has): the shortcut-list key on
   its own, then Messages, Navigation, Chat, Voice and Video, and
   Miscellaneous. Each group is a rounded card with divided rows, labels on
   the left and individual keycaps on the right; alternative chords stack
   vertically. Colours follow the selected theme.
   Ctrl+/ opens this page from the workspace, where Discord opens a dialog
-  with the same list. These shortcuts run
-  through `shortcuts.rs`, only in the focused window, including when a
-  text field captures the key (but Ctrl+E a field took stays the
+  with the same list. These shortcuts run through `shortcuts.rs`, which
+  matches that file's bindings, only in the focused window, including when
+  a text field captures the key (but Ctrl+E a field took stays the
   field's, which opens the picker for it); chat actions wait while a dialog takes keys,
   and all built-ins rest while recording.
 - Messages: a message as the clock and text size show it; the clock and
@@ -99,8 +103,9 @@ recording. Each change is kept at once in
   far the mouse wheel or touchpad moves lists and message fields, 50% to
   300% (`flick::set_scroll_speed`), 100% by default and kept as
   `scroll_speed`. Then Reduced Motion: Enable Reduced Motion, the
-  `reduce_motion` the Themes page's switch keeps too, which stills
-  installed themes' animations, effects, hover motion and transitions
+  `reduce_motion` the Themes page's switch keeps too, which skips the
+  brief crossfade when applying a different theme and stills installed
+  themes' animations, effects, hover motion and transitions
   ([themes](../themes.md)) and, as Discord's client overrides its
   animation settings, GIFs, emoji and stickers (`animate_stilled`), with
   Discord's note under their choice, until they're chosen again or
@@ -132,28 +137,45 @@ recording. Each change is kept at once in
   there's no tray, and the renderer's switch: while it differs from the
   renderer drawing, when it takes effect and Restart Yapfast. Enhanced
   live preview quality lifts the local preview's 720p and 30 fps caps for the
-  next stream, up to its own size and frame rate.
+  next stream, up to its own size and frame rate. Its Network section, for
+  places where Discord is blocked, says first that it's off Discord's own path:
+  sending packets before joining a call, as Discord Drover does (the packets
+  in hex, a packet of the person's own, and the wait, applying from the next
+  call), and a proxy for Discord's HTTPS, WebSockets and captchas (`http://`,
+  `socks5://` or `socks5h://`, kept as `network` in `layout.json`), which
+  takes a restart and shows Restart Yapfast until then; see
+  [Voice](../discord/voice.md) and [linking](../discord/README.md#account-linking).
 - Appearance (`appearance.rs`): each theme as a small window in its own
-  colours, as many 150 px or wider across as fit; a click shows one and
-  keeps it. New theme opens the editor on a copy of the theme shown (Start
+  colours, as many 150 px or wider across as fit, grouped by family with
+  a separate group for custom themes. Each group is sorted by name, with
+  Yap pinned first.
+  Long names end in an ellipsis.
+  All, Dark and Light filter the tiles
+  and hide empty groups. A click shows and keeps the theme, and its preview
+  gains a check. Its full name stays beside the filter. New theme opens the
+  editor on a copy of the theme shown (Start
   from takes another, and its name unless it was renamed); each custom
   theme's pencil edits it. A colour's swatch opens its `ColourPad` card and
   its field shows its change at once, or says "Not a colour"; Save keeps the
   theme among the person's own and chooses it, Cancel (or leaving Appearance
   or Settings) shows the theme from before, and a saved one's Delete asks
-  once more. Import, beside New theme, and Export, in the editor beside Save
-  and Cancel, open the system's file dialog and share a theme as a file (see
-  [themes](../themes.md#sharing-themes)); Paste and Copy beside them do the
-  same through the clipboard. A line under the title says how it went. Then
+  once more. The Import menu accepts a theme from a file or the clipboard.
+  The editor's Export and Copy share a theme through a file or the clipboard
+  (see [themes](../themes.md#sharing-themes)). A line under the title says
+  how it went. Then
   Font (`font.rs`): Choose font files opens the system's file dialog for TTF,
   OTF, TTC and WOFF files, which draw the whole window in
   their font; each file is listed with the faces it gave and a Remove, a file
   that isn't a font is left out with the reason under the list, and Reset to
   default goes back to DM Sans. The paths are kept as `ui_font_files` in
   `layout.json` and loaded at startup; the rows are measured again as the
-  text size's change does. Application icon shows the colours of the
-  built-in themes as preview tiles, with Yap selected by default. The tray
-  uses the application icon's selection by default. Turning off “Use the
+  text size's change does. Font smoothing offers None, Grayscale
+  (the default) and Subpixel. Changes take effect after restarting Yapfast.
+  Subpixel uses horizontal RGB rendering in software and on GPUs that
+  support dual-source blending. Unsupported GPUs use Grayscale. Application
+  icon shows the colours of the built-in themes as preview tiles, with Yap
+  selected by default. The tray uses the application icon's selection by
+  default. Turning off “Use the
   application icon in the tray” reveals the tray's own choices. A previously
   saved different preset or separate custom image starts with the switch
   off. The tray keeps its separate choice while the switch is on.
@@ -168,7 +190,8 @@ recording. Each change is kept at once in
   The theme's Draw text glow switch turns off the soft edge a theme puts
   round text, which is drawing rather than data: the shadow, the outline
   and the ink stay. Then the system title bar's switch, where Yapfast can
-  draw its own, and the profile switches, which the core is told of. The
+  draw its own, the see-through window (see
+  [The window and the desktop](window.md)), and the profile switches, which the core is told of. The
   last, "Show connections on profile cards" (off by default), is the
   window's alone: the floating card lists the connections the profile
   already carries. The member list's own section has Show activity cards,

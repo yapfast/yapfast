@@ -92,6 +92,9 @@ pub enum MenuChoice {
     UnmuteServer,
     /// A Discord server's notification level and its switches, in a submenu.
     ServerNotifications,
+    /// Open a Discord server's privacy settings (DMs, message requests,
+    /// activity status, activity joining).
+    ServerPrivacy,
     /// A box to tick that keeps a Discord server's muted channels out of
     /// its channel list.
     HideMuted,
@@ -135,6 +138,9 @@ pub enum MenuChoice {
     /// Open a Discord server's settings, to the pages this account may
     /// change.
     ServerSettings,
+    /// Show a Discord server's boosts, as its Server Boosts row does; first
+    /// in its header's dropdown, as in Discord's client.
+    ServerBoost,
 }
 
 /// How long [`MenuChoice::Mute`] mutes for, as Discord's client offers.
@@ -482,10 +488,14 @@ impl Application {
         self.state.navigation = navigation;
         // A room restored records the screen it replaces in the history, so
         // they go once it has.
-        let effects = self.restore_selection();
+        let mut effects = self.restore_selection();
         self.state.dm_screen = None;
         self.state.add_friend = None;
         self.state.browse = None;
+        self.state.onboarding = None;
+        if let Navigation::Server(id) = self.state.navigation.clone() {
+            effects.extend(self.maybe_open_onboarding(&id));
+        }
         effects
     }
 
@@ -737,6 +747,11 @@ impl Application {
             .any(|room| self.state.selected.as_deref() == Some(room.as_str()))
         {
             self.state.caught_up = true;
+        }
+        // The inbox's messages of a room read go: those it has next time
+        // are new.
+        for room in &rooms {
+            self.state.unreads.remove(room);
         }
         rooms
             .into_iter()
@@ -1000,6 +1015,7 @@ impl Application {
         self.state.dm_screen = None;
         self.state.add_friend = None;
         self.state.browse = None;
+        self.dismiss_onboarding();
         // Showing another room forgets a stream to watch in another call.
         self.state.pending_watch.take_if(|(room, _)| *room != id);
         // Discord's client counts each conversation opened.

@@ -43,20 +43,51 @@ The call's views and what they do are in `call/`.
   window the desktop had full screen already stays so after. Closed to
   the tray meanwhile, the tile is back in the call and the next window
   opens as a window; brought forward while full screen, it stays so. A
-  right click opens the person's voice menu.
+  stream or screen share shown large (not a camera) comes closer with the
+  wheel, as Discord's client zooms a focused stream: 1.1 times a notch
+  about the pointer, from its fitted size up to 5 times, and a drag moves
+  it while it's closer, never past its tile's edges (`media_zoom`). Its
+  frames are then wanted that much larger, which a stream's worker holds
+  to the size the stream is sent at. Under the pointer it has Discord's
+  zoom controls: Zoom in, and while it's closer Zoom out and the zoom
+  level's slider between them, a magnifier stepping 0.25 about the
+  middle. The zoom holds into and out of full screen and goes when
+  another tile is shown large. A right click opens the person's voice
+  menu, with the tile's Pop Out before Copy ID (below); this account's
+  own screen opens this account's.
+- A tile pops out into a window of its own from its menu, as Discord's
+  client's: Pop Out Stream on a stream or the screen shared, Pop Out
+  Video on a camera, Pop Out User on someone without one
+  (`call/popout.rs`). The window opens at 854 by 480, named by whose it
+  is (Bob, Bob's Stream), and shows that one tile filling it: the call's
+  stage keeps the others, and the corner never shows it. A tile shown
+  large that pops out isn't large any more. Under the pointer it has a
+  stream's zoom controls (its own zoom, the wheel and a drag as on the
+  stage), Stay On Top (Remove From Top while it is), and Return to
+  Yapfast, which closes it; a right click opens the person's voice menu
+  in that window. A stream popped out that isn't watched is watched,
+  beside any others, and one stopped elsewhere offers Watch Stream in the
+  window. Someone sharing without a camera keeps their own tile, with
+  their picture, while their stream is out. Each tile has one window,
+  which closes, its tile back in the call, by Return or its own close, as
+  its tile goes (they leave, the stream or the share ends), and with the
+  call. With every tile out the stage says All Participants Are Popped
+  Out. A pop-out's frames are made at its size.
 - Participants whose speaking permission Discord denies show a red blocked
   microphone. The local microphone control shows the restriction in both
   the account panel and the call stage.
 - The controls under the stage, in this order: mute and
   deafen (each with its device menu), the camera, Go Live, the soundboard,
-  and leave.
+  and leave. The mute and deafen glyphs draw their strike-through as
+  their state changes, both here and on the account panel.
 - The device menus (`call/popups/`: the device menus, the share menu,
   the soundboard and someone's voice menu each a file): the device to use (one chosen that
   went away shows as not connected), its volume, which plays while it's
   dragged and is kept in `layout.json` when let go, and on the input side
   the microphone's level, measured only while the menu shows and read
-  as it's drawn, and the
-  noise suppression kind.
+  as it's drawn, and the noise suppression kind. Right-clicking deafen
+  opens the output menu, as Discord's does, and right-clicking the
+  soundboard button opens Discord's Soundboard volume slider on its own.
 - Go Live's menu (`call/popups/share.rs`) lists what to share: screen and
   window previews two to a row, the system dialog where supported and the
   available cameras, which scroll past two rows of previews. The preview
@@ -97,15 +128,20 @@ The call's views and what they do are in `call/`.
 - The dock (`call/dock.rs`) at the sidebar's foot: the connection's state
   and the call's time, the channel line (underlined under the pointer)
   that shows the call, noise suppression's toggle, which turns back on the
-  kind last used, leave, and while sharing its state with a stop; the
-  soundboard, camera and Go Live buttons; an error with Dismiss.
+  kind last used, leave; who else is in the call, up to eight rows then
+  "and N more", each a click from their card and a right click from their
+  voice menu (Yapfast's own list, not Discord's; see `docs/discord/voice.md`);
+  while sharing its state with a stop; the soundboard, camera and Go Live
+  buttons; an error with Dismiss.
 - The connection's details (`call/details.rs`): once the call measures
   its connection, its signal (the
   dock's, and the header's in the call's conversation) shows the last ping
   as its tooltip, and a click on it or the dock's status opens the details
   under it, or above without room: Connection, a graph of the last five
   minutes of pings with its top and middle marked, the average and last
-  ping and the packets lost; Privacy, while the call is end-to-end
+  ping, the packets lost and, in a Discord DM or group call, its Region:
+  the region someone chose, else Automatic, with a menu that changes it
+  for everyone in the call; Privacy, while the call is end-to-end
   encrypted with someone else in it, the voice privacy code in groups of
   five with Copy; Stream, while this account's screen is live, its
   encoder, codec, what's captured, size, bitrate sent and aimed for,
@@ -149,7 +185,7 @@ The call's views and what they do are in `call/`.
   to; every other key types as ever, held or not.
 
 Only what shows takes frames: a tile's video is mapped while its tile is
-in view or in the corner, at the size it shows in the window's pixels
+in view, in the corner or popped out, at the size it shows in the window's pixels
 (the display's scale, as the window says it as it opens and moves, times
 the zoom), as a message's video and the camera's preview in Settings
 are; `Video` lays a frame out in those pixels, so one made at its tile's

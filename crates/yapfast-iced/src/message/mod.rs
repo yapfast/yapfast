@@ -484,7 +484,7 @@ pub fn message_content<'a>(
             // A mention's tint lies on the bubble under its words, as
             // Slint's `mark`, and the jump's light: never a band across the
             // row.
-            let pointed_mark = ctx.pointed.message.as_deref() == Some(message.item.as_str());
+            let pointed_mark = hover_bar::lit(ctx, &message.item);
             let jumped = ctx.lanes.timeline.jump_lit.as_deref() == Some(message.item.as_str());
             let mark = if look.highlighted {
                 Some(if pointed_mark {
@@ -544,7 +544,7 @@ pub fn message_content<'a>(
             } else {
                 crate::theme_art::gel_bubble(padded, background, radius, gel.clone())
             };
-            let pointed_here = ctx.pointed.message.as_deref() == Some(message.item.as_str());
+            let pointed_here = hover_bar::lit(ctx, &message.item);
             // Under the pointer the bubble takes Slint's tint: the
             // overlay colour at 8% over it.
             if pointed_here {
@@ -587,8 +587,7 @@ pub fn message_content<'a>(
             );
             // As Slint: the hover bar beside the bubble, not at the row's
             // end (the timeline leaves it out for bubbles).
-            let pointed = ctx.pointed.message.as_deref() == Some(message.item.as_str());
-            let bubble = match (pointed || hover_bar::kept(ctx, &message.item))
+            let bubble = match hover_bar::lit(ctx, &message.item)
                 .then(|| hover_bar::hover_bar(ctx, index))
                 .flatten()
             {
@@ -701,8 +700,7 @@ pub fn message_content<'a>(
             // keyboard's lie on the card, as Slint's, not across the row.
             // Lit while pointed at, or while what its bar opened is open, as
             // Slint keeps the active message lit.
-            let pointed = ctx.pointed.message.as_deref() == Some(message.item.as_str())
-                || crate::message::hover_bar::kept(ctx, &message.item);
+            let pointed = hover_bar::lit(ctx, &message.item);
             let highlighter = ctx
                 .themes
                 .event_effect(
@@ -1010,7 +1008,7 @@ fn gutter<'a>(
             0.0,
             if header { 24.0 } else { 2.0 },
         ));
-    } else if ctx.pointed.message.as_deref() == Some(message.item.as_str()) {
+    } else if hover_bar::lit(ctx, &message.item) {
         // Right-aligned to the avatar's edge.
         let clock = sent_time(ctx, index, message)
             .split_whitespace()
@@ -1300,6 +1298,8 @@ fn author_line<'a>(
     if let Some(names) = content.map(|content| &content.names) {
         color = crate::people::themed_name_colour(names, Some(&message.sender), color, theme);
     }
+    // See-through, the name reads over the desktop (`Theme::legible_name`).
+    let color = theme.legible_name(color);
     let author = ctx.themes.marked(
         &theme.id,
         yapfast_core::themes::chrome::Place::Author,

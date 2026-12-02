@@ -68,6 +68,28 @@ pub enum Dot {
 }
 
 impl Account {
+    fn avatar_message(&self) -> Option<Message> {
+        let url = self.avatar.as_ref().filter(|url| !url.is_empty())?;
+        Some(Message::Image(crate::image_viewer::Event::OpenAvatar(
+            self.name.clone(),
+            url.clone(),
+        )))
+    }
+
+    pub fn viewable_avatar<'a>(
+        &self,
+        face: impl Into<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
+        let face = face.into();
+        match self.avatar_message() {
+            Some(message) => mouse_area(face)
+                .on_press(message)
+                .interaction(iced::mouse::Interaction::Pointer)
+                .into(),
+            None => face,
+        }
+    }
+
     /// Shown muted: in a call, as it is; out of one, as calls are joined.
     fn shown_muted(&self, join: (bool, bool)) -> bool {
         if self.in_call {
@@ -247,7 +269,10 @@ pub fn update(app: &mut App, event: Event) -> iced::Task<Message> {
     app.sync()
 }
 
-/// The card, inset from the rail's and the sidebar's edges.
+/// The card, inset from the rail's and the sidebar's edges: the avatar,
+/// the name over its status line, then the mic, the headphones and
+/// Settings. As Discord's, the buttons keep their carets at every width
+/// and the name is cut with "…" to what they leave.
 pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let theme = ctx.look.theme;
     let account = ctx.account;
@@ -267,12 +292,13 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     );
     let face = ring_and_dot(ctx, account, face);
     // A theme may leave the account's own avatar out.
-    let face: Element<'a, Message> =
-        if crate::theme_chrome::hides(ctx, yapfast_core::themes::chrome::Hide::AccountAvatar) {
-            iced::widget::Space::new().width(0).into()
-        } else {
-            face
-        };
+    let hide_avatar =
+        crate::theme_chrome::hides(ctx, yapfast_core::themes::chrome::Hide::AccountAvatar);
+    let face: Element<'a, Message> = if hide_avatar {
+        iced::widget::Space::new().width(0).into()
+    } else {
+        face
+    };
     let face = crate::theme_effects::slot(
         face,
         ctx,
@@ -297,23 +323,16 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         container(
             column![
                 // As Slint's dock: 15 px bold in the window's own face (a
-                // theme's body), not the theme's names.
-                if theme.packaged() {
-                    crate::elide::elide(account.name.as_str())
-                        .size(15.0)
-                        .font(theme.font("body", BOLD))
-                        .color(theme.text)
-                        .into()
-                } else {
-                    // The stock look, as main's.
-                    Element::from(
-                        text(account.name.as_str())
-                            .size(15)
-                            .font(BOLD)
-                            .color(theme.text)
-                            .wrapping(text::Wrapping::None),
-                    )
-                },
+                // theme's body), not the theme's names; cut with "…" where
+                // the card is narrow, as Discord's.
+                crate::elide::elide(account.name.as_str())
+                    .size(15.0)
+                    .font(if theme.packaged() {
+                        theme.font("body", BOLD)
+                    } else {
+                        BOLD
+                    })
+                    .color(theme.text),
                 second
             ]
             .width(Length::Fill),
@@ -402,11 +421,8 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     // plain panel reads as the same step down, with the faint seam
     // Discord draws between the toggle and its caret.
     let dimmed = |on: bool, pair: iced::widget::Row<'a, Message>| -> Element<'a, Message> {
-        if !on {
-            return pair.into();
-        }
-        let dark = iced::Color::from_rgba8(0x1e, 0, 0, 0.2);
-        let seam = iced::Color::from_rgba8(0, 0, 0, 0.15);
+        let dark = iced::Color::from_rgba8(0x1e, 0, 0, if on { 0.2 } else { 0.0 });
+        let seam = iced::Color::from_rgba8(0, 0, 0, if on { 0.15 } else { 0.0 });
         stack![
             container(pair)
                 .height(32)
@@ -449,13 +465,19 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         } else {
             None
         };
-        gel.unwrap_or_else(|| tinted_button(ctx, icon, label, alert(on), glyph, message))
+        gel.unwrap_or_else(|| {
+            let face = ctx.look.device_glyph(icon, glyph, alert(on), false);
+            ctx.look.face_button(face, 32.0, label, message).into()
+        })
     };
     let controls = row![
         dimmed(
             account.shown_muted(join),
             row![
-                device(mic, mic_label, account.shown_muted(join), 20, Event::Mute),
+                ctx.popup_on_right_click(
+                    device(mic, mic_label, account.shown_muted(join), 20, Event::Mute),
+                    crate::call::Popup::Input
+                ),
                 caret("Input options", crate::call::Popup::Input),
             ]
             .align_y(Alignment::Center),
@@ -463,12 +485,15 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         dimmed(
             account.shown_deafened(join),
             row![
-                device(
-                    ear,
-                    ear_label,
-                    account.shown_deafened(join),
-                    21,
-                    Event::Deafen
+                ctx.popup_on_right_click(
+                    device(
+                        ear,
+                        ear_label,
+                        account.shown_deafened(join),
+                        21,
+                        Event::Deafen
+                    ),
+                    crate::call::Popup::Output
                 ),
                 caret("Output options", crate::call::Popup::Output),
             ]
@@ -500,19 +525,22 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         Some(crate::app::settings(crate::settings::Event::Reopen)),
     ));
     let ground = theme.token_colour("account", theme.panel);
-    let face: Element<'a, Message> = match open {
-        Some(open) => mouse_area(face)
-            .on_press(open)
-            .interaction(iced::mouse::Interaction::Pointer)
-            .into(),
-        None => face,
+    let face: Element<'a, Message> = if hide_avatar {
+        face
+    } else {
+        let view = account.avatar_message();
+        let mut area = mouse_area(face);
+        if let Some(open) = open.or_else(|| view.clone()) {
+            area = area
+                .on_press(open)
+                .interaction(iced::mouse::Interaction::Pointer);
+        }
+        if let Some(view) = view {
+            area = area.on_right_press(view);
+        }
+        area.into()
     };
-    let face_width =
-        if crate::theme_chrome::hides(ctx, yapfast_core::themes::chrome::Hide::AccountAvatar) {
-            14.0
-        } else {
-            50.0
-        };
+    let face_width = if hide_avatar { 14.0 } else { 50.0 };
     let card = row![
         container(face)
             .width(face_width)
@@ -583,8 +611,8 @@ fn ring_and_dot<'a>(
     if account.speaking {
         let ring = theme.live;
         let side = AVATAR + 6.0;
-        layers = layers.push_under(
-            pin(container(Space::new())
+        layers = layers.push_under(crate::widgets::Overhang::new(
+            container(Space::new())
                 .width(side)
                 .height(side)
                 .style(move |_| iced::widget::container::Style {
@@ -594,10 +622,10 @@ fn ring_and_dot<'a>(
                         radius: (side / 2.0).into(),
                     },
                     ..Default::default()
-                }))
-            .x(-3.0)
-            .y(-3.0),
-        );
+                }),
+            -3.0,
+            -3.0,
+        ));
     }
     if account.presence.is_none() {
         let ink = match account.dot {

@@ -19,6 +19,7 @@ use yapfast_core::{
     noise::{Strength, Suppressor},
     picture::Feed,
     voice::Command,
+    voice_modules::{DEFAULT_KBPS, LEAST_KBPS, MOST_BOOST_DB, MOST_KBPS},
     volume::MAX_PERCENT,
 };
 
@@ -85,6 +86,7 @@ pub enum Event {
     LevelVoice(bool),
     Dereverb(bool),
     WindowsEffects(bool),
+    DiscordVoiceQos(bool),
     Noise(usize),
     Strength(usize),
     InputMode(usize),
@@ -93,6 +95,12 @@ pub enum Event {
     SoundboardVolume(u32, bool),
     EntranceServer(usize),
     Entrance(Option<String>),
+    /// The voice modules: see [`yapfast_core::voice_modules`].
+    RawMicrophone(bool),
+    StereoMicrophone(bool),
+    Bitrate(u32, bool),
+    ConstantBitrate(bool),
+    Boost(u32, bool),
 }
 
 impl Settings {
@@ -110,7 +118,8 @@ impl Settings {
     /// Discord linked, in voice activity) or the mic test runs.
     pub(super) fn meter_gate(&mut self, cx: &Cx<'_>) {
         let slider = super::discord_linked(cx.state())
-            && cx.layout.voice.input_mode == InputMode::VoiceActivity;
+            && cx.layout.voice.input_mode == InputMode::VoiceActivity
+            && cx.layout.voice.voice_modules.processed();
         let wanted = (slider || self.voice.testing) && self.section() == super::Section::Voice;
         match (wanted, self.voice.gate.is_some()) {
             (true, false) => {
@@ -269,6 +278,11 @@ impl Settings {
                 yapfast_core::noise::set_dereverb(on);
                 crate::layout::store(&root, "reduce_room_echo", on);
             }
+            Event::DiscordVoiceQos(on) => {
+                voice.discord_voice_qos = on;
+                yapfast_core::yapfast_discord::voice_qos::set_enabled(on);
+                crate::layout::store(&root, "discord_voice_qos", on);
+            }
             Event::WindowsEffects(on) => {
                 voice.windows_microphone_effects = on;
                 yapfast_core::set_windows_effects(on);
@@ -324,6 +338,56 @@ impl Settings {
                 let value = self.voice.soundboard.take().unwrap_or(value).min(100);
                 cx.dispatch(Action::SoundboardVolume(value as f32));
             }
+            Event::RawMicrophone(on) | Event::StereoMicrophone(on) => {
+                let modules = &mut voice.voice_modules;
+                if matches!(event, Event::RawMicrophone(_)) {
+                    modules.raw = on;
+                } else {
+                    modules.stereo = on;
+                }
+                yapfast_core::voice_modules::set(*modules);
+                crate::layout::store(&root, "voice_modules", *modules);
+                // Equalizer APO and the like run as Windows' effects, which
+                // raw mode in WASAPI skips: a raw microphone lets them run,
+                // until turned off again.
+                if cfg!(windows)
+                    && on
+                    && matches!(event, Event::RawMicrophone(_))
+                    && !voice.windows_microphone_effects
+                {
+                    voice.windows_microphone_effects = true;
+                    yapfast_core::set_windows_effects(true);
+                    crate::layout::store(&root, "windows_microphone_effects", true);
+                }
+                // The meter hears the microphone as calls will, and its
+                // slider shows only while the gate runs.
+                self.voice.gate = None;
+                self.meter_gate(cx);
+            }
+            Event::Bitrate(value, done) => {
+                let modules = &mut voice.voice_modules;
+                modules.bitrate_kbps = (value + LEAST_KBPS).min(MOST_KBPS);
+                yapfast_core::voice_modules::set(*modules);
+                if done {
+                    crate::layout::store(&root, "voice_modules", *modules);
+                }
+                return;
+            }
+            Event::ConstantBitrate(on) => {
+                let modules = &mut voice.voice_modules;
+                modules.constant_bitrate = on;
+                yapfast_core::voice_modules::set(*modules);
+                crate::layout::store(&root, "voice_modules", *modules);
+            }
+            Event::Boost(value, done) => {
+                let modules = &mut voice.voice_modules;
+                modules.boost_db = value.min(MOST_BOOST_DB as u32) as f32;
+                yapfast_core::voice_modules::set(*modules);
+                if done {
+                    crate::layout::store(&root, "voice_modules", *modules);
+                }
+                return;
+            }
             Event::EntranceServer(index) => {
                 self.voice.entrance_server = index;
                 self.open = None;
@@ -354,7 +418,13 @@ impl Settings {
         self.voice.tries += 1;
         match yapfast_core::camera::Camera::open(camera, Box::new(feed.sink())) {
             Ok(camera) => self.voice.camera = Some((camera, feed)),
-            Err(error) => self.voice.camera_note = error.to_string(),
+            Err(error) => {
+                self.voice.camera_note = yapfast_core::voice::said(
+                    &error.to_string(),
+                    "Could not start your camera.",
+                    "No camera found. Connect one and try again.",
+                );
+            }
         }
     }
 }
@@ -507,7 +577,7 @@ impl<'a> Page<'a> {
         ]));
         if push {
             parts.extend(self.push_to_talk());
-        } else if linked {
+        } else if linked && voice.voice_modules.processed() {
             parts.push(self.sensitivity());
         }
         form::page(parts)
@@ -565,7 +635,10 @@ impl<'a> Page<'a> {
             .iter()
             .position(|kind| *kind == voice.noise_suppression)
             .unwrap_or(0);
-        let mut parts = vec![form::group([
+        let processed = voice.voice_modules.processed();
+        let mut parts = vec![self.voice_modules()];
+        if processed {
+            parts.push(form::group([
             form::heading(theme, "NOISE SUPPRESSION IN DISCORD CALLS"),
             choices(
                 theme,
@@ -577,8 +650,9 @@ impl<'a> Page<'a> {
                 theme,
                 "DeepFilterNet also takes out typing and other sudden noise. RNNoise uses less processing. Off sends your microphone as it is, for a quiet room. A call going on switches straight away.",
             ),
-        ])];
-        if voice.noise_suppression != Suppressor::Off {
+        ]));
+        }
+        if processed && voice.noise_suppression != Suppressor::Off {
             let strength = STRENGTHS
                 .iter()
                 .position(|kind| *kind == voice.noise_strength)
@@ -594,20 +668,13 @@ impl<'a> Page<'a> {
                 ),
             ]));
         }
-        let state = self.cx.state;
-        let board = settings.voice.soundboard.unwrap_or_else(|| {
-            yapfast_core::volume::to_slider(state.soundboard_volume / 100.0)
-                .round()
-                .clamp(0.0, 100.0) as u32
-        });
         parts.push(form::group([
             form::heading(theme, "SOUNDBOARD VOLUME"),
-            slider("Soundboard volume", board, 100, |value| {
-                voice_message(Event::SoundboardVolume(value, false))
-            })
-            .mark(false)
-            .on_release(voice_message(Event::SoundboardVolume(board, true)))
-            .view(theme),
+            crate::call::popups::device::soundboard_slider(
+                self.cx,
+                settings.voice.soundboard,
+                |value, done| voice_message(Event::SoundboardVolume(value, done)),
+            ),
             form::note(
                 theme,
                 "How loud soundboard sounds play in Discord calls, yours and everyone else's. Discord keeps it for all your devices.",
@@ -615,7 +682,8 @@ impl<'a> Page<'a> {
         ]));
         parts.push(self.entrance_sounds());
         let dereverb = voice.reduce_room_echo;
-        parts.push(
+        if processed {
+            parts.push(
             switch(
                 "Take out your room's echo in Discord calls",
                 dereverb,
@@ -624,6 +692,19 @@ impl<'a> Page<'a> {
             .description("For a bare or echoey room that makes your voice sound far away. Uses a little more processing, and your voice goes out 10 ms later.")
             .view(self.cx.look),
         );
+        }
+        if cfg!(any(windows, target_os = "linux")) {
+            let qos = voice.discord_voice_qos;
+            parts.push(
+                switch(
+                    "Enable Quality of Service High Packet Priority",
+                    qos,
+                    Some(voice_message(Event::DiscordVoiceQos(!qos))),
+                )
+                .description("Hints to your router that the packets Discord is transmitting are high priority. Some routers or internet service providers may misbehave when this is set. Takes effect when you rejoin the call.")
+                .view(self.cx.look),
+            );
+        }
         if cfg!(windows) {
             let effects = voice.windows_microphone_effects;
             parts.push(
@@ -637,6 +718,99 @@ impl<'a> Page<'a> {
             );
         }
         parts
+    }
+
+    /// How Discord calls send the microphone, past Discord's own settings:
+    /// raw, stereo, the bitrate and the boost.
+    fn voice_modules(self) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        let modules = self.cx.layout.voice.voice_modules;
+        let look = self.cx.look;
+        let kbps = modules.bitrate_kbps.clamp(LEAST_KBPS, MOST_KBPS);
+        let boost = modules.boost_db.clamp(0.0, MOST_BOOST_DB).round() as u32;
+        let mut parts = vec![
+            form::heading(theme, "VOICE MODULES IN DISCORD CALLS"),
+            switch(
+                "Raw microphone",
+                modules.raw,
+                Some(voice_message(Event::RawMicrophone(!modules.raw))),
+            )
+            .description(if cfg!(windows) {
+                "Sends your microphone as it comes, for a mic you already process yourself, such as with Equalizer APO. Turns off echo cancellation, noise suppression, automatic gain, evening out your voice and the voice gate, so voice activity sends all the time. Push to talk still works. Turning it on also lets Windows' effects run, which Equalizer APO needs."
+            } else {
+                "Sends your microphone as it comes, for a mic you already process yourself, such as with EasyEffects. Turns off echo cancellation, noise suppression, automatic gain, evening out your voice and the voice gate, so voice activity sends all the time. Push to talk still works."
+            })
+            .view(look),
+            switch(
+                "Stereo microphone",
+                modules.stereo,
+                Some(voice_message(Event::StereoMicrophone(!modules.stereo))),
+            )
+            .description("Records both channels of your microphone or audio interface and sends them apart. Yapfast's voice processing hears one channel, so stereo goes out raw. Others hear stereo in Discord's desktop app and Yapfast; the browser and phones may play it as mono.")
+            .view(look),
+            slider("Bitrate", kbps - LEAST_KBPS, MOST_KBPS - LEAST_KBPS, |value| {
+                voice_message(Event::Bitrate(value, false))
+            })
+            .step(1)
+            .mark(false)
+            .shown(format!("{kbps} kbps"))
+            .on_release(voice_message(Event::Bitrate(kbps - LEAST_KBPS, true)))
+            .view(theme),
+        ];
+        parts.push(if kbps > DEFAULT_KBPS {
+            form::note_in(
+                format!(
+                    "More than Yapfast sends unless changed ({DEFAULT_KBPS} kbps). Uses about {} KB of upload a second, and a weak connection may drop more of it.",
+                    kbps / 8
+                ),
+                theme.loud,
+            )
+        } else {
+            form::note(
+                theme,
+                "Discord's own app sends the channel's bitrate, 64 kbps unless the server changes it, and at most 384 kbps on a server with three boosts, which is as far as this goes. Yapfast sends 128 kbps unless changed.",
+            )
+        });
+        parts.push(
+            switch(
+                "Constant bitrate",
+                modules.constant_bitrate,
+                Some(voice_message(Event::ConstantBitrate(
+                    !modules.constant_bitrate,
+                ))),
+            )
+            .description(
+                "Spends the whole bitrate on every moment, quiet ones too, rather than on average.",
+            )
+            .view(look),
+        );
+        let gain = 10f32.powf(boost as f32 / 20.0);
+        parts.push(
+            slider("Microphone boost", boost, MOST_BOOST_DB as u32, |value| {
+                voice_message(Event::Boost(value, false))
+            })
+            .step(1)
+            .mark(false)
+            .shown(if boost == 0 {
+                "Off".to_owned()
+            } else {
+                format!("+{boost} dB (x{gain:.1})")
+            })
+            .on_release(voice_message(Event::Boost(boost, true)))
+            .view(theme),
+        );
+        parts.push(if boost > 0 {
+            form::note_in(
+                "Raises your microphone before anything else hears it, past what it can reach, so loud sounds clip.",
+                theme.loud,
+            )
+        } else {
+            form::note(
+                theme,
+                "Raises a quiet microphone before anything else hears it. Your microphone's volume above still applies after.",
+            )
+        });
+        form::group(parts)
     }
 
     /// Entrance sounds: the server to choose one for, its sound, Choose

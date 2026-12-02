@@ -727,7 +727,7 @@ impl<'a> super::View<'a> {
     /// screens' rows are `tall`, Discord's 38 px with its own greys.
     pub(super) fn link_row(
         self,
-        (id, icon, label): (&'static str, Icon, &'static str),
+        (id, icon, label): (&'static str, Icon, impl Into<std::borrow::Cow<'a, str>>),
         selected: bool,
         badge: &str,
         message: Message,
@@ -754,7 +754,7 @@ impl<'a> super::View<'a> {
         };
         let mut face = row![
             self.cx.look.glyph(icon, 20, icon_ink),
-            text(label)
+            text(label.into())
                 .size(theme.type_size("body", 15.0))
                 .font(theme.font("body", MEDIUM))
                 .color(ink)
@@ -1111,7 +1111,11 @@ impl<'a> super::View<'a> {
         }
         if !room.badge.is_empty() {
             let badge = list.map(|rows| rows.meta.badge).unwrap_or_default();
-            face = face.push(themed_count_pill(theme, &room.badge, badge));
+            face = face.push(yapfast_iced_kit::widgets::motion::pop(
+                themed_count_pill(theme, &room.badge, badge),
+                &room.badge,
+                !self.cx.layout.reduced_motion(),
+            ));
         } else if room.unread
             && list.and_then(|rows| rows.meta.unread)
                 == Some(yapfast_core::themes::lists::UnreadMark::Badge)

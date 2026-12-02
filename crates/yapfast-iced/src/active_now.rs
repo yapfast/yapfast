@@ -27,9 +27,12 @@ use crate::{
     widgets::Pic,
 };
 
-/// The conversation's width from which Active Now shows, and its own.
-pub const ROOM: f32 = 1000.0;
-pub const WIDTH: f32 = 360.0;
+/// Discord's friends page hides Active Now in a window this wide or
+/// narrower, and gives it 30% of the page, from 360 px to 420 px.
+const WINDOW: f32 = 1200.0;
+const SHARE: f32 = 0.3;
+const MIN_WIDTH: f32 = 360.0;
+const MAX_WIDTH: f32 = 420.0;
 /// The most faces a row shows before "+N".
 const FACES: usize = 3;
 /// Xbox's application, whose games Discord tells apart by name.
@@ -548,7 +551,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     row![
         bar(line, 1, Length::Fill),
         container(page)
-            .width(WIDTH - 1.0)
+            .width(column_width(ctx) - 1.0)
             .height(Length::Fill)
             .style(move |_| rounded(panel, 0))
     ]
@@ -771,7 +774,12 @@ fn faces_row<'a>(
 /// Whether the Friends screen is wide enough for the column: narrower,
 /// it isn't drawn, so its cards aren't made, timed or fetched for.
 pub fn active_now_fits(ctx: crate::ctx::Ctx<'_>) -> bool {
-    ctx.look.window.width - crate::conversation::navigation_ctx(ctx) >= ROOM
+    ctx.look.window.width > WINDOW
+}
+
+fn column_width(ctx: crate::ctx::Ctx<'_>) -> f32 {
+    let page = ctx.look.window.width - crate::conversation::navigation_ctx(ctx);
+    (page * SHARE).clamp(MIN_WIDTH, MAX_WIDTH)
 }
 
 #[cfg(test)]

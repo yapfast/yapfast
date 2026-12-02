@@ -77,6 +77,9 @@ pub struct Layout {
     /// Settings → Appearance → Readable text: reading roles use Wired's
     /// stock face and weight while the rest of an installed theme remains.
     pub readable_text: bool,
+    /// Settings → Appearance → See-through: how much of the desktop shows
+    /// through the window, and whether it's blurred or frosted.
+    pub see_through: crate::see_through::SeeThrough,
     /// The rail's open folders, by folder id.
     pub open_folders: BTreeSet<String>,
     /// The one folder open in a theme's server tree that opens one at a
@@ -100,9 +103,17 @@ pub struct Layout {
     pub hide_voice_hint: bool,
     /// Long messages fold to twelve lines, with Show more.
     pub collapse_long: bool,
+    /// Whether a menu row's submenu opens beside the menu, or folds down
+    /// inside it under its row; and whether a folding list slides open or
+    /// snaps. Unset, `menus::SUBMENUS_BESIDE` decides the first (beside).
+    pub submenus_beside: Option<bool>,
+    pub submenus_slide: Option<bool>,
     /// Holding Alt over a channel or DM in the sidebar peeks at its newest
     /// messages; off unless turned on.
     pub peek_channels: bool,
+    /// With a message's menu open, 1 to 4 add its quick reactions, each
+    /// numbered in its corner; off unless turned on.
+    pub reaction_digits: bool,
     /// The DM list's search is Discord's "Find or start a conversation"
     /// button, which opens the quick switcher, instead of a filter; off
     /// unless turned on.
@@ -134,8 +145,9 @@ pub struct Layout {
     /// desktop's way decides.
     pub zoom: Option<f32>,
     pub system_title_bar: Option<bool>,
-    /// Under the desktop's title bar, Discord's bar (Back and Forward,
-    /// where you are, Inbox and Help) shows unless turned off.
+    /// Discord's bar (Back and Forward, where you are, Inbox and Help)
+    /// shows unless turned off: under the desktop's title bar, or in
+    /// Yapfast's own, which then keeps only the window's buttons.
     pub discord_bar: Option<bool>,
     /// The window's size, its place and whether it was maximized, for the
     /// next start.
@@ -156,6 +168,9 @@ pub struct Layout {
     pub search_history: HashMap<String, Vec<String>>,
     /// The inbox's last tab ("unreads" or "mentions").
     pub inbox_tab: Option<String>,
+    /// The rooms folded in the inbox's Unreads tab, which Discord keeps as
+    /// each channel's `collapsed_in_inbox`.
+    pub inbox_folded: Vec<String>,
     /// The Mentions tab's filter, kept as `recent_mention_filter`
     /// ([`crate::window_bar::MENTION_FILTER_KEY`]).
     #[serde(rename = "recent_mention_filter")]
@@ -163,6 +178,8 @@ pub struct Layout {
     /// What calls send and play; see [`Voice`].
     #[serde(flatten)]
     pub voice: Voice,
+    /// Settings → Advanced → Network; see [`Network`].
+    pub network: Network,
     /// What Settings' other pages keep; see [`Prefs`].
     #[serde(flatten)]
     pub prefs: Prefs,
@@ -227,6 +244,7 @@ impl KeptSticker {
             format: self.format,
             picture: self.picture.clone(),
             usable: true,
+            tags: String::new(),
         }
     }
 }
@@ -283,6 +301,10 @@ pub struct Prefs {
     /// The font files Appearance's Font chose to draw the window in, in the
     /// order they were added; none keeps DM Sans.
     pub ui_font_files: Vec<String>,
+    /// Font smoothing set in Appearance.
+    pub font_smoothing: Option<FontSmoothing>,
+    /// The previous format, kept for existing layout files.
+    pub font_antialiasing: Option<bool>,
     /// Notifications: shown, saying what messages say, flashing the
     /// taskbar.
     pub notifications: Option<bool>,
@@ -346,6 +368,26 @@ pub enum Animate {
     Never,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FontSmoothing {
+    None,
+    Grayscale,
+    Subpixel,
+}
+
+impl FontSmoothing {
+    pub fn renderer_mode(self) -> iced::advanced::graphics::text::cosmic_text::FontSmoothing {
+        use iced::advanced::graphics::text::cosmic_text::FontSmoothing as Mode;
+
+        match self {
+            Self::None => Mode::None,
+            Self::Grayscale => Mode::Grayscale,
+            Self::Subpixel => Mode::Subpixel,
+        }
+    }
+}
+
 /// The text sizes in chat Accessibility offers, in pixels, as Discord's
 /// `FONT_SIZES`; 15 is Yapfast's default, where Discord's is 16.
 pub const TEXT_SIZES: [u8; 7] = [12, 14, 15, 16, 18, 20, 24];
@@ -375,7 +417,30 @@ impl Layout {
 
 pub const SCROLL_SPEEDS: [u16; 5] = [50, 100, 150, 200, 300];
 
+#[test]
+fn font_smoothing_reads_existing_layouts() {
+    for (json, expected) in [
+        (r#"{}"#, FontSmoothing::Grayscale),
+        (r#"{"font_antialiasing":true}"#, FontSmoothing::Grayscale),
+        (r#"{"font_antialiasing":false}"#, FontSmoothing::None),
+        (
+            r#"{"font_antialiasing":false,"font_smoothing":"subpixel"}"#,
+            FontSmoothing::Subpixel,
+        ),
+    ] {
+        let layout: Layout = serde_json::from_str(json).expect("valid layout");
+        assert_eq!(layout.prefs.font_smoothing(), expected);
+    }
+}
+
 impl Prefs {
+    pub fn font_smoothing(&self) -> FontSmoothing {
+        self.font_smoothing.unwrap_or(match self.font_antialiasing {
+            Some(false) => FontSmoothing::None,
+            Some(true) | None => FontSmoothing::Grayscale,
+        })
+    }
+
     pub fn scroll_speed(&self) -> u16 {
         self.scroll_speed
             .filter(|speed| SCROLL_SPEEDS.contains(speed))
@@ -523,6 +588,10 @@ pub struct Voice {
     pub noise_strength: yapfast_core::noise::Strength,
     pub reduce_room_echo: bool,
     pub windows_microphone_effects: bool,
+    /// Stereo, the bitrate, the boost and the raw microphone, under one
+    /// key: see [`yapfast_core::voice_modules`].
+    pub voice_modules: yapfast_core::voice_modules::Modules,
+    pub discord_voice_qos: bool,
     /// The quietest speech Discord calls send, in dBFS.
     pub input_sensitivity: Option<i32>,
     /// Push to talk, its keybind and its release delay in ms.
@@ -579,6 +648,8 @@ impl Voice {
         noise::set_strength(self.noise_strength);
         noise::set_dereverb(self.reduce_room_echo);
         yapfast_core::set_windows_effects(self.windows_microphone_effects);
+        yapfast_core::voice_modules::set(self.voice_modules);
+        yapfast_core::yapfast_discord::voice_qos::set_enabled(self.discord_voice_qos);
         let sensitivity = self
             .input_sensitivity
             .unwrap_or(noise::DEFAULT_SENSITIVITY as i32)
@@ -1015,5 +1086,89 @@ pub(crate) mod tests {
         let held = Held(lock());
         HOLDING.set(true);
         held
+    }
+}
+
+/// Settings → Advanced → Network, for places where Discord is blocked or
+/// slowed: packets sent before a call's address discovery, as Discord
+/// Drover sends them, and a proxy for Discord's HTTPS and WebSockets. Off
+/// unless turned on; see `yapfast_discord::net`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(default)]
+pub struct Network {
+    pub voice_prime: bool,
+    /// The packets, in hex, each set apart by a comma; none set is
+    /// Drover's `00, 01`.
+    pub prime_packets: Option<String>,
+    /// A packet of the person's own, in hex, sent before those, as
+    /// Drover's `drover-packet.bin`.
+    pub prime_extra: String,
+    /// The pause before discovery, in ms; none set is Drover's 50.
+    pub prime_delay_ms: Option<u32>,
+    /// `http://`, `socks5://` or `socks5h://`, with an optional login;
+    /// empty for none. It takes effect at the next start.
+    pub proxy: String,
+}
+
+impl Network {
+    pub fn packets_text(&self) -> &str {
+        self.prime_packets
+            .as_deref()
+            .unwrap_or(yapfast_core::yapfast_discord::net::DROVER_PACKETS)
+    }
+
+    pub fn delay_ms(&self) -> u32 {
+        let most = yapfast_core::yapfast_discord::net::MOST_DELAY.as_millis() as u32;
+        self.prime_delay_ms
+            .unwrap_or(yapfast_core::yapfast_discord::net::DROVER_DELAY.as_millis() as u32)
+            .min(most)
+    }
+
+    /// What the next call sends before discovery, or why it can't be read.
+    pub fn prime(&self) -> Result<Option<yapfast_core::yapfast_discord::net::Prime>, String> {
+        use yapfast_core::yapfast_discord::net::Prime;
+        if !self.voice_prime {
+            return Ok(None);
+        }
+        let mut packets =
+            Prime::parse_packets(&self.prime_extra).map_err(|error| error.to_string())?;
+        packets
+            .extend(Prime::parse_packets(self.packets_text()).map_err(|error| error.to_string())?);
+        Ok(Some(Prime {
+            packets,
+            delay: Duration::from_millis(u64::from(self.delay_ms())),
+        }))
+    }
+
+    /// The proxy, or why it can't be read; none while the field is empty.
+    pub fn proxy(&self) -> Result<Option<yapfast_core::yapfast_discord::net::Proxy>, String> {
+        if self.proxy.trim().is_empty() {
+            return Ok(None);
+        }
+        yapfast_core::yapfast_discord::net::Proxy::parse(&self.proxy)
+            .map(Some)
+            .map_err(|error| format!("{error:#}"))
+    }
+
+    /// Priming as set now. A setting that can't be read sends nothing.
+    pub fn apply_prime(&self) {
+        let prime = self.prime().unwrap_or_else(|error| {
+            tracing::warn!(%error, "the voice priming packets can't be read; none are sent");
+            None
+        });
+        yapfast_core::yapfast_discord::net::set_prime(prime);
+    }
+
+    /// Both, as Yapfast starts: the proxy before any connection is made.
+    pub fn apply_at_start(&self) {
+        self.apply_prime();
+        let proxy = self.proxy().unwrap_or_else(|error| {
+            tracing::warn!(%error, "the proxy setting can't be read; connecting directly");
+            None
+        });
+        if let Some(proxy) = &proxy {
+            tracing::info!(host = %proxy.host, port = proxy.port, "Discord's connections go through a proxy");
+        }
+        yapfast_core::yapfast_discord::net::set_proxy(proxy);
     }
 }

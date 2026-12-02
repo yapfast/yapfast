@@ -58,6 +58,7 @@ pub enum Pref {
     LinkPreviews(bool),
     CollapseLong(bool),
     PeekChannels(bool),
+    ReactionDigits(bool),
     DmSearchSwitcher(bool),
     BoostGems(bool),
     ShareTyping(bool),
@@ -86,7 +87,39 @@ pub enum Pref {
     StartMinimized(bool),
     DiscordLinks(bool),
     SystemTitleBar(bool),
+    /// Appearance's Submenus.
+    SubmenusBeside(bool),
+    SubmenusSlide(bool),
     DiscordBar(bool),
+    SeeThrough(See),
+    Network(Net),
+}
+
+/// Appearance's See-through settings. The sliders' values show as they're
+/// dragged and are kept, and the window made again if it must be, once
+/// they're let go.
+#[derive(Clone, Debug)]
+pub enum See {
+    /// The theme's window look, or the person's own.
+    Follow(bool),
+    Amount(u8),
+    Tint(u8),
+    Let,
+    Look(usize),
+    Edges(bool),
+    Grain(bool),
+    EachPane(bool),
+    Backdrop(usize),
+}
+
+/// Advanced's Network settings: what they say as they're typed or dragged.
+#[derive(Clone, Debug)]
+pub enum Net {
+    Prime(bool),
+    Packets(String),
+    Extra(String),
+    Delay(u32),
+    Proxy(String),
 }
 
 /// My account's and the Discord page's buttons.
@@ -205,6 +238,10 @@ impl Settings {
             Pref::PeekChannels(on) => {
                 cx.layout.peek_channels = on;
                 cx.keep("peek_channels", on);
+            }
+            Pref::ReactionDigits(on) => {
+                cx.layout.reaction_digits = on;
+                cx.keep("reaction_digits", on);
             }
             Pref::DmSearchSwitcher(on) => {
                 cx.layout.dm_search_switcher = on;
@@ -372,13 +409,86 @@ impl Settings {
                 cx.keep("system_title_bar", on);
                 cx.request(Request::TitleBar(on));
             }
+            Pref::SubmenusBeside(on) => {
+                cx.layout.submenus_beside = Some(on);
+                cx.keep("submenus_beside", on);
+            }
+            Pref::SubmenusSlide(on) => {
+                cx.layout.submenus_slide = Some(on);
+                cx.keep("submenus_slide", on);
+            }
             Pref::DiscordBar(on) => {
                 cx.layout.discord_bar = Some(on);
                 cx.keep("discord_bar", on);
                 cx.request(Request::DiscordBar(on));
             }
+            Pref::SeeThrough(change) => see_through(cx, change),
+            Pref::Network(change) => {
+                let network = &mut cx.layout.network;
+                match change {
+                    Net::Prime(on) => network.voice_prime = on,
+                    Net::Packets(text) => network.prime_packets = Some(text),
+                    Net::Extra(text) => network.prime_extra = text,
+                    Net::Delay(ms) => network.prime_delay_ms = Some(ms),
+                    Net::Proxy(text) => network.proxy = text,
+                }
+                // Priming counts from the next call joined; the proxy from
+                // the next start, as the connections are made then.
+                network.apply_prime();
+                let network = cx.layout.network.clone();
+                cx.keep("network", network);
+            }
         }
         cx.touch();
+    }
+}
+
+/// A See-through setting changed: the grounds shown again with it, and,
+/// once it's chosen (a slider let go), kept, with the window made again
+/// or the desktop asked again for its blur.
+fn see_through(cx: &mut Cx<'_>, change: See) {
+    use crate::see_through::{Backdrop, Look};
+    let see = &mut cx.layout.see_through;
+    let settled = match change {
+        See::Amount(amount) => {
+            see.amount = amount.min(100);
+            false
+        }
+        See::Tint(tint) => {
+            see.tint = tint.min(100);
+            false
+        }
+        See::Let => true,
+        See::Follow(on) => {
+            see.follow_theme = on;
+            true
+        }
+        See::Look(index) => {
+            see.look = Look::ALL.get(index).copied().unwrap_or_default();
+            true
+        }
+        See::Edges(on) => {
+            see.edges = on;
+            true
+        }
+        See::Grain(on) => {
+            see.grain = on;
+            true
+        }
+        See::EachPane(on) => {
+            see.each_pane = on;
+            true
+        }
+        See::Backdrop(index) => {
+            see.backdrop = Backdrop::ALL.get(index).copied().unwrap_or_default();
+            true
+        }
+    };
+    cx.request(Request::Changed(Shown::Theme));
+    if settled {
+        let see = cx.layout.see_through;
+        cx.keep("see_through", see);
+        cx.request(Request::SeeThrough);
     }
 }
 
