@@ -47,6 +47,11 @@ impl Session {
             call::method::OAUTH_LOGOUT => {
                 return super::session_oauth::oauth_logout(shared, plugin, &call);
             }
+            // Kept here, beside the manifest's sounds the window asks for,
+            // and read from the store, so before the registry's guard below.
+            call::method::SOUNDS_REPLACE | call::method::SOUNDS_CLEAR => {
+                return sounds_call(shared, plugin, &call);
+            }
             _ => {}
         }
         let registry = shared.registry();
@@ -709,6 +714,37 @@ impl Session {
             // feature-detect it, and answers so rather than failing to link.
             _ => HostReturn::Unsupported,
         }
+    }
+}
+
+/// `sounds.replace` and `sounds.clear`, with `sounds.replace`.
+fn sounds_call(shared: &Shared, plugin: &PluginId, call: &HostCall) -> HostReturn {
+    let permissions = shared
+        .registry()
+        .entry(plugin)
+        .map(|entry| entry.manifest.permissions.clone())
+        .unwrap_or_default();
+    if let Err(denial) = crate::permissions::check(&permissions, Capability::SoundsReplace) {
+        return HostReturn::Denied {
+            reason: denial.reason().to_owned(),
+        };
+    }
+    let done = HostReturn::Ok(serde_json::Value::Bool(true));
+    if call.method == call::method::SOUNDS_CLEAR {
+        return match call.parse::<call::SoundsClear>() {
+            Ok(asked) => {
+                shared.clear_sounds(plugin, asked.event.as_deref());
+                done
+            }
+            Err(error) => wrong_payload(&call.method, error),
+        };
+    }
+    match call.parse::<call::SoundsReplace>() {
+        Ok(asked) => match shared.replace_sound(plugin, asked) {
+            Ok(()) => done,
+            Err(message) => HostReturn::Error { message },
+        },
+        Err(error) => wrong_payload(&call.method, error),
     }
 }
 

@@ -66,3 +66,18 @@ pub fn ignore_call(room: &str, ignore: bool) -> Result<bool> {
     .as_bool()
     .unwrap_or(false))
 }
+
+/// Plays the soundboard sound `sound` (its bare id) into the call this
+/// account is in, as the soundboard's button does: everyone there hears it.
+/// `server` is the sound's own server, `None` for Discord's own or any the
+/// call offers. Refused out of a call, while deafened or muted by the
+/// server, and for a sound the soundboard doesn't offer there.
+/// `voice.soundboard`.
+pub fn soundboard_play(sound: &str, server: Option<&str>) -> Result<()> {
+    let mut payload = serde_json::json!({ "sound": sound });
+    if let Some(server) = server {
+        payload["server"] = server.into();
+    }
+    call::ok(method::VOICE_SOUNDBOARD_PLAY, payload)?;
+    Ok(())
+}

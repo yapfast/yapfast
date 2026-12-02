@@ -484,6 +484,9 @@ pub(crate) async fn call(
     let sending: Arc<std::sync::Mutex<Option<(std::time::Instant, StreamStats)>>> = Arc::default();
     let receiving: Arc<std::sync::Mutex<Option<(std::time::Instant, WatchStats)>>> = Arc::default();
     let mut soundboard = Soundboard::start(discord, guild);
+    // The soundboard sounds sent to Discord and not yet answered, which a
+    // leave waits for.
+    let mut sending_sounds: Vec<tokio::task::JoinHandle<()>> = Vec::new();
     let (sound_events, mut sounds) = mpsc::unbounded_channel();
     {
         let (discord, events) = (discord.clone(), sound_events.clone());
@@ -789,12 +792,13 @@ pub(crate) async fn call(
                                 let gain = crate::soundboard::gain(&discord_states.borrow());
                                 soundboard.play(discord, &hearing, &sound.id, sound.volume * gain);
                                 let (discord, channel, events) = (discord.clone(), channel.clone(), sound_events.clone());
-                                tokio::spawn(async move {
+                                sending_sounds.retain(|sent| !sent.is_finished());
+                                sending_sounds.push(tokio::spawn(async move {
                                     if let Err(error) = discord.send_sound(&channel, &sound).await {
                                         tracing::warn!(error = format!("{error:#}"), "Discord didn't play a soundboard sound");
                                         let _ = events.send(SoundEvent::Refused(format!("Discord didn't play {}: {error}", sound.name)));
                                     }
-                                });
+                                }));
                             }
                             continue;
                         }
@@ -1151,6 +1155,14 @@ pub(crate) async fn call(
         Ok(())
     }
     .await;
+    // A sound sent just before leaving reaches the call first: Discord plays
+    // it only for someone still there, and ExitSounds awaits its request
+    // before it disconnects. Discord answers in a fraction of a second; one
+    // that doesn't is left behind.
+    let deadline = tokio::time::Instant::now() + SOUND_SEND_WAIT;
+    for sent in sending_sounds.drain(..) {
+        let _ = tokio::time::timeout_at(deadline, sent).await;
+    }
     if let Some(stopped) = share.take() {
         stopped.stop(discord, state);
     }
@@ -1171,6 +1183,9 @@ pub(crate) async fn call(
     discord.leave(guild);
     result
 }
+
+/// How long a leave waits for the soundboard sounds sent before it.
+const SOUND_SEND_WAIT: Duration = Duration::from_secs(3);
 
 /// How long connecting to the voice server a call moved to may take.
 const MOVE_TIMEOUT: Duration = Duration::from_secs(15);

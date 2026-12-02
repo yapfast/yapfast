@@ -221,6 +221,11 @@ pub enum Capability {
     /// (`ui.open_dialog` with `lock`).
     #[serde(rename = "ui.lock")]
     UiLock,
+    /// Play soundboard sounds into the call the account is in, as the
+    /// soundboard's buttons do, which everyone there hears; and download a
+    /// soundboard sound's file from Discord's CDN to play it here.
+    #[serde(rename = "voice.soundboard")]
+    VoiceSoundboard,
 }
 
 impl Capability {
@@ -230,7 +235,7 @@ impl Capability {
     /// older version wrote still parses, and the declared list is filtered where
     /// it is read, so a stored name reads back as itself. See
     /// [`Capability::is_implemented`].
-    pub const ALL: [Capability; 61] = [
+    pub const ALL: [Capability; 62] = [
         Capability::Storage,
         Capability::MessagesRead,
         Capability::MessagesIntercept,
@@ -292,6 +297,7 @@ impl Capability {
         Capability::StartupOpen,
         Capability::PrivacyOverride,
         Capability::UiLock,
+        Capability::VoiceSoundboard,
     ];
 
     /// Whether anything in this build looks at this capability.
@@ -405,6 +411,7 @@ impl Capability {
             Capability::StartupOpen => "startup.open",
             Capability::PrivacyOverride => "privacy.override",
             Capability::UiLock => "ui.lock",
+            Capability::VoiceSoundboard => "voice.soundboard",
         }
     }
 
@@ -478,7 +485,9 @@ impl Capability {
                 "Can change your bio, pronouns and custom status, once you say yes"
             }
             Capability::Keybinds => "Offers actions you can bind to keys",
-            Capability::SoundsReplace => "Replaces Yapfast's sounds with its own",
+            Capability::SoundsReplace => {
+                "Replaces Yapfast's sounds with its own, and sets how loud they play"
+            }
             Capability::MessagesSearch => "Searches your messages",
             Capability::DraftsRead => {
                 "Reads what you type before you send it, and the drafts you left"
@@ -497,6 +506,9 @@ impl Capability {
             Capability::ImagesWeb => "Shows pictures from the sites it lists",
             Capability::ActivityRead => "Sees which game you're playing, even when you hide it",
             Capability::Overlay => "Draws moving pictures over Yapfast's window",
+            Capability::VoiceSoundboard => {
+                "Plays soundboard sounds into your calls, which everyone in the call hears"
+            }
             Capability::RelationshipsWrite => {
                 "Adds and removes friends, answers friend requests and makes friend invites"
             }

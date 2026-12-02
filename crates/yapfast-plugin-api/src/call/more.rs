@@ -949,6 +949,79 @@ impl UiOpenFolder {
     pub const ID_BYTES: usize = 128;
 }
 
+/// `voice.soundboard_play`, with `voice.soundboard`: plays a soundboard
+/// sound into the call the account is in, as Discord's soundboard does, so
+/// everyone there hears it, and this account too. The sound must be one the
+/// soundboard offers in that call (Discord's own, the call's server's, and
+/// with Nitro the account's other servers'), and the account may not be
+/// deafened or muted by the server: Discord's client refuses both. Answers
+/// `true` once the sound is sent; Discord's own refusal later shows as the
+/// soundboard's does. A leave the `voice_pre_leave` hook holds waits for the
+/// sounds sent before it, as Discord's ExitSounds awaits its request.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VoiceSoundboardPlay {
+    /// The sound's id, the bare snowflake.
+    pub sound: String,
+    /// The server the sound is from, its bare guild id; absent for one of
+    /// Discord's own, and for any sound the call offers when the plugin
+    /// doesn't say. A sound that isn't that server's is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+}
+
+/// `audio.play_builtin`, with `audio.play`: plays one of the app's own sounds
+/// by name, as it plays them itself: through the person's sound set, the
+/// theme's sounds and a plugin's `sounds.replace`, at Settings > Sounds'
+/// volume, quiet while the call is deafened or streamer mode silences sounds.
+/// `sound` is one of [`crate::account::SOUND_EVENTS`] or a Discord sound's
+/// name ([`crate::account::builtin_sound`]); `volume` is a percentage of that
+/// loudness, 100 when absent. Answers `true`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AudioPlayBuiltin {
+    pub sound: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume: Option<u8>,
+}
+
+/// `sounds.replace`, with `sounds.replace`: what one of the app's sounds plays
+/// from now on, while the plugin is on: a file (base64 in the call, one of the
+/// package's sound assets, or a kept body from `http.fetch` or `files.open`),
+/// another of the app's sounds (`builtin`, named as `audio.play_builtin` names
+/// them), or with none of those the event's own sound, at `volume` percent of
+/// it (100 when absent). It replaces the plugin's earlier answer for `event`
+/// and, for this plugin, its manifest's `sounds`; a file the person picked
+/// for it on the plugin's page still comes first. The plugin first in the
+/// registry's order wins an event two replace. Answers `true`; a plugin that
+/// stops takes its replacements with it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SoundsReplace {
+    /// One of [`crate::account::SOUND_EVENTS`].
+    pub event: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound_base64: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub builtin: Option<String>,
+}
+
+/// `sounds.clear`, with `sounds.replace`: undoes the plugin's `sounds.replace`
+/// for `event`, or for every event when absent, so the sound is what it was
+/// (the manifest's `sounds`, else the app's own). Answers `true`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SoundsClear {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use crate::message::Decoration;

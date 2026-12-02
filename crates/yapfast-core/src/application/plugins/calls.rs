@@ -617,7 +617,7 @@ impl Application {
                     return (Vec::new(), HostReturn::Ok(serde_json::Value::Bool(false)));
                 }
                 (
-                    self.voice_command(crate::voice::Command::Leave),
+                    self.leave_voice(),
                     HostReturn::Ok(serde_json::Value::Bool(true)),
                 )
             }
