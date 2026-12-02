@@ -61,6 +61,22 @@ impl<'a> Page<'a> {
                 prefs.link_previews.unwrap_or(true),
                 Pref::LinkPreviews,
             ),
+            // Discord's Show user avatars: Compact's alone, so in Default it
+            // shows on and can't change, and says where Compact is.
+            {
+                let compact = prefs.message_display_compact;
+                switch(
+                    "Show user avatars",
+                    !compact || prefs.display_compact_avatars,
+                    compact.then(|| pref(Pref::CompactAvatars(!prefs.display_compact_avatars))),
+                )
+                .description(if compact {
+                    ""
+                } else {
+                    "To hide avatars, go to Accessibility and select Compact under Chat Message Display."
+                })
+                .view(self.cx.look)
+            },
             self.flip(
                 "Collapse long messages",
                 "Long messages and code show their first lines, with Show more to see the rest.",

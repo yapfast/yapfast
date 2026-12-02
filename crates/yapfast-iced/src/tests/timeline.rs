@@ -2256,3 +2256,62 @@ fn a_nitro_avatar_plays_while_any_message_of_its_group_is_pointed_at() {
     )));
     assert!(!wanted(&app) && !plays(&app), "still again once it's left");
 }
+
+/// Discord's Compact display: the text column 5rem in, under no author
+/// line, so rows are shorter; Default brings the cozy rows back. A theme
+/// that lays messages out its own way keeps its layout.
+#[test]
+fn compact_display_lays_rows_out_from_its_text_column() {
+    let (mut app, _folder) = preview();
+    let lane = iced::Size::new(700.0, 600.0);
+    let _ = app.update(Message::Timeline(crate::timeline::Event::Viewport(lane)));
+    let row = (0..app.timeline.messages.len())
+        .find(|row| app.timeline.messages[*row].notice.is_none())
+        .expect("a message");
+    let cozy_room = crate::message::content_width_of(app.ctx(), row);
+    let cozy_height: f32 = app.timeline.heights.iter().sum();
+    assert!(!crate::message::compact(app.ctx()));
+    display(&mut app, true);
+    let ctx = app.ctx();
+    assert!(crate::message::compact(ctx));
+    let (place, _) = ctx.lane_place(row);
+    let left = crate::message::compact_left(ctx.look.theme, &app.timeline.messages[row])
+        .expect("a message's text column");
+    assert_eq!(
+        left,
+        16.0 + crate::message::COMPACT_INDENT,
+        "Discord's 5rem"
+    );
+    assert_eq!(
+        crate::message::content_width_of(ctx, row),
+        place.width - left - crate::timeline::END_PAD
+    );
+    assert!(crate::message::content_width_of(ctx, row) < cozy_room);
+    let compact_height: f32 = app.timeline.heights.iter().sum();
+    assert!(
+        compact_height < cozy_height,
+        "no author lines or group gaps ({compact_height} against {cozy_height})"
+    );
+    display(&mut app, false);
+    assert!(!crate::message::compact(app.ctx()));
+    assert_eq!(crate::message::content_width_of(app.ctx(), row), cozy_room);
+
+    let (mut app, _folder) = themed_messages(serde_json::json!({ "messages": "irc" }));
+    display(&mut app, true);
+    assert!(app.layout.prefs.message_display_compact);
+    assert!(
+        !crate::message::compact(app.ctx()),
+        "the log keeps its layout"
+    );
+}
+
+/// Chooses Accessibility's Chat Message Display, Compact or Default, and
+/// closes Settings.
+fn display(app: &mut crate::app::App, compact: bool) {
+    use crate::settings::{Event, Section};
+    let _ = app.update(crate::app::settings(Event::Open(Section::Accessibility)));
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::CompactDisplay(compact),
+    ));
+    let _ = app.update(crate::app::settings(Event::Close));
+}

@@ -224,7 +224,7 @@ pub fn timeline_row<'a>(ctx: crate::ctx::Ctx<'a>, index: usize) -> Element<'a, M
         return Space::new().into();
     };
     let theme = ctx.look.theme;
-    let spacing = theme.spacing();
+    let spacing = super::row_spacing(theme, &ctx.layout.prefs, crate::message::compact(ctx));
     let message_gap = super::rows::row_gap(spacing);
     let aside = index >= ASIDE;
     let edge = if aside {
