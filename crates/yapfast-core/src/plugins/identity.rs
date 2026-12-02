@@ -11,6 +11,10 @@
 //! forgets the rest, and [`FRESH`] keeps an answer from outliving a person's
 //! name for a whole session.
 //!
+//! An answer that went stale, or that its plugin said changed
+//! (`identity.refresh`), is still drawn until the new one replaces it: the
+//! person is asked again, and no frame in between shows them plain.
+//!
 //! Nothing here runs a plugin: the bridge asks, and the answer arrives as
 //! [`crate::plugins::state::Notice::Identity`].
 
@@ -43,6 +47,16 @@ struct Entry {
     /// keeping: without it every row would ask again.
     answer: Option<Arc<Identity>>,
     at: Instant,
+    /// Its plugin said it changed: asked again as a stale one is, and drawn
+    /// until the new answer comes.
+    stale: bool,
+}
+
+impl Entry {
+    /// Whether it is to be asked again: too old, or said to have changed.
+    fn due(&self, now: Instant) -> bool {
+        self.stale || now.saturating_duration_since(self.at) >= FRESH
+    }
 }
 
 /// Every answer kept, and a count of the ones that changed.
@@ -53,30 +67,28 @@ pub struct Identities {
 }
 
 impl Identities {
-    /// Whether this person has to be asked about: nothing is kept, or what is
-    /// is older than [`FRESH`].
+    /// Whether this person has to be asked about: nothing is kept, what is
+    /// is older than [`FRESH`], or its plugin said it changed.
     pub fn needs(&self, person: &str, server: Option<&str>, now: Instant) -> bool {
-        self.position(person, server).is_none_or(|at| {
-            let entry = &self.kept[at];
-            now.saturating_duration_since(entry.at) >= FRESH
-        })
+        self.position(person, server)
+            .is_none_or(|at| self.kept[at].due(now))
     }
 
-    /// How this person looks, when a plugin changed anything about them. A
-    /// fresh entry that says nobody did answers `None` like an absent one: the
+    /// How this person looks, when a plugin changed anything about them. An
+    /// entry that says nobody did answers `None` like an absent one: the
     /// caller draws Yapfast's own view either way.
+    ///
+    /// A stale answer is still the answer until a new one replaces it
+    /// ([`Self::needs`] says to ask): dropping it first would draw the person
+    /// plain for the frames the plugin takes to answer.
     pub fn get(
         &mut self,
         person: &str,
         server: Option<&str>,
-        now: Instant,
+        _now: Instant,
     ) -> Option<Arc<Identity>> {
         let at = self.position(person, server)?;
-        let entry = &self.kept[at];
-        if now.saturating_duration_since(entry.at) >= FRESH {
-            return None;
-        }
-        let answer = entry.answer.clone();
+        let answer = self.kept[at].answer.clone();
         // Shown again, so it is the last to go.
         let entry = self.kept.remove(at)?;
         self.kept.push_back(entry);
@@ -103,7 +115,7 @@ impl Identities {
         match self.position(person, Some(server)) {
             Some(at) => {
                 let entry = &self.kept[at];
-                if rank > entry.rank && now.saturating_duration_since(entry.at) < FRESH {
+                if rank > entry.rank && !entry.due(now) {
                     return false;
                 }
                 let changed = match (&entry.answer, &answer) {
@@ -120,6 +132,7 @@ impl Identities {
                     rank,
                     answer,
                     at: now,
+                    stale: false,
                 });
                 if changed {
                     self.changes += 1;
@@ -134,6 +147,7 @@ impl Identities {
                     rank,
                     answer,
                     at: now,
+                    stale: false,
                 });
                 while self.kept.len() > KEPT {
                     self.kept.pop_front();
@@ -165,13 +179,30 @@ impl Identities {
     }
 
     /// How this person looks, without moving them up the kept list: for a
-    /// surface that draws many people at once and borrows the list.
-    pub fn peek(&self, person: &str, server: Option<&str>, now: Instant) -> Option<Arc<Identity>> {
-        let entry = &self.kept[self.position(person, server)?];
-        if now.saturating_duration_since(entry.at) >= FRESH {
-            return None;
+    /// surface that draws many people at once and borrows the list. A stale
+    /// answer is drawn until its replacement comes, as in [`Self::get`].
+    pub fn peek(&self, person: &str, server: Option<&str>, _now: Instant) -> Option<Arc<Identity>> {
+        self.kept[self.position(person, server)?].answer.clone()
+    }
+
+    /// Marks every answer as to be asked again, keeping each drawn until the
+    /// new one replaces it: what a plugin's `identity.refresh` of everyone
+    /// asks for. True when there was anything to mark.
+    pub fn refresh(&mut self) -> bool {
+        for entry in &mut self.kept {
+            entry.stale = true;
         }
-        entry.answer.clone()
+        !self.kept.is_empty()
+    }
+
+    /// [`Self::refresh`] for one person, in every server.
+    pub fn refresh_person(&mut self, person: &str) -> bool {
+        let mut any = false;
+        for entry in self.kept.iter_mut().filter(|entry| entry.person == person) {
+            entry.stale = true;
+            any = true;
+        }
+        any
     }
 
     /// Forgets every answer about one person, in every server.
@@ -241,7 +272,60 @@ mod tests {
         kept.note("person-1", None, 0, Some(identity("Ada")), now);
         assert!(!kept.needs("person-1", None, now + FRESH - Duration::from_secs(1)));
         assert!(kept.needs("person-1", None, now + FRESH));
-        assert_eq!(kept.get("person-1", None, now + FRESH), None);
+        // Asked again, and drawn as it was until the answer comes: the frames
+        // in between never show the person plain.
+        let drawn = |kept: &Identities, at| {
+            kept.peek("person-1", None, at)
+                .and_then(|found| found.display_name.clone())
+        };
+        assert_eq!(drawn(&kept, now + FRESH).as_deref(), Some("Ada"));
+        assert!(kept.note("person-1", None, 0, Some(identity("Bea")), now + FRESH));
+        assert_eq!(drawn(&kept, now + FRESH).as_deref(), Some("Bea"));
+        assert!(!kept.needs("person-1", None, now + FRESH));
+    }
+
+    /// `identity.refresh` asks again and keeps every answer drawn until its
+    /// replacement comes: each state a surface could draw across the refresh
+    /// is recorded, and none of them is the plain name.
+    #[test]
+    fn a_refresh_never_draws_a_person_plain() {
+        let now = Instant::now();
+        for one in [false, true] {
+            let mut kept = Identities::default();
+            kept.note("person-1", Some("s"), 0, Some(identity("Ada")), now);
+            kept.note("person-2", Some("s"), 0, Some(identity("Cy")), now);
+            let mut frames = Vec::new();
+            let mut frame = |kept: &Identities| {
+                frames.push(
+                    kept.peek("person-1", Some("s"), now)
+                        .and_then(|found| found.display_name.clone()),
+                );
+            };
+            frame(&kept);
+            if one {
+                assert!(kept.refresh_person("person-1"));
+                assert!(
+                    !kept.needs("person-2", Some("s"), now),
+                    "only the one named"
+                );
+            } else {
+                assert!(kept.refresh());
+                assert!(kept.needs("person-2", Some("s"), now));
+            }
+            assert!(kept.needs("person-1", Some("s"), now), "asked again");
+            frame(&kept);
+            // A later plugin may answer a stale entry first.
+            kept.note("person-1", Some("s"), 1, Some(identity("Bea")), now);
+            frame(&kept);
+            kept.note("person-1", Some("s"), 0, Some(identity("Ada 2")), now);
+            frame(&kept);
+            assert!(
+                frames.iter().all(Option::is_some),
+                "a frame drew the person plain: {frames:?}"
+            );
+            assert_eq!(frames.last().cloned().flatten().as_deref(), Some("Ada 2"));
+            assert!(!kept.needs("person-1", Some("s"), now));
+        }
     }
 
     #[test]
