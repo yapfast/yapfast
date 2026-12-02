@@ -64,6 +64,12 @@ pub fn for_worker() -> Stdio {
         .map_or_else(Stdio::inherit, Stdio::from)
 }
 
+/// Yapfast's log file, if it writes one, for a worker that wants it as a
+/// handle rather than a [`Stdio`].
+pub fn log_file() -> Option<File> {
+    LOG_FILE.get().and_then(|file| file.try_clone().ok())
+}
+
 static LOG_FILE: OnceLock<File> = OnceLock::new();
 
 const LOG_FILE_SIZE: u64 = 4 << 20;

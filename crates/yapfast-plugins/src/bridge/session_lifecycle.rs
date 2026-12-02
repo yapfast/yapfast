@@ -15,13 +15,19 @@ impl Drop for Session {
 }
 
 impl Session {
-    /// Starts a helper and the threads that talk to it.
-    pub(super) fn start(data_dir: &Path, stderr: fn() -> std::process::Stdio) -> Result<Session> {
+    /// Starts a helper and the threads that talk to it, with `memory_bytes`
+    /// as the plugin budget the parent's walls enforce where they can.
+    pub(super) fn start(
+        data_dir: &Path,
+        stderr: fn() -> spawn::Stderr,
+        memory_bytes: u64,
+    ) -> Result<Session> {
         let Helper {
             child,
             stdin,
             stdout,
-        } = spawn::start(data_dir, stderr())?;
+            job,
+        } = spawn::start(data_dir, stderr(), memory_bytes)?;
         let (frames, inbound) = tokio::sync::mpsc::unbounded_channel();
         let reader = std::thread::Builder::new()
             .name("yapfast-plugins-read".to_owned())
@@ -64,6 +70,7 @@ impl Session {
             .context("could not start the thread writing to the plugin helper")?;
         Ok(Session {
             child,
+            job,
             writer,
             inbound,
             reader: Some(reader),
@@ -125,7 +132,10 @@ impl Session {
         // speaks: a mismatch would otherwise show up as a timeout per request.
         self.send_message(&ToHelper::Hello { api: API_VERSION }, FrameKind::Hello);
         match tokio::time::timeout(HELLO_TIMEOUT, self.await_ready()).await {
-            Ok(Ok(sandboxed)) => shared.set_sandboxed(sandboxed),
+            Ok(Ok((sandboxed, report))) => {
+                shared.set_sandboxed(sandboxed);
+                shared.set_sandbox_report(report);
+            }
             Ok(Err(reason)) => return Ending::Gone(reason),
             Err(_) => return Ending::Gone("it didn't answer the hello".to_owned()),
         }
@@ -181,8 +191,9 @@ impl Session {
     }
 
     /// Waits for the helper's `Ready`, which is the answer to the hello.
-    /// It answers whether the helper's OS sandbox is complete.
-    pub(super) async fn await_ready(&mut self) -> Result<bool, String> {
+    /// It answers whether the helper's OS sandbox is complete, and what the
+    /// helper said of it, written out by [`sandbox_lines`].
+    pub(super) async fn await_ready(&mut self) -> Result<(bool, String), String> {
         if let Some(incoming) = self.inbound.recv().await {
             let frame = match incoming {
                 Inbound::Frame(frame) => frame,
@@ -207,7 +218,9 @@ impl Session {
                     for reason in &sandbox.missing {
                         tracing::warn!("plugin helper sandbox: {reason}");
                     }
-                    return Ok(sandbox.complete());
+                    let lines = sandbox_lines(&version, &sandbox);
+                    tracing::info!("plugin helper sandbox report:\n{lines}");
+                    return Ok((sandbox.complete(), lines));
                 }
                 Ok(_) => return Err("it said something before the hello".to_owned()),
                 Err(_) => return Err("its hello wasn't a message this build knows".to_owned()),
@@ -246,5 +259,183 @@ impl Session {
             .into_iter()
             .flatten()
             .min()
+    }
+}
+
+/// What a helper's `Ready` said about its sandbox, one fact to a line, for the
+/// page's Sandbox check: the part a tester copies and sends back.
+fn sandbox_lines(version: &str, sandbox: &yapfast_plugin_api::message::Sandbox) -> String {
+    let mut lines = vec![
+        format!("plugin helper {version}, {}", std::env::consts::OS),
+        if sandbox.complete() {
+            "sandbox: complete".to_owned()
+        } else {
+            "sandbox: NOT complete".to_owned()
+        },
+    ];
+    if let Some(started) = crate::spawn::start_summary() {
+        lines.push(format!("started: {started}"));
+    }
+    if let Some(short) = windows_in_short(&sandbox.applied) {
+        lines.push(format!("in short: {short}"));
+    }
+    if let Some(cache) = crate::spawn::cache_note() {
+        lines.push(format!("cache: {cache}"));
+    }
+    if sandbox.applied.is_empty() {
+        lines.push("applied: nothing".to_owned());
+    } else {
+        lines.push("applied:".to_owned());
+        lines.extend(sandbox.applied.iter().map(|part| format!("  {part}")));
+    }
+    if !sandbox.missing.is_empty() {
+        lines.push("missing:".to_owned());
+        lines.extend(sandbox.missing.iter().map(|why| format!("  {why}")));
+    }
+    if let Some(why) = crate::spawn::container_failure() {
+        lines.push(format!("the AppContainer could not be made: {why}"));
+    }
+    if let Some(note) = crate::spawn::selftest_note() {
+        lines.push(format!("start-up self-test: {note}"));
+    }
+    lines.join("\n")
+}
+
+/// The Sandbox check's text for a helper's `Ready`, exactly as Settings >
+/// Plugins > Advanced shows it (with this process's notes about the last
+/// start): for a Windows test that starts the helper without a session.
+pub fn sandbox_check_text(version: &str, sandbox: &yapfast_plugin_api::message::Sandbox) -> String {
+    sandbox_lines(version, sandbox)
+}
+
+/// The four Windows walls as yes or no, read from what the helper reported
+/// (the kernel's answer, not the parent's plan); `None` for a report with no
+/// Windows parts, as Linux's.
+fn windows_in_short(applied: &[String]) -> Option<String> {
+    let has = |name: &str| applied.iter().any(|part| part == name);
+    let windows = ["job", "appcontainer", "low integrity"]
+        .iter()
+        .any(|name| has(name))
+        || applied.iter().any(|part| part.starts_with("token"));
+    if !windows {
+        return None;
+    }
+    let container = has("appcontainer");
+    // An AppContainer's token is Low already; elsewhere the helper drops to
+    // it, which the token read back after the steps shows too.
+    let low = container
+        || has("low integrity")
+        || applied
+            .iter()
+            .any(|part| part.starts_with("token after: integrity 0x1000"));
+    let privileges = applied
+        .iter()
+        .find(|part| part.starts_with("no privileges"))
+        .map_or("no", |_| "yes");
+    let yes = |on: bool| if on { "yes" } else { "no" };
+    Some(format!(
+        "AppContainer {}, job {}, Low integrity {}, privileges removed {}",
+        yes(container),
+        yes(has("job")),
+        yes(low),
+        privileges
+    ))
+}
+
+#[cfg(test)]
+mod sandbox_lines_tests {
+    use super::sandbox_lines;
+    use yapfast_plugin_api::message::Sandbox;
+
+    #[test]
+    fn a_complete_sandbox_lists_each_part_on_its_own_line() {
+        let sandbox = Sandbox {
+            applied: vec!["appcontainer".to_owned(), "job memory 768 MiB".to_owned()],
+            missing: Vec::new(),
+        };
+        let text = sandbox_lines("0.1.0", &sandbox);
+        assert!(text.contains("sandbox: complete"), "{text}");
+        assert!(
+            text.contains("\n  appcontainer\n  job memory 768 MiB"),
+            "{text}"
+        );
+        assert!(!text.contains("missing"), "{text}");
+    }
+
+    #[test]
+    fn a_missing_part_says_why_and_the_sandbox_is_not_complete() {
+        let sandbox = Sandbox {
+            applied: vec!["job".to_owned()],
+            missing: vec!["it runs outside an AppContainer".to_owned()],
+        };
+        let text = sandbox_lines("0.1.0", &sandbox);
+        assert!(text.contains("sandbox: NOT complete"), "{text}");
+        assert!(
+            text.contains("missing:\n  it runs outside an AppContainer"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_helper_that_applied_nothing_says_so() {
+        let text = sandbox_lines("0.1.0", &Sandbox::default());
+        assert!(text.contains("applied: nothing"), "{text}");
+        assert!(!text.contains("in short"), "{text}");
+    }
+
+    fn parts(list: &[&str]) -> Vec<String> {
+        list.iter().map(|part| (*part).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_full_windows_sandbox_reads_yes_four_times() {
+        let short = super::windows_in_short(&parts(&[
+            "job",
+            "one process",
+            "token: integrity 0x1000, primary, elevated false, appcontainer true",
+            "appcontainer",
+            "no privileges but bypass traverse checking",
+            "token after: integrity 0x1000, primary",
+        ]));
+        assert_eq!(
+            short.as_deref(),
+            Some("AppContainer yes, job yes, Low integrity yes, privileges removed yes")
+        );
+    }
+
+    #[test]
+    fn the_tester_s_level_one_start_reads_as_what_it_was() {
+        // test.6 on a Windows tester's PC: the job and the mitigations only.
+        let short = super::windows_in_short(&parts(&[
+            "job",
+            "one process",
+            "job memory 2304 MiB",
+            "token: integrity 0x2000, primary, elevated false, appcontainer false, restricted SIDs 0, groups 14, privileges 5",
+            "token after: integrity 0x2000, primary, elevated false, appcontainer false, restricted SIDs 0, groups 14, privileges 5",
+            "no child processes",
+        ]));
+        assert_eq!(
+            short.as_deref(),
+            Some("AppContainer no, job yes, Low integrity no, privileges removed no")
+        );
+    }
+
+    #[test]
+    fn low_integrity_outside_a_container_is_seen_from_the_token_too() {
+        let short = super::windows_in_short(&parts(&[
+            "job",
+            "token after: integrity 0x1000, primary, appcontainer false",
+        ]))
+        .expect("Windows parts");
+        assert!(short.contains("Low integrity yes"), "{short}");
+        assert!(short.contains("AppContainer no"), "{short}");
+    }
+
+    #[test]
+    fn a_linux_report_has_no_windows_summary() {
+        assert_eq!(
+            super::windows_in_short(&parts(&["landlock v6", "seccomp"])),
+            None
+        );
     }
 }

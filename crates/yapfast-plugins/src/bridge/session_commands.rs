@@ -29,7 +29,16 @@ impl Session {
                 // Fire and forget, id 0: the helper applies what it is given
                 // and says nothing. Sent twice — once after `Ready` and again
                 // on a change — it is idempotent, so a change that raced the
-                // handshake is applied twice rather than lost.
+                // handshake is applied twice rather than lost. The job's
+                // ceiling moves with it where the parent holds one.
+                self.job.set_memory_budget(
+                    limits::Limits {
+                        memory_mib,
+                        idle_minutes,
+                    }
+                    .snapped()
+                    .bytes(),
+                );
                 self.send_message(
                     &ToHelper::Limits {
                         memory_mib,

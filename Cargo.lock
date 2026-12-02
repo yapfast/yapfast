@@ -13186,6 +13186,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "wasmtime",
+ "windows-sys 0.61.2",
  "yapfast-plugin-api",
 ]
 
@@ -13209,7 +13210,9 @@ dependencies = [
  "tokio-rustls",
  "tokio-tungstenite 0.26.2",
  "tracing",
+ "tracing-subscriber",
  "uuid",
+ "windows-sys 0.61.2",
  "yapfast-plugin-api",
 ]
 

@@ -35,6 +35,10 @@ pub struct Options {
     pub store: Option<PathBuf>,
     /// A folder a plugin is loaded from while its author works on it.
     pub dev: Option<PathBuf>,
+    /// How much of the Windows sandbox the helper puts on itself, from the
+    /// parent's start-up self-test: 0 all of it, 1 without the token steps,
+    /// 2 without the helper's own mitigations too.
+    pub level: u8,
 }
 
 impl Options {
@@ -50,6 +54,10 @@ impl Options {
                 "--store" => {
                     let path = arguments.next().context("`--store` needs a directory")?;
                     options.store = Some(PathBuf::from(path));
+                }
+                "--level" => {
+                    let level = arguments.next().context("`--level` needs a number")?;
+                    options.level = level.parse().context("`--level` needs a number")?;
                 }
                 "--dev" => {
                     let path = arguments.next().context("`--dev` needs a directory")?;
@@ -91,6 +99,7 @@ pub fn run(options: Options) -> anyhow::Result<()> {
             .cloned()
             .collect(),
         write: vec![cache.clone()],
+        level: options.level,
     };
     // Safety: as above, nothing has started a thread yet.
     let sandbox = unsafe { crate::sandbox::apply(&paths) };
@@ -105,6 +114,16 @@ pub fn run(options: Options) -> anyhow::Result<()> {
     }
     for reason in &sandbox.missing {
         warn!("OS sandbox: {reason}");
+    }
+    if options.cache.is_none() {
+        // Yapfast always names its cache; one that is missing means the helper
+        // was started some other way, and the sandbox may not let it write the
+        // default under the temporary folder.
+        warn!(
+            cache = %cache.display(),
+            arguments = ?std::env::args().skip(1).collect::<Vec<_>>(),
+            "no --cache was given, so the compile cache is the temporary folder's"
+        );
     }
     let backend =
         ExtismBackend::new(&cache, pipe.reports()).context("starting the WebAssembly runtime")?;

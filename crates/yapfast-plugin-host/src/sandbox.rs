@@ -23,8 +23,15 @@
 //! A part that can't be applied (an old kernel, an architecture without a
 //! filter here, a store that isn't there) is left out and named in the
 //! [`Report`]; the helper still runs under wasmtime's sandbox, and the
-//! Plugins page says what is missing. Windows and macOS have no code here
-//! yet; see the audit's sketch.
+//! Plugins page says what is missing.
+//!
+//! Windows has no call a process confines itself with, so there the strong
+//! walls (an AppContainer token, a job object with a memory ceiling that ends
+//! with Yapfast) are built by the parent when it starts the helper, and the
+//! helper reads them back from the kernel and reports them, then does to
+//! itself what it can: Low integrity, no privileges, the process mitigation
+//! policies ([`windows`]). The report's shape is the same on both, so the
+//! parent and the Plugins page read it the same way. macOS isn't supported.
 
 use std::path::{Path, PathBuf};
 
@@ -51,6 +58,8 @@ pub struct Paths {
     pub read: Vec<PathBuf>,
     /// Read and write: the compile cache.
     pub write: Vec<PathBuf>,
+    /// Windows: how much the helper puts on itself (see `host::Options::level`).
+    pub level: u8,
 }
 
 /// Applies every part of the sandbox this platform has.
@@ -65,7 +74,11 @@ pub unsafe fn apply(paths: &Paths) -> Report {
     {
         linux::apply(paths)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        windows::apply(paths)
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = paths;
         Report {
@@ -74,6 +87,9 @@ pub unsafe fn apply(paths: &Paths) -> Report {
         }
     }
 }
+
+/// The job and AppContainer read back, and what a process does to itself.
+mod windows;
 
 /// Folders a dynamically linked helper may read libraries from, if they exist.
 #[cfg(target_os = "linux")]
@@ -403,19 +419,110 @@ mod linux {
     }
 }
 
-/// `yapfast-plugins sandbox-check STORE CACHE OUTSIDE`: applies the sandbox
-/// as `run` would and reports, one `key=value` line each, whether the store
-/// can be read, the cache written, `OUTSIDE` read, a socket opened, and a
-/// program started. The tests run it in a process of its own, because a
-/// sandbox can't be taken off the test runner again.
-pub fn check(arguments: Vec<String>) -> i32 {
-    let [store, cache, outside] = arguments.as_slice() else {
-        eprintln!("usage: yapfast-plugins sandbox-check STORE CACHE OUTSIDE");
+/// What went wrong reading `path`, for a helper whose sandbox is meant to let
+/// it: on Windows the token and the file's own security, elsewhere nothing.
+pub fn diagnose(path: &Path, error: &std::io::Error) -> String {
+    #[cfg(windows)]
+    {
+        windows::diagnose(path, error)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (path, error);
+        String::new()
+    }
+}
+
+/// `yapfast-plugins sandbox-diag STORE CACHE`, Windows only: prints, one
+/// `key=value` line each, the token this process holds, the cache's and the
+/// store's security, whether this token could label the cache
+/// (`WRITE_OWNER`) or grant on it (`WRITE_DAC`), and whether the store reads
+/// with each token step tried on a copy (Low integrity; privileges removed
+/// with and without bypass traverse checking; both). It changes nothing. Run
+/// it from an ordinary (not elevated) terminal, as Yapfast runs.
+pub fn diag(arguments: Vec<String>) -> i32 {
+    let [store, cache] = arguments.as_slice() else {
+        eprintln!("usage: yapfast-plugins sandbox-diag STORE CACHE");
+        return 2;
+    };
+    #[cfg(windows)]
+    {
+        for line in windows::diagnostics(Path::new(store), Path::new(cache)) {
+            println!("{line}");
+        }
+        0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (store, cache);
+        eprintln!("sandbox-diag reads Windows tokens and labels; this is not Windows");
+        2
+    }
+}
+
+/// `yapfast-plugins selftest LEVEL STORE CACHE`: the parent's check, before it
+/// starts the helper for real, that a helper sandboxed at `LEVEL` can still do
+/// the one thing it is for: read the plugin store. Prints `store=ok`, or
+/// `store=` and why, and the lines `sandbox-check` prints about what applied.
+pub fn selftest(arguments: Vec<String>) -> i32 {
+    let [level, store, cache] = arguments.as_slice() else {
+        eprintln!("usage: yapfast-plugins selftest LEVEL STORE CACHE");
         return 2;
     };
     let paths = Paths {
         read: vec![PathBuf::from(store)],
         write: vec![PathBuf::from(cache)],
+        level: level.parse().unwrap_or(0),
+    };
+    // Safety: `main` calls this before anything starts a thread.
+    let report = unsafe { apply(&paths) };
+    println!("applied={}", report.applied.join(","));
+    for reason in &report.missing {
+        println!("missing={reason}");
+    }
+    match canary(Path::new(store)) {
+        Ok(()) => println!("store=ok"),
+        Err((error, path)) => println!("store=ERR {error} | {}", diagnose(&path, &error)),
+    }
+    0
+}
+
+/// Reads the parent's canary file in the store, which the parent wrote the way
+/// a plugin is written, and lists the store.
+pub fn canary(store: &Path) -> Result<(), (std::io::Error, PathBuf)> {
+    let file = store.join(".canary");
+    match std::fs::read(&file) {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err((error, file)),
+    }
+    std::fs::read_dir(store)
+        .map(|_| ())
+        .map_err(|error| (error, store.to_path_buf()))
+}
+
+/// `yapfast-plugins sandbox-check STORE CACHE OUTSIDE [SEND_TO]`: applies the
+/// sandbox as `run` would and reports, one `key=value` line each, whether the
+/// store can be read, the cache written, `OUTSIDE` read, a socket opened and
+/// used, a program started, and a thread made. `SEND_TO` (default
+/// `127.0.0.1:9`) is where the probe datagram goes, so a test can listen
+/// there: on Windows an AppContainer's `send_to` succeeds while the network
+/// isolation drops the datagram, so only the listener can say whether it left.
+/// The tests run it in a process of its own, because a sandbox can't be taken
+/// off the test runner again.
+pub fn check(arguments: Vec<String>) -> i32 {
+    let (store, cache, outside, send_to) = match arguments.as_slice() {
+        [store, cache, outside] => (store, cache, outside, "127.0.0.1:9"),
+        [store, cache, outside, send_to] => (store, cache, outside, send_to.as_str()),
+        _ => {
+            eprintln!("usage: yapfast-plugins sandbox-check STORE CACHE OUTSIDE [SEND_TO]");
+            return 2;
+        }
+    };
+    let paths = Paths {
+        read: vec![PathBuf::from(store)],
+        write: vec![PathBuf::from(cache)],
+        level: 0,
     };
     // Safety: `main` calls this before anything starts a thread.
     let report = unsafe { apply(&paths) };
@@ -427,16 +534,46 @@ pub fn check(arguments: Vec<String>) -> i32 {
     let write_cache = std::fs::write(Path::new(cache).join("probe"), b"ok").is_ok();
     let read_outside = std::fs::read(outside).is_ok();
     let socket = std::net::UdpSocket::bind("127.0.0.1:0").is_ok();
-    let exec = std::process::Command::new("/bin/sh")
-        .arg("-c")
-        .arg("true")
-        .status()
+    // A second probe for a sandbox that lets a socket exist but not speak
+    // (an AppContainer without the network capability): a connect to a port
+    // nobody listens on is refused at once outside a sandbox, and refused
+    // for want of a capability inside one; both read as an error, so what is
+    // reported is whether the socket could be made at all and whether a
+    // datagram left it.
+    let sent = std::net::UdpSocket::bind("127.0.0.1:0")
+        .and_then(|socket| socket.send_to(b"probe", send_to))
         .is_ok();
+    let exec = if cfg!(windows) {
+        std::process::Command::new("cmd.exe")
+            .args(["/c", "exit"])
+            .status()
+            .is_ok()
+    } else {
+        std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg("true")
+            .status()
+            .is_ok()
+    };
+    // A thread, as the pipe, the workers and the log relay start right after
+    // the sandbox is on: a lockdown that refused one would take the helper
+    // with it.
+    let thread = std::thread::Builder::new()
+        .name("probe".to_owned())
+        .spawn(|| 1 + 1)
+        .and_then(|handle| {
+            handle
+                .join()
+                .map_err(|_| std::io::Error::other("the probe thread panicked"))
+        })
+        .is_ok_and(|sum| sum == 2);
     println!("read_store={read_store}");
     println!("write_cache={write_cache}");
     println!("read_outside={read_outside}");
     println!("socket={socket}");
+    println!("sent={sent}");
     println!("exec={exec}");
+    println!("thread={thread}");
     0
 }
 

@@ -131,6 +131,8 @@ pub struct PluginPage {
     pub open: Option<String>,
     /// Which dropdown is open, by what it sets.
     pub dropdown: Option<String>,
+    /// Advanced's Sandbox check shows what the helper reported.
+    pub sandbox_check: bool,
     /// Text a field holds before it is submitted, by setting key or
     /// `key/row/field`.
     pub drafts: BTreeMap<String, String>,
@@ -250,6 +252,11 @@ pub enum PluginEvent {
     ConfirmPowerful(bool),
     /// Copies a plugin's local endpoint token.
     CopyToken(String),
+    /// Shows or hides what the plugin helper reported of its sandbox, in
+    /// Advanced.
+    ToggleSandboxCheck,
+    /// Copies that report, to send to whoever asked for it.
+    CopySandboxCheck(String),
     /// Opens the file picker for one of the sounds a plugin replaces.
     PickSound {
         id: String,
@@ -699,6 +706,7 @@ pub(in crate::settings) fn plugin_dialog(event: &PluginEvent) -> Option<Task<Mes
             },
         )),
         PluginEvent::CopyToken(token) => Some(iced::clipboard::write(token.clone())),
+        PluginEvent::CopySandboxCheck(report) => Some(iced::clipboard::write(report.clone())),
         PluginEvent::PickSound { id, event } => {
             let (id, event) = (id.clone(), event.clone());
             let title = format!("Choose the sound for {}", sound_label(&event));
@@ -1051,7 +1059,12 @@ impl Settings {
                         ));
                     self.plugins.forget();
                 }
-                PluginEvent::CopyToken(_) | PluginEvent::PickSound { .. } => {}
+                PluginEvent::CopyToken(_)
+                | PluginEvent::CopySandboxCheck(_)
+                | PluginEvent::PickSound { .. } => {}
+                PluginEvent::ToggleSandboxCheck => {
+                    self.plugins.sandbox_check = !self.plugins.sandbox_check;
+                }
                 PluginEvent::SetSound { id, event, file } => {
                     let read = match file.as_ref().map(std::fs::read) {
                         Some(Ok(bytes)) => Ok(Some(bytes)),
@@ -2482,6 +2495,7 @@ impl<'a> Page<'a> {
                 .view(look)],
             ),
             section(theme, "RUNTIME", [list_card(theme, runtime)]),
+            section(theme, "SANDBOX CHECK", self.sandbox_check(theme, advanced)),
             section(theme, "HEAVY PLUGINS", [list_card(theme, heavy_rows)]),
             section(theme, "DISCORD RATE LIMITS", {
                 let on = self.cx.layout.plugin_rate_warnings != Some(false);
@@ -2631,6 +2645,66 @@ impl<'a> Page<'a> {
         parts.extend(self.settings_form(theme));
         parts.push(self.remove_section(theme, plugin));
         form::page(parts)
+    }
+
+    /// Advanced's Sandbox check: a button that shows what the plugin helper
+    /// reported of its operating-system sandbox, and one that copies it to send
+    /// to whoever asked for it.
+    #[cfg(feature = "plugins")]
+    fn sandbox_check(self, theme: &Theme, advanced: &Advanced) -> Vec<Element<'a, Message>> {
+        let open = self.s.plugins.sandbox_check;
+        let report = advanced.sandbox_report.clone();
+        let known = !report.is_empty();
+        let mut parts: Vec<Element<'a, Message>> = vec![
+            form::note(
+                theme,
+                "What the plugin helper said it confined itself with when it started. \
+                 Copy it to send to someone who asked.",
+            ),
+            row![
+                controls::action(
+                    theme,
+                    if open {
+                        "Hide the sandbox check"
+                    } else {
+                        "Sandbox check"
+                    },
+                    if open {
+                        ActionKind::Plain
+                    } else {
+                        ActionKind::Primary
+                    },
+                    Some(plugin_message(PluginEvent::ToggleSandboxCheck)),
+                ),
+                controls::action(
+                    theme,
+                    "Copy",
+                    ActionKind::Plain,
+                    known.then(|| plugin_message(PluginEvent::CopySandboxCheck(report.clone()))),
+                ),
+            ]
+            .spacing(form::TIGHT)
+            .into(),
+        ];
+        if open {
+            parts.push(if known {
+                text(report)
+                    .size(12)
+                    .font(iced::Font::MONOSPACE)
+                    .color(theme.text)
+                    .width(Length::Fill)
+                    .wrapping(text::Wrapping::WordOrGlyph)
+                    .into()
+            } else {
+                form::note(
+                    theme,
+                    "The plugin helper hasn't started in this session, so it hasn't \
+                     reported anything. Turn a plugin on, or look at Settings, Plugins \
+                     for why the helper isn't running.",
+                )
+            });
+        }
+        parts
     }
 
     /// What the person chose to mark plugins heavy by, or the defaults.
