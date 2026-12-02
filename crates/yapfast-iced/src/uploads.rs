@@ -456,7 +456,7 @@ fn drop_place(ctx: crate::ctx::Ctx<'_>) -> Place {
 
 /// Inserts dropped links using the same editor action as pasting text.
 pub fn drop_links(app: &mut App, links: String) -> Task<Message> {
-    let _ = update(app, Event::Left);
+    drop(update(app, Event::Left));
     let state = app.client.state();
     let which = match drop_place(app.ctx()) {
         Place::Aside

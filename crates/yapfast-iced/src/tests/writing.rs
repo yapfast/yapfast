@@ -33,9 +33,11 @@ fn dropped_website_link_uses_the_draft_caret_without_sending() {
         "See  for details".into(),
         4,
     );
-    let _ = app.update(Message::Shell(Event::Heard(Heard::Drag(Drag::Links(
-        "https://example.org".into(),
-    )))));
+    drop(
+        app.update(Message::Shell(Event::Heard(Heard::Drag(Drag::Links(
+            "https://example.org".into(),
+        ))))),
+    );
 
     assert_eq!(
         app.client.state().draft(),
