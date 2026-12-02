@@ -323,6 +323,16 @@ pub mod method {
     /// Decodes a sound once and names it, so `audio.play` plays it by name
     /// with no bytes: `audio.play`.
     pub const AUDIO_LOAD: &str = "audio.load";
+    /// Moves typing into or out of the composer of the room in split view.
+    /// Behind a click.
+    pub const UI_FOCUS_BESIDE: &str = "ui.focus_beside";
+    /// A dot by the name of the room in split view: `channels.decorate`.
+    pub const UI_MARK_BESIDE: &str = "ui.mark_beside";
+    /// Folds the channel list and the member list to a sliver that unrolls
+    /// under the pointer, while the plugin runs: `ui.modify`.
+    pub const UI_FOLD_PANES: &str = "ui.fold_panes";
+    /// Pins a folded pane open, or unpins it: `ui.modify`, behind a click.
+    pub const UI_PIN_PANE: &str = "ui.pin_pane";
 
     /// Every name above, in the order they are declared.
     ///
@@ -331,7 +341,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 189] = [
+    pub const ALL: [&str; 193] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -521,6 +531,10 @@ pub mod method {
         SOUNDS_REPLACE,
         SOUNDS_CLEAR,
         AUDIO_LOAD,
+        UI_FOCUS_BESIDE,
+        UI_MARK_BESIDE,
+        UI_FOLD_PANES,
+        UI_PIN_PANE,
     ];
 
     /// The Spotify calls, which share one capability.

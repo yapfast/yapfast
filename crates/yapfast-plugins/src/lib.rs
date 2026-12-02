@@ -130,6 +130,13 @@ pub enum Input {
         room: String,
         click: String,
     },
+    /// Dragged a channel, thread or DM row of the sidebar onto a drop zone
+    /// the plugin's manifest takes (`row_drags`), and let go there.
+    RowDrop {
+        plugin: String,
+        room: String,
+        zone: String,
+    },
     /// Clicked, closed, dragged or added a tab of the plugin's strip
     /// (`ui.set_tabs`), or a bookmark under it.
     Tab { plugin: String, act: TabAct },

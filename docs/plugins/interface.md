@@ -336,7 +336,7 @@ is on it, as a list row's Remove), `link` (the accent's words) or `success`. A
 A button may name one of Yapfast's own icons in `icon` — `previous`, `play`,
 `shuffle`, `repeat`, `repeat-one`,
 `pause`, `next`, `stop`, `volume`, `volume-off`, `music`, `star`, `bell`,
-`pin`, `link`, `download`, `refresh`, `search`, `settings`, `inbox`, `users`, `user`, `message`, `image`, `clock`, `eye`, `eye-off`, `shield`, `file`, `sticker`, `gif`, `trash`, `copy`, `pencil`, `plus`, `check`, `close`, `mic`, `hash`, `palette`, `history`, `ban`, `at`, `calendar`, `globe`, `smile`, `forward`, `bell-off`, `pin-off`, `folder`, `headphones`, `mic-off`, `crown`, `gamepad`, `platform-desktop`, `platform-web`, `platform-mobile`, `platform-console`, `platform-vr`, `lock`, `reply`, `translate`, `bold`, `italic`, `strikethrough`, `code`, `pencil-off`, `text-case`, `bot`, `sparkles`, `chevron-left`, `chevron-right`, `id`, `external` or `chain` — and is drawn as
+`pin`, `link`, `download`, `refresh`, `search`, `settings`, `inbox`, `users`, `user`, `message`, `image`, `clock`, `eye`, `eye-off`, `shield`, `file`, `sticker`, `gif`, `trash`, `copy`, `pencil`, `plus`, `check`, `close`, `mic`, `hash`, `palette`, `history`, `ban`, `at`, `calendar`, `globe`, `smile`, `forward`, `bell-off`, `pin-off`, `folder`, `headphones`, `mic-off`, `crown`, `gamepad`, `platform-desktop`, `platform-web`, `platform-mobile`, `platform-console`, `platform-vr`, `lock`, `reply`, `translate`, `bold`, `italic`, `strikethrough`, `code`, `pencil-off`, `text-case`, `bot`, `sparkles`, `chevron-left`, `chevron-right`, `id`, `external`, `chain` or `arrows-left-right` — and is drawn as
 an icon button with its `text` as what the tooltip and a screen reader say, so
 it looks like the buttons beside it (28 px, or `width` across with a glyph
 three quarters of that; `selected` draws its glyph in its tone, the accent's
@@ -1038,6 +1038,65 @@ so a plugin that closes other folders as one opens, or opens a server's
 folder as the server opens (BetterFolders), does it with the rail's own
 state. A folder the rail doesn't have is refused.
 
+### The pane beside the conversation
+
+A room a plugin shows in split view (`ui.open_beside`) is the panel a
+thread opens in, and it stays beside the friends list and a call too, as the
+owner's split view does. It keeps a width of its own (`split_width` in
+layout.json), half the room beside the sidebar until its edge is dragged, and
+a double click on the edge takes it back to half. Its head draws the
+`aside.header` slot's buttons before its own More, Open in full view and
+Close. `ui.mark_beside`, with `channels.decorate`, puts an 8 px dot in the
+text's ink by its name (`thread::aside_view`) while any plugin asks for one.
+`ui.focus_beside` moves typing between its composer and the conversation's
+(`thread::plugin_focus`, which takes the ask once as the window syncs), and
+the window tells the core where typing is as it moves (`Action::BesideFocus`,
+`thread::tell_beside_focus`), which plugins hear as `beside_focus`.
+
+A manifest's keybind may say `"scope": "window"`: its keys are left out of
+the desktop's watcher and heard only while Yapfast's window has the keys
+(`keybinds::window_keys`), and with `"when": { "beside": "split" }` only while
+a room shows in split view, so keys every app uses (`Ctrl+Tab`, `Ctrl+W`) are
+safe defaults. The window listens for keys only while one of them may run.
+
+A manifest's `row_drags: ["beside"]`, with `channels.decorate`, arms a drag
+on the sidebar's channel, thread and DM rows (`row_drag.rs`, from the owner's
+split_drag): once the pointer has moved 8 px with the button down, a faint
+copy of the row follows it and the conversation's right half shows a drop
+zone with left and right arrows, lit while the pointer is over it, in the
+theme's accent. Let go there and the plugin hears `row_drop { room, zone:
+"beside" }`, its gesture; let go elsewhere or press Escape and nothing
+happens. A channel dragged to rearrange the list shows the same zone once the
+pointer leaves the list. The window follows the pointer only while a drag is
+armed, and the first enabled plugin that names the zone takes it.
+
+### Folding panes
+
+`ui.fold_panes`, with `ui.modify`, folds the channel list and the member list
+as the owner's folding panels did (`pane_fold.rs`). Folded, the channel list
+is a sliver beside the rail (`sidebar/fold.rs`): each row keeps its place and
+its icon, an unread channel's bright with the rail's notch at the edge and its
+mentions counted on the icon's corner, a DM's picture at 24 px with its
+status dot, up to three faces of who's in a voice channel under its icon and
+then "+N" (a red dot on anyone sharing a screen, and by "+N" for someone
+further down), and the open server's icon, or the logo on the DM home, where
+the header was; headings and the filter go. The member list is its column of
+faces, the theme's collapsed strip (`members.rs` `collapsed_view`). The
+pointer resting on a sliver unrolls the pane after `open_ms`, over the chat
+with the theme's raised shadow (`over`, `shadow`), its rows keeping their
+width as it slides out over `animate_ms`; the channel list stays open while
+the pointer goes back over the rail, and either folds `close_ms` after the
+pointer leaves. Its foot (the account, the call's dock) folds with the
+channel list and comes back under it unrolled. A pin at the top of each,
+while it's unrolled or pinned, keeps it open and taking its room; plugins
+hear `pane_fold` as it unrolls, folds, is pinned or unpinned, and
+`ui.pin_pane` pins it from a keybind. The window reports what the theme keeps
+from folding (`Action::FixedPanes`), which the call's answer names. A plugin
+turning off, or its look turned off on its page, unfolds both.
+
+`ui.hide_parts` takes `members` too: the member list pane goes, its header
+button staying.
+
 ## Slots
 
 [`plugins/slots.rs`](../../crates/yapfast-plugins/src/slots.rs) keeps what
@@ -1063,6 +1122,7 @@ count of changes moved, and only the message rows whose decorations changed.
 | Voice panel | `voice.panel` | In the voice panel over the account while in a call, on a line under Yapfast's buttons | 3 buttons | 4 | 64 |
 | Account panel | `account.panel` | Over the account at the sidebar's foot, always shown, in or out of a call: on the voice panel's ground, 12 px in with a line under it, as Vencord's players there, the plugin named in a tooltip beside it: a small player, a status, buttons | Any widget | 2 | 64 |
 | Side panel | `aside` | Beside the conversation, where a thread or the member list shows, as wide as the thread's panel and on its ground and edge (so a theme and the see-through window colour it the same): a head with the drawing's first row when that is a title or heading (else the plugin's name) and Close, whose tooltip names the plugin, over the drawing, which scrolls. Yapfast's search, a thread and a room beside come first; closing it sends `dismissed`. Its widgets' subject is the open conversation | Any widget | 1 | 256 |
+| Beside header | `aside.header` | In the head of the pane beside the conversation while it shows a room in split view (`ui.open_beside`), after the room's name and before the pane's own More, Open in full view and Close, an icon button drawn as theirs (`look.icon_button`, its tooltip under it; the text's ink while `selected`), words as a ghost button; its widgets' subject is that room, so Swap sides (`arrows-left-right`) acts on it. Not drawn over a thread | 3 buttons | 2 | 64 |
 | Add Friend | `friends.add` | On the friends list's Add Friend page, under the username's box, as Discord's own sections there: a line over each, its title (the drawing's first row when that is a title, heading or caption alone, else the plugin's name) in the page's heading ink, over the drawing; the page scrolls once they outgrow it. Its widgets' subject is empty | Any widget | 4 | 256 |
 | Tab strip | `tabs` | Over the conversation's header (or under its composer): the tabs a plugin lists with `ui.set_tabs`, drawn by the window ([the tab strip](#the-tab-strip)); `ui.set_slot` refuses it | Tabs | 1 | — |
 | Column | `rail.column` | Between the rail and the channel list: the folders, servers and items a plugin lists with `ui.set_column`, drawn as the rail's tiles ([the column by the rail](#the-column-by-the-rail)); `ui.set_slot` refuses it | Entries | 1 | — |

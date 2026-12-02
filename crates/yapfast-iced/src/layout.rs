@@ -181,8 +181,21 @@ pub struct Layout {
     /// reads the layout alone, never read from the file.
     #[serde(skip)]
     pub plugin_column_width: f32,
+    /// The panes a plugin folds (`ui.fold_panes`) as the window draws them
+    /// now, kept here for the geometry that reads the layout alone, never
+    /// read from the file.
+    #[serde(skip)]
+    pub folds: crate::pane_fold::Shown,
+    /// A plugin takes rows dragged beside the conversation (`row_drags`),
+    /// so a row's press arms the drag; kept here for the views, never read
+    /// from the file.
+    #[serde(skip)]
+    pub row_drags: bool,
     /// How wide the thread beside the channel was dragged.
     pub aside_width: Option<f32>,
+    /// How wide a room in split view (`ui.open_beside`) was dragged, apart
+    /// from the thread's; none is half the room beside the sidebar.
+    pub split_width: Option<f32>,
     /// How wide the picture in the window's corner was dragged: the stream
     /// watched, this account's screen or a camera.
     pub corner_width: Option<f32>,

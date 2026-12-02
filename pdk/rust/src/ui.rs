@@ -166,6 +166,11 @@ pub fn swap_beside() -> Result<()> {
     Ok(())
 }
 
+/// The slot of icon buttons in the head of a room in split view, before its
+/// More (`ui.set_slot`): at most 3 a plugin, pressed as `widget` with this
+/// slot and the room as the subject. `arrows-left-right` is Swap sides' icon.
+pub const ASIDE_HEADER: &str = "aside.header";
+
 /// A button on a notification: its id, which `clicked` carries back, and
 /// its words.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -473,6 +478,85 @@ pub fn open_folder(folder: &str, open: bool) -> Result<()> {
     call::ok(
         method::UI_OPEN_FOLDER,
         serde_json::json!({ "folder": folder, "open": open }),
+    )?;
+    Ok(())
+}
+
+/// Moves typing to the composer of the room in split view (`"beside"`), the
+/// conversation's (`"main"`) or the other one (`"other"`), as Ctrl+Tab does
+/// in the owner's split view. Needs a recent click or keybind; an error
+/// while no room shows in split view.
+pub fn focus_beside(to: &str) -> Result<()> {
+    call::ok(method::UI_FOCUS_BESIDE, serde_json::json!({ "to": to }))?;
+    Ok(())
+}
+
+/// A dot by the name of the room in split view, or none: `channels.decorate`.
+/// The `beside_focus` event says when typing moves into or out of it.
+pub fn mark_beside(dot: bool) -> Result<()> {
+    call::ok(method::UI_MARK_BESIDE, serde_json::json!({ "dot": dot }))?;
+    Ok(())
+}
+
+/// How one pane folds (`ui.fold_panes`); `None` is the owner's default:
+/// 34 px for the channel list's sliver and 56 for the member list's, 120 ms
+/// before it unrolls, 300 before it folds, over the chat with a shadow, a
+/// 250 ms slide, every sliver mark and the pin.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaneFold {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_ms: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub close_ms: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadow: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub animate_ms: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sliver: Option<FoldSliver>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin_button: Option<bool>,
+    /// It starts pinned: the pin the plugin kept, restored at start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned: Option<bool>,
+}
+
+/// What a folded channel list's sliver shows; `None` is on.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoldSliver {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_icon: Option<bool>,
+}
+
+/// Folds the channel list (`sidebar`) and the member list (`members`) while
+/// the plugin runs, in place of its last ask; `None`s unfold them:
+/// `ui.modify`. The answer names each pane the theme keeps from folding,
+/// with why (`{ "refused": { pane: why } }`), or is `true`.
+pub fn fold_panes(
+    sidebar: Option<&PaneFold>,
+    members: Option<&PaneFold>,
+) -> Result<serde_json::Value> {
+    call::ok(
+        method::UI_FOLD_PANES,
+        serde_json::json!({ "sidebar": sidebar, "members": members }),
+    )
+}
+
+/// Pins a pane this plugin folds open (taking its room), or unpins it:
+/// `ui.modify`, behind a recent click or keybind. The `pane_fold` event says
+/// when the person pins or unpins it themselves.
+pub fn pin_pane(pane: &str, pinned: bool) -> Result<()> {
+    call::ok(
+        method::UI_PIN_PANE,
+        serde_json::json!({ "pane": pane, "pinned": pinned }),
     )?;
     Ok(())
 }

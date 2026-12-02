@@ -218,6 +218,10 @@ pub(super) async fn run(discord: &Discord, call: MoreCall) -> HostReturn {
         // The application answers these itself, at once.
         MoreCall::AudioPlayBuiltin(_)
         | MoreCall::VoiceSoundboardPlay(_)
+        | MoreCall::UiPinPane(_)
+        | MoreCall::UiFoldPanes(_)
+        | MoreCall::UiMarkBeside(_)
+        | MoreCall::UiFocusBeside(_)
         | MoreCall::UiOpenFolder(_)
         | MoreCall::UiClearColumn(_)
         | MoreCall::UiSetColumn(_)

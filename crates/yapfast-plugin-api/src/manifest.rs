@@ -915,11 +915,21 @@ pub struct PluginManifest {
     /// plain click always opens the room.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub row_clicks: Vec<String>,
+    /// Where a channel, thread or DM row of the sidebar may be dragged for
+    /// it, each one of [`ROW_DRAGS`]: `channels.decorate`. The window draws
+    /// the drag and the drop zone, and a row let go there reaches the plugin
+    /// as `row_drop { room, zone }`, the person's gesture.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub row_drags: Vec<String>,
 }
 
 /// The clicks on a sidebar row a plugin may take: with Ctrl (Cmd on a Mac),
 /// Shift, Alt, Ctrl and Shift together, or the middle button.
 pub const ROW_CLICKS: [&str; 5] = ["ctrl", "shift", "alt", "ctrl+shift", "middle"];
+
+/// Where a sidebar row may be dragged for a plugin: onto the conversation's
+/// right half, beside it.
+pub const ROW_DRAGS: [&str; 1] = ["beside"];
 
 impl PluginManifest {
     /// Reads a manifest from its JSON text, refusing one newer than this build.
@@ -1046,6 +1056,16 @@ impl PluginManifest {
         if !self.row_clicks.is_empty() && !self.permissions.allows(Capability::ChannelsDecorate) {
             return Err(unpaired("row_clicks", "channels.decorate"));
         }
+        if !self.row_drags.is_empty() && !self.permissions.allows(Capability::ChannelsDecorate) {
+            return Err(unpaired("row_drags", "channels.decorate"));
+        }
+        for (at, zone) in self.row_drags.iter().enumerate() {
+            if !ROW_DRAGS.contains(&zone.as_str()) || self.row_drags[..at].contains(zone) {
+                return Err(ManifestError::Name {
+                    field: "a row drag's zone, beside,",
+                });
+            }
+        }
         for (at, click) in self.row_clicks.iter().enumerate() {
             if !ROW_CLICKS.contains(&click.as_str()) || self.row_clicks[..at].contains(click) {
                 return Err(ManifestError::Name {
@@ -1078,6 +1098,33 @@ impl PluginManifest {
                           one key, and a key that types needs Ctrl, Alt or Super"
                         .to_owned(),
                 });
+            }
+            if keybind
+                .scope
+                .as_deref()
+                .is_some_and(|scope| !crate::account::KEYBIND_SCOPES.contains(&scope))
+            {
+                return Err(ManifestError::Name {
+                    field: "keybinds[].scope, global or window,",
+                });
+            }
+            if let Some(when) = &keybind.when {
+                if !keybind.in_window() {
+                    return Err(ManifestError::Text {
+                        field: "keybinds[].when",
+                        why: "says when a window keybind works, so it needs \"scope\": \"window\""
+                            .to_owned(),
+                    });
+                }
+                if when
+                    .beside
+                    .as_deref()
+                    .is_some_and(|beside| !crate::account::KEYBIND_BESIDE.contains(&beside))
+                {
+                    return Err(ManifestError::Name {
+                        field: "keybinds[].when.beside, split,",
+                    });
+                }
             }
         }
         if !self.oauth.is_empty() && !self.permissions.allows(Capability::OAuthLogin) {

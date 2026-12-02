@@ -23,6 +23,7 @@ use crate::{
 
 mod channels;
 mod dms;
+mod fold;
 mod rows;
 mod top;
 pub mod tree;
@@ -69,6 +70,16 @@ pub struct Sidebar {
 /// The sidebar beside the rail.
 pub fn view<'a>(sidebar: &'a Sidebar, cx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     View { s: sidebar, cx }.sidebar_view()
+}
+
+/// The sidebar folded to a sliver by a plugin (`ui.fold_panes`): each row's
+/// icon at its place, the pointer on it unrolling the list.
+pub fn sliver_view<'a>(
+    sidebar: &'a Sidebar,
+    cx: crate::ctx::Ctx<'a>,
+    fold: &'a crate::pane_fold::PaneFold,
+) -> Element<'a, Message> {
+    View { s: sidebar, cx }.sliver_view(fold)
 }
 
 /// A theme's server tree, in the sidebar under its header.

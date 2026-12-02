@@ -44,7 +44,7 @@ pub const COLUMNS: usize = 8;
 
 /// The icons a button may name, which Yapfast draws from its own set so a
 /// plugin's button looks like the ones beside it.
-pub const ICONS: [&str; 75] = [
+pub const ICONS: [&str; 76] = [
     "previous",
     "play",
     "shuffle",
@@ -120,6 +120,7 @@ pub const ICONS: [&str; 75] = [
     "id",
     "external",
     "chain",
+    "arrows-left-right",
 ];
 
 /// The most characters a tooltip says.
@@ -318,10 +319,13 @@ pub enum Part {
     Sidebar,
     Header,
     AccountPanel,
+    /// The member list beside the conversation; its header button stays,
+    /// and does nothing while it's hidden.
+    Members,
 }
 
 impl Part {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::SidebarBanner,
         Self::TimelineTyping,
         Self::MessageReply,
@@ -337,6 +341,7 @@ impl Part {
         Self::Sidebar,
         Self::Header,
         Self::AccountPanel,
+        Self::Members,
     ];
 
     pub const fn id(self) -> &'static str {
@@ -356,6 +361,7 @@ impl Part {
             Self::Sidebar => "sidebar",
             Self::Header => "header",
             Self::AccountPanel => "account.panel",
+            Self::Members => "members",
         }
     }
 
@@ -381,6 +387,7 @@ impl Part {
             Self::Sidebar => "the channel list",
             Self::Header => "the conversation's header",
             Self::AccountPanel => "the account panel",
+            Self::Members => "the member list",
         }
     }
 

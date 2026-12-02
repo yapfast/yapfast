@@ -5760,6 +5760,10 @@ pub struct PluginAlert {
     /// Its buttons, by id and words, as the system draws them; a press hands
     /// the plugin `clicked` with the button's id.
     pub buttons: Vec<(String, String)>,
+    /// It is Yapfast's own notification about a message, carrying a gating
+    /// plugin's buttons (`notification_pre_show`): a click on it opens its
+    /// room as Yapfast's own does, and only a button's press is the plugin's.
+    pub own: bool,
 }
 
 /// What woke the actor. Each network's own events are handled by its module.

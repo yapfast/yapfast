@@ -771,6 +771,46 @@ pub struct KeybindDecl {
     /// keybind has them; the person changes or removes them as any keybind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<String>,
+    /// Where its keys work, one of [`KEYBIND_SCOPES`]: `global` (left out)
+    /// wherever the desktop lets Yapfast watch keys, as any keybind; `window`
+    /// only while Yapfast's own window has the keys, so keys every app uses,
+    /// such as `Ctrl+Tab` and `Ctrl+W`, are safe to suggest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    /// With `scope: "window"`, when the keys work; out of it, they type as
+    /// they would.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<KeybindWhen>,
+}
+
+/// Where a keybind's keys work: `global` or `window`.
+pub const KEYBIND_SCOPES: [&str; 2] = ["global", "window"];
+
+/// When a window keybind's keys work, each left out for any time.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeybindWhen {
+    /// `split`: only while a room shows in split view beside the
+    /// conversation (`ui.open_beside`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beside: Option<String>,
+}
+
+/// What [`KeybindWhen::beside`] may name.
+pub const KEYBIND_BESIDE: [&str; 1] = ["split"];
+
+impl KeybindDecl {
+    /// Its keys work only in Yapfast's window.
+    pub fn in_window(&self) -> bool {
+        self.scope.as_deref() == Some("window")
+    }
+
+    /// Its keys work only while a room shows in split view.
+    pub fn when_split(&self) -> bool {
+        self.when
+            .as_ref()
+            .is_some_and(|when| when.beside.as_deref() == Some("split"))
+    }
 }
 
 #[cfg(test)]

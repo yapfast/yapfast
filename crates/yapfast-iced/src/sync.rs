@@ -506,6 +506,13 @@ impl App {
         tasks.push(self.plugins_outbox());
         #[cfg(feature = "plugins")]
         crate::plugin_slots::follow(self);
+        // Whether rows arm a drag for a plugin (`row_drags`), and the panes
+        // plugins fold, as asked and as the pointer left them.
+        self.layout.row_drags = crate::row_drag::drags(self);
+        crate::pane_fold::show(self);
+        #[cfg(feature = "plugins")]
+        tasks.push(crate::thread::plugin_focus(self));
+        crate::thread::tell_beside_focus(self);
         #[cfg(feature = "plugins")]
         tasks.push(crate::keybinds::plugin_defaults(self));
         #[cfg(feature = "plugins")]

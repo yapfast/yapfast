@@ -75,14 +75,39 @@ pub struct Roster {
 
 /// The member list beside the conversation, while it shows.
 pub fn view<'a>(roster: &'a Roster, cx: Ctx<'a>) -> Element<'a, Message> {
-    View { s: roster, cx }.members_view()
+    let shown = View {
+        s: roster,
+        cx,
+        full: false,
+    }
+    .members_view();
+    // A plugin's folded list, pinned or unrolled into its room: its pin.
+    match cx.layout.folds.members.as_ref() {
+        Some(fold) if fold.pin_button && (fold.pinned || (fold.open && !fold.over)) => {
+            crate::pane_fold::with_pin(cx, shown, crate::pane_fold::Pane::Members, fold.pinned)
+        }
+        _ => shown,
+    }
 }
 
-/// The member list's view: the roster and the view context.
+/// The whole member list, unrolled over the chat while a plugin folds it
+/// (`ui.fold_panes`), as the window lays it over the conversation.
+pub fn unrolled_view<'a>(roster: &'a Roster, cx: Ctx<'a>) -> Element<'a, Message> {
+    View {
+        s: roster,
+        cx,
+        full: true,
+    }
+    .members_view()
+}
+
+/// The member list's view: the roster and the view context, and whether it
+/// is the whole list a plugin's fold unrolled over the chat.
 #[derive(Clone, Copy)]
 struct View<'a> {
     s: &'a Roster,
     cx: Ctx<'a>,
+    full: bool,
 }
 
 enum GridLine<'a> {
@@ -210,10 +235,15 @@ fn strip_range(scroll: &Scroll, count: usize) -> (usize, usize) {
 pub fn lines_shown(app: &App) -> Vec<&MemberLine> {
     let lines = &app.roster.lines;
     let package = app.themes.package_layout(&app.theme.id);
-    if package.and_then(|layout| layout.members)
-        == Some(yapfast_core::themes::layout::MembersSide::Collapsed)
-        && !app.roster.collapsed_open
-    {
+    let strip = match app.layout.folds.members.as_ref() {
+        Some(fold) => fold.folded(),
+        None => {
+            package.and_then(|layout| layout.members)
+                == Some(yapfast_core::themes::layout::MembersSide::Collapsed)
+                && !app.roster.collapsed_open
+        }
+    };
+    if strip {
         let members: Vec<&MemberLine> = lines
             .iter()
             .filter(|line| matches!(line, MemberLine::Member(_)))
@@ -312,6 +342,11 @@ pub fn width(layout: &crate::layout::Layout, theme: &crate::theme::Theme) -> f32
 }
 
 pub fn docked_width(app: &App) -> f32 {
+    // A plugin's fold: its column of faces, unless pinned or unrolled into
+    // its room.
+    if let Some(fold) = app.layout.folds.members.as_ref() {
+        return fold.docked(width(&app.layout, &app.theme));
+    }
     let collapsed = app
         .themes
         .package_layout(&app.theme.id)
@@ -687,6 +722,19 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             // Hidden, the list lets its lines and pictures go.
             Task::batch([app.sync(), app.ask()])
         }
+        // A plugin's fold unrolls and folds after its delays (`pane_fold`).
+        Event::Collapsed(open) if app.layout.folds.members.is_some() => {
+            use crate::pane_fold::{Area, Event, Pane};
+            let fold = crate::pane_fold::update(
+                app,
+                if open {
+                    Event::Enter(Pane::Members, Area::Sliver)
+                } else {
+                    Event::Exit(Pane::Members, Area::Panel)
+                },
+            );
+            Task::batch([fold, app.ask()])
+        }
         Event::Collapsed(open) => {
             app.roster.collapsed_open = open;
             app.ask()
@@ -1047,14 +1095,27 @@ pub fn nameplate<'a>(
 
 impl<'a> View<'a> {
     pub fn members_view(self) -> Element<'a, Message> {
-        let collapsed = self
+        let themed = self
             .cx
             .themes
             .package_layout(&self.cx.look.theme.id)
             .and_then(|layout| layout.members)
             == Some(yapfast_core::themes::layout::MembersSide::Collapsed);
-        if collapsed && !self.s.collapsed_open {
-            return self.collapsed_view();
+        // A plugin's fold (`ui.fold_panes`) in place of the theme's: its
+        // column of faces while folded or while the whole list lies over the
+        // chat, the whole list in its room while unrolled there or pinned.
+        let fold = self.cx.layout.folds.members.as_ref();
+        let collapsed = match fold {
+            Some(fold) => {
+                if !self.full && (fold.folded() || fold.overlays()) {
+                    return self.collapsed_view(fold.width);
+                }
+                !fold.pinned
+            }
+            None => themed,
+        };
+        if fold.is_none() && collapsed && !self.s.collapsed_open {
+            return self.collapsed_view(56.0);
         }
         if self
             .cx
@@ -1345,7 +1406,7 @@ impl<'a> View<'a> {
 
     /// A collapsed member pane is a 56 px strip of avatars. Entering it
     /// opens the ordinary pane over its share; leaving closes it again.
-    fn collapsed_view(self) -> Element<'a, Message> {
+    fn collapsed_view(self, width: f32) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         // Only the faces in view and near it, as the list's rows.
         let members: Vec<&MemberLook> = self
@@ -1407,7 +1468,7 @@ impl<'a> View<'a> {
         let list =
             iced::widget::sensor(list).on_resize(|size| Message::Members(Event::StripSized(size)));
         let panel = container(list)
-            .width(56)
+            .width(width)
             .height(Length::Fill)
             .style(move |_| fill(theme.chat));
         mouse_area(panel)

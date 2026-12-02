@@ -358,6 +358,58 @@ impl SideColumn {
     }
 }
 
+/// A pane of the window a plugin folds (`ui.fold_panes`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FoldPane {
+    /// The channel list beside the rail.
+    Sidebar,
+    /// The member list beside the conversation.
+    Members,
+}
+
+impl FoldPane {
+    pub fn from_id(id: &str) -> Option<Self> {
+        match id {
+            "sidebar" => Some(Self::Sidebar),
+            "members" => Some(Self::Members),
+            _ => None,
+        }
+    }
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Sidebar => "sidebar",
+            Self::Members => "members",
+        }
+    }
+}
+
+/// How a plugin folds one pane (`ui.fold_panes`), checked and filled in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fold {
+    /// The sliver left while it's folded, in px.
+    pub width: f32,
+    /// How long the pointer rests on it before it unrolls, and how long
+    /// after it leaves before it folds, in ms.
+    pub open_ms: u32,
+    pub close_ms: u32,
+    /// Unrolled, it lies over the chat with the theme's shadow; otherwise
+    /// it takes its room.
+    pub over: bool,
+    /// What the channel list's sliver shows.
+    pub unread: bool,
+    pub voice: bool,
+    pub server_icon: bool,
+    /// The pin at the top of the unrolled pane.
+    pub pin_button: bool,
+    /// Unrolled over the chat, it casts the theme's shadow on it.
+    pub shadow: bool,
+    /// How long it takes to unroll or fold, in ms; 0 snaps.
+    pub animate_ms: u32,
+    /// It starts pinned: open and taking its room, as the plugin kept it.
+    pub pinned: bool,
+}
+
 /// One plugin's asks, by its place in the names.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Asked {
@@ -379,6 +431,11 @@ struct Asked {
     tabs: Option<TabStrip>,
     /// Its column by the rail (`ui.set_column`).
     column: Option<SideColumn>,
+    /// The panes it folds (`ui.fold_panes`).
+    fold_sidebar: Option<Fold>,
+    fold_members: Option<Fold>,
+    /// A dot by the name of the room in split view (`ui.mark_beside`).
+    beside_dot: bool,
 }
 
 /// Every plugin's asks.
@@ -390,6 +447,11 @@ pub struct Prefs {
     reveals: Vec<(String, Option<String>)>,
     /// Folders to open or close, for the window to take.
     folder_acts: Vec<(String, bool)>,
+    /// Where typing goes, beside the conversation or in it
+    /// (`ui.focus_beside`), for the window to take.
+    focus_acts: Vec<String>,
+    /// Panes to pin or unpin (`ui.pin_pane`), for the window to take.
+    pin_acts: Vec<(FoldPane, bool)>,
 }
 
 /// One of the things a plugin asks, as it arrives.
@@ -426,6 +488,21 @@ pub enum Pref {
         folder: String,
         open: bool,
     },
+    /// The panes it folds, in place of its last ask; `None`s unfold them.
+    Folds {
+        sidebar: Option<Fold>,
+        members: Option<Fold>,
+    },
+    /// A dot by the name of the room in split view, or none.
+    BesideDot(bool),
+    /// Typing goes beside the conversation (`beside`), into it (`main`) or
+    /// to the other side (`other`): an act the window takes once.
+    FocusBeside(String),
+    /// Pin a folded pane open, or unpin it: an act the window takes once.
+    PinPane {
+        pane: FoldPane,
+        pinned: bool,
+    },
 }
 
 impl Prefs {
@@ -442,6 +519,20 @@ impl Prefs {
         if let Pref::FolderOpen { folder, open } = pref {
             if self.folder_acts.len() < 64 {
                 self.folder_acts.push((folder, open));
+            }
+            self.changes += 1;
+            return true;
+        }
+        if let Pref::FocusBeside(to) = pref {
+            if self.focus_acts.len() < 64 {
+                self.focus_acts.push(to);
+            }
+            self.changes += 1;
+            return true;
+        }
+        if let Pref::PinPane { pane, pinned } = pref {
+            if self.pin_acts.len() < 64 {
+                self.pin_acts.push((pane, pinned));
             }
             self.changes += 1;
             return true;
@@ -506,6 +597,17 @@ impl Prefs {
                 asked.column = column;
                 true
             }
+            Pref::Folds { sidebar, members }
+                if asked.fold_sidebar != sidebar || asked.fold_members != members =>
+            {
+                asked.fold_sidebar = sidebar;
+                asked.fold_members = members;
+                true
+            }
+            Pref::BesideDot(dot) if asked.beside_dot != dot => {
+                asked.beside_dot = dot;
+                true
+            }
             _ => false,
         };
         self.asked.retain(|asked| {
@@ -521,6 +623,9 @@ impl Prefs {
                 || asked.idle.is_some()
                 || asked.tabs.is_some()
                 || asked.column.is_some()
+                || asked.fold_sidebar.is_some()
+                || asked.fold_members.is_some()
+                || asked.beside_dot
         });
         if changed {
             self.changes += 1;
@@ -727,6 +832,40 @@ impl Prefs {
             .iter()
             .filter(|asked| !off.contains(&asked.plugin))
             .find_map(|asked| asked.column.as_ref().map(|column| (asked.plugin, column)))
+    }
+
+    /// How a pane folds: the first plugin not in `off` that folds it, with
+    /// its place in the names.
+    pub fn fold(&self, pane: FoldPane, off: &[usize]) -> Option<(usize, &Fold)> {
+        self.asked
+            .iter()
+            .filter(|asked| !off.contains(&asked.plugin))
+            .find_map(|asked| {
+                match pane {
+                    FoldPane::Sidebar => asked.fold_sidebar.as_ref(),
+                    FoldPane::Members => asked.fold_members.as_ref(),
+                }
+                .map(|fold| (asked.plugin, fold))
+            })
+    }
+
+    /// Whether a plugin not in `off` puts a dot by the room in split view.
+    pub fn beside_dot(&self, off: &[usize]) -> bool {
+        self.asked
+            .iter()
+            .any(|asked| asked.beside_dot && !off.contains(&asked.plugin))
+    }
+
+    /// Where plugins asked typing to go since the window last took it
+    /// (`ui.focus_beside`), in order.
+    pub fn take_focus_acts(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.focus_acts)
+    }
+
+    /// The panes plugins asked to pin or unpin since the window last took
+    /// them (`ui.pin_pane`), in order.
+    pub fn take_pin_acts(&mut self) -> Vec<(FoldPane, bool)> {
+        std::mem::take(&mut self.pin_acts)
     }
 
     /// The folders plugins asked to open or close since the window last took

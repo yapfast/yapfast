@@ -172,7 +172,7 @@ kinds of trigger are read:
 
 The event kinds are `message_create`, `message_update`, `message_delete`,
 `reaction_add`, `reaction_remove`, `room_selected`, `voice_state`, `app_focus`,
-`account_ready`, `spotify_state`, `folder_toggle`, `call_incoming`, `reply_start`, and the opt-in coalesced ones, `typing`,
+`account_ready`, `spotify_state`, `pane_fold`, `beside_focus`, `folder_toggle`, `call_incoming`, `reply_start`, and the opt-in coalesced ones, `typing`,
 `account_ready`, `spotify_state`, `privacy_change`, `reply_start`, and the opt-in coalesced ones, `typing`,
 `account_ready`, `spotify_state`, `idle_change`, `call_incoming`, `reply_start`, and the opt-in coalesced ones, `typing`,
 `presence`, `speaking`, `member_join`, `member_leave` and `profile_open`. A plugin that holds `messages.intercept` is activated at startup
@@ -330,7 +330,21 @@ key that types needs `Ctrl`, `Alt` or `Super` with it, since keybinds work in
 every app. When the plugin is first on, Yapfast binds the action to them as a
 keybind of the page's own, which the person changes, turns off or removes as
 any other; it isn't bound again once removed, and keys another keybind or push
-to talk has are left for the person to choose. `sounds`, with `sounds.replace`,
+to talk has are left for the person to choose.
+
+```json
+"keybinds": [{ "action": "other_side", "label": "Move typing to the other side",
+  "default": "Ctrl+Tab", "scope": "window", "when": { "beside": "split" } }]
+```
+
+`scope` says where its keys work: `global` (left out) wherever the desktop
+lets Yapfast watch keys, as above, or `window`, only while Yapfast's own window
+has the keys: the desktop's watcher never has them, and anywhere else they type
+as they would, so keys every app uses (`Ctrl+Tab`, `Ctrl+W`) are safe to
+suggest. A window keybind's `when` narrows it further: `{ "beside": "split" }`
+works only while a room shows in split view (`ui.open_beside`); the window
+listens for keys only while one of them may run, and the binding runs on its
+last key going down with exactly its modifiers held. `sounds`, with `sounds.replace`,
 names one of the manifest's sound `assets` for each of Yapfast's sound events
 it replaces: `join`, `leave`, `mute`, `unmute`, `deafen`, `undeafen`,
 `message`, `mention`, `viewer_join`, `viewer_leave`, `stream_start` and
@@ -354,6 +368,22 @@ and is the person's gesture, so the plugin may answer it with
 `ui.open_beside`, `discord.open_room` or anything else a click allows. When two
 enabled plugins name the same click, the first in the plugin list takes it; a
 plugin turned off where the person is takes none there.
+
+```json
+"row_drags": ["beside"]
+```
+
+`row_drags`, with `channels.decorate`, names where the sidebar's channel,
+thread and DM rows may be dragged for the plugin: `beside`, the
+conversation's right half. While it's enabled, a row's press arms a drag the
+window draws (a faint copy of the row under the pointer once it has moved
+8 px, and a drop zone over the right half, lit while the pointer is on it);
+let go there and the plugin hears `{ "kind": "row_drop", "room": …, "zone":
+"beside" }` at `yf_input`, the person's gesture, so it may answer with
+`ui.open_beside`. Let go anywhere else, or Escape, and nothing happens; a
+plain click still opens the room. A channel dragged to rearrange the list
+hands over to the zone once the pointer leaves the list. The first enabled
+plugin in the plugin list that names a zone takes it.
 
 ## Signing in to a service
 

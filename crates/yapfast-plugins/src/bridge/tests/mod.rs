@@ -54,6 +54,7 @@ mod part_ids;
 mod part_keys;
 mod part_next;
 mod part_perm_holes;
+mod part_panes;
 mod part_privacy;
 mod part_r14b;
 mod part_r18;

@@ -2894,6 +2894,63 @@ mod tests {
         assert_eq!(shown(&app), None);
     }
 
+    /// `ui.open_beside` shows a room beside the friends list too, where
+    /// nothing is selected, and it stays as the friends list opens, as the
+    /// owner's split view does.
+    #[test]
+    fn a_room_shows_beside_the_friends_list() {
+        use crate::plugins::state::AppCall;
+        let mut app = unread_and_a_discord_dm();
+        app.apply(Event::Rooms(crate::chat::RoomIndex {
+            rooms: vec![
+                crate::chat::ChatRoom {
+                    network: crate::network::Network::Discord,
+                    person: Some("7".into()),
+                    ..preview_room("discord:@me:7", "Sam", true, 2)
+                },
+                crate::chat::ChatRoom {
+                    network: crate::network::Network::Discord,
+                    person: Some("8".into()),
+                    ..preview_room("discord:@me:8", "Kai", true, 2)
+                },
+            ],
+            servers: vec![],
+        }));
+        app.dispatch(AppAction::SelectRoom("discord:@me:8".into()));
+        let (_, answer) = app.plugins_call(
+            &plugin(),
+            AppCall::OpenBeside {
+                room: "discord:@me:7".into(),
+            },
+        );
+        assert!(matches!(answer, HostReturn::Ok(_)), "{answer:?}");
+        app.dispatch(AppAction::Navigate(
+            crate::application::Navigation::DirectMessages,
+        ));
+        app.dispatch(AppAction::OpenDmScreen(
+            crate::application::DmScreen::Friends,
+        ));
+        assert_eq!(app.state.selected, None, "the friends list");
+        assert!(
+            app.state
+                .aside
+                .as_ref()
+                .is_some_and(|aside| aside.split && aside.room == "discord:@me:7"),
+            "it stays beside the friends list"
+        );
+        app.plugins_call(&plugin(), AppCall::CloseBeside);
+        let (_, answer) = app.plugins_call(
+            &plugin(),
+            AppCall::OpenBeside {
+                room: "discord:@me:8".into(),
+            },
+        );
+        assert!(
+            matches!(answer, HostReturn::Ok(_)),
+            "opened beside the friends list: {answer:?}"
+        );
+    }
+
     /// A plugin's notification names its plugin and the room a click opens,
     /// refuses a room nobody can see, and the click opens that room.
     #[test]
@@ -2924,6 +2981,7 @@ mod tests {
                 id: "r1".into(),
                 room: Some("discord:@me:7".into()),
                 buttons: Vec::new(),
+                own: false,
             })
         );
 

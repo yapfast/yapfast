@@ -245,6 +245,10 @@ pub enum InputEvent {
     /// manifest's `row_clicks` takes (`ctrl`, `shift`, `alt`, `ctrl+shift`,
     /// `middle`), in place of the room opening. It is the person's gesture.
     RowClick { room: String, click: String },
+    /// A channel, thread or DM row of the sidebar was dragged onto a drop
+    /// zone the manifest's `row_drags` names (`beside`, the conversation's
+    /// right half) and let go there. It is the person's gesture.
+    RowDrop { room: String, zone: String },
     /// A tab of this plugin's strip (`ui.set_tabs`) was clicked, or a
     /// bookmark under it when `bookmark` is true. The window opened the
     /// tab's room already unless the strip said `opens_rooms: false`. A
@@ -550,6 +554,10 @@ pub mod method {
     pub const SOUNDS_CLEAR: &str = "sounds.clear";
     /// Decodes a sound once and names it for `audio.play`: `audio.play`.
     pub const AUDIO_LOAD: &str = "audio.load";
+    pub const UI_FOCUS_BESIDE: &str = "ui.focus_beside";
+    pub const UI_MARK_BESIDE: &str = "ui.mark_beside";
+    pub const UI_FOLD_PANES: &str = "ui.fold_panes";
+    pub const UI_PIN_PANE: &str = "ui.pin_pane";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.
@@ -859,6 +867,11 @@ pub struct NotificationPending {
     /// none is as loud as they say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume: Option<u8>,
+    /// In an answer, up to 3 buttons after Open (words up to 32 characters):
+    /// a press hands this plugin `clicked { from: "notification", id }`, and
+    /// opens no room. Linux draws them; Windows keeps Open alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buttons: Vec<crate::ui::NotifyButton>,
 }
 
 /// A link on its way to the leaving dialog. Answer with the same `url` and an
