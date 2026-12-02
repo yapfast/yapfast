@@ -39,7 +39,11 @@ fn keys_reach_only_the_plugin_that_may_hear_them() {
     let registry = bridge.shared.registry();
     for kind in [EventKind::KeyDown, EventKind::KeyUp] {
         let told = registry.subscribers(&key(kind, "CapsLock", false));
-        assert_eq!(told, std::slice::from_ref(&hears), "{kind}: only with keys.read");
+        assert_eq!(
+            told,
+            std::slice::from_ref(&hears),
+            "{kind}: only with keys.read"
+        );
         assert!(!told.contains(&deaf));
     }
 }
