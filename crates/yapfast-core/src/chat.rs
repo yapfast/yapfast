@@ -78,7 +78,7 @@ pub struct GroupAvatar {
     pub avatar: String,
 }
 
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, Default, PartialEq, Eq, Hash)]
 pub struct ChatRoom {
     pub id: String,
     /// The network it's on, which its id names too.
@@ -211,7 +211,7 @@ impl ChatRoom {
 
 /// What reacting an account may do in a room, as Discord's client works it
 /// out.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Reacts {
     /// None, as while timed out, or in an archived thread it may not open
     /// again.
@@ -219,7 +219,8 @@ pub enum Reacts {
     /// Only add to a reaction someone added already, or take its own back,
     /// as a Discord channel allows without Add Reactions.
     Existing,
-    /// Add any reaction too.
+    /// Add any reaction too, which a Fluxer channel allows.
+    #[default]
     Any,
 }
 
@@ -6078,6 +6079,13 @@ pub async fn run(
                     if let Some(discord) = discord.as_mut() {
                         discord.command(command.clone(), &events);
                     }
+                    // A room command names its room, and a Fluxer room names
+                    // its account, so the same command is offered to Fluxer
+                    // before Matrix sees it: it acts only on its own rooms.
+                    #[cfg(feature = "fluxer")]
+                    if let Some(chat) = fluxer.as_mut() {
+                        crate::fluxer_chat::carry(chat, &command);
+                    }
                     #[cfg(feature = "matrix")]
                     if !matrix.command(command, &mut voice, &events).await {
                         break;
@@ -6231,10 +6239,14 @@ pub async fn run(
                 Route::Discord => {}
                 Route::Fluxer => {
                     #[cfg(feature = "fluxer")]
-                    if let Command::Fluxer(account, command) = &command
-                        && let Some(chat) = fluxer.as_mut()
-                    {
-                        chat.command(*account, command);
+                    if let Some(chat) = fluxer.as_mut() {
+                        match &command {
+                            Command::Fluxer(account, command) => chat.command(*account, command),
+                            // The window's own commands name a room, and the
+                            // room names its account, so they are carried out
+                            // the same way a Discord room's are.
+                            carried => crate::fluxer_chat::carry(chat, carried),
+                        }
                     }
                 }
             },

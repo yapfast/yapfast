@@ -2975,6 +2975,12 @@ pub struct Application {
     /// The lists from Matrix; `state` shows them with Discord's.
     matrix_rooms: Vec<Arc<ChatRoom>>,
     matrix_servers: Vec<Arc<ChatServer>>,
+    /// The lists from Fluxer, one set per account that answered: each room and
+    /// server names its own account, so two on one instance stay apart.
+    #[cfg(feature = "fluxer")]
+    fluxer_rooms: Vec<Arc<ChatRoom>>,
+    #[cfg(feature = "fluxer")]
+    fluxer_servers: Vec<Arc<ChatServer>>,
     #[cfg(feature = "discord")]
     discord: Option<Arc<yapfast_discord::service::Snapshot>>,
     /// Discord's lists, made from `discord`.
@@ -5340,28 +5346,157 @@ impl Application {
 
     /// An account's rooms, which is its side of the room list.
     ///
-    /// Nothing is shown for a guild the window has not opened, so this keeps the
-    /// list and asks for nothing.
+    /// Every guild becomes a server in the rail and every channel a room in it,
+    /// both named by the account that may read them, so two accounts on one
+    /// instance keep their own lists. Nothing is asked of the instance until a
+    /// room is opened.
     #[cfg(feature = "fluxer")]
     fn fluxer_rooms(
-        &self,
+        &mut self,
         account: crate::fluxer::AccountId,
-        guilds: Vec<(String, String)>,
+        guilds: crate::fluxer_chat::GuildRooms,
     ) -> Vec<Effect> {
-        let _ = (account, guilds);
-        Vec::new()
+        let capabilities = crate::network::Network::Fluxer.capabilities();
+        let mut servers = Vec::with_capacity(guilds.len());
+        let mut rooms = Vec::new();
+        for (guild, name, channels) in guilds {
+            let server = crate::fluxer::server_id(account, &guild);
+            let mut listed = Vec::with_capacity(channels.len());
+            for (channel, channel_name) in channels {
+                let id = crate::fluxer::room_id(account, &guild, &channel);
+                listed.push(id.clone());
+                rooms.push(chat::ChatRoom {
+                    id,
+                    network: crate::network::Network::Fluxer,
+                    capabilities,
+                    name: channel_name,
+                    ..Default::default()
+                });
+            }
+            // Nothing is kept from the list before: what an account's instance
+            // no longer names is gone, with the room that was in it.
+            servers.push(chat::ChatServer {
+                id: server,
+                name,
+                channels: listed,
+                ..Default::default()
+            });
+        }
+        chat::share_list(&mut self.fluxer_rooms, rooms);
+        chat::share_list(&mut self.fluxer_servers, servers);
+        self.show_lists()
     }
 
     /// One room's history, kept only while that room is the one being looked at.
+    ///
+    /// A room's messages arrive when it opens, and again when it is asked for an
+    /// older page; a room nobody is looking at is dropped rather than kept, which
+    /// is what bounds a window at one room's messages.
     #[cfg(feature = "fluxer")]
     fn fluxer_history(
-        &self,
+        &mut self,
         account: crate::fluxer::AccountId,
         channel: &str,
         messages: Vec<Arc<yapfast_fluxer::model::Message>>,
     ) -> Vec<Effect> {
-        let _ = (account, channel, messages);
+        let Some(room) = self.state.selected.clone() else {
+            return Vec::new();
+        };
+        let Ok(read) = room.parse::<crate::fluxer::RoomId>() else {
+            return Vec::new();
+        };
+        if read.account() != account || read.channel().as_str() != channel {
+            return Vec::new();
+        }
+        let rows: Vec<Arc<chat::ChatMessage>> = messages
+            .iter()
+            .map(|message| self.fluxer_row(account, message))
+            .collect();
+        self.state.messages = Arc::new(rows);
+        self.state.room_ready = true;
+        self.state.loading_history = false;
+        self.state.history_start = false;
         Vec::new()
+    }
+
+    /// One Fluxer message as the timeline shows it.
+    ///
+    /// The account's own user id tells its messages from everyone else's, which
+    /// is what `own` is: Fluxer names the author of each one, so nothing is
+    /// guessed. A message's files come as their cards; their pictures are the
+    /// timeline's own step, which asks for them by address.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_row(
+        &self,
+        account: crate::fluxer::AccountId,
+        message: &yapfast_fluxer::model::Message,
+    ) -> Arc<chat::ChatMessage> {
+        let at = message
+            .timestamp
+            .as_deref()
+            .and_then(|stamp| stamp.parse::<u64>().ok())
+            .map_or(0, |millis| millis / 1000);
+        // The instance's own name for this account, which its `SignedIn` carried.
+        let own = self
+            .state
+            .fluxer_accounts
+            .iter()
+            .find(|(id, _, _)| *id == account)
+            .map(|(_, _, name)| name.clone());
+        let mine = own.as_deref() == Some(message.author.username.as_str());
+        Arc::new(chat::ChatMessage {
+            id: message.id.as_str().to_owned(),
+            item: message.id.as_str().to_owned(),
+            author: message.author.display_name().to_owned(),
+            sender: message.author.id.as_str().to_owned(),
+            body: message.content.clone(),
+            time: crate::clock::time(at),
+            timestamp: at,
+            own: mine,
+            edited: message.is_edited(),
+            can_reply: true,
+            can_edit: mine,
+            can_delete: mine,
+            can_react: true,
+            attachments: message
+                .attachments
+                .iter()
+                .map(|attachment| chat::Attachment {
+                    name: attachment.filename.clone(),
+                    size: Some(attachment.size),
+                    image: attachment
+                        .content_type
+                        .as_deref()
+                        .is_some_and(|kind| kind.starts_with("image/")),
+                    dimensions: attachment.width.zip(attachment.height),
+                    preview: None,
+                    preview_failed: false,
+                    placement: chat::Placement::Message,
+                    spoiler: false,
+                    video: attachment
+                        .content_type
+                        .as_deref()
+                        .is_some_and(|kind| kind.starts_with("video/")),
+                    audio: attachment
+                        .content_type
+                        .as_deref()
+                        .is_some_and(|kind| kind.starts_with("audio/")),
+                    gif: None,
+                    url: None,
+                    description: attachment.description.clone(),
+                })
+                .collect(),
+            reactions: message
+                .reactions
+                .iter()
+                .map(|reaction| chat::Reaction {
+                    key: reaction.emoji.text().to_owned(),
+                    count: reaction.count as usize,
+                    mine: reaction.me,
+                })
+                .collect(),
+            ..Default::default()
+        })
     }
 
     /// One account stopped, and why.
@@ -5372,9 +5507,60 @@ impl Application {
     }
 
     /// A message or a deletion, kept only for the room being looked at.
+    ///
+    /// A room nobody has open keeps nothing: the next time it opens its newest
+    /// page is read again, which is cheaper than following every room a person
+    /// is not looking at.
     #[cfg(feature = "fluxer")]
-    fn fluxer_message(&self, event: crate::fluxer_chat::FluxerEvent) -> Vec<Effect> {
-        let _ = event;
+    fn fluxer_message(&mut self, event: crate::fluxer_chat::FluxerEvent) -> Vec<Effect> {
+        use crate::fluxer_chat::FluxerEvent;
+        let (account, channel, deleted, message) = match event {
+            FluxerEvent::Message {
+                account,
+                channel,
+                message,
+            } => (account, channel, None, Some(message)),
+            FluxerEvent::Deleted {
+                account,
+                channel,
+                item,
+            } => (account, channel, Some(item), None),
+            _ => return Vec::new(),
+        };
+        let Some(room) = self.state.selected.clone() else {
+            return Vec::new();
+        };
+        let Ok(read) = room.parse::<crate::fluxer::RoomId>() else {
+            return Vec::new();
+        };
+        if read.account() != account || read.channel().as_str() != channel {
+            return Vec::new();
+        }
+        if let Some(item) = deleted {
+            let mut messages = (*self.state.messages).clone();
+            messages.retain(|kept| kept.id != item);
+            self.state.messages = Arc::new(messages);
+            return Vec::new();
+        }
+        let Some(message) = message else {
+            return Vec::new();
+        };
+        let row = self.fluxer_row(account, &message);
+        let mut messages = (*self.state.messages).clone();
+        match messages.iter_mut().find(|kept| kept.id == row.id) {
+            Some(kept) => *kept = row,
+            None => messages.push(row),
+        }
+        // The instance's echo of this account's own message is what ends the
+        // wait the composer started when it sent.
+        if messages
+            .iter()
+            .any(|kept| kept.id == message.id.as_str() && kept.own)
+        {
+            self.state.sending = None;
+        }
+        self.state.messages = Arc::new(messages);
+        self.state.room_ready = true;
         Vec::new()
     }
 
@@ -5405,7 +5591,8 @@ impl Application {
             }
             FluxerEvent::SignedIn { .. } => self.fluxer_signed_in(),
             FluxerEvent::Refused { reason, .. } => self.fluxer_refused(reason),
-            // The window's own room list, which is what the section shows.
+            // The window's own room list: each guild a server in the rail, each
+            // channel a room in it, and the section switches between accounts.
             FluxerEvent::Rooms { account, guilds } => self.fluxer_rooms(account, guilds),
             // The four newer areas, each shown beside the account it belongs to.
             FluxerEvent::Searched {

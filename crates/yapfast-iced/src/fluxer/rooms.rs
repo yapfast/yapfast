@@ -201,10 +201,10 @@ impl Rooms {
     pub fn guilds(
         &mut self,
         account: yapfast_core::fluxer::AccountId,
-        guilds: &[(String, String)],
+        guilds: &yapfast_core::fluxer_chat::GuildRooms,
     ) {
-        for (guild, name) in guilds {
-            let key = format!("f:{account}:g:{guild}");
+        for (guild, name, channels) in guilds {
+            let key = yapfast_core::fluxer::server_id(account, guild);
             let room = Room {
                 name: name.clone(),
                 account: account.to_string(),
@@ -214,6 +214,22 @@ impl Rooms {
             match self.rooms.get_mut(&key) {
                 Some(existing) => existing.name = room.name,
                 None => self.put(key, room),
+            }
+            // Its channels are the rooms a person opens, so each is listed by
+            // its own id: a guild's row is a heading, a channel's row a room.
+            for (channel, channel_name) in channels {
+                let id = yapfast_core::fluxer::room_id(account, guild, channel);
+                match self.rooms.get_mut(&id) {
+                    Some(existing) => existing.name.clone_from(channel_name),
+                    None => self.put(
+                        id,
+                        Room {
+                            name: channel_name.clone(),
+                            account: account.to_string(),
+                            timeline: Timeline::default(),
+                        },
+                    ),
+                }
             }
         }
     }

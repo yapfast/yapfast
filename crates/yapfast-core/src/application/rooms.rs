@@ -1214,13 +1214,25 @@ impl Application {
             (self.discord_index.rooms(), self.discord_index.servers());
         #[cfg(not(feature = "discord"))]
         let (discord_rooms, discord_servers) = (std::iter::empty(), std::iter::empty());
+        // Fluxer's own lists sit beside these, each room and server naming the
+        // account that may read it.
+        #[cfg(feature = "fluxer")]
+        let (fluxer_rooms, fluxer_servers) = (self.fluxer_rooms.iter(), self.fluxer_servers.iter());
+        #[cfg(not(feature = "fluxer"))]
+        let (fluxer_rooms, fluxer_servers) = (std::iter::empty(), std::iter::empty());
         let rooms = chat::sync_list(
             &mut self.state.rooms,
-            self.matrix_rooms.iter().chain(discord_rooms),
+            self.matrix_rooms
+                .iter()
+                .chain(discord_rooms)
+                .chain(fluxer_rooms),
         );
         let servers = chat::sync_list(
             &mut self.state.servers,
-            self.matrix_servers.iter().chain(discord_servers),
+            self.matrix_servers
+                .iter()
+                .chain(discord_servers)
+                .chain(fluxer_servers),
         );
         if rooms || servers {
             self.state.list_changes = self.state.list_changes.wrapping_add(1);

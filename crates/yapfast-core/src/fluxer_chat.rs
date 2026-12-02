@@ -307,6 +307,73 @@ impl FluxerCommand {
     }
 }
 
+/// One of an instance's guilds as its room list needs it: its id, its name, and
+/// the channels it may read, each with the name to show.
+pub type GuildRooms = Vec<(String, String, Vec<(String, String)>)>;
+
+/// Carries out one of the window's own commands on the account its room names.
+///
+/// The window sends a room's command without saying which network it is for --
+/// it fills a composer and sends it, opens a room, types in one -- so this is
+/// where a Fluxer room's become its account's own. A command whose room is not
+/// a Fluxer room, or whose room id cannot be read, does nothing: it belongs to
+/// another network, and that network is given it instead.
+#[cfg(feature = "fluxer")]
+pub fn carry(chat: &mut Chat, command: &crate::chat::Command) {
+    use crate::chat::Command;
+    let room = match command {
+        Command::Open(room)
+        | Command::Send { room, .. }
+        | Command::Edit { room, .. }
+        | Command::Delete { room, .. }
+        | Command::React { room, .. }
+        | Command::Typing { room, .. }
+        | Command::MarkRead { room, .. } => room,
+        _ => return,
+    };
+    let Ok(read) = room.parse::<RoomId>() else {
+        return;
+    };
+    let account = read.account();
+    let translated = match command {
+        Command::Open(_) => {
+            // An open room shows its newest page, which is what a window that
+            // has just selected it is waiting for.
+            let newest = FluxerCommand::History {
+                room: read.channel().as_str().to_owned(),
+                before: None,
+            };
+            chat.command(account, &FluxerCommand::Open(read));
+            newest
+        }
+        Command::Send { body, reply, .. } => FluxerCommand::Send {
+            room: read,
+            body: body.clone(),
+            reply: reply.clone(),
+        },
+        Command::Edit { item, body, .. } => FluxerCommand::Edit {
+            room: read,
+            item: item.clone(),
+            body: body.clone(),
+        },
+        Command::Delete { item, .. } => FluxerCommand::Delete {
+            room: read,
+            item: item.clone(),
+        },
+        Command::React { item, key, .. } => FluxerCommand::React {
+            room: read,
+            item: item.clone(),
+            emoji: key.clone(),
+        },
+        Command::Typing { .. } => FluxerCommand::Typing { room: read },
+        // A read marker is the newest message shown, which a Fluxer room
+        // names by its channel rather than by one item.
+        Command::MarkRead { .. } => return,
+        _ => return,
+    };
+    chat.command(account, &translated);
+}
+
 /// What a Fluxer account says to the window.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FluxerEvent {
@@ -341,8 +408,10 @@ pub enum FluxerEvent {
     Rooms {
         /// The account.
         account: AccountId,
-        /// The guilds, in the order the instance gave them.
-        guilds: Vec<(String, String)>,
+        /// The guilds, in the order the instance gave them, each with the
+        /// channels it may read: a guild with no channels is a server with no
+        /// rooms, which is what an instance gives before its list arrives.
+        guilds: GuildRooms,
     },
     /// A guild's messages matching a search, newest first.
     Searched {
@@ -1375,7 +1444,19 @@ fn translate(account: AccountId, event: WorkerEvent) -> Option<FluxerEvent> {
             account,
             guilds: guilds
                 .into_iter()
-                .map(|guild| (guild.id.as_str().to_owned(), guild.name))
+                .map(|guild| {
+                    // A category holds channels rather than being one, so it
+                    // makes no room of its own.
+                    let channels = guild
+                        .channels
+                        .into_iter()
+                        .filter(|channel| {
+                            channel.kind != yapfast_fluxer::model::ChannelKind::Category
+                        })
+                        .map(|channel| (channel.id.as_str().to_owned(), channel.display_name()))
+                        .collect();
+                    (guild.id.as_str().to_owned(), guild.name, channels)
+                })
                 .collect(),
         },
         WorkerEvent::History { room, messages } => FluxerEvent::History {

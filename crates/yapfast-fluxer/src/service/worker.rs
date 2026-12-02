@@ -477,11 +477,23 @@ impl Worker {
                 )
                 .map(Event::Gifs)
                 .unwrap_or_else(failed),
-            Command::Rooms => self
-                .account
-                .guilds(transport)
-                .map(Event::Rooms)
-                .unwrap_or_else(failed),
+            // A guild list on its own names servers with nothing in them, so
+            // each guild's channels are read too: that is what makes its rooms.
+            Command::Rooms => match self.account.guilds(transport) {
+                Ok(guilds) => {
+                    let read: Vec<crate::model::Guild> = guilds
+                        .into_iter()
+                        .map(|guild| match self.account.channels(transport, &guild.id) {
+                            Ok(channels) => crate::model::Guild { channels, ..guild },
+                            // One unreadable guild leaves the rest of the list
+                            // intact rather than emptying it.
+                            Err(_) => guild,
+                        })
+                        .collect();
+                    Event::Rooms(read)
+                }
+                Err(error) => failed(error),
+            },
             Command::History { room, before } => {
                 // One page at a time: scrolling back is a page older than the
                 // oldest already shown, and a fresh room is the newest page.

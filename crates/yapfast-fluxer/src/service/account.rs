@@ -168,6 +168,20 @@ impl Account {
         Ok(guilds)
     }
 
+    /// The channels this account may see in `guild`.
+    ///
+    /// A guild's own list, read through the account's session: it is what turns
+    /// a guild into rooms, so a room list has somewhere to go.
+    pub fn channels(
+        &mut self,
+        transport: &dyn Transport,
+        guild: &Id,
+    ) -> Result<Vec<Channel>, Error> {
+        let operation = named("GET /v1/guilds/{guild_id}/channels")?;
+        let body = self.client(transport).call(operation, &[guild.as_str()])?;
+        read_list::<Channel>("channel", &body)
+    }
+
     /// A guild's active threads.
     pub fn threads(
         &mut self,
@@ -626,6 +640,7 @@ fn read_list<T: serde::de::DeserializeOwned>(what: &str, body: &Value) -> Result
         Value::Object(object) => object
             .get("items")
             .or_else(|| object.get("guilds"))
+            .or_else(|| object.get("channels"))
             .or_else(|| object.get("messages"))
             .and_then(Value::as_array)
             .cloned()

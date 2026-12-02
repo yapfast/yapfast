@@ -613,7 +613,7 @@ pub fn apply(fluxer: &mut Fluxer, event: &yapfast_core::fluxer_chat::FluxerEvent
             fluxer.rooms.guilds(*account, guilds);
             // The first guild an account lists is the one it is showing, so
             // its threads can be asked for without another step.
-            if let Some((guild, _name)) = guilds.first() {
+            if let Some((guild, _name, _channels)) = guilds.first() {
                 fluxer.section.show_guild(guild.clone());
             }
         }
