@@ -451,7 +451,7 @@ impl Layout {
     }
 }
 
-pub const SCROLL_SPEEDS: [u16; 5] = [50, 100, 150, 200, 300];
+pub const SCROLL_SPEEDS: [u16; 7] = [25, 50, 100, 150, 200, 250, 300];
 
 #[test]
 fn font_smoothing_reads_existing_layouts() {

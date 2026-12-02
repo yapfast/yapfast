@@ -100,9 +100,10 @@ recording. Each change is kept at once in
   go. 15 px is the default, as Messages' Default was, where Discord's is
   16; a layout from before keeps its Small (14), Default or Large (18)
   from `text_size`. Then Scroll Speed, which Discord's client hasn't: how
-  far the mouse wheel or touchpad moves lists and message fields, 50% to
-  300% (`flick::set_scroll_speed`), 100% by default and kept as
-  `scroll_speed`. Then Reduced Motion: Enable Reduced Motion, the
+  far the mouse wheel or touchpad moves lists and message fields. Its slider
+  stops at 25%, 50%, 100%, 150%, 200%, 250%, and 300%
+  (`flick::set_scroll_speed`), defaults to 100%, and is kept as `scroll_speed`.
+  Then Reduced Motion: Enable Reduced Motion, the
   `reduce_motion` the Themes page's switch keeps too, which skips the
   brief crossfade when applying a different theme and stills installed
   themes' animations, effects, hover motion and transitions
@@ -115,9 +116,9 @@ recording. Each change is kept at once in
   `enable-animations`, or KDE's animation speed at 0, on Linux, "Show
   animations in Windows" there), read as the window opens and each time
   it takes the focus; turning it off keeps what the desktop said, and
-  choosing reduced motion stops it. Animations play while Yapfast is
-  focused, always, never, or while the pointer is over the image in a focused
-  window (`animate`). On hover shows a still frame outside the image.
+  choosing reduced motion stops it. The Animations dropdown sets playback
+  to while Yapfast is focused, always, never, or while the pointer is over
+  the image in a focused window (`animate`). On hover shows a still frame outside the image.
   GIFs, stickers, emoji and other images (such as avatars and profile banners)
   have independent switches, all enabled by default. Timed profile effects
   use the whole profile card as their hover area. Discord's Visual Density, Color &

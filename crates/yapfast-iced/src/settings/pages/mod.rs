@@ -212,6 +212,7 @@ impl Settings {
                 }
             }
             Pref::Animate(index) => {
+                self.open = None;
                 let animate = ANIMATES[index.min(ANIMATES.len() - 1)];
                 prefs.animate = animate;
                 cx.keep("animate", animate);
