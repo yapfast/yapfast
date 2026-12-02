@@ -106,7 +106,7 @@ fn a_new_member_snapshot_keeps_the_badges_drawn_until_they_are_answered_again() 
     });
     frames.push(frame(&app, "@bob:test"));
     app.dispatch(Action::VisibleMembers {
-        room: room.clone(),
+        room,
         ids: vec!["@bob:test".into()],
     });
     frames.push(frame(&app, "@bob:test"));
