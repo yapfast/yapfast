@@ -275,10 +275,18 @@ calling process. `yapfast-plugins`' `spawn` starts the helper created
 suspended, puts it in its walls, then resumes it:
 
 - An **AppContainer** token (profile `Yapfast.PluginHelper`, one per Windows
-  user). The token reaches only objects whose ACL names its SID: the parent
-  grants the helper's own folder (read, execute), the store (read) and the
-  cache (read, write, delete; also labelled Low so the Low-integrity token may
-  write it). The label is Yapfast's to put on, at Medium, before the helper
+  user). The token reaches only objects whose ACL names its SID or ALL
+  APPLICATION PACKAGES: the parent grants the helper's own folder (read,
+  execute) and the store (read) to ALL APPLICATION PACKAGES, and the
+  container's own cache, `plugins/cache/appcontainer` (read, write, delete;
+  also labelled Low so the Low-integrity token may write it), to the helper's
+  package alone. An ACE for one specific package SID makes a file unreadable
+  to a plain Low token (seen on Windows 10 22H2), so nothing a helper outside
+  the container reads carries one, and a cache every AppContainer app could
+  write would let one plant compiled code. The store and the cache get
+  Yapfast's own protected DACL (the person, SYSTEM, Administrators, and the
+  grant), so ACEs the folders above hold (another app's package SID) don't
+  reach them. The label is Yapfast's to put on, at Medium, before the helper
   starts: a Low process can't label anything, and labelling an existing folder
   takes `WRITE_OWNER`, which a folder under `C:\` doesn't give a person who
   isn't elevated (Authenticated Users have Modify there). So a missing cache

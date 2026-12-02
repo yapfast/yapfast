@@ -8,9 +8,10 @@
 //! * An **AppContainer** token. The helper runs as a SID of its own
 //!   (`Yapfast.PluginHelper`, one profile per Windows user). Such a token
 //!   reaches only objects whose ACL names its SID or `ALL APPLICATION
-//!   PACKAGES`: the parent grants the store (read), the compile cache (read,
-//!   write, delete), the helper's own folder (read, execute, so the image and
-//!   any DLL beside it load), and nothing else. The user's profile, the
+//!   PACKAGES`: the parent grants the store (read) and the helper's own folder
+//!   (read, execute, so the image and any DLL beside it load) to ALL
+//!   APPLICATION PACKAGES, the container's own compile cache (read, write,
+//!   delete) to its package alone, and nothing else ([`Who`] says why). The user's profile, the
 //!   Discord token on disk, the other data of Yapfast's: unreadable. The token
 //!   is Low integrity, so the cache is also labelled Low to stay writable. The
 //!   label is put on here, at Medium, before the helper exists
@@ -218,15 +219,44 @@ impl JobPlan {
     }
 }
 
-/// One folder the AppContainer SID is granted, and how.
+/// One folder the AppContainer is granted, and how.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Grant {
     pub path: PathBuf,
     pub access: Access,
+    /// Whose ACE it is.
+    pub who: Who,
+    /// Whether the folder's DACL is replaced by Yapfast's own, protected from
+    /// what the folders above it hold ([`own_dacl_sddl`]): the person,
+    /// SYSTEM and Administrators, and this grant. Otherwise the grant is added
+    /// to what the folder has.
+    pub own: bool,
     /// Whether the folder is also labelled Low, so a Low-integrity token may
     /// write under it.
     pub label_low: bool,
 }
+
+/// Whose ACE a grant is.
+///
+/// A Windows 10 PC showed (sandbox-diag's isolate lines, job 6) that any ACE
+/// for one *specific* package SID in a file's DACL makes the file unreadable
+/// to a plain Low-integrity token, even where the person's and Users' ACEs
+/// grant read, while an ACE for ALL APPLICATION PACKAGES does not. So what a
+/// Low helper outside the container must also read (the store, the helper's
+/// folder) is granted to ALL APPLICATION PACKAGES, as Program Files is, and
+/// only the container's own cache, which nothing else uses and which must not
+/// be writable by every AppContainer app (it holds compiled code the helper
+/// runs), names the helper's package.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Who {
+    /// `S-1-15-2-1`, ALL APPLICATION PACKAGES.
+    AllPackages,
+    /// The `Yapfast.PluginHelper` profile's SID.
+    Package,
+}
+
+/// The SID string of ALL APPLICATION PACKAGES.
+pub const ALL_PACKAGES_SID: &str = "S-1-15-2-1";
 
 /// What a grant allows, as a name the test can read; [`live`] turns it into
 /// the access mask.
@@ -237,30 +267,95 @@ pub enum Access {
     ReadWrite,
 }
 
-/// The folders the helper's SID needs: its own folder to load from, the store
+impl Access {
+    /// The access mask: `FILE_GENERIC_READ`, plus `FILE_GENERIC_EXECUTE`, or
+    /// plus `FILE_GENERIC_WRITE` and `DELETE`.
+    pub fn mask(self) -> u32 {
+        const READ: u32 = 0x0012_0089;
+        const EXECUTE: u32 = 0x0012_00a0;
+        const WRITE: u32 = 0x0012_0116;
+        const DELETE: u32 = 0x0001_0000;
+        match self {
+            Access::Read => READ,
+            Access::ReadExecute => READ | EXECUTE,
+            Access::ReadWrite => READ | WRITE | DELETE,
+        }
+    }
+}
+
+/// The folders the AppContainer needs: its own folder to load from, the store
 /// to read, the cache to write. Nothing else in the data directory, so the
 /// grants' settings, the token and the rest of Yapfast's files stay out of
-/// reach.
+/// reach. `confine.cache` is the container's own cache ([`container_cache`]).
 pub fn grants(program: &Path, confine: &Confine) -> Vec<Grant> {
     let mut grants = Vec::new();
     if let Some(folder) = program.parent() {
         grants.push(Grant {
             path: folder.to_path_buf(),
             access: Access::ReadExecute,
+            who: Who::AllPackages,
+            own: false,
             label_low: false,
         });
     }
     grants.push(Grant {
         path: confine.store.clone(),
         access: Access::Read,
+        who: Who::AllPackages,
+        own: true,
         label_low: false,
     });
     grants.push(Grant {
         path: confine.cache.clone(),
         access: Access::ReadWrite,
+        who: Who::Package,
+        own: true,
         label_low: true,
     });
     grants
+}
+
+/// The cache an AppContainer start uses: a folder of its own inside the
+/// cache, so its package ACE never sits on the cache a helper outside the
+/// container uses.
+pub fn container_cache(cache: &Path) -> PathBuf {
+    cache.join("appcontainer")
+}
+
+/// Yapfast's own DACL for a folder, protected (`P`: nothing inherited from
+/// the folders above, whose ACEs this PC can't vouch for: another app's
+/// package SID there denies a Low token), inherited by what it holds: the
+/// person (`user`, a SID string), SYSTEM and Administrators with full
+/// control, and `extra` (a SID string and an access mask) when given.
+pub fn own_dacl_sddl(user: &str, extra: Option<(&str, u32)>) -> String {
+    let mut sddl = format!("D:P(A;OICI;FA;;;{user})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)");
+    if let Some((sid, mask)) = extra {
+        sddl.push_str(&format!("(A;OICI;{mask:#x};;;{sid})"));
+    }
+    sddl
+}
+
+/// Whether a folder's DACL, as SDDL, is already the one [`own_dacl_sddl`]
+/// asks for, both written out by Windows: protected, and the same ACEs in any
+/// order. Windows may add `AI` to the flags; that changes nothing.
+pub fn is_own_dacl(current: &str, wanted: &str) -> bool {
+    fn parts(sddl: &str) -> Option<(String, Vec<String>)> {
+        let dacl = &sddl[sddl.find("D:")? + 2..];
+        let end = dacl.find("S:").unwrap_or(dacl.len());
+        let dacl = &dacl[..end];
+        let flags_end = dacl.find('(').unwrap_or(dacl.len());
+        let mut aces: Vec<String> = dacl[flags_end..]
+            .split(')')
+            .filter(|ace| !ace.is_empty())
+            .map(|ace| ace.trim_start_matches('(').to_owned())
+            .collect();
+        aces.sort();
+        Some((dacl[..flags_end].to_owned(), aces))
+    }
+    match (parts(current), parts(wanted)) {
+        (Some((flags, aces)), Some((_, wanted_aces))) => flags.contains('P') && aces == wanted_aces,
+        _ => false,
+    }
 }
 
 /// The mandatory label that marks a folder Low: the same string the helper
@@ -381,7 +476,7 @@ pub const IMAGE_LOAD_PREFER_SYSTEM32_ALWAYS_ON: u64 = 1 << 60;
 pub const CHILD_PROCESS_RESTRICTED: u32 = 0x01;
 
 #[cfg(windows)]
-pub use live::{JobHandle, RawProcess, folder_is_low, launch, prepare_low_folder};
+pub use live::{JobHandle, RawProcess, folder_is_low, launch, prepare_folders, prepare_low_folder};
 
 #[cfg(windows)]
 mod live {
@@ -398,24 +493,24 @@ mod live {
         WAIT_OBJECT_0, WAIT_TIMEOUT,
     };
     use windows_sys::Win32::Security::Authorization::{
-        ConvertSecurityDescriptorToStringSecurityDescriptorW,
-        ConvertStringSecurityDescriptorToSecurityDescriptorW, EXPLICIT_ACCESS_W, GRANT_ACCESS,
-        GetNamedSecurityInfoW, NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT, SetEntriesInAclW,
-        SetNamedSecurityInfoW, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
+        ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertSidToStringSidW,
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW,
+        EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW, NO_MULTIPLE_TRUSTEE, REVOKE_ACCESS,
+        SE_FILE_OBJECT, SetEntriesInAclW, SetNamedSecurityInfoW, TRUSTEE_IS_SID,
+        TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
     };
     use windows_sys::Win32::Security::Isolation::{
         CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
     };
     use windows_sys::Win32::Security::{
-        ACL, DACL_SECURITY_INFORMATION, FreeSid, GetSecurityDescriptorSacl, GetTokenInformation,
-        LABEL_SECURITY_INFORMATION, NO_INHERITANCE, PSID, SECURITY_ATTRIBUTES,
-        SECURITY_CAPABILITIES, SUB_CONTAINERS_AND_OBJECTS_INHERIT, TOKEN_QUERY, TOKEN_USER,
-        TokenUser,
+        ACL, DACL_SECURITY_INFORMATION, FreeSid, GetSecurityDescriptorDacl,
+        GetSecurityDescriptorSacl, GetTokenInformation, LABEL_SECURITY_INFORMATION, NO_INHERITANCE,
+        PROTECTED_DACL_SECURITY_INFORMATION, PSID, SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES,
+        SUB_CONTAINERS_AND_OBJECTS_INHERIT, TOKEN_QUERY, TOKEN_USER, TokenUser,
     };
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateDirectoryW, CreateFileW, DELETE, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ,
-        FILE_GENERIC_WRITE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, READ_CONTROL,
-        WRITE_OWNER,
+        CreateDirectoryW, CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+        READ_CONTROL, WRITE_OWNER,
     };
     use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE};
     use windows_sys::Win32::System::JobObjects::{
@@ -649,25 +744,208 @@ mod live {
         }
 
         /// Labels the folder Low where the grant says so (first, since a
-        /// folder that can't be labelled is made again), then adds an ACE for
-        /// the SID to `grant.path`'s DACL.
+        /// folder that can't be labelled is made again), then gives it its
+        /// DACL: Yapfast's own with this grant ([`super::own_dacl_sddl`]),
+        /// or this grant added to what it has, with any ACE an older build
+        /// gave the helper's package there taken away (that ACE alone keeps
+        /// a Low token out).
         fn grant(&self, grant: &Grant) -> Result<()> {
             if grant.label_low {
                 prepare_low_folder(&grant.path).map_err(|reason| anyhow!("{reason}"))?;
             }
-            let access = match grant.access {
-                Access::Read => FILE_GENERIC_READ,
-                Access::ReadExecute => FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
-                Access::ReadWrite => FILE_GENERIC_READ | FILE_GENERIC_WRITE | DELETE,
+            let all_packages =
+                SidString::parse(super::ALL_PACKAGES_SID).map_err(|reason| anyhow!("{reason}"))?;
+            let sid = match grant.who {
+                super::Who::AllPackages => all_packages.0,
+                super::Who::Package => self.0,
             };
+            if grant.own {
+                return set_own_dacl(&grant.path, Some((sid, grant.access.mask())))
+                    .map_err(|reason| anyhow!("{reason}"));
+            }
+            let revoke = (grant.who == super::Who::AllPackages).then_some(self.0);
             add_ace(
                 &grant.path,
-                self.0,
-                access,
+                sid,
+                grant.access.mask(),
                 SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+                revoke,
             )
             .map_err(|reason| anyhow!("{reason}"))
         }
+    }
+
+    /// A SID made from its string form, freed with it.
+    struct SidString(PSID);
+
+    impl SidString {
+        fn parse(text: &str) -> std::result::Result<Self, String> {
+            let wide_text = wide(OsStr::new(text));
+            let mut sid: PSID = std::ptr::null_mut();
+            // SAFETY: a NUL-terminated string; the SID is LocalAlloc'd.
+            if unsafe { ConvertStringSidToSidW(wide_text.as_ptr(), &raw mut sid) } == 0 {
+                return Err(format!(
+                    "the SID {text} could not be made ({})",
+                    last_error()
+                ));
+            }
+            Ok(SidString(sid))
+        }
+    }
+
+    impl Drop for SidString {
+        fn drop(&mut self) {
+            // SAFETY: a SID ConvertStringSidToSidW allocated.
+            unsafe { LocalFree(self.0 as HLOCAL) };
+        }
+    }
+
+    /// `sid` in its string form.
+    fn sid_text(sid: PSID) -> std::result::Result<String, String> {
+        let mut text: *mut u16 = std::ptr::null_mut();
+        // SAFETY: a valid SID; the string is LocalAlloc'd and freed by `Local`.
+        if unsafe { ConvertSidToStringSidW(sid, &raw mut text) } == 0 || text.is_null() {
+            return Err(format!("a SID could not be written out ({})", last_error()));
+        }
+        let text = Local(text.cast());
+        Ok(utf16_z(text.0.cast()))
+    }
+
+    /// A NUL-terminated UTF-16 string as a `String`.
+    fn utf16_z(start: *const u16) -> String {
+        // SAFETY: the callers pass strings Windows made, NUL-terminated.
+        unsafe {
+            let mut length = 0;
+            while *start.add(length) != 0 {
+                length += 1;
+            }
+            String::from_utf16_lossy(std::slice::from_raw_parts(start, length))
+        }
+    }
+
+    /// Parts `what` of a descriptor, written out as SDDL by Windows.
+    fn descriptor_sddl(
+        descriptor: *mut core::ffi::c_void,
+        what: u32,
+    ) -> std::result::Result<String, String> {
+        let mut text: *mut u16 = std::ptr::null_mut();
+        // SAFETY: a live descriptor; the string is LocalAlloc'd.
+        let converted = unsafe {
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                descriptor,
+                1,
+                what,
+                &raw mut text,
+                std::ptr::null_mut(),
+            )
+        };
+        if converted == 0 || text.is_null() {
+            return Err(format!(
+                "a descriptor could not be written out ({})",
+                last_error()
+            ));
+        }
+        let text = Local(text.cast());
+        Ok(utf16_z(text.0.cast()))
+    }
+
+    /// Gives `path` Yapfast's own protected DACL ([`super::own_dacl_sddl`]),
+    /// with `extra` granted, unless it has it already. What the folder holds
+    /// inherits it, so nothing the folders above hold reaches a file here.
+    /// Writing a DACL takes `WRITE_DAC`, which the folder's owner holds.
+    fn set_own_dacl(path: &Path, extra: Option<(PSID, u32)>) -> std::result::Result<(), String> {
+        let user = UserSid::current()?;
+        let user = sid_text(user.sid())?;
+        let extra = match extra {
+            Some((sid, mask)) => Some((sid_text(sid)?, mask)),
+            None => None,
+        };
+        let sddl = super::own_dacl_sddl(
+            &user,
+            extra.as_ref().map(|(sid, mask)| (sid.as_str(), *mask)),
+        );
+        let wanted = descriptor(&sddl)?;
+        let wanted_text = descriptor_sddl(wanted.0, DACL_SECURITY_INFORMATION)?;
+        let name = wide(path.as_os_str());
+        let mut current = std::ptr::null_mut();
+        // SAFETY: a NUL-terminated path; the descriptor is freed by `Local`.
+        let read = unsafe {
+            GetNamedSecurityInfoW(
+                name.as_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                &raw mut current,
+            )
+        };
+        let current = Local(current);
+        if read == ERROR_SUCCESS
+            && descriptor_sddl(current.0, DACL_SECURITY_INFORMATION)
+                .is_ok_and(|text| super::is_own_dacl(&text, &wanted_text))
+        {
+            return Ok(());
+        }
+        let mut present = 0;
+        let mut defaulted = 0;
+        let mut dacl: *mut ACL = std::ptr::null_mut();
+        // SAFETY: a descriptor `descriptor` made; the out-parameters are
+        // written by the call.
+        if unsafe {
+            GetSecurityDescriptorDacl(
+                wanted.0,
+                &raw mut present,
+                &raw mut dacl,
+                &raw mut defaulted,
+            )
+        } == 0
+            || present == 0
+        {
+            return Err(format!(
+                "Yapfast's DACL for `{}` could not be made",
+                path.display()
+            ));
+        }
+        // SAFETY: a NUL-terminated path and an ACL inside a live descriptor.
+        let written = unsafe {
+            SetNamedSecurityInfoW(
+                name.as_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                dacl,
+                std::ptr::null(),
+            )
+        };
+        if written != ERROR_SUCCESS {
+            return Err(format!(
+                "`{}` could not be given Yapfast's own DACL (error {written})",
+                path.display()
+            ));
+        }
+        Ok(())
+    }
+
+    /// The store and the cache as every start needs them, made by Yapfast at
+    /// Medium before the self-test: the cache labelled Low
+    /// ([`prepare_low_folder`]), and both with Yapfast's own DACL, the store
+    /// also readable by ALL APPLICATION PACKAGES (the AppContainer reads it;
+    /// a Low token outside it still can, which one package's ACE would
+    /// prevent). The container's cache gets its grant at launch.
+    pub fn prepare_folders(
+        store: &Path,
+        cache: &Path,
+    ) -> std::result::Result<super::LowFolder, String> {
+        std::fs::create_dir_all(store)
+            .map_err(|error| format!("`{}` could not be made ({error})", store.display()))?;
+        let all_packages = SidString::parse(super::ALL_PACKAGES_SID)?;
+        set_own_dacl(store, Some((all_packages.0, super::Access::Read.mask())))?;
+        let label = prepare_low_folder(cache)?;
+        set_own_dacl(cache, None)?;
+        Ok(label)
     }
 
     /// Adds an ACE granting `sid` `access` to `path`'s DACL, keeping every
@@ -678,6 +956,7 @@ mod live {
         sid: PSID,
         access: u32,
         inheritance: u32,
+        revoke: Option<PSID>,
     ) -> std::result::Result<(), String> {
         let name = wide(path.as_os_str());
         let mut old_dacl: *mut ACL = std::ptr::null_mut();
@@ -715,10 +994,33 @@ mod live {
                 ptstrName: sid.cast(),
             },
         };
+        let mut entries = vec![entry];
+        if let Some(revoked) = revoke {
+            // Every ACE that names `revoked`, taken away.
+            entries.push(EXPLICIT_ACCESS_W {
+                grfAccessPermissions: 0,
+                grfAccessMode: REVOKE_ACCESS,
+                grfInheritance: NO_INHERITANCE,
+                Trustee: TRUSTEE_W {
+                    pMultipleTrustee: std::ptr::null_mut(),
+                    MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE,
+                    TrusteeForm: TRUSTEE_IS_SID,
+                    TrusteeType: TRUSTEE_IS_UNKNOWN,
+                    ptstrName: revoked.cast(),
+                },
+            });
+        }
         let mut new_dacl: *mut ACL = std::ptr::null_mut();
-        // SAFETY: one complete entry, the old ACL from the live descriptor,
-        // and a new ACL the call allocates, freed by `Local`.
-        let merged = unsafe { SetEntriesInAclW(1, &raw const entry, old_dacl, &raw mut new_dacl) };
+        // SAFETY: complete entries, the old ACL from the live descriptor, and
+        // a new ACL the call allocates, freed by `Local`.
+        let merged = unsafe {
+            SetEntriesInAclW(
+                entries.len() as u32,
+                entries.as_ptr(),
+                old_dacl,
+                &raw mut new_dacl,
+            )
+        };
         let new_dacl_owned = Local(new_dacl.cast());
         if merged != ERROR_SUCCESS {
             return Err(format!(
@@ -912,7 +1214,13 @@ mod live {
         // and an owner may write its DACL whatever it says, so it grants
         // itself WRITE_OWNER there, which is what labelling takes.
         let user = UserSid::current()?;
-        add_ace(path, user.sid(), WRITE_OWNER | READ_CONTROL, NO_INHERITANCE)?;
+        add_ace(
+            path,
+            user.sid(),
+            WRITE_OWNER | READ_CONTROL,
+            NO_INHERITANCE,
+            None,
+        )?;
         set_low_label(path).map_err(|error| {
             format!(
                 "`{}` was made but could not be labelled Low (error {error})",
@@ -1397,10 +1705,21 @@ mod live {
             )
         };
         if created == 0 {
+            let error = last_error();
+            // 203: the block lacked a variable the AppContainer start looks
+            // up; say which were given, so the check names the gap.
+            let given = if error.raw_os_error() == Some(203) {
+                let names: Vec<String> = environment
+                    .iter()
+                    .map(|(key, _)| key.to_string_lossy().into_owned())
+                    .collect();
+                format!(" (the environment given: {})", names.join(", "))
+            } else {
+                String::new()
+            };
             return Err(anyhow!(
-                "could not start {} in an AppContainer: {}",
+                "could not start {} in an AppContainer: {error}{given}",
                 program.display(),
-                last_error()
             ));
         }
         // SAFETY: handles the call returned, owned from here.
@@ -1520,7 +1839,7 @@ mod tests {
         let data = PathBuf::from("Users").join("a").join("yapfast");
         let confine = Confine {
             store: data.join("plugins").join("store"),
-            cache: data.join("plugins").join("cache"),
+            cache: container_cache(&data.join("plugins").join("cache")),
             memory_bytes: 1,
         };
         let install = PathBuf::from("Program Files").join("Yapfast");
@@ -1528,11 +1847,23 @@ mod tests {
         assert_eq!(list.len(), 3);
         assert_eq!(list[0].path, install);
         assert_eq!(list[0].access, Access::ReadExecute);
+        // What a Low helper outside the container also reads is never
+        // granted to one package: that ACE alone denies a Low token.
+        assert_eq!(list[0].who, Who::AllPackages);
+        assert!(!list[0].own, "the install folder keeps its own ACL");
         assert_eq!(list[1].path, confine.store);
         assert_eq!(list[1].access, Access::Read);
+        assert_eq!(list[1].who, Who::AllPackages);
+        assert!(list[1].own, "the store's DACL is Yapfast's own");
         assert!(!list[1].label_low, "the store stays Medium: only read");
-        assert_eq!(list[2].path, confine.cache);
+        assert_eq!(
+            list[2].path,
+            data.join("plugins").join("cache").join("appcontainer")
+        );
         assert_eq!(list[2].access, Access::ReadWrite);
+        // Writable cache: only this package, never every AppContainer app.
+        assert_eq!(list[2].who, Who::Package);
+        assert!(list[2].own);
         assert!(
             list[2].label_low,
             "the cache is labelled Low so Low may write it"
@@ -1588,6 +1919,60 @@ mod tests {
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '.')
         );
+    }
+
+    #[test]
+    fn yapfast_s_own_dacl_is_protected_and_names_only_its_own() {
+        let sddl = own_dacl_sddl(
+            "S-1-5-21-1-2-3-1001",
+            Some((ALL_PACKAGES_SID, Access::Read.mask())),
+        );
+        assert_eq!(
+            sddl,
+            "D:P(A;OICI;FA;;;S-1-5-21-1-2-3-1001)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x120089;;;S-1-15-2-1)"
+        );
+        assert!(!own_dacl_sddl("S-1-5-21-1-2-3-1001", None).contains("S-1-15"));
+        assert_eq!(Access::ReadExecute.mask(), 0x1200a9);
+        assert_eq!(Access::ReadWrite.mask(), 0x13019f);
+    }
+
+    /// The masks are the SDK's, where the SDK is at hand.
+    #[cfg(windows)]
+    #[test]
+    fn the_access_masks_are_the_sdk_s() {
+        use windows_sys::Win32::Storage::FileSystem::{
+            DELETE, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+        };
+        assert_eq!(Access::Read.mask(), FILE_GENERIC_READ);
+        assert_eq!(
+            Access::ReadExecute.mask(),
+            FILE_GENERIC_READ | FILE_GENERIC_EXECUTE
+        );
+        assert_eq!(
+            Access::ReadWrite.mask(),
+            FILE_GENERIC_READ | FILE_GENERIC_WRITE | DELETE
+        );
+    }
+
+    #[test]
+    fn a_dacl_reads_as_ours_only_when_protected_with_the_same_aces() {
+        let wanted = "D:P(A;OICI;FA;;;S-1-5-21-1-2-3-1001)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+        // Windows writes it back with AI and its own order.
+        assert!(is_own_dacl(
+            "O:S-1-5-21-1-2-3-1001D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;S-1-5-21-1-2-3-1001)",
+            wanted
+        ));
+        // Not protected: what the parent holds still reaches in.
+        assert!(!is_own_dacl(
+            "D:AI(A;OICI;FA;;;S-1-5-21-1-2-3-1001)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)",
+            wanted
+        ));
+        // A package ACE more (an older build's grant).
+        assert!(!is_own_dacl(
+            "D:PAI(A;OICI;FA;;;S-1-5-21-1-2-3-1001)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FR;;;S-1-15-2-9-9)",
+            wanted
+        ));
+        assert!(!is_own_dacl("", wanted));
     }
 
     #[test]

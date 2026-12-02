@@ -59,6 +59,27 @@ const COMMAND_BUDGET: Duration = Duration::from_secs(2);
 /// leaving it waiting for an instance that was discarded.
 const INVOKE_BUDGET: Duration = Duration::from_secs(2);
 
+/// The environment variable a test harness that starts the helper itself
+/// sets to stretch every per-call budget above, by a whole factor from 1 to 10:
+/// a test on a loaded machine (a compile beside it) otherwise trips a 250 ms
+/// wall-clock budget that has nothing to do with what it tests. Yapfast never
+/// passes it (the helper's environment is an allow-list), so a person's
+/// helper keeps the budgets as written. Hook budgets are the request's own and
+/// aren't stretched.
+pub const SLACK_VARIABLE: &str = "YAPFAST_PLUGINS_TEST_SLACK";
+
+/// `budget` stretched by [`SLACK_VARIABLE`], read once.
+fn slack(budget: Duration) -> Duration {
+    static FACTOR: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    let factor = *FACTOR.get_or_init(|| {
+        std::env::var(SLACK_VARIABLE)
+            .ok()
+            .and_then(|value| value.parse::<u32>().ok())
+            .map_or(1, |factor| factor.clamp(1, 10))
+    });
+    budget * factor
+}
+
 /// How long one plugin's `yf_decorate` may run. A row is on screen and its
 /// decoration is a nicety: it gets the plan's 16 ms, and a plugin that misses
 /// it leaves the row plain until it is asked again.
@@ -881,7 +902,9 @@ impl<B: Backend + 'static> Shared<B> {
     /// isn't a status the page shows; a module that won't load is a fault.
     fn load(&self, spec: &LoadSpec) {
         let slot = self.slot(&spec.plugin);
-        let (result, late) = self.call(&[slot], LOAD_BUDGET, |backend| backend.load(spec.clone()));
+        let (result, late) = self.call(&[slot], slack(LOAD_BUDGET), |backend| {
+            backend.load(spec.clone())
+        });
         {
             let mut state = lock(&self.state);
             let entry = &mut state.slots[slot];
@@ -913,7 +936,7 @@ impl<B: Backend + 'static> Shared<B> {
         let Ok(bytes) = serde_json::to_vec(input) else {
             return;
         };
-        let (result, late) = self.call(&[slot], INPUT_BUDGET, |backend| {
+        let (result, late) = self.call(&[slot], slack(INPUT_BUDGET), |backend| {
             backend.invoke(&plugin, "yf_input", &bytes)
         });
         match result {
@@ -992,7 +1015,7 @@ impl<B: Backend + 'static> Shared<B> {
         let mut handoff = None;
         let mut fault = None;
         if live {
-            let (result, late) = self.call(&[slot], DEACTIVATE_BUDGET, |backend| {
+            let (result, late) = self.call(&[slot], slack(DEACTIVATE_BUDGET), |backend| {
                 backend.deactivate(&plugin)
             });
             match result {
@@ -1026,7 +1049,7 @@ impl<B: Backend + 'static> Shared<B> {
         }
         let plugin = self.id(slot);
         let batch = Events::new(&[], &[]).with_timers(timers.to_vec());
-        let (result, late) = self.call(&[slot], EVENT_BUDGET, |backend| {
+        let (result, late) = self.call(&[slot], slack(EVENT_BUDGET), |backend| {
             backend.event(&plugin, &batch)
         });
         if late {
@@ -1051,7 +1074,7 @@ impl<B: Backend + 'static> Shared<B> {
             return;
         }
         let plugin = self.id(slot);
-        let (result, late) = self.call(&[slot], EVENT_BUDGET, |backend| {
+        let (result, late) = self.call(&[slot], slack(EVENT_BUDGET), |backend| {
             backend.event(&plugin, events)
         });
         let _ = self.reply(
@@ -1200,7 +1223,7 @@ impl<B: Backend + 'static> Shared<B> {
             return;
         }
         let plugin = self.id(slot);
-        let (result, late) = self.call(&[slot], COMMAND_BUDGET, |backend| {
+        let (result, late) = self.call(&[slot], slack(COMMAND_BUDGET), |backend| {
             backend.command(&plugin, command)
         });
         let outcome = match &result {
@@ -1266,7 +1289,7 @@ impl<B: Backend + 'static> Shared<B> {
             let _ = self.reply(task.id, &nothing());
             return;
         };
-        let (result, late) = self.call(&[slot], DECORATE_BUDGET, |backend| {
+        let (result, late) = self.call(&[slot], slack(DECORATE_BUDGET), |backend| {
             backend.invoke(&plugin, "yf_decorate", &bytes)
         });
         let decoration = match &result {
@@ -1345,7 +1368,7 @@ impl<B: Backend + 'static> Shared<B> {
             let _ = self.reply(task.id, &nothing());
             return;
         };
-        let (result, late) = self.call(&[slot], IDENTITY_BUDGET, |backend| {
+        let (result, late) = self.call(&[slot], slack(IDENTITY_BUDGET), |backend| {
             backend.invoke(&plugin, "yf_identity", &bytes)
         });
         let identity = match &result {
@@ -1400,7 +1423,7 @@ impl<B: Backend + 'static> Shared<B> {
             let _ = self.reply(task.id, &nothing());
             return;
         };
-        let (result, late) = self.call(&[slot], CODE_BLOCK_BUDGET, |backend| {
+        let (result, late) = self.call(&[slot], slack(CODE_BLOCK_BUDGET), |backend| {
             backend.invoke(&plugin, "yf_code_block", &bytes)
         });
         let spans = match &result {
@@ -1451,7 +1474,7 @@ impl<B: Backend + 'static> Shared<B> {
             let _ = self.reply(task.id, &nothing());
             return;
         };
-        let (result, late) = self.call(&[slot], DECORATE_BUDGET, |backend| {
+        let (result, late) = self.call(&[slot], slack(DECORATE_BUDGET), |backend| {
             backend.invoke(&plugin, "yf_member_decorate", &bytes)
         });
         let badge = match &result {
@@ -1522,7 +1545,7 @@ impl<B: Backend + 'static> Shared<B> {
             return;
         };
         let plugin = self.id(slot);
-        let (result, late) = self.call(&[slot], INVOKE_BUDGET, |backend| {
+        let (result, late) = self.call(&[slot], slack(INVOKE_BUDGET), |backend| {
             backend.invoke(&plugin, function, &args)
         });
         let answer = match result {
@@ -1567,7 +1590,7 @@ impl<B: Backend + 'static> Shared<B> {
             return;
         }
         let plugin = self.id(slot);
-        let (result, late) = self.call(&[slot], EVENT_BUDGET, |backend| {
+        let (result, late) = self.call(&[slot], slack(EVENT_BUDGET), |backend| {
             backend.answer(&plugin, results)
         });
         if late {
@@ -1607,7 +1630,9 @@ impl<B: Backend + 'static> Shared<B> {
         if !self.admit(slot) {
             return None;
         }
-        let (result, late) = self.call(&[slot], START_BUDGET, |backend| backend.activate(&plugin));
+        let (result, late) = self.call(&[slot], slack(START_BUDGET), |backend| {
+            backend.activate(&plugin)
+        });
         if late {
             self.discard(slot, deadline_fault("activating"), None);
             return None;

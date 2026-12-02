@@ -206,15 +206,17 @@ pub fn start(data_dir: &Path, stderr: Stderr, memory_bytes: u64) -> Result<Helpe
     // On Windows the cache is made, or kept, labelled Low here, at Medium:
     // the helper runs at Low (an AppContainer always does) and a Low process
     // can neither write an unlabelled folder nor label one.
+    let store = data_dir.join("plugins").join("store");
+    // There, too, the store and the cache get Yapfast's own DACL, so nothing
+    // the folders above hold (another app's package ACE) keeps a Low helper out.
     #[cfg(windows)]
-    prepare_cache(&cache);
+    prepare_folders(&store, &cache);
     #[cfg(not(windows))]
     if let Err(error) = std::fs::create_dir_all(&cache) {
         // A missing cache costs a compile per module and nothing else, so this
         // is worth a line in the log, not the end of the plugin system.
         tracing::warn!(%error, path = %cache.display(), "could not create the plugin compile cache");
     }
-    let store = data_dir.join("plugins").join("store");
     let confine = Confine {
         store: store.clone(),
         cache: cache.clone(),
@@ -226,10 +228,11 @@ pub fn start(data_dir: &Path, stderr: Stderr, memory_bytes: u64) -> Result<Helpe
     let chosen = choose_start(&program, &confine);
     #[cfg(not(windows))]
     let chosen = START_PLAN[0];
+    let confine = confine_for(&confine, chosen);
     let mut arguments = vec![
         OsString::from("run"),
         OsString::from("--cache"),
-        cache.into_os_string(),
+        confine.cache.clone().into_os_string(),
         // The one other folder the helper's OS sandbox lets it read.
         OsString::from("--store"),
         store.into_os_string(),
@@ -323,19 +326,33 @@ pub fn cache_note() -> Option<String> {
 }
 
 #[cfg(windows)]
-fn prepare_cache(cache: &Path) {
-    let note = match windows::prepare_low_folder(cache) {
-        Ok(outcome) => outcome.describe().to_owned(),
+fn prepare_folders(store: &Path, cache: &Path) {
+    let note = match windows::prepare_folders(store, cache) {
+        Ok(outcome) => format!(
+            "{}; store and cache have Yapfast's own DACL",
+            outcome.describe()
+        ),
         Err(reason) => {
-            tracing::warn!(%reason, "the plugin compile cache could not be labelled Low");
+            tracing::warn!(%reason, "the plugin store or compile cache could not be prepared");
             // Made plainly, so a helper outside a sandbox still has it.
             let _ = std::fs::create_dir_all(cache);
-            format!("NOT labelled Low: {reason}; a helper at Low integrity can't write it")
+            format!("NOT prepared: {reason}; a helper at Low integrity may not read or write them")
         }
     };
     *CACHE_NOTE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(note);
+}
+
+/// The folders a start uses: an AppContainer start has a cache of its own
+/// ([`windows::container_cache`]), so its package ACE never sits on the cache
+/// a helper outside the container writes.
+pub fn confine_for(confine: &Confine, start: Start) -> Confine {
+    let mut confine = confine.clone();
+    if start.container {
+        confine.cache = windows::container_cache(&confine.cache);
+    }
+    confine
 }
 
 /// The start the self-test chose last, for the sandbox check.
@@ -403,7 +420,7 @@ fn choose_start(program: &Path, confine: &Confine) -> Start {
         } else {
             format!("level {} without an AppContainer", start.level)
         };
-        match selftest(program, confine, start) {
+        match selftest(program, &confine_for(confine, start), start) {
             Ok(output) => {
                 let contained = ran_in_container(&output);
                 if start.container && !contained {
@@ -507,11 +524,40 @@ pub fn environment() -> Vec<(OsString, OsString)> {
         pairs.push((OsString::from("YAPFAST_LOG"), level));
     }
     #[cfg(windows)]
-    if let Some(root) = std::env::var_os("SystemRoot") {
-        pairs.push((OsString::from("SystemRoot"), root));
+    for key in WINDOWS_ENVIRONMENT {
+        if let Some(value) = std::env::var_os(key) {
+            pairs.push((OsString::from(*key), value));
+        }
     }
     pairs
 }
+
+/// What a Windows helper is given of Yapfast's environment, besides the two
+/// above: where Windows and the person's profile are, nothing else (no token,
+/// no PATH). `SystemRoot` for Winsock and the loader. The profile folders for
+/// the AppContainer start: `CreateProcessW` points `TEMP`, `TMP`,
+/// `LOCALAPPDATA` and the like at the container's own folder, looking them up
+/// in the block it is given, and refuses a block without them with error 203
+/// ("the system could not find the environment option that was entered").
+/// They name folders the container can't open anyway.
+pub const WINDOWS_ENVIRONMENT: &[&str] = &[
+    "SystemRoot",
+    "SystemDrive",
+    "windir",
+    "ProgramData",
+    "ALLUSERSPROFILE",
+    "PUBLIC",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "TEMP",
+    "TMP",
+    "USERNAME",
+    "USERDOMAIN",
+    "COMPUTERNAME",
+];
 
 /// Starts `program` with `arguments` and exactly `environment`, its stdin and
 /// stdout as pipes, confined as this platform's parent can.
@@ -865,8 +911,30 @@ mod tests {
         assert_eq!(keys[0], "RAYON_NUM_THREADS");
         for key in &keys {
             assert!(
-                ["RAYON_NUM_THREADS", "YAPFAST_LOG", "SystemRoot"].contains(key),
+                ["RAYON_NUM_THREADS", "YAPFAST_LOG"].contains(key)
+                    || (cfg!(windows) && WINDOWS_ENVIRONMENT.contains(key)),
                 "{key} leaked into the helper's environment"
+            );
+        }
+    }
+
+    #[test]
+    fn the_windows_environment_has_the_profile_folders_and_no_secrets() {
+        for key in [
+            "SystemRoot",
+            "USERPROFILE",
+            "LOCALAPPDATA",
+            "TEMP",
+            "TMP",
+            "APPDATA",
+        ] {
+            assert!(WINDOWS_ENVIRONMENT.contains(&key), "{key}");
+        }
+        for key in WINDOWS_ENVIRONMENT {
+            let upper = key.to_ascii_uppercase();
+            assert!(
+                !upper.contains("TOKEN") && !upper.contains("KEY") && upper != "PATH",
+                "{key}"
             );
         }
     }
@@ -950,6 +1018,21 @@ mod tests {
         let texts: Vec<&str> = START_PLAN.iter().map(|start| start.describe()).collect();
         for (index, text) in texts.iter().enumerate() {
             assert!(!texts[..index].contains(text), "{text} said twice");
+        }
+    }
+
+    #[test]
+    fn an_appcontainer_start_writes_a_cache_of_its_own() {
+        let base = Confine {
+            store: PathBuf::from("data").join("store"),
+            cache: PathBuf::from("data").join("cache"),
+            memory_bytes: 7,
+        };
+        let contained = confine_for(&base, START_PLAN[0]);
+        assert_eq!(contained.cache, base.cache.join("appcontainer"));
+        assert_eq!(contained.store, base.store);
+        for start in &START_PLAN[1..] {
+            assert_eq!(confine_for(&base, *start), base);
         }
     }
 
