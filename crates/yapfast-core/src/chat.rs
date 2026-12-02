@@ -5972,12 +5972,15 @@ pub async fn run(
     // on beside the others. A build without the feature has none of this.
     // It starts before voice, because a Fluxer call's grant comes from one of
     // these accounts and voice needs the map of them to ask.
+    // A device that keeps no Fluxer account yet still keeps a chat, because
+    // signing in to one starts from here: the first account on this computer is
+    // discovered and signed in before anything is kept.
     #[cfg(feature = "fluxer")]
     let mut fluxer = match crate::fluxer_chat::Chat::start() {
-        Ok(started) => started,
+        Ok(started) => Some(started.unwrap_or_default()),
         Err(error) => {
             let _ = events.send(Event::Error(error.to_string()));
-            None
+            Some(crate::fluxer_chat::Chat::default())
         }
     };
     let calls = voice::Calls {
