@@ -151,10 +151,15 @@ pub fn dialog<'a, M: Clone + 'a>(
     width: f32,
     on_outside: M,
 ) -> Element<'a, M> {
-    let (mut ground, edge) = (theme.raised, theme.edge);
-    if theme.decorated("dialog") || theme.package_paint("raised").is_some() {
-        ground = iced::Color::TRANSPARENT;
-    }
+    // The package's raised paint (a colour or a gradient), else the stock
+    // raised ground. Only art or glass on the dialog draws its own ground
+    // under the card, so only that leaves it clear.
+    let edge = theme.edge;
+    let ground: iced::Background = if theme.decorated("dialog") {
+        iced::Color::TRANSPARENT.into()
+    } else {
+        theme.surface_paint("raised")
+    };
     let mut border = theme.surface_border("dialog", 12.0, 1.0, edge);
     let drawn_width = border.width;
     if theme.outline("dialog").is_some() {
@@ -164,7 +169,7 @@ pub fn dialog<'a, M: Clone + 'a>(
     let card = container(body)
         .width(width)
         .style(move |_| container::Style {
-            background: Some(ground.into()),
+            background: Some(ground),
             border,
             shadow,
             ..Default::default()
@@ -208,7 +213,7 @@ pub fn panel<'a, M: Clone + 'a>(
     height: Option<f32>,
     on_outside: M,
 ) -> Element<'a, M> {
-    let ground = if theme.decorated("dialog") || theme.package_paint("raised").is_some() {
+    let ground = if theme.decorated("dialog") {
         iced::Color::TRANSPARENT
     } else {
         theme.chat

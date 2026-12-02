@@ -254,7 +254,12 @@ pub fn powerful_view<'a>(cx: Ctx<'a>) -> Option<Element<'a, Message>> {
     ]
     .spacing(12)
     .padding(20);
-    Some(dialog(theme, body.into(), CONFIRM_WIDTH, answer(false)?))
+    Some(crate::theme_art::dialog(
+        cx,
+        body,
+        CONFIRM_WIDTH,
+        answer(false)?,
+    ))
 }
 
 /// Closes a plugin's sign-in dialog, which ends the sign-in it waits on.
@@ -319,9 +324,9 @@ pub fn sign_in_view<'a>(pasted: &'a str, cx: Ctx<'a>) -> Option<Element<'a, Mess
     ]
     .spacing(12)
     .padding(20);
-    Some(dialog(
-        theme,
-        body.into(),
+    Some(crate::theme_art::dialog(
+        cx,
+        body,
         CONFIRM_WIDTH,
         Message::Dialog(Event::SignInClose),
     ))
@@ -405,9 +410,9 @@ pub fn consent_view<'a>(cx: Ctx<'a>) -> Option<Element<'a, Message>> {
     ]
     .spacing(12)
     .padding(20);
-    Some(dialog(
-        theme,
-        body.into(),
+    Some(crate::theme_art::dialog(
+        cx,
+        body,
         CONFIRM_WIDTH,
         answer(false, false)?,
     ))

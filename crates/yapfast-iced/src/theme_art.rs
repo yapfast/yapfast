@@ -4021,6 +4021,19 @@ pub fn framed_dialog<'a>(
     let body = crate::widgets::scroll_view(iced::widget::column(body).spacing(12).padding(20))
         .width(Length::Fill)
         .style(crate::style::scrollbar(ctx.look.theme));
+    dialog(ctx, body, width, close)
+}
+
+/// `body` as a dialog over the dimmed window with the theme's dialog art
+/// and glass inside the kit's frame: what every dialog of the app and of
+/// plugins is drawn through, so a theme that decorates dialogs shows on
+/// each of them.
+pub fn dialog<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    body: impl Into<Element<'a, Message>>,
+    width: f32,
+    close: Message,
+) -> Element<'a, Message> {
     let body = surface(body, ctx, ArtSurface::Dialog);
     crate::dialog::dialog(ctx.look.theme, body, width, close)
 }
