@@ -250,6 +250,10 @@ pub struct Platform {
     pub discord_links: Option<bool>,
 }
 
+fn read_logs(root: &std::path::Path) -> Result<String, String> {
+    yapfast_core::logging::recent(root).map_err(|error| error.to_string())
+}
+
 impl Settings {
     pub fn section(&self) -> Section {
         self.section.unwrap_or(Section::Account)
@@ -322,9 +326,7 @@ impl Settings {
         self.section = Some(section);
         self.open = None;
         self.record = None;
-        if section != Section::Advanced {
-            self.logs = None;
-        }
+        self.logs = (section == Section::Advanced).then(|| read_logs(cx.client.root()));
         if let Some(before) = before.filter(|before| *before != section) {
             leave_new(cx, before);
         }
@@ -385,10 +387,7 @@ impl Settings {
             }
             Event::CopiedDone => self.copied = false,
             Event::RefreshLogs => {
-                self.logs = Some(
-                    yapfast_core::logging::recent(cx.client.root())
-                        .map_err(|error| error.to_string()),
-                );
+                self.logs = Some(read_logs(cx.client.root()));
                 cx.touch();
             }
             Event::CopyLogs => {

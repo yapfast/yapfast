@@ -492,12 +492,12 @@ Typed text never enters the log. Future errors must use fixed event
 names and safe classifications rather than raw protocol responses or SDK Debug
 output.
 
-In **Settings → Advanced → Diagnostics**, choose **Automatic** to follow
-`YAPFAST_LOG`, or set **None**, **Error**, **Warn**, **Info**, or **Debug**.
-The setting is saved and takes effect immediately in the main process.
-Stream workers pick up the level when they start.
-**View logs** shows the last 32 KiB of `yapfast.log` in the data directory.
-**Refresh logs** updates that snapshot, and **Copy logs** copies it.
+**Settings → Advanced → Diagnostics** shows the last 32 KiB of `yapfast.log`
+when it opens. **Refresh logs** updates that snapshot, and **Copy logs** copies it.
+Choose **Info**, **Error**, or **None**. Stable releases default to **None**,
+and other desktop builds default to **Info**. An explicit `YAPFAST_LOG`
+overrides the default until a level is saved. The chosen level takes effect immediately in the main
+process. Stream workers pick it up when they start.
 The desktop app clears the log at startup if it exceeds 4 MiB.
 
 If the desktop main thread panics or the desktop stops with an error, Yapfast

@@ -111,17 +111,14 @@ impl<'a> Page<'a> {
 
     fn diagnostics(self) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
-        const LEVELS: [Option<LogLevel>; 6] = [
-            None,
-            Some(LogLevel::Off),
-            Some(LogLevel::Error),
-            Some(LogLevel::Warn),
-            Some(LogLevel::Info),
-            Some(LogLevel::Debug),
-        ];
-        let current = LEVELS
-            .iter()
-            .position(|choice| *choice == self.cx.layout.prefs.log_level);
+        const LEVELS: [LogLevel; 3] = [LogLevel::Info, LogLevel::Error, LogLevel::Off];
+        let level = self
+            .cx
+            .layout
+            .prefs
+            .log_level
+            .unwrap_or_else(yapfast_core::logging::desktop_level);
+        let current = LEVELS.iter().position(|choice| *choice == level);
         let logs = self.s.logs.as_ref();
         let mut parts = vec![
             form::heading(theme, "DIAGNOSTICS"),
@@ -130,7 +127,7 @@ impl<'a> Page<'a> {
                 form::dropdown(
                     LEVELS
                         .iter()
-                        .map(|choice| choice.map_or("Automatic", LogLevel::label).to_owned())
+                        .map(|choice| choice.label().to_owned())
                         .collect(),
                     current,
                     self.s.open == Some(Drop::LogLevel),
@@ -143,11 +140,7 @@ impl<'a> Page<'a> {
             form::buttons([
                 action(
                     theme,
-                    if logs.is_some() {
-                        "Refresh logs"
-                    } else {
-                        "View logs"
-                    },
+                    "Refresh logs",
                     Kind::Plain,
                     Some(crate::app::settings(Event::RefreshLogs)),
                 )

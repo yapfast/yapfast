@@ -74,7 +74,7 @@ pub enum Pref {
     EnhancedLivePreview(bool),
     CloseToTray(bool),
     MultipleWindows(bool),
-    LogLevel(Option<yapfast_core::logging::LogLevel>),
+    LogLevel(yapfast_core::logging::LogLevel),
     DeveloperMode(bool),
     ShowHiddenChannels(bool),
     SyncReads(bool),
@@ -178,7 +178,7 @@ impl Settings {
         match pref {
             Pref::LogLevel(level) => {
                 self.open = None;
-                prefs.log_level = level;
+                prefs.log_level = Some(level);
                 yapfast_core::logging::set_desktop_level(level);
                 cx.keep("log_level", level);
             }

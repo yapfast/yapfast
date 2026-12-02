@@ -37,6 +37,20 @@ fn stored(folder: &tempfile::TempDir) -> serde_json::Value {
 }
 
 #[test]
+fn advanced_shows_existing_logs_as_soon_as_it_opens() {
+    let (mut app, folder) = preview();
+    let log = folder.path().join("yapfast.log");
+    std::fs::write(&log, "first diagnostic entry").unwrap();
+    open(&mut app, Section::Advanced);
+    assert!(shows(&app, "first diagnostic entry"));
+
+    std::fs::write(&log, "latest diagnostic entry").unwrap();
+    open(&mut app, Section::About);
+    open(&mut app, Section::Advanced);
+    assert!(shows(&app, "latest diagnostic entry"));
+}
+
+#[test]
 fn custom_sounds_show_call_tones_and_keep_files_when_turned_off() {
     use yapfast_core::themes::media::SoundSlot;
 

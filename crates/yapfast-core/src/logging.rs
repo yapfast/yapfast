@@ -27,7 +27,16 @@ pub fn init_to_stderr() {
 }
 
 /// Each desktop start appends to the log file and mirrors it to the console.
-pub fn init_desktop(root: &Path, console: bool, level: Option<LogLevel>) {
+pub fn init_desktop(root: &Path, console: bool, level: Option<LogLevel>, stable: bool) {
+    let level = level.or_else(|| {
+        std::env::var_os("YAPFAST_LOG")
+            .is_none()
+            .then_some(if stable {
+                LogLevel::Off
+            } else {
+                LogLevel::Info
+            })
+    });
     let file = std::fs::create_dir_all(root)
         .and_then(|()| {
             std::fs::OpenOptions::new()
@@ -97,10 +106,10 @@ impl Write for LogWriter {
 #[serde(rename_all = "lowercase")]
 pub enum LogLevel {
     Off,
+    #[serde(alias = "warn")]
     Error,
-    Warn,
+    #[serde(alias = "debug")]
     Info,
-    Debug,
 }
 
 impl LogLevel {
@@ -108,9 +117,7 @@ impl LogLevel {
         match self {
             Self::Off => "None",
             Self::Error => "Error",
-            Self::Warn => "Warn",
             Self::Info => "Info",
-            Self::Debug => "Debug",
         }
     }
 
@@ -118,9 +125,7 @@ impl LogLevel {
         match self {
             Self::Off => "off",
             Self::Error => "error",
-            Self::Warn => "warn",
             Self::Info => "info",
-            Self::Debug => "debug",
         }
     }
 
@@ -129,14 +134,23 @@ impl LogLevel {
     }
 }
 
-pub fn set_desktop_level(level: Option<LogLevel>) {
+pub fn desktop_level() -> LogLevel {
+    DESKTOP_LEVEL
+        .get()
+        .and_then(|current| *current.lock().ok()?)
+        .unwrap_or_else(|| match std::env::var("YAPFAST_LOG").as_deref() {
+            Ok("off" | "none") => LogLevel::Off,
+            Ok("error" | "warn") => LogLevel::Error,
+            _ => LogLevel::Info,
+        })
+}
+
+pub fn set_desktop_level(level: LogLevel) {
     if let (Some(handle), Some(current)) = (DESKTOP_FILTER.get(), DESKTOP_LEVEL.get())
         && let Ok(mut current) = current.lock()
-        && handle
-            .reload(level.map_or_else(filter, LogLevel::targets))
-            .is_ok()
+        && handle.reload(level.targets()).is_ok()
     {
-        *current = level;
+        *current = Some(level);
     }
 }
 
@@ -235,18 +249,18 @@ mod tests {
 
     #[test]
     fn desktop_filter_switches_level_at_an_existing_callsite() {
-        fn debug_enabled() -> bool {
-            tracing::enabled!(target: "yapfast_discord::gateway", Level::DEBUG)
+        fn info_enabled() -> bool {
+            tracing::enabled!(target: "yapfast_discord::gateway", Level::INFO)
         }
 
-        let (layer, handle) = tracing_subscriber::reload::Layer::new(LogLevel::Info.targets());
+        let (layer, handle) = tracing_subscriber::reload::Layer::new(LogLevel::Error.targets());
         tracing::subscriber::with_default(tracing_subscriber::registry().with(layer), || {
-            assert!(!debug_enabled());
-            handle.reload(LogLevel::Debug.targets()).unwrap();
-            assert!(debug_enabled());
+            assert!(!info_enabled());
+            handle.reload(LogLevel::Info.targets()).unwrap();
+            assert!(info_enabled());
             assert!(!tracing::enabled!(target: "hyper", Level::ERROR));
             handle.reload(LogLevel::Off.targets()).unwrap();
-            assert!(!debug_enabled());
+            assert!(!info_enabled());
             assert!(!tracing::enabled!(target: "yapfast", Level::ERROR));
         });
     }

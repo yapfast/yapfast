@@ -443,7 +443,12 @@ fn launch(
             instance::Start::Handed => return Ok(()),
         }
     };
-    logging::init_desktop(&root, start.console, log_level);
+    logging::init_desktop(
+        &root,
+        start.console,
+        log_level,
+        build_info::current().channel() == build_info::Channel::Stable,
+    );
     log_link_notice(link_notice);
     crash::run(&root, || {
         run_desktop(root.clone(), preview, start, instance)
