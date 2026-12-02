@@ -97,6 +97,8 @@ mod pictures;
 #[cfg(feature = "plugins")]
 mod plugin_column;
 #[cfg(feature = "plugins")]
+mod plugin_keys;
+#[cfg(feature = "plugins")]
 mod plugin_overlay;
 #[cfg(feature = "plugins")]
 mod plugin_safe;

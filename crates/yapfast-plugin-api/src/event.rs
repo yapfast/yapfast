@@ -118,11 +118,21 @@ pub enum EventKind {
     /// plugin's column, or a theme's tree; `servers.folders` also says which
     /// are open. `servers.read`.
     FolderToggle,
+    /// A key went down while a Yapfast window had the keyboard, wherever the
+    /// focus was in it, as a web page's `keydown` on `document`: `code` (the
+    /// physical key, by the web's `KeyboardEvent.code` names), `key` (the
+    /// web's `KeyboardEvent.key` for a key that types nothing, such as
+    /// `Shift` or `ArrowUp`; never a typed character) and `repeat` (the
+    /// key held down repeating). `keys.read`.
+    KeyDown,
+    /// That key came up again: `code` and `key` as `key_down`'s, and
+    /// `repeat` false. `keys.read`.
+    KeyUp,
 }
 
 impl EventKind {
     /// Every kind a manifest may name after `event:`.
-    pub const ALL: [EventKind; 38] = [
+    pub const ALL: [EventKind; 40] = [
         EventKind::MessageCreate,
         EventKind::MessageUpdate,
         EventKind::MessageDelete,
@@ -161,6 +171,8 @@ impl EventKind {
         EventKind::PrivacyChange,
         EventKind::IdleChange,
         EventKind::FolderToggle,
+        EventKind::KeyDown,
+        EventKind::KeyUp,
     ];
 
     /// The name written after `event:` in a manifest.
@@ -204,6 +216,8 @@ impl EventKind {
             EventKind::PrivacyChange => "privacy_change",
             EventKind::IdleChange => "idle_change",
             EventKind::FolderToggle => "folder_toggle",
+            EventKind::KeyDown => "key_down",
+            EventKind::KeyUp => "key_up",
         }
     }
 
@@ -601,6 +615,24 @@ mod tests {
         for kind in EventKind::ALL {
             let json = serde_json::to_string(&kind).unwrap();
             assert_eq!(json, format!("\"{}\"", kind.as_str()));
+        }
+    }
+
+    #[test]
+    fn keys_are_told_as_they_go_down_and_up_never_batched() {
+        // A sound for a key is late if it waits for a batch, as the web's
+        // `keydown` and `keyup` are told at once.
+        for (kind, name) in [
+            (EventKind::KeyDown, "key_down"),
+            (EventKind::KeyUp, "key_up"),
+        ] {
+            assert_eq!(kind.as_str(), name);
+            assert!(EventKind::ALL.contains(&kind));
+            assert!(!kind.is_coalesced(), "{name}");
+            assert_eq!(
+                serde_json::from_str::<EventKind>(&format!("\"{name}\"")).unwrap(),
+                kind
+            );
         }
     }
 }

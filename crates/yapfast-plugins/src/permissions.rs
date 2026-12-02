@@ -158,6 +158,9 @@ pub fn event_capability(kind: EventKind) -> Option<Capability> {
         | EventKind::RelationshipRemove
         | EventKind::RelationshipRequest => Some(Capability::RelationshipsRead),
         EventKind::IdleChange => Some(Capability::PresenceWrite),
+        // Every key pressed in the window, which could spell out what is
+        // typed: its own capability, shown in the danger tone.
+        EventKind::KeyDown | EventKind::KeyUp => Some(Capability::KeysRead),
         // Whether streamer mode is on is the window's own state, as
         // `privacy.state` answers it to any plugin.
         EventKind::AppFocus | EventKind::AccountReady | EventKind::PrivacyChange => None,
@@ -496,6 +499,8 @@ mod tests {
             (EventKind::GameStart, Capability::ActivityRead),
             (EventKind::GameStop, Capability::ActivityRead),
             (EventKind::ComposerChange, Capability::DraftsRead),
+            (EventKind::KeyDown, Capability::KeysRead),
+            (EventKind::KeyUp, Capability::KeysRead),
         ] {
             let denial = allows_event(&quiet, &filter, &event(kind, Some("room-1")))
                 .expect_err("nothing declared");
