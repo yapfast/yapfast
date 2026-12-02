@@ -611,7 +611,8 @@ pub fn apply(fluxer: &mut Fluxer, event: &yapfast_core::fluxer_chat::FluxerEvent
         // A room list, which is the section's own.
         // A file's picture is kept by the core, which fills its card in there:
         // the window's own rows are a copy of that, so nothing here changes.
-        FluxerEvent::Picture { .. } => {}
+        // A guild's members do too: they are the list the core keeps.
+        FluxerEvent::Picture { .. } | FluxerEvent::Members { .. } => {}
         FluxerEvent::Rooms {
             account,
             guilds,

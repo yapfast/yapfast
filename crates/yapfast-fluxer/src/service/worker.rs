@@ -92,6 +92,11 @@ pub enum Command {
     /// Ask for the guilds this account is in, which is what its room list is
     /// built from. [`Event::Rooms`] answers.
     Rooms,
+    /// Read a guild's members, which its member list shows.
+    Members {
+        /// The guild.
+        guild: Id,
+    },
     /// Read one piece of media, by the address a message gave for it.
     /// [`Event::Picture`] answers.
     Picture {
@@ -188,6 +193,15 @@ pub enum Event {
         guilds: Vec<crate::model::Guild>,
         /// The direct messages it has open.
         direct: Vec<crate::model::Channel>,
+        /// Why one guild's channels could not be read, when one could not.
+        failed: Option<String>,
+    },
+    /// A guild's members, as the instance listed them.
+    Members {
+        /// The guild.
+        guild: Id,
+        /// The members.
+        members: Vec<crate::model::Member>,
     },
     /// A guild's messages matching a search, newest first.
     Searched(Vec<crate::model::Message>),
@@ -530,15 +544,46 @@ impl Worker {
                 .unwrap_or_else(failed),
             // A guild list on its own names servers with nothing in them, so
             // each guild's channels are read too: that is what makes its rooms.
+            // A list read a page at a time shares one bucket, so the second
+            // guild's channels can meet a limit the first guild did not: waiting
+            // it out is what makes a whole account's rooms arrive rather than
+            // its first guild's.
             Command::Rooms => match self.account.guilds(transport) {
                 Ok(guilds) => {
+                    let mut first_failure: Option<String> = None;
                     let read: Vec<crate::model::Guild> = guilds
                         .into_iter()
                         .map(|guild| match self.account.channels(transport, &guild.id) {
                             Ok(channels) => crate::model::Guild { channels, ..guild },
                             // One unreadable guild leaves the rest of the list
-                            // intact rather than emptying it.
-                            Err(_) => guild,
+                            // intact rather than emptying it, and the first
+                            // reason is reported: a guild with no rooms would
+                            // otherwise look like an empty server.
+                            // A guild list is read one guild at a time through
+                            // one bucket, so the second guild can meet a limit the
+                            // first did not: it is waited out and asked once more,
+                            // because a server that lists nothing looks like an
+                            // empty one rather than a busy instance.
+                            Err(Error::RateLimited { retry_after_ms, .. }) => {
+                                std::thread::sleep(std::time::Duration::from_millis(
+                                    retry_after_ms.min(5_000),
+                                ));
+                                match self.account.channels(transport, &guild.id) {
+                                    Ok(channels) => crate::model::Guild { channels, ..guild },
+                                    Err(error) => {
+                                        if first_failure.is_none() {
+                                            first_failure = Some(format!("{error}"));
+                                        }
+                                        guild
+                                    }
+                                }
+                            }
+                            Err(error) => {
+                                if first_failure.is_none() {
+                                    first_failure = Some(format!("{error}"));
+                                }
+                                guild
+                            }
                         })
                         .collect();
                     // A direct message is a room of its own, so it is read
@@ -548,10 +593,33 @@ impl Worker {
                     Event::Rooms {
                         guilds: read,
                         direct,
+                        failed: first_failure,
                     }
                 }
                 Err(error) => failed(error),
             },
+            Command::Members { guild } => self
+                .account
+                .members(
+                    transport,
+                    guild,
+                    &Page {
+                        // A whole guild's member list, which is what a
+                        // member sidebar shows rather than one page of it.
+                        limit: 1000,
+                        cursor: None,
+                    },
+                )
+                .map(|listed| Event::Members {
+                    guild: guild.clone(),
+                    members: listed
+                        .iter()
+                        .filter_map(|member| {
+                            crate::model::read::<crate::model::Member>("member", member).ok()
+                        })
+                        .collect(),
+                })
+                .unwrap_or_else(failed),
             Command::Picture { url } => match self.account.picture(transport, url) {
                 Ok(data) => Event::Picture {
                     url: url.clone(),

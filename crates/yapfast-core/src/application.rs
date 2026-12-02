@@ -5649,6 +5649,57 @@ impl Application {
         }
     }
 
+    /// A guild's members, which its room's member list shows.
+    ///
+    /// A member list belongs to a server, not a room, so this fills it only
+    /// when the open room is in that guild: two guilds of one account never
+    /// show each other's people.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_members(
+        &mut self,
+        account: crate::fluxer::AccountId,
+        guild: &str,
+        members: &[(String, String, bool)],
+    ) -> Vec<Effect> {
+        let Some(room) = self.state.selected.clone() else {
+            return Vec::new();
+        };
+        let Ok(read) = room.parse::<crate::fluxer::RoomId>() else {
+            return Vec::new();
+        };
+        if read.account() != account || read.guild().is_none_or(|shown| shown.as_str() != guild) {
+            return Vec::new();
+        }
+        let listed: Vec<chat::ChatMember> = members
+            .iter()
+            .map(|(id, name, bot)| chat::ChatMember {
+                id: id.clone(),
+                bot: *bot,
+                name: name.clone(),
+                username: None,
+                role: chat::Role::Member,
+                avatar: None,
+                decoration: None,
+                nameplate: None,
+                style: None,
+                group: None,
+                group_icon: None,
+                role_icon: None,
+                presence: None,
+                color: None,
+                color_end: None,
+                activity: None,
+                activities: Default::default(),
+                roles: Default::default(),
+                timed_out_until: None,
+                tag: None,
+                boosting_since: None,
+            })
+            .collect();
+        self.state.members = Some(Ok(Arc::new(listed)));
+        Vec::new()
+    }
+
     /// One account stopped, and why.
     #[cfg(feature = "fluxer")]
     fn fluxer_stopped(&self, account: crate::fluxer::AccountId, reason: &str) -> Vec<Effect> {
@@ -5745,6 +5796,11 @@ impl Application {
             // A file one of a room's messages carried, which the window asked
             // for because its card was on screen.
             FluxerEvent::Picture { account, url, data } => self.fluxer_picture(account, url, data),
+            FluxerEvent::Members {
+                account,
+                guild,
+                members,
+            } => self.fluxer_members(account, &guild, &members),
             // The window's own room list: each guild a server in the rail, each
             // channel a room in it, and the section switches between accounts.
             FluxerEvent::Rooms {

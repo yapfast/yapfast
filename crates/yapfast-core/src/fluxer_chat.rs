@@ -157,6 +157,11 @@ pub enum FluxerCommand {
         /// Which page.
         page: u32,
     },
+    /// Read a guild's members, which its member list shows.
+    Members {
+        /// The guild.
+        id: String,
+    },
     /// Read one of a room's files, by the address its card was given: the window
     /// asks when a picture is on screen.
     Picture {
@@ -201,7 +206,9 @@ impl FluxerCommand {
             | Self::JoinGuild { .. }
             | Self::Gifs { .. }
             | Self::Search { .. } => None,
-            Self::Close | Self::Picture { .. } => None,
+            // A guild's members belong to their account, which the window
+            // names when it asks.
+            Self::Close | Self::Members { .. } | Self::Picture { .. } => None,
         }
     }
 
@@ -309,6 +316,7 @@ impl FluxerCommand {
             Self::SignIn { .. }
             | Self::Answer { .. }
             | Self::Rooms
+            | Self::Members { .. }
             | Self::Picture { .. }
             | Self::History { .. } => {
                 return None;
@@ -348,11 +356,20 @@ pub fn carry(chat: &mut Chat, command: &crate::chat::Command) {
     let translated = match command {
         Command::Open(_) => {
             // An open room shows its newest page, which is what a window that
-            // has just selected it is waiting for.
+            // has just selected it is waiting for, and its server's people,
+            // which its member list shows beside it.
             let newest = FluxerCommand::History {
                 room: read.channel().as_str().to_owned(),
                 before: None,
             };
+            if let Some(guild) = read.guild() {
+                chat.command(
+                    account,
+                    &FluxerCommand::Members {
+                        id: guild.as_str().to_owned(),
+                    },
+                );
+            }
             chat.command(account, &FluxerCommand::Open(read));
             newest
         }
@@ -499,6 +516,16 @@ pub enum FluxerEvent {
         /// Where the instance serves media, so a message's files have an
         /// address the window can ask for.
         media: String,
+    },
+    /// A guild's members, in the order the instance listed them.
+    Members {
+        /// The account whose guild it is.
+        account: AccountId,
+        /// The guild.
+        guild: String,
+        /// The people, each with the name to show and whether it is an
+        /// application's.
+        members: Vec<(String, String, bool)>,
     },
     /// A picture one of a room's files came back as.
     Picture {
@@ -1202,6 +1229,13 @@ impl Chat {
                 self.report(event);
             }
             FluxerCommand::Rooms => self.report_rooms(account),
+            FluxerCommand::Members { id } => {
+                if let Some(running) = self.accounts.get(&account) {
+                    let _ = running
+                        .commands
+                        .try_send(WorkerCommand::Members { guild: Id::new(id) });
+                }
+            }
             FluxerCommand::Picture { url } => {
                 if let Some(running) = self.accounts.get(&account) {
                     let _ = running
@@ -1494,35 +1528,62 @@ fn translate(account: AccountId, event: WorkerEvent) -> Option<FluxerEvent> {
             channel: room.as_str().to_owned(),
             item: item.as_str().to_owned(),
         },
+        WorkerEvent::Members { guild, members } => FluxerEvent::Members {
+            account,
+            guild: guild.as_str().to_owned(),
+            members: members
+                .into_iter()
+                .map(|member| {
+                    (
+                        member.user.id.as_str().to_owned(),
+                        member.display_name().to_owned(),
+                        member.user.bot,
+                    )
+                })
+                .collect(),
+        },
         WorkerEvent::Picture { url, data } => FluxerEvent::Picture { account, url, data },
         WorkerEvent::Failed(reason) => FluxerEvent::Failed {
             account: Some(account),
             reason,
         },
-        WorkerEvent::Rooms { guilds, direct } => FluxerEvent::Rooms {
-            account,
-            direct: direct
-                .into_iter()
-                .filter(|channel| channel.kind != yapfast_fluxer::model::ChannelKind::Category)
-                .map(|channel| (channel.id.as_str().to_owned(), channel.display_name()))
-                .collect(),
-            guilds: guilds
-                .into_iter()
-                .map(|guild| {
-                    // A category holds channels rather than being one, so it
-                    // makes no room of its own.
-                    let channels = guild
-                        .channels
-                        .into_iter()
-                        .filter(|channel| {
-                            channel.kind != yapfast_fluxer::model::ChannelKind::Category
-                        })
-                        .map(|channel| (channel.id.as_str().to_owned(), channel.display_name()))
-                        .collect();
-                    (guild.id.as_str().to_owned(), guild.name, channels)
-                })
-                .collect(),
-        },
+        WorkerEvent::Rooms {
+            guilds,
+            direct,
+            failed,
+        } => {
+            if let Some(reason) = failed {
+                // A guild whose channels could not be read is reported: a server
+                // with no rooms is otherwise indistinguishable from one the
+                // instance refused. Nothing here awaits, so it is logged and
+                // carried in the event instead.
+                tracing::warn!(%account, %reason, "one guild's channels could not be read");
+            }
+            FluxerEvent::Rooms {
+                account,
+                direct: direct
+                    .into_iter()
+                    .filter(|channel| channel.kind != yapfast_fluxer::model::ChannelKind::Category)
+                    .map(|channel| (channel.id.as_str().to_owned(), channel.display_name()))
+                    .collect(),
+                guilds: guilds
+                    .into_iter()
+                    .map(|guild| {
+                        // A category holds channels rather than being one, so it
+                        // makes no room of its own.
+                        let channels = guild
+                            .channels
+                            .into_iter()
+                            .filter(|channel| {
+                                channel.kind != yapfast_fluxer::model::ChannelKind::Category
+                            })
+                            .map(|channel| (channel.id.as_str().to_owned(), channel.display_name()))
+                            .collect();
+                        (guild.id.as_str().to_owned(), guild.name, channels)
+                    })
+                    .collect(),
+            }
+        }
         WorkerEvent::History {
             room,
             messages,
