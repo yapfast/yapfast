@@ -1040,18 +1040,38 @@ fn editing_a_group_dm_sends_only_changed_fields_and_closes_on_success() {
     assert!(app.dispatch(Action::SaveGroupEdit).is_empty());
     assert!(app.state.group_edit.is_none());
 
-    // Renaming and picking an icon dispatches EditGroupDm.
+    // Renaming and picking an icon reads the image for preview, then dispatches EditGroupDm.
     app.dispatch(Action::OpenGroupEdit);
     app.dispatch(Action::GroupEditName("coup d'état".into()));
     let icon_path = std::path::PathBuf::from("group.png");
-    app.dispatch(Action::GroupEditIcon(Some(icon_path.clone())));
+    assert!(matches!(
+        app.dispatch(Action::GroupEditIcon(Some(icon_path.clone()))).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::ReadGroupIcon(path)))]
+            if *path == icon_path
+    ));
+    assert!(app.state.group_edit.as_ref().unwrap().reading_icon);
+    let picked = chat::PickedPicture {
+        mime: "image/png",
+        data: vec![1, 2, 3].into(),
+        preview: std::sync::Arc::new(chat::Picture {
+            width: 1,
+            height: 1,
+            rgba: chat::Pixels::new(1, 1, vec![0; 4]),
+            animation: None,
+        }),
+    };
+    app.apply(Event::GroupIconRead(Ok(picked.clone())));
+    assert!(!app.state.group_edit.as_ref().unwrap().reading_icon);
     assert!(matches!(
         app.dispatch(Action::SaveGroupEdit).as_slice(),
         [Effect::Backend(Command::Discord(DiscordCommand::EditGroupDm {
             room,
             name: Some(name),
-            icon: Some(Some(path)),
-        }))] if *room == group && name == "coup d'état" && *path == icon_path
+            icon: Some(Some(icon)),
+        }))] if *room == group
+            && name == "coup d'état"
+            && icon.mime == picked.mime
+            && icon.data == picked.data
     ));
     assert!(app.state.group_edit.as_ref().unwrap().saving);
 

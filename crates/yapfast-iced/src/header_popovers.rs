@@ -45,7 +45,7 @@ const PEOPLE_WIDTH: f32 = 440.0;
 const PEOPLE_MOST: f32 = 520.0;
 const TOPIC_WIDTH: f32 = 440.0;
 const TOPIC_MOST: f32 = 400.0;
-const GROUP_EDIT_WIDTH: f32 = 340.0;
+const GROUP_EDIT_WIDTH: f32 = 380.0;
 /// The topic's text and its line.
 const TOPIC_TEXT: f32 = 15.0;
 const TOPIC_LINE: f32 = 20.0;
@@ -1198,50 +1198,57 @@ impl<'a> View<'a> {
             .min(self.cx.look.window.width - width - MARGIN)
             .max(MARGIN);
 
-        let face = self.cx.face(
-            Face::new(
-                if matches!(edit.icon, Some(None)) {
-                    None
-                } else {
-                    header.avatar.as_deref()
-                },
-                &header.name,
-                56.0,
-            )
-            .group(
-                header
-                    .group_icon
-                    .as_ref()
-                    .map(crate::pictures::GroupIcon::as_face),
+        let face: Element<'a, Message> = match &edit.icon {
+            Some(Some(picked)) => match self.cx.fit(&picked.preview, 56, 56, true) {
+                Some(handle) => crate::widgets::Pic::new(handle, iced::Size::new(56.0, 56.0))
+                    .radius(28.0)
+                    .into(),
+                None => self.cx.face(Face::new(None, &header.name, 56.0)),
+            },
+            Some(None) => self.cx.face(
+                Face::new(None, &header.name, 56.0).group(
+                    header
+                        .group_icon
+                        .as_ref()
+                        .map(crate::pictures::GroupIcon::as_face),
+                ),
             ),
-        );
+            None => self.cx.face(
+                Face::new(header.avatar.as_deref(), &header.name, 56.0).group(
+                    header
+                        .group_icon
+                        .as_ref()
+                        .map(crate::pictures::GroupIcon::as_face),
+                ),
+            ),
+        };
+        let busy = edit.saving || edit.reading_icon;
         let mut icon_buttons = row![controls::action(
             theme,
             "Change Icon",
             Kind::Plain,
-            (!edit.saving).then_some(Message::Popover(Event::PickGroupIcon)),
+            (!busy).then_some(Message::Popover(Event::PickGroupIcon)),
         )]
         .spacing(8)
         .align_y(Alignment::Center);
-        let can_remove =
-            (edit.has_icon || matches!(edit.icon, Some(Some(_)))) && !matches!(edit.icon, Some(None));
+        let can_remove = (edit.has_icon || matches!(edit.icon, Some(Some(_))))
+            && !matches!(edit.icon, Some(None));
         if can_remove {
             icon_buttons = icon_buttons.push(controls::action(
                 theme,
                 "Remove Icon",
                 Kind::Danger,
-                (!edit.saving).then_some(Message::Popover(Event::GroupIcon(None))),
+                (!busy).then_some(Message::Popover(Event::GroupIcon(None))),
             ));
         }
-        let icon_note = match &edit.icon {
-            Some(Some(path)) => Some(format!(
-                "Selected: {}",
-                path.file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "image".to_owned())
-            )),
-            Some(None) => Some("Icon will be removed.".to_owned()),
-            None => None,
+        let icon_note = if edit.reading_icon {
+            Some("Reading picture...")
+        } else {
+            match &edit.icon {
+                Some(Some(_)) => Some("New icon ready."),
+                Some(None) => Some("Icon will be removed."),
+                None => None,
+            }
         };
         let mut icon_info = column![icon_buttons].spacing(6);
         if let Some(note) = icon_note {
@@ -1264,7 +1271,7 @@ impl<'a> View<'a> {
         .on_input(|name| Message::Popover(Event::GroupName(name)));
         let dirty = (edit.name_edited && edit.name.trim() != edit.initial_name.trim())
             || edit.icon.is_some();
-        let name_field = if dirty && !edit.saving {
+        let name_field = if dirty && !busy {
             name_field.on_submit(Message::Popover(Event::SaveGroup))
         } else {
             name_field
@@ -1299,7 +1306,7 @@ impl<'a> View<'a> {
                 theme,
                 save_label,
                 Kind::Primary,
-                (dirty && !edit.saving).then_some(Message::Popover(Event::SaveGroup)),
+                (dirty && !busy).then_some(Message::Popover(Event::SaveGroup)),
             ),
         ]
         .spacing(8)

@@ -380,15 +380,16 @@ pub struct AddPeople {
 }
 
 /// Editing a Discord group DM's name and icon from the header.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct GroupEdit {
     pub room: String,
     pub name: String,
     pub initial_name: String,
     pub name_edited: bool,
     /// Pending icon change: `None` keeps current, `Some(None)` removes it,
-    /// `Some(Some(path))` uploads the chosen file.
-    pub icon: Option<Option<std::path::PathBuf>>,
+    /// `Some(Some(picture))` previews and uploads the chosen image.
+    pub icon: Option<Option<chat::PickedPicture>>,
+    pub reading_icon: bool,
     pub has_icon: bool,
     pub saving: bool,
     pub error: Option<String>,
@@ -4270,15 +4271,7 @@ impl Application {
                 }
                 vec![]
             }
-            Action::GroupEditIcon(icon) => {
-                if let Some(edit) = &mut self.state.group_edit
-                    && !edit.saving
-                {
-                    edit.icon = Some(icon);
-                    edit.error = None;
-                }
-                vec![]
-            }
+            Action::GroupEditIcon(icon) => self.group_edit_icon(icon),
             Action::SaveGroupEdit => self.save_group_edit(),
             Action::CloseGroupEdit => {
                 self.state.group_edit = None;
@@ -5146,6 +5139,7 @@ impl Application {
                 }
             }
             Event::GroupChanged(result) => self.group_changed(result),
+            Event::GroupIconRead(result) => self.group_icon_read(result),
             Event::GroupEdited(result) => self.group_edited(result),
             Event::InviteMade { room, result } => {
                 let made = result.is_ok();

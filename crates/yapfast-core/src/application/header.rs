@@ -265,8 +265,49 @@ impl Application {
         vec![]
     }
 
-    pub(super) fn save_group_edit(&mut self) -> Vec<Effect> {
+    pub(super) fn group_edit_icon(&mut self, icon: Option<std::path::PathBuf>) -> Vec<Effect> {
         let Some(edit) = self.state.group_edit.as_mut().filter(|edit| !edit.saving) else {
+            return vec![];
+        };
+        edit.error = None;
+        match icon {
+            None => {
+                edit.icon = Some(None);
+                edit.reading_icon = false;
+                vec![]
+            }
+            Some(path) => {
+                edit.reading_icon = true;
+                vec![Effect::Backend(Command::Discord(
+                    DiscordCommand::ReadGroupIcon(path),
+                ))]
+            }
+        }
+    }
+
+    pub(super) fn group_icon_read(&mut self, result: Result<chat::PickedPicture, String>) {
+        let Some(edit) = self.state.group_edit.as_mut() else {
+            return;
+        };
+        edit.reading_icon = false;
+        match result {
+            Ok(picture) => {
+                edit.icon = Some(Some(picture));
+                edit.error = None;
+            }
+            Err(error) => {
+                edit.error = Some(error);
+            }
+        }
+    }
+
+    pub(super) fn save_group_edit(&mut self) -> Vec<Effect> {
+        let Some(edit) = self
+            .state
+            .group_edit
+            .as_mut()
+            .filter(|edit| !edit.saving && !edit.reading_icon)
+        else {
             return vec![];
         };
         let trimmed = edit.name.trim();

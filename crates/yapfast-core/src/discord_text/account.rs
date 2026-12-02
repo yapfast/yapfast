@@ -1094,6 +1094,19 @@ pub(super) fn command(
         });
         return None;
     }
+    if let Command::Discord(DiscordCommand::ReadGroupIcon(path)) = command {
+        let events = events.clone();
+        tokio::spawn(async move {
+            let result = tokio::task::spawn_blocking(move || {
+                super::own_profile::read_shaped(&path, (512, 512), (128, 128), "a group icon")
+            })
+            .await
+            .map_err(|_| "Could not read the group icon.".to_owned())
+            .and_then(|res| res);
+            let _ = events.send(Event::GroupIconRead(result));
+        });
+        return None;
+    }
     if let Command::Discord(DiscordCommand::EditGroupDm { room, name, icon }) = command {
         let discord = match discord {
             Ok(discord) => discord.clone(),
@@ -1107,43 +1120,25 @@ pub(super) fn command(
             let channel = discord::parse_room(&room).map(|(_, channel)| channel.to_owned());
             let result = match channel {
                 Some(channel) => {
-                    let encoded = match icon {
-                        None => Ok(None),
-                        Some(None) => Ok(Some(None)),
-                        Some(Some(path)) => tokio::task::spawn_blocking(move || {
-                            let picked = super::own_profile::read_shaped(
-                                &path,
-                                (512, 512),
-                                (128, 128),
-                                "a group icon",
-                            )?;
-                            Ok::<_, String>(Some(
-                                super::own_profile::picture(&Some(picked))
-                                    .as_str()
-                                    .map(str::to_owned),
-                            ))
-                        })
+                    let encoded = icon.map(|picked| {
+                        super::own_profile::picture(&picked)
+                            .as_str()
+                            .map(str::to_owned)
+                    });
+                    discord
+                        .edit_group_dm(
+                            &channel,
+                            name.as_deref(),
+                            encoded.as_ref().map(|opt| opt.as_deref()),
+                        )
                         .await
-                        .map_err(|_| "Could not read the group icon.".to_owned())
-                        .and_then(|res| res),
-                    };
-                    match encoded {
-                        Ok(icon) => discord
-                            .edit_group_dm(
-                                &channel,
-                                name.as_deref(),
-                                icon.as_ref().map(|opt| opt.as_deref()),
-                            )
-                            .await
-                            .map_err(|error| {
-                                tracing::warn!(
-                                    error = format!("{error:#}"),
-                                    "could not edit group DM"
-                                );
-                                format!("Could not update the group: {error}")
-                            }),
-                        Err(error) => Err(error),
-                    }
+                        .map_err(|error| {
+                            tracing::warn!(
+                                error = format!("{error:#}"),
+                                "could not edit group DM"
+                            );
+                            format!("Could not update the group: {error}")
+                        })
                 }
                 None => Err(NOT_DISCORD.to_owned()),
             };

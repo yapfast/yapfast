@@ -3373,12 +3373,15 @@ pub enum DiscordCommand {
         room: Option<String>,
         users: Vec<String>,
     },
+    /// Read and shape a chosen group DM icon file off the UI thread;
+    /// [`Event::GroupIconRead`] follows.
+    ReadGroupIcon(std::path::PathBuf),
     /// Rename a Discord group DM and/or change or remove its icon;
     /// [`Event::GroupEdited`] follows.
     EditGroupDm {
         room: String,
         name: Option<String>,
-        icon: Option<Option<std::path::PathBuf>>,
+        icon: Option<Option<PickedPicture>>,
     },
     /// Mute a Discord DM or group DM, or unmute it.
     Mute {
@@ -4916,6 +4919,8 @@ pub enum Event {
     /// The group [`DiscordCommand::AddToGroup`] made or added to, by room id,
     /// or why it couldn't.
     GroupChanged(Result<String, String>),
+    /// The chosen group DM icon read by [`DiscordCommand::ReadGroupIcon`].
+    GroupIconRead(Result<PickedPicture, String>),
     /// Whether [`DiscordCommand::EditGroupDm`] saved the group DM's name/icon.
     GroupEdited(Result<(), String>),
     CallRegions(Result<Vec<VoiceRegion>, String>),
