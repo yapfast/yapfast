@@ -20,9 +20,7 @@ use iced::{
 use yapfast_core::plugins::bring::{self, Family, Found, Their};
 use yapfast_core::plugins::page::{self, BringItem, BringRun, Catalog, Listing, Request};
 
-use super::{
-    PluginEvent, Tab, categories, list_card, list_row, plugin_message, powerful_of, section,
-};
+use super::{PluginEvent, Tab, list_card, list_row, plugin_message, powerful_of, section};
 use crate::app::Message;
 use crate::controls::{self, Kind as ActionKind};
 use crate::ctx::Cx;
@@ -1506,4 +1504,22 @@ fn fold_head<'a>(
     .on_press(bring_message(BringEvent::Fold(key.to_owned())))
     .style(|_, _| button::Style::default())
     .into()
+}
+
+/// The categories the plugin listings name, in the order they first appear,
+/// for the groups of the importer's list. A listing that names none shows
+/// under no group of its own.
+fn categories(listings: &[Listing]) -> Vec<&str> {
+    let mut names: Vec<&str> = Vec::new();
+    for name in listings
+        .iter()
+        .filter(|listing| listing.kind == page::Kind::Plugin)
+        .map(|listing| listing.category.trim())
+        .filter(|name| !name.is_empty())
+    {
+        if !names.iter().any(|seen| seen.eq_ignore_ascii_case(name)) {
+            names.push(name);
+        }
+    }
+    names
 }
