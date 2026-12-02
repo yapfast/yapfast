@@ -805,7 +805,7 @@ impl Chat {
                 if let Err(error) = sign_in.name_itself(transport.as_ref(), &mut signed_in) {
                     tracing::warn!(%error, "a Fluxer account's own name could not be read");
                 }
-                self.finish_sign_in(account, *signed_in, transport)
+                self.finish_sign_in(&sign_in, account, *signed_in, transport)
             }
             Ok(yapfast_fluxer::service::SignInStep::Mfa(challenge)) => {
                 let kind = match challenge {
@@ -843,31 +843,23 @@ impl Chat {
     /// account with no credential.
     fn finish_sign_in(
         &mut self,
+        sign_in: &yapfast_fluxer::service::SignIn,
         account: AccountId,
         signed_in: yapfast_fluxer::service::SignedIn,
         transport: Arc<Http>,
     ) -> FluxerEvent {
         let origin = signed_in.origin.clone();
         let name = signed_in.name.clone();
-        let key = self
-            .sign_ins
-            .get(&account)
-            .map(|sign_in| sign_in.key(account.into(), &signed_in.user));
-        let key = match key {
-            Some(Ok(key)) => key,
-            Some(Err(error)) => {
-                self.sign_ins.remove(&account);
+        // The sign-in is the one that just answered, held by `answer` rather
+        // than found again in the map: it was taken out of there before the
+        // password was spent, so looking it up here would only ever say it had
+        // already finished.
+        let key = match sign_in.key(account.into(), &signed_in.user) {
+            Ok(key) => key,
+            Err(error) => {
                 return FluxerEvent::Refused {
                     origin: Some(origin),
                     reason: error.to_string(),
-                };
-            }
-            // The sign-in was taken out from under this: nothing to store it
-            // against, and nothing to say but that.
-            None => {
-                return FluxerEvent::Refused {
-                    origin: Some(origin),
-                    reason: "that sign-in has already finished".to_owned(),
                 };
             }
         };
