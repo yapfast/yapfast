@@ -436,11 +436,53 @@ impl Session {
             },
             call::method::AUDIO_PLAY => match request.parse::<PlaySound>() {
                 Err(error) => return Some(wrong_payload(method, error)),
-                Ok(play) => match played_sound(shared, plugin, &play) {
+                // A sound `audio.load` kept: its name, and no bytes.
+                Ok(PlaySound {
+                    sound: Some(sound),
+                    sound_base64,
+                    asset,
+                    body,
+                    volume,
+                }) => {
+                    if !sound_base64.is_empty() || asset.is_some() || body.is_some() {
+                        return Some(HostReturn::Error {
+                            message:
+                                "`audio.play` takes `sound_base64`, `asset`, `body` or `sound`, \
+                                      one of them"
+                                    .to_owned(),
+                        });
+                    }
+                    if !LoadedSound::is_name(&sound) {
+                        return Some(HostReturn::Error {
+                            message: format!("`{sound}` isn't a name `audio.load` gives"),
+                        });
+                    }
+                    Ok(AppCall::PlayLoaded { sound, volume })
+                }
+                Ok(play) => match played_sound(
+                    shared,
+                    plugin,
+                    &play.sound_base64,
+                    play.asset.as_deref(),
+                    play.body,
+                ) {
                     Ok(sound) => Ok(AppCall::PlaySound {
                         sound,
                         volume: play.volume,
                     }),
+                    Err(message) => return Some(HostReturn::Error { message }),
+                },
+            },
+            call::method::AUDIO_LOAD => match request.parse::<LoadSound>() {
+                Err(error) => return Some(wrong_payload(method, error)),
+                Ok(load) => match played_sound(
+                    shared,
+                    plugin,
+                    &load.sound_base64,
+                    load.asset.as_deref(),
+                    load.body,
+                ) {
+                    Ok(sound) => Ok(AppCall::LoadSound { sound }),
                     Err(message) => return Some(HostReturn::Error { message }),
                 },
             },
@@ -859,24 +901,23 @@ pub(super) fn carried(
 /// The sound `audio.play` plays: bytes inside the call, up to what one call
 /// can carry, or an asset or a kept body, which stay in Yapfast and so may be
 /// as large as [`PlaySound::MAX_KEPT_BYTES`].
-fn played_sound(shared: &Shared, plugin: &PluginId, play: &PlaySound) -> Result<Vec<u8>, String> {
-    let Some(body) = play.body else {
-        let cap = if play.asset.is_some() {
+fn played_sound(
+    shared: &Shared,
+    plugin: &PluginId,
+    sound_base64: &str,
+    asset: Option<&str>,
+    body: Option<u64>,
+) -> Result<Vec<u8>, String> {
+    let Some(body) = body else {
+        let cap = if asset.is_some() {
             PlaySound::MAX_KEPT_BYTES as usize
         } else {
             MAX_PLAYED_SOUND_BYTES
         };
-        return carried(
-            shared,
-            plugin,
-            &play.sound_base64,
-            play.asset.as_deref(),
-            cap,
-            Carried::Sound,
-        );
+        return carried(shared, plugin, sound_base64, asset, cap, Carried::Sound);
     };
-    if !play.sound_base64.is_empty() || play.asset.is_some() {
-        return Err("`audio.play` takes `sound_base64`, `asset` or `body`, one of them".to_owned());
+    if !sound_base64.is_empty() || asset.is_some() {
+        return Err("a sound is `sound_base64`, `asset` or `body`, one of them".to_owned());
     }
     shared.body_bytes(plugin, body, PlaySound::MAX_KEPT_BYTES)
 }

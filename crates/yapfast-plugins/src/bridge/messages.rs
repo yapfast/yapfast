@@ -350,6 +350,16 @@ pub enum AppCall {
         sound: Vec<u8>,
         volume: Option<u8>,
     },
+    /// `audio.load`: a sound file to decode and keep for the plugin, answered
+    /// with its name.
+    LoadSound {
+        sound: Vec<u8>,
+    },
+    /// `audio.play` of a sound `audio.load` kept, by its name, and how loud.
+    PlayLoaded {
+        sound: String,
+        volume: Option<u8>,
+    },
     /// Text for the OS's own speech.
     Speak {
         text: String,

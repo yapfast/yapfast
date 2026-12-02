@@ -642,6 +642,8 @@ impl Application {
         // A plugin that stopped draws no overlay, and records nothing.
         let overlay = self.state.plugin_overlays.remove(plugin.as_str()).is_some();
         let _ = self.plugins_recording_ended(plugin);
+        // Nor do its sounds play on, and what it loaded is let go.
+        crate::plugins::audio::forget(plugin.as_str());
         // A plugin that stopped adds nothing to the title any more.
         if self
             .state
