@@ -223,6 +223,31 @@ fn in_search_box(app: &mut crate::app::App, keys: &dyn Fn(&mut iced_test::Simula
     }
 }
 
+#[test]
+fn the_search_box_accepts_japanese_text() {
+    let (mut app, _folder) = in_general();
+    in_search_box(&mut app, &|ui| {
+        ui.typewrite("あ");
+    });
+    assert_eq!(app.searching.text, "あ");
+    assert_eq!(app.searching.caret, "あ".len());
+    in_search_box(&mut app, &|ui| {
+        ui.tap_key(keyboard::Key::Named(key::Named::End));
+        ui.typewrite("\u{3000}日本語");
+    });
+    in_search_box(&mut app, &|ui| {
+        ui.tap_key(keyboard::Key::Named(key::Named::Enter));
+    });
+    assert_eq!(
+        app.client
+            .state()
+            .search
+            .as_ref()
+            .map(|search| search.query.as_str()),
+        Some("あ\u{3000}日本語")
+    );
+}
+
 /// Discord's popout under the box: a filter's answers with the first lit,
 /// which Enter takes and searches; the search kept in the place's
 /// history, which the empty box offers.
