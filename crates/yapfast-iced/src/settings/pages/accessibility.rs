@@ -15,7 +15,7 @@ use crate::{
     ctx::{Cx, Pref as Shown, Request},
     fonts::MEDIUM,
     form::{self, switch},
-    layout::{SCROLL_SPEEDS, TEXT_SIZES},
+    layout::{AnimationKind, SCROLL_SPEEDS, TEXT_SIZES},
 };
 
 impl<'a> Page<'a> {
@@ -71,10 +71,10 @@ impl<'a> Page<'a> {
             .position(|kind| *kind == layout.animate())
             .unwrap_or(0);
         let mut plays = vec![
-            form::heading(theme, "PLAY GIFS, EMOJI AND STICKERS"),
+            form::heading(theme, "ANIMATIONS"),
             choices(
                 theme,
-                &["While Yapfast is focused", "Always", "Never"],
+                &["While Yapfast is focused", "Always", "Never", "On hover"],
                 animate,
                 |index| pref(Pref::Animate(index)),
             ),
@@ -85,6 +85,23 @@ impl<'a> Page<'a> {
                 "This setting has been automatically disabled because of your Reduced Motion setting.",
             ));
         }
+        plays.extend(
+            [
+                (AnimationKind::Gif, "Animate GIFs"),
+                (AnimationKind::Sticker, "Animate stickers"),
+                (AnimationKind::Emoji, "Animate emoji"),
+                (AnimationKind::Other, "Animate other images"),
+            ]
+            .map(|(kind, label)| {
+                let enabled = kind.enabled(&layout.prefs);
+                switch(
+                    label,
+                    enabled,
+                    Some(pref(Pref::AnimateKind(kind, !enabled))),
+                )
+                .view(self.cx.look)
+            }),
+        );
         form::page([
             form::title(theme, "Accessibility"),
             preview.into(),
@@ -112,7 +129,7 @@ impl<'a> Page<'a> {
                     Some(pref(Pref::ReducedMotion(!reduced))),
                 )
                 .description(
-                    "Reduce the amount and intensity of animations, hover effects, and other moving effects: themes' animations stay still, and GIFs, emoji and stickers stop playing.",
+                    "Reduce the amount and intensity of animations, hover effects, and other moving effects: themes' animations stay still, and animated images stop playing.",
                 )
                 .view(self.cx.look),
                 switch(

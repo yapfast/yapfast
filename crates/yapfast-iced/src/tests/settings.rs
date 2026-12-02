@@ -2052,17 +2052,31 @@ fn accessibility_keeps_the_text_size_and_the_animations() {
         "REDUCED MOTION",
         "Enable Reduced Motion",
         "Sync with computer setting",
-        "PLAY GIFS, EMOJI AND STICKERS",
+        "ANIMATIONS",
     ] {
         assert!(shows(&app, words), "{words}");
     }
     open(&mut app, Section::Messages);
-    assert!(!shows(&app, "PLAY GIFS, EMOJI AND STICKERS"), "moved");
+    assert!(!shows(&app, "ANIMATIONS"), "moved");
     open(&mut app, Section::Accessibility);
     interact(&mut app, |ui| {
         ui.click("Always").expect("the animations");
     });
     assert_eq!(app.layout.prefs.animate, crate::layout::Animate::Always);
+    interact(&mut app, |ui| {
+        ui.click("On hover").expect("hover playback");
+    });
+    assert_eq!(app.layout.animate(), crate::layout::Animate::Hover);
+    assert_eq!(stored(&folder)["animate"], "hover");
+    let _ = app.update(crate::settings::pref_message(
+        crate::settings::Pref::AnimateKind(crate::layout::AnimationKind::Sticker, false),
+    ));
+    let prefs = &app.layout.prefs;
+    assert!(!crate::layout::AnimationKind::Sticker.enabled(prefs));
+    assert!(crate::layout::AnimationKind::Gif.enabled(prefs));
+    assert!(crate::layout::AnimationKind::Emoji.enabled(prefs));
+    assert!(crate::layout::AnimationKind::Other.enabled(prefs));
+    assert_eq!(stored(&folder)["animate_stickers"], false);
     // A size between two marks goes to the nearest, and is kept as the
     // slider's let go.
     let _ = app.update(crate::settings::pref_message(

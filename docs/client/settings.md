@@ -115,10 +115,13 @@ recording. Each change is kept at once in
   `enable-animations`, or KDE's animation speed at 0, on Linux, "Show
   animations in Windows" there), read as the window opens and each time
   it takes the focus; turning it off keeps what the desktop said, and
-  choosing reduced motion stops it. Last, when GIFs, emoji and stickers
-  play: while Yapfast is focused, always or never (`animate`). Discord's
-  Visual Density, Color & Contrast, Always underline links, its separate
-  GIF, emoji and sticker switches and Minimum notification duration aren't
+  choosing reduced motion stops it. Animations play while Yapfast is
+  focused, always, never, or while the pointer is over the image in a focused
+  window (`animate`). On hover shows a still frame outside the image.
+  GIFs, stickers, emoji and other images (such as avatars and profile banners)
+  have independent switches, all enabled by default. Timed profile effects
+  use the whole profile card as their hover area. Discord's Visual Density, Color &
+  Contrast, Always underline links and Minimum notification duration aren't
   there; its Display Name Styles is Appearance's Show name styles.
 - Notifications, Sounds and Advanced. Sounds has the sound set (which
   plays a sound when chosen), Event volume, each sound's own volume with

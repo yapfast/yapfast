@@ -61,6 +61,8 @@ pub enum Select {
 /// tells it of each of the window's redraws while its span is laid out,
 /// and draws it where the span is.
 pub trait Moving {
+    fn hover_sensitive(&self) -> bool;
+
     /// A redraw at `now`, with the picture's top left at `at`: the frame
     /// that fell due is made, if the picture is in `viewport`, and when
     /// the next falls due is said.
@@ -68,11 +70,12 @@ pub trait Moving {
         &self,
         at: Point,
         viewport: &Rectangle,
+        cursor: mouse::Cursor,
         now: std::time::Instant,
     ) -> Option<std::time::Instant>;
 
     /// Draws the frame showing, its top left at `at`.
-    fn draw(&self, renderer: &mut Renderer, at: Point);
+    fn draw(&self, renderer: &mut Renderer, at: Point, viewport: &Rectangle, cursor: mouse::Cursor);
 }
 
 /// The part of the selection within one piece.
@@ -413,6 +416,7 @@ struct State {
     /// reports nothing.
     reported: Option<Mark>,
     hovered: bool,
+    moving_hovered: bool,
     started: Option<std::time::Instant>,
     hover_text: Option<String>,
     hover_paragraph: Option<Paragraph>,
@@ -444,6 +448,7 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
             light: Paragraph::default(),
             reported: None,
             hovered: false,
+            moving_hovered: false,
             started: None,
             hover_text: None,
             hover_paragraph: None,
@@ -612,13 +617,19 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                 }
             }
             Event::Window(iced::window::Event::RedrawRequested(now)) => {
+                state.moving_hovered = cursor.is_over(bounds)
+                    && cursor.is_over(*viewport)
+                    && self
+                        .moving
+                        .iter()
+                        .any(|(_, moving)| moving.hover_sensitive());
                 for (index, moving) in &self.moving {
                     for region in state.paragraph.span_bounds(*index) {
                         if region.x >= bounds.width {
                             continue;
                         }
                         let at = square_in(bounds, region).position();
-                        if let Some(due) = moving.redraw(at, viewport, *now) {
+                        if let Some(due) = moving.redraw(at, viewport, cursor, *now) {
                             shell.request_redraw_at(due);
                         }
                     }
@@ -663,7 +674,22 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                     }
                 }
             }
+            Event::Mouse(mouse::Event::CursorLeft) => {
+                if std::mem::take(&mut state.moving_hovered) {
+                    shell.request_redraw();
+                }
+            }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                let moving_hovered = cursor.is_over(bounds)
+                    && cursor.is_over(*viewport)
+                    && self
+                        .moving
+                        .iter()
+                        .any(|(_, moving)| moving.hover_sensitive());
+                if moving_hovered || state.moving_hovered {
+                    shell.request_redraw();
+                }
+                state.moving_hovered = moving_hovered;
                 if self.hover_effect.is_some() {
                     let over = cursor.is_over(bounds);
                     if over && !state.hovered {
@@ -862,7 +888,12 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                 if region.x >= bounds.width {
                     continue;
                 }
-                moving.draw(renderer, square_in(bounds, region).position());
+                moving.draw(
+                    renderer,
+                    square_in(bounds, region).position(),
+                    viewport,
+                    cursor,
+                );
             }
         }
     }

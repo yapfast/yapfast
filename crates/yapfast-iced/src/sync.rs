@@ -844,7 +844,8 @@ impl App {
         let hide_nameplates =
             !crate::members::show_nameplate(nameplate_policy, state.hide_nameplates);
         // A Nitro avatar's GIF is asked for only while it would play.
-        let plays = crate::pictures::plays(self);
+        let plays = crate::pictures::plays(self)
+            && crate::layout::AnimationKind::Other.enabled(&self.layout.prefs);
         let moving_avatar =
             |url: Option<&str>| url.filter(|_| plays).and_then(looks::moving_avatar);
         let mut urls: Vec<String> = Vec::new();
