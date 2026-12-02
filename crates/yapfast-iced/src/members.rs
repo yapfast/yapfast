@@ -341,6 +341,12 @@ pub const PITCH: f32 = 44.0;
 pub const TOP: f32 = 8.0;
 /// A line's height.
 const ROW: f32 = 42.0;
+/// How much of a name, in its size, stays beside more badges than its row
+/// holds: a letter or two and the ellipsis.
+const NAME_KEPT: f32 = 3.0;
+/// Between a name and what follows it, and between those: Discord's 4 px
+/// before the bot tag, the clan tag and Vencord's decorators.
+const NAME_GAP: f32 = 4.0;
 /// How far a member's presence dot sits past its avatar's corner.
 const DOT_OUT: f32 = 4.0;
 
@@ -2261,12 +2267,13 @@ impl<'a> View<'a> {
         let name_role = themed
             .and_then(|rows| rows.font)
             .map_or("names", yapfast_core::themes::lists::FontRole::name);
+        let name_size = themed
+            .and_then(|rows| rows.size)
+            .unwrap_or_else(|| theme.type_size(name_role, 16.0));
         let name = self.cx.person_name(
             marked.into_owned(),
             NameInk::new(
-                themed
-                    .and_then(|rows| rows.size)
-                    .unwrap_or_else(|| theme.type_size(name_role, 16.0)),
+                name_size,
                 themed.and_then(|rows| rows.weight).unwrap_or(500.0).round() as u16,
                 color,
             )
@@ -2342,7 +2349,9 @@ impl<'a> View<'a> {
             Some(ransom) => ransom,
             None => name,
         };
-        let mut name_line = row![name].spacing(4).align_y(Alignment::Center);
+        // What follows the name on its line: as Discord's `nameAndDecorators`,
+        // the name gives way to it, cut with "…", and it follows the name.
+        let mut after = row![].spacing(NAME_GAP).align_y(Alignment::Center);
         if let Some(presence) = look.presence
             && matches!(
                 status_style,
@@ -2368,7 +2377,7 @@ impl<'a> View<'a> {
                     12.0,
                 )
             {
-                name_line = name_line.push(art);
+                after = after.push(art);
             } else {
                 let shown = if status_style == Some(yapfast_core::themes::lists::StatusStyle::Glyph)
                 {
@@ -2379,7 +2388,7 @@ impl<'a> View<'a> {
                 } else {
                     words
                 };
-                name_line = name_line.push(
+                after = after.push(
                     text(shown.to_owned())
                         .size(theme.type_size("small", 10.0))
                         .font(theme.font("small", REGULAR))
@@ -2392,10 +2401,10 @@ impl<'a> View<'a> {
             .as_deref()
             .and_then(|icon| self.cx.picture(icon, 16, 16, false))
         {
-            name_line = name_line.push(Pic::square(icon, 16.0).opacity(opacity));
+            after = after.push(Pic::square(icon, 16.0).opacity(opacity));
         }
         if let Some((letters, badge)) = &look.tag {
-            name_line = name_line.push(self.cx.tag_chip(
+            after = after.push(self.cx.tag_chip(
                 letters,
                 badge.as_deref(),
                 Chip {
@@ -2411,23 +2420,23 @@ impl<'a> View<'a> {
             ));
         }
         if look.bot {
-            name_line = name_line.push(self.cx.bot_tag(opacity));
+            after = after.push(self.cx.bot_tag(opacity));
         }
         // What plugins badge them with (`member.decorate`).
         #[cfg(feature = "plugins")]
         for chip in crate::plugin_slots::member_badges(self.cx, &look.id) {
-            name_line = name_line.push(chip);
+            after = after.push(chip);
         }
         if look.owner {
             let crown_ink = themed.and_then(|rows| rows.crown_ink).unwrap_or(CROWN);
             let crown = self.cx.look.icon(Icon::Crown, 14, crown_ink);
-            name_line = name_line.push(Pic::square(crown, 14.0).opacity(opacity));
+            after = after.push(Pic::square(crown, 14.0).opacity(opacity));
         }
         if let Some(boosting) = &look.boosting
             && self.cx.layout.prefs.boost_gems.unwrap_or(true)
         {
             let gem = Pic::square(self.cx.look.icon(Icon::Gem, 14, BOOST), 14.0);
-            name_line = name_line.push(
+            after = after.push(
                 tooltip(
                     gem,
                     controls::tip(theme, boosting.as_str()),
@@ -2437,8 +2446,14 @@ impl<'a> View<'a> {
             );
         }
         if look.timed_out {
-            name_line = name_line.push(self.cx.look.glyph(Icon::Clock, 14, theme.danger));
+            after = after.push(self.cx.look.glyph(Icon::Clock, 14, theme.danger));
         }
+        // Behind more than the row holds, the name keeps its start (three
+        // of its size: a letter or two and the ellipsis) and what follows
+        // is cut at the row's end; Discord's would give way to nothing.
+        let name_line = crate::widgets::name_line(name, after)
+            .spacing(NAME_GAP)
+            .keep(name_size * NAME_KEPT);
         let mut person = Person::new(face, name_line);
         person.gap = themed
             .and_then(|rows| rows.avatar.gap)
