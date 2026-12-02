@@ -58,9 +58,9 @@ impl<'a> Page<'a> {
         )
         .max_height(room);
         let card = column![head, scroll, foot].spacing(14).padding(20);
-        crate::dialog::dialog(
-            theme,
-            card.into(),
+        crate::theme_art::dialog(
+            self.cx,
+            card,
             (window.width - 32.0).min(WIDTH),
             plugin_message(outside),
         )
