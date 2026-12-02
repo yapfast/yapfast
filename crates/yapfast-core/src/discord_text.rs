@@ -114,6 +114,11 @@ pub enum Done {
         id: String,
         result: Result<Option<DiscordReply>, String>,
     },
+    UploadProgress {
+        room: String,
+        nonce: String,
+        percent: u8,
+    },
     Sent {
         room: String,
         nonce: String,
