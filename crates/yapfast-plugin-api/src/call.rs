@@ -320,6 +320,9 @@ pub mod method {
     /// it: `sounds.replace`.
     pub const SOUNDS_REPLACE: &str = "sounds.replace";
     pub const SOUNDS_CLEAR: &str = "sounds.clear";
+    /// Decodes a sound once and names it, so `audio.play` plays it by name
+    /// with no bytes: `audio.play`.
+    pub const AUDIO_LOAD: &str = "audio.load";
 
     /// Every name above, in the order they are declared.
     ///
@@ -328,7 +331,7 @@ pub mod method {
     /// is what a test compares that table against: a method added above without
     /// a place in the table would answer `unsupported` to every guest forever,
     /// and nothing else would say so.
-    pub const ALL: [&str; 188] = [
+    pub const ALL: [&str; 189] = [
         APP_VERSION,
         APP_LOCALE,
         APP_THEME_MODE,
@@ -517,6 +520,7 @@ pub mod method {
         AUDIO_PLAY_BUILTIN,
         SOUNDS_REPLACE,
         SOUNDS_CLEAR,
+        AUDIO_LOAD,
     ];
 
     /// The Spotify calls, which share one capability.
@@ -1470,9 +1474,47 @@ pub struct PlaySound {
     /// [`PlaySound::MAX_KEPT_BYTES`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<u64>,
+    /// A sound `audio.load` kept, by the name it answered, instead of the
+    /// file: nothing crosses the pipe and nothing is decoded again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<String>,
     /// A percentage of the sound's own loudness; absent plays it as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume: Option<u8>,
+}
+
+/// `audio.load`: a sound file decoded once and kept, answered with the name
+/// `audio.play` plays it by, as a browser's `Audio` with `preload` loads its
+/// file before it plays. The file comes as `audio.play`'s does, one of the
+/// three.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LoadSound {
+    #[serde(default)]
+    pub sound_base64: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<u64>,
+}
+
+/// `audio.load`'s answer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoadedSound {
+    /// What `audio.play`'s `sound` names it by: the file's SHA-256, in hex.
+    pub sound: String,
+    /// How long it plays, at most the 10 seconds a sound may.
+    pub duration_ms: u64,
+}
+
+impl LoadedSound {
+    /// Whether `sound` has the shape of a name `audio.load` gives.
+    pub fn is_name(sound: &str) -> bool {
+        sound.len() == 64
+            && sound
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    }
 }
 
 impl PlaySound {

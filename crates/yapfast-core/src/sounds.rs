@@ -512,7 +512,9 @@ pub fn play_replaced(file: Vec<u8>, volume: f32, speaker: Option<&str>) {
     let started = std::thread::Builder::new()
         .name("yapfast-sound".into())
         .spawn(move || {
-            let played = crate::plugins::audio::decode(&file).and_then(|decoded| {
+            // Decoded once and kept, so a sound a plugin put in place of a
+            // message's isn't decoded again for each message.
+            let played = crate::plugins::audio::decoded(&file).and_then(|decoded| {
                 let samples = decoded
                     .iter()
                     .map(|sample| f32::from(*sample) / f32::from(i16::MAX) * volume);

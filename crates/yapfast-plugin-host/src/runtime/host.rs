@@ -341,7 +341,7 @@ fn waits_for_answer(name: &str) -> bool {
 /// Every name `call::method` has belongs here: a method left out is one no
 /// guest can reach, and a test compares the two lists to keep that from
 /// happening.
-const FORWARDED: [&str; 188] = [
+const FORWARDED: [&str; 189] = [
     method::APP_VERSION,
     method::APP_NOW,
     method::APP_LOCALE,
@@ -547,6 +547,7 @@ const FORWARDED: [&str; 188] = [
     method::AUDIO_PLAY_BUILTIN,
     method::SOUNDS_REPLACE,
     method::SOUNDS_CLEAR,
+    method::AUDIO_LOAD,
 ];
 
 /// Whether this build has a method, and so whether it is worth a round trip.
