@@ -1387,7 +1387,10 @@ async fn run_account(
                     match frame {
                         // The line closed: what the session does next decides
                         // whether this is a resume or a fresh identify.
-                        Ok(None) => break,
+                        Ok(None) => {
+                            worker.lost();
+                            break;
+                        }
                         Err(error) => {
                             let _ = reports
                                 .send(FluxerEvent::Failed {
@@ -1395,10 +1398,17 @@ async fn run_account(
                                     reason: error.to_string(),
                                 })
                                 .await;
+                            // A failed read is a lost line, whatever said so:
+                            // the next socket's Hello is only taken by a
+                            // session that is opening one.
+                            worker.lost();
                             break;
                         }
                         Ok(Some(frame)) => {
                             match worker.take(&frame, std::time::Instant::now()) {
+                                // The session said the line is over, so it has
+                                // already been told and the reconnect below opens
+                                // the next one.
                                 Ok(WorkerEvent::Ended(_)) => break,
                                 Ok(event) => {
                                     if let Some(event) = translate(account, event) {
@@ -1412,6 +1422,9 @@ async fn run_account(
                                             reason: error.to_string(),
                                         })
                                         .await;
+                                    // A frame that could not be read ends this
+                                    // line too, so it is a lost one.
+                                    worker.lost();
                                     break;
                                 }
                             }

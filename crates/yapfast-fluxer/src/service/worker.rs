@@ -288,6 +288,12 @@ impl Worker {
         }
     }
 
+    /// Tells the session its socket went away, so the next one is a reconnect
+    /// and its Hello is the one it is opening.
+    pub fn lost(&mut self) -> crate::gateway::session::Transition {
+        self.connection.lost()
+    }
+
     /// Makes the codecs again, for a socket that has just opened.
     ///
     /// A `zstd-stream` belongs to one connection: the next starts its own, magic

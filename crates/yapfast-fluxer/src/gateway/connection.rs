@@ -110,6 +110,17 @@ impl Connection {
         self.encoder = encoder;
     }
 
+    /// Says the socket went away without the protocol saying why.
+    ///
+    /// A read that failed, or a frame that never arrived, is a lost line: the
+    /// session has to know, because the next socket's Hello is only taken by a
+    /// connection that is opening one. Without this the session stayed `Alive`
+    /// and every reconnect was refused as "Hello came when no connection was
+    /// opening".
+    pub fn lost(&mut self) -> Transition {
+        self.session.ended(Ending::Lost)
+    }
+
     /// The first thing to send on a fresh connection: identify or resume.
     pub fn opening(&self) -> Command {
         self.session
