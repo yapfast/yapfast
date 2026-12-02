@@ -31,8 +31,10 @@ pub enum Error {
     },
     /// The session token is no longer good, and the account must sign in again.
     AuthExpired,
-    /// The operation needs an ALTCHA solution.
-    CaptchaRequired,
+    /// The operation needs an ALTCHA solution: the instance published this
+    /// challenge, exactly as it sent it, and the request is repeated with the
+    /// answer.
+    CaptchaRequired(Box<serde_json::Value>),
     /// The operation needs sudo mode: a password or a fresh single sign-on.
     SudoRequired,
     /// A Gateway frame decompressed to more than this build will hold.
@@ -108,7 +110,7 @@ impl fmt::Display for Error {
                 write!(f, "{scope} is rate limited for {retry_after_ms} ms")
             }
             Self::AuthExpired => f.write_str("the Fluxer session has expired"),
-            Self::CaptchaRequired => f.write_str("Fluxer asked for an ALTCHA challenge"),
+            Self::CaptchaRequired(_) => f.write_str("Fluxer asked for an ALTCHA challenge"),
             Self::SudoRequired => f.write_str("Fluxer asked for sudo mode"),
             Self::FrameTooLarge(limit) => {
                 write!(f, "a Gateway frame is larger than {limit} bytes")

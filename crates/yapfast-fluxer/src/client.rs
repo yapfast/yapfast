@@ -100,8 +100,32 @@ impl Client<'_> {
         query: &[(&str, String)],
         body: Option<&Value>,
     ) -> Result<Value, Error> {
+        self.send(operation, segments, query, body, None)
+    }
+
+    /// The same call, carrying one header of its own, which is what a solved
+    /// CAPTCHA travels in.
+    pub fn call_with_header(
+        &mut self,
+        operation: &Operation,
+        segments: &[&str],
+        query: &[(&str, String)],
+        body: Option<&Value>,
+        header: (&str, &str),
+    ) -> Result<Value, Error> {
+        self.send(operation, segments, query, body, Some(header))
+    }
+
+    fn send(
+        &mut self,
+        operation: &Operation,
+        segments: &[&str],
+        query: &[(&str, String)],
+        body: Option<&Value>,
+        extra: Option<(&str, &str)>,
+    ) -> Result<Value, Error> {
         let request = operation.request(self.endpoints, segments)?;
-        let request = decorate(request, self.session, query, body)?;
+        let request = decorate(request, self.session, query, body, extra)?;
         let bucket = Bucket::new(operation.template, major_of(&request));
         self.limiter.check(&bucket, Instant::now())?;
         let response = self.transport.execute(&request, &self.bounds)?;
@@ -242,6 +266,7 @@ fn decorate(
     session: &Session,
     query: &[(&str, String)],
     body: Option<&Value>,
+    extra: Option<(&str, &str)>,
 ) -> Result<Request, Error> {
     let mut url = url::Url::parse(&request.url)
         .map_err(|err| Error::validation(format!("not a URL: {err}")))?;
@@ -253,6 +278,9 @@ fn decorate(
     }
     let mut headers = request.headers;
     headers.extend(session.headers());
+    if let Some((name, value)) = extra {
+        headers.push((name.to_owned(), value.to_owned()));
+    }
     let body =
         match body {
             None => request.body,

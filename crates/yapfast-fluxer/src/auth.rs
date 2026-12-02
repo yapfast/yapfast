@@ -192,12 +192,12 @@ pub enum LoginOutcome {
         state: String,
     },
     /// The instance wants an ALTCHA solution before it will go on.
-    Captcha,
+    Captcha(Box<serde_json::Value>),
     /// The instance says the account must be verified first.
     Unverified,
     /// The instance refused the sign-in and said why, which the caller shows
     /// as it stands: it is not a step the flow can move on from.
-    Refused,
+    Refused(String),
 }
 
 /// What MFA is being asked for.
@@ -342,7 +342,7 @@ pub enum Flow {
     /// A CAPTCHA has to be solved before the request can be repeated.
     Captcha {
         /// The challenge to solve, from the instance's `CAPTCHA_REQUIRED`.
-        challenge: AltchaChallenge,
+        challenge: Box<serde_json::Value>,
     },
     /// The browser finishes a single sign-on and the state comes back.
     Sso {
@@ -415,17 +415,15 @@ impl Flow {
                 identity: identity.clone(),
                 state,
             }),
-            (Self::SigningIn { .. } | Self::Mfa { .. }, LoginOutcome::Captcha) => {
-                Err(Error::CaptchaRequired)
+            (Self::SigningIn { .. } | Self::Mfa { .. }, LoginOutcome::Captcha(challenge)) => {
+                Err(Error::CaptchaRequired(challenge))
             }
             (Self::SigningIn { .. }, LoginOutcome::Unverified) => Ok(Self::Failed(
                 "this account has to be verified before it can sign in".to_owned(),
             )),
             (Self::Mfa { .. }, LoginOutcome::SignedIn(session)) => Ok(Self::SignedIn { session }),
             // The instance refused, which ends the flow with what it said.
-            (_, LoginOutcome::Refused) => {
-                Ok(Self::Failed("the instance refused the sign-in".to_owned()))
-            }
+            (_, LoginOutcome::Refused(reason)) => Ok(Self::Failed(reason)),
             (_, outcome) => Err(Error::validation(format!(
                 "the sign-in is not waiting for {outcome:?}"
             ))),
@@ -448,61 +446,42 @@ impl Flow {
     }
 }
 
-/// An ALTCHA v2 challenge, which Fluxer uses instead of a browser CAPTCHA.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-pub struct AltchaChallenge {
-    /// The challenge, base64 of the JSON below.
-    pub challenge: String,
-    /// The largest number to try, when the instance gives it separately.
-    #[serde(default)]
-    pub maxnumber: Option<u64>,
-    /// The salt the solution is hashed with.
-    #[serde(default)]
-    pub salt: Option<String>,
-    /// The algorithm, which Yapfast checks before spending any work.
-    #[serde(default)]
-    pub algorithm: Option<String>,
-}
-
-/// The parameters an ALTCHA challenge actually asks for.
+/// The parameters of an ALTCHA v2 challenge, which is what Fluxer sends.
+///
+/// The challenge itself is kept as the JSON the instance sent, because its
+/// signature covers those parameters and the token carries them back
+/// unchanged: a field this build does not model still round-trips.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct AltchaParams {
     /// The algorithm: `PBKDF2/SHA-256` is the only one Yapfast solves.
     pub algorithm: String,
-    /// The challenge, which the key derivation starts from.
-    pub challenge: String,
-    /// The salt, which grows with each wrong number.
+    /// The nonce, hex, which the counter is appended to.
+    pub nonce: String,
+    /// The salt, hex, the key is derived against.
     pub salt: String,
-    /// The signature Yapfast does not verify: the instance checks it.
-    #[serde(default)]
-    pub signature: Option<String>,
-    /// The number to find.
-    #[serde(default)]
-    pub maxnumber: Option<u64>,
+    /// How many derivations the key takes.
+    pub cost: u32,
+    /// How long the key is, in bytes.
+    #[serde(default = "full_key", rename = "keyLength")]
+    pub key_length: usize,
+    /// The start of the key the counter has to produce, hex.
+    #[serde(default, rename = "keyPrefix")]
+    pub key_prefix: String,
 }
 
-impl AltchaChallenge {
-    /// The parameters inside the challenge.
-    pub fn params(&self) -> Result<AltchaParams, Error> {
-        let raw = base64_decode(&self.challenge)
-            .ok_or_else(|| Error::api("the CAPTCHA challenge is not base64"))?;
-        let mut params: AltchaParams = serde_json::from_slice(&raw)
-            .map_err(|err| Error::api(format!("the CAPTCHA challenge is not Fluxer's: {err}")))?;
-        if params.maxnumber.is_none() {
-            params.maxnumber = self.maxnumber;
-        }
-        if params.salt.is_empty()
-            && let Some(salt) = &self.salt
-        {
-            params.salt.clone_from(salt);
-        }
-        if params.algorithm.is_empty()
-            && let Some(algorithm) = &self.algorithm
-        {
-            params.algorithm.clone_from(algorithm);
-        }
-        Ok(params)
-    }
+/// The key length an instance asks for when it does not say.
+fn full_key() -> usize {
+    32
+}
+
+/// The parameters inside a challenge, which every version carries under this
+/// one name.
+pub fn challenge_parameters(challenge: &serde_json::Value) -> Result<AltchaParams, Error> {
+    let parameters = challenge
+        .get("parameters")
+        .ok_or_else(|| Error::api("the CAPTCHA challenge has no parameters"))?;
+    serde_json::from_value(parameters.clone())
+        .map_err(|err| Error::api(format!("the CAPTCHA challenge is not ALTCHA v2's: {err}")))
 }
 
 /// A solved challenge: what goes in `X-Captcha-Token`.
@@ -514,48 +493,92 @@ pub struct AltchaSolution {
     pub token: Secret,
 }
 
-/// Solves an ALTCHA challenge, trying at most `max_attempts` numbers.
+/// Solves an ALTCHA v2 challenge within `budget`.
 ///
-/// A solution is the number whose `PBKDF2/SHA-256` digest of the salt with that
-/// number appended, salted again with the salt itself, spells the digest the
-/// payload carries. The loop is bounded so a hostile challenge cannot spin a
-/// core forever, and it is cheap enough to run on the caller's own thread
-/// rather than in the window; a challenge this derivation does not solve ends
-/// as [`Error::CaptchaRequired`], which the sign-in shows rather than retrying.
+/// A solution is the counter whose `PBKDF2/SHA-256` key, derived from the
+/// nonce with that counter appended and salted with the salt the instance sent,
+/// starts with the key prefix it asked for. The counter space is the instance's
+/// own, so the search ends when the clock does rather than at a number nobody
+/// will reach; a challenge that is not solved in time ends as
+/// [`Error::CaptchaRequired`], which the sign-in shows rather than retrying.
 pub fn solve_altcha(
-    challenge: &AltchaChallenge,
-    max_attempts: u64,
+    challenge: &serde_json::Value,
+    budget: std::time::Duration,
 ) -> Result<AltchaSolution, Error> {
-    let params = challenge.params()?;
+    let params = challenge_parameters(challenge)?;
     if params.algorithm != "PBKDF2/SHA-256" {
         return Err(Error::Capability(format!(
             "this instance's CAPTCHA uses {}, which Yapfast cannot solve",
             params.algorithm
         )));
     }
-    let limit = params.maxnumber.unwrap_or(max_attempts).min(max_attempts);
-    for number in 0..=limit {
-        let salt = format!("{}{}", params.salt, number);
-        let digest = pbkdf2_sha256(salt.as_bytes(), params.salt.as_bytes(), 1).0;
-        let hash = hex(&digest);
-        if hash == params.challenge {
+    // One block of HMAC-SHA-256 is what this derivation produces; a longer key
+    // would need a second, which no instance in the wild asks for.
+    if params.key_length == 0 || params.key_length > 32 {
+        return Err(Error::Capability(format!(
+            "this instance's CAPTCHA asks for a {} byte key, which Yapfast does not derive",
+            params.key_length
+        )));
+    }
+    let prefix = params.key_prefix.to_ascii_lowercase();
+    if prefix.is_empty() || prefix.len() > params.key_length * 2 {
+        return Err(Error::api("the CAPTCHA's key prefix is not a prefix"));
+    }
+    let nonce = unhex(&params.nonce).ok_or_else(|| Error::api("the CAPTCHA nonce is not hex"))?;
+    let salt = unhex(&params.salt).ok_or_else(|| Error::api("the CAPTCHA salt is not hex"))?;
+    let started = std::time::Instant::now();
+    let mut password = Vec::with_capacity(nonce.len() + 4);
+    for counter in 0u64.. {
+        if started.elapsed() > budget {
+            return Err(Error::CaptchaRequired(Box::new(challenge.clone())));
+        }
+        let Some(counted) = u32::try_from(counter).ok() else {
+            return Err(Error::CaptchaRequired(Box::new(challenge.clone())));
+        };
+        password.clear();
+        password.extend_from_slice(&nonce);
+        password.extend_from_slice(&counted.to_be_bytes());
+        let digest = pbkdf2_sha256(&password, &salt, params.cost).0;
+        let key = hex(&digest[..params.key_length]);
+        if key.starts_with(&prefix) {
+            // The challenge goes back inside the token as it arrived: the
+            // instance checks its own signature over those bytes.
             let solution = serde_json::json!({
-                "algorithm": params.algorithm,
-                "challenge": params.challenge,
-                "number": number,
-                "salt": params.salt,
-                "signature": params.signature,
+                "challenge": challenge,
+                "solution": {
+                    "counter": counter,
+                    "derivedKey": key,
+                },
             });
             let token = base64_encode(solution.to_string().as_bytes());
             return Ok(AltchaSolution {
-                number,
+                number: counter,
                 token: Secret::new(token),
             });
         }
     }
-    Err(Error::CaptchaRequired)
+    Err(Error::CaptchaRequired(Box::new(challenge.clone())))
 }
 
+/// The bytes a hex string spells, or nothing when it does not spell any.
+fn unhex(text: &str) -> Option<Vec<u8>> {
+    if !text.len().is_multiple_of(2) {
+        return None;
+    }
+    let digit = |byte: u8| match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    };
+    text.as_bytes()
+        .chunks(2)
+        .map(|pair| Some(digit(pair[0])? << 4 | digit(pair[1])?))
+        .collect()
+}
+
+/// The bytes a base64 string spells, which the tests read a token back with.
+#[cfg(test)]
 fn base64_decode(text: &str) -> Option<Vec<u8>> {
     const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = Vec::with_capacity(text.len() * 3 / 4);
@@ -807,12 +830,13 @@ mod tests {
             .expect_err("a CAPTCHA Yapfast cannot answer");
         assert!(error.to_string().contains("cannot answer"));
 
+        let challenge = serde_json::json!({"parameters": {"algorithm": "PBKDF2/SHA-256"}});
         let captcha = Flow::start(discovered(Identity::Username, Captcha::Altcha))
             .begin(LoginIdentity::Username("ann".to_owned()))
             .unwrap()
-            .answered(LoginOutcome::Captcha)
+            .answered(LoginOutcome::Captcha(Box::new(challenge.clone())))
             .expect_err("a challenge");
-        assert_eq!(captcha, Error::CaptchaRequired);
+        assert_eq!(captcha, Error::CaptchaRequired(Box::new(challenge)));
     }
 
     #[test]
@@ -903,75 +927,81 @@ mod tests {
         assert!(!key.contains("token"));
     }
 
-    fn challenge_for(number: u64, algorithm: &str) -> AltchaChallenge {
-        let salt = "salt".to_owned();
-        let digest = pbkdf2_sha256(format!("{salt}{number}").as_bytes(), salt.as_bytes(), 1).0;
-        let params = serde_json::json!({
-            "algorithm": algorithm,
-            "challenge": hex(&digest),
-            "salt": salt,
+    /// A v2 challenge whose key prefix the counter `number` produces, built the
+    /// way an instance builds one.
+    fn challenge_for(number: u64, algorithm: &str) -> serde_json::Value {
+        let nonce = "00112233445566778899aabbccddeeff";
+        let salt = "fedcba98765432100123456789abcdef";
+        let mut password = unhex(nonce).expect("hex");
+        password.extend_from_slice(&u32::try_from(number).expect("a counter").to_be_bytes());
+        let digest = pbkdf2_sha256(&password, &unhex(salt).expect("hex"), 1).0;
+        serde_json::json!({
+            "parameters": {
+                "algorithm": algorithm,
+                "nonce": nonce,
+                "salt": salt,
+                "cost": 1,
+                "keyLength": 32,
+                "keyPrefix": hex(&digest[..4]),
+            },
             "signature": "sig",
-            "maxnumber": 1000,
-        });
-        AltchaChallenge {
-            challenge: base64_encode(params.to_string().as_bytes()),
-            maxnumber: None,
-            salt: None,
-            algorithm: None,
-        }
+        })
     }
 
     #[test]
-    fn an_altcha_challenge_is_solved() {
+    fn an_altcha_v2_challenge_is_solved() {
         let challenge = challenge_for(37, "PBKDF2/SHA-256");
-        let solution = solve_altcha(&challenge, 1000).expect("a solution");
+        let solution =
+            solve_altcha(&challenge, std::time::Duration::from_secs(30)).expect("a solution");
         assert_eq!(solution.number, 37);
         let printed = format!("{:?}", solution.token);
         assert!(!printed.contains(solution.token.expose()));
 
-        // The token is the solution, base64, as the instance reads it.
+        // The token carries the challenge back as it arrived, and the answer.
         let raw = base64_decode(solution.token.expose()).expect("base64");
         let json: serde_json::Value = serde_json::from_slice(&raw).unwrap();
-        assert_eq!(json["number"], 37);
-        assert_eq!(json["algorithm"], "PBKDF2/SHA-256");
-        assert_eq!(json["signature"], "sig");
+        assert_eq!(json["challenge"], challenge);
+        assert_eq!(json["solution"]["counter"], 37);
+        assert_eq!(json["solution"]["derivedKey"].as_str().unwrap().len(), 64);
 
-        // Number zero is a solution too, and the first one tried.
+        // A counter of zero is a solution too, and the first one tried.
         assert_eq!(
-            solve_altcha(&challenge_for(0, "PBKDF2/SHA-256"), 1000)
-                .unwrap()
-                .number,
+            solve_altcha(
+                &challenge_for(0, "PBKDF2/SHA-256"),
+                std::time::Duration::from_secs(30)
+            )
+            .unwrap()
+            .number,
             0
         );
     }
 
     #[test]
     fn an_unsolvable_challenge_is_refused() {
-        let other_algorithm = solve_altcha(&challenge_for(7, "SHA-512"), 1000)
-            .expect_err("an algorithm Yapfast cannot solve");
+        let other_algorithm = solve_altcha(
+            &challenge_for(7, "SHA-512"),
+            std::time::Duration::from_secs(30),
+        )
+        .expect_err("an algorithm Yapfast cannot solve");
         assert!(other_algorithm.to_string().contains("SHA-512"));
 
-        // A challenge no number in range matches runs out rather than spins.
-        let mut challenge = challenge_for(999, "PBKDF2/SHA-256");
-        let params = serde_json::json!({
-            "algorithm": "PBKDF2/SHA-256",
-            "challenge": "00",
-            "salt": "salt",
-            "maxnumber": 5,
-        });
-        challenge.challenge = base64_encode(params.to_string().as_bytes());
-        assert_eq!(
-            solve_altcha(&challenge, 1000).unwrap_err(),
-            Error::CaptchaRequired
-        );
+        // A prefix nothing reaches runs out of time rather than spinning.
+        let mut unreachable = challenge_for(999, "PBKDF2/SHA-256");
+        unreachable["parameters"]["keyPrefix"] = serde_json::json!("f".repeat(64));
+        assert!(matches!(
+            solve_altcha(&unreachable, std::time::Duration::from_millis(50)).unwrap_err(),
+            Error::CaptchaRequired(_)
+        ));
 
-        // Empty and malformed payloads are refused, not guessed at.
-        let mut empty = challenge.clone();
-        empty.challenge = String::new();
-        assert!(solve_altcha(&empty, 10).is_err());
-        let mut garbage = challenge;
-        garbage.challenge = "!!!".to_owned();
-        assert!(solve_altcha(&garbage, 10).is_err());
+        // A challenge with no parameters, or ones that are not hex, is refused
+        // rather than guessed at.
+        assert!(solve_altcha(&serde_json::json!({}), std::time::Duration::from_secs(1)).is_err());
+        let mut garbage = challenge_for(7, "PBKDF2/SHA-256");
+        garbage["parameters"]["nonce"] = serde_json::json!("!!!");
+        assert!(solve_altcha(&garbage, std::time::Duration::from_secs(1)).is_err());
+        let mut short = challenge_for(7, "PBKDF2/SHA-256");
+        short["parameters"]["keyLength"] = serde_json::json!(64);
+        assert!(solve_altcha(&short, std::time::Duration::from_secs(1)).is_err());
     }
 
     #[test]

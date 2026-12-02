@@ -28,6 +28,8 @@ pub enum Event {
     Begin,
     /// What the person typed into the open step's field.
     Typed(String),
+    /// What the person typed into the password beside it.
+    TypedPassword(String),
     /// The step's button.
     Continue,
     /// Closing the sign-in, which adds nothing.
@@ -151,6 +153,7 @@ impl Fluxer {
                 }
             }
             Event::Typed(text) => self.section.typed(text),
+            Event::TypedPassword(text) => self.section.typed_password(text),
             Event::Continue => self.section.step_on(),
             Event::Cancel => self.section.cancel(),
             // Opening a room keeps its messages and asks its account for the

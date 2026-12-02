@@ -68,11 +68,21 @@ answers whether it is still good, and a request that needs one without it is
 
 ## ALTCHA
 
-Where an instance asks for a CAPTCHA, it is ALTCHA v2 with `PBKDF2/SHA-256`. On a
-`CAPTCHA_REQUIRED` the challenge is decoded, its algorithm checked, and the number
-whose digest matches is found within a bounded number of tries. The token goes in
-`X-Captcha-Token`, it is single-use, and it expires in ten minutes. An instance
-whose challenge names another algorithm, or whose payload is not a challenge, is
+Where an instance asks for a CAPTCHA, it is ALTCHA v2 with `PBKDF2/SHA-256`, and
+the first post of a sign-in comes back as `CAPTCHA_REQUIRED` carrying the
+challenge. The challenge is the parameters the instance signed — a nonce, a salt,
+a cost, a key length and the key prefix to match — and they are carried back
+unchanged, because the instance checks its own signature over them.
+
+The answer is the counter whose `PBKDF2/SHA-256` key, derived from the nonce with
+that counter appended and salted with the salt, starts with the prefix. The
+search is by time, not by count: an instance sizes its own challenge so a browser's
+workers finish inside a few seconds, and one this derivation does not solve inside
+its budget is shown to the person rather than retried. The token goes in
+`X-Captcha-Token` as base64 of `{"challenge": …, "solution": {"counter": …,
+"derivedKey": …}}`, the same post goes again, and the challenge is single-use and
+expires in ten minutes. An instance whose challenge names another algorithm, asks
+for a key longer than one HMAC-SHA-256 block, or whose parameters are not hex, is
 reported rather than guessed at. `captcha: none` is honoured: no browser challenge
 is shown in its place.
 

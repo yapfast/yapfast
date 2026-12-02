@@ -233,7 +233,29 @@ impl SignIn {
     /// The session is anonymous: a sign-in carries no token, and its buckets are
     /// its own, so an attempt in progress never spends a running account's
     /// allowance.
+    ///
+    /// An instance that asks for a CAPTCHA answers the first post with the
+    /// challenge and nothing else. It is solved here and the same request goes
+    /// again with the answer, once: a second challenge is shown to the person
+    /// rather than solved again.
     fn post(&self, body: &Value, transport: &dyn Transport) -> Result<LoginOutcome, Error> {
+        match self.send(body, transport, None) {
+            Err(Error::CaptchaRequired(challenge)) => {
+                let solved = crate::auth::solve_altcha(&challenge, CAPTCHA_BUDGET)?;
+                let answered = self.send(body, transport, Some(solved.token.expose()));
+                Ok(read_outcome(answered))
+            }
+            other => Ok(read_outcome(other)),
+        }
+    }
+
+    /// One post of the credentials, with a solved CAPTCHA when there is one.
+    fn send(
+        &self,
+        body: &Value,
+        transport: &dyn Transport,
+        captcha: Option<&str>,
+    ) -> Result<Value, Error> {
         let session = Headers {
             token: Secret::new(String::new()),
             language: "en".to_owned(),
@@ -242,15 +264,19 @@ impl SignIn {
         let mut limiter = Limiter::new(std::time::Duration::from_secs(30));
         let operation = crate::api::catalog::find("POST /v1/auth/login")
             .ok_or_else(|| Error::unsupported("this build has no POST /v1/auth/login"))?;
-        let answer = Client {
+        let mut client = Client {
             session: &session,
             limiter: &mut limiter,
             transport,
             endpoints: &self.discovered.endpoints,
             bounds: Bounds::default(),
+        };
+        match captcha {
+            Some(token) => {
+                client.call_with_header(operation, &[], &[], Some(body), ("X-Captcha-Token", token))
+            }
+            None => client.call_with(operation, &[], &[], Some(body)),
         }
-        .call_with(operation, &[], &[], Some(body));
-        Ok(read_outcome(answer))
     }
 
     /// Moves the flow on with what the instance answered.
@@ -260,7 +286,15 @@ impl SignIn {
         let next = match flow.answered(outcome) {
             Ok(next) => next,
             Err(error) => {
-                let reason = error.to_string();
+                // A challenge the first answer could not clear, or one this
+                // derivation does not solve, is the instance's own to answer:
+                // saying so is what a person can act on.
+                let reason = match error {
+                    Error::CaptchaRequired(_) => {
+                        "the instance wants a CAPTCHA Yapfast could not solve".to_owned()
+                    }
+                    other => other.to_string(),
+                };
                 self.flow = self.flow.failed(reason.clone());
                 return Ok(Step::Failed(reason));
             }
@@ -309,6 +343,11 @@ impl SignIn {
     }
 }
 
+/// How long one instance's CAPTCHA may be solved for. An instance sizes its own
+/// challenge so that a browser's workers finish well inside this; a key prefix
+/// nobody reaches ends as a refusal rather than a spinning core.
+const CAPTCHA_BUDGET: std::time::Duration = std::time::Duration::from_secs(20);
+
 /// What Yapfast calls itself to an instance.
 fn user_agent() -> String {
     format!("Yapfast/{}", env!("CARGO_PKG_VERSION"))
@@ -322,10 +361,13 @@ fn user_agent() -> String {
 fn read_outcome(answer: Result<Value, Error>) -> LoginOutcome {
     let body = match answer {
         Ok(body) => body,
+        // A CAPTCHA is a step the flow cannot take by itself, and it carries
+        // what has to be solved.
+        Err(Error::CaptchaRequired(challenge)) => return LoginOutcome::Captcha(challenge),
         // A refusal is not an outcome the flow can move on from: the caller
         // shows what the instance said, which is the one thing a person can act
         // on.
-        Err(_) => return LoginOutcome::Refused,
+        Err(error) => return LoginOutcome::Refused(error.to_string()),
     };
     if let Some(token) = body
         .get("token")
@@ -341,8 +383,12 @@ fn read_outcome(answer: Result<Value, Error>) -> LoginOutcome {
             .unwrap_or_default();
         return LoginOutcome::Mfa(MfaChallenge::Totp { expiry_ms });
     }
-    if body.get("captcha").is_some() || body.get("altcha").is_some() {
-        return LoginOutcome::Captcha;
+    if let Some(challenge) = body
+        .get("altcha_challenge")
+        .or_else(|| body.get("captcha"))
+        .or_else(|| body.get("altcha"))
+    {
+        return LoginOutcome::Captcha(Box::new(challenge.clone()));
     }
     if body.get("unverified").is_some_and(Value::is_boolean) {
         return LoginOutcome::Unverified;

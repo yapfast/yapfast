@@ -109,6 +109,14 @@ impl Section {
         }
     }
 
+    /// What the person typed into the password beside it, which only the
+    /// credentials step has.
+    pub fn typed_password(&mut self, text: String) {
+        if let Some(sign_in) = &mut self.sign_in {
+            sign_in.password = text;
+        }
+    }
+
     /// The step's button, which says what the core should do next.
     ///
     /// Discovery and the sign-in are core's, so the section only says what it

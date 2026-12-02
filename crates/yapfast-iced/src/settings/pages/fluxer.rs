@@ -482,6 +482,14 @@ impl<'a> Page<'a> {
                     .on_submit(said(Event::Continue)),
             );
         }
+        // A password is asked for beside the name, and never shown again.
+        if matches!(sign_in.step, Step::Credentials { .. }) {
+            parts = parts.push(
+                form::secret(theme, "fluxer-password", "Password", &sign_in.password)
+                    .on_input(|text| said(Event::TypedPassword(text)))
+                    .on_submit(said(Event::Continue)),
+            );
+        }
         if let Some(note) = sign_in.step.note() {
             parts = parts.push(form::note(theme, note));
         }

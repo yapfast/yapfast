@@ -241,6 +241,17 @@ impl Response {
                 _ => "no reason was given".to_owned(),
             },
         };
+        // A challenge is not a refusal: the same request goes again with the
+        // solution, so the challenge itself leaves here rather than a status
+        // nobody can act on.
+        if matches!(
+            code.as_deref(),
+            Some("CAPTCHA_REQUIRED" | "INVALID_CAPTCHA" | "CAPTCHA_INVALID")
+        ) && let Ok(json) = serde_json::from_slice::<serde_json::Value>(&self.body)
+            && let Some(challenge) = json.get("altcha_challenge")
+        {
+            return Error::CaptchaRequired(Box::new(challenge.clone()));
+        }
         match self.status {
             401 => Error::AuthExpired,
             403 => Error::Capability(described),
