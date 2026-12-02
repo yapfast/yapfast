@@ -402,3 +402,68 @@ async fn finds_gifs_as_discords_client_does() {
     assert_eq!(heard, favorites);
     assert_eq!(discord.favorite_gifs().await.unwrap(), favorites);
 }
+
+/// Soundboard in Server Settings: listing the server's sounds with who
+/// uploaded each, then adding, changing and deleting one of hers.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts testing/fake_discord.ts with bun; run scripts/test-fake-discord"]
+async fn keeps_server_sounds_as_discords_client_does() {
+    let fixture = Fixture::start("keeps_server_sounds_as_discords_client_does").await;
+    let discord = &fixture.discord;
+    let guild = fixture.guild.as_str();
+    let names = |sounds: &[yapfast_discord::server_settings::GuildSoundboardSound]| {
+        sounds
+            .iter()
+            .map(|sound| sound.name.clone())
+            .collect::<Vec<_>>()
+    };
+    let sounds = discord.guild_soundboard_sounds(guild).await.unwrap();
+    assert_eq!(names(&sounds), ["Bob's laugh", "Applause"]);
+    let laugh = &sounds[0];
+    assert_eq!(laugh.user.as_ref().unwrap().username, "bob");
+    assert_eq!(laugh.emoji_name.as_deref(), Some("talk"));
+    assert!(laugh.emoji_id.is_some());
+    assert!((laugh.volume - 0.8).abs() < 1e-6);
+
+    discord
+        .create_soundboard_sound(
+            guild,
+            "Beep",
+            "data:audio/ogg;base64,T2dnUw==",
+            0.5,
+            Some("🔔"),
+        )
+        .await
+        .unwrap();
+    let sounds = discord.guild_soundboard_sounds(guild).await.unwrap();
+    let beep = sounds
+        .iter()
+        .find(|sound| sound.name == "Beep")
+        .expect("the new sound lists");
+    assert_eq!(beep.user.as_ref().unwrap().username, "alice");
+    assert_eq!(beep.emoji_name.as_deref(), Some("🔔"));
+    let id = beep.id.clone();
+
+    // Clearing the emoji sends both of its fields as null.
+    discord
+        .edit_soundboard_sound(guild, &id, "Boop", 0.25, None, None)
+        .await
+        .unwrap();
+    let sounds = discord.guild_soundboard_sounds(guild).await.unwrap();
+    let boop = sounds
+        .iter()
+        .find(|sound| sound.id == id)
+        .expect("the changed sound lists");
+    assert_eq!(boop.name, "Boop");
+    assert!((boop.volume - 0.25).abs() < 1e-6);
+    assert_eq!(
+        (boop.emoji_id.as_deref(), boop.emoji_name.as_deref()),
+        (None, None)
+    );
+
+    discord.delete_soundboard_sound(guild, &id).await.unwrap();
+    assert_eq!(
+        names(&discord.guild_soundboard_sounds(guild).await.unwrap()),
+        ["Bob's laugh", "Applause"]
+    );
+}

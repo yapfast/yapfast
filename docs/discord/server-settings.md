@@ -222,6 +222,26 @@ Discord's refusal shows in the form, in its words. GUILD_STICKERS_UPDATE
 keeps the open page current, keeping who uploaded each sticker, which it
 doesn't say.
 
+## Soundboard
+
+Soundboard lists the server's soundboard sounds from `GET
+/guilds/{id}/soundboard-sounds` with the slots left for the server's boost
+level (8, 24, 36 and 48 for levels 0 to 3), each sound's emoji, name and
+uploader. Manage Expressions edits or deletes any sound; Create
+Expressions uploads new sounds and edits or deletes its account's own.
+
+Upload Sound and the pencil open a dialog with the sound's name (2 to 32
+characters), volume slider (0% to 100%), optional Unicode emoji and, for new
+sounds, a file picker for MP3 or OGG files up to 512 KB. Upload encodes the
+audio as a data URI and sends `POST /guilds/{id}/soundboard-sounds`, Save sends
+`PATCH /guilds/{id}/soundboard-sounds/{sound}`, and the X asks first, as
+Discord's client does, then sends `DELETE /guilds/{id}/soundboard-sounds/{sound}`,
+stepping up for two-factor authentication if Discord asks.
+
+Unlike Discord's client, it neither plays a sound from its row nor trims or
+re-encodes a file: a clip longer than Discord allows goes up as it is, and
+Discord's refusal shows in the dialog.
+
 ## Members
 
 Members is Discord's Server Members page for a server that isn't a

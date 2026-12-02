@@ -519,10 +519,34 @@ fn paste(app: &App, which: Writing) -> Task<Message> {
         |staged: &[yapfast_core::chat::Staged]| staged.len() >= yapfast_core::chat::MAX_FILES;
     let files_go = match which {
         // A forum's files go with its post, as dropped ones do.
-        Writing::Draft | Writing::NewPost => state.can_attach() || full(state.staged()),
-        Writing::Aside => state.aside_can_attach() || full(state.aside_staged()),
+        Writing::Draft | Writing::NewPost => {
+            state.can_attach()
+                || state.can_write()
+                    && !state.preview
+                    && state.selected_room().is_some_and(|room| room.can_attach)
+                    && full(state.staged())
+        }
+        Writing::Aside => {
+            state.aside_can_attach()
+                || state
+                    .aside
+                    .as_ref()
+                    .is_some_and(|aside| state.can_write_in(&aside.room))
+                    && !state.preview
+                    && state.aside_room().is_some_and(|room| room.can_attach)
+                    && full(state.aside_staged())
+        }
         Writing::NewThread => {
-            state.can_attach_first() || state.new_thread().is_some_and(|form| full(&form.files))
+            state.can_attach_first()
+                || state.new_thread().is_some_and(|form| {
+                    !form.starting
+                        && !state.preview
+                        && state
+                            .rooms
+                            .iter()
+                            .any(|room| room.id == form.room && room.can_attach)
+                        && full(&form.files)
+                })
         }
         Writing::Edit => false,
     };
@@ -540,18 +564,23 @@ fn paste(app: &App, which: Writing) -> Task<Message> {
 }
 
 /// The + opens Discord's menu where threads or polls can start, and the
-/// file dialog elsewhere.
+/// file dialog elsewhere. Without Attach Files the menu leaves Upload a
+/// File out, as Discord's client does.
 fn plus(app: &mut App) -> Task<Message> {
     let look = composer_look(app.ctx());
     if !look.plus {
         return crate::uploads::attach(app);
     }
-    let mut rows = vec![MenuRow {
-        disabled: !look.attach,
-        subtitle: None,
-        check: crate::controls::Check::None,
-        ..MenuRow::new(MenuAct::Upload, "Upload a File", Icon::File)
-    }];
+    let mut rows = Vec::new();
+    let state = app.client.state();
+    if state.selected_room().is_some_and(|room| room.can_attach) {
+        rows.push(MenuRow {
+            disabled: !look.attach,
+            subtitle: None,
+            check: crate::controls::Check::None,
+            ..MenuRow::new(MenuAct::Upload, "Upload a File", Icon::File)
+        });
+    }
     if app.client.app.can_start_threads() {
         rows.push(MenuRow {
             disabled: false,

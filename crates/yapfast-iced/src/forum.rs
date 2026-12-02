@@ -52,7 +52,13 @@ const PICTURE: f32 = 72.0;
 const SHOWN_TAGS: usize = 3;
 const NEAR_END: f32 = 200.0;
 const TAGS_MENU: f32 = 320.0;
+const SORT_MENU: f32 = 220.0;
 const GUIDELINES: f32 = 220.0;
+/// Gallery card layout: minimum column width, gap, cover height, and total height.
+const GALLERY_MIN_WIDTH: f32 = 250.0;
+const GALLERY_GAP: f32 = 12.0;
+const GALLERY_COVER: f32 = 152.0;
+const GALLERY_CARD: f32 = 286.0;
 /// A post's bar under the header, with its line, and the bar's buttons.
 const POST_BAR: f32 = 45.0;
 const POST_BUTTON: f32 = 31.0;
@@ -65,15 +71,18 @@ pub struct Post {
     pub body_known: String,
     pub query: String,
     pub tags_menu: bool,
+    pub sort_menu: bool,
     pub guidelines_hidden: bool,
     guidelines: Option<(Arc<Topic>, Body)>,
+    info: ForumInfo,
     cards: Vec<Card>,
     shown: Option<u64>,
     /// What shows in place of the cards: searching, loading or an error;
-    /// and whether there are none, and of a search.
+    /// and whether there are none, of a search, or of tag filters.
     note: Option<String>,
     empty: bool,
     searched: bool,
+    filtered: bool,
     /// The bar under the header of a post opened in place.
     bar: Option<PostBar>,
     /// Where the bar's React to post is, as it's pressed: the picker opens
@@ -116,6 +125,11 @@ struct Card {
 pub enum Event {
     Query(String),
     Search,
+    SortMenu(bool),
+    SetSort(bool),
+    SetGallery(bool),
+    ToggleFilterTag(String),
+    ClearFilterTags,
     Scrolled(f32, f32, f32),
     Open(String),
     NewPost,
@@ -183,6 +197,17 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             let query = app.forum_post.query.trim().to_owned();
             app.client.dispatch(Action::SearchPosts(query));
         }
+        Event::SortMenu(open) => app.forum_post.sort_menu = open,
+        Event::SetSort(by_creation) => {
+            app.forum_post.sort_menu = false;
+            app.client.dispatch(Action::SetForumSort(by_creation));
+        }
+        Event::SetGallery(gallery) => {
+            app.forum_post.sort_menu = false;
+            app.client.dispatch(Action::SetForumGallery(gallery));
+        }
+        Event::ToggleFilterTag(tag) => app.client.dispatch(Action::ToggleForumTag(tag)),
+        Event::ClearFilterTags => app.client.dispatch(Action::ClearForumTags),
         Event::Scrolled(top, seen, whole) => {
             let cards = app.forum_post.cards.len();
             let more = app
@@ -276,10 +301,17 @@ pub fn forum_sync(app: &mut App) {
         if app.forum_post.shown.take().is_some() {
             app.forum_post.cards = Vec::new();
             app.forum_post.query.clear();
+            app.forum_post.info = ForumInfo::default();
+            app.forum_post.sort_menu = false;
+            app.forum_post.filtered = false;
         }
         return;
     };
     let room = forum.list.room.clone();
+    let by_creation = forum.by_creation;
+    let gallery = forum.gallery;
+    let filtered = !forum.tags().is_empty();
+    let filter_tags = forum.tags().to_vec();
     let posts = app.client.app.forum_posts().unwrap_or_default();
     let cards = posts.active.len() + posts.older.len();
     let (note, empty) = match &posts.found {
@@ -293,16 +325,26 @@ pub fn forum_sync(app: &mut App) {
     app.forum_post.note = note;
     app.forum_post.empty = empty;
     app.forum_post.searched = posts.found.is_some();
+    app.forum_post.filtered = filtered;
     let info = app.client.app.forum_info(&room).unwrap_or_default();
+    app.forum_post.info = info.clone();
     let now = yapfast_core::clock::now_ms();
     let mut hasher = std::hash::DefaultHasher::new();
-    (&posts, &room, now / 60_000).hash(&mut hasher);
+    (
+        &posts,
+        &room,
+        &filter_tags,
+        by_creation,
+        gallery,
+        now / 60_000,
+    )
+        .hash(&mut hasher);
     let shown = hasher.finish();
     if app.forum_post.shown == Some(shown) {
         return;
     }
     app.forum_post.shown = Some(shown);
-    let card = |post| card(post, &info, now);
+    let card = |post| card(post, &info, by_creation, now);
     app.forum_post.cards = match &posts.found {
         Some(Some(Ok(found))) => found.iter().map(card).collect(),
         _ => {
@@ -350,10 +392,11 @@ fn post_bar(app: &yapfast_core::application::Application, bar: &mut Option<PostB
     };
     // Messages run oldest first, so the post's is the first.
     let id = room.id.rsplit(':').next();
-    let first = state
-        .messages
-        .first()
-        .is_some_and(|message| message.item.strip_prefix("d:") == id);
+    let first = state.reactable(room) == yapfast_core::chat::Reacts::Any
+        && state
+            .messages
+            .first()
+            .is_some_and(|message| message.can_react && message.item.strip_prefix("d:") == id);
     let following = app.thread_followed(&room.id);
     match bar {
         Some(bar) if bar.room == room.id => {
@@ -417,10 +460,19 @@ pub fn post_bar_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message
     )
 }
 
-/// The pictures the forum's cards show: first pictures, custom emoji of
-/// tags and reactions.
+/// The pictures the forum's cards and filter bar show: first pictures, custom
+/// emoji of tags and reactions.
 pub fn forum_pictures(app: &App) -> Vec<&str> {
     let mut urls = Vec::new();
+    for tag in &app.forum_post.info.tags {
+        if let Some(url) = tag
+            .emoji
+            .as_ref()
+            .and_then(|emoji| emoji.picture.as_deref())
+        {
+            urls.push(url);
+        }
+    }
     for card in &app.forum_post.cards {
         urls.extend(
             card.picture
@@ -442,7 +494,7 @@ pub fn forget_guidelines(app: &mut App) {
 }
 
 /// A post's card from what the core lists of it.
-fn card(post: &ForumPost, info: &ForumInfo, now: u64) -> Card {
+fn card(post: &ForumPost, info: &ForumInfo, by_creation: bool, now: u64) -> Card {
     let thread = &post.thread;
     let starter = post.starter.as_ref();
     let first = starter.and_then(Option::as_ref);
@@ -457,7 +509,7 @@ fn card(post: &ForumPost, info: &ForumInfo, now: u64) -> Card {
         None if first.is_some() => info.reaction.clone().map(|emoji| (emoji, String::new())),
         None => None,
     };
-    let at = if info.by_creation {
+    let at = if by_creation {
         thread.created_ms
     } else {
         thread.active_ms
@@ -536,6 +588,66 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
     if searchable || can_post {
         page = page.push(container(top).padding(Padding::new(16.0).bottom(8)));
     }
+    let info = &ctx.forum_post.info;
+    let sort_label = if info.media { "Sort" } else { "Sort & View" };
+    let sort_button = button(
+        container(
+            row![
+                ctx.look.glyph(Icon::ArrowsUpDown, 14, theme.secondary),
+                text(sort_label).size(13).font(SEMIBOLD).color(theme.text),
+                ctx.look.glyph(Icon::ChevronDown, 12, theme.muted),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        )
+        .padding([0, 10])
+        .height(28)
+        .align_y(Alignment::Center),
+    )
+    .padding(0)
+    .on_press(Message::Forum(Event::SortMenu(!ctx.forum_post.sort_menu)))
+    .style(controls::outlined_lit_style(
+        theme.hover,
+        theme.raised,
+        theme.line,
+        theme.active,
+        14.0,
+    ));
+    let sort_menu = ctx
+        .forum_post
+        .sort_menu
+        .then(|| sort_view_menu(ctx, forum.by_creation, forum.gallery, info.media));
+    let mut controls_bar = row![
+        Popover::new(sort_button, sort_menu, Side::Below)
+            .width(Width::Own(SORT_MENU))
+            .gap(4.0)
+            .outside(Message::Forum(Event::SortMenu(false))),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    if !info.tags.is_empty() {
+        let mut pills = row![].spacing(6).align_y(Alignment::Center);
+        for tag in &info.tags {
+            let active = forum.tags().iter().any(|id| id == &tag.id);
+            pills = pills.push(filter_tag_pill(ctx, tag, active));
+        }
+        if !forum.tags().is_empty() {
+            pills = pills.push(
+                button(
+                    container(text("Clear").size(12).font(SEMIBOLD).color(theme.muted))
+                        .padding([0, 8])
+                        .height(28)
+                        .align_y(Alignment::Center),
+                )
+                .padding(0)
+                .on_press(Message::Forum(Event::ClearFilterTags))
+                .style(controls::lit_style(None, theme.hover, 14.0)),
+            );
+        }
+        controls_bar =
+            controls_bar.push(container(pills.wrap().vertical_spacing(6)).width(Length::Fill));
+    }
+    page = page.push(container(controls_bar).padding(Padding::ZERO.left(16).right(16).bottom(10)));
     if let Some(note) = &ctx.forum_post.note {
         page = page.push(
             container(text(note).size(14).color(theme.muted).center())
@@ -545,6 +657,8 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
     } else if ctx.forum_post.empty {
         let words = if ctx.forum_post.searched {
             "No results found"
+        } else if ctx.forum_post.filtered {
+            "No posts match the selected tags."
         } else {
             "There are no posts yet."
         };
@@ -559,6 +673,15 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
             )
             .padding(32)
             .center(Length::Fill),
+        );
+    } else if forum.gallery {
+        let loading = forum.loading();
+        page = page.push(
+            container(iced::widget::responsive(move |size| {
+                gallery_view(ctx, loading, size.width)
+            }))
+            .width(Length::Fill)
+            .height(Length::Fill),
         );
     } else {
         let mut list = column![];
@@ -595,6 +718,321 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
         );
     }
     Some(page.width(Length::Fill).height(Length::Fill).into())
+}
+
+/// The Sort & View popover menu for forums and media channels.
+fn sort_view_menu<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    by_creation: bool,
+    gallery: bool,
+    media: bool,
+) -> Element<'a, Message> {
+    let theme = ctx.look.theme;
+    let heading = |words: &'static str| {
+        container(text(words).size(11).font(BOLD).color(theme.muted))
+            .padding(Padding::ZERO.left(8))
+            .height(24)
+            .align_y(Alignment::Center)
+    };
+    let option = |label: &'static str, selected: bool, event: Event| {
+        let mut line = row![container(text(label).size(14).color(theme.text)).width(Length::Fill)]
+            .spacing(8)
+            .align_y(Alignment::Center);
+        if selected {
+            line = line.push(ctx.look.glyph(Icon::Check, 16, theme.accent));
+        }
+        button(
+            container(line)
+                .padding([0, 8])
+                .height(34)
+                .align_y(Alignment::Center),
+        )
+        .padding(0)
+        .width(Length::Fill)
+        .on_press(Message::Forum(event))
+        .style(controls::lit_style(None, theme.hover, 4.0))
+    };
+    let mut list = column![
+        heading("SORT BY"),
+        option("Recently Active", !by_creation, Event::SetSort(false)),
+        option("Date Posted", by_creation, Event::SetSort(true)),
+    ]
+    .spacing(2);
+    if !media {
+        list = list
+            .push(container(controls::bar(theme.line, Length::Fill, 1)).padding([4, 4]))
+            .push(heading("VIEW AS"))
+            .push(option("List View", !gallery, Event::SetGallery(false)))
+            .push(option("Gallery View", gallery, Event::SetGallery(true)));
+    }
+    let panel = container(list.padding(6)).style(controls::menu_panel(theme));
+    controls::themed_outline(panel, theme, "menu", theme.menu_line, 1.0, 8.0)
+}
+
+/// A clickable tag filter pill above the forum's posts.
+fn filter_tag_pill<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    tag: &'a ForumTag,
+    active: bool,
+) -> Element<'a, Message> {
+    let theme = ctx.look.theme;
+    let mut chip = row![].spacing(5).align_y(Alignment::Center);
+    if let Some(emoji) = &tag.emoji {
+        chip = chip.push(post_emoji(ctx, emoji, 14));
+    }
+    chip = chip.push(
+        text(tag.name.as_str())
+            .size(13)
+            .font(SEMIBOLD)
+            .color(if active { theme.text } else { theme.secondary }),
+    );
+    let (rest, lit, edge, edge_lit) = if active {
+        (
+            theme.accent_soft,
+            theme.accent_soft,
+            theme.accent,
+            theme.accent,
+        )
+    } else {
+        (theme.hover, theme.raised, theme.line, theme.active)
+    };
+    button(
+        container(chip)
+            .padding([0, 10])
+            .height(28)
+            .align_y(Alignment::Center),
+    )
+    .padding(0)
+    .on_press(Message::Forum(Event::ToggleFilterTag(tag.id.clone())))
+    .style(controls::outlined_lit_style(
+        rest, lit, edge, edge_lit, 14.0,
+    ))
+    .into()
+}
+
+/// Responsive multi-column gallery grid for forums and media channels.
+fn gallery_view<'a>(ctx: crate::ctx::Ctx<'a>, loading: bool, width: f32) -> Element<'a, Message> {
+    let theme = ctx.look.theme;
+    // The row's width inside its margins, and the cards' as the row
+    // shares it out, which is what their covers are made at.
+    let inner = (width - 32.0).max(1.0);
+    let columns =
+        (((inner + GALLERY_GAP) / (GALLERY_MIN_WIDTH + GALLERY_GAP)).floor() as usize).clamp(1, 4);
+    let card_width = (inner - GALLERY_GAP * (columns - 1) as f32) / columns as f32;
+
+    let mut list = column![];
+    let cards = &ctx.forum_post.cards;
+    let mut start = 0;
+    while start < cards.len() {
+        if let Some(heading) = cards[start].heading {
+            let above = if start == 0 { 8.0 } else { 24.0 };
+            list = list.push(
+                container(elide(heading).size(12).font(BOLD).color(theme.muted))
+                    .padding(Padding::ZERO.top(above).left(16).right(16))
+                    .height(above + 24.0)
+                    .align_y(Alignment::End),
+            );
+        }
+        let mut end = start + 1;
+        while end < cards.len() && cards[end].heading.is_none() {
+            end += 1;
+        }
+        for chunk in cards[start..end].chunks(columns) {
+            let mut grid_row = row![].spacing(GALLERY_GAP).width(Length::Fill);
+            for card in chunk {
+                grid_row = grid_row.push(gallery_card(ctx, card, card_width));
+            }
+            for _ in chunk.len()..columns {
+                grid_row = grid_row.push(Space::new().width(Length::FillPortion(1)));
+            }
+            list = list.push(
+                container(grid_row).padding(Padding::ZERO.left(16).right(16).bottom(GALLERY_GAP)),
+            );
+        }
+        start = end;
+    }
+    if loading {
+        list = list.push(
+            container(text("Loading...").size(13).color(theme.muted))
+                .padding(8)
+                .center_x(Length::Fill),
+        );
+    }
+    scroll_view(list)
+        .on_scroll(|viewport| {
+            Message::Forum(Event::Scrolled(
+                viewport.absolute_offset().y,
+                viewport.bounds().height,
+                viewport.content_bounds().height,
+            ))
+        })
+        .height(Length::Fill)
+        .style(scrollbar(theme))
+        .into()
+}
+
+/// A post's card in gallery layout: large cover (or text preview), title, tags,
+/// and reaction/reply/time footer.
+fn gallery_card<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    card: &'a Card,
+    card_width: f32,
+) -> Element<'a, Message> {
+    let theme = ctx.look.theme;
+    let ink = if card.read { theme.muted } else { theme.text };
+    // The cover sits 6 units in from the card's sides.
+    let cover_w = (card_width - 12.0).max(1.0);
+    let cover: Element<'a, Message> = match &card.picture {
+        Some((url, spoiler)) => {
+            let ground = theme.raised;
+            let handle = (!spoiler)
+                .then(|| ctx.picture(url, cover_w.round() as u32, GALLERY_COVER as u32, true))
+                .flatten();
+            match handle {
+                Some(handle) => {
+                    container(Pic::new(handle, Size::new(cover_w, GALLERY_COVER)).radius(6.0))
+                        .width(Length::Fill)
+                        .height(GALLERY_COVER)
+                        .clip(true)
+                        .into()
+                }
+                None => {
+                    let words: Element<'a, Message> = if *spoiler {
+                        text("SPOILER")
+                            .size(11)
+                            .font(BOLD)
+                            .color(theme.muted)
+                            .into()
+                    } else {
+                        ctx.look.glyph(Icon::Image, 28, theme.faint).into()
+                    };
+                    container(words)
+                        .width(Length::Fill)
+                        .height(GALLERY_COVER)
+                        .center_x(Length::Fill)
+                        .center_y(GALLERY_COVER)
+                        .style(move |_| rounded(ground, 6))
+                        .into()
+                }
+            }
+        }
+        None => {
+            let ground = theme.sidebar;
+            let mut preview = column![].spacing(4);
+            if let Some((person, color)) = &card.person {
+                preview = preview.push(
+                    elide(person.as_str())
+                        .size(13)
+                        .font(SEMIBOLD)
+                        .color(color.map_or(ink, hex)),
+                );
+            }
+            let snippet = card.text.strip_prefix(": ").unwrap_or(&card.text);
+            if !snippet.is_empty() {
+                preview = preview.push(text(snippet).size(13).color(theme.secondary));
+            }
+            container(preview)
+                .padding(12)
+                .width(Length::Fill)
+                .height(GALLERY_COVER)
+                .clip(true)
+                .style(move |_| rounded(ground, 6))
+                .into()
+        }
+    };
+
+    let mut title = row![].spacing(6).align_y(Alignment::Center);
+    if card.pinned {
+        title = title.push(ctx.look.glyph(Icon::Pin, 14, theme.muted));
+    }
+    title = title.push(elide(card.name.as_str()).size(15).font(BOLD).color(ink));
+    if card.new {
+        let accent = theme.accent;
+        title = title.push(
+            container(text("NEW").size(10).font(BOLD).color(theme.on_accent))
+                .padding([0, 5])
+                .height(16)
+                .align_y(Alignment::Center)
+                .style(move |_| rounded(accent, 8)),
+        );
+    }
+
+    let mut body = column![
+        container(title)
+            .width(Length::Fill)
+            .height(22)
+            .align_y(Alignment::Center)
+    ]
+    .spacing(6)
+    .padding(Padding::new(10.0).top(8))
+    .width(Length::Fill)
+    .height(Length::Fill);
+
+    if !card.tags.is_empty() {
+        let mut tags = row![].spacing(4).align_y(Alignment::Center).height(20);
+        for (name, emoji) in card.tags.iter().take(2) {
+            tags = tags.push(tag_pill(ctx, name, emoji.as_ref()));
+        }
+        let hidden = card.more_tags + card.tags.len().saturating_sub(2);
+        if hidden > 0 {
+            tags = tags.push(
+                text(format!("+{hidden}"))
+                    .size(11)
+                    .font(SEMIBOLD)
+                    .color(theme.muted),
+            );
+        }
+        body = body.push(container(tags).clip(true).width(Length::Fill));
+    }
+
+    body = body.push(Space::new().height(Length::Fill));
+
+    let mut foot = row![].spacing(6).height(22).align_y(Alignment::Center);
+    if let Some((emoji, count)) = &card.reaction {
+        let mut chip = row![post_emoji(ctx, emoji, 13)]
+            .spacing(4)
+            .align_y(Alignment::Center);
+        if !count.is_empty() {
+            chip = chip.push(
+                text(count.as_str())
+                    .size(12)
+                    .font(SEMIBOLD)
+                    .color(theme.secondary),
+            );
+        }
+        let (ground, edge) = (theme.raised, theme.line);
+        foot = foot.push(
+            container(chip)
+                .padding([0, 6])
+                .height(20)
+                .align_y(Alignment::Center)
+                .style(move |_| crate::style::outlined(ground, edge, 6.0)),
+        );
+    }
+    foot = foot
+        .push(ctx.look.glyph(Icon::MessageCircle, 13, theme.muted))
+        .push(
+            text(card.replies.to_string())
+                .size(12)
+                .font(SEMIBOLD)
+                .color(theme.muted),
+        )
+        .push(Space::new().width(Length::Fill))
+        .push(text(card.time.as_str()).size(12).color(theme.muted));
+    body = body.push(foot);
+
+    let (rest, lit, edge, edge_lit) = (theme.hover, theme.raised, theme.line, theme.active);
+    button(
+        column![container(cover).padding(Padding::new(6.0).bottom(0)), body]
+            .width(Length::Fill)
+            .height(Length::Fill),
+    )
+    .padding(0)
+    .width(Length::FillPortion(1))
+    .height(GALLERY_CARD)
+    .on_press(Message::Forum(Event::Open(card.room.clone())))
+    .style(controls::outlined_lit_style(rest, lit, edge, edge_lit, 8.0))
+    .into()
 }
 
 /// A tag's or reaction's emoji: Twemoji's, or a custom one's picture.
@@ -1039,7 +1477,7 @@ mod tests {
             })),
             new: true,
         };
-        let shown = card(&post, &info, now);
+        let shown = card(&post, &info, false, now);
         assert_eq!(shown.tags.len(), SHOWN_TAGS);
         assert_eq!(shown.more_tags, 2);
         assert_eq!(shown.time, "2m ago");
@@ -1050,19 +1488,19 @@ mod tests {
 
         assert!(!shown.read);
         post.new = false;
-        assert!(!card(&post, &info, now).read);
+        assert!(!card(&post, &info, false, now).read);
         post.thread.opened = true;
-        assert!(card(&post, &info, now).read);
+        assert!(card(&post, &info, false, now).read);
         post.thread.unread = true;
-        assert!(!card(&post, &info, now).read);
+        assert!(!card(&post, &info, false, now).read);
         // Archived posts are muted, read or not.
         post.thread.archived = true;
-        assert!(card(&post, &info, now).read);
+        assert!(card(&post, &info, false, now).read);
         post.thread.opened = false;
-        assert!(card(&post, &info, now).read);
+        assert!(card(&post, &info, false, now).read);
 
         post.starter = Some(None);
-        let deleted = card(&post, &info, now);
+        let deleted = card(&post, &info, false, now);
         assert_eq!(deleted.text, "Original message was deleted");
         assert!(deleted.person.is_none() && deleted.reaction.is_none());
     }

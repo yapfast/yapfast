@@ -133,11 +133,13 @@ in polls, watch the votes come in, make your own and end them early.
 
 ### Themes
 
-Ten of them, Catppuccin and Tokyo Night among them, and Bonfire, which is
-Discord's own colors. Or make your own in the editor, and watch the window
-change as you type each color.
+Twenty-one of them, Catppuccin, Solarized and Tokyo Night among them, and
+Bonfire, which is Discord's own colors. **Settings → Themes** installs more
+from the [themes catalog](https://github.com/yapfast/themes) or a GitHub link,
+or make your own in the theme creator and watch the window change as you type
+each color.
 
-<img src="assets/images/features/themes.webp" alt="The same channel in each of the ten built-in themes, one after another.">
+<img src="assets/images/features/themes.webp" alt="The same channel in ten of the built-in themes, one after another.">
 
 ### Games on your profile
 
@@ -167,7 +169,8 @@ Make and edit channels and categories, invite people, hand out roles, change
 nicknames, time out, kick and ban. In voice, server mute, deafen and move people
 to another channel, from their menu or by dragging them there. Edit your server
 profile, and leave. Join a server by invite, from the + under your servers or a
-link in chat, and open a scheduled event from its link to mark yourself
+link in chat: the invite opens in Discord in your browser for now, and Yapfast
+takes over once you're in, with the server's onboarding and rules. Open a scheduled event from its link to mark yourself
 interested. Folders show up as they do in Discord.
 
 <p align="center">
@@ -212,8 +215,6 @@ interested. Folders show up as they do in Discord.
 
 - Activities.
 - Making and changing server folders.
-- A server's form for new members, such as its rules, when you join. Yapfast
-  sends you to Discord in your browser to fill it in.
 - Captchas, sort of. If Discord asks for one while you link or join a server,
   Yapfast opens it in your browser, but I haven't hit one against real
   Discord yet, so who knows..
@@ -281,8 +282,8 @@ Don't want to take my word for it? Fair, the code's all right here.
    Scan QR Code**, and point the camera at it.
 
 Rather skip the installer? The release has a portable ZIP too: extract it and
-double-click `yapfast.exe`. On an ARM64 PC, such as a Snapdragon laptop, take
-`Yapfast-…-windows-arm64.zip`: the installer is for x64 PCs only.
+double-click `yapfast.exe`. On an ARM64 PC, such as a Snapdragon laptop, the
+portable ZIP for ARM64 is in the nightly builds for now; releases are x64 only.
 
 Yapfast starts with Windows and waits in the tray, so messages and calls still
 reach you. Untick that in the installer, or turn it off later in **Settings →
@@ -294,11 +295,11 @@ It runs great on both X11 and Wayland, screen sharing too (Hyprland here).
 Every release has two packages, on the
 [latest release](https://github.com/yapfast/yapfast/releases/latest):
 
-- **AppImage**, `Yapfast-…-x86_64.AppImage`, or `Yapfast-…-aarch64.AppImage`
-  on ARM64, for any distro with glibc 2.39 or newer, like Ubuntu 24.04,
-  Fedora 40 or Debian 13. Make it executable (`chmod +x`, or "Allow
-  executing" in its properties) and run it. It adds itself to your app menu,
-  and uses your own graphics driver, Mesa or NVIDIA.
+- **AppImage**, `Yapfast-…-x86_64.AppImage`, for any distro with glibc 2.39
+  or newer, like Ubuntu 24.04, Fedora 40 or Debian 13. Make it executable
+  (`chmod +x`, or "Allow executing" in its properties) and run it. It adds
+  itself to your app menu, and uses your own graphics driver, Mesa or NVIDIA.
+  The aarch64 AppImage, for ARM64, is in the nightly builds for now.
 - **Arch package**, `yapfast-…-x86_64.pkg.tar.zst`. Install it with
   `sudo pacman -U` and the file or its link. Rather build it yourself? The
   [PKGBUILD](packaging/arch/PKGBUILD) builds the release's tag from source.
@@ -414,7 +415,7 @@ Serein draws with wgpu, which costs more memory before you've opened a single
 channel. Yapfast draws with iced, on the processor by default (WAY lighter) or
 the GPU if you ask. It also does Matrix (from source, for now), DeepFilterNet
 noise suppression on top of RNNoise, voice gates, and the cached GIF picker.
-It's still missing a few things, like media channels and activities.
+It's still missing a few things, like activities and making server folders.
 
 </details>
 

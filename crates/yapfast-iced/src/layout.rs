@@ -103,6 +103,11 @@ pub struct Layout {
     pub hide_voice_hint: bool,
     /// Long messages fold to twelve lines, with Show more.
     pub collapse_long: bool,
+    /// Whether a menu row's submenu opens beside the menu, or folds down
+    /// inside it under its row; and whether a folding list slides open or
+    /// snaps. Unset, `menus::SUBMENUS_BESIDE` decides the first (beside).
+    pub submenus_beside: Option<bool>,
+    pub submenus_slide: Option<bool>,
     /// Holding Alt over a channel or DM in the sidebar peeks at its newest
     /// messages; off unless turned on.
     pub peek_channels: bool,
@@ -415,7 +420,7 @@ pub const SCROLL_SPEEDS: [u16; 5] = [50, 100, 150, 200, 300];
 #[test]
 fn font_smoothing_reads_existing_layouts() {
     for (json, expected) in [
-        (r#"{}"#, FontSmoothing::Subpixel),
+        (r#"{}"#, FontSmoothing::Grayscale),
         (r#"{"font_antialiasing":true}"#, FontSmoothing::Grayscale),
         (r#"{"font_antialiasing":false}"#, FontSmoothing::None),
         (
@@ -432,8 +437,7 @@ impl Prefs {
     pub fn font_smoothing(&self) -> FontSmoothing {
         self.font_smoothing.unwrap_or(match self.font_antialiasing {
             Some(false) => FontSmoothing::None,
-            Some(true) => FontSmoothing::Grayscale,
-            None => FontSmoothing::Subpixel,
+            Some(true) | None => FontSmoothing::Grayscale,
         })
     }
 
