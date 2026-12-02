@@ -8,6 +8,7 @@
 pub use crate::wire::{
     AttachmentPending, Draft, HookKind, HookOutcome, HookRequest, HookSubject, LinkOffer,
     LinkPending, NotificationPending, SwitcherPending, SwitcherPlace, ToastPending, TypingPending,
+    VoiceLeavePending,
 };
 
 impl HookRequest {
