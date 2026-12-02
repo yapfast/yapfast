@@ -121,7 +121,10 @@ impl Env {
                 .xdg_config
                 .clone()
                 .or_else(|| Some(self.home.as_ref()?.join(".config"))),
-            Os::Windows => self.appdata.clone(),
+            Os::Windows => self
+                .appdata
+                .clone()
+                .or_else(|| Some(self.home.as_ref()?.join("AppData").join("Roaming"))),
             Os::Mac => Some(self.home.as_ref()?.join("Library/Application Support")),
         }
     }
