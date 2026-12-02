@@ -187,6 +187,7 @@ const GROUPS: [(&str, &[Section]); 3] = [
 /// Which dropdown is open, at most one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Drop {
+    LogLevel,
     Microphone,
     Speaker,
     Camera,
@@ -238,6 +239,7 @@ pub struct Settings {
     /// What the desktop says of starting at sign-in and Discord's links,
     /// read as Settings opens and after each change.
     pub platform: Platform,
+    logs: Option<Result<String, String>>,
 }
 
 /// Starting at sign-in and opening Discord's links here, where the build and
@@ -266,6 +268,8 @@ pub enum Event {
     Drop(Drop),
     CopyVersion,
     CopiedDone,
+    RefreshLogs,
+    CopyLogs,
     EditProfile,
     /// A preference changed: see [`pages::Pref`].
     Pref(pages::Pref),
@@ -318,6 +322,9 @@ impl Settings {
         self.section = Some(section);
         self.open = None;
         self.record = None;
+        if section != Section::Advanced {
+            self.logs = None;
+        }
         if let Some(before) = before.filter(|before| *before != section) {
             leave_new(cx, before);
         }
@@ -377,6 +384,18 @@ impl Settings {
                 ]);
             }
             Event::CopiedDone => self.copied = false,
+            Event::RefreshLogs => {
+                self.logs = Some(
+                    yapfast_core::logging::recent(cx.client.root())
+                        .map_err(|error| error.to_string()),
+                );
+                cx.touch();
+            }
+            Event::CopyLogs => {
+                if let Some(Ok(logs)) = &self.logs {
+                    return iced::clipboard::write(logs.clone());
+                }
+            }
             // Settings close as the editor opens (`profile::editor::follow`).
             Event::EditProfile => cx.dispatch(Action::EditProfile),
             Event::Restart => cx.request(Request::Restart),

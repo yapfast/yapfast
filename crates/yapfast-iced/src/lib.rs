@@ -38,6 +38,8 @@ mod banners;
 mod bot_select;
 mod browse_channels;
 mod browser;
+mod crash_dialog;
+pub use crash_dialog::show_crash_dialog;
 mod call;
 use yapfast_iced_kit::canvas;
 mod channel_settings;

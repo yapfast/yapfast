@@ -1811,8 +1811,8 @@ impl Worker {
         command
             .arg(ARGUMENT)
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(crate::logging::for_worker());
+            .stdout(Stdio::piped());
+        crate::logging::configure_worker(&mut command);
         if crate::picture::wakes_for_frames() {
             command.env(FRAME_LINES, "1");
         }

@@ -4,11 +4,12 @@
 
 use iced::{
     Element,
-    widget::{column, text},
+    widget::{column, scrollable, text},
 };
+use yapfast_core::logging::LogLevel;
 
 use super::{Pref, pref};
-use crate::settings::{Event, Page};
+use crate::settings::{Drop, Event, Page};
 use crate::{
     app::Message,
     controls::{Kind, action, slider},
@@ -21,7 +22,7 @@ impl<'a> Page<'a> {
     pub(in crate::settings) fn advanced_page(self) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let prefs = &self.cx.layout.prefs;
-        let mut parts = vec![form::title(theme, "Advanced")];
+        let mut parts = vec![form::title(theme, "Advanced"), self.diagnostics()];
         let platform = self.s.platform;
         if let Some(start) = platform.autostart {
             // Discord's OS_OPEN_ON_STARTUP and OS_START_MINIMIZED: the second
@@ -106,6 +107,77 @@ impl<'a> Page<'a> {
                 .into(),
         ]);
         form::page(parts)
+    }
+
+    fn diagnostics(self) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        const LEVELS: [Option<LogLevel>; 6] = [
+            None,
+            Some(LogLevel::Off),
+            Some(LogLevel::Error),
+            Some(LogLevel::Warn),
+            Some(LogLevel::Info),
+            Some(LogLevel::Debug),
+        ];
+        let current = LEVELS
+            .iter()
+            .position(|choice| *choice == self.cx.layout.prefs.log_level);
+        let logs = self.s.logs.as_ref();
+        let mut parts = vec![
+            form::heading(theme, "DIAGNOSTICS"),
+            form::beside(
+                text("Log level").size(14).color(theme.text),
+                form::dropdown(
+                    LEVELS
+                        .iter()
+                        .map(|choice| choice.map_or("Automatic", LogLevel::label).to_owned())
+                        .collect(),
+                    current,
+                    self.s.open == Some(Drop::LogLevel),
+                    crate::app::settings(Event::Drop(Drop::LogLevel)),
+                    |index| pref(Pref::LogLevel(LEVELS[index])),
+                )
+                .width(150)
+                .view(self.cx.look),
+            ),
+            form::buttons([
+                action(
+                    theme,
+                    if logs.is_some() {
+                        "Refresh logs"
+                    } else {
+                        "View logs"
+                    },
+                    Kind::Plain,
+                    Some(crate::app::settings(Event::RefreshLogs)),
+                )
+                .into(),
+                action(
+                    theme,
+                    "Copy logs",
+                    Kind::Plain,
+                    matches!(logs, Some(Ok(logs)) if !logs.is_empty())
+                        .then(|| crate::app::settings(Event::CopyLogs)),
+                )
+                .into(),
+            ]),
+        ];
+        if let Some(logs) = logs {
+            parts.push(match logs {
+                Ok(logs) if logs.is_empty() => form::note(theme, "The log is empty."),
+                Ok(logs) => scrollable(
+                    text(logs.as_str())
+                        .size(12)
+                        .font(iced::Font::MONOSPACE)
+                        .color(theme.text)
+                        .wrapping(iced::widget::text::Wrapping::Glyph),
+                )
+                .height(240)
+                .into(),
+                Err(error) => form::error(theme, format!("Could not read the log: {error}")).into(),
+            });
+        }
+        form::group(parts)
     }
 
     /// NETWORK: for places where Discord is blocked or slowed. Packets sent
