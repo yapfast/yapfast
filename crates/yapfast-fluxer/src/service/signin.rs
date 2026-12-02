@@ -239,14 +239,20 @@ impl SignIn {
     /// again with the answer, once: a second challenge is shown to the person
     /// rather than solved again.
     fn post(&self, body: &Value, transport: &dyn Transport) -> Result<LoginOutcome, Error> {
-        match self.send(body, transport, None) {
-            Err(Error::CaptchaRequired(challenge)) => {
-                let solved = crate::auth::solve_altcha(&challenge, CAPTCHA_BUDGET)?;
-                let answered = self.send(body, transport, Some(solved.token.expose()));
-                Ok(read_outcome(answered))
+        let mut answer = self.send(body, transport, None);
+        // Two challenges at most: one whose answer the instance did not take,
+        // because it expired or was already spent, is worth one more, and no
+        // instance gets a third.
+        for _ in 0..2 {
+            match answer {
+                Err(Error::CaptchaRequired(challenge)) => {
+                    let solved = crate::auth::solve_altcha(&challenge, CAPTCHA_BUDGET)?;
+                    answer = self.send(body, transport, Some(solved.token.expose()));
+                }
+                other => return Ok(read_outcome(other)),
             }
-            other => Ok(read_outcome(other)),
         }
+        Ok(read_outcome(answer))
     }
 
     /// One post of the credentials, with a solved CAPTCHA when there is one.

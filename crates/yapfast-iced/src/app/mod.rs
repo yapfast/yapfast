@@ -816,12 +816,16 @@ impl App {
                 if let Some(request) = self.fluxer.request() {
                     self.client.dispatch(crate::fluxer::action(request));
                 }
-                task
+                // A command is the first thing a device with no saved session
+                // does, so the backend it just started has to be followed here:
+                // without that, its answer is never read and the step waits on
+                // forever.
+                Task::batch([task, self.sync()])
             }
             #[cfg(feature = "fluxer")]
             Message::FluxerSaid(event) => {
                 self.fluxer_event(&event);
-                Task::none()
+                self.sync()
             }
             Message::Updates(event) => crate::updates::update(self, event),
             Message::Keybinds(count, told) => crate::keybinds::keybinds_told(self, count, told),

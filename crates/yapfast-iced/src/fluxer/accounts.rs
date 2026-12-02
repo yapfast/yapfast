@@ -203,7 +203,7 @@ impl Section {
         }
     }
 
-    /// What the window has to carry out, once.    /// What the window has to carry out, once.
+    /// What the window has to carry out, once.
     pub fn take_request(&mut self) -> Option<crate::fluxer::Request> {
         self.request.take()
     }

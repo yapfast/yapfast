@@ -110,7 +110,9 @@ impl fmt::Display for Error {
                 write!(f, "{scope} is rate limited for {retry_after_ms} ms")
             }
             Self::AuthExpired => f.write_str("the Fluxer session has expired"),
-            Self::CaptchaRequired(_) => f.write_str("Fluxer asked for an ALTCHA challenge"),
+            Self::CaptchaRequired(_) => {
+                f.write_str("this instance asked for a CAPTCHA Yapfast could not solve")
+            }
             Self::SudoRequired => f.write_str("Fluxer asked for sudo mode"),
             Self::FrameTooLarge(limit) => {
                 write!(f, "a Gateway frame is larger than {limit} bytes")
