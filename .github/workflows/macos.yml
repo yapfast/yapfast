@@ -89,8 +89,19 @@ jobs:
           test "$(uname -m)" = "${{ matrix.arch }}"
           cargo test --locked --profile fast -p yapfast --bin yapfast update
           cargo test --locked --profile fast -p yapfast-core decodes_the_recorded_streams
-          cargo build --locked --profile fast
-          target/fast/yapfast --smoke-test
+          if [[ "$(uname -m)" == x86_64 ]]; then
+            python3 -B scripts/package-macos.py x86_64-apple-darwin --test-build
+          else
+            cargo build --locked --profile fast
+            target/fast/yapfast --smoke-test
+          fi
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'pull_request' && matrix.arch == 'x86_64'
+        with:
+          name: macos-x86_64-test
+          path: target/dist/macos/Yapfast-*-macos-x86_64-test.zip
+          if-no-files-found: error
+          compression-level: 0
       - uses: actions/upload-artifact@v7
         if: github.event_name != 'pull_request'
         with:

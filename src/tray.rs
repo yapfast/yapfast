@@ -31,6 +31,13 @@ pub fn take_activation_token() -> Option<String> {
 /// started with, from the tray's own thread or window procedure: each window
 /// toolkit takes it onto its event loop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    not(any(target_os = "linux", windows)),
+    allow(
+        dead_code,
+        reason = "the platform-neutral callback is shared with platforms that have a tray"
+    )
+)]
 pub enum Choice {
     Open,
     Disconnect,

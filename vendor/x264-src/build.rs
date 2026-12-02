@@ -170,7 +170,8 @@ fn assemble(root: &Path, out: &Path, target: &Target) -> Vec<PathBuf> {
             command.arg("-DPIC");
         }
         if target.os == "macos" {
-            command.arg("-DPREFIX");
+            // The app targets macOS 15 and newer.
+            command.args(["-DPREFIX", "--pragma", "macho build_version macos,15,0"]);
         }
         if per_depth {
             command.args(["-DBIT_DEPTH=8", "-Dprivate_prefix=x264_8"]);

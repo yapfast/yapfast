@@ -13,6 +13,7 @@ use yapfast_iced::{IconChoice, IconTarget};
 pub use crate::APP_ID;
 
 /// A picture as straight (not premultiplied) RGBA, four bytes a pixel.
+#[cfg(any(target_os = "linux", windows, test))]
 pub struct Rgba {
     pub width: u32,
     pub height: u32,
@@ -93,6 +94,13 @@ pub fn save(root: &Path, target: IconTarget, png: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg_attr(
+    not(any(target_os = "linux", windows, test)),
+    allow(
+        dead_code,
+        reason = "this platform validates artwork without drawing a tray icon"
+    )
+)]
 pub enum Artwork {
     Default,
     Theme(&'static Theme),
@@ -135,6 +143,7 @@ impl Artwork {
         }
     }
 
+    #[cfg(any(target_os = "linux", windows, test))]
     pub fn tray(&self, size: u32, unread: bool) -> Option<Rgba> {
         let accent = match self {
             Self::Default => 0xffbf47,
@@ -173,10 +182,12 @@ impl Artwork {
     }
 }
 
+#[cfg(any(target_os = "linux", windows, test))]
 fn scale(image: &RgbaImage, size: u32) -> RgbaImage {
     imageops::resize(image, size, size, imageops::FilterType::Lanczos3)
 }
 
+#[cfg(any(target_os = "linux", windows, test))]
 fn rgba(image: RgbaImage) -> Rgba {
     let (width, height) = image.dimensions();
     Rgba {
@@ -187,6 +198,7 @@ fn rgba(image: RgbaImage) -> Rgba {
 }
 
 /// An SVG drawn `size` pixels across its wider side, with resvg.
+#[cfg(any(target_os = "linux", windows, test))]
 pub fn rasterize(svg: &[u8], size: u32) -> Option<Rgba> {
     use resvg::{tiny_skia, usvg};
     let tree = usvg::Tree::from_data(svg, &usvg::Options::default()).ok()?;

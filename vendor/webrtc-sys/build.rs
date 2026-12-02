@@ -51,7 +51,6 @@ fn main() {
         "src/helper.rs",
         "src/yuv_helper.rs",
         "src/audio_resampler.rs",
-        "src/android.rs",
         "src/prohibit_libsrtp_initialization.rs",
         "src/apm.rs",
         "src/audio_mixer.rs",
@@ -61,6 +60,9 @@ fn main() {
 
     if is_desktop {
         rust_files.push("src/desktop_capturer.rs");
+    }
+    if target_os == "android" {
+        rust_files.push("src/android.rs");
     }
 
     let mut builder = cxx_build::bridges(rust_files);
