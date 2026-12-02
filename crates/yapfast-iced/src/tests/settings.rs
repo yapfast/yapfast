@@ -51,6 +51,24 @@ fn advanced_shows_existing_logs_as_soon_as_it_opens() {
 }
 
 #[test]
+fn clearing_logs_keeps_the_viewer_and_append_writer_working() {
+    use std::io::Write;
+
+    let (mut app, folder) = preview();
+    let log = folder.path().join("yapfast.log");
+    std::fs::write(&log, "old diagnostic entry\n").unwrap();
+    let mut writer = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
+    open(&mut app, Section::Advanced);
+    let _ = app.update(crate::app::settings(Event::ClearLogs));
+    assert!(shows(&app, "The log is empty."));
+    assert_eq!(std::fs::metadata(&log).unwrap().len(), 0);
+
+    writeln!(writer, "new diagnostic entry").unwrap();
+    let _ = app.update(crate::app::settings(Event::LogTick));
+    assert!(shows(&app, "new diagnostic entry"));
+}
+
+#[test]
 fn custom_sounds_show_call_tones_and_keep_files_when_turned_off() {
     use yapfast_core::themes::media::SoundSlot;
 

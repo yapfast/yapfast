@@ -251,7 +251,11 @@ pub struct Platform {
 }
 
 fn read_logs(root: &std::path::Path) -> Result<String, String> {
-    yapfast_core::logging::recent(root).map_err(|error| error.to_string())
+    match yapfast_core::logging::recent(root) {
+        Ok(logs) => Ok(logs),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(format!("Could not read the log: {error}")),
+    }
 }
 
 impl Settings {
@@ -272,7 +276,8 @@ pub enum Event {
     Drop(Drop),
     CopyVersion,
     CopiedDone,
-    RefreshLogs,
+    LogTick,
+    ClearLogs,
     CopyLogs,
     EditProfile,
     /// A preference changed: see [`pages::Pref`].
@@ -386,8 +391,21 @@ impl Settings {
                 ]);
             }
             Event::CopiedDone => self.copied = false,
-            Event::RefreshLogs => {
-                self.logs = Some(read_logs(cx.client.root()));
+            Event::LogTick => {
+                if let Some(Ok(current)) = &self.logs {
+                    let result = read_logs(cx.client.root());
+                    if result.as_ref().ok() != Some(current) {
+                        self.logs = Some(result);
+                        cx.touch();
+                    }
+                }
+            }
+            Event::ClearLogs => {
+                self.logs = Some(
+                    yapfast_core::logging::clear(cx.client.root())
+                        .map(|()| String::new())
+                        .map_err(|error| format!("Could not clear the log: {error}")),
+                );
                 cx.touch();
             }
             Event::CopyLogs => {

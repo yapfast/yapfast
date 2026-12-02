@@ -493,7 +493,8 @@ names and safe classifications rather than raw protocol responses or SDK Debug
 output.
 
 **Settings → Advanced → Diagnostics** shows the last 32 KiB of `yapfast.log`
-when it opens. **Refresh logs** updates that snapshot, and **Copy logs** copies it.
+and refreshes it while Advanced is open. Log entries are colored by level.
+**Copy** copies the displayed text. **Clear** empties `yapfast.log`.
 Choose **Info**, **Error**, or **None**. Stable releases default to **None**,
 and other desktop builds default to **Info**. An explicit `YAPFAST_LOG`
 overrides the default until a level is saved. The chosen level takes effect immediately in the main

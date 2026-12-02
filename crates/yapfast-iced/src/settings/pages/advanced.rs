@@ -22,7 +22,7 @@ impl<'a> Page<'a> {
     pub(in crate::settings) fn advanced_page(self) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let prefs = &self.cx.layout.prefs;
-        let mut parts = vec![form::title(theme, "Advanced"), self.diagnostics()];
+        let mut parts = vec![form::title(theme, "Advanced")];
         let platform = self.s.platform;
         if let Some(start) = platform.autostart {
             // Discord's OS_OPEN_ON_STARTUP and OS_START_MINIMIZED: the second
@@ -105,6 +105,7 @@ impl<'a> Page<'a> {
                 .size(12)
                 .color(theme.faint)
                 .into(),
+            self.diagnostics(),
         ]);
         form::page(parts)
     }
@@ -140,17 +141,18 @@ impl<'a> Page<'a> {
             form::buttons([
                 action(
                     theme,
-                    "Refresh logs",
+                    "Copy",
                     Kind::Plain,
-                    Some(crate::app::settings(Event::RefreshLogs)),
+                    matches!(logs, Some(Ok(logs)) if !logs.is_empty())
+                        .then(|| crate::app::settings(Event::CopyLogs)),
                 )
                 .into(),
                 action(
                     theme,
-                    "Copy logs",
-                    Kind::Plain,
-                    matches!(logs, Some(Ok(logs)) if !logs.is_empty())
-                        .then(|| crate::app::settings(Event::CopyLogs)),
+                    "Clear",
+                    Kind::Danger,
+                    logs.filter(|result| !matches!(result, Ok(logs) if logs.is_empty()))
+                        .map(|_| crate::app::settings(Event::ClearLogs)),
                 )
                 .into(),
             ]),
@@ -158,16 +160,29 @@ impl<'a> Page<'a> {
         if let Some(logs) = logs {
             parts.push(match logs {
                 Ok(logs) if logs.is_empty() => form::note(theme, "The log is empty."),
-                Ok(logs) => scrollable(
-                    text(logs.as_str())
+                Ok(logs) => scrollable(column(logs.lines().map(|line| {
+                    let mut fields = line.split_ascii_whitespace();
+                    let level = fields
+                        .next()
+                        .filter(|time| time.contains('T') && time.ends_with('Z'))
+                        .and_then(|_| fields.next());
+                    let ink = match level {
+                        Some("ERROR") => theme.danger_text,
+                        Some("WARN") => theme.loud,
+                        Some("INFO") => theme.accent,
+                        Some("DEBUG" | "TRACE") => theme.muted,
+                        _ => theme.text,
+                    };
+                    text(line)
                         .size(12)
                         .font(iced::Font::MONOSPACE)
-                        .color(theme.text)
-                        .wrapping(iced::widget::text::Wrapping::Glyph),
-                )
+                        .color(ink)
+                        .wrapping(iced::widget::text::Wrapping::Glyph)
+                        .into()
+                })))
                 .height(240)
                 .into(),
-                Err(error) => form::error(theme, format!("Could not read the log: {error}")).into(),
+                Err(error) => form::error(theme, error.as_str()).into(),
             });
         }
         form::group(parts)

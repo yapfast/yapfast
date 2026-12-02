@@ -1,6 +1,6 @@
 use std::{
     fs::File,
-    io::{self, Read, Seek, SeekFrom, Write},
+    io::{self, IsTerminal, Read, Seek, SeekFrom, Write},
     path::Path,
     process::{Command, Stdio},
     sync::{Mutex, OnceLock},
@@ -20,6 +20,7 @@ pub fn init_to_stderr() {
     let _ = tracing_subscriber::registry()
         .with(
             tracing_subscriber::fmt::layer()
+                .with_ansi(io::stderr().is_terminal())
                 .with_writer(std::io::stderr)
                 .with_filter(filter()),
         )
@@ -177,15 +178,28 @@ pub fn recent(root: &Path) -> io::Result<String> {
     file.seek(SeekFrom::Start(start))?;
     let mut bytes = Vec::new();
     file.take(LOG_VIEW_SIZE).read_to_end(&mut bytes)?;
-    let bytes = if start > 0 {
-        bytes
+    if start > 0 {
+        let cut = bytes
             .iter()
             .position(|byte| *byte == b'\n')
-            .map_or(&[][..], |index| &bytes[index + 1..])
-    } else {
-        &bytes
-    };
-    Ok(String::from_utf8_lossy(bytes).into_owned())
+            .map_or(bytes.len(), |index| index + 1);
+        bytes.drain(..cut);
+    }
+    Ok(String::from_utf8(bytes)
+        .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()))
+}
+
+/// Truncate in place so open append handles keep working.
+pub fn clear(root: &Path) -> io::Result<()> {
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(root.join(LOG_NAME))
+    {
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
 }
 
 static LOG_FILE: OnceLock<File> = OnceLock::new();
