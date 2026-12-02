@@ -120,11 +120,24 @@ pub enum Net {
     Proxy(String),
 }
 
+/// Draft fields for changing the Discord username on My account.
+#[derive(Clone, Debug, Default)]
+pub struct UsernameDraft {
+    pub username: String,
+    pub password: String,
+    pub submitted: bool,
+}
+
 /// My account's and the Discord page's buttons.
 #[derive(Clone, Debug)]
 pub enum AccountEvent {
     Reconnect,
     CustomStatus,
+    EditUsername,
+    CancelUsername,
+    UsernameInput(String),
+    PasswordInput(String),
+    SaveUsername,
     SignOut,
     Unlink,
     Unblock(String),

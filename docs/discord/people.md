@@ -1011,6 +1011,11 @@ profile's](#editing-ones-server-profile)). It reads the profile with `GET
 With Nitro, it also edits the profile's theme and the display name's style,
 and anyone may choose the server tag to wear.
 
+Changing the account's Discord username lives on Settings → My account (Edit
+beside Username), sending `PATCH /users/@me` with the new username and current
+password; Discord broadcasts `USER_UPDATE` and, if it rotates the auth token in
+the response, Yapfast saves the refreshed token in place.
+
 The main profile's editor is laid out as Discord's: a column of what the
 profile wears on the left, the profile as it will show in the middle, and
 its Board, Activity and Wishlist tabs on the right, where the window is 880

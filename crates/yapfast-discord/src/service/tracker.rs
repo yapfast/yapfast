@@ -682,6 +682,7 @@ impl Tracker {
                     let names = tracker.read_names();
                     (
                         names.user_name(&tracker.me).map(str::to_owned),
+                        names.username(&tracker.me).map(str::to_owned),
                         names.avatar(None, &tracker.me),
                         names.decoration(None, &tracker.me),
                         names.nameplate(None, &tracker.me),
@@ -4373,5 +4374,25 @@ mod tests {
         let five = snap.conversations.iter().find(|dm| dm.id == "101").unwrap();
         assert_eq!(five.avatar, None);
         assert!(five.group_avatars.is_some());
+    }
+
+    #[test]
+    fn user_update_changing_only_username_refreshes_the_snapshot() {
+        let ready = json!({
+            "user": {"id": "1", "username": "alice", "global_name": "Alice"},
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Arc::default());
+        assert_eq!(
+            tracker.snapshot().account.as_ref().unwrap().username,
+            "alice"
+        );
+        assert!(tracker.apply(
+            &Event::UserUpdate,
+            &json!({"id": "1", "username": "alice_new", "global_name": "Alice"}),
+        ));
+        assert_eq!(
+            tracker.snapshot().account.as_ref().unwrap().username,
+            "alice_new"
+        );
     }
 }

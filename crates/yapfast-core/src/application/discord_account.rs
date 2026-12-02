@@ -40,6 +40,49 @@ impl Application {
         ))]
     }
 
+    pub(super) fn change_username(&mut self, username: String, password: String) -> Vec<Effect> {
+        if self.state.username_saving {
+            return vec![];
+        }
+        let username = username.trim().trim_start_matches('@').to_lowercase();
+        if let Err(reason) = validate_discord_username(&username) {
+            self.state.username_error = Some(reason.into());
+            return vec![];
+        }
+        if password.is_empty() {
+            self.state.username_error = Some("Enter your current password.".into());
+            return vec![];
+        }
+        if self.state.account_username.as_deref() == Some(username.as_str()) {
+            self.state.username_error = Some("That's already your username.".into());
+            return vec![];
+        }
+        self.state.username_saving = true;
+        self.state.username_error = None;
+        vec![Effect::Backend(Command::Discord(
+            DiscordCommand::ChangeUsername { username, password },
+        ))]
+    }
+
+    pub(super) fn username_changed(&mut self, result: Result<String, String>) {
+        self.state.username_saving = false;
+        match result {
+            Ok(username) => {
+                self.state.username_error = None;
+                self.state.account_username = Some(username.clone());
+                #[cfg(feature = "discord")]
+                {
+                    let name = self.state.account_name.clone().unwrap_or_default();
+                    let avatar = self.state.account_avatar.clone().unwrap_or_default();
+                    self.describe_active_account(&username, &name, &avatar);
+                }
+            }
+            Err(error) => {
+                self.state.username_error = Some(error);
+            }
+        }
+    }
+
     pub(super) fn set_custom_status(
         &mut self,
         emoji: Option<String>,
@@ -845,6 +888,8 @@ impl Application {
         state.panel_profile = None;
         state.account_name = None;
         state.account_username = None;
+        state.username_saving = false;
+        state.username_error = None;
         state.account_avatar = None;
         state.account_decoration = None;
         state.account_nameplate = None;
@@ -887,6 +932,8 @@ impl Application {
         }
         self.state.discord_linked = false;
         self.state.discord_online = false;
+        self.state.username_saving = false;
+        self.state.username_error = None;
         self.state.call_regions = None;
         self.state.discord_user = None;
         self.state.discord_friends = Arc::default();
@@ -928,4 +975,22 @@ impl Application {
             .retain(|room, _| Network::of(room) != Network::Discord);
         self.show_lists()
     }
+}
+
+/// Validates a Discord unique username: 2 to 32 characters, lowercase ASCII
+/// letters, digits, underscores or periods, without consecutive periods.
+fn validate_discord_username(username: &str) -> Result<(), &'static str> {
+    if username.len() < 2 || username.len() > 32 {
+        return Err("Username must be between 2 and 32 characters.");
+    }
+    if !username
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.')
+    {
+        return Err("Use only letters, numbers, underscores or periods.");
+    }
+    if username.contains("..") {
+        return Err("Username can't contain consecutive periods.");
+    }
+    Ok(())
 }
