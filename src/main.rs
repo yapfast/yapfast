@@ -17,7 +17,7 @@ mod copy;
 mod desktop;
 #[cfg(all(feature = "desktop", target_os = "linux"))]
 mod desktop_entry;
-#[cfg(feature = "desktop")]
+#[cfg(all(feature = "desktop", any(target_os = "linux", windows)))]
 mod drop;
 #[cfg(feature = "desktop")]
 mod icon;
