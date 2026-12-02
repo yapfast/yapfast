@@ -10,6 +10,9 @@ fn main() {
     match env::var("CARGO_CFG_TARGET_OS").as_deref() {
         Ok("windows") => windows_resources(),
         Ok("macos") => {
+            // Pull Objective-C categories out of the static WebRTC archive
+            // when linking the app, including its codec factory extensions.
+            println!("cargo:rustc-link-arg-bin=yapfast=-ObjC");
             let plist = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap())
                 .join("packaging/macos/Info.plist");
             println!("cargo:rerun-if-changed={}", plist.display());

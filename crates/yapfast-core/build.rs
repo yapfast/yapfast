@@ -161,6 +161,21 @@ fn main() {
         // FFmpeg's configuration for the Chrome build libwebrtc uses.
         .include(third_party.join(format!("ffmpeg/chromium/config/Chrome/{os}/{arch}")))
         .warnings(true);
+    if target_os == "macos" {
+        println!("cargo:rerun-if-changed=native/video-macos.c");
+        println!("cargo:rerun-if-changed=native/av1-encode-macos.c");
+        println!("cargo:rerun-if-changed=native/file-audio-macos.c");
+        println!("cargo:rerun-if-changed=native/file-audio-macos.h");
+        codecs
+            .file("native/video-macos.c")
+            .file("native/av1-encode-macos.c")
+            .file("native/file-audio-macos.c")
+            .include(third_party.join("libaom/source/libaom"))
+            .include(third_party.join("opus/src/include"))
+            .define("YAPFAST_MACOS_CODECS", None)
+            .define("YAPFAST_FILE_HEVC", None);
+        println!("cargo:rustc-cfg=hevcdec");
+    }
     use_clang_cl(&mut codecs);
     codecs.compile("yapfast_codecs");
 }

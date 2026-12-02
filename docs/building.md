@@ -402,17 +402,19 @@ with nix-direnv, which caches the shell.
 ## macOS
 
 Use macOS 15 or newer and the Rust toolchain pinned by `rust-toolchain.toml`.
-Install Xcode, select it with `xcode-select`, and use native Homebrew
+Install Xcode and Rust through rustup, and use native Homebrew
 (`/opt/homebrew` on Apple Silicon or `/usr/local` on Intel).
 Run these commands in a native terminal for your architecture:
 
 ```sh
+sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer
 brew install cmake nasm protobuf
 export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
 export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 export MACOSX_DEPLOYMENT_TARGET=15.0
 cargo build --locked --profile fast
-cargo run --locked --profile fast -- --preview
+cargo run --locked --profile fast -- --preview --renderer gpu
+cargo run --locked --profile fast -- --preview --renderer software
 cargo test --locked --profile fast --workspace
 ```
 
@@ -420,6 +422,29 @@ Cargo downloads the pinned macOS WebRTC archive on the first build.
 `rustc -vV` reports `aarch64-apple-darwin` on Apple Silicon and
 `x86_64-apple-darwin` on Intel. Run `bash scripts/build-macos` to build the
 downloadable app on the same machine. See [Packaging](packaging.md#macos-packages).
+
+For Discord feature development, install Bun and start the fake server in one
+terminal:
+
+```sh
+bun testing/fake_discord.ts --port 18400
+```
+
+In a second terminal with the same build environment, use a separate data folder:
+
+```sh
+YAPFAST_DISCORD_TEST_SERVER=http://127.0.0.1:18400 \
+  cargo run --locked --profile fast -- --data-dir .local/fake-discord
+```
+
+`--preview` opens local sample conversations without signing in. In a virtual
+machine whose graphics adapter cannot open Metal, use `--renderer software`.
+
+Local MP4 and MOV playback on macOS uses VideoToolbox for H.264 and HEVC
+tracks with AVC or HEVC configuration records. VP8 and VP9 use libvpx and
+AV1 uses dav1d. The operating system determines which H.264 and HEVC
+profiles it can decode. AAC and Opus audio use Audio Toolbox and the Opus
+library in the WebRTC archive when the bundled FFmpeg lacks those decoders.
 
 For hardware testing, open a call with the system microphone and speakers,
 switch devices, turn the camera on and off, and share a screen with H.264

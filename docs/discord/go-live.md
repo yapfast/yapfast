@@ -448,6 +448,9 @@ a stream's H264 goes to the graphics card's encoder where it has one:
 (AMD) and on Linux its VA-API one (AMD and Intel), and x264 when none opens.
 On macOS `native/hwenc-macos.c` uses VideoToolbox for hardware H.264 and
 HEVC encoding, with x264 as the software H.264 fallback.
+With GPU encoding enabled, macOS offers hardware HEVC first when available,
+then software AV1 through WebRTC's libaom, then H.264. With GPU encoding
+disabled, Go Live offers software H.264.
 It's on by default because it takes almost no processor time and looks better
 than x264 at low bitrates. Intel graphics encode with x264 on Windows so far.
 The setting lives in `layout.json` and reaches the worker with each
