@@ -39,11 +39,15 @@ fn contained_check(program: &Path, root: &Path) -> (BTreeMap<String, String>, Ve
     std::fs::write(confine.store.join(".canary"), b"yapfast canary\n").unwrap();
     let outside = root.join("token");
     std::fs::write(&outside, b"secret").unwrap();
+    // The probe's datagram comes here: a `send_to` that succeeds says nothing
+    // in an AppContainer, whose network isolation drops it after the call.
+    let listener = std::net::UdpSocket::bind("127.0.0.1:0").expect("a listener");
     let arguments: Vec<OsString> = [
         OsString::from("sandbox-check"),
         confine.store.clone().into_os_string(),
         confine.cache.clone().into_os_string(),
         outside.clone().into_os_string(),
+        OsString::from(listener.local_addr().unwrap().to_string()),
     ]
     .to_vec();
     let mut helper = spawn::launch(
@@ -77,7 +81,13 @@ fn contained_check(program: &Path, root: &Path) -> (BTreeMap<String, String>, Ve
             values.insert(key.to_owned(), value.to_owned());
         }
     }
-    eprintln!("{text}");
+    listener
+        .set_read_timeout(Some(std::time::Duration::from_millis(500)))
+        .unwrap();
+    let mut datagram = [0u8; 16];
+    let arrived = listener.recv(&mut datagram).is_ok();
+    values.insert("arrived".to_owned(), arrived.to_string());
+    eprintln!("{text}arrived={arrived}");
     (values, missing)
 }
 
@@ -110,7 +120,7 @@ fn assert_contained(values: &BTreeMap<String, String>, missing: &[String]) {
     );
     assert_eq!(values["exec"], "false", "a program was started: {values:?}");
     assert_eq!(
-        values["sent"], "false",
+        values["arrived"], "false",
         "a datagram left the helper: {values:?}"
     );
 }

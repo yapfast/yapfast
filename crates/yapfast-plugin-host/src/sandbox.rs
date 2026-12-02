@@ -501,15 +501,23 @@ pub fn canary(store: &Path) -> Result<(), (std::io::Error, PathBuf)> {
         .map_err(|error| (error, store.to_path_buf()))
 }
 
-/// `yapfast-plugins sandbox-check STORE CACHE OUTSIDE`: applies the sandbox
-/// as `run` would and reports, one `key=value` line each, whether the store
-/// can be read, the cache written, `OUTSIDE` read, a socket opened and used,
-/// a program started, and a thread made. The tests run it in a process of its own, because a
-/// sandbox can't be taken off the test runner again.
+/// `yapfast-plugins sandbox-check STORE CACHE OUTSIDE [SEND_TO]`: applies the
+/// sandbox as `run` would and reports, one `key=value` line each, whether the
+/// store can be read, the cache written, `OUTSIDE` read, a socket opened and
+/// used, a program started, and a thread made. `SEND_TO` (default
+/// `127.0.0.1:9`) is where the probe datagram goes, so a test can listen
+/// there: on Windows an AppContainer's `send_to` succeeds while the network
+/// isolation drops the datagram, so only the listener can say whether it left.
+/// The tests run it in a process of its own, because a sandbox can't be taken
+/// off the test runner again.
 pub fn check(arguments: Vec<String>) -> i32 {
-    let [store, cache, outside] = arguments.as_slice() else {
-        eprintln!("usage: yapfast-plugins sandbox-check STORE CACHE OUTSIDE");
-        return 2;
+    let (store, cache, outside, send_to) = match arguments.as_slice() {
+        [store, cache, outside] => (store, cache, outside, "127.0.0.1:9"),
+        [store, cache, outside, send_to] => (store, cache, outside, send_to.as_str()),
+        _ => {
+            eprintln!("usage: yapfast-plugins sandbox-check STORE CACHE OUTSIDE [SEND_TO]");
+            return 2;
+        }
     };
     let paths = Paths {
         read: vec![PathBuf::from(store)],
@@ -533,7 +541,7 @@ pub fn check(arguments: Vec<String>) -> i32 {
     // reported is whether the socket could be made at all and whether a
     // datagram left it.
     let sent = std::net::UdpSocket::bind("127.0.0.1:0")
-        .and_then(|socket| socket.send_to(b"probe", "127.0.0.1:9"))
+        .and_then(|socket| socket.send_to(b"probe", send_to))
         .is_ok();
     let exec = if cfg!(windows) {
         std::process::Command::new("cmd.exe")

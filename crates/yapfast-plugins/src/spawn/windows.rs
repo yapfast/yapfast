@@ -62,6 +62,13 @@ use super::Confine;
 /// `CREATE_NO_WINDOW`, from `WinBase.h`: a console program started by a
 /// windowed one gets no console of its own.
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// `DETACHED_PROCESS`: a console program started with no console at all. With
+/// `CREATE_NO_WINDOW` Windows 10 still starts a hidden conhost.exe for it, a
+/// child process; under `PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY` that
+/// start is refused and the console's set-up fails the helper's DLL start-up
+/// (0xC0000142) before its first instruction. Chromium starts its sandboxed
+/// processes detached for the same reason. The pipes are unaffected.
+pub const DETACHED_PROCESS: u32 = 0x0000_0008;
 /// `CREATE_BREAKAWAY_FROM_JOB`: the new process isn't put in the creator's job.
 pub const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 
@@ -569,7 +576,7 @@ mod live {
     use super::super::{Confine, Helper, Inner, Job, Process, Stderr};
     use super::{
         Access, CHILD_PROCESS_RESTRICTED, CONTAINER_DESCRIPTION, CONTAINER_DISPLAY, CONTAINER_NAME,
-        CREATE_BREAKAWAY_FROM_JOB, CREATE_NO_WINDOW, CREATION_MITIGATIONS, Grant, JobPlan,
+        CREATE_BREAKAWAY_FROM_JOB, CREATION_MITIGATIONS, DETACHED_PROCESS, Grant, JobPlan,
         LOW_LABEL_SDDL, command_line, environment_block, grants, wide,
     };
 
@@ -1760,7 +1767,7 @@ mod live {
                 std::ptr::null(),
                 std::ptr::null(),
                 1,
-                CREATE_NO_WINDOW
+                DETACHED_PROCESS
                     | if breakaway {
                         CREATE_BREAKAWAY_FROM_JOB
                     } else {
