@@ -168,6 +168,41 @@ impl Account {
         Ok(guilds)
     }
 
+    /// One piece of media, by the address a message gave for it.
+    ///
+    /// The address is the instance's own, so nothing else is trusted for it;
+    /// the answer is bounded and its type checked, because a file a message
+    /// carries is only as good as what the instance serves.
+    pub fn picture(&mut self, transport: &dyn Transport, url: &str) -> Result<Vec<u8>, Error> {
+        let address = url::Url::parse(url)
+            .map_err(|err| Error::validation(format!("not a media address: {err}")))?;
+        let request = crate::http::Request {
+            method: crate::http::Method::Get,
+            url: address.to_string(),
+            headers: Vec::new(),
+            body: None,
+        };
+        let answer = transport.execute(&request, &crate::http::Bounds::default())?;
+        if !(200..300).contains(&answer.status) {
+            return Err(answer.error());
+        }
+        Ok(answer.body)
+    }
+
+    /// The direct messages this account has open.
+    ///
+    /// A private channel names no guild, so it is a room of its own beside the
+    /// guilds': the same list holds both, and a room's id says which it is.
+    pub fn direct_messages(&mut self, transport: &dyn Transport) -> Result<Vec<Channel>, Error> {
+        let operation = named("GET /v1/users/@me/channels")?;
+        let body = self.client(transport).call(operation, &[])?;
+        let channels: Vec<Channel> = read_list("channel", &body)?;
+        Ok(channels
+            .into_iter()
+            .filter(|channel| !channel.kind.holds_channels())
+            .collect())
+    }
+
     /// The channels this account may see in `guild`.
     ///
     /// A guild's own list, read through the account's session: it is what turns

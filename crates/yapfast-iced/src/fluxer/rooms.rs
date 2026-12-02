@@ -202,7 +202,22 @@ impl Rooms {
         &mut self,
         account: yapfast_core::fluxer::AccountId,
         guilds: &yapfast_core::fluxer_chat::GuildRooms,
+        direct: &[(String, String)],
     ) {
+        for (channel, name) in direct {
+            let id = yapfast_core::fluxer::direct_id(account, channel);
+            match self.rooms.get_mut(&id) {
+                Some(existing) => existing.name.clone_from(name),
+                None => self.put(
+                    id,
+                    Room {
+                        name: name.clone(),
+                        account: account.to_string(),
+                        timeline: Timeline::default(),
+                    },
+                ),
+            }
+        }
         for (guild, name, channels) in guilds {
             let key = yapfast_core::fluxer::server_id(account, guild);
             let room = Room {

@@ -92,6 +92,12 @@ pub enum Command {
     /// Ask for the guilds this account is in, which is what its room list is
     /// built from. [`Event::Rooms`] answers.
     Rooms,
+    /// Read one piece of media, by the address a message gave for it.
+    /// [`Event::Picture`] answers.
+    Picture {
+        /// The address, on the instance's own media route.
+        url: String,
+    },
     /// Search a guild's messages. [`Event::Searched`] answers.
     Search {
         /// The guild.
@@ -174,8 +180,15 @@ pub enum Event {
     Sent(Message),
     /// An action failed, and why.
     Failed(String),
-    /// The account's guilds, as the instance lists them.
-    Rooms(Vec<crate::model::Guild>),
+    /// The account's guilds, as the instance lists them, and the direct
+    /// messages it has open: a private channel names no guild, so it is a room
+    /// of its own beside them.
+    Rooms {
+        /// The guilds, each with the channels it may read.
+        guilds: Vec<crate::model::Guild>,
+        /// The direct messages it has open.
+        direct: Vec<crate::model::Channel>,
+    },
     /// A guild's messages matching a search, newest first.
     Searched(Vec<crate::model::Message>),
     /// A guild's active threads.
@@ -201,6 +214,17 @@ pub enum Event {
         room: Id,
         /// Its messages.
         messages: Vec<Message>,
+        /// Where this account's instance serves media, so a message's files
+        /// have an address to ask for.
+        media: String,
+    },
+    /// A picture a message carried, as the bytes the instance sent.
+    Picture {
+        /// The address it came from, which is what the row asks about.
+        url: String,
+        /// Its bytes, which the window decodes: this crate has no decoder, and
+        /// the ceiling the download kept is already in force.
+        data: Vec<u8>,
     },
     /// The line ended, and what the session does next.
     Ended(Transition),
@@ -490,8 +514,22 @@ impl Worker {
                             Err(_) => guild,
                         })
                         .collect();
-                    Event::Rooms(read)
+                    // A direct message is a room of its own, so it is read
+                    // beside the guilds rather than under one of them: an
+                    // instance that cannot list them leaves the guilds alone.
+                    let direct = self.account.direct_messages(transport).unwrap_or_default();
+                    Event::Rooms {
+                        guilds: read,
+                        direct,
+                    }
                 }
+                Err(error) => failed(error),
+            },
+            Command::Picture { url } => match self.account.picture(transport, url) {
+                Ok(data) => Event::Picture {
+                    url: url.clone(),
+                    data,
+                },
                 Err(error) => failed(error),
             },
             Command::History { room, before } => {
@@ -504,11 +542,20 @@ impl Worker {
                     },
                     None => Page::first(50),
                 };
+                let media = self
+                    .account
+                    .discovered()
+                    .endpoints
+                    .media
+                    .as_str()
+                    .trim_end_matches('/')
+                    .to_owned();
                 self.account
                     .history(transport, room, &page, 1)
                     .map(|messages| Event::History {
                         room: room.clone(),
                         messages,
+                        media,
                     })
                     .unwrap_or_else(failed)
             }

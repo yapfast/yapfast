@@ -157,6 +157,12 @@ pub enum FluxerCommand {
         /// Which page.
         page: u32,
     },
+    /// Read one of a room's files, by the address its card was given: the window
+    /// asks when a picture is on screen.
+    Picture {
+        /// The address, on the instance's own media route.
+        url: String,
+    },
     /// Ask the open account for one room's history: the newest page, or the
     /// page before a message already shown.
     History {
@@ -195,7 +201,7 @@ impl FluxerCommand {
             | Self::JoinGuild { .. }
             | Self::Gifs { .. }
             | Self::Search { .. } => None,
-            Self::Close => None,
+            Self::Close | Self::Picture { .. } => None,
         }
     }
 
@@ -300,7 +306,11 @@ impl FluxerCommand {
                 query: query.clone(),
                 page: *page,
             },
-            Self::SignIn { .. } | Self::Answer { .. } | Self::Rooms | Self::History { .. } => {
+            Self::SignIn { .. }
+            | Self::Answer { .. }
+            | Self::Rooms
+            | Self::Picture { .. }
+            | Self::History { .. } => {
                 return None;
             }
         })
@@ -365,10 +375,20 @@ pub fn carry(chat: &mut Chat, command: &crate::chat::Command) {
             item: item.clone(),
             emoji: key.clone(),
         },
-        Command::Typing { .. } => FluxerCommand::Typing { room: read },
-        // A read marker is the newest message shown, which a Fluxer room
-        // names by its channel rather than by one item.
+        // Fluxer's typing endpoint has no "stopped": it lapses on its own a few
+        // seconds after the last one, so only starting is sent.
+        Command::Typing { typing, .. } => {
+            if !*typing {
+                return;
+            }
+            FluxerCommand::Typing { room: read }
+        }
+        // A read marker names one message, and which one is the window's
+        // business: it is the newest row it is holding, which this actor never
+        // sees. The application turns that command into this one before it is
+        // sent here; a bare one has nothing to name.
         Command::MarkRead { .. } => return,
+
         _ => return,
     };
     chat.command(account, &translated);
@@ -412,6 +432,8 @@ pub enum FluxerEvent {
         /// channels it may read: a guild with no channels is a server with no
         /// rooms, which is what an instance gives before its list arrives.
         guilds: GuildRooms,
+        /// The direct messages it has open, each a room with no guild.
+        direct: Vec<(String, String)>,
     },
     /// A guild's messages matching a search, newest first.
     Searched {
@@ -474,6 +496,18 @@ pub enum FluxerEvent {
         channel: String,
         /// The messages, each as it was parsed.
         messages: Vec<Arc<Message>>,
+        /// Where the instance serves media, so a message's files have an
+        /// address the window can ask for.
+        media: String,
+    },
+    /// A picture one of a room's files came back as.
+    Picture {
+        /// The account whose instance served it.
+        account: AccountId,
+        /// The address it came from.
+        url: String,
+        /// The bytes, which the window's own decoder turns into a picture.
+        data: Vec<u8>,
     },
     /// An account is waiting before it reconnects.
     BackingOff {
@@ -1168,6 +1202,13 @@ impl Chat {
                 self.report(event);
             }
             FluxerCommand::Rooms => self.report_rooms(account),
+            FluxerCommand::Picture { url } => {
+                if let Some(running) = self.accounts.get(&account) {
+                    let _ = running
+                        .commands
+                        .try_send(WorkerCommand::Picture { url: url.clone() });
+                }
+            }
             FluxerCommand::History { room, before } => {
                 self.report_history(account, room, before.as_deref());
             }
@@ -1436,12 +1477,18 @@ fn translate(account: AccountId, event: WorkerEvent) -> Option<FluxerEvent> {
             channel: room.as_str().to_owned(),
             item: item.as_str().to_owned(),
         },
+        WorkerEvent::Picture { url, data } => FluxerEvent::Picture { account, url, data },
         WorkerEvent::Failed(reason) => FluxerEvent::Failed {
             account: Some(account),
             reason,
         },
-        WorkerEvent::Rooms(guilds) => FluxerEvent::Rooms {
+        WorkerEvent::Rooms { guilds, direct } => FluxerEvent::Rooms {
             account,
+            direct: direct
+                .into_iter()
+                .filter(|channel| channel.kind != yapfast_fluxer::model::ChannelKind::Category)
+                .map(|channel| (channel.id.as_str().to_owned(), channel.display_name()))
+                .collect(),
             guilds: guilds
                 .into_iter()
                 .map(|guild| {
@@ -1459,7 +1506,12 @@ fn translate(account: AccountId, event: WorkerEvent) -> Option<FluxerEvent> {
                 })
                 .collect(),
         },
-        WorkerEvent::History { room, messages } => FluxerEvent::History {
+        WorkerEvent::History {
+            room,
+            messages,
+            media,
+        } => FluxerEvent::History {
+            media,
             account,
             channel: room.as_str().to_owned(),
             messages: messages.into_iter().map(Arc::new).collect(),

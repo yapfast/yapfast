@@ -305,6 +305,36 @@ pub fn direct_id(account: AccountId, channel: &str) -> String {
     format!("{PREFIX}{account}:dm:{channel}")
 }
 
+/// Where an instance serves one attachment.
+///
+/// The instance's own media route, with the channel, the file and its name,
+/// each escaped: the path is the file's own, so an id cannot become a different
+/// route, and a name with a space or a slash in it still names that file.
+#[must_use]
+pub fn media_url(media: &str, channel: &str, attachment: &str, filename: &str) -> String {
+    let mut url = String::with_capacity(media.len() + 64);
+    url.push_str(media.trim_end_matches('/'));
+    url.push_str("/attachments/");
+    for (at, part) in [channel, attachment, filename].into_iter().enumerate() {
+        if at > 0 {
+            url.push('/');
+        }
+        for byte in part.bytes() {
+            match byte {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                    url.push(char::from(byte));
+                }
+                other => {
+                    url.push('%');
+                    let hex = format!("{other:02X}");
+                    url.push_str(&hex);
+                }
+            }
+        }
+    }
+    url
+}
+
 /// A guild's own id, which is not a room.
 #[must_use]
 pub fn server_id(account: AccountId, guild: &str) -> String {

@@ -609,8 +609,15 @@ pub fn apply(fluxer: &mut Fluxer, event: &yapfast_core::fluxer_chat::FluxerEvent
                 .failed(None::<yapfast_core::fluxer::AccountId>, reason);
         }
         // A room list, which is the section's own.
-        FluxerEvent::Rooms { account, guilds } => {
-            fluxer.rooms.guilds(*account, guilds);
+        // A file's picture is kept by the core, which fills its card in there:
+        // the window's own rows are a copy of that, so nothing here changes.
+        FluxerEvent::Picture { .. } => {}
+        FluxerEvent::Rooms {
+            account,
+            guilds,
+            direct,
+        } => {
+            fluxer.rooms.guilds(*account, guilds, direct);
             // The first guild an account lists is the one it is showing, so
             // its threads can be asked for without another step.
             if let Some((guild, _name, _channels)) = guilds.first() {
@@ -656,6 +663,7 @@ pub fn apply(fluxer: &mut Fluxer, event: &yapfast_core::fluxer_chat::FluxerEvent
             account,
             channel,
             messages,
+            ..
         } => {
             let key = room_key(*account, channel);
             fluxer

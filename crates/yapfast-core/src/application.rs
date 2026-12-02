@@ -2981,6 +2981,10 @@ pub struct Application {
     fluxer_rooms: Vec<Arc<ChatRoom>>,
     #[cfg(feature = "fluxer")]
     fluxer_servers: Vec<Arc<ChatServer>>,
+    /// Where each account's instance serves media, which its history carries:
+    /// a message that arrives later asks for its files by the same route.
+    #[cfg(feature = "fluxer")]
+    fluxer_media: std::collections::HashMap<crate::fluxer::AccountId, String>,
     #[cfg(feature = "discord")]
     discord: Option<Arc<yapfast_discord::service::Snapshot>>,
     /// Discord's lists, made from `discord`.
@@ -3537,6 +3541,11 @@ impl Application {
         );
         let mut effects = self.dispatch_action(action);
         effects.extend(self.send_pending_message());
+        // A read marker on a Fluxer room names one message, which only the
+        // window knows: it is the newest row it is holding, so it is filled in
+        // here, where both the room and its rows are.
+        #[cfg(feature = "fluxer")]
+        self.fluxer_mark_read(&mut effects);
         effects.extend(self.show_panel_profile());
         if !composing {
             effects.extend(self.request_pictures());
@@ -5355,6 +5364,7 @@ impl Application {
         &mut self,
         account: crate::fluxer::AccountId,
         guilds: crate::fluxer_chat::GuildRooms,
+        direct: Vec<(String, String)>,
     ) -> Vec<Effect> {
         let capabilities = crate::network::Network::Fluxer.capabilities();
         let mut servers = Vec::with_capacity(guilds.len());
@@ -5382,6 +5392,18 @@ impl Application {
                 ..Default::default()
             });
         }
+        // A direct message is a room with no server, which is what `direct` says:
+        // the rail lists it under the account rather than under a guild.
+        for (channel, name) in direct {
+            rooms.push(chat::ChatRoom {
+                id: crate::fluxer::direct_id(account, &channel),
+                network: crate::network::Network::Fluxer,
+                capabilities,
+                name,
+                direct: true,
+                ..Default::default()
+            });
+        }
         chat::share_list(&mut self.fluxer_rooms, rooms);
         chat::share_list(&mut self.fluxer_servers, servers);
         self.show_lists()
@@ -5398,6 +5420,7 @@ impl Application {
         account: crate::fluxer::AccountId,
         channel: &str,
         messages: Vec<Arc<yapfast_fluxer::model::Message>>,
+        media: &str,
     ) -> Vec<Effect> {
         let Some(room) = self.state.selected.clone() else {
             return Vec::new();
@@ -5408,15 +5431,41 @@ impl Application {
         if read.account() != account || read.channel().as_str() != channel {
             return Vec::new();
         }
+        self.fluxer_media.insert(account, media.to_owned());
         let rows: Vec<Arc<chat::ChatMessage>> = messages
             .iter()
-            .map(|message| self.fluxer_row(account, message))
+            .map(|message| self.fluxer_row(account, message, media))
             .collect();
+        // A picture is asked for once, when its message first shows: the
+        // instance serves it on its own media route, and the ceiling on what a
+        // download may cost is the transport's.
+        let mut effects = Vec::new();
+        for message in &messages {
+            for attachment in &message.attachments {
+                let Some(kind) = attachment.content_type.as_deref() else {
+                    continue;
+                };
+                if !kind.starts_with("image/") {
+                    continue;
+                }
+                effects.push(Effect::Backend(crate::chat::Command::Fluxer(
+                    account,
+                    Box::new(crate::fluxer_chat::FluxerCommand::Picture {
+                        url: crate::fluxer::media_url(
+                            media,
+                            message.channel_id.as_str(),
+                            attachment.id.as_str(),
+                            &attachment.filename,
+                        ),
+                    }),
+                )));
+            }
+        }
         self.state.messages = Arc::new(rows);
         self.state.room_ready = true;
         self.state.loading_history = false;
         self.state.history_start = false;
-        Vec::new()
+        effects
     }
 
     /// One Fluxer message as the timeline shows it.
@@ -5430,6 +5479,7 @@ impl Application {
         &self,
         account: crate::fluxer::AccountId,
         message: &yapfast_fluxer::model::Message,
+        media: &str,
     ) -> Arc<chat::ChatMessage> {
         let at = message
             .timestamp
@@ -5482,7 +5532,18 @@ impl Application {
                         .as_deref()
                         .is_some_and(|kind| kind.starts_with("audio/")),
                     gif: None,
-                    url: None,
+                    // Where the instance serves it, which the card opens as a
+                    // file: the instance's own media route, so nothing else has
+                    // to be trusted for a file's address.
+                    url: Some(
+                        crate::fluxer::media_url(
+                            media,
+                            message.channel_id.as_str(),
+                            attachment.id.as_str(),
+                            &attachment.filename,
+                        )
+                        .into(),
+                    ),
                     description: attachment.description.clone(),
                 })
                 .collect(),
@@ -5497,6 +5558,95 @@ impl Application {
                 .collect(),
             ..Default::default()
         })
+    }
+
+    /// Keeps a picture one of a room's files came back as.
+    ///
+    /// The bytes are decoded here rather than in the protocol crate, which has
+    /// no decoder: the same one Discord's pictures use, with the same bound on
+    /// what it keeps in memory.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_picture(
+        &mut self,
+        account: crate::fluxer::AccountId,
+        url: String,
+        data: Vec<u8>,
+    ) -> Vec<Effect> {
+        // As large as a card draws one, which is the size Discord's own
+        // pictures are kept at.
+        const SIDE: u32 = 512;
+        let side = SIDE;
+        let Some(picture) = chat::decode_picture(&data, side, side).map(Arc::new) else {
+            tracing::debug!(%url, bytes = data.len(), "a Fluxer picture did not decode");
+            return Vec::new();
+        };
+        // A row shows the picture a card asked for, which the same address
+        // names, so the attachment's preview is filled in by address.
+        let rows = (*self.state.messages).clone();
+        let shown: Vec<Arc<chat::ChatMessage>> = rows
+            .iter()
+            .map(|row| {
+                let filled: Vec<chat::Attachment> = row
+                    .attachments
+                    .iter()
+                    .map(|attachment| match &attachment.url {
+                        Some(at) if **at == *url => chat::Attachment {
+                            preview: Some(Arc::clone(&picture)),
+                            preview_failed: false,
+                            ..attachment.clone()
+                        },
+                        _ => attachment.clone(),
+                    })
+                    .collect();
+                if filled == row.attachments {
+                    row.clone()
+                } else {
+                    Arc::new(chat::ChatMessage {
+                        attachments: filled,
+                        ..(**row).clone()
+                    })
+                }
+            })
+            .collect();
+        if shown != rows {
+            self.state.messages = Arc::new(shown);
+        }
+        let _ = account;
+        self.keep_picture(url, Arc::clone(&picture));
+        Vec::new()
+    }
+
+    /// Names the message a Fluxer room's read marker means.
+    ///
+    /// The window asks "this room is read" without saying which message, which
+    /// is all a Discord room needs. A Fluxer room's marker names one, so the
+    /// newest row on screen is filled in -- what has been read is what has been
+    /// seen -- and a room with no rows has nothing to mark.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_mark_read(&self, effects: &mut [Effect]) {
+        let Some(newest) = self.state.messages.last().map(|row| row.id.clone()) else {
+            return;
+        };
+        for effect in effects {
+            let Effect::Backend(crate::chat::Command::MarkRead { room, .. }) = effect else {
+                continue;
+            };
+            let Some(read) = room
+                .parse::<crate::fluxer::RoomId>()
+                .ok()
+                .filter(|_| crate::fluxer::is_fluxer_id(room))
+            else {
+                continue;
+            };
+            let account = read.account();
+            *effect = Effect::Backend(crate::chat::Command::Fluxer(
+                account,
+                Box::new(crate::fluxer_chat::FluxerCommand::MarkRead {
+                    room: read,
+                    item: newest.clone(),
+                }),
+            ));
+        }
     }
 
     /// One account stopped, and why.
@@ -5545,7 +5695,8 @@ impl Application {
         let Some(message) = message else {
             return Vec::new();
         };
-        let row = self.fluxer_row(account, &message);
+        let media = self.fluxer_media.get(&account).cloned().unwrap_or_default();
+        let row = self.fluxer_row(account, &message, &media);
         let mut messages = (*self.state.messages).clone();
         match messages.iter_mut().find(|kept| kept.id == row.id) {
             Some(kept) => *kept = row,
@@ -5591,9 +5742,16 @@ impl Application {
             }
             FluxerEvent::SignedIn { .. } => self.fluxer_signed_in(),
             FluxerEvent::Refused { reason, .. } => self.fluxer_refused(reason),
+            // A file one of a room's messages carried, which the window asked
+            // for because its card was on screen.
+            FluxerEvent::Picture { account, url, data } => self.fluxer_picture(account, url, data),
             // The window's own room list: each guild a server in the rail, each
             // channel a room in it, and the section switches between accounts.
-            FluxerEvent::Rooms { account, guilds } => self.fluxer_rooms(account, guilds),
+            FluxerEvent::Rooms {
+                account,
+                guilds,
+                direct,
+            } => self.fluxer_rooms(account, guilds, direct),
             // The four newer areas, each shown beside the account it belongs to.
             FluxerEvent::Searched {
                 account,
@@ -5616,7 +5774,8 @@ impl Application {
                 account,
                 channel,
                 messages,
-            } => self.fluxer_history(account, &channel, messages),
+                media,
+            } => self.fluxer_history(account, &channel, messages, &media),
             // A message belongs to the room its channel names, and is kept only
             // while that room is the one being looked at, so two accounts on one
             // instance never see each other's rooms.

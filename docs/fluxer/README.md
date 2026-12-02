@@ -52,10 +52,16 @@ with the catalog in both directions.
 - **The window.** A Fluxer section in settings lists the accounts on this
   computer and adds one from any instance: pressing "Add account" asks the
   instance for its document straight away, and what it says decides the form.
-  A refusal names the account's own reason and offers to try again. The room
-  list fills from each account's own guilds, opening a room reads its newest
-  page, and the timeline's controls send, edit, delete, react, unreact and page
-  back one page at a time.
+  A refusal names the account's own reason and offers to try again. Every
+  account but the shown one offers Switch, and switching shows that account's
+  rooms and searches.
+
+  The rail lists each guild as a server and each of its channels as a room, and
+  each open direct message beside them. Opening a room reads its newest page;
+  the timeline's controls send, edit, delete, react, unreact and page back one
+  page at a time, typing is said while it happens, and a room is marked read at
+  the newest message on screen. A message's pictures are fetched through the
+  instance's own media route and shown in their cards.
 - **Threads, expressions, discovery and GIFs.** A guild's active threads are
   listed and open as rooms; its emoji and stickers go into the draft; an
   instance's public guilds are listed, joined and browsed a page at a time; and
