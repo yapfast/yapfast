@@ -514,6 +514,17 @@ impl App {
                 let Some((_, mut alert)) = self.shell.plugin_alerts.remove(at) else {
                     return open;
                 };
+                // Yapfast's own notification with a plugin's buttons on it
+                // (`notification_pre_show`): a click on it opens its room as
+                // any of Yapfast's own does; only a button is the plugin's.
+                if button.is_none()
+                    && alert.own
+                    && let Some(room) = alert.room.take()
+                {
+                    let closed = self.close_settings();
+                    self.client.dispatch(Action::OpenChat(room));
+                    return Task::batch([open, closed, self.sync()]);
+                }
                 // A button opens no room: it is the plugin's to answer.
                 if let Some(button) = button {
                     alert.id = button;

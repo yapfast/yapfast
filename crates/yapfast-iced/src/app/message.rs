@@ -210,6 +210,9 @@ pub enum Message {
     /// The keybinds' watcher told where they work, or of a toggling one's
     /// press, by the watch's count.
     Keybinds(u64, crate::keybinds::Told),
+    /// A key went down while a plugin's window keybind may run
+    /// (`keybinds::window_keys`).
+    WindowKey(iced::keyboard::key::Physical, iced::keyboard::Modifiers),
     /// Something done in a server's settings (`server_settings/`).
     ServerSettings(crate::server_settings::Event),
     /// Something done in the invite, join, channel or leave dialog
@@ -227,6 +230,11 @@ pub enum Message {
     Popover(crate::header_popovers::Event),
     /// Peeking at a row of the sidebar while Alt is held (`peek.rs`).
     Peek(crate::peek::Event),
+    /// A sidebar row dragged toward the conversation for a plugin
+    /// (`row_drag.rs`).
+    RowDrag(crate::row_drag::Event),
+    /// A pane a plugin folds (`pane_fold.rs`).
+    Fold(crate::pane_fold::Event),
     Modal(crate::bot_modal::Event),
     Forum(crate::forum::Event),
     BrowseChannels(crate::browse_channels::Event),

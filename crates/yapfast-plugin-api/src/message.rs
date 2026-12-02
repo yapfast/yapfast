@@ -331,6 +331,12 @@ pub enum InputEvent {
     /// and the plugin does what it means. `click` is `ctrl`, `shift`, `alt`,
     /// `ctrl+shift` or `middle`. It is the person's gesture.
     RowClick { room: String, click: String },
+    /// The person dragged a channel, thread or DM row of the sidebar onto a
+    /// drop zone the manifest's `row_drags` names, and let go: `zone` is
+    /// `beside` (the conversation's right half). Yapfast did nothing else
+    /// with it; it is the person's gesture, so the plugin may answer with
+    /// `ui.open_beside`.
+    RowDrop { room: String, zone: String },
     /// The person clicked a tab of the plugin's strip (`ui.set_tabs`), or
     /// a bookmark under it when `bookmark` is true. The window opened the
     /// tab's room already unless the strip said `opens_rooms: false`. It is

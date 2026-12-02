@@ -241,6 +241,7 @@ impl Application {
                             .unwrap_or_default(),
                         room: click.and_then(|click| click.room),
                         buttons,
+                        own: false,
                     }),
                 };
                 // Another plugin that gates toasts (`toast_pre_show`) sees it

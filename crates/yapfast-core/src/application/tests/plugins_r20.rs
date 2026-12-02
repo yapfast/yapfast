@@ -334,6 +334,7 @@ fn a_plugins_notification_held_for_a_toast_gate_shows_as_answered() {
             id: String::new(),
             room: None,
             buttons: Vec::new(),
+            own: false,
         }),
     };
     let hold = |app: &mut Application, id: u64| {

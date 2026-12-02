@@ -194,12 +194,32 @@ impl Session {
                     activities: Some(activities),
                 }));
             }
-            HookOutcome::Changed(HookSubject::Notification(shown))
+            HookOutcome::Changed(HookSubject::Notification(mut shown))
                 if held.hook == HookKind::NotificationPreShow =>
             {
+                // Buttons the answering plugin adds are checked as
+                // `notify.send`'s are, and are its own: their presses reach
+                // it alone. Ones that fail the check are left off, and the
+                // rest of the answer stands.
+                let buttons = match super::session_calls::checked_buttons(&shown.buttons) {
+                    Ok(buttons) => buttons,
+                    Err(why) => {
+                        tracing::info!(%why, "a notification's buttons were left off");
+                        Vec::new()
+                    }
+                };
+                shown.buttons.clear();
+                let shown = match by {
+                    Some(plugin) if !buttons.is_empty() => super::more_calls::Shown::Buttons(
+                        Box::new(shown),
+                        plugin.to_string(),
+                        buttons,
+                    ),
+                    _ => super::more_calls::Shown::Changed(Box::new(shown)),
+                };
                 shared.announce(Notice::More(super::more_calls::MoreNotice::Notification {
                     id: held.id,
-                    shown: super::more_calls::Shown::Changed(Box::new(shown)),
+                    shown,
                 }));
             }
             HookOutcome::Changed(HookSubject::Toast(answer))

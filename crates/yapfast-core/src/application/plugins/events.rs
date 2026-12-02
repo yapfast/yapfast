@@ -486,6 +486,7 @@ impl Application {
         }
         self.plugins_profile_open();
         self.plugins_beside_change();
+        self.plugins_beside_focus();
         self.plugins_voice_moves();
         self.plugins_folders_change();
         if !self.plugin_sent_pending.is_empty() {
@@ -1893,6 +1894,53 @@ impl Application {
             EventKind::BesideChange,
             network,
             room,
+            None,
+            false,
+            payload,
+        ));
+    }
+
+    /// Typing moved into the composer of the room in split view, or out of
+    /// it (`Action::BesideFocus`): told once a change, with the room.
+    pub(in crate::application) fn plugins_beside_focus(&mut self) {
+        let now = self.state.beside_focus;
+        if now == self.plugin_beside_focus_told {
+            return;
+        }
+        self.plugin_beside_focus_told = now;
+        if !self.plugins_want(EventKind::BesideFocus) {
+            return;
+        }
+        let room = self.state.aside.as_ref().map(|aside| aside.room.clone());
+        let payload = serde_json::json!({ "beside": now, "room": room });
+        let network = self.on_screen_network();
+        self.plugins_observe(envelope(
+            EventKind::BesideFocus,
+            network,
+            room,
+            None,
+            false,
+            payload,
+        ));
+    }
+
+    /// A pane a plugin folds unrolled, folded, was pinned or unpinned
+    /// (`Action::PaneFolded`): told as it happened.
+    pub(in crate::application) fn plugins_pane_fold(
+        &mut self,
+        pane: &str,
+        open: bool,
+        pinned: bool,
+    ) {
+        if !self.plugins_want(EventKind::PaneFold) {
+            return;
+        }
+        let payload = serde_json::json!({ "pane": pane, "open": open, "pinned": pinned });
+        let network = self.on_screen_network();
+        self.plugins_observe(envelope(
+            EventKind::PaneFold,
+            network,
+            None,
             None,
             false,
             payload,

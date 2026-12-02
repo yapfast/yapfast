@@ -389,6 +389,8 @@ fn field_event(app: &mut App, which: Writing, event: field::Event) -> Task<Messa
     // or the channel's.
     if matches!(which, Writing::Draft | Writing::Aside) {
         app.composer.writing_last = which;
+        // Plugins hear typing go into or out of a split (`beside_focus`).
+        crate::thread::tell_beside_focus(app);
     }
     match event {
         field::Event::Edited(text, caret) => {

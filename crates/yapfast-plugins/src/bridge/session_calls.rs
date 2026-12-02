@@ -1069,14 +1069,22 @@ fn media_to_fetch(shared: &Shared, request: &HostCall) -> Option<String> {
 /// A notification's buttons, checked: a few, each with an id and a line of
 /// words, refused whole with the reason.
 fn notify_buttons(notify: &NotifySend) -> Result<Vec<(String, String)>, String> {
-    if notify.buttons.len() > NotifySend::BUTTONS {
+    checked_buttons(&notify.buttons)
+}
+
+/// Buttons for a notification, from `notify.send` or a `notification_pre_show`
+/// answer, checked: a few, each with an id and a line of words, refused whole
+/// with the reason.
+pub(super) fn checked_buttons(
+    buttons: &[yapfast_plugin_api::call::NotifyButton],
+) -> Result<Vec<(String, String)>, String> {
+    if buttons.len() > NotifySend::BUTTONS {
         return Err(format!(
             "a notification takes at most {} buttons",
             NotifySend::BUTTONS
         ));
     }
-    notify
-        .buttons
+    buttons
         .iter()
         .map(|button| {
             let label = button.label.trim();

@@ -787,7 +787,7 @@ pub fn capability(name: &str) -> (String, Tone) {
             Tone::Normal,
         ),
         "notifications.intercept" => (
-            "Sees your notifications about messages and can change them, keep them back or show them through Do Not Disturb",
+            "Sees your notifications about messages and can change them, add buttons to them, keep them back or show them through Do Not Disturb",
             Tone::Normal,
         ),
         "voice.read" => ("Sees your calls", Tone::Normal),
@@ -911,7 +911,7 @@ pub fn capability(name: &str) -> (String, Tone) {
             Tone::Strong,
         ),
         "channels.decorate" => (
-            "Marks, explains or hides rows in your channel list and the people in voice channels",
+            "Marks, explains or hides rows in your channel list, the people in voice channels and the room in split view, and hears rows you drag beside the conversation",
             Tone::Normal,
         ),
         // Every key pressed in the window could spell out what is typed there.

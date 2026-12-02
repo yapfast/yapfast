@@ -237,6 +237,12 @@ impl PluginState {
         self.bridge.row_click_taker(click)
     }
 
+    /// The enabled plugin that takes rows dragged onto a drop zone
+    /// (`row_drags`): `beside`.
+    pub fn row_drag_taker(&self, zone: &str) -> Option<PluginId> {
+        self.bridge.row_drag_taker(zone)
+    }
+
     /// The sound a plugin plays for one of Yapfast's sound events, and which
     /// plugin, when one replaces it.
     pub fn sound_for(&self, event: &str) -> Option<bridge::supervisor_account::ReplacedSound> {

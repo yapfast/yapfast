@@ -71,6 +71,18 @@ impl App {
         ) || self.plugin_hides_pane(crate::app::HiddenPane::Rail);
         let sidebar_hidden = self.plugin_hides_pane(crate::app::HiddenPane::Sidebar);
         let account_hidden = self.plugin_hides_pane(crate::app::HiddenPane::Account);
+        // A plugin's fold of the channel list (`ui.fold_panes`): its sliver
+        // stands in the row while folded, and the whole list lies over the
+        // chat while unrolled; pinned, or unrolled into its room, it is the
+        // list as ever.
+        let sidebar_fold = self
+            .layout
+            .folds
+            .sidebar
+            .as_ref()
+            .filter(|_| !sidebar_hidden);
+        let sidebar_full = crate::sidebar::width(&self.layout, &self.theme);
+        let sliver = sidebar_fold.filter(|fold| fold.folded() || fold.overlays());
         let navigation_right =
             crate::conversation::navigation_right(self.themes.package_layout(&self.theme.id));
         // A theme whose glass has a gap floats its panes apart over the
@@ -113,12 +125,23 @@ impl App {
                 1.0,
                 self.theme.outline,
             );
-            container(rail)
+            let rail: Element<'_, Message> = container(rail)
                 .width(crate::rail::resolved_width(
                     self.themes.package_layout(&self.theme.id),
                     self.themes.chrome(&self.theme.id),
                 ))
-                .into()
+                .into();
+            // While the channel list folds, the rail keeps it unrolled as
+            // the pointer goes back over it.
+            if sidebar_fold.is_some() {
+                use crate::pane_fold::{Area, Event, Pane};
+                iced::widget::mouse_area(rail)
+                    .on_enter(Message::Fold(Event::Enter(Pane::Sidebar, Area::Keep)))
+                    .on_exit(Message::Fold(Event::Exit(Pane::Sidebar, Area::Keep)))
+                    .into()
+            } else {
+                rail
+            }
         };
         let mut rail_view = Some(rail_view);
         // A plugin's column between the rail and the list, on the rail's
@@ -184,10 +207,36 @@ impl App {
             ),
             _ => sidebar_content,
         };
+        // The pin at the top of a folding list, while it's unrolled or
+        // pinned.
+        let sidebar_content = match sidebar_fold {
+            Some(fold) if fold.pin_button && !fold.folded() => crate::pane_fold::with_pin(
+                self.ctx(),
+                sidebar_content,
+                crate::pane_fold::Pane::Sidebar,
+                fold.pinned,
+            ),
+            _ => sidebar_content,
+        };
+        let mut sidebar_content = Some(sidebar_content);
         let sidebar_view = if sidebar_hidden {
             container(Space::new().width(0)).width(0)
+        } else if let Some(fold) = sliver {
+            container(crate::sidebar::sliver_view(&self.sidebar, self.ctx(), fold))
+                .width(fold.width)
         } else {
-            container(sidebar_content).width(crate::sidebar::width(&self.layout, &self.theme))
+            // Unrolling into its room, its rows keep their width as it moves.
+            let docked = sidebar_fold.map_or(sidebar_full, |fold| fold.docked(sidebar_full));
+            container(
+                container(
+                    sidebar_content
+                        .take()
+                        .unwrap_or_else(|| Space::new().into()),
+                )
+                .width(sidebar_full),
+            )
+            .width(docked)
+            .clip(docked < sidebar_full)
         };
         let account: Element<'_, Message> = if account_hidden {
             Space::new().height(0).into()
@@ -215,7 +264,34 @@ impl App {
         } else {
             account
         };
-        let navigation_inner: Element<'_, Message> = if foot_room > 0.0 {
+        // Folded to its sliver, the list's foot (the account, the call's
+        // dock) goes with it: over the chat while it's unrolled.
+        let mut unrolled_foot: Option<Element<'_, Message>> = None;
+        let navigation_inner: Element<'_, Message> = if let Some(fold) = sliver {
+            let navigation_body = if navigation_right {
+                row![
+                    column_view
+                        .take()
+                        .unwrap_or_else(|| Space::new().width(0).into()),
+                    sidebar_view
+                ]
+            } else {
+                row![
+                    rail_view
+                        .take()
+                        .unwrap_or_else(|| Space::new().width(0).into()),
+                    column_view
+                        .take()
+                        .unwrap_or_else(|| Space::new().width(0).into()),
+                    sidebar_view
+                ]
+            }
+            .height(Length::Fill);
+            if fold.overlays() {
+                unrolled_foot = Some(foot.push(account).into());
+            }
+            navigation_body.into()
+        } else if foot_room > 0.0 {
             // The rail runs the navigation's full height and the card floats
             // over its foot, across the rail and the sidebar.
             let sidebar_view = column![sidebar_view, Space::new().height(foot_room)];
@@ -352,8 +428,8 @@ impl App {
         let splitter = container(splitter)
             .width(navigation_width)
             .align_x(iced::Alignment::End);
-        // Nothing to drag without the list.
-        let navigation: Element<'_, Message> = if sidebar_hidden {
+        // Nothing to drag without the list, or with its sliver alone.
+        let navigation: Element<'_, Message> = if sidebar_hidden || sliver.is_some() {
             navigation.into()
         } else {
             stack![navigation, splitter].into()
@@ -384,6 +460,40 @@ impl App {
             .width(Length::Fill)
             .height(Length::Fill)
             .into();
+        // The folded list unrolled over the chat, from the sliver's left
+        // edge, its foot under it, with the theme's shadow.
+        let main: Element<'_, Message> = match (sliver, sidebar_content.take()) {
+            (Some(fold), Some(content)) if fold.overlays() => {
+                let left = gap
+                    + self.layout.plugin_column_width
+                    + if rail_hidden || navigation_right {
+                        0.0
+                    } else {
+                        crate::rail::resolved_width(
+                            self.themes.package_layout(&self.theme.id),
+                            self.themes.chrome(&self.theme.id),
+                        )
+                    };
+                let mut panel = column![content].height(Length::Fill);
+                if let Some(foot) = unrolled_foot.take() {
+                    panel = panel.push(foot);
+                }
+                let panel = crate::pane_fold::unrolled(
+                    self.ctx(),
+                    panel.into(),
+                    crate::pane_fold::Pane::Sidebar,
+                    sidebar_full,
+                );
+                stack![
+                    main,
+                    row![Space::new().width(left), panel].height(Length::Fill)
+                ]
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into()
+            }
+            _ => main,
+        };
         // A theme's rail on the right runs down the window's right edge,
         // beside the floating panes; the sidebar stays on the left.
         let main: Element<'_, Message> = match rail_view.take() {
@@ -458,6 +568,11 @@ impl App {
         }
         if let Some(face) = crate::rail::drag_face(&self.rail, self.ctx()) {
             layers = layers.push(face);
+        }
+        // A row dragged toward the conversation for a plugin: the drop zone
+        // and its copy.
+        if let Some(zone) = crate::row_drag::view(self) {
+            layers = layers.push(zone);
         }
         // A role's card, under the card of someone on it.
         if let Some(role) = crate::info_cards::role_layers(&self.cards, &self.profiles, self.ctx())
@@ -977,6 +1092,7 @@ impl App {
                 crate::app::HiddenPane::Sidebar => Part::Sidebar,
                 crate::app::HiddenPane::Header => Part::Header,
                 crate::app::HiddenPane::Account => Part::AccountPanel,
+                crate::app::HiddenPane::Members => Part::Members,
             };
             crate::plugins_ui::hides(self.plugin_ui.as_deref(), part)
         }

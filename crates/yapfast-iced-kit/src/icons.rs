@@ -285,6 +285,8 @@ pub enum Icon {
     Search,
     /// Up and down arrows: a Sort menu.
     ArrowsUpDown,
+    /// Left and right arrows: split view's Swap sides.
+    ArrowsLeftRight,
     /// Two sliders: a Filter menu, as the inbox's Mentions tab has.
     FiltersHorizontal,
     ForumPost,
@@ -496,6 +498,7 @@ impl Icon {
             Icon::ChartBar => icon!("chart-bar.svg"),
             Icon::Search => icon!("search.svg"),
             Icon::ArrowsUpDown => icon!("arrows-up-down.svg"),
+            Icon::ArrowsLeftRight => icon!("arrows-left-right.svg"),
             Icon::FiltersHorizontal => icon!("filters-horizontal.svg"),
             Icon::ForumPost => icon!("message-square-text.svg"),
             Icon::SmilePlus => icon!("smile-plus.svg"),

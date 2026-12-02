@@ -153,6 +153,14 @@ pub enum MoreCall {
     /// `audio.play_builtin`: one of the app's sounds, its `sound` already the
     /// event of `SOUND_EVENTS` it names.
     AudioPlayBuiltin(call::AudioPlayBuiltin),
+    /// `ui.focus_beside`: where typing goes, checked to be one of three.
+    UiFocusBeside(call::UiFocusBeside),
+    /// `ui.mark_beside`: the split's dot, on or off.
+    UiMarkBeside(call::UiMarkBeside),
+    /// `ui.fold_panes`: each pane's fold, its widths and times in range.
+    UiFoldPanes(call::UiFoldPanes),
+    /// `ui.pin_pane`: a pane, checked to be one, pinned or not.
+    UiPinPane(call::UiPinPane),
 }
 
 /// The methods [`MoreCall`] carries.
@@ -198,6 +206,10 @@ const METHODS: &[&str] = &[
     call::method::UI_OPEN_FOLDER,
     call::method::VOICE_SOUNDBOARD_PLAY,
     call::method::AUDIO_PLAY_BUILTIN,
+    call::method::UI_FOCUS_BESIDE,
+    call::method::UI_MARK_BESIDE,
+    call::method::UI_FOLD_PANES,
+    call::method::UI_PIN_PANE,
 ];
 
 /// The host a link names, in lowercase, as a manifest's `network` list is
@@ -845,6 +857,44 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             asked.sound = event.to_owned();
             Ok(MoreCall::AudioPlayBuiltin(asked))
         }
+        call::method::UI_FOCUS_BESIDE => {
+            let asked: call::UiFocusBeside =
+                request.parse().map_err(|error| wrong(method, error))?;
+            if !call::UiFocusBeside::TO.contains(&asked.to.as_str()) {
+                return Err(HostReturn::Error {
+                    message: format!(
+                        "typing goes `beside`, to `main` or to the `other` side, not `{}`",
+                        asked.to
+                    ),
+                });
+            }
+            Ok(MoreCall::UiFocusBeside(asked))
+        }
+        call::method::UI_MARK_BESIDE => request
+            .parse::<call::UiMarkBeside>()
+            .map(MoreCall::UiMarkBeside)
+            .map_err(|error| wrong(method, error)),
+        call::method::UI_FOLD_PANES => {
+            let asked: call::UiFoldPanes = request.parse().map_err(|error| wrong(method, error))?;
+            for (pane, fold) in [("sidebar", &asked.sidebar), ("members", &asked.members)] {
+                if let Some(message) = fold.as_ref().and_then(|fold| fold.refusal(pane)) {
+                    return Err(HostReturn::Error { message });
+                }
+            }
+            Ok(MoreCall::UiFoldPanes(asked))
+        }
+        call::method::UI_PIN_PANE => {
+            let asked: call::UiPinPane = request.parse().map_err(|error| wrong(method, error))?;
+            if !matches!(asked.pane.as_str(), "sidebar" | "members") {
+                return Err(HostReturn::Error {
+                    message: format!(
+                        "the panes are `sidebar` and `members`, not `{}`",
+                        asked.pane
+                    ),
+                });
+            }
+            Ok(MoreCall::UiPinPane(asked))
+        }
         _ => Err(HostReturn::Unsupported),
     }
 }
@@ -913,6 +963,14 @@ impl MoreCall {
             // One of the app's sounds is a sound the plugin plays.
             MoreCall::AudioPlayBuiltin(_) => Some(Capability::AudioPlay),
             MoreCall::VoiceSoundboardPlay(_) => Some(Capability::VoiceSoundboard),
+            // Folding and pinning panes change the window's layout, as
+            // hiding a part does.
+            MoreCall::UiPinPane(_) | MoreCall::UiFoldPanes(_) => Some(Capability::UiModify),
+            // A dot by a room's name is a mark on it, as a row's are.
+            MoreCall::UiMarkBeside(_) => Some(Capability::ChannelsDecorate),
+            // Moving typing between two composers of the person's own is a
+            // navigation, behind their gesture.
+            MoreCall::UiFocusBeside(_) => None,
             MoreCall::UiOpenFolder(_) => Some(Capability::UiModify),
             // A strip over the conversation and a column by the rail change
             // the window's layout, as hiding a part does.
@@ -1009,7 +1067,9 @@ impl MoreCall {
     pub fn needs_gesture(&self) -> bool {
         matches!(
             self,
-            MoreCall::UiOpenPage(_)
+            MoreCall::UiPinPane(_)
+                | MoreCall::UiFocusBeside(_)
+                | MoreCall::UiOpenPage(_)
                 | MoreCall::SuppressEmbeds { .. }
                 | MoreCall::Pin { .. }
                 | MoreCall::Befriend { .. }
@@ -1052,6 +1112,10 @@ impl MoreCall {
         match self {
             MoreCall::AudioPlayBuiltin(_) => None,
             MoreCall::VoiceSoundboardPlay(_) => None,
+            MoreCall::UiPinPane(_) => None,
+            MoreCall::UiFoldPanes(_) => None,
+            MoreCall::UiMarkBeside(_) => None,
+            MoreCall::UiFocusBeside(_) => None,
             MoreCall::UiOpenFolder(_) => None,
             MoreCall::UiClearColumn(_) => None,
             MoreCall::UiSetColumn(_) => None,
@@ -1133,6 +1197,13 @@ pub enum Shown {
     AsIs,
     /// As a plugin rewrote it, shown when its `show` says.
     Changed(Box<yapfast_plugin_api::hook::NotificationPending>),
+    /// As a plugin rewrote it, with that plugin's buttons after Open, checked
+    /// (id and words), whose presses reach that plugin.
+    Buttons(
+        Box<yapfast_plugin_api::hook::NotificationPending>,
+        String,
+        Vec<(String, String)>,
+    ),
     /// Not at all.
     Dropped,
 }

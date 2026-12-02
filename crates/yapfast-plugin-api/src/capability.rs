@@ -526,7 +526,7 @@ impl Capability {
                 "Adds and removes friends, answers friend requests and makes friend invites"
             }
             Capability::NotificationsIntercept => {
-                "Sees your notifications about messages and can change them, keep them back or show them through Do Not Disturb"
+                "Sees your notifications about messages and can change them, add buttons to them, keep them back or show them through Do Not Disturb"
             }
             Capability::StartupOpen => {
                 "Opens a conversation or page of its choice when Yapfast starts"
@@ -541,7 +541,7 @@ impl Capability {
                 "Can rearrange your server list and its folders, on every device you use"
             }
             Capability::ChannelsDecorate => {
-                "Marks, explains or hides rows in your channel list and the people in voice channels"
+                "Marks, explains or hides rows in your channel list, the people in voice channels and the room in split view, and hears rows you drag beside the conversation"
             }
             Capability::OAuthLogin => {
                 "Asks you to sign in to another site in your browser, and uses that account"

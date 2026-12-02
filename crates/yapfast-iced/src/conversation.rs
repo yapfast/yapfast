@@ -27,7 +27,15 @@ pub fn themed_navigation(
     } else {
         crate::rail::resolved_width(package, chrome)
     };
-    rail + layout.plugin_column_width + crate::sidebar::width(layout, theme)
+    // A plugin's fold (`ui.fold_panes`) leaves its sliver, unless pinned or
+    // unrolled into its room.
+    let sidebar = crate::sidebar::width(layout, theme);
+    let sidebar = layout
+        .folds
+        .sidebar
+        .as_ref()
+        .map_or(sidebar, |fold| fold.docked(sidebar));
+    rail + layout.plugin_column_width + sidebar
 }
 
 /// Whether a theme puts the server rail on the window's right edge. The
@@ -201,8 +209,17 @@ fn status_line(app: &App) -> Option<(Element<'_, Message>, bool)> {
 /// with a server's member list beside them; or a voice channel's call.
 pub fn conversation(app: &App) -> Element<'_, Message> {
     if crate::call::stage::voice_panel(app) {
-        // The stage alone takes the `call` surface (see `call_view`).
-        return crate::call::stage::call_view(app);
+        // The stage alone takes the `call` surface (see `call_view`). A room
+        // in split view stays beside the call, as the theme draws a pane
+        // beside the chat.
+        let call = crate::call::stage::call_view(app);
+        return match split_aside(app) {
+            Some(aside) => row![call, aside]
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into(),
+            None => call,
+        };
     }
     let outline = app.theme.outline_chat;
     let line = bar(outline, Length::Fill, 1);
@@ -228,6 +245,13 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
             .push(page);
         if let Some(tabs) = plugin_tabs(app, false) {
             screen_view = screen_view.push(tabs);
+        }
+        // A room in split view stays beside the friends list.
+        if let Some(aside) = split_aside(app) {
+            return row![screen_view, aside]
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into();
         }
         return screen_view.into();
     }
@@ -402,11 +426,62 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
         .height(crate::header::HEIGHT);
         whole = whole.push(header).push(line);
     }
-    whole = whole.push(body.width(Length::Fill).height(Length::Fill));
+    // A plugin's fold of the member list, unrolled over the chat from the
+    // right edge, with the theme's shadow.
+    let body: Element<'_, Message> = match app.layout.folds.members.as_ref() {
+        Some(fold)
+            if fold.overlays()
+                && crate::header::members_shown(app)
+                && members_side == MembersSide::Right =>
+        {
+            let list = crate::pane_fold::unrolled(
+                app.ctx(),
+                crate::members::unrolled_view(&app.roster, app.ctx()),
+                crate::pane_fold::Pane::Members,
+                crate::members::width(&app.layout, &app.theme),
+            );
+            iced::widget::stack![
+                body.width(Length::Fill).height(Length::Fill),
+                iced::widget::container(list)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .align_x(Alignment::End)
+            ]
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+        }
+        _ => body.width(Length::Fill).height(Length::Fill).into(),
+    };
+    whole = whole.push(body);
     if let Some(tabs) = plugin_tabs(app, false) {
         whole = whole.push(tabs);
     }
     whole.into()
+}
+
+/// The room in split view (`Aside::split`) beside a screen that isn't a
+/// conversation, the friends list or a call, as the theme draws its Aside
+/// surface and outline; `None` while no split shows.
+fn split_aside(app: &App) -> Option<Element<'_, Message>> {
+    if !crate::thread::splits(app) || crate::search::search_shown(app) {
+        return None;
+    }
+    let aside = crate::thread::aside_view(app.ctx())?;
+    let aside = crate::theme_art::surface(
+        aside,
+        app.ctx(),
+        yapfast_core::themes::package::art::ArtSurface::Aside,
+    );
+    Some(crate::theme_art::outlined(
+        aside,
+        app.ctx(),
+        yapfast_core::themes::layout::BorderPlace::Panes,
+        "panel",
+        0.0,
+        1.0,
+        app.theme.outline,
+    ))
 }
 
 /// A plugin's tab strip over the header (`top`) or under the composer,

@@ -49,14 +49,14 @@ audio capabilities, which share one line.
 | `microphone` | Record the microphone as Ogg Opus or PCM, asked about the first time, with a red bar while it does | Records your microphone when it asks: you're asked the first time, and a red bar shows while it does, with Stop |
 | `notifications` | OS notifications | Shows notifications |
 | `clipboard.write` | Write text to the clipboard, up to 1 MB, on a gesture | Copy text to your clipboard when you click something in it. |
-| `ui.modify` | Change, hide or replace named parts of the interface, and hide, rename, picture, dot, tint or reorder the rail's places and the friends page's rows (`ui.mark_place`), how the expression picker and the `:` suggestions behave (`ui.picker_options`), how the picture viewer and the players do (`ui.media_options`), and the pattern messages' times show in (`ui.time_options`) | Can change Yapfast's interface |
+| `ui.modify` | Change, hide or replace named parts of the interface, and hide, rename, picture, dot, tint or reorder the rail's places and the friends page's rows (`ui.mark_place`), how the expression picker and the `:` suggestions behave (`ui.picker_options`), how the picture viewer and the players do (`ui.media_options`), the pattern messages' times show in (`ui.time_options`), and the channel and member lists folded to a sliver that unrolls under the pointer, and pinned open (`ui.fold_panes`, `ui.pin_pane`) | Can change Yapfast's interface |
 | `network` | HTTPS to the hosts the manifest lists, and to no other; and `discord.unfurl`, Discord's servers opening links on those hosts as the account | Connects to the sites it lists, and can have Discord open links to them as you |
 | `network.local` | One exact loopback port, which the manifest names | Connects to an app on this computer |
 | `open.app` | Open other applications through listed URI schemes | Opens other apps |
 | `messages.attach` | Send files it made, fetched, or its own assets, with the messages it sends | Sends files it makes with the messages it sends, as you |
 | `activity.set` | An activity of its own on the account's presence | Shows an activity of its own on your profile, which everyone who sees you on Discord sees |
 | `profile.write` | The bio, the pronouns and the custom status, asked about the first time | Can change your bio, pronouns and custom status; you're asked the first time |
-| `keybinds` | Named actions the person binds to keys in Settings → Keybinds | Offers actions you can bind to keys; it never sees your keys |
+| `keybinds` | Named actions the person binds to keys in Settings → Keybinds, everywhere the desktop lets Yapfast watch keys or, with a keybind's `"scope": "window"`, only inside Yapfast's window (and with `when`, only while a room shows in split view), so it may suggest keys every app uses | Offers actions you can bind to keys; it never sees your keys |
 | `sounds.replace` | Its own sound assets in place of Yapfast's sound events, from the manifest's `sounds`, and `sounds.replace` and `sounds.clear` while it runs: a file of its own or the person's, another of Yapfast's sounds, and a volume for each | Replaces Yapfast's sounds with its own, and sets how loud they play |
 | `messages.search` | Discord's search, as the search box asks it | Searches your messages through Discord's search, as the search box does |
 | `drafts.read` | The drafts the person left unsent, and `composer_change` as they type | Reads what you type before you send it, and the drafts you left |
@@ -71,12 +71,12 @@ audio capabilities, which share one line.
 | `overlay` | A layer of its own pictures over the window, which clicks go through, and frames at the pace it asks | Draws moving pictures over Yapfast's window; clicks go through them |
 | `oauth.login` | Sign the person in to the services its `oauth` names, in their browser, with its own app, and use the account through `http.fetch` | Asks you to sign in to another site in your browser, and uses that account |
 | `activity.read` | `game_start` and `game_stop`, the game Yapfast sees this account playing | Sees which game you're playing, even when you hide it |
-| `notifications.intercept` | The `notification_pre_show` hook: each notification about a message, its author and text, before it shows, to retitle, rewrite, keep back or show through Do Not Disturb; and `toast_pre_show`, the same for other plugins' toasts and notifications | Sees your notifications about messages and other plugins' toasts, and can change them, keep them back or show them through Do Not Disturb |
+| `notifications.intercept` | The `notification_pre_show` hook: each notification about a message, its author and text, before it shows, to retitle, rewrite, add up to 3 buttons of its own to, keep back or show through Do Not Disturb; and `toast_pre_show`, the same for other plugins' toasts and notifications | Sees your notifications about messages and other plugins' toasts, and can change them, add buttons to them, keep them back or show them through Do Not Disturb |
 | `relationships.write` | Send, accept, ignore and cancel friend requests, end friendships, and make, list and revoke friend invites, each behind a click | Adds and removes friends, answers friend requests and makes friend invites |
 | `startup.open` | `discord.open_room`, `ui.open_beside` or `ui.open_page` once without a click, in the first minute after Yapfast starts | Opens a conversation or page of its choice when Yapfast starts |
 | `ui.lock` | `ui.open_dialog` with `lock`: a dialog with no close button that Escape and a click outside don't close, until the plugin clears it or is turned off; a passcode lock, say. Shown in the warning tone: the review says plainly that Settings > Plugins always gets the person out | Can cover Yapfast with a dialog you can't close until it lets you (turning the plugin off in Settings > Plugins always does) |
 | `servers.arrange` | `servers.arrange`: move servers, and make, rename, recolour and take apart folders, in the server list every client of the account shows | Can rearrange your server list and its folders, on every device you use |
-| `channels.decorate` | `ui.mark_row` and `ui.clear_rows`: badges, a tooltip and buttons on the channel list's rows and on the people under a voice channel, and rows kept out of the list; and the manifest's `row_clicks`, the Ctrl, Shift, Alt and middle clicks on a channel or DM row it takes in place of the room opening | Marks, explains or hides rows in your channel list and the people in voice channels |
+| `channels.decorate` | `ui.mark_beside`, a dot by the name of the room in split view; the manifest's `row_drags`, the channel, thread and DM rows dragged onto the conversation's right half it hears as `row_drop`; `ui.mark_row` and `ui.clear_rows`: badges, a tooltip and buttons on the channel list's rows and on the people under a voice channel, and rows kept out of the list; and the manifest's `row_clicks`, the Ctrl, Shift, Alt and middle clicks on a channel or DM row it takes in place of the room opening | Marks, explains or hides rows in your channel list, the people in voice channels and the room in split view, and hears rows you drag beside the conversation |
 | `privacy.override` | `privacy.request` with `on: false`: streamer mode kept off while the screen is shared, a capture app runs or another plugin holds it on, so what it covers shows on stream | Can keep streamer mode off, even while you share your screen |
 | `voice.soundboard` | `voice.soundboard_play`: a soundboard sound into the call the account is in, and the `voice_pre_leave` hook to play one as the person leaves, as the soundboard's button plays it, which everyone there hears; and `http.fetch` of a soundboard sound's file on Discord's CDN, `https://cdn.discordapp.com/soundboard-sounds/<id>`, the one form the soundboard downloads it in, to play here (Discord's ExitSounds previews a sound so). Shown in the danger tone: others hear it | Plays soundboard sounds into your calls, which everyone in the call hears |
 | `keys.read` | `key_down` and `key_up`: every key pressed and let go while a Yapfast window has the keyboard, wherever the focus is in it, named as the web's `KeyboardEvent.code` (and `KeyboardEvent.key` for a key that types nothing), never the character typed; nothing pressed in another app. Shown in the danger tone: what is typed in Yapfast could be spelled out from the keys | Sees which keys you press anywhere in Yapfast (not what you type into other apps) |
@@ -278,6 +278,8 @@ into the call before it closes; it can't keep the person in the call.
 | `startup_timing` | `app.timing` |
 | `key_down`, `key_up` | `keys.read` |
 | `media_open` | `media.read` |
+| `pane_fold` | `servers.read` |
+| `beside_focus` | `servers.read` |
 | `folder_toggle` | `servers.read` |
 | `idle_change` | `presence.write` |
 | `call_incoming` | `voice.read` |
@@ -403,6 +405,10 @@ using another plugin's button, is no gesture for this one.
 | `audio.load` | `audio.play` (a sound decoded and kept for `audio.play`) |
 | `sounds.replace` | `sounds.replace` (while it runs; gone when it stops) |
 | `sounds.clear` | `sounds.replace` |
+| `ui.focus_beside` | none, and a recent user gesture |
+| `ui.mark_beside` | `channels.decorate` |
+| `ui.fold_panes` | `ui.modify` |
+| `ui.pin_pane` | `ui.modify`, and a recent user gesture |
 
 A curated action wraps something Yapfast already does, so the capability is the
 first of two gates and the person's own permissions are the second: a plugin may

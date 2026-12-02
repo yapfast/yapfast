@@ -44,6 +44,10 @@ pub struct KeybindAction {
     /// The keys its manifest suggests, as [`yapfast_plugin_api::keys::parse`]
     /// names them; empty for none.
     pub default: Vec<&'static str>,
+    /// Its keys work only in Yapfast's window (`scope: "window"`), and with
+    /// `when_split` only while a room shows in split view.
+    pub window: bool,
+    pub when_split: bool,
 }
 
 impl Bridge {
@@ -58,6 +62,12 @@ impl Bridge {
     /// `middle`.
     pub fn row_click_taker(&self, click: &str) -> Option<PluginId> {
         self.shared.row_click_taker(click)
+    }
+
+    /// The enabled plugin that takes rows dragged onto this drop zone
+    /// (`row_drags`), if any: `beside`.
+    pub fn row_drag_taker(&self, zone: &str) -> Option<PluginId> {
+        self.shared.row_drag_taker(zone)
     }
 
     /// The sound an enabled plugin with `sounds.replace` plays for `event`
@@ -162,6 +172,23 @@ impl Shared {
             .map(|entry| entry.manifest.id.clone())
     }
 
+    /// The enabled plugin that takes rows dragged onto a drop zone
+    /// (`row_drags`), the first in the registry's order.
+    pub(super) fn row_drag_taker(&self, zone: &str) -> Option<PluginId> {
+        let registry = self.registry();
+        registry
+            .enabled_ids()
+            .filter_map(|id| registry.entry(id))
+            .find(|entry| {
+                entry
+                    .manifest
+                    .permissions
+                    .allows(Capability::ChannelsDecorate)
+                    && entry.manifest.row_drags.iter().any(|taken| taken == zone)
+            })
+            .map(|entry| entry.manifest.id.clone())
+    }
+
     pub(super) fn keybind_actions(&self) -> Vec<KeybindAction> {
         let registry = self.registry();
         registry
@@ -179,6 +206,8 @@ impl Shared {
                         .as_deref()
                         .and_then(yapfast_plugin_api::keys::parse)
                         .unwrap_or_default(),
+                    window: keybind.in_window(),
+                    when_split: keybind.in_window() && keybind.when_split(),
                 })
             })
             .collect()

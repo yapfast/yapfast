@@ -32,6 +32,12 @@ pub struct Keybinds {
     /// manifests suggest were last looked at ([`plugin_defaults`]).
     #[cfg(feature = "plugins")]
     pub plugins_seen: Option<u64>,
+    /// The plugin actions whose keys work only in this window
+    /// (`keybinds[].scope: "window"`), each with whether only while a room
+    /// shows in split view: the desktop's watcher never has them, and the
+    /// window hears their keys only while one of them may run.
+    #[cfg(feature = "plugins")]
+    pub window: Vec<(yapfast_core::keybinds::PluginAction, bool)>,
     /// They rest while one is recorded.
     pub paused: bool,
 }
@@ -132,7 +138,18 @@ pub fn is_talk_key(app: &App, physical: key::Physical) -> bool {
 /// watcher goes first, ending its portal session. What it tells comes
 /// as a message (`Message::Keybinds`).
 pub fn watch_keybinds(app: &mut App) -> Task<Message> {
-    let wanted = watched(&app.layout);
+    #[cfg_attr(
+        not(feature = "plugins"),
+        allow(unused_mut, reason = "only plugins have window keybinds")
+    )]
+    let mut wanted = watched(&app.layout);
+    // A plugin's window keybinds are the window's to hear, never the
+    // desktop's: their keys type everywhere else.
+    #[cfg(feature = "plugins")]
+    wanted.retain(|watched| match watched.action {
+        Action::PluginBinding(id) => window_binding(app, id).is_none(),
+        _ => true,
+    });
     if wanted == app.keybinds.watched {
         return Task::none();
     }
@@ -466,6 +483,22 @@ pub fn plugin_defaults(app: &mut App) -> Task<Message> {
     }
     app.keybinds.plugins_seen = Some(key);
     let offered = plugins.keybind_actions();
+    let window: Vec<(PluginAction, bool)> = offered
+        .iter()
+        .filter(|action| action.window)
+        .map(|action| {
+            (
+                PluginAction {
+                    plugin: action.plugin.to_string(),
+                    action: action.action.clone(),
+                },
+                action.when_split,
+            )
+        })
+        .collect();
+    // Which keybinds the desktop watches changed: watch again.
+    let rewatch = window != app.keybinds.window;
+    app.keybinds.window = window;
     let mut changed = false;
     for action in offered
         .into_iter()
@@ -517,7 +550,11 @@ pub fn plugin_defaults(app: &mut App) -> Task<Message> {
         });
     }
     if !changed {
-        return Task::none();
+        return if rewatch {
+            watch_keybinds(app)
+        } else {
+            Task::none()
+        };
     }
     let root = app.client.root();
     crate::layout::store(root, "keybinds", &app.layout.keybinds);
@@ -527,4 +564,135 @@ pub fn plugin_defaults(app: &mut App) -> Task<Message> {
         &app.layout.plugin_keybind_defaults,
     );
     watch_keybinds(app)
+}
+
+/// The plugin action a keybind runs when it is one of a plugin's window
+/// keybinds, and whether it waits for a room in split view.
+#[cfg(feature = "plugins")]
+fn window_binding(app: &App, id: u32) -> Option<(yapfast_core::keybinds::PluginAction, bool)> {
+    let binding = app
+        .layout
+        .keybinds
+        .iter()
+        .find(|binding| binding.id == id)?;
+    let plugin = binding.plugin.as_ref()?;
+    app.keybinds
+        .window
+        .iter()
+        .find(|(action, _)| action == plugin)
+        .cloned()
+}
+
+/// The window keybinds that may run now: enabled, with keys, and their
+/// `when` holding. Each with the binding's keys.
+#[cfg(feature = "plugins")]
+pub(crate) fn window_live(
+    app: &App,
+) -> Vec<(
+    yapfast_core::keybinds::PluginAction,
+    &yapfast_core::keybinds::Shortcut,
+)> {
+    if app.keybinds.window.is_empty() || app.keybinds.paused {
+        return Vec::new();
+    }
+    let split = crate::thread::splits(app);
+    app.layout
+        .keybinds
+        .iter()
+        .filter(|binding| binding.enabled && binding.action == Action::Plugin)
+        .filter_map(|binding| {
+            let plugin = binding.plugin.as_ref()?;
+            let keys = binding.keys.as_ref()?;
+            let (_, needs_split) = app
+                .keybinds
+                .window
+                .iter()
+                .find(|(action, _)| action == plugin)?;
+            (!needs_split || split).then(|| (plugin.clone(), keys))
+        })
+        .collect()
+}
+
+/// While a plugin's window keybind may run, the window's key presses, to
+/// match against it ([`window_key`]); nothing is listened for otherwise.
+#[cfg(feature = "plugins")]
+pub fn window_keys(app: &App) -> Option<iced::Subscription<Message>> {
+    if window_live(app).is_empty() {
+        return None;
+    }
+    Some(iced::event::listen_with(|event, _, _| match event {
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            physical_key,
+            modifiers,
+            repeat: false,
+            ..
+        }) => Some(Message::WindowKey(physical_key, modifiers)),
+        _ => None,
+    }))
+}
+
+#[cfg(not(feature = "plugins"))]
+pub fn window_keys(_: &App) -> Option<iced::Subscription<Message>> {
+    None
+}
+
+/// A key went down in the window while a plugin's window keybind may run:
+/// the binding whose last key it is, with exactly its modifiers held, runs,
+/// and its plugin hears the action's name, never the keys.
+pub fn window_key(app: &App, physical: key::Physical, held: keyboard::Modifiers) -> Task<Message> {
+    #[cfg(feature = "plugins")]
+    {
+        let Some(code) = known_scancode(physical) else {
+            return Task::none();
+        };
+        let found = window_live(app)
+            .into_iter()
+            .find(|(_, keys)| shortcut_pressed(keys, code, held))
+            .map(|(plugin, _)| plugin);
+        if let Some(plugin) = found {
+            return Task::done(Message::Plugin(yapfast_core::plugins::Input::Keybind {
+                plugin: plugin.plugin,
+                action: plugin.action,
+            }));
+        }
+        Task::none()
+    }
+    #[cfg(not(feature = "plugins"))]
+    {
+        let _ = (app, physical, held);
+        Task::none()
+    }
+}
+
+/// Whether `keys` is the key `code` going down with exactly the modifiers
+/// `held`: its last key is that one, and the others are the modifiers held,
+/// either side of each.
+#[cfg_attr(
+    not(feature = "plugins"),
+    allow(dead_code, reason = "only a plugin's window keybind is matched here")
+)]
+pub(crate) fn shortcut_pressed(
+    keys: &yapfast_core::keybinds::Shortcut,
+    code: u32,
+    held: keyboard::Modifiers,
+) -> bool {
+    use winit::keyboard::{KeyCode, PhysicalKey};
+    use winit::platform::scancode::PhysicalKeyExtScancode;
+    let Some((last, with)) = keys.keys().split_last() else {
+        return false;
+    };
+    if last.scancode != code {
+        return false;
+    }
+    let (mut ctrl, mut shift, mut alt, mut logo) = (false, false, false, false);
+    for key in with {
+        match PhysicalKey::from_scancode(key.scancode) {
+            PhysicalKey::Code(KeyCode::ControlLeft | KeyCode::ControlRight) => ctrl = true,
+            PhysicalKey::Code(KeyCode::ShiftLeft | KeyCode::ShiftRight) => shift = true,
+            PhysicalKey::Code(KeyCode::AltLeft | KeyCode::AltRight) => alt = true,
+            PhysicalKey::Code(KeyCode::SuperLeft | KeyCode::SuperRight) => logo = true,
+            _ => return false,
+        }
+    }
+    (ctrl, shift, alt, logo) == (held.control(), held.shift(), held.alt(), held.logo())
 }
