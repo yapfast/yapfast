@@ -87,6 +87,47 @@ impl Session {
             // its switch.
             call::method::PROFILE_SET => Capability::ProfileWrite,
             call::method::MICROPHONE_START => Capability::Microphone,
+            // The camera turned on and a share, as `caps::app_asks_first`
+            // reads the parsed call.
+            call::method::VOICE_SET_CAMERA
+                if request.payload.get("on") == Some(&serde_json::Value::Bool(true)) =>
+            {
+                Capability::VoiceCamera
+            }
+            call::method::VOICE_JOIN
+                if request.payload.get("video") == Some(&serde_json::Value::Bool(true)) =>
+            {
+                Capability::VoiceCamera
+            }
+            call::method::VOICE_GO_LIVE => {
+                let kind = request
+                    .payload
+                    .get("source")
+                    .and_then(|source| source.get("kind"))
+                    .and_then(serde_json::Value::as_str);
+                if kind == Some("camera") {
+                    Capability::VoiceCamera
+                } else {
+                    Capability::VoiceScreen
+                }
+            }
+            // An unfurl of a host the manifest doesn't list goes through
+            // `net.any`, as a fetch to one does.
+            call::method::DISCORD_UNFURL if permissions.allows(Capability::NetAny) => {
+                let urls: Vec<String> = request
+                    .payload
+                    .get("urls")
+                    .and_then(serde_json::Value::as_array)
+                    .map(|urls| {
+                        urls.iter()
+                            .filter_map(|url| url.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                // Every link on a listed host: nothing to ask about.
+                super::more_calls::unlisted_link(&permissions, &urls)?;
+                Capability::NetAny
+            }
             call::method::NET_LISTEN => Capability::NetListen,
             call::method::NET_CONNECT => Capability::NetSocket,
             // A plugin with hosts of its own reaches those while `net.any`

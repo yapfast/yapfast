@@ -192,6 +192,57 @@ const METHODS: &[&str] = &[
     call::method::UI_OPEN_FOLDER,
 ];
 
+/// The host a link names, in lowercase, as a manifest's `network` list is
+/// matched: `http` or `https`, no user name before it, no port after it.
+/// `None` for a link whose host isn't plain (a user name, an address in
+/// brackets), which no listed host matches.
+fn link_host(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("https") && !scheme.eq_ignore_ascii_case("http") {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next()?;
+    if authority.is_empty() || authority.contains(['@', '[', ']', '\\']) {
+        return None;
+    }
+    let host = authority.split(':').next()?;
+    (!host.is_empty()).then(|| host.to_ascii_lowercase())
+}
+
+/// Why `discord.unfurl` may not ask about one of `urls` through the hosts the
+/// manifest lists, or `None` when it may: `network` declared and every link's
+/// host on the manifest's `network` list, as `http.fetch` reaches. Discord's
+/// servers fetch each link as the account, so a link is a request out with
+/// whatever its address carries.
+pub fn unlisted_link(
+    permissions: &yapfast_plugin_api::capability::Permissions,
+    urls: &[String],
+) -> Option<String> {
+    if !permissions.allows(Capability::Network) {
+        return Some(
+            "`discord.unfurl` has Discord's servers open the links as you, so it needs \
+             `network` and the links' hosts in the manifest's `network` list, as `http.fetch` \
+             does, or `net.any`"
+                .to_owned(),
+        );
+    }
+    urls.iter().find_map(|url| {
+        let listed = link_host(url).is_some_and(|host| {
+            permissions
+                .network
+                .iter()
+                .any(|pattern| pattern.matches(&host))
+        });
+        (!listed).then(|| {
+            format!(
+                "`{url}` isn't on a host this plugin's manifest lists in `network`; \
+                 `discord.unfurl` reaches the listed hosts, as `http.fetch` does, or any \
+                 host with `net.any`"
+            )
+        })
+    })
+}
+
 /// Whether `method` is one of them.
 pub fn is_method(method: &str) -> bool {
     METHODS.contains(&method)
@@ -842,13 +893,22 @@ impl MoreCall {
             MoreCall::SuppressEmbeds { .. } | MoreCall::Pin { .. } => {
                 Some(Capability::MessagesSend)
             }
-            MoreCall::Unfurl { .. } | MoreCall::ReactionUsers { .. } => {
-                Some(Capability::MessagesRead)
-            }
-            MoreCall::SetPersonVolume { .. }
-            | MoreCall::Camera { .. }
-            | MoreCall::GoLive { .. }
-            | MoreCall::StopLive => Some(Capability::VoiceControl),
+            MoreCall::ReactionUsers { .. } => Some(Capability::MessagesRead),
+            // Discord's servers fetch each link, as the account: a request
+            // out by another road, so it reaches what `http.fetch` reaches
+            // (`network` and the listed hosts, or `net.any`), checked again
+            // link by link in `session_calls`.
+            MoreCall::Unfurl { .. } => Some(Capability::Network),
+            MoreCall::SetPersonVolume { .. } => Some(Capability::VoiceControl),
+            // The camera and the screen show what is around the person: each
+            // a permission of its own. Turning them off and stopping takes
+            // nothing, and `voice.control` still does it (`also_allowed_by`).
+            MoreCall::Camera { .. } => Some(Capability::VoiceCamera),
+            MoreCall::GoLive {
+                source: Some(source),
+                ..
+            } if source.kind == "camera" => Some(Capability::VoiceCamera),
+            MoreCall::GoLive { .. } | MoreCall::StopLive => Some(Capability::VoiceScreen),
             MoreCall::Overwrites { .. } | MoreCall::HiddenRooms { .. } => {
                 Some(Capability::ServersRead)
             }
@@ -863,6 +923,27 @@ impl MoreCall {
             | MoreCall::InvitesDisabled { .. } => Some(Capability::ServersManage),
             MoreCall::InviteGet { .. } => Some(Capability::ServersRead),
             MoreCall::PersonVolume { .. } => Some(Capability::VoiceRead),
+        }
+    }
+
+    /// Another capability that does as well as [`Self::capability`]:
+    /// `voice.control` turns the camera off and stops a share, as it did
+    /// before the camera and the screen were split from it, and `net.any`
+    /// reaches any host an unfurl names.
+    pub fn also_allowed_by(&self) -> Option<Capability> {
+        match self {
+            MoreCall::Camera { on: false } | MoreCall::StopLive => Some(Capability::VoiceControl),
+            MoreCall::Unfurl { .. } => Some(Capability::NetAny),
+            _ => None,
+        }
+    }
+
+    /// The capability the person is asked about the first time this call
+    /// uses it, before it does anything: the camera turned on, a share.
+    pub fn asks_first(&self) -> Option<Capability> {
+        match self {
+            MoreCall::Camera { on: true } | MoreCall::GoLive { .. } => self.capability(),
+            _ => None,
         }
     }
 

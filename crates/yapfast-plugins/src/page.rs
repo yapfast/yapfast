@@ -786,6 +786,16 @@ pub fn capability(name: &str) -> (String, Tone) {
             "Changes your microphone, speakers, their volumes and noise suppression, and can join or leave calls for you",
             Tone::Normal,
         ),
+        // What is around the person goes out to the call: the danger tone,
+        // as the microphone, and asked about the first time.
+        "voice.camera" => (
+            "Can turn on your camera in calls without asking you each time; you're asked the first time",
+            Tone::Danger,
+        ),
+        "voice.screen" => (
+            "Can share your screen or a window in calls without asking you each time; you're asked the first time",
+            Tone::Danger,
+        ),
         "audio.play" | "audio.speak" => ("Plays sounds and speech", Tone::Normal),
         "microphone" => (
             "Records your microphone when it asks: you're asked the first time, and a red bar shows while it does, with Stop",
@@ -858,6 +868,12 @@ pub fn capability(name: &str) -> (String, Tone) {
             Tone::Normal,
         ),
         "images.web" => ("Shows pictures from the sites it lists", Tone::Normal),
+        // Its hosts are lines of their own; this says what reaching them
+        // covers, Discord's link previews (`discord.unfurl`) included.
+        "network" => (
+            "Connects to the sites it lists, and can have Discord open links to them as you",
+            Tone::Normal,
+        ),
         "overlay" => (
             "Draws moving pictures over Yapfast's window; clicks go through them",
             Tone::Normal,

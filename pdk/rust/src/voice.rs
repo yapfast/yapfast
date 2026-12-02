@@ -10,7 +10,8 @@ use crate::wire::method;
 
 /// Joins a voice channel's call, or a DM's, as a click on it does, with the
 /// camera on once it connects when `video` is true. In another call already,
-/// the person is asked to switch. `voice.control`, and a recent click.
+/// the person is asked to switch. `voice.control`, and a recent click;
+/// `video` needs `voice.camera` too, asked about the first time.
 pub fn join(room: &str, video: bool) -> Result<()> {
     call::ok(
         method::VOICE_JOIN,
