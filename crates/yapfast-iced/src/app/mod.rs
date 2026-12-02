@@ -767,6 +767,8 @@ impl App {
                 Task::none()
             }
             #[cfg(feature = "plugins")]
+            Message::PluginKey(press) => crate::plugin_keys::update(self, press),
+            #[cfg(feature = "plugins")]
             Message::PluginStopRecording => {
                 self.client
                     .dispatch(yapfast_core::application::Action::Plugin(

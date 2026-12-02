@@ -229,6 +229,9 @@ impl App {
         // in the theme's motion.
         #[cfg(feature = "plugins")]
         subscriptions.extend(crate::plugin_toasts::subscriptions(self));
+        // Every key, for the plugins that listen (`key_down`, `key_up`).
+        #[cfg(feature = "plugins")]
+        subscriptions.extend(crate::plugin_keys::subscription(self));
         // The Installed tab and a plugin's page show what each plugin costs
         // now, which moves every second.
         #[cfg(feature = "plugins")]

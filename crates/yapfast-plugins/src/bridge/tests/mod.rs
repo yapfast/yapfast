@@ -51,6 +51,7 @@ mod part_18;
 mod part_19;
 mod part_hardening;
 mod part_ids;
+mod part_keys;
 mod part_next;
 mod part_perm_holes;
 mod part_privacy;

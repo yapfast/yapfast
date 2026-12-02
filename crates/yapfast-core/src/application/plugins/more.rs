@@ -50,6 +50,62 @@ impl Application {
             plugins.observe_gesture(event);
         }
     }
+
+    /// Whether a plugin listens for keys (`key_down` or `key_up`), which the
+    /// window asks before it listens for every key itself.
+    pub fn plugins_hear_keys(&self) -> bool {
+        self.plugins_on()
+            && self.state.plugins.as_ref().is_some_and(|plugins| {
+                plugins.subscribes(EventKind::KeyDown) || plugins.subscribes(EventKind::KeyUp)
+            })
+    }
+
+    /// A key went down (`down`) or came up while a Yapfast window had the
+    /// keyboard: the plugins subscribed to `key_down` or `key_up` are told
+    /// its `code` (the web's `KeyboardEvent.code` name), `key` (the web's
+    /// `KeyboardEvent.key`, only for a key that types nothing) and whether
+    /// it is the key held down repeating, as a page's listener on
+    /// `document` is. Not a gesture: a key is not a click on what a plugin
+    /// drew, and a send on every key would be one without the person.
+    pub fn plugins_key(&mut self, down: bool, code: &str, key: Option<&str>, repeat: bool) {
+        let kind = if down {
+            EventKind::KeyDown
+        } else {
+            EventKind::KeyUp
+        };
+        if !self.plugins_on()
+            || !self
+                .state
+                .plugins
+                .as_ref()
+                .is_some_and(|plugins| plugins.subscribes(kind))
+        {
+            return;
+        }
+        let event = key_envelope(kind, self.on_screen_network(), code, key, repeat);
+        if let Some(plugins) = self.state.plugins.as_mut() {
+            plugins.observe(event);
+        }
+    }
+}
+
+/// A `key_down` or `key_up` as the plugins are told it: the whole window's,
+/// as `document`'s listener is, so it has no room and a room filter never
+/// narrows it to one conversation; `key` only for a key that types nothing,
+/// and a key coming up never repeats.
+pub(crate) fn key_envelope(
+    kind: EventKind,
+    network: yapfast_plugin_api::event::Network,
+    code: &str,
+    key: Option<&str>,
+    repeat: bool,
+) -> EventEnvelope {
+    let mut payload =
+        serde_json::json!({ "code": code, "repeat": repeat && kind == EventKind::KeyDown });
+    if let Some(key) = key {
+        payload["key"] = serde_json::Value::from(key);
+    }
+    envelope(kind, network, None, None, false, payload)
 }
 
 impl Application {

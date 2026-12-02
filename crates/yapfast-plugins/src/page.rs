@@ -910,6 +910,8 @@ pub fn capability(name: &str) -> (String, Tone) {
             "Marks, explains or hides rows in your channel list and the people in voice channels",
             Tone::Normal,
         ),
+        // Every key pressed in the window could spell out what is typed there.
+        "keys.read" => (yapfast_plugin_api::capability::KEYS_READ, Tone::Danger),
         _ => {
             if let Some(port) = name.strip_prefix("network.local:") {
                 return (
@@ -1934,6 +1936,21 @@ mod tests {
         assert_eq!(text, BACKGROUND_SEND);
         assert!(text.contains("can get your Discord account banned"));
         assert_eq!(tone, Tone::Danger);
+    }
+
+    #[test]
+    fn hearing_every_key_is_said_in_the_danger_tone_and_is_risky() {
+        let (text, tone) = capability("keys.read");
+        assert_eq!(
+            text,
+            "Sees which keys you press anywhere in Yapfast (not what you type into other apps)"
+        );
+        assert_eq!(tone, Tone::Danger);
+        let review = Review {
+            capabilities: vec!["keys.read".into(), "audio.play".into()],
+            ..Review::default()
+        };
+        assert!(review.risky(), "what you type could be spelled out from it");
     }
 
     #[test]
