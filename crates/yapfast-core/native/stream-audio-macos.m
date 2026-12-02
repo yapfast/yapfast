@@ -1,6 +1,7 @@
 #import <AudioToolbox/AudioToolbox.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdlib.h>
 
 typedef void (*Samples)(void*, const float*, size_t);
@@ -32,23 +33,24 @@ typedef bool (*Skip)(void*, const char*);
         format->mChannelsPerFrame != 2 || format->mBitsPerChannel != 32 ||
         !(format->mFormatFlags & kAudioFormatFlagIsFloat))
         return;
-    struct {
+    struct StereoAudioBufferList {
         UInt32 count;
         AudioBuffer buffers[2];
     } storage = {0};
-    AudioBufferList* list = (AudioBufferList*)&storage;
+    _Static_assert(offsetof(struct StereoAudioBufferList, buffers) == offsetof(AudioBufferList, mBuffers),
+                   "AudioBufferList buffer layout");
     CMBlockBufferRef block = NULL;
     if (CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
-            sample, NULL, list, sizeof storage, NULL, NULL, kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment,
-            &block))
+            sample, NULL, (AudioBufferList*)&storage, sizeof storage, NULL, NULL,
+            kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment, &block))
         return;
     size_t frames = CMSampleBufferGetNumSamples(sample);
-    if (frames && frames <= 48000 && list->mNumberBuffers == 1 && list->mBuffers[0].mData &&
-        list->mBuffers[0].mDataByteSize >= frames * 2 * sizeof(float)) {
-        samples(context, list->mBuffers[0].mData, frames * 2);
-    } else if (frames && frames <= 48000 && list->mNumberBuffers == 2 && list->mBuffers[0].mData &&
-               list->mBuffers[1].mData && list->mBuffers[0].mDataByteSize >= frames * sizeof(float) &&
-               list->mBuffers[1].mDataByteSize >= frames * sizeof(float)) {
+    if (frames && frames <= 48000 && storage.count == 1 && storage.buffers[0].mData &&
+        storage.buffers[0].mDataByteSize >= frames * 2 * sizeof(float)) {
+        samples(context, storage.buffers[0].mData, frames * 2);
+    } else if (frames && frames <= 48000 && storage.count == 2 && storage.buffers[0].mData &&
+               storage.buffers[1].mData && storage.buffers[0].mDataByteSize >= frames * sizeof(float) &&
+               storage.buffers[1].mDataByteSize >= frames * sizeof(float)) {
         if (capacity < frames) {
             float* grown = realloc(interleaved, frames * 2 * sizeof(float));
             if (grown) {
@@ -57,7 +59,7 @@ typedef bool (*Skip)(void*, const char*);
             }
         }
         if (capacity >= frames) {
-            const float *left = list->mBuffers[0].mData, *right = list->mBuffers[1].mData;
+            const float *left = storage.buffers[0].mData, *right = storage.buffers[1].mData;
             for (size_t i = 0; i < frames; ++i) {
                 interleaved[i * 2] = left[i];
                 interleaved[i * 2 + 1] = right[i];

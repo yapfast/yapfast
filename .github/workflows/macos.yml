@@ -4,12 +4,21 @@ on:
   pull_request:
     paths:
       - ".github/workflows/macos.yml"
+      - ".github/workflows/nightly.yml"
       - "packaging/macos/**"
-      - "scripts/*macos*"
       - "**/*macos*"
+      - "build.rs"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "scripts/release-env"
+      - "scripts/release_package.py"
       - "src/update/**"
       - "src/update.rs"
       - "crates/yapfast-core/src/decode.rs"
+      - "crates/yapfast-core/build.rs"
+      - "vendor/webrtc-sys/build.rs"
+      - "vendor/x264-src/build.rs"
   push:
     tags: ["v*"]
   workflow_dispatch:

@@ -4,12 +4,12 @@
 #include <algorithm>
 #include <vector>
 
-struct Picture {
+struct yapfast_picture {
     int width, height;
     const unsigned char *y, *u, *v;
     int y_stride, u_stride, v_stride;
 };
-using Frame = void (*)(void*, const Picture*);
+using Frame = void (*)(void*, const yapfast_picture*);
 using Device = void (*)(void*, const char*, const char*);
 
 @interface YapfastCameraSink : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate> {
@@ -61,7 +61,7 @@ using Device = void (*)(void*, const char*, const char*);
     if (result)
         return;
     last = time;
-    Picture picture{w, h, y, u, v, w, w / 2, w / 2};
+    yapfast_picture picture{w, h, y, u, v, w, w / 2, w / 2};
     frame(user, &picture);
 }
 @end

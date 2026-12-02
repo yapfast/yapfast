@@ -37,7 +37,7 @@ def main(target):
             target,
             "--bin",
             "yapfast",
-            "--message-format=json-render-diagnostics",
+            "--message-format=json",
         ],
         cwd=ROOT,
         stdout=subprocess.PIPE,
@@ -45,6 +45,10 @@ def main(target):
     ) as build:
         for line in build.stdout:
             event = json.loads(line)
+            if event["reason"] == "compiler-message":
+                rendered = event["message"]["rendered"]
+                if rendered:
+                    sys.stderr.write(rendered)
             if event["reason"] == "compiler-artifact" and event["package_id"] == app_id:
                 if event["executable"]:
                     binary = Path(event["executable"])
