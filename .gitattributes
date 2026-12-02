@@ -5,3 +5,8 @@ assets/themes/** text=auto eol=lf
 
 # This signed test fixture must retain its exact bytes on Windows too.
 src/update/testdata/sums.txt -text
+
+# The tester updater's signed fixtures and the release keys are read byte for
+# byte (signatures, include_str!), so Windows' `core.autocrlf` must not touch them.
+src/update/testdata/** -text
+packaging/keys/*.pub text eol=lf
