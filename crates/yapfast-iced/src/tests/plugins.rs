@@ -1508,6 +1508,10 @@ mod r20;
 
 #[path = "plugins_r21.rs"]
 mod r21;
+
+// Every key for the plugins that listen (`key_down`, `key_up`).
+#[path = "plugins_keys.rs"]
+mod keys;
 /// What a plugin marks a channel row with draws on it (`ui.mark_row`): a
 /// badge after the name, and a row it hides leaves the list unless it's open.
 /// A voice channel's person takes a badge of their own.

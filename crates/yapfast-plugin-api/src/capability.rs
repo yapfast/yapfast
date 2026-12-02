@@ -9,6 +9,11 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+/// The sentence `keys.read` shows, in the danger tone: a plugin that hears
+/// every key pressed in the window could rebuild what is typed there.
+pub const KEYS_READ: &str =
+    "Sees which keys you press anywhere in Yapfast (not what you type into other apps)";
+
 /// One ability a manifest may declare.
 ///
 /// The names are public API: they are written in manifests, stored in
@@ -211,6 +216,12 @@ pub enum Capability {
     /// (`ui.open_dialog` with `lock`).
     #[serde(rename = "ui.lock")]
     UiLock,
+    /// Hear every key pressed and let go while a Yapfast window has the
+    /// keyboard, wherever the focus is in it: `key_down` and `key_up`, the
+    /// physical key and the name of a key that types nothing, never the
+    /// character typed. Keys pressed in other apps never reach it.
+    #[serde(rename = "keys.read")]
+    KeysRead,
 }
 
 impl Capability {
@@ -220,7 +231,7 @@ impl Capability {
     /// older version wrote still parses, and the declared list is filtered where
     /// it is read, so a stored name reads back as itself. See
     /// [`Capability::is_implemented`].
-    pub const ALL: [Capability; 59] = [
+    pub const ALL: [Capability; 60] = [
         Capability::Storage,
         Capability::MessagesRead,
         Capability::MessagesIntercept,
@@ -280,6 +291,7 @@ impl Capability {
         Capability::StartupOpen,
         Capability::PrivacyOverride,
         Capability::UiLock,
+        Capability::KeysRead,
     ];
 
     /// Whether anything in this build looks at this capability.
@@ -383,6 +395,7 @@ impl Capability {
             Capability::StartupOpen => "startup.open",
             Capability::PrivacyOverride => "privacy.override",
             Capability::UiLock => "ui.lock",
+            Capability::KeysRead => "keys.read",
         }
     }
 
@@ -491,6 +504,7 @@ impl Capability {
             Capability::OAuthLogin => {
                 "Asks you to sign in to another site in your browser, and uses that account"
             }
+            Capability::KeysRead => KEYS_READ,
         }
     }
 
@@ -503,6 +517,7 @@ impl Capability {
                 | Capability::Microphone
                 | Capability::UiModify
                 | Capability::UiLock
+                | Capability::KeysRead
         ) || self.is_powerful()
     }
 }
@@ -835,6 +850,22 @@ mod tests {
                 capability
             );
         }
+    }
+
+    #[test]
+    fn hearing_every_key_is_its_own_capability_in_the_danger_tone() {
+        let read: Capability = serde_json::from_str("\"keys.read\"").expect("a capability");
+        assert_eq!(read, Capability::KeysRead);
+        assert!(Capability::ALL.contains(&read));
+        assert!(read.is_dangerous(), "the consent line is red");
+        assert!(
+            !read.is_powerful(),
+            "no switch in Advanced, only the warning"
+        );
+        assert_eq!(
+            read.summary(),
+            "Sees which keys you press anywhere in Yapfast (not what you type into other apps)"
+        );
     }
 
     #[test]

@@ -82,6 +82,10 @@ pub enum Message {
     /// motion (`plugin_toasts`).
     #[cfg(feature = "plugins")]
     PluginToast(crate::plugin_toasts::Act),
+    /// A key went down or came up anywhere in the window, for the plugins
+    /// that listen (`key_down`, `key_up`; `plugin_keys`).
+    #[cfg(feature = "plugins")]
+    PluginKey(crate::plugin_keys::Press),
     /// The save dialog a plugin's `files.save` opened closed: the file name
     /// saved under, nothing for a cancel, or why the write failed.
     /// The open dialog a plugin's `files.open` opened closed: the copied

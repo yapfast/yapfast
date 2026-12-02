@@ -474,6 +474,8 @@ pub(crate) mod calls;
 mod compose;
 pub(in crate::application) mod events;
 mod more;
+#[cfg(test)]
+pub(crate) use more::key_envelope;
 pub(crate) mod page;
 mod safe;
 pub use safe::{CrashAnswer, SafeState};

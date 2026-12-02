@@ -76,10 +76,12 @@ audio capabilities, which share one line.
 | `servers.arrange` | `servers.arrange`: move servers, and make, rename, recolour and take apart folders, in the server list every client of the account shows | Can rearrange your server list and its folders, on every device you use |
 | `channels.decorate` | `ui.mark_row` and `ui.clear_rows`: badges, a tooltip and buttons on the channel list's rows and on the people under a voice channel, and rows kept out of the list; and the manifest's `row_clicks`, the Ctrl, Shift, Alt and middle clicks on a channel or DM row it takes in place of the room opening | Marks, explains or hides rows in your channel list and the people in voice channels |
 | `privacy.override` | `privacy.request` with `on: false`: streamer mode kept off while the screen is shared, a capture app runs or another plugin holds it on, so what it covers shows on stream | Can keep streamer mode off, even while you share your screen |
+| `keys.read` | `key_down` and `key_up`: every key pressed and let go while a Yapfast window has the keyboard, wherever the focus is in it, named as the web's `KeyboardEvent.code` (and `KeyboardEvent.key` for a key that types nothing), never the character typed; nothing pressed in another app. Shown in the danger tone: what is typed in Yapfast could be spelled out from the keys | Sees which keys you press anywhere in Yapfast (not what you type into other apps) |
 
-Two of those sentences are shown in the dialog's danger tone:
+Three of those sentences are shown in the dialog's danger tone:
 `messages.send.background`, the one that lets a plugin act as the person without
-them, and `microphone`. The lines that reach something people care about are a step below it, in
+them, `microphone`, and `keys.read`, since every key pressed in the window could
+spell out what is typed there. The lines that reach something people care about are a step below it, in
 bold: `messages.read`, `messages.intercept`, `messages.send`, `messages.retain`,
 `servers.manage`, `uploads.intercept`, `ui.modify`, `messages.attach`,
 `profile.write`, `messages.search`, `drafts.read` and `account.sessions`.
@@ -264,6 +266,7 @@ with `notifications.intercept` (the latter never the plugin whose toast it is).
 | `presence`, `member_join`, `member_leave` | `people.read` |
 | `relationship_add`, `relationship_remove`, `relationship_request` | `relationships.read` |
 | `startup_timing` | `app.timing` |
+| `key_down`, `key_up` | `keys.read` |
 | `media_open` | `media.read` |
 | `folder_toggle` | `servers.read` |
 | `idle_change` | `presence.write` |
