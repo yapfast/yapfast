@@ -429,3 +429,63 @@ fn a_line_that_doesn_t_check_out_is_dropped_and_the_marks_stand() {
     assert!(inline.annotation.is_none(), "Yapfast's own tone is refused");
     assert_eq!(inline.marks.len(), 1);
 }
+
+/// The log as a test reads it: what `tracing` writes on this thread.
+#[derive(Clone, Default)]
+struct Logged(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Logged {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().expect("the log").extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A sound refused here (no `audio.play`, or bytes that aren't a sound) is
+/// said in the log with the plugin's id and why, so a plugin that plays
+/// nothing is never silent about it.
+#[test]
+fn a_refused_sound_is_logged_with_the_plugin_and_why() {
+    let logged = Logged::default();
+    let writer = logged.clone();
+    let logger = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    let _logging = tracing::subscriber::set_default(logger);
+
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed_with_assets(directory.path(), &[]);
+    let (answer, _) = ask(
+        directory.path(),
+        &plugin,
+        call::method::AUDIO_PLAY,
+        serde_json::json!({ "asset": "beep" }),
+        false,
+    );
+    denied_for(&answer, "audio.play");
+    let log = String::from_utf8(logged.0.lock().expect("the log").clone()).expect("text");
+    assert!(log.contains("WARN"), "{log}");
+    assert!(log.contains("a plugin's sound was refused"), "{log}");
+    assert!(
+        log.contains(plugin.as_str()) && log.contains("audio.play"),
+        "{log}"
+    );
+
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = installed_with_assets(directory.path(), &["audio.play"]);
+    let (answer, _) = ask(
+        directory.path(),
+        &plugin,
+        call::method::AUDIO_PLAY,
+        serde_json::json!({ "asset": "logo" }),
+        false,
+    );
+    assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
+    let log = String::from_utf8(logged.0.lock().expect("the log").clone()).expect("text");
+    assert!(log.contains("image/png"), "why it was refused: {log}");
+}

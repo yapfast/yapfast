@@ -984,6 +984,10 @@ impl Helper {
             .arg("run")
             .arg("--cache")
             .arg(&cache)
+            // A plugin's own budgets (250 ms for an input) are wall clock; on
+            // a machine compiling beside the tests a first call misses them.
+            // Four times them still ends a hung call well inside BUDGET.
+            .env("YAPFAST_PLUGINS_TEST_SLACK", "4")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             // The helper's own lines go to stderr; inheriting them puts them in

@@ -433,6 +433,33 @@ pub fn diagnose(path: &Path, error: &std::io::Error) -> String {
     }
 }
 
+/// `yapfast-plugins sandbox-diag STORE CACHE`, Windows only: prints, one
+/// `key=value` line each, the token this process holds, the cache's and the
+/// store's security, whether this token could label the cache
+/// (`WRITE_OWNER`) or grant on it (`WRITE_DAC`), and whether the store reads
+/// with each token step tried on a copy (Low integrity; privileges removed
+/// with and without bypass traverse checking; both). It changes nothing. Run
+/// it from an ordinary (not elevated) terminal, as Yapfast runs.
+pub fn diag(arguments: Vec<String>) -> i32 {
+    let [store, cache] = arguments.as_slice() else {
+        eprintln!("usage: yapfast-plugins sandbox-diag STORE CACHE");
+        return 2;
+    };
+    #[cfg(windows)]
+    {
+        for line in windows::diagnostics(Path::new(store), Path::new(cache)) {
+            println!("{line}");
+        }
+        0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (store, cache);
+        eprintln!("sandbox-diag reads Windows tokens and labels; this is not Windows");
+        2
+    }
+}
+
 /// `yapfast-plugins selftest LEVEL STORE CACHE`: the parent's check, before it
 /// starts the helper for real, that a helper sandboxed at `LEVEL` can still do
 /// the one thing it is for: read the plugin store. Prints `store=ok`, or
@@ -474,15 +501,23 @@ pub fn canary(store: &Path) -> Result<(), (std::io::Error, PathBuf)> {
         .map_err(|error| (error, store.to_path_buf()))
 }
 
-/// `yapfast-plugins sandbox-check STORE CACHE OUTSIDE`: applies the sandbox
-/// as `run` would and reports, one `key=value` line each, whether the store
-/// can be read, the cache written, `OUTSIDE` read, a socket opened and used,
-/// a program started, and a thread made. The tests run it in a process of its own, because a
-/// sandbox can't be taken off the test runner again.
+/// `yapfast-plugins sandbox-check STORE CACHE OUTSIDE [SEND_TO]`: applies the
+/// sandbox as `run` would and reports, one `key=value` line each, whether the
+/// store can be read, the cache written, `OUTSIDE` read, a socket opened and
+/// used, a program started, and a thread made. `SEND_TO` (default
+/// `127.0.0.1:9`) is where the probe datagram goes, so a test can listen
+/// there: on Windows an AppContainer's `send_to` succeeds while the network
+/// isolation drops the datagram, so only the listener can say whether it left.
+/// The tests run it in a process of its own, because a sandbox can't be taken
+/// off the test runner again.
 pub fn check(arguments: Vec<String>) -> i32 {
-    let [store, cache, outside] = arguments.as_slice() else {
-        eprintln!("usage: yapfast-plugins sandbox-check STORE CACHE OUTSIDE");
-        return 2;
+    let (store, cache, outside, send_to) = match arguments.as_slice() {
+        [store, cache, outside] => (store, cache, outside, "127.0.0.1:9"),
+        [store, cache, outside, send_to] => (store, cache, outside, send_to.as_str()),
+        _ => {
+            eprintln!("usage: yapfast-plugins sandbox-check STORE CACHE OUTSIDE [SEND_TO]");
+            return 2;
+        }
     };
     let paths = Paths {
         read: vec![PathBuf::from(store)],
@@ -506,7 +541,7 @@ pub fn check(arguments: Vec<String>) -> i32 {
     // reported is whether the socket could be made at all and whether a
     // datagram left it.
     let sent = std::net::UdpSocket::bind("127.0.0.1:0")
-        .and_then(|socket| socket.send_to(b"probe", "127.0.0.1:9"))
+        .and_then(|socket| socket.send_to(b"probe", send_to))
         .is_ok();
     let exec = if cfg!(windows) {
         std::process::Command::new("cmd.exe")

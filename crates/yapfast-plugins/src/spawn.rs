@@ -203,12 +203,20 @@ pub struct Confine {
 pub fn start(data_dir: &Path, stderr: Stderr, memory_bytes: u64) -> Result<Helper> {
     let program = program()?;
     let cache = data_dir.join("plugins").join("cache");
+    // On Windows the cache is made, or kept, labelled Low here, at Medium:
+    // the helper runs at Low (an AppContainer always does) and a Low process
+    // can neither write an unlabelled folder nor label one.
+    let store = data_dir.join("plugins").join("store");
+    // There, too, the store and the cache get Yapfast's own DACL, so nothing
+    // the folders above hold (another app's package ACE) keeps a Low helper out.
+    #[cfg(windows)]
+    prepare_folders(&store, &cache);
+    #[cfg(not(windows))]
     if let Err(error) = std::fs::create_dir_all(&cache) {
         // A missing cache costs a compile per module and nothing else, so this
         // is worth a line in the log, not the end of the plugin system.
         tracing::warn!(%error, path = %cache.display(), "could not create the plugin compile cache");
     }
-    let store = data_dir.join("plugins").join("store");
     let confine = Confine {
         store: store.clone(),
         cache: cache.clone(),
@@ -217,20 +225,21 @@ pub fn start(data_dir: &Path, stderr: Stderr, memory_bytes: u64) -> Result<Helpe
     // How much of the sandbox this machine lets a helper read its plugins
     // under, found by trying: Windows has more ways than one to refuse it.
     #[cfg(windows)]
-    let level = choose_level(&program, &confine);
+    let chosen = choose_start(&program, &confine);
     #[cfg(not(windows))]
-    let level = 0u8;
+    let chosen = START_PLAN[0];
+    let confine = confine_for(&confine, chosen);
     let mut arguments = vec![
         OsString::from("run"),
         OsString::from("--cache"),
-        cache.into_os_string(),
+        confine.cache.clone().into_os_string(),
         // The one other folder the helper's OS sandbox lets it read.
         OsString::from("--store"),
         store.into_os_string(),
     ];
-    if level > 0 {
+    if chosen.level > 0 {
         arguments.push(OsString::from("--level"));
-        arguments.push(OsString::from(level.to_string()));
+        arguments.push(OsString::from(chosen.level.to_string()));
     }
     launch_at(
         &program,
@@ -238,8 +247,132 @@ pub fn start(data_dir: &Path, stderr: Stderr, memory_bytes: u64) -> Result<Helpe
         &environment(),
         stderr,
         &confine,
-        level,
+        chosen,
     )
+}
+
+/// One way to start the helper on Windows: in an AppContainer or not, and the
+/// helper's `--level` (0 every step it puts on its own token, 1 none of them,
+/// 2 nothing on itself but the job).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Start {
+    pub container: bool,
+    pub level: u8,
+}
+
+/// The starts the self-test tries, strongest first. The AppContainer is
+/// tried at level 0 only; without it, the helper at level 0 still drops to
+/// Low integrity and sheds its privileges, which is the next best wall.
+pub const START_PLAN: [Start; 4] = [
+    Start {
+        container: true,
+        level: 0,
+    },
+    Start {
+        container: false,
+        level: 0,
+    },
+    Start {
+        container: false,
+        level: 1,
+    },
+    Start {
+        container: false,
+        level: 2,
+    },
+];
+
+impl Start {
+    /// The start in plain words, for the sandbox check: only what Yapfast
+    /// chose (the AppContainer or not, and how much the helper may put on
+    /// itself). What the helper's own steps then did is the `in short:` line,
+    /// read back from the kernel, since each step is left off when it would
+    /// stop the store being read.
+    pub fn describe(self) -> &'static str {
+        match (self.container, self.level) {
+            (true, _) => "in an AppContainer and a job",
+            (false, 0) => {
+                "outside an AppContainer, in a job, the helper trying Low integrity and removing privileges itself"
+            }
+            (false, 1) => {
+                "outside an AppContainer, in a job, the helper keeping its token (no Low integrity, privileges kept)"
+            }
+            (false, _) => {
+                "outside an AppContainer, in a job only, nothing put on the helper itself"
+            }
+        }
+    }
+}
+
+/// Whether a `selftest`'s output came from a helper inside an AppContainer
+/// (for a log reader; the self-test asks the launch itself):
+/// its `applied=` line, read back from the kernel, names it.
+pub fn ran_in_container(output: &str) -> bool {
+    output
+        .lines()
+        .filter_map(|line| line.strip_prefix("applied="))
+        .any(|applied| applied.split(',').any(|part| part == "appcontainer"))
+}
+
+/// How the last start found the cache's Low label, for the sandbox check.
+static CACHE_NOTE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// What the last start did about the cache's Low label: `labelled Low (...)`
+/// or why it couldn't. Nothing off Windows.
+pub fn cache_note() -> Option<String> {
+    CACHE_NOTE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+#[cfg(windows)]
+fn prepare_folders(store: &Path, cache: &Path) {
+    let note = match windows::prepare_folders(store, cache) {
+        Ok(outcome) => format!(
+            "{}; store and cache have Yapfast's own DACL",
+            outcome.describe()
+        ),
+        Err(reason) => {
+            tracing::warn!(%reason, "the plugin store or compile cache could not be prepared");
+            // Made plainly, so a helper outside a sandbox still has it.
+            let _ = std::fs::create_dir_all(cache);
+            format!("NOT prepared: {reason}; a helper at Low integrity may not read or write them")
+        }
+    };
+    *CACHE_NOTE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(note);
+}
+
+/// The folders a start uses: an AppContainer start has a cache of its own
+/// ([`windows::container_cache`]), so its package ACE never sits on the cache
+/// a helper outside the container writes.
+pub fn confine_for(confine: &Confine, start: Start) -> Confine {
+    let mut confine = confine.clone();
+    if start.container {
+        confine.cache = windows::container_cache(&confine.cache);
+    }
+    confine
+}
+
+/// The start the self-test chose last, for the sandbox check.
+static CHOSEN: std::sync::Mutex<Option<Start>> = std::sync::Mutex::new(None);
+
+/// How the last helper was started, in plain words. Nothing off Windows.
+pub fn start_summary() -> Option<String> {
+    let chosen = (*CHOSEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner))?;
+    Some(format!(
+        "{} (start {} of {} in the start-up self-test's order; what applied is the next line)",
+        chosen.describe(),
+        START_PLAN
+            .iter()
+            .position(|start| *start == chosen)
+            .map_or(0, |index| index + 1),
+        START_PLAN.len()
+    ))
 }
 
 /// What the start-up self-test found, for the sandbox check: empty when the
@@ -264,73 +397,192 @@ pub fn selftest_note() -> Option<String> {
         .clone()
 }
 
-/// Runs the helper's `selftest` at each level, strongest first, and returns
-/// the first at which it reads the plugin store, writing a canary file the way
-/// a plugin is written first so an empty store tests something. A level other
-/// than the strongest is logged with everything the helper said: which token
-/// it held and what the file's own security looked like.
+/// One self-test run: what the helper printed, how it ended, and whether the
+/// AppContainer was really made for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SelfTestRun {
+    /// Its standard output: `applied=`, `missing=` and `store=` lines.
+    pub output: String,
+    /// Its exit code, when it ended (as Windows writes it, an NTSTATUS for a
+    /// process that died).
+    pub exit: Option<u32>,
+    /// The last lines it wrote to standard error.
+    pub stderr: String,
+    /// Whether it ran in the AppContainer.
+    pub contained: bool,
+    /// Why the AppContainer couldn't be made, when it was asked for and not
+    /// made (the start then ran without one).
+    pub container_failure: Option<String>,
+}
+
+impl SelfTestRun {
+    /// Whether the helper read the plugin store.
+    pub fn read_store(&self) -> bool {
+        self.output.lines().any(|line| line == "store=ok")
+    }
+}
+
+/// What an exit code means, for the codes a helper that never reported ends
+/// with.
+pub fn exit_meaning(code: u32) -> &'static str {
+    match code {
+        0xC000_0142 => {
+            "STATUS_DLL_INIT_FAILED: a DLL's start-up routine failed before the helper's own code ran (in an AppContainer or a job without the desktop, typically user32 or gdi32 that can't reach a window station or desktop)"
+        }
+        0xC000_0135 => {
+            "STATUS_DLL_NOT_FOUND: a DLL the helper imports could not be found or opened"
+        }
+        0xC000_0022 => "STATUS_ACCESS_DENIED: the process was refused something it needed to start",
+        0xC000_0005 => "STATUS_ACCESS_VIOLATION: it crashed",
+        0xC000_0409 => "STATUS_STACK_BUFFER_OVERRUN / fail fast: it aborted itself",
+        0xC000_0017 | 0xC000_012D => "out of memory or commit (the job's ceiling?)",
+        101 => "a Rust panic",
+        _ => "",
+    }
+}
+
+/// The self-test's line for a start that wasn't taken: the real reason, not
+/// a guess. `name` is the start's name.
+pub fn failed_start_line(name: &str, run: &SelfTestRun) -> String {
+    let mut line = String::new();
+    if let Some(why) = &run.container_failure {
+        line.push_str(&format!(
+            "{name}: the AppContainer could not be made ({why}), so this start ran without one; "
+        ));
+    } else {
+        line.push_str(&format!("{name}: "));
+    }
+    if run.output.lines().any(|line| line.starts_with("store=")) {
+        line.push_str("it started but could not read the plugin store:\n");
+        line.push_str(run.output.trim());
+    } else {
+        line.push_str("the helper ended before it reported anything");
+        match run.exit {
+            Some(code) => {
+                line.push_str(&format!(" (exit code {code:#010X}"));
+                let meaning = exit_meaning(code);
+                if !meaning.is_empty() {
+                    line.push_str(&format!(", {meaning}"));
+                }
+                line.push(')');
+            }
+            None => line.push_str(" (its exit code could not be read)"),
+        }
+        if !run.output.trim().is_empty() {
+            line.push_str(&format!("; it printed: {}", run.output.trim()));
+        }
+    }
+    if !run.stderr.trim().is_empty() {
+        line.push_str(&format!("; its last error output: {}", run.stderr.trim()));
+    }
+    line
+}
+
+/// Runs the helper's `selftest` at each start of [`START_PLAN`], strongest
+/// first, and returns the first at which it reads the plugin store, writing a
+/// canary file the way a plugin is written first so an empty store tests
+/// something. Each start passed over is logged with its real reason: the
+/// AppContainer not made, the helper dying before it reported (its exit code),
+/// or the store unreadable (what the helper said of its token and the file).
 #[cfg(windows)]
-fn choose_level(program: &Path, confine: &Confine) -> u8 {
+fn choose_start(program: &Path, confine: &Confine) -> Start {
     let _ = std::fs::create_dir_all(&confine.store);
     let _ = std::fs::write(confine.store.join(".canary"), b"yapfast canary\n");
     let mut said = Vec::new();
-    for level in 0..=2u8 {
-        match selftest(program, confine, level) {
-            Ok(output) if output.lines().any(|line| line == "store=ok") => {
-                if level > 0 {
-                    let note = format!(
-                        "the full sandbox could not read the plugin store, so the helper runs at level {level}:\n{}",
-                        said.join("\n")
-                    );
-                    tracing::warn!("{note}");
-                    set_selftest_note(Some(note));
-                } else {
-                    set_selftest_note(None);
+    // A container start whose container couldn't be made ran as the plain
+    // level-0 start already; that one isn't run twice. A container that was
+    // made and then died says nothing about the plain start, which runs.
+    let mut plain_tried = false;
+    let mut chosen = None;
+    for start in START_PLAN {
+        if !start.container && start.level == 0 && plain_tried {
+            continue;
+        }
+        let name = if start.container {
+            format!("level {} in an AppContainer", start.level)
+        } else {
+            format!("level {} without an AppContainer", start.level)
+        };
+        match selftest(program, &confine_for(confine, start), start) {
+            Ok(run) => {
+                if start.container && !run.contained {
+                    plain_tried = true;
                 }
-                return level;
-            }
-            Ok(output) => {
-                tracing::warn!(level, output = %output.trim(), "the helper's self-test could not read the plugin store");
-                said.push(format!("level {level}:\n{}", output.trim()));
+                // What really ran: a container start may have fallen back.
+                let ran = Start {
+                    container: run.contained,
+                    level: start.level,
+                };
+                if run.read_store() {
+                    chosen = Some(ran);
+                    break;
+                }
+                let line = failed_start_line(&name, &run);
+                tracing::warn!("the helper's self-test passed over a start: {line}");
+                said.push(line);
             }
             Err(error) => {
-                tracing::warn!(level, %error, "the helper's self-test did not finish");
-                said.push(format!("level {level}: {error}"));
+                tracing::warn!(level = start.level, container = start.container, %error, "the helper's self-test did not finish");
+                said.push(format!("{name}: {error}"));
             }
         }
     }
-    let note = format!(
-        "even the lightest sandbox could not read the plugin store:\n{}",
-        said.join("\n")
-    );
-    set_selftest_note(Some(note));
-    2
+    let note = match chosen {
+        Some(start) if start == START_PLAN[0] => None,
+        Some(start) => Some(format!(
+            "the helper runs {} because each stronger start failed:\n{}",
+            start.describe(),
+            said.join("\n")
+        )),
+        None => Some(format!(
+            "no start could read the plugin store:\n{}",
+            said.join("\n")
+        )),
+    };
+    if let Some(note) = &note {
+        tracing::warn!("{note}");
+    }
+    set_selftest_note(note);
+    let chosen = chosen.unwrap_or(START_PLAN[START_PLAN.len() - 1]);
+    *CHOSEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(chosen);
+    chosen
 }
 
-/// One `selftest` run: its standard output, or why it didn't finish.
+/// One `selftest` run: what it printed and how it ended, or why it didn't
+/// finish. Its standard error goes to a temporary file whose tail is kept.
 #[cfg(windows)]
-fn selftest(program: &Path, confine: &Confine, level: u8) -> Result<String, String> {
+fn selftest(program: &Path, confine: &Confine, start: Start) -> Result<SelfTestRun, String> {
     use std::io::Read;
+    static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let arguments = [
         OsString::from("selftest"),
-        OsString::from(level.to_string()),
+        OsString::from(start.level.to_string()),
         confine.store.clone().into_os_string(),
         confine.cache.clone().into_os_string(),
     ];
+    let stderr_path = std::env::temp_dir().join(format!(
+        "yapfast-selftest-{}-{}.log",
+        std::process::id(),
+        COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let stderr = File::create(&stderr_path).map_or(Stderr::Null, Stderr::File);
+    if start.container {
+        set_container_failure(None);
+    }
+    let launched = launch_at(program, &arguments, &environment(), stderr, confine, start);
+    let container_failure = if start.container {
+        container_failure()
+    } else {
+        None
+    };
     let Helper {
         mut child,
         stdin,
         stdout,
         job: _job,
-    } = launch_at(
-        program,
-        &arguments,
-        &environment(),
-        Stderr::Null,
-        confine,
-        level,
-    )
-    .map_err(|error| format!("{error:#}"))?;
+    } = launched.map_err(|error| format!("{error:#}"))?;
     drop(stdin);
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -339,17 +591,38 @@ fn selftest(program: &Path, confine: &Confine, level: u8) -> Result<String, Stri
         let _ = stdout.read_to_end(&mut bytes);
         let _ = sender.send(String::from_utf8_lossy(&bytes).into_owned());
     });
-    match receiver.recv_timeout(std::time::Duration::from_secs(20)) {
-        Ok(text) => {
-            let _ = child.wait();
-            Ok(text)
+    let result = match receiver.recv_timeout(std::time::Duration::from_secs(20)) {
+        Ok(output) => {
+            let exit = child
+                .wait()
+                .ok()
+                .and_then(|status| status.code())
+                .map(|code| code as u32);
+            Ok(SelfTestRun {
+                output,
+                exit,
+                stderr: String::new(),
+                contained: start.container && container_failure.is_none(),
+                container_failure,
+            })
         }
         Err(_) => {
             let _ = child.kill();
             let _ = child.wait();
             Err("it didn't finish in 20 seconds".to_owned())
         }
-    }
+    };
+    let tail = std::fs::read_to_string(&stderr_path)
+        .map(|text| {
+            let lines: Vec<&str> = text.lines().collect();
+            lines[lines.len().saturating_sub(5)..].join(" | ")
+        })
+        .unwrap_or_default();
+    let _ = std::fs::remove_file(&stderr_path);
+    result.map(|run| SelfTestRun {
+        stderr: tail,
+        ..run
+    })
 }
 
 /// The helper's environment: nothing of the parent's but what it needs.
@@ -361,11 +634,40 @@ pub fn environment() -> Vec<(OsString, OsString)> {
         pairs.push((OsString::from("YAPFAST_LOG"), level));
     }
     #[cfg(windows)]
-    if let Some(root) = std::env::var_os("SystemRoot") {
-        pairs.push((OsString::from("SystemRoot"), root));
+    for key in WINDOWS_ENVIRONMENT {
+        if let Some(value) = std::env::var_os(key) {
+            pairs.push((OsString::from(*key), value));
+        }
     }
     pairs
 }
+
+/// What a Windows helper is given of Yapfast's environment, besides the two
+/// above: where Windows and the person's profile are, nothing else (no token,
+/// no PATH). `SystemRoot` for Winsock and the loader. The profile folders for
+/// the AppContainer start: `CreateProcessW` points `TEMP`, `TMP`,
+/// `LOCALAPPDATA` and the like at the container's own folder, looking them up
+/// in the block it is given, and refuses a block without them with error 203
+/// ("the system could not find the environment option that was entered").
+/// They name folders the container can't open anyway.
+pub const WINDOWS_ENVIRONMENT: &[&str] = &[
+    "SystemRoot",
+    "SystemDrive",
+    "windir",
+    "ProgramData",
+    "ALLUSERSPROFILE",
+    "PUBLIC",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "TEMP",
+    "TMP",
+    "USERNAME",
+    "USERDOMAIN",
+    "COMPUTERNAME",
+];
 
 /// Starts `program` with `arguments` and exactly `environment`, its stdin and
 /// stdout as pipes, confined as this platform's parent can.
@@ -379,21 +681,30 @@ pub fn launch(
     stderr: Stderr,
     confine: &Confine,
 ) -> Result<Helper> {
-    launch_at(program, arguments, environment, stderr, confine, 0)
+    launch_at(
+        program,
+        arguments,
+        environment,
+        stderr,
+        confine,
+        START_PLAN[0],
+    )
 }
 
-/// [`launch`] at a start-up level: from 1 on, no AppContainer is tried, since
-/// the self-test found one that left the helper unable to read its store.
+/// [`launch`] as `start` says: in an AppContainer only when it says so (the
+/// self-test may have found one that left the helper unable to read its
+/// store), falling back to the ordinary start when the container can't be
+/// made.
 fn launch_at(
     program: &Path,
     arguments: &[OsString],
     environment: &[(OsString, OsString)],
     stderr: Stderr,
     confine: &Confine,
-    level: u8,
+    start: Start,
 ) -> Result<Helper> {
     #[cfg(windows)]
-    if level == 0 {
+    if start.container {
         match windows::launch(program, arguments, environment, &stderr, confine) {
             Ok(helper) => {
                 set_container_failure(None);
@@ -409,7 +720,7 @@ fn launch_at(
         }
     }
     #[cfg(not(windows))]
-    let _ = level;
+    let _ = start;
     plain(program, arguments, environment, stderr, confine)
 }
 
@@ -710,8 +1021,30 @@ mod tests {
         assert_eq!(keys[0], "RAYON_NUM_THREADS");
         for key in &keys {
             assert!(
-                ["RAYON_NUM_THREADS", "YAPFAST_LOG", "SystemRoot"].contains(key),
+                ["RAYON_NUM_THREADS", "YAPFAST_LOG"].contains(key)
+                    || (cfg!(windows) && WINDOWS_ENVIRONMENT.contains(key)),
                 "{key} leaked into the helper's environment"
+            );
+        }
+    }
+
+    #[test]
+    fn the_windows_environment_has_the_profile_folders_and_no_secrets() {
+        for key in [
+            "SystemRoot",
+            "USERPROFILE",
+            "LOCALAPPDATA",
+            "TEMP",
+            "TMP",
+            "APPDATA",
+        ] {
+            assert!(WINDOWS_ENVIRONMENT.contains(&key), "{key}");
+        }
+        for key in WINDOWS_ENVIRONMENT {
+            let upper = key.to_ascii_uppercase();
+            assert!(
+                !upper.contains("TOKEN") && !upper.contains("KEY") && upper != "PATH",
+                "{key}"
             );
         }
     }
@@ -747,5 +1080,141 @@ mod tests {
         assert!(status.success(), "{status:?}");
         drop(helper.stdin);
         drop(helper.stdout);
+    }
+
+    #[test]
+    fn the_self_test_tries_the_appcontainer_first_then_ever_lighter_starts() {
+        assert_eq!(
+            START_PLAN[0],
+            Start {
+                container: true,
+                level: 0
+            }
+        );
+        // Without the container, the token steps still come before nothing.
+        assert_eq!(
+            START_PLAN[1..],
+            [
+                Start {
+                    container: false,
+                    level: 0
+                },
+                Start {
+                    container: false,
+                    level: 1
+                },
+                Start {
+                    container: false,
+                    level: 2
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn each_start_says_plainly_what_the_helper_got() {
+        assert!(
+            START_PLAN[0]
+                .describe()
+                .contains("in an AppContainer and a job")
+        );
+        // Level 0 outside the container says what the helper tries, never
+        // that Low integrity is on: the probe may leave it off.
+        assert!(START_PLAN[1].describe().contains("outside an AppContainer"));
+        assert!(START_PLAN[1].describe().contains("trying Low integrity"));
+        assert!(!START_PLAN[1].describe().contains("at Low integrity"));
+        assert!(START_PLAN[2].describe().contains("privileges kept"));
+        assert!(START_PLAN[3].describe().contains("job only"));
+        let texts: Vec<&str> = START_PLAN.iter().map(|start| start.describe()).collect();
+        for (index, text) in texts.iter().enumerate() {
+            assert!(!texts[..index].contains(text), "{text} said twice");
+        }
+    }
+
+    #[test]
+    fn an_appcontainer_start_writes_a_cache_of_its_own() {
+        let base = Confine {
+            store: PathBuf::from("data").join("store"),
+            cache: PathBuf::from("data").join("cache"),
+            memory_bytes: 7,
+        };
+        let contained = confine_for(&base, START_PLAN[0]);
+        assert_eq!(contained.cache, base.cache.join("appcontainer"));
+        assert_eq!(contained.store, base.store);
+        for start in &START_PLAN[1..] {
+            assert_eq!(confine_for(&base, *start), base);
+        }
+    }
+
+    #[test]
+    fn a_container_that_died_at_start_says_so_with_its_exit_code() {
+        // Round 3 on Windows 10: the container was made, the helper died in
+        // DLL start-up and printed nothing.
+        let run = SelfTestRun {
+            output: String::new(),
+            exit: Some(0xC000_0142),
+            stderr: String::new(),
+            contained: true,
+            container_failure: None,
+        };
+        assert!(!run.read_store());
+        let line = failed_start_line("level 0 in an AppContainer", &run);
+        assert!(
+            line.starts_with(
+                "level 0 in an AppContainer: the helper ended before it reported anything"
+            ),
+            "{line}"
+        );
+        assert!(line.contains("0xC0000142"), "{line}");
+        assert!(line.contains("STATUS_DLL_INIT_FAILED"), "{line}");
+        assert!(!line.contains("could not be made"), "{line}");
+        assert!(!line.contains("could not read the plugin store"), "{line}");
+    }
+
+    #[test]
+    fn a_container_not_made_names_why_and_what_ran_instead() {
+        let run = SelfTestRun {
+            output: "applied=job\nstore=ERR Access is denied.".to_owned(),
+            exit: Some(0),
+            stderr: "a warning".to_owned(),
+            contained: false,
+            container_failure: Some("error 203".to_owned()),
+        };
+        let line = failed_start_line("level 0 in an AppContainer", &run);
+        assert!(line.contains("could not be made (error 203)"), "{line}");
+        assert!(line.contains("ran without one"), "{line}");
+        assert!(line.contains("could not read the plugin store"), "{line}");
+        assert!(line.contains("store=ERR Access is denied."), "{line}");
+        assert!(line.contains("its last error output: a warning"), "{line}");
+    }
+
+    #[test]
+    fn an_unknown_exit_code_is_still_written_out() {
+        let run = SelfTestRun {
+            exit: Some(7),
+            ..SelfTestRun::default()
+        };
+        let line = failed_start_line("level 1 without an AppContainer", &run);
+        assert!(line.contains("exit code 0x00000007)"), "{line}");
+        assert_eq!(exit_meaning(7), "");
+        assert!(
+            SelfTestRun {
+                output: "applied=\nstore=ok\n".to_owned(),
+                ..SelfTestRun::default()
+            }
+            .read_store()
+        );
+    }
+
+    #[test]
+    fn a_self_test_in_a_container_is_told_by_its_applied_line() {
+        assert!(ran_in_container(
+            "applied=job,one process,token: integrity 0x1000, appcontainer true,appcontainer,no child processes\nstore=ok"
+        ));
+        // The token summary's words are not the part's name.
+        assert!(!ran_in_container(
+            "applied=job,token: integrity 0x2000, appcontainer false,low integrity\nmissing=the helper runs outside an AppContainer\nstore=ok"
+        ));
+        assert!(!ran_in_container("store=ok"));
     }
 }

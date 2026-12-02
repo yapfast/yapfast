@@ -275,22 +275,41 @@ calling process. `yapfast-plugins`' `spawn` starts the helper created
 suspended, puts it in its walls, then resumes it:
 
 - An **AppContainer** token (profile `Yapfast.PluginHelper`, one per Windows
-  user). The token reaches only objects whose ACL names its SID: the parent
-  grants the helper's own folder (read, execute), the store (read) and the
-  cache (read, write, delete; also labelled Low so the Low-integrity token may
-  write it). The user's profile, Yapfast's token file and the rest of its data
+  user). The token reaches only objects whose ACL names its SID or ALL
+  APPLICATION PACKAGES: the parent grants the helper's own folder (read,
+  execute) and the store (read) to ALL APPLICATION PACKAGES, and the
+  container's own cache, `plugins/cache/appcontainer` (read, write, delete;
+  also labelled Low so the Low-integrity token may write it), to the helper's
+  package alone. An ACE for one specific package SID makes a file unreadable
+  to a plain Low token (seen on Windows 10 22H2), so nothing a helper outside
+  the container reads carries one, and a cache every AppContainer app could
+  write would let one plant compiled code. The store and the cache get
+  Yapfast's own protected DACL (the person, SYSTEM, Administrators, and the
+  grant), so ACEs the folders above hold (another app's package SID) don't
+  reach them. The label is Yapfast's to put on, at Medium, before the helper
+  starts: a Low process can't label anything, and labelling an existing folder
+  takes `WRITE_OWNER`, which a folder under `C:\` doesn't give a person who
+  isn't elevated (Authenticated Users have Modify there). So a missing cache
+  is made with the label in its security descriptor (no `WRITE_OWNER` needed
+  for a label no higher than the maker's), one labelled already is left
+  alone, and one that can't be labelled in place is moved aside, made again
+  with the label and the old one deleted (it only holds compiled modules). The user's profile, Yapfast's token file and the rest of its data
   are unreadable. No network capability is given, so every socket is refused,
   loopback included.
 - A **job object** with `KILL_ON_JOB_CLOSE` (Yapfast's handle is the helper's
   lease; a Yapfast that crashes takes its helper with it), one active process,
   `DIE_ON_UNHANDLED_EXCEPTION` (no error dialog holding a dead helper open),
-  every UI restriction, and `JOB_MEMORY`: a commit limit of the plugin budget
+  the eight classic UI restrictions (Windows 10 refuses the newer IME and
+  injection bits, error 87), and `JOB_MEMORY`: a commit limit of the plugin budget
   plus 256 MiB for the helper's own code and runtime, moved when the budget
   setting changes. Past it an allocation fails and the helper aborts, which the
   parent treats as any crash (back off, restart, three in a minute and plugins
   go off).
 - The helper then does to itself what a process can: **Low integrity** when the
-  token isn't an AppContainer's already, every **privilege removed**, and the
+  token isn't an AppContainer's already, every **privilege removed** but bypass
+  traverse checking (`SeChangeNotifyPrivilege`, which Chromium keeps too:
+  without it every folder of a path is checked for the traverse right and the
+  store can't be reached, error 5 even for the file's own security), and the
   **mitigation policies** no child process, no extension points, system and
   Microsoft-signed images only, and no win32k system calls. Dynamic code (ACG)
   stays off: Cranelift writes the code wasmtime runs.
@@ -298,6 +317,21 @@ suspended, puts it in its walls, then resumes it:
   person can't change), the helper is started the ordinary way and still put
   in the job after the fact; its first milliseconds run its own code, before
   any frame and so before any guest.
+- The helper loads no window code at start: `shell32`, `ole32` (which wasmtime's
+  cache links for a default folder the helper never asks for), `crypt32` and
+  `userenv` are delay-loaded (`crates/yapfast-plugin-host/build.rs`), as
+  Chromium does in its sandboxed processes. Loaded at start, shell32 brings
+  user32, whose start-up needs a window station and desktop; in the
+  AppContainer and the job that fails and the helper dies with 0xC0000142.
+- Before the real start, a start-up self-test runs the helper's `selftest` in
+  each way of starting it, strongest first, and keeps the first that still
+  reads the plugin store: in the AppContainer; without it at Low integrity
+  with privileges removed; without it keeping its token; the job alone. The
+  Sandbox check says which one ran (`started:`), the four walls as yes or no
+  (`in short:`), what became of the cache's label (`cache:`), and why each
+  stronger start was passed over: the AppContainer not made (and why), the
+  helper ending before it reported (its exit code, named), or the store
+  unreadable (what the helper said).
 
 What is on travels in `Ready` as `sandbox: { applied, missing }`. On Windows the
 helper reads the job and the token back from the kernel for it, so the report
@@ -307,7 +341,13 @@ says the OS sandbox is unavailable. `yapfast-plugins sandbox-check STORE CACHE
 OUTSIDE` applies the helper's own part of the sandbox and prints what the
 process can still reach; the tests run it, on Windows through the parent's
 launch too (`yapfast-plugins`' `tests/sandbox_windows.rs`, with
-`YAPFAST_PLUGINS` naming the built helper). macOS isn't supported.
+`YAPFAST_PLUGINS` naming the built helper; the cases with the data folder
+directly under `C:\` are `--ignored`). On Windows `yapfast-plugins
+sandbox-diag STORE CACHE` changes nothing and prints the token, the folders'
+security, whether this token could label the cache, and whether the store
+reads with each token step tried on a copy; `tests/sandbox_check_text.rs`
+(`--ignored`, `YAPFAST_TEST_DATA_DIR`) prints the Sandbox check text for a
+real start without the app. macOS isn't supported.
 
 ## The compile cache
 

@@ -3207,6 +3207,26 @@ mod tests {
     /// rather than at the speakers.
     #[test]
     fn a_sound_that_isnt_one_is_refused_and_so_is_silence_spoken() {
+        // The refusal is in the log too, with whose sound it was and why.
+        #[derive(Clone, Default)]
+        struct Logged(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+        impl std::io::Write for Logged {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let logged = Logged::default();
+        let writer = logged.clone();
+        let logger = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        let _logging = tracing::subscriber::set_default(logger);
+
         let mut app = connected();
         let (effects, answer) = app.plugins_call(
             &plugin(),
@@ -3217,6 +3237,10 @@ mod tests {
         );
         assert!(effects.is_empty());
         assert!(matches!(answer, HostReturn::Error { .. }));
+        let log = String::from_utf8(logged.0.lock().unwrap().clone()).unwrap();
+        assert!(log.contains("WARN"), "{log}");
+        assert!(log.contains("a plugin's sound was refused"), "{log}");
+        assert!(log.contains(plugin().as_str()), "{log}");
 
         let (_, answer) = app.plugins_call(
             &plugin(),

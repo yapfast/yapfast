@@ -47,3 +47,7 @@ base64 = "0.22"
 # with inherited pipes. The same version and crate the app already builds with.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Threading"] }
+
+[dev-dependencies]
+# A test reads what a refusal writes to the log.
+tracing-subscriber.workspace = true

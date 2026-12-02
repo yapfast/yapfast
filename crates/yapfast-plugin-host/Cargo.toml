@@ -45,7 +45,7 @@ libc = "0.2.189"
 # memories (runtime/memory.rs); a thread's own clock (scheduler.rs). The same
 # version and crate the app already builds with.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 # The memories each plugin's instances are made in, counted (runtime/memory.rs).
 # The same wasmtime Extism is built on: its `Config` is the one Extism takes.
