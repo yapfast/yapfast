@@ -1,8 +1,9 @@
 //! The client's own widgets: pictures drawn one to one (still and moving),
 //! a virtualized list's rows kept by key, a member row with its nameplate
-//! behind it, overlays placed in the window, a long body folded, a colour
-//! pad, and the widgets around one child (a layer of its own, the
-//! timeline's presses, drags, the wheel with Ctrl, autoscroll).
+//! behind it and its name before its badges, overlays placed in the
+//! window, a long body folded, a colour pad, and the widgets around one
+//! child (a layer of its own, the timeline's presses, drags, the wheel with
+//! Ctrl, autoscroll).
 //!
 //! Those around one child are each a [`Wrap`] with its [`Hooks`]: the
 //! child gets everything the hooks don't change, `overlay()` included,
@@ -109,6 +110,7 @@ mod glass;
 mod layers;
 mod live;
 pub mod motion;
+mod name_line;
 mod picture;
 mod pointer;
 mod rows;
@@ -125,6 +127,7 @@ pub use self::{
     glass::{BlurredWindow, GlassLook, Pane, draw_glass, pane_radii},
     layers::*,
     live::*,
+    name_line::*,
     picture::*,
     pointer::*,
     rows::*,
