@@ -2,8 +2,8 @@
 #include "video_hevc.h"
 #include <VideoToolbox/VideoToolbox.h>
 #include <libyuv/planar_functions.h>
-#include <pthread.h>
 #include <stdlib.h>
+#include <string.h>
 
 enum { MAX_SIDE = 8192, MAX_PACKET = 64 * 1024 * 1024, PICTURES = 16 };
 
@@ -15,11 +15,12 @@ struct picture {
 struct yapfast_file_hevc {
     CMVideoFormatDescriptionRef format;
     VTDecompressionSessionRef session;
-    pthread_mutex_t lock;
     struct picture queue[PICTURES];
-    unsigned first, count;
+    unsigned count;
+    int64_t decoded_through;
     int timescale;
     int failed;
+    int ended;
     CVPixelBufferRef current;
     uint8_t* chroma;
     size_t capacity;
@@ -33,17 +34,19 @@ static void output(void* context, void* frame, OSStatus status, VTDecodeInfoFlag
     struct yapfast_file_hevc* decoder = context;
     if (status || !image)
         return;
-    pthread_mutex_lock(&decoder->lock);
     if (decoder->count == PICTURES) {
         decoder->failed = 1;
-    } else {
-        unsigned next = (decoder->first + decoder->count++) % PICTURES;
-        decoder->queue[next] = (struct picture){
-            CVPixelBufferRetain(image),
-            CMTIME_IS_NUMERIC(pts) ? CMTimeConvertScale(pts, decoder->timescale, kCMTimeRoundingMethod_Default).value
-                                   : INT64_MIN};
+        return;
     }
-    pthread_mutex_unlock(&decoder->lock);
+    int64_t timestamp = CMTIME_IS_NUMERIC(pts)
+                            ? CMTimeConvertScale(pts, decoder->timescale, kCMTimeRoundingMethod_Default).value
+                            : INT64_MIN;
+    unsigned next = decoder->count++;
+    while (next > 0 && decoder->queue[next - 1].pts > timestamp) {
+        decoder->queue[next] = decoder->queue[next - 1];
+        --next;
+    }
+    decoder->queue[next] = (struct picture){CVPixelBufferRetain(image), timestamp};
 }
 
 static void release_frame(struct yapfast_file_hevc* decoder) {
@@ -56,15 +59,15 @@ static void release_frame(struct yapfast_file_hevc* decoder) {
 
 void yapfast_file_hevc_flush(struct yapfast_file_hevc* decoder) {
     if (decoder->session) {
-        VTDecompressionSessionWaitForAsynchronousFrames(decoder->session);
         VTDecompressionSessionInvalidate(decoder->session);
         CFRelease(decoder->session);
         decoder->session = NULL;
     }
     for (unsigned i = 0; i < decoder->count; ++i)
-        CVPixelBufferRelease(decoder->queue[(decoder->first + i) % PICTURES].buffer);
-    decoder->first = decoder->count = 0;
-    decoder->failed = 0;
+        CVPixelBufferRelease(decoder->queue[i].buffer);
+    decoder->count = 0;
+    decoder->decoded_through = INT64_MIN;
+    decoder->failed = decoder->ended = 0;
     release_frame(decoder);
 }
 
@@ -73,7 +76,6 @@ void yapfast_file_hevc_free(struct yapfast_file_hevc* decoder) {
         return;
     yapfast_file_hevc_flush(decoder);
     CFRelease(decoder->format);
-    pthread_mutex_destroy(&decoder->lock);
     free(decoder->chroma);
     free(decoder);
 }
@@ -107,12 +109,12 @@ struct yapfast_file_hevc* yapfast_file_vt_new(int hevc, int width, int height, c
     if (status)
         return NULL;
     struct yapfast_file_hevc* decoder = calloc(1, sizeof *decoder);
-    if (!decoder || pthread_mutex_init(&decoder->lock, NULL)) {
-        free(decoder);
+    if (!decoder) {
         CFRelease(format);
         return NULL;
     }
     decoder->format = format;
+    decoder->decoded_through = INT64_MIN;
     decoder->timescale = timescale;
     return decoder;
 }
@@ -143,12 +145,8 @@ static CMTime media_time(int64_t ticks, int timescale) {
 int yapfast_file_hevc_send(struct yapfast_file_hevc* decoder, const uint8_t* data, int size, int64_t pts, int64_t dts,
                            int64_t duration) {
     if (!data) {
-        if (!decoder->session)
-            return 0;
-        return VTDecompressionSessionFinishDelayedFrames(decoder->session) ||
-                       VTDecompressionSessionWaitForAsynchronousFrames(decoder->session)
-                   ? -1
-                   : 0;
+        decoder->ended = 1;
+        return 0;
     }
     if (size <= 0 || size > MAX_PACKET)
         return -1;
@@ -169,24 +167,27 @@ int yapfast_file_hevc_send(struct yapfast_file_hevc* decoder, const uint8_t* dat
     CFRelease(block);
     if (status)
         return -1;
-    status = VTDecompressionSessionDecodeFrame(decoder->session, sample, kVTDecodeFrame_EnableTemporalProcessing, NULL,
-                                               NULL);
+    /* Zero flags complete the output callback before returning. */
+    status = VTDecompressionSessionDecodeFrame(decoder->session, sample, 0, NULL, NULL);
     CFRelease(sample);
+    if (dts != INT64_MIN)
+        decoder->decoded_through = dts;
     return status && status != kVTVideoDecoderBadDataErr ? -1 : 0;
 }
 
 int yapfast_file_hevc_receive(struct yapfast_file_hevc* decoder, struct yapfast_hevc_frame* frame) {
     release_frame(decoder);
-    pthread_mutex_lock(&decoder->lock);
-    if (!decoder->count || decoder->failed) {
-        int result = decoder->failed ? -1 : 0;
-        pthread_mutex_unlock(&decoder->lock);
-        return result;
-    }
-    struct picture picture = decoder->queue[decoder->first];
-    decoder->first = (decoder->first + 1) % PICTURES;
-    --decoder->count;
-    pthread_mutex_unlock(&decoder->lock);
+    if (decoder->failed)
+        return -1;
+    if (!decoder->count)
+        return 0;
+    struct picture picture = decoder->queue[0];
+    /* MOV demuxing provides decode times no later than presentation times.
+     * Hold later pictures until earlier ones can no longer arrive. Bound the
+     * lookahead for streams without usable decode times. */
+    if (!decoder->ended && decoder->count < PICTURES && picture.pts > decoder->decoded_through)
+        return 0;
+    memmove(decoder->queue, decoder->queue + 1, --decoder->count * sizeof picture);
     CVPixelBufferRef pixel = picture.buffer;
     size_t w = CVPixelBufferGetWidth(pixel), h = CVPixelBufferGetHeight(pixel);
     if (!w || !h || w > MAX_SIDE || h > MAX_SIDE || CVPixelBufferGetPlaneCount(pixel) != 2 ||
