@@ -132,6 +132,22 @@ impl FromStr for FluxerInstanceKey {
     }
 }
 
+/// Whether an id is a UUID, as the newer accounts are named.
+///
+/// A UUID has no meaning beyond its spelling, so nothing about it is checked
+/// here: Fluxer issues the name, and all Yapfast does with it is store it and
+/// ask for it back.
+fn is_uuid(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    if bytes.len() != 36 {
+        return false;
+    }
+    bytes.iter().enumerate().all(|(at, byte)| match at {
+        8 | 13 | 18 | 23 => *byte == b'-',
+        _ => byte.is_ascii_hexdigit(),
+    })
+}
+
 /// A Fluxer user, which Fluxer numbers as a decimal snowflake.
 ///
 /// The digits are kept as they came, and compared as the number they spell, so
@@ -140,22 +156,30 @@ impl FromStr for FluxerInstanceKey {
 pub struct FluxerUserId(String);
 
 impl FluxerUserId {
-    /// Reads a snowflake, refusing anything Fluxer could not have issued.
+    /// Reads an id, refusing anything Fluxer could not have issued.
+    ///
+    /// Fluxer numbers a user twice over: its own instance issues a snowflake, a
+    /// decimal that has to fit an `i64`, and one that has moved to the newer
+    /// accounts names them with a UUID instead. Both are ids here; which one an
+    /// instance uses is its own business, and a room or a stored account is
+    /// keyed by whichever it sent.
     pub fn parse(text: &str) -> Result<Self, Error> {
-        let digits = text.trim();
-        if digits.is_empty() {
+        let id = text.trim();
+        if id.is_empty() {
             return Err(Error::validation("the user id is empty"));
         }
-        if digits.len() > 1 && digits.starts_with('0') {
+        if is_uuid(id) {
+            return Ok(Self(id.to_ascii_lowercase()));
+        }
+        if id.len() > 1 && id.starts_with('0') {
             return Err(Error::validation("the user id has a leading zero"));
         }
-        if !digits.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(Error::validation("the user id is not a number"));
+        if !id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(Error::validation("the user id is not an id"));
         }
-        digits
-            .parse::<i64>()
+        id.parse::<i64>()
             .map_err(|_| Error::validation("the user id is larger than i64::MAX"))?;
-        Ok(Self(digits.to_owned()))
+        Ok(Self(id.to_owned()))
     }
 
     /// The snowflake's digits.
@@ -352,6 +376,22 @@ mod tests {
     fn a_non_digit_is_refused() {
         assert!(FluxerUserId::parse("123a").is_err());
         assert!(FluxerUserId::parse("-1").is_err());
+        // Almost a UUID is not one, and is not a snowflake either.
+        assert!(FluxerUserId::parse("123e4567-e89b-12d3-a456-42661417400").is_err());
+        assert!(FluxerUserId::parse("123e4567xe89b-12d3-a456-426614174000").is_err());
+    }
+
+    #[test]
+    fn a_uuid_names_a_user_too() {
+        // An instance that numbers its accounts with UUIDs: the spritzig one
+        // this was reported against does, and nothing about it is a number.
+        let id = FluxerUserId::parse("4F1E7F5C-2D3A-4B8E-9C7A-1B2C3D4E5F60").expect("a uuid");
+        assert_eq!(id.as_str(), "4f1e7f5c-2d3a-4b8e-9c7a-1b2c3d4e5f60");
+        // Its order is its spelling's, which only has to hold still.
+        assert!(
+            FluxerUserId::parse("4f1e7f5c-2d3a-4b8e-9c7a-1b2c3d4e5f60").unwrap()
+                < FluxerUserId::parse("5f1e7f5c-2d3a-4b8e-9c7a-1b2c3d4e5f60").unwrap()
+        );
     }
 
     #[test]

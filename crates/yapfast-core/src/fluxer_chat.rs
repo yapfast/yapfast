@@ -849,23 +849,36 @@ impl Chat {
     ) -> FluxerEvent {
         let origin = signed_in.origin.clone();
         let name = signed_in.name.clone();
-        let Some(key) = self
+        let key = self
             .sign_ins
             .get(&account)
-            .and_then(|sign_in| sign_in.key(account.into(), &signed_in.user))
-        else {
-            self.sign_ins.remove(&account);
-            return FluxerEvent::Refused {
-                origin: Some(origin),
-                reason: "the instance named an account Yapfast cannot store".to_owned(),
-            };
+            .map(|sign_in| sign_in.key(account.into(), &signed_in.user));
+        let key = match key {
+            Some(Ok(key)) => key,
+            Some(Err(error)) => {
+                self.sign_ins.remove(&account);
+                return FluxerEvent::Refused {
+                    origin: Some(origin),
+                    reason: error.to_string(),
+                };
+            }
+            // The sign-in was taken out from under this: nothing to store it
+            // against, and nothing to say but that.
+            None => {
+                return FluxerEvent::Refused {
+                    origin: Some(origin),
+                    reason: "that sign-in has already finished".to_owned(),
+                };
+            }
         };
         let kept = crate::fluxer_store::Kept {
             account: key.account.into(),
             instance: crate::fluxer::InstanceKey::parse(&origin)
                 .unwrap_or_else(|_| crate::fluxer::InstanceKey::of(&origin)),
+            // The instance's own name for the account, read back the same way
+            // it was read when it was stored.
             user: crate::fluxer::UserId::parse(key.user.as_str())
-                .unwrap_or_else(|_| crate::fluxer::UserId::parse("0").expect("a snowflake")),
+                .unwrap_or_else(|_| crate::fluxer::UserId::parse("0").expect("a user id")),
             origin: origin.clone(),
             name: name.clone(),
         };

@@ -339,12 +339,19 @@ impl SignIn {
     }
 
     /// The key an account signed in to this instance is stored under.
-    #[must_use]
-    pub fn key(&self, account: FluxerAccountId, user: &str) -> Option<FluxerAccountKey> {
-        Some(FluxerAccountKey::new(
+    ///
+    /// A user id this build cannot read is the one thing that stops a good
+    /// session being kept, so the id itself comes back with the refusal: an
+    /// instance that names its users some other way says which name.
+    pub fn key(&self, account: FluxerAccountId, user: &str) -> Result<FluxerAccountKey, Error> {
+        Ok(FluxerAccountKey::new(
             account,
             self.origin.key(),
-            FluxerUserId::parse(user).ok()?,
+            FluxerUserId::parse(user).map_err(|_| {
+                Error::validation(format!(
+                    "the instance named this account {user:?}, which is not a user id"
+                ))
+            })?,
         ))
     }
 }

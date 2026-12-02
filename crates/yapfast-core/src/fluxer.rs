@@ -150,9 +150,16 @@ impl fmt::Debug for InstanceKey {
 pub struct UserId(String);
 
 impl UserId {
-    /// Reads a snowflake, refusing what Fluxer could not have issued.
+    /// Reads an id, refusing what Fluxer could not have issued.
+    ///
+    /// A snowflake is the usual one. An instance that numbers its accounts with
+    /// UUIDs instead -- which the newer ones do -- is read the same way, and the
+    /// spelling is what is kept, so a room opens the same on either.
     pub fn parse(text: &str) -> Result<Self, Error> {
         let digits = text.trim();
+        if is_uuid(digits) {
+            return Ok(Self(digits.to_ascii_lowercase()));
+        }
         if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
             return Err(Error::User(text.to_owned()));
         }
@@ -266,6 +273,19 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+/// Whether an id is a UUID, as the newer Fluxer accounts are named.
+#[must_use]
+pub fn is_uuid(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    if bytes.len() != 36 {
+        return false;
+    }
+    bytes.iter().enumerate().all(|(at, byte)| match at {
+        8 | 13 | 18 | 23 => *byte == b'-',
+        _ => byte.is_ascii_hexdigit(),
+    })
+}
 
 /// Whether an id is a Fluxer room's, without reading all of it.
 #[must_use]
@@ -549,6 +569,25 @@ mod tests {
             assert!(UserId::parse(bad).is_err(), "{bad:?}");
         }
         assert_eq!(UserId::parse("0").unwrap().as_str(), "0");
+        // An instance that names its users with UUIDs is read too, so its rooms
+        // and its stored account parse.
+        let uuid = UserId::parse("4F1E7F5C-2D3A-4B8E-9C7A-1B2C3D4E5F60").expect("a uuid");
+        assert_eq!(uuid.as_str(), "4f1e7f5c-2d3a-4b8e-9c7a-1b2c3d4e5f60");
+        assert_eq!(
+            format!("f:4f1e7f5c-2d3a-4b8e-9c7a-1b2c3d4e5f60:dm:{uuid}")
+                .parse::<RoomId>()
+                .unwrap(),
+            RoomId::Direct {
+                account: "4f1e7f5c-2d3a-4b8e-9c7a-1b2c3d4e5f60".parse().unwrap(),
+                channel: UserId::parse("4F1E7F5C-2D3A-4B8E-9C7A-1B2C3D4E5F60").unwrap(),
+            }
+        );
+        for bad in [
+            "4f1e7f5c2d3a4b8e9c7a1b2c3d4e5f60",
+            "4f1e7f5c-2d3a-4b8e-9c7a",
+        ] {
+            assert!(UserId::parse(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]
