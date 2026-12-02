@@ -183,6 +183,9 @@ pub struct Layout {
     pub plugin_column_width: f32,
     /// How wide the thread beside the channel was dragged.
     pub aside_width: Option<f32>,
+    /// How wide a room in split view (`ui.open_beside`) was dragged, apart
+    /// from the thread's; none is half the room beside the sidebar.
+    pub split_width: Option<f32>,
     /// How wide the picture in the window's corner was dragged: the stream
     /// watched, this account's screen or a camera.
     pub corner_width: Option<f32>,

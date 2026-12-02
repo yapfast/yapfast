@@ -946,6 +946,7 @@ pub fn buttons<'a>(ctx: Ctx<'a>, slot: Slot, subject: &'a str) -> Option<Element
         Slot::Composer => 6,
         Slot::HoverBar => 0,
         Slot::CallActions => 12,
+        Slot::AsideHeader => 8,
         _ => 4,
     };
     let mut buttons = row![].spacing(gap).align_y(Alignment::Center);

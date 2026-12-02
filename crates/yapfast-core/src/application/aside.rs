@@ -211,7 +211,11 @@ impl Application {
         {
             return Ok(vec![]);
         }
-        if self.state.selected.is_none() {
+        // Beside a conversation, a call or the friends list, as the owner's
+        // split view is.
+        let friends =
+            self.state.navigation == Navigation::DirectMessages && self.state.dm_screen.is_some();
+        if self.state.selected.is_none() && !friends {
             return Err("nothing is open to show it beside".to_owned());
         }
         if !self.state.can_show_beside(&room) {

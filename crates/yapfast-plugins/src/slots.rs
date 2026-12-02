@@ -79,10 +79,14 @@ pub enum Slot {
     /// `ui.set_column`: folders, servers and the plugin's own tiles, drawn
     /// as the rail's. One plugin's at a time.
     Column,
+    /// Icon buttons in the head of the pane beside the conversation while it
+    /// shows a room in split view (`ui.open_beside`), before its More: Swap
+    /// sides, say. Their presses come from this slot, about that room.
+    AsideHeader,
 }
 
 impl Slot {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::Banner,
         Self::Toast,
         Self::Composer,
@@ -106,6 +110,7 @@ impl Slot {
         Self::FriendsAdd,
         Self::Tabs,
         Self::Column,
+        Self::AsideHeader,
     ];
 
     /// Its name, as a plugin and its input name it.
@@ -134,6 +139,7 @@ impl Slot {
             Self::FriendsAdd => "friends.add",
             Self::Tabs => "tabs",
             Self::Column => "rail.column",
+            Self::AsideHeader => "aside.header",
         }
     }
 
@@ -188,6 +194,7 @@ impl Slot {
                 | Self::MenuUser
                 | Self::VoicePanel
                 | Self::CallActions
+                | Self::AsideHeader
         )
     }
 
@@ -226,6 +233,9 @@ impl Slot {
             Self::Dialog => 3,
             Self::Banner | Self::ProfileBadges | Self::ProfileSection | Self::FriendsAdd => 4,
             Self::HoverBar | Self::CallActions | Self::AccountPanel => 2,
+            // The pane's head has room for two plugins' buttons beside its
+            // name and its own three.
+            Self::AsideHeader => 2,
             Self::PickerTab => 4,
             // One page per plugin, which only its own page shows.
             Self::SettingsPage => usize::MAX,

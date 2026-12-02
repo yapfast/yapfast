@@ -306,20 +306,39 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             app.client.dispatch(Action::Jump(item));
             app.sync()
         }
+        // A room in split view keeps a width of its own, apart from the
+        // thread's.
         Event::Resize(by) => {
             let from = *app.aside_drag.get_or_insert(aside_width(app));
-            app.layout.aside_width = Some(aside_room(app, from - by));
+            let width = Some(aside_room(app, from - by));
+            if splits(app) {
+                app.layout.split_width = width;
+            } else {
+                app.layout.aside_width = width;
+            }
             Task::none()
         }
         Event::Resized => {
             app.aside_drag = None;
-            crate::layout::store(app.client.root(), "aside_width", aside_width(app));
+            let key = if splits(app) {
+                "split_width"
+            } else {
+                "aside_width"
+            };
+            crate::layout::store(app.client.root(), key, aside_width(app));
             Task::none()
         }
+        // Split view goes back to half the room beside the sidebar, the
+        // thread to its own width.
         Event::ResetWidth => {
             app.aside_drag = None;
-            app.layout.aside_width = Some(WIDTH);
-            crate::layout::store(app.client.root(), "aside_width", WIDTH);
+            if splits(app) {
+                app.layout.split_width = None;
+                crate::layout::store(app.client.root(), "split_width", None::<f32>);
+            } else {
+                app.layout.aside_width = Some(WIDTH);
+                crate::layout::store(app.client.root(), "aside_width", WIDTH);
+            }
             Task::none()
         }
     }
@@ -644,9 +663,24 @@ pub fn aside_shown(app: &App) -> bool {
         && !crate::search::search_shown(app)
 }
 
-/// The panel's width, as dragged and kept.
+/// The panel's width, as dragged and kept: a room in split view's apart
+/// from the thread's, at first half the room beside the sidebar.
 pub fn aside_width(app: &App) -> f32 {
+    if splits(app) {
+        let half = (app.window.width - crate::conversation::chat_left(app)) / 2.0;
+        return aside_room(app, app.layout.split_width.unwrap_or(half));
+    }
     aside_room(app, app.layout.aside_width.unwrap_or(WIDTH))
+}
+
+/// The panel shows a room in split view (`ui.open_beside`), which stays
+/// beside other rooms, the friends list and a call.
+pub fn splits(app: &App) -> bool {
+    app.client
+        .state()
+        .aside
+        .as_ref()
+        .is_some_and(|aside| aside.split)
 }
 
 /// The dim under the question before leaving.
@@ -869,7 +903,7 @@ pub fn aside_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> 
         _ => Icon::Thread,
     };
     let close = if split { "Close" } else { "Close thread" };
-    let head = row![
+    let mut head = row![
         ctx.look.glyph(icon, 18, theme.muted),
         container(
             elide(theme.heading(aside.name.as_str()).into_owned())
@@ -878,26 +912,48 @@ pub fn aside_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> 
                 .color(theme.text),
         )
         .width(Length::Fill),
+    ];
+    // A plugin's buttons for the room in split view (`aside.header`), before
+    // the pane's own, as the owner's split view has Swap sides there.
+    if split && let Some(buttons) = header_buttons(ctx, &aside.room) {
+        head = head.push(buttons);
+    }
+    let head = head.extend([
         ctx.look
             .icon_button(Icon::Ellipsis, "More", Message::Thread(Event::More))
-            .below(),
+            .below()
+            .into(),
         ctx.look
             .icon_button(
                 Icon::Maximize,
                 "Open in full view",
-                Message::Thread(Event::Expand)
+                Message::Thread(Event::Expand),
             )
-            .below(),
+            .below()
+            .into(),
         ctx.look
             .icon_button(Icon::X, close, Message::Thread(Event::Close))
-            .below(),
-    ];
+            .below()
+            .into(),
+    ]);
     let body = column![
         panel_head(ctx, head),
         aside_list(ctx, aside),
         aside_composer(ctx, aside),
     ];
     Some(panel(ctx, body.into()))
+}
+
+/// The buttons plugins put in the head of a room in split view
+/// (`aside.header`), about that room.
+#[cfg(feature = "plugins")]
+fn header_buttons<'a>(ctx: crate::ctx::Ctx<'a>, room: &'a str) -> Option<Element<'a, Message>> {
+    crate::plugin_slots::buttons(ctx, yapfast_core::plugins::slots::Slot::AsideHeader, room)
+}
+
+#[cfg(not(feature = "plugins"))]
+fn header_buttons<'a>(_: crate::ctx::Ctx<'a>, _: &'a str) -> Option<Element<'a, Message>> {
+    None
 }
 
 /// The panel's frame: the edge on its left, its ground.

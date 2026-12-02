@@ -495,6 +495,7 @@ pub fn draw_inline<'a, M: Clone + 'a>(
         Slot::Composer => 6,
         Slot::HoverBar => 0,
         Slot::CallActions => 12,
+        Slot::AsideHeader => 8,
         _ => 4,
     };
     let mut cells = row![].spacing(gap).align_y(Alignment::Center);
@@ -583,6 +584,7 @@ pub fn kit_icon(name: &str) -> Option<crate::icons::Icon> {
         "id" => Icon::Id,
         "external" => Icon::Link,
         "chain" => Icon::Chain,
+        "arrows-left-right" => Icon::ArrowsLeftRight,
         _ => return None,
     })
 }
@@ -762,18 +764,20 @@ fn cell_body<'a, M: Clone + 'a>(
             None => match paint.slot {
                 // Among icon buttons, words are a ghost button as tall as
                 // they are, never a filled box.
-                Slot::Composer | Slot::HoverBar | Slot::CallActions => container(
-                    controls::action(
-                        theme,
-                        cell.text.clone(),
-                        ActionKind::Ghost,
-                        cell.enabled.then(|| set(cell.id.clone())),
+                Slot::Composer | Slot::HoverBar | Slot::CallActions | Slot::AsideHeader => {
+                    container(
+                        controls::action(
+                            theme,
+                            cell.text.clone(),
+                            ActionKind::Ghost,
+                            cell.enabled.then(|| set(cell.id.clone())),
+                        )
+                        .small(),
                     )
-                    .small(),
-                )
-                .height(32)
-                .align_y(Alignment::Center)
-                .into(),
+                    .height(32)
+                    .align_y(Alignment::Center)
+                    .into()
+                }
                 // Under a message, a bot card's button: the kit's small
                 // button in the theme's `card-button` dress.
                 Slot::Message if cell.variant != Variant::Link => card_button(
@@ -1390,10 +1394,14 @@ fn icon_cell<'a, M: Clone + 'a>(
         &cell.tooltip
     };
     let label: String = match paint.slot {
-        Slot::Composer | Slot::HoverBar | Slot::CallActions if !paint.owner.is_empty() => format!(
-            "{said} \u{b7} {}",
-            crate::plugin_slots::credit_line(paint.owner)
-        ),
+        Slot::Composer | Slot::HoverBar | Slot::CallActions | Slot::AsideHeader
+            if !paint.owner.is_empty() =>
+        {
+            format!(
+                "{said} \u{b7} {}",
+                crate::plugin_slots::credit_line(paint.owner)
+            )
+        }
         _ => said.clone(),
     };
     match paint.slot {
@@ -1420,6 +1428,12 @@ fn icon_cell<'a, M: Clone + 'a>(
             theme,
             press,
         ),
+        // In the head of a room in split view, as its own More and Close
+        // are: the tooltip under it.
+        Slot::AsideHeader => {
+            let shown = paint.look.icon_button(icon, label, press).below();
+            if cell.selected { shown.ink(lit) } else { shown }.into()
+        }
         _ => {
             let mut shown = paint.look.icon_button(icon, label, press);
             // `width` sizes it (its glyph three quarters of that), as a

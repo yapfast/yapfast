@@ -166,6 +166,11 @@ pub fn swap_beside() -> Result<()> {
     Ok(())
 }
 
+/// The slot of icon buttons in the head of a room in split view, before its
+/// More (`ui.set_slot`): at most 3 a plugin, pressed as `widget` with this
+/// slot and the room as the subject. `arrows-left-right` is Swap sides' icon.
+pub const ASIDE_HEADER: &str = "aside.header";
+
 /// A button on a notification: its id, which `clicked` carries back, and
 /// its words.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
