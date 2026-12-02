@@ -1328,7 +1328,7 @@ impl<'a> crate::ctx::Ctx<'a> {
             let reach = 3.0 + width;
             let side = size + reach * 2.0;
             let colour = crate::themes::argb(colour);
-            layers = layers.push(crate::controls::placed(
+            layers = layers.push(crate::widgets::Overhang::new(
                 container(iced::widget::Space::new())
                     .width(side)
                     .height(side)

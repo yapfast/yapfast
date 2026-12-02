@@ -1,7 +1,8 @@
 //! Overlays and layers: a card placed in the window ([`Place`]), a layer
 //! of its own ([`Above`]), the room under the title bar ([`Below`]), a
-//! height rounded up to a whole pixel ([`Whole`]), and a bar floating at a
-//! row's corner ([`Corner`]).
+//! child reaching past its place ([`Overhang`]), a height rounded up to a
+//! whole pixel ([`Whole`]), and a bar floating at a row's corner
+//! ([`Corner`]).
 
 use iced::{
     Element, Length, Point, Rectangle, Size, Theme, Vector,
@@ -369,6 +370,44 @@ impl<M> Hooks<M> for Below {
 
     fn shift(&self) -> Vector {
         Vector::new(0.0, self.top)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Reaching past its place
+
+/// Its child `x`, `y` from its place's corner, as large as it asks to be,
+/// taking no room itself: a ring round an avatar, which starts above and
+/// left of the avatar and ends past it. iced's `pin` (and negative padding)
+/// gives a child only the room left after its offset, so a 28 px ring at
+/// -3 over a 22 px avatar came out 25 px, up and left of the avatar.
+pub struct Overhang {
+    x: f32,
+    y: f32,
+}
+
+impl Overhang {
+    pub fn new<'a, M>(child: impl Into<Element<'a, M>>, x: f32, y: f32) -> Wrap<'a, Self, M> {
+        Wrap::new(child, Self { x, y })
+    }
+}
+
+impl<M> Hooks<M> for Overhang {
+    type State = Stateless;
+    const NESTS: bool = true;
+
+    fn size(&self, _: Size<Length>) -> Size<Length> {
+        Size::new(Length::Shrink, Length::Shrink)
+    }
+
+    fn layout(
+        &mut self,
+        limits: &layout::Limits,
+        child: &mut dyn FnMut(&layout::Limits) -> layout::Node,
+    ) -> layout::Node {
+        let laid =
+            child(&layout::Limits::new(Size::ZERO, Size::INFINITE)).move_to((self.x, self.y));
+        layout::Node::with_children(limits.min(), vec![laid])
     }
 }
 
