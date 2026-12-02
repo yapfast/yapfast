@@ -1542,7 +1542,11 @@ function wireMessage(message: Message, origin: string, nested = false): Record<s
   }
   if (message.reactions.length) {
     wire.reactions = message.reactions.map((reaction) => ({
-      emoji: { id: reaction.id, name: reaction.name },
+      emoji: {
+        id: reaction.id,
+        name: reaction.name,
+        ...(isAnimatedEmoji(reaction.id) ? { animated: true } : {}),
+      },
       count: reaction.users.size,
       count_details: { burst: 0, normal: reaction.users.size },
       burst_colors: [],
@@ -2645,6 +2649,10 @@ const expressions = {
   made: 0,
   pictures: new Map<string, { type: string; data: Uint8Array }>(),
 };
+
+function isAnimatedEmoji(id: string | null): boolean {
+  return id !== null && expressions.emojis.some((emoji) => emoji.id === id && emoji.animated);
+}
 
 // Discord's default sticker packs, as GET /sticker-packs lists them: PNG, GIF
 // and Lottie stickers, all served from the CDN like the server's own.
@@ -6934,7 +6942,7 @@ async function api(req: Request, path: string, origin: string): Promise<Response
       channel_id: message.channel,
       message_id: message.id,
       ...guildOf(message.channel),
-      emoji: { id, name },
+      emoji: { id, name, ...(isAnimatedEmoji(id) ? { animated: true } : {}) },
       burst: false,
       type: 0,
       ...(add && !privates.has(message.channel) ? { member: memberIn(guildOf(message.channel).guild_id, users.alice) } : {}),

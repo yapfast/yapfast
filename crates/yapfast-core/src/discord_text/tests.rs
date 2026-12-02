@@ -110,6 +110,7 @@ fn live_events_echoes_and_failed_sends() {
         message: "7".into(),
         key: "👍".into(),
         emoji: "👍".into(),
+        animated: false,
         me: true,
         added: true,
     }));
@@ -348,6 +349,7 @@ fn changes_render_again_only_the_messages_they_change() {
         message: "5".into(),
         key: "👍".into(),
         emoji: "👍".into(),
+        animated: false,
         me: false,
         added: true,
     });
@@ -367,6 +369,46 @@ fn changes_render_again_only_the_messages_they_change() {
     assert_eq!(kept(&open), [3, 5, 7], "publishing checks for new names");
     open.shelve();
     assert!(open.rendered.is_empty(), "closed, it keeps fewer previews");
+}
+
+#[test]
+fn animated_custom_emoji_reactions_keep_animated_url_without_appearing_in_text() {
+    let mut open = OpenChannel::new("discord:10:11").unwrap();
+    let msg = Message {
+        content: "plain text".into(),
+        reactions: vec![yapfast_discord::message::Reaction {
+            key: ":party:".into(),
+            emoji: "party:7".into(),
+            animated: true,
+            count: 1,
+            me: false,
+        }],
+        ..message("5", None)
+    };
+    let emojis = super::render::custom_emoji(&msg);
+    assert_eq!(emojis.len(), 1);
+    assert!(emojis[0].animated);
+    assert!(emojis[0].picture.contains("/emojis/7.gif"), "{}", emojis[0].picture);
+
+    // Live reactions also preserve the animated flag.
+    open.loaded(Load::Latest, shown(vec![message("6", None)]));
+    assert!(open.live(&Live::Reaction {
+        channel: "11".into(),
+        message: "6".into(),
+        key: ":dance:".into(),
+        emoji: "dance:9".into(),
+        animated: true,
+        me: false,
+        added: true,
+    }));
+    let live_emojis = super::render::custom_emoji(&open.shown.messages[&6]);
+    assert_eq!(live_emojis.len(), 1);
+    assert!(live_emojis[0].animated);
+    assert!(
+        live_emojis[0].picture.contains("/emojis/9.gif"),
+        "{}",
+        live_emojis[0].picture
+    );
 }
 
 #[test]

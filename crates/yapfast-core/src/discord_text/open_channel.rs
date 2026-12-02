@@ -2186,11 +2186,14 @@ fn change(messages: &mut BTreeMap<u64, Message>, channel: &str, event: &Live) ->
             message,
             key,
             emoji,
+            animated,
             me,
             added,
         } if id == channel => {
             let order = message.parse().unwrap_or_default();
-            messages.get_mut(&order)?.react(key, emoji, *me, *added);
+            messages
+                .get_mut(&order)?
+                .react(key, emoji, *animated, *me, *added);
             Some(order)
         }
         Live::ReactionsCleared {
