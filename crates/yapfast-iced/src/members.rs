@@ -1681,9 +1681,9 @@ impl<'a> View<'a> {
         }
         contents = contents
             .push(note)
-            .push(self.page_button(true, false))
+            .push(self.page_placeholder(true, false))
             .push(self.loading_list(list))
-            .push(self.page_button(false, false));
+            .push(self.next_page_button(false));
         if let Some(footer) = self.footer_art() {
             contents = contents.push(footer);
         }
@@ -1791,9 +1791,9 @@ impl<'a> View<'a> {
             iced::widget::sensor(list).on_resize(|size| Message::Members(Event::StripSized(size)));
         let panel = container(
             column![]
-                .push(self.page_button(true, true))
+                .push(self.page_placeholder(true, true))
                 .push(list)
-                .push(self.page_button(false, true)),
+                .push(self.next_page_button(true)),
         )
         .width(56)
         .height(Length::Fill)
@@ -1823,35 +1823,34 @@ impl<'a> View<'a> {
             .then_some(|| Message::Members(Event::BrowsePage { backwards: true }))
     }
 
-    fn page_button(self, backwards: bool, compact: bool) -> Option<Element<'a, Message>> {
-        if (backwards && self.s.page_index == 0) || (!backwards && !self.s.has_next) {
+    fn page_placeholder(self, backwards: bool, compact: bool) -> Option<Element<'a, Message>> {
+        if backwards != self.s.page_backwards || !self.s.page_skeleton {
             return None;
         }
-        if backwards == self.s.page_backwards && self.s.page_skeleton {
-            let ink = self.cx.look.theme.shimmer;
-            let placeholder = crate::widgets::motion::pulsing_skeleton(
-                !self.cx.layout.reduced_motion(),
-                move |renderer, bounds, opacity| {
-                    paint_skeleton(renderer, bounds, ink, compact, opacity);
-                },
-            );
-            return Some(
-                container(placeholder)
-                    .height(if backwards { 44 } else { 132 })
-                    .into(),
-            );
+        let ink = self.cx.look.theme.shimmer;
+        let placeholder = crate::widgets::motion::pulsing_skeleton(
+            !self.cx.layout.reduced_motion(),
+            move |renderer, bounds, opacity| {
+                paint_skeleton(renderer, bounds, ink, compact, opacity);
+            },
+        );
+        Some(
+            container(placeholder)
+                .height(if backwards { 44 } else { 132 })
+                .into(),
+        )
+    }
+
+    fn next_page_button(self, compact: bool) -> Option<Element<'a, Message>> {
+        if !self.s.has_next {
+            return None;
+        }
+        if let Some(placeholder) = self.page_placeholder(false, compact) {
+            return Some(placeholder);
         }
         let theme = self.cx.look.theme;
-        let title = if backwards {
-            "Previous page"
-        } else {
-            "Next page"
-        };
-        let label = if compact {
-            if backwards { "↑" } else { "↓" }
-        } else {
-            title
-        };
+        let title = "Next page";
+        let label = if compact { "↓" } else { title };
         let button = iced::widget::button(
             text(label)
                 .size(theme.type_size("body", 13.0))
@@ -1862,7 +1861,7 @@ impl<'a> View<'a> {
             self.s
                 .page
                 .is_none()
-                .then_some(Message::Members(Event::BrowsePage { backwards })),
+                .then_some(Message::Members(Event::BrowsePage { backwards: false })),
         )
         .style(lit_style(None, theme.wash(0.06), 4.0));
         Some(tooltip(button, controls::tip(theme, title), tooltip::Position::Top).into())
@@ -1921,9 +1920,9 @@ impl<'a> View<'a> {
         }
         contents = contents
             .push(note)
-            .push(self.page_button(true, false))
+            .push(self.page_placeholder(true, false))
             .push(self.loading_list(list))
-            .push(self.page_button(false, false));
+            .push(self.next_page_button(false));
         if let Some(footer) = self.footer_art() {
             contents = contents.push(footer);
         }

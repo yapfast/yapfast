@@ -138,8 +138,7 @@ up to 200 people total. Opening a list asks for the first page only. The cache
 grows to two pages as the user scrolls. Returning to a cached page shows it
 immediately.
 Scrolling down prefetches the next page about one viewport ahead of the end.
-Scrolling to the bottom or top switches to the next or previous page. Buttons also let the user
-change pages when the rows fit without scrolling. The old page stays visible
+Scrolling to the bottom or top switches to the next or previous page. The Next page button also works when the rows fit without scrolling. The old page stays visible
 until the new one arrives. If the request takes more than 150 ms, the list
 shows animated placeholders. After eight seconds, scrolling can request the
 page again. Independently learned profiles and message authors stay in the
