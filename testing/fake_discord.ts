@@ -4321,6 +4321,7 @@ const h265Recording = annexB(readFileSync(new URL("stream-h265.h265", fixtures))
 /** And in AV1, for viewers that decode that. */
 const av1Recording = obus(readFileSync(new URL("stream-av1.obu", fixtures)));
 let streamCodec: "vp8" | "h264" | "h265" | "av1" = "vp8";
+let dropStreamCodecUpdate = false;
 
 /** A viewer of Bob's stream and what it was sent. */
 type Watcher = {
@@ -5202,7 +5203,7 @@ function voiceMessage(ws: Socket, text: string) {
       const record = ws.data.stream && ws.data.ssrc ? received.get(ws.data.ssrc + 1) : undefined;
       if (record) {
         record.offers = videoOffers(d.codecs);
-        chooseStreamCodec(record);
+        if (!dropStreamCodecUpdate) chooseStreamCodec(record);
       }
       break;
     }
@@ -8784,7 +8785,8 @@ const GENERIC_CONTROLS = new Set([
   "media-requests", "history", "forwards", "gif-selects", "nitro", "profile", "profile-reset", "server-profile", "health", "presence", "logouts",
   "voice-identifies", "voice-primes", "voice-changes", "call-audio", "call-video", "voice-link", "voice-drop", "voice-move", "voice-kick",
   "stream-move", "sessions", "other-session", "cookies", "list-requests", "audit-log", "slow", "gateway-reconnect", "qr-scan",
-  "qr-confirm", "qr-captcha", "qr-cancel", "qr-expire", "voice-audio", "video", "stream-codec", "reactor-pages",
+  "qr-confirm", "qr-captcha", "qr-cancel", "qr-expire", "voice-audio", "video", "stream-codec",
+  "drop-stream-codec-update", "reactor-pages",
   "reactor-removals", "thread-searches", "thread-creates", "thread-members", "typed", "acks", "invites",
   "invite-joins", "invite-captcha", "invite-form", "event-interest", "gift-redeems", "oauth-authorizations", "mfa", "soundboard-sends", "custom-call-sounds",
 ]);
@@ -9813,6 +9815,10 @@ const server = Bun.serve<SocketData>({
         repairs,
         previews,
       });
+    }
+    if (req.method === "POST" && path === "/_control/drop-stream-codec-update") {
+      dropStreamCodecUpdate = true;
+      return new Response("stream codec updates will go unanswered\n");
     }
     if (req.method === "POST" && path === "/_control/stream-codec") {
       const codec = (await req.text()).trim();
