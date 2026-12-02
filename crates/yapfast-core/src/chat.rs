@@ -2825,6 +2825,56 @@ pub struct JoinedServer {
     pub form: bool,
 }
 
+/// The services Discord's client offers to link, and their names and
+/// colours; see `yapfast_discord::connected_apps`.
+#[cfg(feature = "discord")]
+pub use yapfast_discord::connected_apps::{
+    ADDABLE as ADDABLE_SERVICES, service_colour, service_name,
+};
+
+/// An account on another service linked to the Discord account, as
+/// Settings' Connected Apps lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LinkedAccount {
+    /// The account's id on its service.
+    pub id: String,
+    /// The service, as Discord names it: `spotify`, `steam`.
+    pub kind: String,
+    pub name: String,
+    pub verified: bool,
+    /// Discord stopped trusting the link; it needs linking again.
+    pub revoked: bool,
+    /// Shown on the account's profile.
+    pub on_profile: bool,
+    /// What it does shows as the account's status.
+    pub show_activity: bool,
+    /// Whether its service can show what it does as a status at all.
+    pub has_activity: bool,
+}
+
+/// An application the Discord account authorized.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AuthorizedApp {
+    /// The authorization's id, which deauthorizing names.
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub icon: Option<String>,
+    /// What it may do, in the words of Discord's authorization page.
+    pub permissions: Vec<String>,
+    /// When it was authorized, in Unix milliseconds.
+    pub authorized_ms: u64,
+    pub terms_url: Option<String>,
+    pub privacy_url: Option<String>,
+}
+
+/// What [`DiscordCommand::LoadConnectedApps`] found.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ConnectedApps {
+    pub accounts: Vec<LinkedAccount>,
+    pub apps: Vec<AuthorizedApp>,
+}
+
 /// What Discord returned for a server's onboarding and/or membership
 /// verification flow.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -3311,6 +3361,32 @@ pub enum DiscordCommand {
         tags: Vec<String>,
         body: String,
         files: Vec<OutgoingFile>,
+    },
+    /// List the accounts linked to the Discord account and the apps it
+    /// authorized; [`Event::ConnectedAppsLoaded`] follows.
+    LoadConnectedApps,
+    /// Show a linked account on the profile or not, or what it does as the
+    /// status or not; [`Event::LinkedAccountChanged`] follows.
+    SetLinkedAccount {
+        kind: String,
+        id: String,
+        on_profile: Option<bool>,
+        show_activity: Option<bool>,
+    },
+    /// Unlink an account; [`Event::LinkedAccountChanged`] follows.
+    RemoveLinkedAccount {
+        kind: String,
+        id: String,
+    },
+    /// Ask where to sign in to link an account of `kind`;
+    /// [`Event::LinkAccountAt`] follows.
+    LinkAccount {
+        kind: String,
+    },
+    /// Take back an app's authorization, by its id; [`Event::Deauthorized`]
+    /// follows.
+    Deauthorize {
+        id: String,
     },
     /// Load a Discord server's onboarding prompts and/or membership
     /// verification form; [`Event::OnboardingLoaded`] follows.
@@ -5155,6 +5231,25 @@ pub enum Event {
     ServerJoined {
         code: String,
         result: Result<JoinedServer, String>,
+    },
+    /// What [`DiscordCommand::LoadConnectedApps`] found, or why not.
+    ConnectedAppsLoaded(Result<ConnectedApps, String>),
+    /// The linked account `kind`/`id` as Discord now has it, none once
+    /// unlinked, or why it didn't change.
+    LinkedAccountChanged {
+        kind: String,
+        id: String,
+        result: Result<Option<LinkedAccount>, String>,
+    },
+    /// Where to sign in to link an account of `kind`, or why not.
+    LinkAccountAt {
+        kind: String,
+        result: Result<String, String>,
+    },
+    /// Whether the app authorization `id` was taken back.
+    Deauthorized {
+        id: String,
+        result: Result<(), String>,
     },
     /// What [`DiscordCommand::LoadOnboarding`] fetched for `server`.
     OnboardingLoaded {

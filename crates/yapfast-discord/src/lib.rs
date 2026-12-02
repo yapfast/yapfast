@@ -14,6 +14,7 @@ pub mod collectibles;
 pub mod commands;
 pub mod components;
 pub mod congestion;
+pub mod connected_apps;
 pub mod cookies;
 mod dave;
 pub mod embed;

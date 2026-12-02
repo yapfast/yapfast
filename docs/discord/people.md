@@ -1220,6 +1220,35 @@ obeys the Gateway limit of five presence updates per 20 seconds. At most four
 commands and 64 KiB of payload wait behind an in-flight lookup per client;
 exceeding that bound closes the connection.
 
+## Connected Apps
+
+Settings → Connected Apps lists what Discord's own settings list there, under
+Games & Apps. Opening it asks `GET /users/@me/connections` and `GET
+/oauth2/tokens` together (`Discord::connected_apps`,
+`connected_apps.rs`), and again whenever USER_CONNECTIONS_UPDATE says the
+links changed while it's open (the snapshot's `connections_changed`).
+
+**Connections.** "Add a new connection" shows the services Discord's client
+offers, in its order, each a tile of its initials on its brand colour that
+names it under the pointer. A click asks `GET /connections/{type}/authorize`
+and opens the sign-in page it answers in the browser, where Discord's site
+finishes the link; the page says so until the account shows up. Linking
+needs the browser signed in to Discord. Each linked account, contact sync
+left out, is a card with its name, a check if verified, and its service:
+"Display on profile" sets `visibility`, and "Display {service} as your
+status", for services that share what one does, `show_activity`, each with
+`PATCH /users/@me/connections/{type}/{id}`. The switch moves as it's
+clicked, and if Discord refuses, the list loads again to show what it has.
+The × unlinks with `DELETE` on the same path. A link Discord no longer
+trusts (`revoked`) says to link it again.
+
+**Authorized Apps.** Each app, the latest authorized first, shows its icon,
+name and the day it was authorized, which Discord's client reads from the
+authorization's id. A search keeps those whose names hold it. The ⋯ opens
+it: its description, its terms and privacy links, and what it may do, in the
+words of Discord's authorization page (`oauth::scope_wants`), then
+Deauthorize, which sends `DELETE /oauth2/tokens/{id}`.
+
 ## Listening to Spotify
 
 Spotify's apps and libraries don't tell Discord what they play; Discord's

@@ -2533,3 +2533,67 @@ fn discords_bar_in_yapfasts_own_can_be_turned_off() {
     );
     assert_eq!(crate::window_bar::header_tools(&app), Some(true));
 }
+
+/// Connected Apps lists the linked accounts with their switches, the
+/// services to link and the authorized apps, which open to show what they
+/// may do; a switch moves as it's clicked.
+#[test]
+fn connected_apps_lists_accounts_and_apps() {
+    use yapfast_core::chat::{AuthorizedApp, LinkedAccount};
+
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::ConnectedApps);
+    assert!(
+        app.client.state().connected_apps.opened,
+        "opening loads them"
+    );
+    change(&mut app, |state| {
+        let page = &mut state.connected_apps;
+        page.loading = false;
+        page.accounts = vec![LinkedAccount {
+            id: "sp1".into(),
+            kind: "spotify".into(),
+            name: "Matttt".into(),
+            verified: true,
+            has_activity: true,
+            ..Default::default()
+        }];
+        page.apps = vec![AuthorizedApp {
+            id: "tok1".into(),
+            name: "Bloxlink".into(),
+            description: "Roblox verification.".into(),
+            permissions: vec!["Access your username, avatar, and banner".into()],
+            ..Default::default()
+        }];
+    });
+    for words in [
+        "Connections",
+        "Add a new connection",
+        "1 connection",
+        "Matttt",
+        "Display on profile",
+        "Display Spotify as your status",
+        "Authorized Apps",
+        "Bloxlink",
+    ] {
+        assert!(shows(&app, words), "{words}");
+    }
+    assert!(!shows(&app, "Deauthorize"), "closed until opened");
+
+    interact(&mut app, |ui| {
+        ui.click("Display on profile").expect("the profile switch");
+    });
+    let page = &app.client.state().connected_apps;
+    assert!(page.accounts[0].on_profile);
+    assert!(page.busy.contains("spotify/sp1"));
+
+    let _ = app.update(crate::app::settings(Event::Apps(
+        crate::settings::AppsEvent::Expand("tok1".into()),
+    )));
+    assert!(shows(&app, "Deauthorize"));
+    assert!(shows(&app, "Access your username, avatar, and banner"));
+    let _ = app.update(crate::app::settings(Event::Apps(
+        crate::settings::AppsEvent::Search("nothing".into()),
+    )));
+    assert!(shows(&app, "No apps match your search."));
+}
