@@ -165,8 +165,15 @@ impl Section {
     /// An account could not do what it was asked, which is shown above the
     /// list rather than replacing it.
     pub fn failed(&mut self, account: Option<yapfast_core::fluxer::AccountId>, reason: &str) {
-        if let Some(account) = account {
-            self.set_status(account, RowStatus::Stopped(reason.to_owned()));
+        match account {
+            Some(account) => self.set_status(account, RowStatus::Stopped(reason.to_owned())),
+            // A refusal that names no account is the open sign-in's own, so its
+            // step says why and offers to try again rather than waiting on.
+            None => {
+                if let Some(sign_in) = &mut self.sign_in {
+                    sign_in.failed(reason);
+                }
+            }
         }
         self.error = Some(reason.to_owned());
     }

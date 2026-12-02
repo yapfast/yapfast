@@ -50,9 +50,12 @@ with the catalog in both directions.
   Microphone, camera and screen share are that session's tracks: turning either
   picture off closes the device and releases its encoder.
 - **The window.** A Fluxer section in settings lists the accounts on this
-  computer and adds one from any instance. The room list fills from each
-  account's own guilds, opening a room reads its newest page, and the timeline's
-  controls send, edit, delete, react, unreact and page back one page at a time.
+  computer and adds one from any instance: pressing "Add account" asks the
+  instance for its document straight away, and what it says decides the form.
+  A refusal names the account's own reason and offers to try again. The room
+  list fills from each account's own guilds, opening a room reads its newest
+  page, and the timeline's controls send, edit, delete, react, unreact and page
+  back one page at a time.
 - **Threads, expressions, discovery and GIFs.** A guild's active threads are
   listed and open as rooms; its emoji and stickers go into the draft; an
   instance's public guilds are listed, joined and browsed a page at a time; and

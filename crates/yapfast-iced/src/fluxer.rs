@@ -143,8 +143,11 @@ impl Fluxer {
                 self.section.error = None;
             }
             Event::Begin => {
-                if let Err(reason) = self.section.begin() {
-                    self.section.error = Some(reason);
+                match self.section.begin() {
+                    // The instance is asked straight away: the step says it is
+                    // checking, so nothing else should have to be pressed.
+                    Ok(()) => self.section.step_on(),
+                    Err(reason) => self.section.error = Some(reason),
                 }
             }
             Event::Typed(text) => self.section.typed(text),

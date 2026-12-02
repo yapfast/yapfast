@@ -501,6 +501,19 @@ impl App {
         );
     }
 
+    /// What a Fluxer account said, put in the window's own Fluxer state.
+    ///
+    /// The section, the sign-in and the rooms are the window's, not the core's.
+    /// What the answer moves the sign-in on to may need the core again — a
+    /// finished sign-in asks that account for its rooms — so that is taken here.
+    #[cfg(feature = "fluxer")]
+    fn fluxer_event(&mut self, event: &yapfast_core::fluxer_chat::FluxerEvent) {
+        crate::fluxer::apply(&mut self.fluxer, event);
+        if let Some(request) = self.fluxer.request() {
+            self.client.dispatch(crate::fluxer::action(request));
+        }
+    }
+
     fn handle_message(&mut self, message: Message) -> Task<Message> {
         crate::timeline::scroll::take_found(self);
         crate::thread::take_aside_found(self);
@@ -508,6 +521,15 @@ impl App {
             Message::Events(batch) => {
                 let events = std::mem::take(&mut *batch.lock().expect("event batch"));
                 for event in events {
+                    // A Fluxer account's answer is the window's own state, so it
+                    // reaches it here: the core keeps its own copy and nothing
+                    // hands one to the other by itself.
+                    #[cfg(feature = "fluxer")]
+                    {
+                        if let yapfast_core::chat::Event::Fluxer(said) = &event {
+                            self.fluxer_event(said);
+                        }
+                    }
                     self.client.apply(event);
                 }
                 self.sync()
@@ -773,7 +795,7 @@ impl App {
             }
             #[cfg(feature = "fluxer")]
             Message::FluxerSaid(event) => {
-                crate::fluxer::apply(&mut self.fluxer, &event);
+                self.fluxer_event(&event);
                 Task::none()
             }
             Message::Updates(event) => crate::updates::update(self, event),

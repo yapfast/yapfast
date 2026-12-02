@@ -378,9 +378,14 @@ impl<'a> Page<'a> {
     /// official one.
     fn fluxer_start(self, section: &'a Section) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
-        let field = form::entry(theme, "fluxer-origin", "chat.example.com", &section.origin)
-            .on_input(|text| said(Event::Origin(text)))
-            .on_submit(said(Event::Begin));
+        let field = form::entry(
+            theme,
+            "fluxer-origin",
+            "https://chat.example.com",
+            &section.origin,
+        )
+        .on_input(|text| said(Event::Origin(text)))
+        .on_submit(said(Event::Begin));
         let mut start = column![field].spacing(12).width(Length::Fill);
         if let Some(error) = &section.error {
             start = start.push(form::error(theme, error.clone()).width(Length::Fill));
