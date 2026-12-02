@@ -27,11 +27,15 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> impl Iterator<Item = Element<'a, Me
         preview_banner(ctx),
         gpu_banner(ctx),
         crate::signin::verify_banner(ctx),
+        crate::onboarding::banner(ctx),
         notice_banner(ctx),
     ]
     .into_iter()
     .flatten()
     .chain(plugin_strips(ctx))
+    // Whole pixels tall, so what's under them (a call's tiles) stays on
+    // the pixel grid.
+    .map(|banner| crate::widgets::Whole::new(banner).into())
 }
 
 /// What plugins say over the conversation (their notices and toasts) and

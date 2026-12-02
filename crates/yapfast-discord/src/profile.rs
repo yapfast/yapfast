@@ -139,6 +139,34 @@ pub struct RecentEntry {
     pub music: bool,
     /// When it ended, in milliseconds.
     pub at: Option<u64>,
+    /// A game played, marked with a controller.
+    pub game: bool,
+    /// How many days in a row they've played a game, which Discord's
+    /// client shows as "13x Streak".
+    pub streak: Option<u32>,
+}
+
+/// A trait's `type` counting the days in a row of a game, with
+/// `streak_count_days`, as Discord's client reads it.
+const STREAK_DAYS: u64 = 8;
+
+/// The days in a row of a game `entry` holds, as Discord's client shows them:
+/// three or more, on an entry made in the last 48 hours (by its id). An
+/// entry without an id counts as new, as there.
+fn streak(entry: &Value, now_ms: u64) -> Option<u32> {
+    const SHOWN_FOR_MS: u64 = 48 * 60 * 60 * 1000;
+    let days = entry["traits"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|found| found["type"].as_u64() == Some(STREAK_DAYS))?["streak_count_days"]
+        .as_u64()
+        .filter(|days| *days >= 3)?;
+    let made = text(&entry["id"]).map(snowflake_ms);
+    if made.is_some_and(|made| now_ms.saturating_sub(made) > SHOWN_FOR_MS) {
+        return None;
+    }
+    Some(u32::try_from(days).unwrap_or(u32::MAX))
 }
 
 /// What's in someone's outbox that this shows: music, what they watched and
@@ -171,6 +199,7 @@ pub fn recent_entries(value: &Value) -> Vec<RecentEntry> {
                         picture: text(&media["image_url"]).map(str::to_owned),
                         music: true,
                         at,
+                        ..Default::default()
                     })
                 }
                 WATCHED_MEDIA => Some(RecentEntry {
@@ -178,9 +207,17 @@ pub fn recent_entries(value: &Value) -> Vec<RecentEntry> {
                     at,
                     ..Default::default()
                 }),
+                // A game shows its application's icon, as the client's row,
+                // and the streak of days they've played it.
                 PLAYED_GAME | TOP_GAME => Some(RecentEntry {
                     title: text(&extra["game_name"])?.to_owned(),
                     at,
+                    game: true,
+                    picture: extra["application_id"]
+                        .as_str()
+                        .and_then(crate::activity::application_icon)
+                        .map(String::from),
+                    streak: streak(entry, crate::service::now_ms()),
                     ..Default::default()
                 }),
                 _ => None,
@@ -572,13 +609,38 @@ mod tests {
             {"content_type": 5, "ended_at": "2026-10-27T00:00:00+00:00", "extra": {"entries": [{"media": {
                 "title": "A song", "artists": [{"name": "A band"}], "image_url": "https://art",
             }}]}},
-            {"content_type": 1, "extra": {"game_name": "A game"}},
+            {"content_type": 1, "extra": {"game_name": "A game", "application_id": "42"},
+             "traits": [{"type": 2, "duration_seconds": 600}, {"type": 8, "streak_count_days": 13}]},
             {"content_type": 7, "extra": {}},
         ]}));
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].subtitle, "A band");
         assert!(entries[0].music && entries[0].at.is_some());
+        assert_eq!(entries[0].streak, None);
         assert_eq!(entries[1].title, "A game");
+        assert!(entries[1].game);
+        assert_eq!(entries[1].streak, Some(13));
+        assert_eq!(
+            entries[1].picture.as_deref(),
+            crate::activity::application_icon("42").as_deref()
+        );
+    }
+
+    /// A streak shows from three days, on an entry from the last two days,
+    /// as Discord's client has it.
+    #[test]
+    fn a_streak_shows_from_three_days_on_a_new_entry() {
+        let now = 1_800_000_000_000;
+        let game = |days: u64, made_ms: u64| {
+            json!({"id": crate::message::snowflake_at(made_ms).to_string(),
+                "traits": [{"type": 8, "streak_count_days": days}]})
+        };
+        let hour = 60 * 60 * 1000;
+        assert_eq!(streak(&game(3, now - hour), now), Some(3));
+        assert_eq!(streak(&game(2, now - hour), now), None, "two days");
+        assert_eq!(streak(&game(13, now - 47 * hour), now), Some(13));
+        assert_eq!(streak(&game(13, now - 49 * hour), now), None, "too old");
+        assert_eq!(streak(&json!({"traits": [{"type": 2}]}), now), None);
     }
 
     #[test]

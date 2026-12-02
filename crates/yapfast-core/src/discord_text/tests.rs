@@ -1884,6 +1884,62 @@ async fn peeking_shows_the_newest_messages_and_keeps_nothing() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs testing/fake_discord.ts and YAPFAST_DISCORD_TEST_SERVER"]
+async fn the_inbox_gets_the_messages_after_a_read_mark_oldest_first() {
+    let discord = fake_discord().await;
+    let (done, _finished) = tokio::sync::mpsc::unbounded_channel();
+    let (events, mut received) = tokio::sync::mpsc::unbounded_channel();
+    let mut channels = Channels::default();
+    let room = discord::room_id(FAKE_GUILD, FAKE_GENERAL);
+    let mut ask = async |after: Option<String>| {
+        command(
+            Command::Discord(DiscordCommand::Unreads {
+                room: room.clone(),
+                after,
+            }),
+            Ok(&discord),
+            &mut channels,
+            &done,
+            &events,
+        );
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Event::Unreads { result, .. } = received.recv().await.expect("events go on")
+                {
+                    return result;
+                }
+            }
+        })
+        .await
+        .expect("timed out waiting for Discord")
+        .unwrap()
+    };
+    // Without a read mark: the newest, oldest first.
+    let newest = ask(None).await;
+    assert!(!newest.messages.is_empty());
+    assert!(newest.messages.len() <= crate::chat::INBOX_UNREADS);
+    assert!(
+        newest
+            .messages
+            .windows(2)
+            .all(|pair| pair[0].timestamp <= pair[1].timestamp)
+    );
+    // After the oldest of those: the rest, in order, and no more.
+    let first = newest.messages[0].item.clone();
+    let after = ask(Some(first.clone())).await;
+    assert_eq!(after.messages.len(), newest.messages.len() - 1);
+    assert_eq!(
+        after.messages.first().map(|message| &message.item),
+        newest.messages.get(1).map(|message| &message.item)
+    );
+    assert!(!after.more);
+    assert!(
+        channels.open.is_none() && channels.recent.is_empty(),
+        "nothing kept"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs testing/fake_discord.ts and YAPFAST_DISCORD_TEST_SERVER"]
 async fn a_server_channels_pins_and_search_show_its_members() {
     let discord = fake_discord().await;
     let (done, _finished) = tokio::sync::mpsc::unbounded_channel();

@@ -1,16 +1,22 @@
 //! A message's picture shown large over the window: the core's full picture
 //! once it comes (its preview until then, at the size it opened at, so the
 //! full one only sharpens it), fitted beside the bars, its name and place
-//! among the message's pictures above, Save and Close, round buttons either
-//! side and the arrow keys stepping through the message's pictures, and a
-//! note while the full one loads or why it can't. A right click offers what
-//! the message's menu does for it. Escape, Close or a click outside closes
-//! it.
+//! among the message's pictures above, Zoom In, Save and Close, round
+//! buttons either side and the arrow keys stepping through the message's
+//! pictures, and a note while the full one loads or why it can't. A click
+//! on the picture zooms it in about that point and another fits it back
+//! (`media_zoom`). A right click offers what the message's menu does for
+//! it. Escape, Close or a click outside closes it. An avatar or a server's
+//! icon opens here too, at 512 px, let go of as it closes.
 //!
 //! Saving a file, from here, a file's card or a menu, asks where with the
 //! system's dialog, suggesting only the file's own name.
 
-use std::path::Path;
+use std::{
+    path::Path,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use iced::{
     Alignment, Color, Element, Length, Padding, Size, Task,
@@ -18,7 +24,7 @@ use iced::{
 };
 use yapfast_core::{
     application::{Action, AppState},
-    chat::Attachment,
+    chat::{self, Attachment, Picture},
     links,
 };
 
@@ -26,6 +32,7 @@ use crate::{
     app::{App, Message},
     ctx::{Ctx, Cx, Focus, Request},
     media::{Fit, Shot},
+    media_zoom::{self, PictureZoom},
     menus::{Menu, MenuAct, MenuRow},
     pictures::Icon,
     style::rounded,
@@ -50,8 +57,15 @@ const NOTE_INK: Color = Color::from_rgba(1.0, 1.0, 1.0, 0xd9 as f32 / 255.0);
 pub enum Event {
     /// A message's picture clicked: the message's item, the attachment.
     Open(String, usize),
+    OpenAvatar(String, String),
+    AvatarWaited(Instant),
     Close,
     Step(isize),
+    /// Zoom In or Out, by the bar's button or a click on the picture, or
+    /// a drag or the wheel moving it while zoomed.
+    Zoom(media_zoom::Picture, media_zoom::Room),
+    /// The zoom that began then has finished moving.
+    ZoomSettled(Instant),
     /// Save a message's attachment, or copy its picture.
     Save(String, usize),
     Copy(String, usize),
@@ -66,14 +80,6 @@ pub enum Event {
     /// The pointer came onto a GIF's star: the favourites are asked for,
     /// if they haven't come.
     WantFavorites,
-    /// The wheel turned over the picture, by this many lines, with a
-    /// plugin's zoom on (`ui.media_options`).
-    Zoom(f32),
-    /// The pointer pressed on the picture, moved over it, or let go: a drag
-    /// pans a zoomed picture.
-    Grab,
-    Pointer(iced::Point),
-    Drop,
 }
 
 /// What the window keeps of the viewer: the size it opened at, for its
@@ -81,63 +87,128 @@ pub enum Event {
 #[derive(Default)]
 pub struct Viewed {
     pub size: Option<(String, usize, Size)>,
-    /// How far a plugin's zoom has it in, and the point of the picture at
-    /// the middle of its box, as shares of its width and height.
-    pub zoom: Zoom,
+    zoom: PictureZoom,
+    avatar: Option<Avatar>,
 }
 
-/// The viewer's zoom, which a plugin turns on (`ui.media_options`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Zoom {
-    pub by: f32,
-    pub centre: (f32, f32),
-    /// Where the pointer is over the picture, and where a drag pressed.
-    pointer: Option<iced::Point>,
-    grabbed: Option<iced::Point>,
+struct Avatar {
+    title: String,
+    preview: String,
+    url: String,
+    opened: Instant,
+    waited: bool,
 }
 
-impl Zoom {
-    /// The middle kept where the zoomed picture still fills its box.
-    fn clamped(&self) -> (f32, f32) {
-        let half = 0.5 / self.by;
-        (
-            self.centre.0.clamp(half, 1.0 - half),
-            self.centre.1.clamp(half, 1.0 - half),
-        )
+fn avatar_url(url: &str) -> String {
+    let Some((base, size)) = url.rsplit_once("?size=") else {
+        return url.to_owned();
+    };
+    if size.parse::<u32>().is_err() || !(base.contains("/avatars/") || base.contains("/icons/")) {
+        return url.to_owned();
     }
-}
-
-impl Default for Zoom {
-    fn default() -> Self {
-        Zoom {
-            by: 1.0,
-            centre: (0.5, 0.5),
-            pointer: None,
-            grabbed: None,
-        }
-    }
+    let suffix = format!("?size={}", chat::VIEW_AVATAR_SIDE);
+    let large = format!("{base}{suffix}");
+    let image = chat::moving_banner(&large).unwrap_or(large);
+    format!("{image}{}", chat::VIEW_AVATAR)
 }
 
 impl Viewed {
+    pub fn is_open(&self, state: &AppState) -> bool {
+        self.avatar.is_some() || state.viewer.is_some()
+    }
+
+    /// Whether the picture shown is zoomed in.
+    #[cfg(test)]
+    pub fn zoomed(&self) -> bool {
+        self.zoom.zoomed()
+    }
+
+    pub fn avatar_urls(&self) -> impl Iterator<Item = &str> {
+        self.avatar
+            .iter()
+            .flat_map(|avatar| [avatar.url.as_str(), avatar.preview.as_str()])
+    }
+
+    fn close_avatar(&mut self, cx: &mut Cx<'_>) {
+        if let Some(avatar) = self.avatar.take()
+            && avatar.url.ends_with(chat::VIEW_AVATAR)
+        {
+            cx.dispatch(Action::ReleaseAvatarPicture(avatar.url));
+        }
+    }
+
     /// What's done in the viewer; Save and a picture's menu are the
     /// root's (`App::image_event`).
     pub fn update(&mut self, event: Event, cx: &mut Cx<'_>) -> Task<Message> {
         match event {
             Event::Open(item, index) => {
-                self.zoom = Zoom::default();
+                self.close_avatar(cx);
+                self.zoom = PictureZoom::default();
                 cx.dispatch(Action::ViewImage { item, index });
                 return iced::widget::operation::focus(crate::app::NOBODY);
             }
+            Event::OpenAvatar(title, preview) => {
+                self.close_avatar(cx);
+                if cx.state().viewer.is_some() {
+                    cx.dispatch(Action::CloseImage);
+                }
+                self.zoom = PictureZoom::default();
+                let url = avatar_url(&preview);
+                let opened = Instant::now();
+                let waited = cx.state().preview;
+                cx.dispatch(Action::LoadPicturesFirst(vec![url.clone()]));
+                self.avatar = Some(Avatar {
+                    title,
+                    preview,
+                    url,
+                    opened,
+                    waited,
+                });
+                let focus = iced::widget::operation::focus(crate::app::NOBODY);
+                if waited {
+                    return focus;
+                }
+                return Task::batch([
+                    focus,
+                    crate::after(
+                        Duration::from_secs(12),
+                        Message::Image(Event::AvatarWaited(opened)),
+                    ),
+                ]);
+            }
+            Event::AvatarWaited(opened) => {
+                if let Some(avatar) = self
+                    .avatar
+                    .as_mut()
+                    .filter(|avatar| avatar.opened == opened)
+                {
+                    avatar.waited = true;
+                }
+            }
             Event::Close => {
-                cx.dispatch(Action::CloseImage);
+                if self.avatar.is_some() {
+                    self.close_avatar(cx);
+                } else {
+                    cx.dispatch(Action::CloseImage);
+                }
                 self.size = None;
-                self.zoom = Zoom::default();
+                self.zoom = PictureZoom::default();
                 cx.request(Request::Focus(Focus::Default));
             }
             Event::Step(step) => {
-                self.zoom = Zoom::default();
+                if self.avatar.is_some() {
+                    return Task::none();
+                }
+                let before = cx.state().viewer.as_ref().map(|viewer| viewer.index);
                 cx.dispatch(Action::StepImage(step));
+                if before != cx.state().viewer.as_ref().map(|viewer| viewer.index) {
+                    self.zoom = PictureZoom::default();
+                }
             }
+            Event::Zoom(change, room) => {
+                self.zoom.apply(change, room, !cx.layout.reduce_motion);
+            }
+            Event::ZoomSettled(start) => self.zoom.settle(start),
             Event::Saved(item, index, path) => {
                 if let Some(path) = path {
                     cx.dispatch(Action::SaveAttachment { item, index, path });
@@ -148,50 +219,6 @@ impl Viewed {
                 cx.dispatch(Action::FavoriteMessageGif { item, index });
             }
             Event::WantFavorites => cx.dispatch(Action::LoadFavoriteGifs),
-            Event::Zoom(lines) => {
-                #[cfg(feature = "plugins")]
-                {
-                    let options = cx.client.app.plugin_media();
-                    let speed = options.zoom_speed.unwrap_or(0.5);
-                    let most = options.max_zoom.unwrap_or(10.0);
-                    let lines = if options.invert_scroll == Some(true) {
-                        -lines
-                    } else {
-                        lines
-                    };
-                    let size = self.size.as_ref().map(|(_, _, size)| *size);
-                    let before = self.zoom.by;
-                    let by = (before * (1.0 + speed * lines.signum())).clamp(1.0, most);
-                    // The point under the pointer stays under it.
-                    if let (Some(at), Some(size)) = (self.zoom.pointer, size) {
-                        let (cx_, cy) = self.zoom.centre;
-                        let under = (
-                            cx_ + (at.x / size.width - 0.5) / before,
-                            cy + (at.y / size.height - 0.5) / before,
-                        );
-                        self.zoom.centre = (
-                            under.0 - (at.x / size.width - 0.5) / by,
-                            under.1 - (at.y / size.height - 0.5) / by,
-                        );
-                    }
-                    self.zoom.by = by;
-                    self.zoom.centre = self.zoom.clamped();
-                }
-                #[cfg(not(feature = "plugins"))]
-                let _ = lines;
-            }
-            Event::Grab => self.zoom.grabbed = self.zoom.pointer,
-            Event::Pointer(at) => {
-                if let (Some(from), Some((_, _, size))) = (self.zoom.grabbed, self.size.as_ref()) {
-                    let by = self.zoom.by;
-                    self.zoom.centre.0 -= (at.x - from.x) / size.width / by;
-                    self.zoom.centre.1 -= (at.y - from.y) / size.height / by;
-                    self.zoom.centre = self.zoom.clamped();
-                    self.zoom.grabbed = Some(at);
-                }
-                self.zoom.pointer = Some(at);
-            }
-            Event::Drop => self.zoom.grabbed = None,
             Event::Save(..) | Event::Menu(..) => {}
         }
         Task::none()
@@ -205,11 +232,15 @@ impl Viewed {
         let state = cx.state();
         let Some(viewer) = state.viewer.as_ref() else {
             self.size = None;
+            if self.avatar.is_none() {
+                self.zoom = PictureZoom::default();
+            }
             return Task::none();
         };
         if state.message(&viewer.item).is_none() {
             cx.dispatch(Action::CloseImage);
             self.size = None;
+            self.zoom = PictureZoom::default();
             cx.request(Request::Focus(Focus::Default));
             return Task::none();
         }
@@ -220,6 +251,7 @@ impl Viewed {
         {
             return Task::none();
         }
+        self.size = None;
         let Some(attachment) = state
             .message(&viewer.item)
             .and_then(|message| message.attachments.get(viewer.index))
@@ -287,21 +319,40 @@ pub fn view<'a>(viewed: &'a Viewed, cx: Ctx<'a>) -> Option<Element<'a, Message>>
         zoom: viewed.zoom,
         cx,
     }
-    .view()
+    .view(viewed.avatar.as_ref())
 }
 
 /// The size kept and what the viewer reads, as its parts draw them.
 #[derive(Clone, Copy)]
 struct View<'a> {
     s: &'a Option<(String, usize, Size)>,
-    zoom: Zoom,
+    zoom: PictureZoom,
     cx: Ctx<'a>,
 }
 
 impl<'a> View<'a> {
     /// The picture being viewed, over everything.
-    fn view(self) -> Option<Element<'a, Message>> {
+    fn view(self, avatar: Option<&Avatar>) -> Option<Element<'a, Message>> {
         let state = self.cx.state;
+        if let Some(avatar) = avatar {
+            let full = state.pictures.get(&avatar.url);
+            let picture = full.or_else(|| state.pictures.get(&avatar.preview));
+            let natural = if avatar.url.ends_with(chat::VIEW_AVATAR) {
+                Size::new(chat::VIEW_AVATAR_SIDE as f32, chat::VIEW_AVATAR_SIDE as f32)
+            } else {
+                picture.map_or(Size::new(128.0, 128.0), |picture| {
+                    Size::new(picture.width as f32, picture.height as f32)
+                })
+            };
+            let (picture_view, size, room) = self.picture(picture, natural);
+            let note = match (picture.is_some(), full.is_some(), avatar.waited) {
+                (false, _, true) => "Avatar unavailable",
+                (_, false, false) => "Loading avatar...",
+                _ => "",
+            };
+            let viewer = self.viewer(picture_view, size, room, avatar.title.clone(), vec![]);
+            return Some(self.finish(viewer, note));
+        }
         let viewer = state.viewer.as_ref()?;
         let message = state.message(&viewer.item)?;
         let attachment = message.attachments.get(viewer.index)?;
@@ -323,66 +374,8 @@ impl<'a> View<'a> {
             .unwrap_or_else(|| {
                 natural_size(full.map(|full| (full.width, full.height)), attachment)
             });
-        let room = Size::new(
-            (self.cx.look.window.width - SIDES).max(1.0),
-            (self.cx.look.window.height - ENDS).max(1.0),
-        );
-        let scale = 1f32
-            .min(room.width / natural.width)
-            .min(room.height / natural.height);
-        let size = Size::new(
-            (natural.width * scale).round().max(1.0),
-            (natural.height * scale).round().max(1.0),
-        );
         let shown = full.or(attachment.preview.as_ref());
-        #[cfg(feature = "plugins")]
-        let zooms = self
-            .cx
-            .state
-            .plugin_slots
-            .as_deref()
-            .is_some_and(|slots| slots.media_options().viewer_zoom == Some(true));
-        #[cfg(not(feature = "plugins"))]
-        let zooms = false;
-        let picture = if zooms && self.zoom.by > 1.0 {
-            // Drawn as large as the zoom, its middle where the zoom has it,
-            // and clipped to the box it fits in.
-            let big = Size::new(size.width * self.zoom.by, size.height * self.zoom.by);
-            let x = self.zoom.centre.0 * big.width - size.width / 2.0;
-            let y = self.zoom.centre.1 * big.height - size.height / 2.0;
-            let large = self.cx.shot(Shot {
-                fit: Fit::Contain,
-                ground: false,
-                ..Shot::new(shown, big)
-            });
-            container(iced::widget::pin(large).x(-x).y(-y))
-                .width(size.width)
-                .height(size.height)
-                .clip(true)
-                .into()
-        } else {
-            self.cx.shot(Shot {
-                fit: Fit::Contain,
-                ground: false,
-                ..Shot::new(shown, size)
-            })
-        };
-        let picture: Element<'a, Message> = if zooms {
-            iced::widget::mouse_area(picture)
-                .on_scroll(|delta| {
-                    let lines = match delta {
-                        iced::mouse::ScrollDelta::Lines { y, .. } => y,
-                        iced::mouse::ScrollDelta::Pixels { y, .. } => y / 40.0,
-                    };
-                    Message::Image(Event::Zoom(lines))
-                })
-                .on_press(Message::Image(Event::Grab))
-                .on_release(Message::Image(Event::Drop))
-                .on_move(|at| Message::Image(Event::Pointer(at)))
-                .into()
-        } else {
-            picture
-        };
+        let (picture, viewport, room) = self.picture(shown, natural);
         let (item, index) = (viewer.item.clone(), viewer.index);
         let picture = RightPress::new(picture, move |_| {
             Message::Image(Event::Menu(item.clone(), index, false))
@@ -395,7 +388,7 @@ impl<'a> View<'a> {
             .map(|(index, _)| index)
             .collect();
         let place = images.iter().position(|index| *index == viewer.index);
-        let mut buttons: Vec<Element<'a, Message>> = Vec::new();
+        let mut buttons = Vec::new();
         if !state.preview {
             buttons.push(
                 self.cx
@@ -410,6 +403,87 @@ impl<'a> View<'a> {
                     .into(),
             );
         }
+        let mut shown = self.viewer(
+            picture.into(),
+            viewport,
+            room,
+            attachment.name.clone(),
+            buttons,
+        );
+        if images.len() > 1
+            && let Some(place) = place
+        {
+            shown = shown
+                .subtitle(format!("{} / {}", place + 1, images.len()))
+                .over(self.step_buttons());
+        }
+        Some(self.finish(shown, note))
+    }
+
+    /// The picture fitted in the room, in the box its zoom shows it in,
+    /// and that box and room.
+    fn picture(
+        self,
+        shown: Option<&'a Arc<Picture>>,
+        natural: Size,
+    ) -> (Element<'a, Message>, Size, media_zoom::Room) {
+        let room = Size::new(
+            (self.cx.look.window.width - SIDES).max(1.0),
+            (self.cx.look.window.height - ENDS).max(1.0),
+        );
+        let scale = 1f32
+            .min(room.width / natural.width.max(1.0))
+            .min(room.height / natural.height.max(1.0));
+        let fitted = Size::new(
+            (natural.width * scale).round().max(1.0),
+            (natural.height * scale).round().max(1.0),
+        );
+        let room = media_zoom::Room { fitted, room };
+        let viewport = self.zoom.viewport(room);
+        let shot = Shot::new(shown, fitted).fit(Fit::Contain).bare();
+        // Fitted, a copy at its size; zoomed, the core's pixels, which
+        // the zoom scales as it draws.
+        let picture = if self.zoom.active() {
+            self.cx.shot_centered(shot, viewport)
+        } else {
+            self.cx.shot(shot)
+        };
+        let picture = self.zoom.view(
+            picture,
+            room,
+            |change, room| Message::Image(Event::Zoom(change, room)),
+            |start| Message::Image(Event::ZoomSettled(start)),
+        );
+        (picture, viewport, room)
+    }
+
+    fn viewer(
+        self,
+        picture: Element<'a, Message>,
+        size: Size,
+        room: media_zoom::Room,
+        title: String,
+        mut buttons: Vec<Element<'a, Message>>,
+    ) -> Viewer<'a, Message> {
+        // Discord's one toggle, first in the bar.
+        let (icon, label) = if self.zoom.zoomed() {
+            (Icon::ZoomOut, "Zoom Out")
+        } else {
+            (Icon::ZoomIn, "Zoom In")
+        };
+        buttons.insert(
+            0,
+            self.cx
+                .look
+                .face_button(
+                    self.cx.look.glyph(icon, 20, Color::WHITE),
+                    32.0,
+                    label,
+                    Message::Image(Event::Zoom(media_zoom::Picture::Toggle, room)),
+                )
+                .below()
+                .into(),
+        );
         buttons.push(
             self.cx
                 .look
@@ -423,15 +497,10 @@ impl<'a> View<'a> {
                 .into(),
         );
         let scrim = self.cx.look.theme.token_colour("scrim", GROUND);
-        let mut shown = Viewer::new(scrim, picture, size, Message::Image(Event::Close))
-            .title(attachment.name.clone(), buttons);
-        if images.len() > 1
-            && let Some(place) = place
-        {
-            shown = shown
-                .subtitle(format!("{} / {}", place + 1, images.len()))
-                .over(self.step_buttons());
-        }
+        Viewer::new(scrim, picture, size, Message::Image(Event::Close)).title(title, buttons)
+    }
+
+    fn finish(self, mut shown: Viewer<'a, Message>, note: &'a str) -> Element<'a, Message> {
         if !note.is_empty() {
             shown = shown.over(
                 container(
@@ -449,11 +518,11 @@ impl<'a> View<'a> {
             );
         }
         let shown = shown.view(self.cx.look);
-        Some(crate::theme_art::surface(
+        crate::theme_art::surface(
             shown,
             self.cx,
             yapfast_core::themes::package::art::ArtSurface::Lightbox,
-        ))
+        )
     }
 
     /// The round buttons either side that step to the previous and next

@@ -224,6 +224,15 @@ impl yapfast_iced::Desktop for Shell {
             .map(|pointer| Box::new(pointer) as Box<dyn yapfast_iced::PointerAt>)
     }
 
+    fn blur_behind(
+        &self,
+        window: &dyn yapfast_iced::Window,
+        backdrop: Option<yapfast_iced::Backdrop>,
+        fresh: bool,
+    ) -> Option<bool> {
+        crate::blur::ask(window, backdrop, fresh)
+    }
+
     #[cfg(target_os = "linux")]
     fn decorate(&self, window: &dyn yapfast_iced::Window, tell: Tell) {
         watch_wayland_drops(window, tell);
@@ -365,6 +374,11 @@ impl yapfast_iced::Desktop for Shell {
 
     fn reduced_motion(&self) -> Option<bool> {
         crate::motion::reduced()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn color_schemes(&self) -> Option<yapfast_iced::ColorSchemes> {
+        Some(crate::color_scheme::changes())
     }
 
     fn paste_reader(&self) -> Option<yapfast_iced::PasteReader> {

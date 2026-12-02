@@ -48,11 +48,21 @@ and the app uses them with its one `Message`, so nothing is mapped:
   the keys put the light (`menu_item_sized` at a height of its own); `controls::menu_panel` and `separator` are the
   menu's ground and the line between its groups.
 - Submenus (`menus.rs`): a `MenuRow` with a `submenu` shows a chevron and
-  opens it beside itself, its first row level with the row, under the
-  pointer, on a click or with Right; on the left when the right has no
-  room, and kept in the window. Left or Escape closes it, the pointer onto
-  another row too. A row's `click` is what a click on the row itself does
-  instead (a mute's "until I turn it back on"); a row's `key` carries what
+  by default opens it beside itself, as Discord's client does, its first
+  row level with the row, under the pointer, on a click or with Right; on
+  the left when the right has no room, and kept in the window. Left or
+  Escape closes it, the pointer onto another row too. There, a row's
+  `click` is what a click on the row itself does instead (a mute's "until
+  I turn it back on"). With Appearance's Submenus set to "Fold down"
+  (`submenus_beside` false), its list folds down under it instead, inside
+  the menu and stood in 12 px, on a click, Enter, Space or Right, one list
+  at a time: the chevron turns down and the list slides open over 120 ms
+  (`Check::Folds`, frames only while it moves), or snaps with Appearance's
+  "Slide submenus open" off. The keys go through the rows and the open
+  list as one; Left or Escape folds it, and the menu widens with a list
+  that needs more room as it slides open, and narrows back as it folds. A
+  level chosen in a list applies and the menu stays, ticked in place and
+  said on its row. A row's `key` carries what
   it's about (a role, a server, a command, a channel) for `sub_act`. A
   `Check::Box` row ticks in place and keeps the menu open, in the menu or
   a submenu; a `Check::Current` row's tick makes every row of its menu
@@ -233,6 +243,10 @@ and the app uses them with its one `Message`, so nothing is mapped:
   choices, one picked, that wraps onto even lines when its options' words
   don't fit; `controls::Check` and `Look::checkbox` a menu row's
   tick or checkbox, and `Item::subtitle` a second line under its label.
+- Switch knobs and shared tab underlines use short spring transitions.
+  Sliders have none: the knob stays under the pointer, as in Discord's
+  client. Reduce Motion applies to these transitions and to the list,
+  badge and call-control animations.
 - `widgets::Hover`: a layer shown over its child only under the pointer,
   over a shade of its own if it's given one (`shade`), drawn a pixel past
   the child and cut back by the layer's edge, so the child's last row keeps

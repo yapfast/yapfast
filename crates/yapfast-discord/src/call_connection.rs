@@ -28,14 +28,13 @@ use crate::{
     call_video::{self, Camera, Receiving, VideoFrame},
     dave::Dave,
     opus, rtp,
-    voice::{FRAME, Listener, MOVE_GRACE, Surplus},
+    voice::{Connected, FRAME, Listener, MOVE_GRACE, Surplus},
     voice_connection::{Closed, Connection, Identity, lock, receive, send_json},
 };
 
-/// The microphone's bit rate and mode: stereo at 128 kbit/s in Opus's music
-/// mode, as songbird sent it when it ran calls, and as Yapfast's voice
-/// processing was tuned with.
-const BITRATE: i32 = 128_000;
+/// The microphone's bit rate unless changed; it goes in stereo in Opus's
+/// music mode, as songbird sent it when it ran calls.
+const BITRATE: i32 = crate::voice::DEFAULT_BITRATE;
 /// 20 ms of Opus silence, which Discord's clients send five of when they
 /// stop talking.
 const SILENCE: [u8; 3] = [0xf8, 0xff, 0xfe];
@@ -123,9 +122,10 @@ pub(crate) fn start(
     sending: Arc<Mutex<Option<Sending>>>,
     video: channel::SyncSender<VideoFrame>,
     stats: Arc<CallStats>,
+    connected: Arc<Connected>,
 ) -> Result<(mpsc::UnboundedSender<Order>, oneshot::Receiver<Result<()>>)> {
     let (orders, ordered) = mpsc::unbounded_channel();
-    let (ready, connected) = oneshot::channel();
+    let (ready, first) = oneshot::channel();
     std::thread::Builder::new()
         .name("yapfast-discord-call".into())
         .spawn(move || {
@@ -141,10 +141,10 @@ pub(crate) fn start(
                 }
             };
             runtime.block_on(run(
-                identity, listener, sending, video, stats, ordered, ready,
+                identity, listener, sending, video, stats, connected, ordered, ready,
             ));
         })?;
-    Ok((orders, connected))
+    Ok((orders, first))
 }
 
 /// Why the media loop stopped.
@@ -154,16 +154,21 @@ enum Ended {
     Dropped(anyhow::Error),
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the call's parts, each its own, as it starts"
+)]
 async fn run(
     mut identity: Identity,
     listener: Arc<dyn Listener>,
     sending: Arc<Mutex<Option<Sending>>>,
     video: channel::SyncSender<VideoFrame>,
     stats: Arc<CallStats>,
+    connected: Arc<Connected>,
     mut orders: mpsc::UnboundedReceiver<Order>,
     ready: oneshot::Sender<Result<()>>,
 ) {
-    let mut connection = match Connection::open(&identity, codecs(), &[]).await {
+    let mut connection = match Connection::open(&identity, codecs(), &[], true).await {
         Ok(connection) => {
             let _ = ready.send(Ok(()));
             connection
@@ -173,7 +178,7 @@ async fn run(
             return;
         }
     };
-    let mut media = match Media::new(video, stats) {
+    let mut media = match Media::new(video, stats, connected) {
         Ok(media) => media,
         Err(error) => {
             listener.disconnected(&format!("{error:#}"));
@@ -215,7 +220,7 @@ async fn run(
             }
             Ended::Moved(to, reply) => {
                 let _ = connection.ws.close(None).await;
-                match Connection::open(&to, codecs(), &[]).await {
+                match Connection::open(&to, codecs(), &[], true).await {
                     Ok(moved) => {
                         connection = moved;
                         identity = to;
@@ -260,7 +265,7 @@ async fn run(
                         "couldn't resume the call; connecting again"
                     );
                     loop {
-                        let again = match Connection::open(&identity, codecs(), &[]).await {
+                        let again = match Connection::open(&identity, codecs(), &[], true).await {
                             Ok(again) => return Ok(Some(again)),
                             Err(again) => again,
                         };
@@ -305,19 +310,16 @@ fn catches_up(read: usize, taken: Duration) -> bool {
     read < CATCH_UP && taken < CATCH_UP_TIME
 }
 
-/// Takes the next 20 ms of the microphone into `pcm`, in both channels,
-/// and says whether a whole frame waited; if not, it takes nothing.
+/// Takes the next 20 ms of the microphone into `pcm`, interleaved stereo
+/// as it waits, and says whether a whole frame waited; if not, it takes
+/// nothing.
 fn take_frame(buffer: &mut VecDeque<f32>, pcm: &mut [f32]) -> bool {
-    if buffer.len() < FRAME {
+    if buffer.len() < pcm.len() {
         return false;
     }
-    for (out, sample) in pcm
-        .as_chunks_mut::<2>()
-        .0
-        .iter_mut()
-        .zip(buffer.drain(..FRAME))
-    {
-        out.fill(sample);
+    let length = pcm.len();
+    for (out, sample) in pcm.iter_mut().zip(buffer.drain(..length)) {
+        *out = sample;
     }
     true
 }
@@ -391,6 +393,8 @@ fn codecs() -> Value {
 /// The call's audio and video, kept across moves and reconnections.
 struct Media {
     encoder: opus::Encoder,
+    /// The bit rate and whether it's constant, as the encoder was last set.
+    encoding: (i32, bool),
     /// One frame of the microphone, in both channels, and its Opus packet.
     pcm: Vec<f32>,
     packet: Vec<u8>,
@@ -429,6 +433,8 @@ struct Media {
     stats: Arc<CallStats>,
     reported: Reported,
     diagnostics: Diagnostics,
+    /// Who the voice server says is connected, for Yapfast to list.
+    connected: Arc<Connected>,
 }
 
 /// What a call's audio did over [`DIAGNOSE_EVERY`], for one line in the
@@ -539,9 +545,14 @@ impl Diagnostics {
 }
 
 impl Media {
-    fn new(video: channel::SyncSender<VideoFrame>, stats: Arc<CallStats>) -> Result<Self> {
+    fn new(
+        video: channel::SyncSender<VideoFrame>,
+        stats: Arc<CallStats>,
+        connected: Arc<Connected>,
+    ) -> Result<Self> {
         Ok(Self {
             encoder: opus::Encoder::new(2, opus::Application::Audio, BITRATE)?,
+            encoding: (BITRATE, false),
             pcm: vec![0.0; FRAME * 2],
             packet: vec![0; 1500],
             out: Vec::new(),
@@ -560,11 +571,13 @@ impl Media {
             stats,
             reported: Reported::default(),
             diagnostics: Diagnostics::new(),
+            connected,
         })
     }
 
     /// A new connection: speakers, cameras and their SSRCs start over.
     fn reset(&mut self) {
+        self.connected.reset();
         self.speakers.clear();
         self.users.clear();
         self.dropped.clear();
@@ -587,6 +600,7 @@ impl Media {
             self.learn(op, &data);
             self.watching.learn(op, &data);
         }
+        self.connected.set(connection.dave.users());
         // Each heartbeat measures the ping, which Discord's web client
         // measures this often.
         let interval = connection.interval.min(PING_EVERY);
@@ -687,8 +701,10 @@ impl Media {
                     }
                     message = receive(&mut connection.ws, &mut connection.seq) => {
                         let handled = connection.handle(message?).await?;
-                        // DAVE's messages change the group, and its code.
+                        // DAVE's messages change the group, and its code,
+                        // and say who is connected.
                         self.secure(connection);
+                        self.connected.set(connection.dave.users());
                         if let Some((op, data)) = handled {
                             if op == 6 && let Some(round_trip) = Connection::acked(&data) {
                                 self.stats.ping(round_trip);
@@ -789,6 +805,26 @@ impl Media {
         }
     }
 
+    /// Takes up the bit rate chosen in Voice settings, when it changed.
+    /// One libopus refuses keeps the last, and says so once, as it isn't
+    /// asked again until the setting changes.
+    fn follow_bitrate(&mut self) {
+        let wanted = (crate::voice::bitrate(), crate::voice::constant_bitrate());
+        if wanted == self.encoding {
+            return;
+        }
+        let (bitrate, constant) = wanted;
+        let set = self
+            .encoder
+            .set_bitrate(bitrate)
+            .and_then(|()| self.encoder.set_constant_bitrate(constant));
+        match set {
+            Ok(()) => tracing::info!(bitrate, constant, "the call's microphone bitrate changed"),
+            Err(error) => tracing::warn!(%error, bitrate, "the call keeps its bitrate"),
+        }
+        self.encoding = wanted;
+    }
+
     /// Sends 20 ms of the microphone while it plays, then five silent
     /// frames when it stops. Each call is a tick. A tick with less than a
     /// whole frame of the microphone waiting, as when its thread is held
@@ -806,7 +842,10 @@ impl Media {
                 Some(sending) if sending.playing.load(Ordering::Relaxed) => {
                     let mut buffer = lock(&sending.buffer);
                     let dropped = sending.dropped.swap(0, Ordering::Relaxed);
-                    self.diagnostics.microphone(buffer.len(), dropped);
+                    // It waits interleaved; the diagnostics count
+                    // samples of each channel, as a frame does.
+                    let waiting = buffer.len() / usize::from(crate::voice::CHANNELS);
+                    self.diagnostics.microphone(waiting, dropped);
                     Some(take_frame(&mut buffer, &mut self.pcm))
                 }
                 _ => None,
@@ -843,6 +882,7 @@ impl Media {
             );
         }
         if playing {
+            self.follow_bitrate();
             let length = self.encoder.encode_float(&self.pcm, &mut self.packet)?;
             let opus = &self.packet[..length];
             if let Some(payload) = connection.dave.encrypt_opus(opus) {
@@ -1309,18 +1349,16 @@ mod tests {
     #[test]
     fn a_tick_takes_only_a_whole_frame_of_the_microphone() {
         let mut pcm = vec![1.0; FRAME * 2];
-        let mut buffer: VecDeque<f32> = (0..FRAME / 2).map(|at| at as f32).collect();
+        let mut buffer: VecDeque<f32> = (0..FRAME).map(|at| at as f32).collect();
         assert!(!take_frame(&mut buffer, &mut pcm));
-        assert_eq!(
-            buffer.len(),
-            FRAME / 2,
-            "what waited stays for the next tick"
-        );
-        buffer.extend((FRAME / 2..FRAME * 3 / 2).map(|at| at as f32));
+        assert_eq!(buffer.len(), FRAME, "what waited stays for the next tick");
+        buffer.extend((FRAME..FRAME * 3).map(|at| at as f32));
         assert!(take_frame(&mut buffer, &mut pcm));
-        assert_eq!(&pcm[..4], &[0.0, 0.0, 1.0, 1.0]);
-        assert_eq!(pcm[FRAME * 2 - 1], (FRAME - 1) as f32);
-        assert_eq!(buffer.front(), Some(&(FRAME as f32)));
+        // Interleaved as it waited: a stereo microphone's channels stay
+        // apart, and a mono one comes already in both.
+        assert_eq!(&pcm[..4], &[0.0, 1.0, 2.0, 3.0]);
+        assert_eq!(pcm[FRAME * 2 - 1], (FRAME * 2 - 1) as f32);
+        assert_eq!(buffer.front(), Some(&(FRAME as f32 * 2.0)));
     }
 
     fn tone(encoder: &mut opus::Encoder, frame: usize) -> Vec<u8> {
@@ -1590,7 +1628,7 @@ mod tests {
     #[test]
     fn learns_whose_audio_from_speaking_and_video_messages() {
         let (frames, _) = channel::sync_channel(1);
-        let mut media = Media::new(frames, Arc::default()).unwrap();
+        let mut media = Media::new(frames, Arc::default(), Arc::default()).unwrap();
         media.learn(5, &json!({"user_id": "7", "ssrc": 100, "speaking": 1}));
         // Already talking when Yapfast joined: only op 12 names their audio.
         media.learn(

@@ -273,6 +273,51 @@ fn opening_an_unread_channel_clears_its_mark() {
 }
 
 #[test]
+fn an_unread_channel_past_the_lists_bottom_shows_discords_pill_which_goes_to_it() {
+    use crate::sidebar::{Event, SideRow};
+    let (mut app, _folder) = preview();
+    let last = app
+        .sidebar
+        .rows
+        .iter()
+        .rev()
+        .find_map(|row| match row {
+            SideRow::Room(room) if !room.voice && !room.muted => Some(room.id.clone()),
+            _ => None,
+        })
+        .expect("a text channel");
+    assert!(!shows(&app, "NEW UNREADS"));
+    unread(&mut app, &last, 0);
+    // In view, it needs no pill.
+    app.sidebar.scroll.offset = 0.0;
+    app.sidebar.scroll.height = 5000.0;
+    assert!(!shows(&app, "NEW UNREADS"));
+    // The list scrolled so only its first rows are in view.
+    app.sidebar.scroll.height = 40.0;
+    assert!(shows(&app, "NEW UNREADS"));
+    let messages: Vec<Message> = {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        ui.click("NEW UNREADS").expect("the pill");
+        ui.into_messages().collect()
+    };
+    assert!(
+        messages
+            .iter()
+            .any(|message| matches!(message, Message::Side(Event::JumpUnread { below: true }))),
+        "the pill's click goes to the channel below"
+    );
+    // A mention past it says so instead.
+    unread(&mut app, &last, 2);
+    assert!(!shows(&app, "NEW UNREADS"));
+    assert!(shows(&app, "NEW MENTIONS") || shows(&app, "2 NEW MENTIONS"));
+    // The DMs have none.
+    let _ = app.update(Message::Rail(crate::rail::Event::Home));
+    app.sidebar.scroll.height = 40.0;
+    assert!(!shows(&app, "NEW MENTIONS") && !shows(&app, "2 NEW MENTIONS"));
+}
+
+#[test]
 fn the_dm_search_keeps_the_dms_whose_names_hold_it() {
     let (mut app, _folder) = preview();
     let _ = app.update(Message::Rail(crate::rail::Event::Home));
@@ -297,14 +342,32 @@ fn a_short_dm_list_recovers_after_a_scrolled_sidebar() {
     // into the first frame of a shorter DM list.
     app.sidebar.scroll.offset = 2000.0;
     let _ = app.update(Message::Rail(crate::rail::Event::Home));
-    assert!(!shows(&app, "Friday crew"));
+    assert!(
+        shows(&app, "Friday crew"),
+        "visible before the scroll report"
+    );
     interact(&mut app, |ui| {
         ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
             std::time::Instant::now(),
         ))]);
     });
     assert_eq!(app.sidebar.scroll.offset, 0.0);
-    assert!(shows(&app, "Friday crew"));
+}
+
+#[test]
+fn a_short_channel_list_starts_at_the_top_after_a_scrolled_sidebar() {
+    let (mut app, _folder) = preview();
+    let _ = app.update(Message::Rail(crate::rail::Event::Home));
+    app.sidebar.scroll.offset = 2000.0;
+    let _ = app.update(Message::Rail(crate::rail::Event::Server("coop".into())));
+    interact(&mut app, |ui| {
+        ui.click("looking-for-group")
+            .expect("a channel in the new list before its first scroll report");
+    });
+    assert_eq!(
+        app.client.state().selected.as_deref(),
+        Some("looking-for-group")
+    );
 }
 
 #[test]
@@ -460,21 +523,26 @@ fn this_account_in_a_call_on_another_client_says_so_under_its_channel() {
     assert!(tip_above(&mut app), "Connected on another client");
 }
 
-/// The account card drawn alone, 300 px wide.
+/// The account card drawn alone, 376 px wide: under the stock rail and
+/// sidebar.
 fn account_card(app: &App) -> iced_test::Simulator<'_, Message> {
+    account_card_at(app, 376.0)
+}
+
+fn account_card_at(app: &App, width: f32) -> iced_test::Simulator<'_, Message> {
     iced_test::Simulator::with_size(
         iced::Settings::default(),
-        iced::Size::new(300.0, crate::account::HEIGHT + crate::account::INSET),
+        iced::Size::new(width, crate::account::HEIGHT + crate::account::INSET),
         crate::account::view(app.ctx()),
     )
 }
 
-/// What a click on the account card's microphone sends: the card is 284
+/// What a click on the account card's microphone sends: the card is 360
 /// px from 8 px in, its controls 14 px from its end, the cog, both
 /// devices' toggles with their carets 5 px apart.
 fn account_mic_click(app: &App) -> Vec<Message> {
     let mut ui = account_card(app);
-    ui.point_at(iced::Point::new(148.0, crate::account::HEIGHT / 2.0));
+    ui.point_at(iced::Point::new(224.0, crate::account::HEIGHT / 2.0));
     ui.simulate(iced_test::simulator::click());
     ui.into_messages().collect()
 }
@@ -642,13 +710,38 @@ fn the_account_cards_avatar_opens_the_status_popover_only_with_discord_linked() 
 }
 
 #[test]
+fn right_clicking_the_dock_avatar_opens_the_accounts_image() {
+    use iced::mouse;
+    let (mut app, _folder) = preview();
+    let url = "https://cdn.discordapp.com/avatars/42/own.png?size=128";
+    change(&mut app, |state| {
+        state.account_avatar = Some(url.into());
+        state.discord_linked = true;
+    });
+    let messages: Vec<_> = {
+        let mut ui = account_card(&app);
+        ui.point_at(iced::Point::new(36.0, crate::account::HEIGHT / 2.0));
+        ui.simulate([iced::Event::Mouse(mouse::Event::ButtonPressed(
+            mouse::Button::Right,
+        ))]);
+        ui.into_messages().collect()
+    };
+    for message in messages {
+        let _ = app.update(message);
+    }
+    assert!(app.viewer.is_open(app.client.state()));
+    assert!(app.viewer.avatar_urls().any(|source| source == url));
+    assert!(app.status.popover.is_none());
+}
+
+#[test]
 fn the_account_cards_cog_opens_settings_where_they_were_last() {
     use crate::settings::{Event, Section};
     let (mut app, _folder) = preview();
     let click_cog = |app: &mut App| {
         let messages: Vec<Message> = {
             let mut ui = account_card(app);
-            ui.point_at(iced::Point::new(262.0, crate::account::HEIGHT / 2.0));
+            ui.point_at(iced::Point::new(338.0, crate::account::HEIGHT / 2.0));
             ui.simulate(iced_test::simulator::click());
             ui.into_messages().collect()
         };
@@ -822,7 +915,7 @@ fn the_account_cards_carets_sit_at_the_middle_of_their_toggles() {
     // press 8 px above or below the card's middle is on it.
     for off in [-8.0, 8.0] {
         let mut ui = account_card(&app);
-        ui.point_at(iced::Point::new(174.0, crate::account::HEIGHT / 2.0 + off));
+        ui.point_at(iced::Point::new(250.0, crate::account::HEIGHT / 2.0 + off));
         ui.simulate(iced_test::simulator::click());
         assert!(
             ui.into_messages()
@@ -830,6 +923,64 @@ fn the_account_cards_carets_sit_at_the_middle_of_their_toggles() {
             "{off} px from the middle"
         );
     }
+}
+
+/// Under the narrowest sidebar the buttons keep their carets, as
+/// Discord's, and the name is cut to what they leave rather than drawn
+/// over them; a right click on the mic opens its menu too.
+#[test]
+fn a_narrow_account_card_cuts_the_name_and_keeps_the_carets() {
+    use crate::call::{Event, Popup};
+    let (mut app, _folder) = preview();
+    app.account.name = "a name far too long for the card".into();
+    // The stock rail (72 px) and the narrowest sidebar (180 px): the card
+    // is 236 px from 8 px in, its controls end 14 px from its end, the
+    // cog, then both devices' 32 px toggles and 20 px carets 5 px apart,
+    // so the mic is the 32 px from 84 px and its caret the 20 px after.
+    let at = |x: f32, right: bool| -> Vec<Message> {
+        let mut ui = account_card_at(&app, 252.0);
+        ui.point_at(iced::Point::new(x, crate::account::HEIGHT / 2.0));
+        if right {
+            ui.simulate([
+                iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+                    iced::mouse::Button::Right,
+                )),
+                iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+                    iced::mouse::Button::Right,
+                )),
+            ]);
+        } else {
+            ui.simulate(iced_test::simulator::click());
+        }
+        ui.into_messages().collect()
+    };
+    let mut ui = account_card_at(&app, 252.0);
+    assert!(
+        ui.find("a name far too long for the card").is_err(),
+        "the name is cut"
+    );
+    let input = |messages: Vec<Message>| {
+        messages
+            .iter()
+            .any(|message| matches!(message, Message::Call(Event::Open(Popup::Input))))
+    };
+    assert!(
+        input(at(100.0, true)),
+        "the mic's right click opens its menu"
+    );
+    assert!(input(at(126.0, false)), "the mic's caret stays");
+    assert!(
+        at(183.0, false)
+            .iter()
+            .any(|message| matches!(message, Message::Call(Event::Open(Popup::Output)))),
+        "the headphones' caret stays"
+    );
+    assert!(
+        at(214.0, false)
+            .iter()
+            .any(|message| matches!(message, Message::Settings(_))),
+        "the cog stays on the card"
+    );
 }
 
 /// The preview's Friends server as a Discord one, with a voice channel

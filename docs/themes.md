@@ -1,8 +1,14 @@
 # Themes
 
 Settings → Appearance offers the themes Yapfast comes with and the person's
-own as quick choices. Settings → Themes is the dedicated theme-management
-destination. It currently manages installed packages and custom themes, their
+own as quick choices. The built-in tiles are grouped under Yapfast, Catppuccin
+and Classic palettes. Custom themes have their own group. Each group is
+sorted by name, with Yap pinned first.
+All, Dark and Light filter the groups and hide any that are empty. The current
+theme is named beside the filter and has an outline and a check in its
+preview. The Import menu opens a
+theme from a file or from the clipboard. Settings → Themes is the dedicated
+theme-management destination. It manages installed packages and custom themes, their
 options, content permission, performance and reduced motion. Its Marketplace
 and Add from URL tabs fetch public GitHub themes through the core's bounded,
 verified package pipeline, show a stock-themed permission/cost review, and do
@@ -60,7 +66,10 @@ danger colours; danger text is darkened or lightened, keeping its hue, until
 it reads at 4.5:1 on the theme's chat. Started with `--default-theme`, Yapfast shows the default
 look for that run only, keeping the theme chosen (Back offers it). A package missing its preferred dark
 variant uses its light variant. A dual-variant package's Auto choice follows
-iced's live system light/dark mode without changing its persisted package id.
+the system's live light/dark mode without changing its persisted package id: iced's
+reading, or on Linux, where winit can't tell it, the desktop portal's
+`org.freedesktop.appearance` `color-scheme`. Until a portal answers, or where the desktop
+states no preference, as GNOME's Default style, Auto shows the dark variant.
 
 Only the themes showing (the chosen one, one on trial, the creator's
 preview) have their fonts, icons, sounds and art loaded; every other
@@ -278,7 +287,7 @@ A theme is a folder: `theme.json` and the files it names. Four commands work
 on one with no window (`crates/yapfast-iced/src/theme_cli.rs`):
 
 - `yapfast theme new NAME [--light] [--from THEME] [--author NAME] [--id ID]
-  [--dir FOLDER] [--data-dir PATH]` makes `NAME`'s folder from `themes/template/`, or with
+  [--dir FOLDER] [--data-dir PATH]` makes `NAME`'s folder from `assets/themes/template/`, or with
   `--from` from a built-in theme, one of the person's own or an installed
   one, checks it and says what to do next.
 - `yapfast --theme-dev FOLDER` shows the theme in `FOLDER` over the theme
@@ -304,6 +313,25 @@ from. Yapfast is a window program there, so the prompt may come back before
 the output; piping it (`yapfast theme check .\mytheme | Out-Host`) waits for
 it.
 
+A theme can make the window see-through with a `window` layer, at the top
+level for every variant or in a variant, whose keys win
+(`yapfast_core::themes::window`):
+
+```json
+"window": { "see_through": 40, "look": "frosted", "frost": 40,
+            "edges": true, "grain": true, "each_pane": true }
+```
+
+`see_through` is how much of the desktop shows through the window's grounds,
+0 to 90 percent; `look` is `clear`, `blurred` or `frosted`; `frost` (0 to 100),
+`edges`, `grain` and `each_pane` dress the frosted look as Settings →
+Appearance's switches of the same names do. A theme without the layer leaves
+the window solid. The person follows the theme's look by default, or keeps
+their own (which can be solid) on every theme. On Windows, and on the CPU
+renderer, the window stays solid for now ([the window](client/window.md)). `theme check` warns, without
+refusing, when text on the conversation's ground could read under 4.5:1 at
+that amount over a white desktop (black, for a light variant).
+
 Themes don't change the mouse cursor: the system's cursor always shows. An
 older theme's `cursors` layer (and its `cursors/` folder) is ignored, and
 `theme check` notes it rather than failing, so it still installs; the cursor
@@ -317,8 +345,10 @@ Save; the steps; the controls scrolling beside a live preview of the window
 (above them where the frame is narrow); Export and Delete.
 Its Start, Colours, Shape, Fonts and Advanced steps derive the package through
 `yapfast_core::themes::creator`: accent, light/dark or a chosen picture,
-picture blur and dim, message layout, corners, density, outlines, glass and
-built-in or imported body/heading fonts. Advanced lists every derived colour
+picture blur and dim, message layout, corners, density, outlines, glass,
+the window's see-through look (Shape's Window: see-through, clear, blurred or
+frosted, frost, glass edges, grain and per-pane frost, written as the
+`window` layer), and built-in or imported body/heading fonts. Advanced lists every derived colour
 by its token name, swatch and hex. Undo restores the preceding recipe and Start
 over restores the recipe that opened. Colours offers up to five of the newest
 pictures from Pictures and its Wallpapers folders beside the file chooser.
@@ -388,20 +418,34 @@ and recipes whose imported font or picture bytes are gone, are never rewritten.
 | --- | --- | --- | --- | --- |
 | Yap | `yap` | yes | marigold | Yapfast's own |
 | Bonfire | `bonfire` | yes | blurple | Discord's Dark theme, the default |
+| Catppuccin Frappé | `catppuccin-frappe` | yes | mauve | [Catppuccin](https://catppuccin.com/palette/) |
+| Catppuccin Macchiato | `catppuccin-macchiato` | yes | mauve | [Catppuccin](https://catppuccin.com/palette/) |
 | Catppuccin Mocha | `catppuccin-mocha` | yes | mauve | [Catppuccin](https://github.com/catppuccin/catppuccin) |
 | Dracula | `dracula` | yes | purple | [Dracula](https://draculatheme.com/contribute) |
 | Nord | `nord` | yes | frost nord8 | [Nord](https://www.nordtheme.com/docs/colors-and-palettes) |
 | Gruvbox Dark | `gruvbox-dark` | yes | orange | [Gruvbox](https://github.com/morhetz/gruvbox) |
+| Gruvbox Light | `gruvbox-light` | no | orange | [Gruvbox](https://github.com/morhetz/gruvbox) |
+| Tokyo Day | `tokyo-day` | no | blue | [Tokyo Night](https://github.com/tokyo-night/tokyo-night-vscode-theme), Light style |
 | Tokyo Night | `tokyo-night` | yes | blue | [Tokyo Night](https://github.com/tokyo-night/tokyo-night-vscode-theme), Night style |
+| Solarized Dark | `solarized-dark` | yes | cyan | [Solarized](https://ethanschoonover.com/solarized/) |
+| One Dark | `one-dark` | yes | blue | [Atom One Dark](https://github.com/atom/one-dark-syntax) |
+| Graphite | `graphite` | yes | blurple | Inspired by Discord's classic charcoal appearance |
+| Void | `void` | yes | blurple | Inspired by Discord's near-black Onyx theme |
 | Catppuccin Latte | `catppuccin-latte` | no | mauve | [Catppuccin](https://github.com/catppuccin/catppuccin) |
 | Rosé Pine Dawn | `rose-pine-dawn` | no | rose | [Rosé Pine](https://rosepinetheme.com/palette/) |
 | Sakura | `sakura` | no | blossom pink | Yapfast's own |
+| Solarized Light | `solarized-light` | no | cyan | [Solarized](https://ethanschoonover.com/solarized/) |
+| One Light | `one-light` | no | blue | [Atom One Light](https://github.com/atom/one-light-syntax) |
+| Lavender | `lavender` | no | blurple | Inspired by Discord's white and light-grey appearance |
 
-The palettes of Catppuccin, Dracula, Nord, Gruvbox, Tokyo Night and Rosé Pine
-are published under the MIT licence; thanks to their authors. For Tokyo
-Night, the steps between its grounds and text (bg_highlight, fg_gutter, dark3,
-dark5) are named as folke's tokyonight.nvim names them. Yapfast takes their
-colours, not their names for UI parts, so each mapping is Yapfast's:
+The palettes of Catppuccin, Dracula, Gruvbox, Nord, One Dark, One Light,
+Rosé Pine, Solarized and Tokyo Night are published under the MIT licence.
+Their notices are in [assets/licenses](../assets/licenses/LICENSE-theme-palettes.txt)
+and ship with the release packages. For Tokyo
+Night, some intermediate shades also come from folke's tokyonight.nvim
+(bg_highlight, fg_gutter, dark3, dark5). Its
+[Apache 2.0 notice](../assets/licenses/LICENSE-tokyonight.nvim.txt) ships
+alongside the MIT notice. Yapfast assigns the palette colours to its own UI:
 
 - The ground steps go rail, sidebar, chat from the deepest to the one text
   sits on, with raised surfaces (popovers, reactions, stage tiles) and the
@@ -409,11 +453,13 @@ colours, not their names for UI parts, so each mapping is Yapfast's:
   background (Nord's nord0, Tokyo Night's bg_dark), the rail, panel and edge
   darken it, and hover and some row grounds are halfway mixes of two palette
   colours.
-- Text, secondary, muted and faint take the palette's text ramp; faint keeps
-  at least 2.5:1 against the sidebar, near Yap's 2.8:1.
-- Content on the accent and on red (on-accent, on-danger) takes the palette's
-  darkest or lightest colour, whichever reads; on pastel accents, as in
-  Catppuccin and Tokyo Night, that's dark.
+- Text, secondary, muted and faint follow the palette's text ramp, with
+  adjusted shades for readability on the surfaces they appear on. Faint
+  keeps at least 2.5:1 against the sidebar, near Yap's 2.8:1.
+- Button labels (on-accent, on-danger) use dark or light ink for contrast
+  against both the normal and hovered button fill.
+- Light palettes separate panel backgrounds from dividers, control outlines
+  and default button fills, including hover states.
 - Light themes wash hovers with a dark overlay (black, or the palette's text
   colour) instead of white, sweep skeletons with a white band, and draw the
   tooltip light, since its text is the theme's text colour.

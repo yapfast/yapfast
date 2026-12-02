@@ -103,10 +103,11 @@ its tooltip. Clicking it goes to the channel without joining it. It comes from
 the voice states the channel list already keeps, so it shows only servers both
 share and channels this account sees. DM calls stay out, as in Discord.
 
-When the friends page is at least 1000px wide, Active Now sits in a 360px
-column at its right, as on Discord's friends page, and the list keeps to the
-left of it. Its cards follow Discord's NowPlayingViewStore: friends in one
-server's voice channel share a card, then those in one game party (the
+In a window wider than 1200px, Active Now sits in a column at the friends
+page's right, taking 30% of the page, from 360px to 420px, as on Discord's,
+and the list keeps to the left of it; in a narrower window it isn't shown.
+Its cards follow Discord's NowPlayingViewStore: friends in one server's voice
+channel share a card, then those in one game party (the
 activity's `party.id`), and every other friend has their own; two friends
 playing one game apart get two cards. Each counts by their first activity,
 which gives a card when Discord can name it: Spotify, a Twitch or YouTube
@@ -537,8 +538,12 @@ the account is in it, while it asks Discord for the server's profile with
 `GET /guilds/{id}/profile`. Its `name`, `icon_hash`, `member_count`,
 `online_count` and `description` fill in the icon, name, online and member
 counts and description, and the server's id gives "Est." and the month it
-was made. The banner, games and traits Discord's card also shows aren't
-drawn.
+was made. For a server Discord lists in Discover (`DISCOVERABLE` among the
+profile's `features`), its `custom_banner_hash` is a discovery splash across
+the card's top; without one, `brand_color_primary` fills it. Its `traits`,
+at most five, show as pills, each with the emoji its `emoji_name` names by
+shortcode; a custom emoji's `emoji_id` isn't drawn. The games Discord's card
+also shows aren't.
 
 Discord shows the profile to the server's members, and to anyone for a
 server it lists publicly; to anyone else it answers 50001 Missing Access, and
@@ -662,12 +667,26 @@ An empty tab shows rows the shape of what's coming till Discord has said,
 then the client's words in its middle: on Activity, "You don't have any
 activity here" on one's own, and on someone else's "Name doesn't have any
 activity to share here" with a Message button; on a mutual tab, "You don't
-have any friends in common" or "servers in common". Activity lists their activities, then, under "Recent
+have any friends in common" or "servers in common". Activity starts with
+the voice channel they're in, as the client's voice card: "In voice", the
+channel and its server, up to four faces and Join, or Open once this account
+is there, with no button for a channel it may not join. The popout and the
+DM's panel show the same card, worded "Join Voice" and "Open Voice", when
+nothing else is going on, or as one more behind the first. Activity then lists their activities, then, under "Recent
 activity", from `GET /content-inventory/users/{id}/outbox` when the tab first
 opens, what they listened to (`extra.entries[0].media`: its `title`, first
 artist and `image_url`), watched (`extra.media_title`) and played
 (`extra.game_name`), each with how long ago, from `ended_at`, else
-`started_at`, else the snowflake of a listening session's `id`.
+`started_at`, else the snowflake of a listening session's `id`. A game has
+the icon of its `extra.application_id`, and a bolt with "13x Streak" from its
+trait of `type` 8, `streak_count_days`, when that's three or more and the
+entry's `id` is from the last 48 hours, as the client shows it.
+
+The mutual tabs ask only for the pictures of the rows on screen and ten
+either side, following the scroll. Yapfast's own: Mutual Friends has a search
+by name once it lists more than eight, a right click on a row opens that
+person's menu, and on the card the mutual faces and server icons name
+themselves when pointed at.
 
 Board and Wishlist come only for the full profile, and only when their tab
 opens, read-only: a small card and the DM's panel ask for neither. A
@@ -691,6 +710,10 @@ type left out. Their headings are the client's:
 | `application` | The application's name, from `GET /applications/public` | A line that it only shows in Discord |
 | `personal` | Personal | The same line |
 | `clips_gallery` | Clips Gallery | The same line |
+
+A game's `tags`, how they play it (`intermediate`, `looking_for_tips`), show
+under it as small pills in sentence case, which is how the client's labels
+read.
 
 Games are named by `GET /games?game_ids=...`, at most 20 at once as the
 client asks, when the tab first opens, and only if it has any. A game's
@@ -897,10 +920,9 @@ text draws no gradients or strokes.
 - **Fonts**, by `font_id`: 11 is the usual font, then Sakura 3, Jellybean 4,
   Modern 6, Medieval 7, 8Bit 8, Vampyre 10, Tempo 12, Monkey Bars 13,
   Mainframe 14, Headbang 15 and Journal 16, bundled in
-  `crates/yapfast-iced-kit/fonts` (see [its
-  README](../../crates/yapfast-iced-kit/fonts/README.md) for where each
-  came from and its
-  licence). A name in a script the font lacks shows in the usual font.
+  `assets/fonts/display-names`. See the [font attribution](../third-party/fonts.md)
+  for each font's source and licence. A name in a script the font lacks shows in
+  the usual font.
 - **Effects**, by `effect_id`: solid 1, gradient 2 (the colours across the
   name from 10% to 90%), neon 3 (white letters edged in a lighter shade of
   the colour, with a halo), toon 4 (light bands edged in the dark shade),
@@ -1021,7 +1043,7 @@ Toon, Pop, Gummy or Prism) and its colours, from Discord's presets or one's
 own, with the name on a profile card, a message and a member row, in light or
 dark, and Surprise Me. The window draws each name as names are drawn
 everywhere else (`looks::name_look`, `paint::styled_name`), and
-offers Discord's eleven fonts, bundled in `crates/yapfast-iced-kit/fonts`.
+offers Discord's eleven fonts, bundled in `assets/fonts`.
 The usual font in
 Discord's usual white is no style at all. The server tag's chip beside the
 pronouns lists the servers this account is in that offer a tag, from their

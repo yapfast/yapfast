@@ -110,6 +110,8 @@ fn interact(app: &mut App, act: impl FnOnce(&mut Simulator<'_, Message>)) {
     };
     for message in messages {
         let _ = app.update(message);
+        // The simulator has no compositor to run iced's screenshot task.
+        app.finish_headless_theme_capture();
     }
 }
 

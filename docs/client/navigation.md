@@ -9,11 +9,15 @@ there while Discord is connected or in the preview). A message in the DM
 being read (its newest message in view, the window in front) shows neither on
 the rail nor in the DM home's count while its read is on its way to Discord,
 as Discord's client marks it read as it comes; scrolled up, or with the window
-behind another, it shows. Each tile has its pill at the
-rail's edge (open, pointed at, unread), its mentions in a red badge, a
+behind another, it shows. A server without an icon shows its
+initials, smaller the more letters it has, as Discord's server list sizes
+them (18 px for one or two, 16 for three). Each tile has its pill at the
+rail's edge (open, pointed at, unread), its mentions in a red badge that
+briefly grows when its count increases, a
 speaker at its top right, and its name in a tooltip;
 a server out of reach in a Discord outage shows faded, its tooltip "Name
-(unavailable in a Discord outage)". While a server's invites are paused,
+(unavailable in a Discord outage)". The server's menu offers View Server
+Icon when it has an icon. While a server's invites are paused,
 its tooltip says "Invites paused for this server" under its name, only to
 an account that may Manage Server (`ChatServer::invites_paused_until`,
 which the core leaves empty for anyone else), as Discord's server tooltip
@@ -84,8 +88,9 @@ reads `sidebar::width`, `members::width` or `conversation::navigation`,
 never the panels' own widths.
 
 The sidebar builds rows near the visible area using the scroll position
-reported on redraw. A list that fits reports its position too, so its
-rows stay visible after switching from a longer list.
+reported on redraw. When the list shrinks, it limits that position to the
+new scroll range before choosing which rows to build. A list that fits
+starts directly below its header and reports a scroll position of zero.
 
 The sidebar (`sidebar/`: its rows' model in `rows.rs`, the top, channels,
 voice and DM rows each a file) shows, on the DM
@@ -122,7 +127,8 @@ takes its place, and it takes the call's clock's. A busy
 voice channel lists who is in it (the call this
 account is in, in the call's order: this account first; this account in
 the call from another client dimmed until pointed at, without its marks,
-its tooltip "Connected on another client") and how long the
+its tooltip "Connected on another client"; anyone else's, made only under the
+pointer, "In voice for 12m" when Yapfast saw them join) and how long the
 call has gone on, which a timer set for the next whole minute brings up
 to date only while one shows (the same timer as open polls', the
 Activity panel's cards' and Active Now's); under the pointer, a card beside its row names who is there
@@ -192,11 +198,16 @@ A server's top: with a banner, the picture with a
 shade over its top and the name and chevron in white on it, the banner
 asked for only while the server is open; Invite people beside the name for
 those who may invite; under it, while the server shows its Boost progress
-bar, the Boost Goal pill (its boosts of 33, filled in pink); and, on a
-server with events or one where this account may create them, the
-"N Events" row, whose menu lists
+bar, the Boost Goal pill (its boosts of 33, filled in pink; in a narrow
+sidebar its count drops "Boosts", then its chevron, before "Boost Goal" is
+cut); then, drawn as channel rows (`sidebar/top.rs`), the Events row on a
+server with events or one where this account may create them, and the
+Server Boosts row for an administrator. Events' menu lists
 each event with "Happening now" or when it starts and where, or "No
-upcoming events" greyed; an event's row does nothing. A verified
+upcoming events" greyed; an event's row does nothing. Server Boosts, and
+Server Boost first in the server's dropdown, open the boosts dialog
+(`sidebar/boosts.rs`): the level, the boosts on a bar to Level 3, what the
+next level takes and each level's perks. A verified
 server's name has Discord's green badge before it
 (`Look::drawn`, an icon in its own colours), a Community server's the
 Community badge, and another at Boost level 1 to 3 has the level, its
@@ -209,11 +220,17 @@ build, a dot instead: the accent in the preview, green online, grey
 offline), the name and status (the username under the
 pointer), with the account's nameplate filling the card (`PlateRow::account`:
 .4 strong, .6 and playing under the pointer, its palette from .1 to .4), and
-the mic, headphones and Settings. The avatar and the name open the
-status's popover once Discord is linked. The mic and headphones mute and
+the mic, headphones and Settings. As Discord's, the buttons keep their
+carets at every width and the name and status are cut with "…" to what
+they leave. The avatar and the name open the
+status's popover once Discord is linked. Right-click the account avatar
+in the dock or click the larger avatar in the popover to open it in the
+image viewer. Without a linked Discord account, clicking the dock avatar
+opens it directly when an image is available. The mic and headphones mute and
 deafen in a call, greyed while it joins or leaves; out of
 one they set whether the next call starts unmuted or deafened. The carets
-beside the mic and headphones open the input and output menus, and a muted
+beside the mic and headphones, or a right click on either, open the input
+and output menus, and a muted
 or deafened one sits on a dark ground with a faint seam before its caret. Settings
 open on the section they last showed (`Window::settings_section`), My
 Account at first. While

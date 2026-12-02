@@ -1343,6 +1343,7 @@ fn the_replaced_parts_rows_and_the_last_two_sizes_apply() {
         key: String::new(),
         submenu: Vec::new(),
         side: Vec::new(),
+        shortcut: None,
         click: None,
     };
     let mut rows = vec![

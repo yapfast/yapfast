@@ -84,6 +84,7 @@ impl App {
             open: crate::ctx::Open {
                 members: crate::header::members_shown(self),
                 aside: crate::thread::aside_shown(self),
+                header_tools: crate::window_bar::header_tools(self),
             },
             privacy: crate::privacy::shown(self),
             toast: self.privacy.toast.as_ref(),
@@ -170,6 +171,7 @@ impl App {
         if self.follow_protected() {
             tasks.push(self.settle_pass());
         }
+        self.theme.reduced_motion = self.layout.reduced_motion();
         let videos = self
             .win
             .settings
@@ -195,6 +197,7 @@ impl App {
         self.themes.refresh_metrics(&mut self.theme);
         self.sync_cues();
         crate::privacy::settle(self);
+        self.check_theme_transition();
         Task::batch(tasks)
     }
 
@@ -236,7 +239,8 @@ impl App {
                     Request::TitleBar(system) => {
                         tasks.push(crate::window_bar::choose_title_bar(self, system));
                     }
-                    Request::DiscordBar(on) => crate::window_bar::show_under_frame(self, on),
+                    Request::DiscordBar(on) => crate::window_bar::show_discord_bar(self, on),
+                    Request::SeeThrough => tasks.push(self.see_through_changed()),
                     Request::LookForUpdates(announce) => {
                         crate::updates::look_for_updates(self, announce);
                     }
@@ -265,6 +269,14 @@ impl App {
             }
         }
         for pref in heard {
+            if pref == Pref::Theme
+                && theme_applied
+                && let Some(capture) = self.capture_theme_transition()
+            {
+                tasks.push(capture);
+                theme_applied = false;
+                continue;
+            }
             tasks.push(self.changed(pref));
         }
         if theme_applied {
@@ -318,7 +330,7 @@ impl App {
 
     /// A preference others show changed: the root does its part, then each
     /// screen open hears of it.
-    fn changed(&mut self, pref: Pref) -> Task<Message> {
+    pub(super) fn changed(&mut self, pref: Pref) -> Task<Message> {
         let mut task = Task::none();
         match pref {
             Pref::Clock | Pref::Rows => {
@@ -331,7 +343,12 @@ impl App {
             Pref::Idle => crate::away::idle_setting_changed(self),
             Pref::Theme => {
                 self.shown_protected = self.protected();
+                let before = self.theme.id.clone();
                 self.show_wanted_theme();
+                // Another theme may bring its own window look.
+                if self.theme.id != before {
+                    task = self.see_through_changed();
+                }
             }
             Pref::DesktopIcon(target) => task = self.change_desktop_icon(target),
             Pref::Noise => {

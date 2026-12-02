@@ -29,6 +29,21 @@ impl Application {
         if !allowed {
             return vec![];
         }
+        // A new custom emoji reaction must also be usable in this room (same
+        // server, or Nitro with Use External Emojis). Adding to one already
+        // on the message needs neither.
+        if there.is_none()
+            && Network::of(&room) == Network::Discord
+            && let Some((_, id)) = key.rsplit_once(':')
+            && id.bytes().all(|byte| byte.is_ascii_digit())
+            && !id.is_empty()
+            && !self
+                .emoji_by_id_in(Some(&room), &HashSet::from([id]))
+                .first()
+                .is_some_and(|emoji| emoji.usable)
+        {
+            return vec![];
+        }
         if adding {
             *self.reaction_uses.entry(key.clone()).or_default() += 1;
         }

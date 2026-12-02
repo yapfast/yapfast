@@ -2534,6 +2534,7 @@ fn tabs<'a, M: Clone + 'a>(
                 bar: theme.text,
                 height: 30.0,
                 rest_font: crate::fonts::MEDIUM,
+                reduced_motion: theme.reduced_motion,
             },
             message(Act::Local {
                 key: key.clone(),

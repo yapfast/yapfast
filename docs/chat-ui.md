@@ -160,8 +160,13 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
 - Use the keyboard for messages: Up in an empty composer edits your last
   message; Alt+Up moves into the messages, where arrows step (the message
   the keys are on has a marigold edge down its left), Enter opens the
-  menu, + reacts, R replies, E edits, Delete deletes, C copies, F forwards,
-  Alt+Enter marks a Discord message unread and Escape returns to the composer.
+  menu, A or + reacts, R replies, E edits, Delete deletes, C copies, L copies
+  its link, F forwards, T opens or starts its thread, U or Alt+Enter marks a
+  Discord message unread and Escape returns to the composer. A message's right-click menu shows the
+  same keys at its rows' right ends, as Slack's does, and pressing one while
+  it's open chooses that row. With "Number keys for quick reactions" on in
+  Settings > Messages (off by default), 1 to 4 add its four quick reactions,
+  each numbered in its corner.
 - Type where no field takes it, as after a menu closes, and the key goes to the
   end of the composer used last, the channel's or the thread's beside it, which
   takes the focus, as in Discord; Backspace and Delete too, and Tab with nothing
@@ -196,8 +201,9 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   setting turns it off.
 - Hover or click a message for its toolbar: your three most used reactions, Add
   reaction, Edit on your own message or Reply on someone else's, Forward on a
-  message that can be forwarded, and More. The toolbar stays while the menu,
-  picker or delete question it opened is open. An author's name is underlined
+  message that can be forwarded, and More. The toolbar and the message's hover
+  tint stay while the menu, picker or delete question it opened is open, so a
+  right click's menu shows which message it's for. An author's name is underlined
   under the pointer; a click on it or the avatar opens their card.
   More, or a right click on the message, opens a menu with your four most used
   reactions, Add reaction, View Reactions, Edit, Reply, Forward, Create Thread
@@ -258,7 +264,7 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   keep their size and their spacing as it widens, so what the width has over
   stays at the row's end. Each emoji is drawn from Twemoji's picture of it,
   which is the artwork Discord's client uses and which the program carries
-  (`vendor/twemoji`, CC-BY 4.0), taken once from the Twemoji font's PNG at
+  (`assets/twemoji`, CC-BY 4.0), taken once from the Twemoji font's PNG at
   its own 72px and shrunk by area to the pixels a cell draws
   (`paint::emoji`), in the renderer's own pixel format, so a frame copies it
   without scaling. It lists only the emoji Twemoji has a picture for. A
@@ -325,8 +331,11 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   [Discord](discord/messages.md#gifs).
 - A Stickers tab in the same picker, and a sticker button of its own, on
   Discord: a search field, then the collections down the left to jump between
-  — Frequently Used with a clock's own icon, the open server's, whose icon
-  leads its name, then Discord's default packs — and their stickers as 96px
+  — Favorites with a star, Frequently Used with a clock's own icon (both the
+  Discord account's, as the emoji's are), every server's, the open one's first
+  and the rest in the order of the server list, whose icon leads its name,
+  then Discord's default packs, found by the search by their names
+  too — and their stickers as 96px
   tiles in the picker's columns under the collection's name, as the emoji's
   own are. A click sends the sticker as a message of its own. Discord's packs
   and the open server's stickers are anyone's; another server's need Nitro,
@@ -557,7 +566,10 @@ buttons, as Discord's client always shows it: where you are, back and
 forward, Inbox and Help; it neither moves nor resizes the window. Appearance's
 "Show Discord's bar under it", shown while the system title bar is used and
 on by default, takes it away for the desktop's bar alone (`discord_bar` in
-`layout.json`), as GNOME's own bar over it makes two. "Use the
+`layout.json`), as GNOME's own bar over it makes two; with Yapfast's own bar
+the same setting reads "Show Discord's bar in it" and leaves a 22px bar with
+the window's buttons alone. Either way the Inbox and Help move to the
+channel's header, the inbox opening under it. "Use the
 system title bar" in Appearance overrides it either way
 (`system_title_bar` in `layout.json`) and applies at once. Each window is
 made with the desktop's frame or without it, so the window is made again
@@ -620,7 +632,9 @@ The window follows Discord's arrangement:
   DMs show the person's avatar. Participants of the call you are in appear under
   its voice channel, with a green ring while they speak and a muted icon; for
   Discord, who is in every other voice channel shows too, with a LIVE tag for a
-  screen share and a camera icon. You, in a channel on another client such as
+  screen share and a camera icon; in the channel of your call, so does anyone its
+  voice server says is connected whom the gateway hasn't reported (see
+  [Who is in voice](discord/voice.md#who-is-in-voice-and-where-they-went-missing)). You, in a channel on another client such as
   your phone, show dimmed until hovered, without icons, and the tooltip says
   "Connected on another client". Every row takes the hover tone, and clicking
   someone opens their profile card beside the row, as Discord's popout does;
@@ -657,7 +671,7 @@ The window follows Discord's arrangement:
   channels leaves them out, but for the open one and those that mention you.
   Removing a friend and blocking ask first. Matrix links go through
   matrix.to. Arrow keys, Home and End move through the menu, Tab steps
-  down and Shift+Tab up, Right opens a submenu and Left leaves it, Enter
+  down and Shift+Tab up, Right opens a submenu and Left leaves or folds it, Enter
   chooses, and Escape closes it.
 - Inviting opens a dialog with a link Discord made at once, lasting 7 days
   and working any number of times, a button that copies it, and a line on
@@ -676,7 +690,9 @@ The window follows Discord's arrangement:
   `channel_settings.rs` beside it.
 - Menus (`crates/yapfast-iced/src/menus.rs`) are as wide as their rows'
   text needs, 224px at least, and each row may open a submenu of its own,
-  beside the menu, or on its left near the window's right edge. A row can
+  beside the menu, or on its left near the window's right edge, or, with
+  Settings > Appearance > Submenus on "Fold down", folded down under it
+  inside the menu, one at a time. A row can
   carry a second line under its text, such as the level a notification
   submenu has chosen, a check in place of its icon for the current choice,
   or a box to tick. Ticking leaves the menu open. A row can show greyed, as a
@@ -753,7 +769,7 @@ The window follows Discord's arrangement:
   and round mute, deafen and leave controls.
 
 DM Sans (SIL Open Font License, embedded in the binary; see
-`crates/yapfast-iced-kit/fonts/README.md`) sets all text in four weights and
+`docs/third-party/fonts.md`) sets all text in four weights and
 an italic. The default theme is Bonfire; Yap uses layered graphite with a
 marigold accent for selection and primary actions. See [themes](themes.md)
 for the built-in palettes and custom themes. Avatars get one of eight
@@ -801,17 +817,30 @@ none of the system's emoji fonts. DM Sans then Twemoji are the fallbacks
 every text tries. So an emoji in any text, a name, a status, a reaction or
 the composer's draft, draws Twemoji's picture, a flag, a keycap or a skin
 tone joined into its one picture by the font's ligatures; symbols the UI
-typeface lacks that have an emoji form, such as ♥, show as Twemoji's.
+typeface lacks that have an emoji form, such as ♥, show as Twemoji's. A
+cluster that asks to be an emoji, one by default (⚽, 🌸) or with variation
+selector 16 (©️, ↔️), a keycap (1️⃣), a flag or a skin tone, takes Twemoji's
+picture ahead of DM Sans and the script's font (`is_emoji` in `fonts.rs`,
+`vendor/cosmic-text` patch 5): DM Sans has ©, ®, ™, ↔, ↕ and the digits as
+text. Without a selector those stay text, as Unicode has them.
 
 A character DM Sans and Twemoji lack, such as the styled letters of Unicode's
 mathematical alphabets that Discord names use (𝓯𝓪𝓷𝓬𝔂), takes the system's
 font for it, loaded the first time the shaper can't draw it (`char_fonts` in
-`fonts.rs`): fontconfig's best match on Linux; on Windows, which has no
-fontconfig, the first of Segoe UI, Segoe UI Symbol, Cambria Math, Segoe UI
-Historic, Gadugi, Ebrima, Microsoft Himalaya, MS Gothic, SimSun-ExtB and
-Segoe UI Emoji whose character map has it. A Han ideograph, kana or hangul
+`fonts.rs`): fontconfig's best match on Linux, or, when that lacks one of a
+cluster's characters, the first of its ranked list that has them all; on
+Windows, which has no fontconfig, the first of Segoe UI, Segoe UI Symbol,
+Cambria Math, Segoe UI Historic, Gadugi, Ebrima, Microsoft Himalaya, Nirmala
+UI, Leelawadee UI, Myanmar Text, Mongolian Baiti, Microsoft Yi Baiti,
+Microsoft Tai Le, Microsoft New Tai Lue, Microsoft PhagsPa, Javanese Text,
+Sylfaen, MV Boli, MS Gothic, SimSun-ExtB and Segoe UI Emoji whose character
+map has it, then the fonts the person installed for themselves. The
+characters a page brings are looked up side by side, not one after
+another. A Han ideograph, kana or hangul
 tries Microsoft YaHei, Microsoft JhengHei, Yu Gothic, Malgun Gothic and SimSun
-before those: the font for the locale's language, such as Yu Gothic for
+before those, as do the vertical and CJK compatibility forms (︱ and ︲, which
+Discord channel names put between an emoji and the name; Common script, and in
+no other Windows font): the font for the locale's language, such as Yu Gothic for
 Japanese, lacks many of the others' ideographs, which showed as boxes beside
 the ones it has (issue #192). No CJK font is bundled, and one is opened only
 when a character falls through to it.

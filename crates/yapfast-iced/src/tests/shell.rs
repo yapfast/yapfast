@@ -58,6 +58,13 @@ fn own_bar(app: &mut App) {
     crate::window_bar::fit_window(app);
 }
 
+/// Whether the open inbox's Unreads tab lists the room.
+fn lists(app: &App, room: &str) -> bool {
+    app.inbox
+        .as_ref()
+        .is_some_and(|inbox| inbox.blocks.iter().any(|block| block.room == room))
+}
+
 #[test]
 fn closing_with_a_tray_drops_the_window_and_the_tray_brings_it_back() {
     let (mut app, _folder) = preview();
@@ -243,17 +250,146 @@ fn the_own_title_bar_names_the_place_and_its_inbox_lists_the_unreads() {
     let _ = app.update(Message::Bar(window_bar::Event::Inbox));
     assert!(shows(&app, "Inbox"));
     assert!(shows(&app, "Mentions"));
-    assert!(shows(&app, "#games"));
+    assert!(lists(&app, "games"));
     // What comes while it's open shows in it.
-    assert!(!shows(&app, "#general"));
+    assert!(!lists(&app, "general"));
     unread(&mut app, "general", 1);
     assert!(
-        shows(&app, "#general"),
+        lists(&app, "general"),
         "a new unread shows in the open inbox"
     );
     let _ = app.update(Message::Bar(window_bar::Event::InboxOpen("games".into())));
     assert_eq!(app.client.state().selected.as_deref(), Some("games"));
     assert!(app.inbox.is_none(), "opening a row closes it");
+}
+
+#[test]
+fn the_inbox_unreads_tab_lists_rooms_in_discords_order_with_their_messages() {
+    let (mut app, _folder) = preview();
+    own_bar(&mut app);
+    let _ = app.update(Message::Rail(crate::rail::Event::Server("coop".into())));
+    // A mention comes before a room that only has unread messages, and a
+    // muted room stays out, as in Discord's.
+    unread(&mut app, "games", 0);
+    unread(&mut app, "general", 1);
+    let _ = app.update(Message::Bar(window_bar::Event::Inbox));
+    let order = |app: &App| -> Vec<String> {
+        app.inbox
+            .as_ref()
+            .expect("open")
+            .blocks
+            .iter()
+            .map(|block| block.room.clone())
+            .collect()
+    };
+    let rooms = order(&app);
+    let at = |room: &str| rooms.iter().position(|listed| listed == room);
+    assert!(at("general").unwrap() < at("games").unwrap(), "{rooms:?}");
+    assert!(lists(&app, "general") && lists(&app, "games"));
+    // Its messages are asked for and laid out as they come: the preview's
+    // come at once.
+    let inbox = app.inbox.as_ref().expect("open");
+    assert!(inbox.shown.contains_key("general"), "laid out");
+    assert_eq!(inbox.waiting, 0);
+
+    // Mark As Read takes a room out at once; Ctrl+Z brings it back.
+    let _ = app.update(Message::Bar(window_bar::Event::InboxMarkRead(
+        "games".into(),
+    )));
+    assert!(!order(&app).contains(&"games".to_owned()));
+    assert!(!lists(&app, "games"));
+    // A fold is kept in layout.json's list.
+    let _ = app.update(Message::Bar(window_bar::Event::InboxFold("general".into())));
+    assert_eq!(app.layout.inbox_folded, vec!["general".to_owned()]);
+    assert!(lists(&app, "general"), "a folded room still lists");
+    let _ = app.update(Message::Bar(window_bar::Event::InboxFold("general".into())));
+    assert!(app.layout.inbox_folded.is_empty());
+
+    // Mark All as Read asks first; Cancel leaves everything.
+    let _ = app.update(Message::Bar(window_bar::Event::InboxMarkAll(None)));
+    assert!(shows(&app, "Mark all as read?"));
+    let _ = app.update(Message::Bar(window_bar::Event::InboxMarkAll(Some(false))));
+    assert!(!shows(&app, "Mark all as read?"));
+    assert!(lists(&app, "general"));
+    let _ = app.update(Message::Bar(window_bar::Event::InboxMarkAll(None)));
+    let _ = app.update(Message::Bar(window_bar::Event::InboxMarkAll(Some(true))));
+    assert!(order(&app).iter().all(|room| room != "general"));
+    // Closing it lets go of the messages it asked for.
+    let _ = app.update(Message::Bar(window_bar::Event::CloseInbox));
+    let _ = app.sync();
+    assert!(app.client.state().unreads.is_empty());
+}
+
+#[test]
+fn the_inbox_shows_a_room_it_cant_ask_messages_of_by_its_header() {
+    let (mut app, _folder) = preview();
+    own_bar(&mut app);
+    unread(&mut app, "games", 0);
+    change(&mut app, |state| {
+        let room = state
+            .rooms
+            .iter_mut()
+            .map(Arc::make_mut)
+            .find(|room| room.id == "games")
+            .expect("the room");
+        room.forum = true;
+    });
+    let _ = app.update(Message::Bar(window_bar::Event::Inbox));
+    let inbox = app.inbox.as_ref().expect("open");
+    let (index, block) = inbox
+        .blocks
+        .iter()
+        .enumerate()
+        .find(|(_, block)| block.room == "games")
+        .expect("listed");
+    assert!(!block.fetches);
+    assert!(
+        !app.client.state().unreads.contains_key("games"),
+        "not asked"
+    );
+    assert!(
+        crate::unreads::visible(&inbox.blocks, &inbox.shown, &inbox.folded)
+            .any(|(shown, _)| shown == index),
+        "its header shows"
+    );
+}
+
+#[test]
+fn the_inbox_opens_at_once_with_hundreds_of_unread_rooms() {
+    let (mut app, _folder) = preview();
+    own_bar(&mut app);
+    change(&mut app, |state| {
+        let template = yapfast_core::chat::ChatRoom::clone(
+            state
+                .rooms
+                .iter()
+                .find(|room| !room.direct && !room.voice)
+                .expect("a channel"),
+        );
+        for index in 0..400 {
+            let mut room = template.clone();
+            room.id = format!("bulk-{index}");
+            room.name = format!("bulk-{index}");
+            room.unread = 30;
+            room.mentions = index % 3;
+            room.muted = false;
+            state.rooms.push(Arc::new(room));
+        }
+    });
+    let started = std::time::Instant::now();
+    let _ = app.update(Message::Bar(window_bar::Event::Inbox));
+    let _ = app.view();
+    let opened = started.elapsed();
+    let inbox = app.inbox.as_ref().expect("open");
+    assert!(inbox.blocks.len() >= 400);
+    // Only the rooms near the top are asked for and laid out.
+    assert!(inbox.asked <= crate::unreads::ASK_FIRST + crate::unreads::ASK_MORE);
+    eprintln!(
+        "inbox with {} unread rooms opened and drawn in {} ms",
+        inbox.blocks.len(),
+        opened.as_millis()
+    );
+    assert!(opened.as_millis() < 2_000, "{opened:?}");
 }
 
 #[test]
@@ -1013,6 +1149,7 @@ fn what_this_device_used_is_kept_for_the_next_start() {
         format: 1,
         picture: "https://stickers.example/7.png".into(),
         usable: true,
+        tags: String::new(),
     };
     app.client
         .app

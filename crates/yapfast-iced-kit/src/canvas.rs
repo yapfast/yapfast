@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn a_drawn_icon_keeps_its_own_colours() {
-        let svg = include_str!("../icons/verified.svg");
+        let svg = include_str!("../../../assets/icons/ui/verified.svg");
         let canvas = svg_drawn(svg, 16);
         let at = |x: usize, y: usize| {
             let i = (y * 16 + x) * 4;
@@ -217,10 +217,10 @@ mod tests {
             let canvas = svg_icon(svg, size as u32, 0x23a55a);
             canvas.pixels[(y * size + x) * 4 + 3]
         };
-        let desktop = include_str!("../icons/platform-desktop.svg");
+        let desktop = include_str!("../../../assets/icons/ui/platform-desktop.svg");
         assert_eq!(alpha(desktop, 24, 3, 10), 255, "the frame");
         assert_eq!(alpha(desktop, 24, 12, 9), 0, "the screen is hollow");
-        let phone = include_str!("../icons/platform-mobile.svg");
+        let phone = include_str!("../../../assets/icons/ui/platform-mobile.svg");
         assert_eq!(alpha(phone, 30, 6, 12), 255, "the bezel");
         assert_eq!(alpha(phone, 30, 15, 12), 0, "the screen is hollow");
         assert_eq!(alpha(phone, 30, 15, 25), 0, "the home dot is hollow");

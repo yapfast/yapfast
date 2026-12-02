@@ -8,6 +8,13 @@ work in Discord and Matrix calls alike.
 
 Ctrl+/ opens Settings → Keybinds, which also lists the built-in shortcuts
 (Discord's Ctrl+/ shows the same list in a dialog of its own).
+The window embeds [the default keymap](../assets/keybinds/default.json)
+for its shortcut matches and for the list on that page. Widget-specific
+shortcuts are handled by their widgets and appear in the same list.
+The list keeps the groups, order and words of Discord's own list (its
+`TOGGLE_HOTKEYS`) for the shortcuts the app has. Ctrl+/ and Ctrl+' also
+match with Shift, as Discord binds them, for layouts that need Shift to type
+the character.
 They work while the window is focused, require the exact modifiers, ignore
 key repeat, and rest while recording a keybind. Custom watched keybinds take
 priority when they use the same keys, so a toggle runs only once. Chat
@@ -18,6 +25,7 @@ still work there, just like the account buttons.
 | --- | --- |
 | Toggle mute / deafen | Ctrl+Shift+M / Ctrl+Shift+D |
 | Toggle pins / inbox | Ctrl+P / Ctrl+I |
+| Mark the inbox's top unread channel read | Ctrl+Shift+E |
 | Toggle members or a voice channel's chat | Ctrl+U |
 | Toggle emoji / stickers | Ctrl+E / Ctrl+S |
 | Upload a file | Ctrl+Shift+U |

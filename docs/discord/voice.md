@@ -27,6 +27,18 @@ on Linux and WASAPI on Windows, and libwebrtc's processing module; see the
 davey's change for Go Live groups is described in
 `vendor/davey/README.yapfast.md`.
 
+As Discord's client does, Yapfast fetches Discord's RTC probe addresses 1 to
+31 seconds after connecting and every 6 hours after, and measures UDP
+round-trip time in parallel when its ranking is missing, over an hour old,
+or the regions offered changed. It ranks responding regions by the median
+of up to three probes per region, for up to 8 regions, and keeps the ranking
+for the whole run. Each voice state update in a channel names the ranking,
+followed by unmeasured regions from READY's geographic order, or that order
+alone until there is a ranking, as `preferred_region` and
+`preferred_regions`. Joining never waits for measurements. Discord assigns
+the endpoint and applies channel overrides or an ongoing call's existing
+allocation.
+
 Discord may move a call to another voice server, saying so with a new
 `VOICE_SERVER_UPDATE` while the call is connected. Yapfast connects the call
 there and it goes on. The old server may drop the connection before that
@@ -139,6 +151,50 @@ the list scrolls or shows another server, as a dialog, the quick switcher
 or a ringing call covers the window, and as its channel empties, is deleted
 or is filtered out by the channel search.
 
+## Who is in voice, and where they went missing
+
+The gateway says who is in each voice channel: READY_SUPPLEMENTAL's voice
+states for each server (and READY's, should a server there carry them),
+GUILD_CREATE's, VOICE_STATE_UPDATE, and for large servers this account
+doesn't watch, PASSIVE_UPDATE_V2's updated and removed voice states (V1's
+lists everyone in voice there). DM and group DM calls come in CALL_CREATE,
+CALL_UPDATE and CALL_DELETE. `service/tracker.rs` keeps them, and snapshots
+list them under each voice channel and in the call.
+
+While Yapfast is in a call, the call's voice server says exactly who is
+connected to it: op 11 names those who connect (everyone already there when
+the call connects), op 13 those who leave, and speaking (op 5) and video
+(op 12) messages name a user too. The call keeps that set
+(`voice::Call::connected`), and Yapfast passes it on to the gateway's
+snapshots (`Discord::heard_in_call`), which list in the call's channel anyone
+connected whom the gateway's voice states miss: by the name and avatar
+Yapfast knows for them, or as "Discord user", neither muted nor deafened.
+The sidebar under the channel and the call's participants both show them.
+Once the gateway reports them, its voice state stands; op 13, a move to
+another channel and the end of the call take them out. The set outlasts a
+new gateway session, so people stay listed while READY's voice states come
+again.
+
+To see where someone went missing, `YAPFAST_LOG=yapfast_discord::voice_presence`
+turns on debug logs for only this (`YAPFAST_LOG=debug` turns on all of
+Yapfast's). Each voice state the tracker applies that joins, moves or
+leaves someone logs its server, channel, user and event (`from=`), and each
+READY, READY_SUPPLEMENTAL, GUILD_CREATE, PASSIVE_UPDATE_V1/V2 and
+CALL_DELETE logs how many voice states it carried or removed per server; the
+call's voice connection logs the users op 11, op 12 and op 13 name. They
+carry ids only, no messages. `lists_who_the_voice_server_says_is_in_the_call`
+checks the list against the fake, whose `POST
+/_control/voice-clients?user=ID` sends op 11, and with `&left` op 13.
+
+Pointing at someone under a voice channel says how long they've been in it,
+"In voice for 12m", in a tooltip, from when Yapfast saw them join: a
+VOICE_STATE_UPDATE that puts them in a channel they weren't in sets the
+time (`VoiceMember::joined`, then `VoicePerson::joined`), one that changes
+their state in place keeps it, and those already there when a session's
+READY, GUILD_CREATE or PASSIVE_UPDATE listed them have none, so their row
+says nothing. Discord sends no join time; the tooltip is made as the pointer
+arrives, so no clock ticks for it.
+
 ## The call's channel line
 
 As in Discord's voice panel, the dock's line under the status ("gen ·
@@ -149,6 +205,25 @@ chat beside the call included, it does nothing rather than reopening it.
 It's underlined with a pointer while hovered, and takes the keyboard's focus
 as the dock's buttons do, underlined while focused, Enter or Space following
 it. The status and the signal icon open the connection details instead.
+
+## Who's in the call
+
+The dock lists who else is in the call under its status, so they can be seen
+from anywhere in the app: up to eight rows, each with the person's picture
+(ringed while they speak), their name (bold while they speak) and their mic
+and headphone marks (red when the server set them), faint while their
+connection is gone, then "and N more". A click opens their profile and a
+right click their voice menu, as from their tile. This account isn't listed,
+and alone in the call there is no list.
+
+The list is Yapfast's own, always shown. Discord's voice panel has only an
+opt-in row of faces (from its client's code): "Show Voice Users" in the menu
+on the panel's channel line turns it on, saved in the synced setting
+`debug.rtcPanelShowVoiceStates`, off by default. That row is one line of
+24 px avatars without names, each with a speaking ring, one status icon and
+a tooltip with the name and status; it fits as many as the width allows,
+with a "Show All Users" button for the rest, and leaves out the current user
+as Yapfast does.
 
 ## Connection details
 
@@ -227,8 +302,8 @@ connection carrying video with DAVE. It also leaves one libopus, libwebrtc's.
 `yapfast_core` drives a call through `Call`, `Microphone`, `Track` and
 `Listener`, and the fake voice server exchanges audio both ways to test it.
 
-A call's connection sends Opus stereo at 128 kbit/s in its music mode, 20 ms
-a packet, with five silent frames when the microphone pauses, as Discord's
+A call's connection sends Opus stereo in its music mode, at 128 kbit/s
+unless [Voice modules](#voice-modules) change it, 20 ms a packet, with five silent frames when the microphone pauses, as Discord's
 clients do. It marks speaking with op 5 when it starts. A tick with less than
 20 ms of the microphone waiting, as when the microphone's thread is held up,
 sends nothing, and what waited goes in the next packet: others' clients
@@ -248,6 +323,19 @@ that server assignment. Leaving or moving the call interrupts recovery.
 A connection that stays up for a minute resets the retry limit.
 
 ### Playing what others say
+
+In an active Discord DM or group DM call, the call's details (the signal)
+show its Region on the Connection tab: Automatic until someone changes the
+call's region, then that region, with a menu that lets participants choose
+another region for the entire call. Copy diagnostics includes it. Discord's
+client keeps this in the call's More menu, which Yapfast doesn't have.
+
+On Windows and Linux, Voice & Video settings can request network priority for
+outgoing Discord call packets. Voice and camera share this socket. Go Live
+uses a separate connection. The setting is off by default and takes effect
+when a new call connection opens. Windows uses qWAVE and Linux
+marks the packets with DSCP 46. The call continues normally if the OS
+rejects the request. Network equipment decides whether to honor the priority.
 
 Received audio waits in a jitter buffer per speaker (`Speaker` in
 `call_connection.rs`). Playing starts once 60 ms has arrived, and each 20 ms
@@ -332,6 +420,16 @@ After five asks without one, five seconds, the connection fails with "the
 voice server didn't answer address discovery". At the default log level, an
 answer to a later ask logs at info ("address discovery answered on attempt 3
 of 5"), and giving up logs a warning with the number of asks.
+
+Where Settings → Advanced → Network says to send packets before joining a
+call (`net::Prime`, off by default), the socket sends them to the voice server
+first, the person's own packet if they set one and then `00` and `01` by
+default, and waits 50 ms before the first ask, as Discord Drover does: a
+filter that blocks flows opening with the discovery ask sees another flow.
+The fake lists the short packets and each ask at `GET /_control/voice-primes`.
+Where the same section names a proxy (`net::Proxy`), the voice gateway's
+WebSocket opens through it, as the main gateway's, linking's and every HTTPS
+request do (`websocket.rs`); the call's UDP doesn't.
 
 ## Camera video
 
@@ -505,9 +603,11 @@ so does Yapfast, in its layout.
 
 ### Soundboard volume and entrance sounds
 
-Settings, Voice & video, has Discord's soundboard volume, a slider from 0%
-to 100%, and the account's entrance sounds, both kept by Discord for every
-client in the first settings, `PreloadedUserSettings`. The volume is
+Discord's soundboard volume is a slider from 0% to 100%. It is in Settings
+under Voice & video and in the menu that opens when you right-click Open
+Soundboard, as in Discord's client (its output device menu has no such
+slider). Voice & video also has the account's entrance sounds. Discord
+keeps both settings for every client in `PreloadedUserSettings`. The volume is
 `voice_and_video.soundboard_settings.volume` (fields 5, 9, 1), a float
 Discord stores on its slider's curve, (slider / 100)^2.8 × 100, the same
 curve as the volume sliders; sounds play at that over 100. Letting go of
@@ -714,6 +814,42 @@ To hear the processing, run a recording through it: raw mono 16-bit 48 kHz in
 out and `YAPFAST_LEVELING=off` turns leveling off. `YAPFAST_AUDIO_FAR`, in the same
 format and as long, is what the speakers played, for echo cancellation;
 `YAPFAST_AUDIO_ECHOED` then gets the microphone with only echo cancelled.
+
+
+## Voice modules
+
+Settings > Voice & video has a group like the voice modules people patch into
+Discord's app: one `voice_modules` object in `layout.json`
+(`crates/yapfast-core/src/voice_modules.rs`), so anything reading Yapfast's
+settings finds them in one place.
+
+- Raw microphone (`raw`) sends the microphone as it comes. None of the
+  processing above runs: no echo cancellation or high-pass filter, no noise
+  suppression with its declicking and dereverb, no gain control, no leveling
+  and no voice gate, so voice activity sends all the time. The microphone's
+  volume still applies, clipping at full scale, and push to talk and push to
+  mute still decide when it's sent. On Windows, turning it on also turns on
+  "Let Windows process your microphone", since WASAPI's raw mode skips the
+  system's effects, Equalizer APO among them; it can be turned off again.
+- Stereo microphone (`stereo`) records two channels and sends them apart.
+  The processing hears one channel, so a stereo microphone goes out raw. The
+  call always encoded stereo; before, the microphone went in both channels
+  the same.
+- Bitrate (`bitrate_kbps`, 8 to 384, 128 unless changed) sets libopus's
+  bitrate, which a call going on takes at its next frame, and
+  `constant_bitrate` turns off variable bitrate. Discord's own client sends
+  the voice channel's bitrate (`SET_CHANNEL_BITRATE` to the engine's
+  `encodingVoiceBitRate`, raised to 128 kbit/s while it shares a screen's
+  sound). Its channel settings let that go from 8 kbit/s to the server's
+  limit, by boost level 96, 128, 256 and 384 kbit/s (the guild premium
+  tiers' `limits.bitrate`; a stage channel 64), so 384 is the most it ever
+  sends. Patched voice modules send up to 510 or 512; Yapfast stops at 384,
+  so Discord's servers never see more than its own app sends. A bitrate
+  kept past 384 by an earlier build reads as 384, and
+  `yapfast_discord::voice::set_bitrate` holds the encoder within 8 to 384
+  too.
+- Microphone boost (`boost_db`, 0 to 40 dB) raises the microphone as it's
+  read, before anything else hears it, clipping at full scale.
 
 ## Push to talk
 

@@ -235,11 +235,15 @@ impl Picker {
     /// the picker's target.
     fn emoji_lists(&self, app: &Application) -> Lists {
         let query = self.field.text().trim().trim_matches(':').to_lowercase();
+        let room = match &self.target {
+            Target::React(item, _) => app.state.room_of(item).map(String::as_str),
+            _ => app.state.selected.as_deref(),
+        };
         #[cfg_attr(
             not(feature = "plugins"),
             allow(unused_mut, reason = "only a plugin narrows the sets")
         )]
-        let mut sets = app.emoji_sets();
+        let mut sets = app.emoji_sets_for(room);
         #[cfg(feature = "plugins")]
         crate::plugin_slots::filter_emoji(&app.state, &mut sets, false);
         let (favorites, frequent) = if query.is_empty() {
@@ -256,7 +260,7 @@ impl Picker {
                 }
             };
             let mut frequent = names::discord_keys(used, &by_id);
-            for key in app.frequent_reactions(16) {
+            for key in app.frequent_reactions_in(room, 16) {
                 if !frequent.iter().any(|(known, _)| *known == key) {
                     frequent.push((key, true));
                 }
@@ -493,6 +497,19 @@ impl Picker {
         match self.emoji_cell(index) {
             Some((face, true)) => {
                 let key = face.key();
+                // Shift and a click keeps the picker open for another, as
+                // in Discord's client, wherever more than one can go.
+                let many = matches!(
+                    self.target,
+                    Target::Composer | Target::Edit | Target::React(..)
+                );
+                if cx.modifiers.shift() && many {
+                    cx.request(Request::PlaceEmoji {
+                        target: self.target.clone(),
+                        key,
+                    });
+                    return Task::none();
+                }
                 self.place_emoji(key, cx)
             }
             _ => Task::none(),

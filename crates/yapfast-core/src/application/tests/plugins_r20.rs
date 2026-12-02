@@ -77,6 +77,7 @@ fn a_plugin_quiets_declines_and_mutes_calls() {
         streaming: false,
         video: false,
         elsewhere: false,
+        joined: None,
         server_muted: false,
         speaking_blocked: false,
         server_deafened: false,

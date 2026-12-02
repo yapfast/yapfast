@@ -768,6 +768,7 @@ fn editor_tabs<'a>(
                 bar: inks.ink,
                 height: 26.0,
                 rest_font: SEMIBOLD,
+                reduced_motion: ctx.layout.reduced_motion(),
             },
             message(Event::Tab(*entry)),
         ));

@@ -36,6 +36,75 @@ impl<'a> Look<'a> {
         }
     }
 
+    /// Draws the muted glyph progressively across its live counterpart.
+    pub fn device_glyph<M: 'a>(
+        self,
+        icon: Icon,
+        size: u32,
+        ink: Color,
+        tinted: bool,
+    ) -> iced::Element<'a, M> {
+        use crate::widgets::{draw_picture_in, motion};
+        let (open, crossed) = match icon {
+            Icon::Mic | Icon::MicOff => (Icon::Mic, Icon::MicOff),
+            Icon::Headphones | Icon::HeadphoneOff => (Icon::Headphones, Icon::HeadphoneOff),
+            _ => {
+                return if tinted {
+                    self.tinted_glyph(icon, size, ink)
+                } else {
+                    self.glyph(icon, size, ink)
+                }
+                .into();
+            }
+        };
+        let handle = |icon| {
+            let rgb = crate::theme::rgb(ink);
+            if tinted {
+                self.icons.tinted(icon, size, rgb)
+            } else {
+                self.icon(icon, size, rgb)
+            }
+        };
+        let (open, crossed) = (handle(open), handle(crossed));
+        motion::transition(
+            iced::widget::Space::new().width(size).height(size),
+            f32::from(matches!(icon, Icon::MicOff | Icon::HeadphoneOff)),
+            motion::duration(!self.theme.reduced_motion, motion::FADE),
+            crate::theme::Curve::EaseInOut,
+            move |amount, renderer, at, _| {
+                let bounds = at.child;
+                let split = bounds.width * amount;
+                if split < bounds.width {
+                    draw_picture_in(
+                        renderer,
+                        &open,
+                        bounds,
+                        iced::Rectangle {
+                            x: bounds.x + split,
+                            width: bounds.width - split,
+                            ..bounds
+                        },
+                        [0.0; 4],
+                        ink.a,
+                    );
+                }
+                if split > 0.0 {
+                    draw_picture_in(
+                        renderer,
+                        &crossed,
+                        bounds,
+                        iced::Rectangle {
+                            width: split,
+                            ..bounds
+                        },
+                        [0.0; 4],
+                        ink.a,
+                    );
+                }
+            },
+        )
+    }
+
     /// As [`Self::glyph`], but in `color` even where the theme's icon pack
     /// keeps a replacement's own colours.
     pub fn tinted_glyph(self, icon: Icon, size: u32, color: Color) -> Pic {

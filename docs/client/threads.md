@@ -18,6 +18,13 @@ opens it beside, and closing with something written asks first. The cards
 are built again only when what they show changed, and go as the forum
 closes.
 
+Under the header, Sort & View (`sort_view_menu`) picks the order and,
+outside a media channel, List or Gallery View, and the forum's tags
+(`filter_tag_pill`) filter the posts, with Clear while any is picked.
+Gallery View (`gallery_view`) lays the cards out in up to four columns at
+least 250 px wide, each topped by its first picture cut to fit, a spoiler's
+placeholder, or the start of its first message.
+
 A post opened in place has its bar under the header (`post_bar_view`):
 React to post, opening the picker under itself for the post's first
 message once that has loaded, then at the right Follow or Following,
