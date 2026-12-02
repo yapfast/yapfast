@@ -32,6 +32,9 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> impl Iterator<Item = Element<'a, Me
     ]
     .into_iter()
     .flatten()
+    // Whole pixels tall, so what's under them (a call's tiles) stays on
+    // the pixel grid.
+    .map(|banner| crate::widgets::Whole::new(banner).into())
 }
 
 /// That the GPU failed to start, so Yapfast draws on the CPU, until

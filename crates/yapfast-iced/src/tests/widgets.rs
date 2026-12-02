@@ -13,7 +13,7 @@ use crate::{
     app::Message,
     widgets::{
         Above, Autoscroll, AutoscrollLook, Below, Corner, CtrlWheel, Drags, Framed, RightPress,
-        Scrub, Spot, Watch,
+        Scrub, Spot, Watch, Whole,
     },
 };
 
@@ -95,6 +95,29 @@ fn every_wrapper_shows_its_childs_tooltip() {
             "{name}'s child's tooltip"
         );
     }
+}
+
+#[test]
+fn a_whole_banner_leaves_what_is_under_it_on_the_pixel_grid() {
+    use iced::widget::column;
+    let red = Color::from_rgb(1.0, 0.0, 0.0);
+    // A 14 px line is 18.2 px tall: the banner 32.2 px, unrounded.
+    let banner = container(text("a banner").size(14))
+        .padding(7)
+        .width(200)
+        .style(move |_| container::Style {
+            background: Some(red.into()),
+            ..Default::default()
+        });
+    let view = column![Whole::new(banner), text("below")];
+    let mut ui = Simulator::with_size(Settings::default(), Size::new(200.0, 100.0), view);
+    let below = ui.find("below").expect("the text under it");
+    let top = below.visible_bounds().expect("in view").y;
+    assert_eq!(top, 33.0, "on the next whole pixel");
+    // The banner's own ground fills the sliver it grew by.
+    let (width, _, pixels) = super::drawn(&mut ui);
+    let at = |x: usize, y: usize| &pixels[(y * width as usize + x) * 4..][..3];
+    assert_eq!(at(20, 65), [255, 0, 0], "32.5 px down, the banner's");
 }
 
 #[test]
