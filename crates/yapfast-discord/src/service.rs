@@ -951,6 +951,20 @@ pub struct Discord {
     /// Changes to the status settings on their way; see
     /// [`Self::change_status_settings`].
     status_writes: Arc<StatusWrites>,
+    /// The linked Spotify's player, which Listen Along and Play on Spotify
+    /// drive.
+    spotify_control: Arc<crate::spotify::Control>,
+    /// This account's own Spotify: its device, player and what plays.
+    spotify_own: watch::Receiver<crate::spotify::Own>,
+    /// Whether this account talks in a call on this client, for the
+    /// auto-pause, and the pauses it made.
+    transmitting: watch::Sender<bool>,
+    auto_paused: watch::Receiver<u64>,
+    /// Listening along to a friend's Spotify: the follower, where it stands,
+    /// and the starts Discord's Premium check refused.
+    listen_along: mpsc::UnboundedSender<crate::listen_along::Input>,
+    listen_status: watch::Receiver<crate::listen_along::Status>,
+    not_premium: watch::Receiver<u64>,
     folder_writes: Arc<tokio::sync::Mutex<()>>,
     favorite_writes: Arc<tokio::sync::Mutex<()>>,
 }
@@ -1077,7 +1091,15 @@ impl Discord {
         let activity = crate::own_activity::start(api.clone(), watcher.clone(), shown);
         // Nothing is known of a linked Spotify until READY.
         let (spotify, accounts) = watch::channel(crate::spotify::Accounts::default());
-        let music = crate::spotify::start(api.clone(), accounts);
+        let spotify_control = Arc::new(crate::spotify::Control::new(api.clone(), accounts.clone()));
+        let (music, spotify_own) = crate::spotify::start(api.clone(), accounts);
+        let follows = crate::listen_along::start(spotify_control.clone(), spotify_own.clone());
+        let (transmitting, transmitting_seen) = watch::channel(false);
+        let auto_paused = crate::autopause::start(
+            spotify_control.clone(),
+            transmitting_seen,
+            spotify_own.clone(),
+        );
         tokio::spawn(cache::keep(watcher.clone(), names.clone()));
         tokio::spawn(session::run(
             token,
@@ -1099,6 +1121,9 @@ impl Discord {
                 show_game,
                 music,
                 spotify,
+                listen_along: follows.inputs.clone(),
+                listen_status: follows.status.clone(),
+                listen_party: follows.party.clone(),
                 inactive: None,
                 viewing: None,
                 beside: None,
@@ -1126,9 +1151,88 @@ impl Discord {
             commands: kept_commands,
             autocompletes: interactions::Autocompletes::default(),
             status_writes: Arc::default(),
+            spotify_control,
+            spotify_own,
+            transmitting,
+            auto_paused,
+            listen_along: follows.inputs,
+            listen_status: follows.status,
+            not_premium: follows.not_premium,
             folder_writes: Arc::default(),
             favorite_writes: Arc::default(),
         })
+    }
+
+    /// Starts listening along to `start.host`'s Spotify; following anyone
+    /// else ends.
+    pub fn listen_along(&self, start: crate::listen_along::Start) {
+        let _ = self
+            .listen_along
+            .send(crate::listen_along::Input::Start(start));
+    }
+
+    /// Stops listening along, pausing here when still on the host's song.
+    pub fn stop_listen_along(&self) {
+        let _ = self.listen_along.send(crate::listen_along::Input::Stop);
+    }
+
+    /// Where listening along stands, as it changes.
+    pub fn listen_along_status(&self) -> watch::Receiver<crate::listen_along::Status> {
+        self.listen_status.clone()
+    }
+
+    /// The starts Discord's Premium check refused, counted: each one is
+    /// Discord's "Sorry pal" dialog.
+    pub fn listen_along_not_premium(&self) -> watch::Receiver<u64> {
+        self.not_premium.clone()
+    }
+
+    /// This account's own Spotify as Discord's SpotifyStore knows it: the
+    /// active device (none is "Spotify is not detected") and what plays.
+    pub fn spotify_own(&self) -> watch::Receiver<crate::spotify::Own> {
+        self.spotify_own.clone()
+    }
+
+    /// Whether this account talks in a call on this client now, which
+    /// Discord's auto-pause times.
+    pub fn set_transmitting(&self, talking: bool) {
+        self.transmitting.send_if_modified(|old| {
+            let changed = *old != talking;
+            *old = talking;
+            changed
+        });
+    }
+
+    /// The auto-pauses made, counted: each one is Discord's "Spotify
+    /// playback paused while transmitting audio."
+    pub fn spotify_auto_paused(&self) -> watch::Receiver<u64> {
+        self.auto_paused.clone()
+    }
+
+    /// Discord's Play on Spotify: `track` (a song's id) plays here from its
+    /// start, in its album when `context` names it, on the active device;
+    /// listening along stops first. Nothing without an active device.
+    pub async fn play_on_spotify(
+        &self,
+        track: &str,
+        kind: &str,
+        context: Option<String>,
+    ) -> Result<(), crate::spotify::Refusal> {
+        let Some(device) = self.spotify_own.borrow().device.clone() else {
+            return Ok(());
+        };
+        if self.listen_status.borrow().host().is_some() {
+            self.stop_listen_along();
+        }
+        self.spotify_control
+            .run(&crate::spotify::Command::PlayTrack {
+                uri: format!("spotify:{kind}:{track}"),
+                position_ms: 0,
+                device: Some(device),
+                context,
+                repeat_off: false,
+            })
+            .await
     }
 
     pub fn snapshots(&self) -> watch::Receiver<Arc<Snapshot>> {

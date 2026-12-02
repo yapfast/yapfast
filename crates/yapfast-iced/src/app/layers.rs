@@ -49,6 +49,8 @@ pub enum Layer {
     ChannelSettings,
     Forwarding,
     SwitchVoice,
+    /// Discord's "Sorry pal" dialog after its Spotify Premium check.
+    SpotifyPremium,
     PersonDialog,
     Reactions,
     AddFriend,
@@ -75,7 +77,7 @@ pub enum Layer {
 }
 
 /// Every layer, in the order they take keys and Escape.
-const LAYERS: [Layer; 44] = [
+const LAYERS: [Layer; 45] = [
     Layer::Inbox,
     Layer::Mfa,
     Layer::ManageAccounts,
@@ -99,6 +101,7 @@ const LAYERS: [Layer; 44] = [
     Layer::ChannelSettings,
     Layer::Forwarding,
     Layer::SwitchVoice,
+    Layer::SpotifyPremium,
     Layer::PersonDialog,
     Layer::Reactions,
     Layer::AddFriend,
@@ -187,6 +190,7 @@ impl Layer {
                 | Layer::ChannelSettings
                 | Layer::Forwarding
                 | Layer::SwitchVoice
+                | Layer::SpotifyPremium
                 | Layer::PersonDialog
                 | Layer::Reactions
                 | Layer::AddFriend
@@ -235,7 +239,11 @@ impl Layer {
     /// those that take only Escape, the menu, and the switch-voice prompt,
     /// which no field is in.
     fn closes_on_escape(self) -> bool {
-        !self.takes_keys() || matches!(self, Layer::Menu | Layer::SwitchVoice)
+        !self.takes_keys()
+            || matches!(
+                self,
+                Layer::Menu | Layer::SwitchVoice | Layer::SpotifyPremium
+            )
     }
 
     /// Whether a field in it keeps Escape to itself, only letting go of the
@@ -295,6 +303,7 @@ impl App {
             Layer::ChannelSettings => self.channel_screen.is_open(),
             Layer::Forwarding => state.forwarding.is_some(),
             Layer::SwitchVoice => state.switch_voice.is_some(),
+            Layer::SpotifyPremium => state.spotify_not_premium,
             Layer::PersonDialog => state.person_dialog.is_some(),
             Layer::Reactions => state.reactions.is_some(),
             Layer::AddFriend => state.add_friend.is_some(),
@@ -561,6 +570,9 @@ impl App {
                 crate::call::update(self, crate::call::Event::Switch(true))
             }
             (Layer::Leaving, Some(key::Named::Enter)) => crate::dialogs::leave(self, true),
+            (Layer::SpotifyPremium, Some(key::Named::Enter)) => {
+                crate::dialogs::update(self, crate::dialogs::Event::SpotifyPremium(true))
+            }
             // Settings → Themes from the keyboard.
             (
                 Layer::Settings,
@@ -643,6 +655,9 @@ impl App {
             }
             Layer::Leaving => crate::dialogs::leave(self, false),
             Layer::Boosts => crate::sidebar::update(self, crate::sidebar::Event::Boosts(false)),
+            Layer::SpotifyPremium => {
+                crate::dialogs::update(self, crate::dialogs::Event::SpotifyPremium(false))
+            }
             Layer::Menu => {
                 self.win.menu = None;
                 crate::composer::refocus(self)

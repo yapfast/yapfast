@@ -77,6 +77,7 @@ mod info_cards;
 mod layout;
 mod link_dialogs;
 mod links;
+mod listen_along;
 use yapfast_iced_kit::look;
 mod bot_modal;
 mod looks;

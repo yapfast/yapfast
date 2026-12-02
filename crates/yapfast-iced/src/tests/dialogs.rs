@@ -228,6 +228,8 @@ fn the_account_popover_shows_rich_presence_and_follows_live_changes() {
         display: None,
         console: None,
         buttons: None,
+        sync_id: None,
+        sync: false,
     };
     change(&mut app, |state| {
         // Rich Presence does not wait for a profile HTTP request.

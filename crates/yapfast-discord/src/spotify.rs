@@ -63,8 +63,11 @@ const FLAG_PLAY: u64 = 32;
 const ARTISTS: usize = 5;
 const LONGEST: usize = 128;
 
-/// The account's Spotify links that share what they play, from READY or
-/// Discord's list of connections.
+/// The account's Spotify links, from READY or Discord's list of
+/// connections. Every link is followed, as Discord's client follows each
+/// (its SpotifyStore keeps a socket per linked account), so its player and
+/// devices are known; only a link with `show_activity` on, Discord's
+/// "Display Spotify as your status", is shared.
 #[derive(Clone, Default)]
 pub(crate) struct Accounts {
     me: String,
@@ -76,27 +79,25 @@ struct Account {
     id: String,
     /// READY's token, if it gave one; Discord lends another when it's refused.
     token: Option<String>,
+    /// Whether what it plays is shared (`show_activity`).
+    show: bool,
 }
 
 impl Accounts {
     /// Takes in Discord's list of connections, for `me`. Returns whether what
-    /// to watch changed. A link with `show_activity` off, Discord's "Display
-    /// Spotify as your status", isn't watched. The tokens aren't compared: a
-    /// new one for the same link changes nothing.
+    /// to watch changed. The tokens aren't compared: a new one for the same
+    /// link changes nothing.
     pub(crate) fn keep(&mut self, me: &str, connections: &Value) -> bool {
         let linked: Vec<Account> = connections
             .as_array()
             .into_iter()
             .flatten()
-            .filter(|connection| {
-                connection["type"] == "spotify"
-                    && connection["show_activity"] == true
-                    && connection["revoked"] != true
-            })
+            .filter(|connection| connection["type"] == "spotify" && connection["revoked"] != true)
             .filter_map(|connection| {
                 Some(Account {
                     id: connection["id"].as_str()?.to_owned(),
                     token: connection["access_token"].as_str().map(str::to_owned),
+                    show: connection["show_activity"] == true,
                 })
             })
             .collect();
@@ -104,8 +105,8 @@ impl Accounts {
             && self
                 .linked
                 .iter()
-                .map(|a| &a.id)
-                .eq(linked.iter().map(|a| &a.id));
+                .map(|a| (&a.id, a.show))
+                .eq(linked.iter().map(|a| (&a.id, a.show)));
         if !same {
             me.clone_into(&mut self.me);
             self.linked = linked;
@@ -114,18 +115,84 @@ impl Accounts {
     }
 }
 
-/// Follows the accounts' players, and gives the activity to share, until the
-/// receiver goes or the accounts' sender does.
+/// One of Spotify's player states for a linked account, as Discord's
+/// client hands them round (`SPOTIFY_PLAYER_STATE`): from the dealer's
+/// `PLAYER_STATE_CHANGED`, from asking for the player, or the empty one it
+/// makes when there's none or a song ran out.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PlayerState {
+    pub playing: bool,
+    pub position_ms: u64,
+    /// Whether the state names a device.
+    pub device: bool,
+    /// The song or episode's id, the one it was asked by for a relinked song.
+    pub track: Option<String>,
+    /// Repeat is on (`repeat_state` isn't `off`).
+    pub repeat: bool,
+}
+
+impl PlayerState {
+    fn of(state: &Value) -> Self {
+        let item = &state["item"];
+        let track = match item["type"].as_str() {
+            Some("track") => item["linked_from"]["id"].as_str().or(item["id"].as_str()),
+            Some("episode") => item["id"].as_str(),
+            _ => None,
+        };
+        Self {
+            playing: state["is_playing"] == true,
+            position_ms: state["progress_ms"].as_u64().unwrap_or(0),
+            device: state["device"].is_object(),
+            track: track.map(str::to_owned),
+            repeat: state["repeat_state"]
+                .as_str()
+                .is_some_and(|repeat| repeat != "off"),
+        }
+    }
+}
+
+/// This account's own Spotify as Discord's SpotifyStore knows it: the
+/// device it plays on, the last player state, and what plays now.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Own {
+    /// Some Spotify is linked.
+    pub linked: bool,
+    /// The active device of the first link whose socket is open
+    /// (`getActiveSocketAndDevice`): none is Discord's "Spotify is not
+    /// detected".
+    pub device: Option<String>,
+    /// The last player state any link told, and a count that grows with
+    /// each, so the same state told twice is seen twice.
+    pub state: Option<(u64, PlayerState)>,
+    /// What plays now, from the first link playing (the store's `i`):
+    /// the song and whether repeat is on.
+    pub playing: Option<(String, bool)>,
+}
+
+/// What a link's watch tells the run: the activity to share, a player
+/// state when one came, and its active device while its socket is open.
+struct Found {
+    activity: Activity,
+    state: Option<PlayerState>,
+    device: Option<String>,
+    /// What plays now, and whether repeat is on, while it plays.
+    now: Option<(String, bool)>,
+}
+
+/// Follows the accounts' players, and gives the activity to share and this
+/// account's own Spotify ([`Own`]), until the receivers go or the
+/// accounts' sender does.
 pub(crate) fn start(
     api: Arc<Api>,
     accounts: watch::Receiver<Accounts>,
-) -> watch::Receiver<Activity> {
+) -> (watch::Receiver<Activity>, watch::Receiver<Own>) {
     let (shown, receiver) = watch::channel(None);
+    let (own, own_seen) = watch::channel(Own::default());
     // A test server doesn't stand in for Spotify, so nothing reaches it.
     if client::test_server().is_none() {
-        tokio::spawn(run(api, Endpoints::spotify(), accounts, shown));
+        tokio::spawn(run(api, Endpoints::spotify(), accounts, shown, own));
     }
-    receiver
+    (receiver, own_seen)
 }
 
 /// Where Spotify is, and how soon to act, which tests shorten.
@@ -153,7 +220,9 @@ async fn run(
     endpoints: Endpoints,
     mut accounts: watch::Receiver<Accounts>,
     shown: watch::Sender<Activity>,
+    own: watch::Sender<Own>,
 ) {
+    let mut states = 0;
     loop {
         let Accounts { me, linked } = accounts.borrow_and_update().clone();
         let (found, mut finds) = mpsc::unbounded_channel();
@@ -173,6 +242,9 @@ async fn run(
                                 token: account.token.clone(),
                                 player: Player::default(),
                                 ends: None,
+                                devices: Vec::new(),
+                                open: false,
+                                last: (None, None),
                                 slot,
                                 found: found.clone(),
                             }
@@ -185,7 +257,18 @@ async fn run(
         }
         drop(found);
         let mut playing: Vec<Activity> = vec![None; linked.len()];
+        let mut devices: Vec<Option<String>> = vec![None; linked.len()];
+        let mut nows: Vec<Option<(String, bool)>> = vec![None; linked.len()];
         show(&shown, None);
+        own.send_if_modified(|old| {
+            let next = Own {
+                linked: !linked.is_empty(),
+                ..Own::default()
+            };
+            let changed = *old != next;
+            *old = next;
+            changed
+        });
         loop {
             tokio::select! {
                 () = shown.closed() => return,
@@ -196,10 +279,34 @@ async fn run(
                     }
                     break;
                 }
-                Some((slot, activity)) = finds.recv() => {
+                Some((slot, Found { activity, state, device, now })) = finds.recv() => {
                     playing[slot] = activity;
-                    // The first link that plays, as in Discord's client.
-                    show(&shown, playing.iter().flatten().next().cloned());
+                    devices[slot] = device;
+                    nows[slot] = now;
+                    // The first shared link that plays, as in Discord's client.
+                    show(
+                        &shown,
+                        playing
+                            .iter()
+                            .zip(&linked)
+                            .filter(|(_, account)| account.show)
+                            .find_map(|(activity, _)| activity.clone()),
+                    );
+                    let state = state.map(|state| {
+                        states += 1;
+                        (states, state)
+                    });
+                    own.send_if_modified(|old| {
+                        let next = Own {
+                            linked: true,
+                            device: devices.iter().flatten().next().cloned(),
+                            state: state.clone().or_else(|| old.state.clone()),
+                            playing: nows.iter().flatten().next().cloned(),
+                        };
+                        let changed = *old != next;
+                        *old = next;
+                        changed
+                    });
                 }
             }
         }
@@ -246,8 +353,15 @@ struct Watch {
     player: Player,
     /// When the song on show should have ended.
     ends: Option<Instant>,
+    /// The link's devices, by id, and whether each is the active one, as
+    /// Spotify lists them and its player states move them.
+    devices: Vec<(String, bool)>,
+    /// Whether the dealer socket is open: a link's device counts only then.
+    open: bool,
+    /// What it last told the run it shares and plays.
+    last: (Activity, Option<(String, bool)>),
     slot: usize,
-    found: mpsc::UnboundedSender<(usize, Activity)>,
+    found: mpsc::UnboundedSender<(usize, Found)>,
 }
 
 impl Watch {
@@ -255,7 +369,7 @@ impl Watch {
         let mut backoff = Backoff::default();
         loop {
             if self.connection(&mut backoff).await == Err(Failed::Stop) {
-                self.show(None);
+                self.show(None, Some(PlayerState::default()), None);
                 return;
             }
             if backoff.fails == 0 {
@@ -265,7 +379,14 @@ impl Watch {
         }
     }
 
-    fn show(&mut self, activity: Option<Value>) {
+    /// Tells the run what to share, the player state that came, if one did,
+    /// and what plays now.
+    fn show(
+        &mut self,
+        activity: Option<Value>,
+        state: Option<PlayerState>,
+        now: Option<(String, bool)>,
+    ) {
         if activity.is_none() {
             self.player = Player::default();
         }
@@ -273,12 +394,85 @@ impl Watch {
             .player
             .ends_in
             .map(|left| Instant::now() + left + self.endpoints.grace);
-        let _ = self.found.send((self.slot, activity.map(Arc::new)));
+        let activity = activity.map(Arc::new);
+        self.last = (activity.clone(), now.clone());
+        let _ = self.found.send((
+            self.slot,
+            Found {
+                activity,
+                state,
+                device: self.device(),
+                now,
+            },
+        ));
     }
 
+    /// The active device while the socket is open.
+    fn device(&self) -> Option<String> {
+        self.devices
+            .iter()
+            .find(|(_, active)| *active)
+            .map(|(id, _)| id.clone())
+            .filter(|_| self.open)
+    }
+
+    /// A player state: what to share, and the device it names becomes the
+    /// active one, as the store's `SPOTIFY_PLAYER_STATE` does.
     fn apply(&mut self, state: &Value) {
         let activity = self.player.apply(&self.me, state, now_ms());
-        self.show(activity);
+        if let Some(id) = state["device"]["id"].as_str() {
+            if !self.devices.iter().any(|(known, _)| known == id) {
+                self.devices.push((id.to_owned(), false));
+            }
+            for (known, active) in &mut self.devices {
+                *active = known == id;
+            }
+        }
+        let told = PlayerState::of(state);
+        let now = told
+            .track
+            .clone()
+            .filter(|_| told.playing)
+            .map(|track| (track, told.repeat));
+        self.show(activity, Some(told), now);
+    }
+
+    /// The link's devices (`GET /me/player/devices`), as Discord's client
+    /// asks for them when its socket opens and when they change.
+    async fn devices(&mut self) -> Result<(), Failed> {
+        let url = format!("{}/me/player/devices", self.endpoints.api);
+        let devices = match self.get(&url).await {
+            Ok(response) => body(response).await,
+            Err(Failed::Spotify) => return Ok(()),
+            Err(failed) => return Err(failed),
+        };
+        self.devices = devices["devices"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|device| {
+                Some((
+                    device["id"].as_str()?.to_owned(),
+                    device["is_active"] == true,
+                ))
+            })
+            .collect();
+        self.tell_device();
+        Ok(())
+    }
+
+    /// Tells the run of a device change alone.
+    fn tell_device(&self) {
+        let (activity, now) = self.last.clone();
+        let _ = self.found.send((
+            self.slot,
+            Found {
+                activity,
+                state: None,
+                device: self.device(),
+                now,
+            },
+        ));
     }
 
     /// One connection of the dealer socket: as Discord's client does, the
@@ -288,7 +482,16 @@ impl Watch {
         let token = self.token.as_deref().ok_or(Failed::NoToken)?;
         let url = format!("{}/?access_token={token}", self.endpoints.dealer);
         match open(url).await {
-            Ok(socket) => self.listen(socket, backoff).await,
+            Ok(socket) => {
+                self.open = true;
+                let listened = match self.devices().await {
+                    Ok(()) => self.listen(socket, backoff).await,
+                    Err(failed) => Err(failed),
+                };
+                self.open = false;
+                self.tell_device();
+                listened
+            }
             Err(status) => {
                 if status == Some(StatusCode::UNAUTHORIZED) {
                     self.token = None;
@@ -355,6 +558,7 @@ impl Watch {
                                 let now = Instant::now();
                                 if now >= devices_free {
                                     devices_free = now + DEVICES_THROTTLE;
+                                    self.devices().await?;
                                     self.poll().await?;
                                 } else {
                                     devices_due = Some(devices_free);
@@ -376,10 +580,12 @@ impl Watch {
                 () = tokio::time::sleep_until(devices_due.unwrap_or_else(Instant::now)), if devices_due.is_some() => {
                     devices_due = None;
                     devices_free = Instant::now() + DEVICES_THROTTLE;
+                    self.devices().await?;
                     self.poll().await?;
                 }
                 () = tokio::time::sleep_until(self.ends.unwrap_or_else(Instant::now)), if self.ends.is_some() => {
-                    self.show(None);
+                    // The song ran out: the empty state Discord's client makes.
+                    self.show(None, Some(PlayerState::default()), None);
                 }
             }
         }
@@ -396,7 +602,7 @@ impl Watch {
             Ok(response) => body(response).await,
             Err(Failed::Spotify) => Value::Null,
             Err(failed) => {
-                self.show(None);
+                self.show(None, Some(PlayerState::default()), None);
                 return Err(failed);
             }
         };
@@ -700,6 +906,337 @@ fn clip(text: &str) -> String {
     cut + "..."
 }
 
+/// What Discord's client asks of the linked Spotify's player.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Command {
+    /// A song or episode by its `spotify:` URI, from this far in: what
+    /// Discord's client sends to listen along and to Play on Spotify
+    /// (`SpotifyAPI.play`), `PUT /me/player/play?device_id=…` with `{ uris:
+    /// [uri], position_ms }`, or `{ context_uri, offset: { uri },
+    /// position_ms }` in a `context`. `device` is the active device (none:
+    /// Spotify's own pick), and `repeat_off` then turns repeat off on it,
+    /// as listening along does unless the player already plays with it off.
+    PlayTrack {
+        uri: String,
+        position_ms: u64,
+        device: Option<String>,
+        context: Option<String>,
+        repeat_off: bool,
+    },
+    /// `PUT /me/player/pause`: stopping a Listen Along, and the auto-pause.
+    Pause,
+}
+
+/// Why a Spotify command didn't happen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The account has no Spotify linked, or Discord won't lend a token.
+    NotLinked,
+    /// Spotify's player API takes commands only from Premium accounts
+    /// (developer.spotify.com, each Player reference: "This API only works
+    /// for users who have Spotify Premium"), and answers others 403.
+    Premium,
+    /// Nothing is playing on any device, so there is nothing to control.
+    NoDevice,
+    /// Spotify's own rate limit; seconds to wait when it said.
+    RateLimited(Option<u64>),
+    /// Anything else Spotify said, or that it couldn't be reached.
+    Spotify(String),
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Refusal::NotLinked => f.write_str(
+                "this account has no Spotify linked in Discord, or Discord lent no token for it",
+            ),
+            Refusal::Premium => f.write_str(
+                "Spotify only lets Premium accounts control playback (PREMIUM_REQUIRED)",
+            ),
+            Refusal::NoDevice => f.write_str("Spotify isn't playing on any device right now"),
+            Refusal::RateLimited(Some(seconds)) => {
+                write!(
+                    f,
+                    "Spotify asked to wait {seconds} s before the next request"
+                )
+            }
+            Refusal::RateLimited(None) => f.write_str("Spotify asked to slow down"),
+            Refusal::Spotify(why) => write!(f, "Spotify refused: {why}"),
+        }
+    }
+}
+
+/// Spotify's player, as Discord's client drives it: Yapfast asks with the
+/// token Discord lends the linked account, as the follower above does, and
+/// the token never leaves this crate.
+pub(crate) struct Control {
+    api: Arc<Api>,
+    accounts: watch::Receiver<Accounts>,
+    api_base: String,
+    /// The link and the token last lent for it.
+    token: tokio::sync::Mutex<Option<(String, String)>>,
+    /// The link last found Premium, which isn't asked again.
+    premium: tokio::sync::Mutex<Option<String>>,
+}
+
+impl Control {
+    pub(crate) fn new(api: Arc<Api>, accounts: watch::Receiver<Accounts>) -> Self {
+        Self {
+            api,
+            accounts,
+            api_base: API.to_owned(),
+            token: tokio::sync::Mutex::new(None),
+            premium: tokio::sync::Mutex::new(None),
+        }
+    }
+
+    /// A control that asks a stand-in for Spotify, for tests.
+    #[cfg(test)]
+    pub(crate) fn at(api: Arc<Api>, accounts: watch::Receiver<Accounts>, api_base: String) -> Self {
+        Self {
+            api_base,
+            ..Self::new(api, accounts)
+        }
+    }
+
+    /// The first linked account and a token for it.
+    async fn token(&self, renew: bool) -> Result<(String, String), Refusal> {
+        let account = self
+            .accounts
+            .borrow()
+            .linked
+            .first()
+            .cloned()
+            .ok_or(Refusal::NotLinked)?;
+        let mut kept = self.token.lock().await;
+        if !renew
+            && let Some((id, token)) = kept.as_ref()
+            && *id == account.id
+        {
+            return Ok((id.clone(), token.clone()));
+        }
+        let token = match account.token.filter(|_| !renew && kept.is_none()) {
+            Some(token) => token,
+            None => self
+                .api
+                .spotify_access_token(&account.id)
+                .await
+                .map_err(|_| Refusal::NotLinked)?,
+        };
+        *kept = Some((account.id.clone(), token.clone()));
+        Ok((account.id, token))
+    }
+
+    /// Discord's check before listening along (`SpotifyUtils`, module
+    /// 981616): the link's profile, `GET /me`, says `product: "premium"`.
+    /// A link found Premium isn't asked again, as the store keeps
+    /// `isPremium`; one that wasn't is asked each time.
+    pub(crate) async fn premium(&self) -> Result<bool, Refusal> {
+        let http = http().map_err(|error| Refusal::Spotify(error.without_url().to_string()))?;
+        let url = format!("{}/me", self.api_base);
+        let mut renewed = false;
+        loop {
+            let (id, token) = self.token(renewed).await?;
+            if self.premium.lock().await.as_deref() == Some(id.as_str()) {
+                return Ok(true);
+            }
+            let response = http
+                .get(&url)
+                .bearer_auth(token)
+                .send()
+                .await
+                .map_err(|error| Refusal::Spotify(error.without_url().to_string()))?;
+            let status = response.status();
+            if status == StatusCode::UNAUTHORIZED && !renewed {
+                renewed = true;
+                continue;
+            }
+            if !status.is_success() {
+                let answer = body(response).await;
+                return Err(refusal(status, &answer, None));
+            }
+            let premium = body(response).await["product"] == "premium";
+            if premium {
+                *self.premium.lock().await = Some(id);
+            }
+            return Ok(premium);
+        }
+    }
+
+    /// Carries out one command, once Spotify took it.
+    pub(crate) async fn run(&self, command: &Command) -> Result<(), Refusal> {
+        let http = http().map_err(|error| Refusal::Spotify(error.without_url().to_string()))?;
+        let url = match command {
+            Command::PlayTrack {
+                device: Some(device),
+                ..
+            } => format!(
+                "{}/me/player/play?device_id={}",
+                self.api_base,
+                query_value(device)
+            ),
+            Command::PlayTrack { device: None, .. } => format!("{}/me/player/play", self.api_base),
+            Command::Pause => format!("{}/me/player/pause", self.api_base),
+        };
+        let mut renewed = false;
+        loop {
+            let (_, token) = self.token(renewed).await?;
+            let mut request = http.put(&url).bearer_auth(token);
+            if let Command::PlayTrack {
+                uri,
+                position_ms,
+                context,
+                ..
+            } = command
+            {
+                request = request
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(play_body(uri, *position_ms, context.as_deref()).to_string());
+            } else {
+                // Spotify wants a length on a write with no body.
+                request = request.body(Vec::new());
+            }
+            let response = request
+                .send()
+                .await
+                .map_err(|error| Refusal::Spotify(error.without_url().to_string()))?;
+            let status = response.status();
+            if status == StatusCode::UNAUTHORIZED && !renewed {
+                renewed = true;
+                continue;
+            }
+            if let Command::PlayTrack {
+                device,
+                repeat_off: true,
+                ..
+            } = command
+                && status.is_success()
+            {
+                let device = device
+                    .as_deref()
+                    .map(|device| format!("&device_id={}", query_value(device)))
+                    .unwrap_or_default();
+                let url = format!("{}/me/player/repeat?state=off{device}", self.api_base);
+                let (_, token) = self.token(false).await?;
+                let answer = http
+                    .put(&url)
+                    .bearer_auth(token)
+                    .body(Vec::new())
+                    .send()
+                    .await;
+                if let Err(error) = answer {
+                    tracing::warn!(error = %error.without_url(), "Spotify's repeat wasn't turned off");
+                }
+                return Ok(());
+            }
+            if status.is_success() {
+                return Ok(());
+            }
+            let wait = response
+                .headers()
+                .get(header::RETRY_AFTER)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.parse().ok());
+            let answer = body(response).await;
+            return Err(refusal(status, &answer, wait));
+        }
+    }
+}
+
+/// The body of a play request for one song, as Discord's client sends it
+/// (`SpotifyAPI.play`): the song alone as `uris`, or its `context` with the
+/// song as the offset, from `position_ms`.
+fn play_body(uri: &str, position_ms: u64, context: Option<&str>) -> Value {
+    match context {
+        Some(context) => {
+            json!({ "context_uri": context, "offset": { "uri": uri }, "position_ms": position_ms })
+        }
+        None => json!({ "uris": [uri], "position_ms": position_ms }),
+    }
+}
+
+/// A value for a query: a device id is letters and digits, so anything
+/// else is escaped.
+fn query_value(value: &str) -> String {
+    value
+        .bytes()
+        .map(|byte| {
+            if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
+                (byte as char).to_string()
+            } else {
+                format!("%{byte:02X}")
+            }
+        })
+        .collect()
+}
+
+/// What a refused player request means. Spotify answers `{ "error": { status,
+/// message, reason } }` (developer.spotify.com, concepts/api-calls, the
+/// Regular Error Object); a free account's command is 403 with the reason
+/// `PREMIUM_REQUIRED` and the message "Player command failed: Premium
+/// required", as Spotify's developer forum shows it. The reason's name isn't
+/// on Spotify's current reference pages, so a 403 that mentions Premium is
+/// read the same way.
+fn refusal(status: StatusCode, answer: &Value, wait: Option<u64>) -> Refusal {
+    let error = &answer["error"];
+    let reason = error["reason"].as_str().unwrap_or_default();
+    let message = error["message"].as_str().unwrap_or_default();
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        return Refusal::RateLimited(wait);
+    }
+    if reason == "PREMIUM_REQUIRED"
+        || (status == StatusCode::FORBIDDEN && message.to_ascii_lowercase().contains("premium"))
+    {
+        return Refusal::Premium;
+    }
+    if reason == "NO_ACTIVE_DEVICE" || status == StatusCode::NOT_FOUND {
+        return Refusal::NoDevice;
+    }
+    Refusal::Spotify(if message.is_empty() {
+        status.to_string()
+    } else {
+        format!("{status}: {message}")
+    })
+}
+
+#[cfg(test)]
+mod control_tests {
+    use super::*;
+
+    #[test]
+    fn a_song_plays_from_a_position_as_discords_client_asks_it() {
+        assert_eq!(
+            play_body("spotify:track:5hONokeHHItAVGf3rgnncY", 61_500, None),
+            json!({ "uris": ["spotify:track:5hONokeHHItAVGf3rgnncY"], "position_ms": 61500 })
+        );
+    }
+
+    #[test]
+    fn a_free_accounts_command_is_told_it_needs_premium() {
+        let premium = json!({"error": {"status": 403,
+            "message": "Player command failed: Premium required", "reason": "PREMIUM_REQUIRED"}});
+        assert_eq!(
+            refusal(StatusCode::FORBIDDEN, &premium, None),
+            Refusal::Premium
+        );
+        let worded = json!({"error": {"status": 403, "message": "Premium required"}});
+        assert_eq!(
+            refusal(StatusCode::FORBIDDEN, &worded, None),
+            Refusal::Premium
+        );
+        let device = json!({"error": {"status": 404, "reason": "NO_ACTIVE_DEVICE"}});
+        assert_eq!(
+            refusal(StatusCode::NOT_FOUND, &device, None),
+            Refusal::NoDevice
+        );
+        assert_eq!(
+            refusal(StatusCode::TOO_MANY_REQUESTS, &Value::Null, Some(3)),
+            Refusal::RateLimited(Some(3))
+        );
+        assert!(Refusal::Premium.to_string().contains("Premium"));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
@@ -867,15 +1404,22 @@ mod tests {
     }
 
     #[test]
-    fn only_a_shared_spotify_link_is_watched() {
+    fn every_spotify_link_is_watched_and_only_a_shared_one_shown() {
         let mut accounts = Accounts::default();
         for unwatched in [
             json!([{"type": "github", "id": "x", "show_activity": true}]),
-            json!([{"type": "spotify", "id": "x", "show_activity": false}]),
             json!([{"type": "spotify", "id": "x", "show_activity": true, "revoked": true}]),
         ] {
             assert!(!accounts.keep("", &unwatched), "{unwatched}");
         }
+        // Not shared, still followed, as Discord's store keeps a socket for it.
+        let hidden = json!([{"type": "spotify", "id": "x", "show_activity": false}]);
+        assert!(accounts.keep("", &hidden));
+        assert!(!accounts.linked[0].show);
+        // Sharing turned on is a change.
+        let shown = json!([{"type": "spotify", "id": "x", "show_activity": true}]);
+        assert!(accounts.keep("", &shown));
+        assert!(accounts.keep("", &json!([])));
         assert!(accounts.keep("7", &json!([])), "this account is known now");
         let linked =
             json!([{"type": "spotify", "id": "x", "show_activity": true, "access_token": "t"}]);
@@ -984,6 +1528,7 @@ mod tests {
     struct Started {
         accounts: watch::Sender<Accounts>,
         shown: watch::Receiver<Activity>,
+        own: watch::Receiver<Own>,
         task: tokio::task::JoinHandle<()>,
     }
 
@@ -1006,10 +1551,12 @@ mod tests {
         kept.keep("7", &connections);
         let (accounts, receiver) = watch::channel(kept);
         let (sender, shown) = watch::channel(None);
-        let task = tokio::spawn(run(Arc::new(api), endpoints, receiver, sender));
+        let (own_sender, own) = watch::channel(Own::default());
+        let task = tokio::spawn(run(Arc::new(api), endpoints, receiver, sender, own_sender));
         Started {
             accounts,
             shown,
+            own,
             task,
         }
     }
@@ -1124,6 +1671,101 @@ mod tests {
         // The session going ends it.
         drop(started.accounts);
         timeout(WAIT, started.task).await.unwrap().unwrap();
+    }
+
+    /// Discord's store knows the active device from Spotify's list when the
+    /// socket opens and from each player state, only while the socket is
+    /// open; a link that isn't shared is followed all the same.
+    #[tokio::test]
+    async fn the_active_device_and_whats_playing_are_known_while_the_socket_is_open() {
+        let (http, seen) = fake_http(|line, _| {
+            if line.starts_with(PLAYER) {
+                return (200, song().to_string());
+            }
+            if line.starts_with("GET /v1/me/player/devices ") {
+                let devices = json!({"devices": [
+                    {"id": "phone", "is_active": false, "type": "Smartphone"},
+                    {"id": "d", "is_active": true, "type": "Computer"},
+                ]});
+                return (200, devices.to_string());
+            }
+            (200, String::new())
+        })
+        .await;
+        let dealer = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut started = follow(
+            &http,
+            &dealer,
+            json!([{"type": "spotify", "id": "x", "show_activity": false, "access_token": "t"}]),
+            |_| {},
+        );
+        let (mut socket, _) = dealer_connects(&dealer).await;
+        let own = timeout(WAIT, started.own.wait_for(|own| own.device.is_some()))
+            .await
+            .unwrap()
+            .unwrap()
+            .clone();
+        assert_eq!(own.device.as_deref(), Some("d"));
+        assert_eq!(own.playing, Some(("song".to_owned(), false)));
+        assert!(own.linked);
+        assert!(count(&seen, "GET /v1/me/player/devices ") >= 1);
+        // Not shared: nothing goes out as the status.
+        assert_eq!(*started.shown.borrow(), None);
+
+        // A player state on the phone makes it the active one, with repeat on.
+        let mut moved = song();
+        moved["device"] = json!({"id": "phone"});
+        moved["repeat_state"] = json!("context");
+        socket
+            .send(dealer_event(
+                "PLAYER_STATE_CHANGED",
+                json!({"state": moved}),
+            ))
+            .await
+            .unwrap();
+        let own = timeout(
+            WAIT,
+            started
+                .own
+                .wait_for(|own| own.device.as_deref() == Some("phone")),
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .clone();
+        assert_eq!(own.playing, Some(("song".to_owned(), true)));
+        let (count_now, state) = own.state.clone().unwrap();
+        assert!(state.playing && state.device && state.repeat);
+        // Paused part way: a new state, and nothing plays.
+        let mut paused = song();
+        paused["is_playing"] = json!(false);
+        socket
+            .send(dealer_event(
+                "PLAYER_STATE_CHANGED",
+                json!({"state": paused}),
+            ))
+            .await
+            .unwrap();
+        let own = timeout(
+            WAIT,
+            started
+                .own
+                .wait_for(|own| own.state.as_ref().is_some_and(|(n, _)| *n > count_now)),
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .clone();
+        assert_eq!(own.playing, None);
+        assert_eq!(own.state.unwrap().1.position_ms, 10_000);
+        // The socket going takes the device with it.
+        socket.close(None).await.unwrap();
+        drop(socket);
+        timeout(WAIT, started.own.wait_for(|own| own.device.is_none()))
+            .await
+            .unwrap()
+            .unwrap();
+        started.task.abort();
     }
 
     /// READY's token goes unasked; a song that ends with no word clears, and

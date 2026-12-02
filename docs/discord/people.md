@@ -1289,12 +1289,75 @@ session, and 5 seconds past the song's end with no word. A status of
 invisible sends none. It joins the presence after the custom status and the
 game, whatever `show_current_game` says, as that setting covers games.
 
-Where it differs from Discord's client: an idle account keeps sharing, since
-Yapfast only sees input in its own window; a link with `show_activity` off has
-no socket, as Yapfast has no playing along; a Spotify private session shares
-nothing, where Discord's client doesn't look for one; and a playlist isn't
-given as `context_uri`, since telling a public one from a private one takes a
-request for each.
+Like Discord's client, it is hidden while the person is idle: 10 minutes
+without input in Yapfast's window (Discord's IdleStore), whatever the status
+shows. Every linked Spotify is followed, as Discord's client keeps a socket
+per link, and only a link with `show_activity` on is shared.
+
+Where it differs from Discord's client: idle is judged from input in Yapfast's
+window, not the whole computer's; a Spotify private session shares nothing,
+where Discord's client doesn't look for one; and a playlist isn't given as
+`context_uri`, since telling a public one from a private one takes a request
+for each.
+
+## Listening along
+
+Discord's Listen Along, on a friend's Spotify card and their full profile:
+their song plays here from where they are in it and follows them until they
+stop, this player stops, or the person stops it. `listen_along.rs` holds the
+follower; the window's buttons and the party panel above the account's card
+are Discord's own design, from its web client (SpotifyStore, module 655116
+of the bundle read on 2026-12-01).
+
+A card offers it when the activity has a `sync_id`, a `party.id` of
+`spotify:…` and the SYNC flag (16) in `flags`, which Discord's client sends
+for any song that isn't a local file. Discord's popout has a wide Play on
+Spotify with Spotify's mark and an icon button with a person and a play
+badge; its full profile has the two in words. Both always show, and go faint
+and unclickable with Discord's tooltip when they can't be used (its hooks,
+module 353411, and tooltips, 341335): Listen Along when Spotify is not
+detected (no active device), when following that person already or in their
+party already ("You're already along for this ride."), else its tooltip is
+"Listen along with {name}"; Play on Spotify when Spotify is not detected or
+this account plays that song already ("You're already playing this."). With
+no Spotify linked, Play reads "Connect Spotify", which Discord opens its
+connections for; Yapfast has no connections page, so it does nothing.
+
+A click goes as Discord's does (module 533207 and SpotifyUtils 981616): with
+no active Spotify device nothing happens (Discord's "Spotify is not
+detected"; the device comes from `GET /v1/me/player/devices` when the dealer
+socket opens and when devices change, and from each player state); then
+Discord's Premium check, `product` from `GET /v1/me` (a link once found
+Premium isn't asked again), which a free account fails with Discord's dialog,
+"Record Scratch" / "Sorry pal, looks like you aren't a Spotify Premium
+member! …" with Cancel and Upgrade Spotify (Spotify's Premium page); then the
+play, `PUT /v1/me/player/play?device_id=…` with `{ "uris":
+["spotify:track:…"], "position_ms" }`, and `PUT /v1/me/player/repeat?state=off`
+unless the player already plays with repeat off. What Spotify answers the play
+is only logged, as Discord's client leaves it. Play on Spotify plays the song
+from its start on the active device the same way (and stops listening along
+first), with no Premium check, as Discord's does.
+
+The rules after that are Discord's client's: the song plays from `max(0, now
+- timestamps.start)`; it plays again when the host's `sync_id` or start
+changes; their party moving is kept; the host's Spotify activity gone for 5
+minutes (counted from the last presence without it) ends it; a player state
+of this account's that is paused part way, has no device or plays another
+song, with no better one within 5 seconds, ends it; ending pauses this player
+when it plays the host's song. While following, this account's own Spotify
+activity carries the host's `party.id` in place of `spotify:{me}`, which is
+how the host's party counts its listeners: the panel above the account's card
+shows "Listening Along" with the party's faces and a stop for the follower,
+and "N Listeners" for the host, as Discord's does, from the presences Yapfast
+keeps (friends, the open room's members, the profiles on screen).
+
+Discord's auto-pause is here too (`autopause.rs`): talking in a call on this
+client for 30 seconds while this account's Spotify plays (a break of more than
+100 ms starts the count over) pauses Spotify through the Web API, and the
+notice says "Spotify playback paused while transmitting audio." (a card in
+the window's corner, which its X closes). Nothing resumes it. Discord also pauses it every 30 seconds while a Go Live shares the
+Spotify window with its sound; Yapfast can't tell which app a shared window
+is, so that half isn't built.
 
 ## Game detection
 

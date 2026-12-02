@@ -124,6 +124,13 @@ pub enum Event {
     ActivityPrivacy,
     /// One of an activity's Rich Presence buttons.
     ActivityButton(Arc<yapfast_core::application::ActivityButtonPress>),
+    /// A Spotify card's Listen Along, with whom; and its stop.
+    ListenAlong(String),
+    StopListenAlong,
+    /// A Spotify card's Play on Spotify, for whose song.
+    PlayOnSpotify(String),
+    /// The X of Discord's Spotify auto-pause notice.
+    CloseAutoPaused,
     /// The pointer on the card (its decoration plays), on the docked one,
     /// and on the status's bubble (it shows whole).
     Pointed(bool),
@@ -333,6 +340,10 @@ impl Profiles {
             Event::ActivityButton(press) => {
                 cx.dispatch(Action::OpenActivityButton(Arc::unwrap_or_clone(press)));
             }
+            Event::ListenAlong(user) => cx.dispatch(Action::ListenAlong(user)),
+            Event::StopListenAlong => cx.dispatch(Action::StopListenAlong),
+            Event::PlayOnSpotify(user) => cx.dispatch(Action::PlayOnSpotify(user)),
+            Event::CloseAutoPaused => cx.dispatch(Action::CloseSpotifyAutoPaused),
             Event::Relate(user, relate) => {
                 use yapfast_core::{application::PersonAsk, chat::RelationshipChange};
                 let location = crate::person_menu::CONTEXT_MENU;
