@@ -5252,6 +5252,7 @@ impl Application {
                 self.state.discord_active = active;
                 // The list is what was stored, which may not have the connected
                 // account's name yet.
+                #[cfg(feature = "discord")]
                 let own = self.discord.as_deref().and_then(|snapshot| {
                     let account = snapshot.account.as_ref()?;
                     Some((
@@ -5260,6 +5261,7 @@ impl Application {
                         account.avatar.clone(),
                     ))
                 });
+                #[cfg(feature = "discord")]
                 if let Some((username, name, avatar)) = own {
                     self.describe_active_account(&username, &name, &avatar);
                 }
