@@ -73,6 +73,12 @@ pub struct Activity {
     /// Its Rich Presence buttons, when it has any: apart, so an activity
     /// without them holds only a pointer's worth.
     pub buttons: Option<Box<RichButtons>>,
+    /// A Spotify song's id, which playing along plays; Discord's client
+    /// sends it as `sync_id` for a song that isn't a local file.
+    pub sync_id: Option<Box<str>>,
+    /// Whether others may listen along: the activity's `flags` hold
+    /// Discord's SYNC (16), it names a song and its party is Spotify's.
+    pub sync: bool,
 }
 
 /// An activity's Rich Presence buttons, and what finding their addresses
@@ -139,6 +145,8 @@ impl Activity {
             display: None,
             console: None,
             buttons: None,
+            sync_id: None,
+            sync: false,
         }
     }
 
@@ -460,8 +468,26 @@ fn activity(activity: &Value) -> Option<Activity> {
                 session_id: text("session_id"),
             })
         }),
+        sync: can_sync(activity),
+        sync_id: text("sync_id"),
         application_id,
     })
+}
+
+/// Discord's activity flag for playing along, `ActivityFlags.SYNC`.
+pub const FLAG_SYNC: u64 = 16;
+
+/// Whether others may listen along to an activity, as Discord's client
+/// decides it (`canPlay` of its SpotifyStore): it names a song by
+/// `sync_id`, its party's id is `spotify:…` and its flags hold SYNC.
+fn can_sync(activity: &Value) -> bool {
+    activity["sync_id"]
+        .as_str()
+        .is_some_and(|id| !id.is_empty())
+        && activity["party"]["id"]
+            .as_str()
+            .is_some_and(|party| party.starts_with("spotify:"))
+        && activity["flags"].as_u64().unwrap_or(0) & FLAG_SYNC != 0
 }
 
 /// An activity's Rich Presence buttons, the first two; none without any.
@@ -684,6 +710,29 @@ mod tests {
             .iter()
             .flat_map(|value| activities(&json!([value])).to_vec())
             .collect()
+    }
+
+    #[test]
+    fn a_spotify_song_says_whether_others_may_listen_along() {
+        let song = json!({"type": 2, "name": "Spotify", "details": "Song", "state": "Ann",
+            "sync_id": "5hONokeHHItAVGf3rgnncY", "flags": 48, "party": {"id": "spotify:1"},
+            "timestamps": {"start": 10, "end": 20}});
+        let parsed = one_each(&json!([song]));
+        assert_eq!(parsed[0].sync_id.as_deref(), Some("5hONokeHHItAVGf3rgnncY"));
+        assert!(
+            parsed[0].sync,
+            "sync_id, a spotify: party and the SYNC flag"
+        );
+        // A local file has no sync_id; Discord's client sends no flags then.
+        let local =
+            json!({"type": 2, "name": "Spotify", "details": "Song", "party": {"id": "spotify:1"}});
+        let no_flag = json!({"type": 2, "name": "Spotify", "details": "Song",
+            "sync_id": "x", "party": {"id": "spotify:1"}, "flags": 32});
+        let other_party = json!({"type": 2, "name": "Spotify", "details": "Song",
+            "sync_id": "x", "party": {"id": "ps:1"}, "flags": 48});
+        for value in [local, no_flag, other_party] {
+            assert!(!one_each(&json!([value]))[0].sync, "{value}");
+        }
     }
 
     #[test]

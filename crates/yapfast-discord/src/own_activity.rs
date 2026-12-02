@@ -136,6 +136,16 @@ async fn combine(
 
 /// Puts what this session shows in `presence`, in the order Discord's client
 /// sends it: the custom status, the game, then the music.
+/// The song with the host's party in place of this account's own, while
+/// listening along: how Discord's client counts the host's listeners.
+pub(crate) fn with_party(song: &Value, party: Option<&str>) -> Value {
+    let mut song = song.clone();
+    if let Some(party) = party {
+        song["party"] = serde_json::json!({ "id": party });
+    }
+    song
+}
+
 pub(crate) fn merge(presence: &mut Value, game: Option<&Value>, music: Option<&Value>) {
     if let Some(activities) = presence["activities"].as_array_mut() {
         activities.retain(|value| value["type"] == 4);

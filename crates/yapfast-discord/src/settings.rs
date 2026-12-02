@@ -791,6 +791,25 @@ impl Away {
             .min();
         (away, next)
     }
+
+    /// Whether Discord's client counts the person idle (its IdleStore's
+    /// `isIdle`): 10 minutes after the last input, or a plugin's
+    /// `idle_after_ms` (`Some(0)` never), whatever the status shows. Also
+    /// returns when that next changes.
+    pub fn idle(
+        inactive_since: Option<u64>,
+        idle_after_ms: Option<u64>,
+        now_ms: u64,
+    ) -> (bool, Option<u64>) {
+        let Some(since) = inactive_since else {
+            return (false, None);
+        };
+        if idle_after_ms == Some(0) {
+            return (false, None);
+        }
+        let idle_at = since.saturating_add(idle_after_ms.unwrap_or(IDLE_AFTER_MS));
+        (now_ms >= idle_at, (now_ms < idle_at).then_some(idle_at))
+    }
 }
 
 pub(crate) enum Field<'a> {

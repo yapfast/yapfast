@@ -249,6 +249,24 @@ pub(super) fn preview_members(room: &str) -> Vec<ChatMember> {
             ("Morgan", Member),
         ],
     };
+    // Morgan plays a song others may listen along to, as Discord's client
+    // shares one.
+    let morgan_song = {
+        let mut song = chat::Activity::new(chat::ActivityKind::Listening, "Spotify");
+        song.details = Some("Sacred in the wreckage".into());
+        song.state = Some("Lady Radiator".into());
+        song.large_text = Some("Before We Go Quiet".into());
+        song.large_image =
+            Some("https://i.scdn.co/image/ab67616d0000b273e0610db3cae6a078b013dcef".into());
+        song.link = Some("https://open.spotify.com/track/5hONokeHHItAVGf3rgnncY".into());
+        song.sync_id = Some("5hONokeHHItAVGf3rgnncY".into());
+        song.sync = true;
+        song.party_id = Some("spotify:@morgan:preview.local".into());
+        let now = crate::clock::now_ms();
+        song.start = Some(now - 61_000);
+        song.end = Some(now - 61_000 + 142_758);
+        song
+    };
     let mut members: Vec<_> = people
         .iter()
         .map(|&(name, role)| ChatMember {
@@ -264,8 +282,12 @@ pub(super) fn preview_members(room: &str) -> Vec<ChatMember> {
             group: None,
             presence: None,
             color: None,
-            activity: None,
-            activities: Default::default(),
+            activity: (name == "Morgan").then(|| "Listening to Spotify".to_owned()),
+            activities: if name == "Morgan" {
+                Arc::from([morgan_song.clone()])
+            } else {
+                Default::default()
+            },
             roles: Default::default(),
             timed_out_until: None,
             tag: None,

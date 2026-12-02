@@ -1861,3 +1861,172 @@ fn a_nitro_avatar_in_the_member_list_plays_only_while_its_row_is_pointed_at() {
     assert!(!wanted(&app), "let go once the pointer leaves");
     assert!(!plays(&app), "and its player with it");
 }
+
+/// Morgan's Spotify card offers Play on Spotify and Listen Along, which
+/// starts following them; following, the party panel shows above the
+/// account's card with its stop, and hosting listeners counts them.
+#[test]
+fn a_spotify_card_offers_listen_along_and_the_party_panel_follows_it() {
+    use yapfast_core::chat::ListenAlongStatus;
+    let (mut app, _folder) = preview();
+    let morgan = "@morgan:preview.local";
+    interact(&mut app, |ui| {
+        let line = last(ui, "Morgan");
+        ui.point_at(line);
+        ui.simulate(click());
+    });
+    let shown = app.profiles.shown.as_ref().expect("Morgan's card");
+    let song = shown
+        .look
+        .activities
+        .iter()
+        .find(|look| look.heading == "Listening to Spotify")
+        .expect("the Spotify card");
+    assert_eq!(song.spotify_sync.as_deref(), Some(morgan));
+    change(&mut app, |state| {
+        state.spotify_player = yapfast_core::chat::SpotifyPlayer {
+            linked: true,
+            device: true,
+            track: None,
+        };
+    });
+    {
+        let mut ui = Simulator::with_size(
+            iced::Settings::default(),
+            app.window,
+            crate::profile::card_view(app.ctx()).expect("the card"),
+        );
+        assert!(
+            ui.find("Play on Spotify").is_ok(),
+            "Discord's wide play button"
+        );
+    }
+    assert!(
+        crate::listen_along::panel(app.ctx()).is_none(),
+        "no party panel while nobody listens along"
+    );
+    let _ = app.update(Message::Profile(crate::profile::Event::ListenAlong(
+        morgan.to_owned(),
+    )));
+    assert_eq!(
+        app.client.state().listen_along,
+        ListenAlongStatus::Starting {
+            host: morgan.to_owned()
+        }
+    );
+    change(&mut app, |state| {
+        state.listen_along = ListenAlongStatus::Following {
+            host: morgan.to_owned(),
+            party: format!("spotify:{morgan}"),
+            track: "5hONokeHHItAVGf3rgnncY".into(),
+        };
+    });
+    {
+        // Following Morgan: Discord's card makes Listen Along faint.
+        let shown = app.profiles.shown.as_ref().expect("Morgan's card");
+        let song = shown
+            .look
+            .activities
+            .iter()
+            .find(|look| look.heading == "Listening to Spotify")
+            .expect("the Spotify card");
+        let data = crate::profile::activity::SpotifyData::of(&app.ctx(), song, morgan);
+        assert!(data.syncing && !data.not_playable && !data.same_track);
+    }
+    // No active device: "Spotify is not detected"; playing their song here
+    // already: "You're already playing this."
+    change(&mut app, |state| {
+        state.spotify_player.device = false;
+        state.spotify_player.track = Some("5hONokeHHItAVGf3rgnncY".into());
+    });
+    {
+        let shown = app.profiles.shown.as_ref().expect("Morgan's card");
+        let song = shown
+            .look
+            .activities
+            .iter()
+            .find(|look| look.heading == "Listening to Spotify")
+            .expect("the Spotify card");
+        let data = crate::profile::activity::SpotifyData::of(&app.ctx(), song, morgan);
+        assert!(data.not_playable);
+        assert_eq!(
+            data.same_track,
+            song.spotify_track.as_deref() == Some("5hONokeHHItAVGf3rgnncY")
+        );
+    }
+    {
+        let panel = crate::listen_along::panel(app.ctx()).expect("the party panel");
+        let mut ui = Simulator::with_size(iced::Settings::default(), app.window, panel);
+        assert!(ui.find("Listening Along").is_ok());
+        assert!(ui.find("on Spotify").is_ok());
+    }
+    // Hosting: this account's song carries its own party, and Morgan's does
+    // too, so Morgan counts as a listener.
+    change(&mut app, |state| {
+        state.listen_along = ListenAlongStatus::Off;
+        state.discord_user = Some("@you:preview.local".into());
+        let mut song = yapfast_core::chat::Activity::new(
+            yapfast_core::chat::ActivityKind::Listening,
+            "Spotify",
+        );
+        song.party_id = Some("spotify:@you:preview.local".into());
+        state.discord_activities = Arc::from([song.clone()]);
+        if let Some(Ok(members)) = state.members.as_mut() {
+            let members = Arc::make_mut(members);
+            if let Some(morgan) = members.iter_mut().find(|member| member.id == morgan) {
+                morgan.activities = Arc::from([song]);
+            }
+        }
+    });
+    let panel = crate::listen_along::panel(app.ctx()).expect("the host's panel");
+    let mut ui = Simulator::with_size(iced::Settings::default(), app.window, panel);
+    assert!(ui.find("1 Listener").is_ok());
+}
+
+/// Discord's "Sorry pal" dialog after its Premium check: its words, Cancel
+/// and Upgrade Spotify; Escape cancels it.
+#[test]
+fn discords_premium_dialog_shows_its_words_and_escape_cancels_it() {
+    let (mut app, _folder) = preview();
+    assert!(crate::dialogs::spotify_premium_view(app.ctx()).is_none());
+    change(&mut app, |state| state.spotify_not_premium = true);
+    {
+        let dialog = crate::dialogs::spotify_premium_view(app.ctx()).expect("the dialog");
+        let mut ui = Simulator::with_size(iced::Settings::default(), app.window, dialog);
+        assert!(ui.find("Record Scratch").is_ok());
+        assert!(
+            ui.find(yapfast_core::application::listen_along::NOT_PREMIUM)
+                .is_ok()
+        );
+        assert!(ui.find("Cancel").is_ok());
+        assert!(ui.find("Upgrade Spotify").is_ok());
+    }
+    assert!(
+        app.layers()
+            .any(|layer| layer == crate::app::layers::Layer::SpotifyPremium)
+    );
+    let _ = app.escape();
+    assert!(!app.client.state().spotify_not_premium);
+}
+
+/// Discord's auto-pause notice is a card in the window's corner, never a
+/// strip over the chat; its X closes it, and the next pause brings it back.
+#[test]
+fn the_spotify_auto_pause_notice_is_a_corner_card() {
+    let (mut app, _folder) = preview();
+    assert!(crate::listen_along::auto_paused_card(app.ctx()).is_none());
+    change(&mut app, |state| state.spotify_auto_paused = true);
+    assert!(
+        app.client.state().notice.is_none(),
+        "no strip over the chat"
+    );
+    assert!(crate::tests::present(
+        &app,
+        yapfast_core::application::listen_along::AUTO_PAUSED
+    ));
+    let _ = app.update(Message::Profile(crate::profile::Event::CloseAutoPaused));
+    assert!(!app.client.state().spotify_auto_paused, "its X closes it");
+    assert!(crate::listen_along::auto_paused_card(app.ctx()).is_none());
+    change(&mut app, |state| state.spotify_auto_paused = true);
+    assert!(crate::listen_along::auto_paused_card(app.ctx()).is_some());
+}

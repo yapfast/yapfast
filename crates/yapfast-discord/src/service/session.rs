@@ -50,6 +50,11 @@ pub(super) struct Shared {
     /// and those links, which READY and USER_CONNECTIONS_UPDATE give.
     pub(super) music: watch::Receiver<Option<Arc<Value>>>,
     pub(super) spotify: watch::Sender<crate::spotify::Accounts>,
+    /// Listening along: the follower's inputs, whom it follows, and the
+    /// party the song should carry while it does.
+    pub(super) listen_along: mpsc::UnboundedSender<crate::listen_along::Input>,
+    pub(super) listen_status: watch::Receiver<crate::listen_along::Status>,
+    pub(super) listen_party: watch::Receiver<Option<Arc<str>>>,
     /// The activity a plugin shows, as the gateway takes it.
     pub(super) plugin_activity: Option<Arc<Value>>,
     /// What is asked before activities are published.
@@ -93,10 +98,13 @@ pub(super) async fn run(
             let playing = *shared.show_game.borrow();
             let music = shared.music.borrow().clone();
             let music = music.filter(|_| shared.presence["status"] != "invisible");
+            let music = music.filter(|_| !shared.hides_music_idle(now_ms()).0);
+            let party = shared.listen_party.borrow().clone();
+            let music = music.map(|song| crate::own_activity::with_party(&song, party.as_deref()));
             crate::own_activity::merge(
                 &mut shared.presence,
                 shared.activity.borrow().as_deref().filter(|_| playing),
-                music.as_deref(),
+                music.as_ref(),
             );
             let invisible = shared.presence["status"] == "invisible";
             add_plugin_activity(
@@ -393,6 +401,7 @@ impl Session<'_> {
                 }
                 () = activity_changed(&mut self.shared.activity) => self.show_presence().await,
                 () = activity_changed(&mut self.shared.music) => self.show_presence().await,
+                () = party_changed(&mut self.shared.listen_party) => self.show_presence().await,
                 () = self.away_changes.as_mut(), if self.away_change.is_some() => {
                     self.show_presence().await
                 }
@@ -750,7 +759,21 @@ impl Session<'_> {
                     refresh_after_ms: data["refresh_after_ms"].as_u64(),
                 });
             }
-            Event::PresenceUpdate => self.shared.lists.presence(&self.tracker, data),
+            Event::PresenceUpdate => {
+                // The host's presence, for the follower, while there is one.
+                if let Some(user) = data["user"]["id"].as_str()
+                    && self.shared.listen_status.borrow().host() == Some(user)
+                {
+                    let _ = self
+                        .shared
+                        .listen_along
+                        .send(crate::listen_along::Input::Presence {
+                            user: user.to_owned(),
+                            activities: data["activities"].clone(),
+                        });
+                }
+                self.shared.lists.presence(&self.tracker, data);
+            }
             Event::GuildMemberListUpdate => {
                 if self.shared.lists.update(&self.tracker, data) {
                     self.publisher.changed();
@@ -883,6 +906,12 @@ impl Session<'_> {
                 .and_then(|(.., idle_after_ms)| idle_after_ms),
             now_ms(),
         );
+        // Discord's client hides the song while idle (`shouldShowActivity`).
+        let (idle, idle_next) = self.shared.hides_music_idle(now_ms());
+        let next = match (next, idle_next) {
+            (Some(next), Some(idle)) => Some(next.min(idle)),
+            (next, idle) => next.or(idle),
+        };
         self.away_change = next;
         self.away_changes
             .as_mut()
@@ -893,9 +922,11 @@ impl Session<'_> {
         self.show_playing(activity.as_deref());
         // An invisible account shares no music, as in Discord's client.
         let music = self.shared.music.borrow_and_update().clone();
-        let music = music.filter(|_| self.tracker.status != "invisible");
-        crate::own_activity::merge(&mut presence, activity.as_deref(), music.as_deref());
-        // A plugin's activity goes last, and not while invisible.
+        let music = music.filter(|_| self.tracker.status != "invisible" && !idle);
+        // While listening along, the song joins the host's party.
+        let party = self.shared.listen_party.borrow_and_update().clone();
+        let music = music.map(|song| crate::own_activity::with_party(&song, party.as_deref()));
+        crate::own_activity::merge(&mut presence, activity.as_deref(), music.as_ref());
         add_plugin_activity(
             &mut presence,
             self.shared
@@ -959,6 +990,26 @@ impl Session<'_> {
 /// A stopped activity bridge must not spin the session loop.
 async fn activity_changed(activity: &mut watch::Receiver<Option<Arc<Value>>>) {
     if activity.changed().await.is_ok() {
+        return;
+    }
+    std::future::pending::<()>().await;
+}
+
+impl Shared {
+    /// Whether the song is hidden for being idle now, as Discord's client
+    /// hides it (`SpotifyStore.shouldShowActivity`: `!IdleStore.isIdle()`),
+    /// and when that next changes.
+    fn hides_music_idle(&self, now_ms: u64) -> (bool, Option<u64>) {
+        let (since, idle_after_ms) = match self.inactive {
+            Some((since, _, idle_after_ms)) => (Some(since), idle_after_ms),
+            None => (None, None),
+        };
+        crate::settings::Away::idle(since, idle_after_ms, now_ms)
+    }
+}
+
+async fn party_changed(party: &mut watch::Receiver<Option<Arc<str>>>) {
+    if party.changed().await.is_ok() {
         return;
     }
     std::future::pending::<()>().await;
@@ -1082,6 +1133,9 @@ mod tests {
         let (show_game, _shown) = watch::channel(true);
         let (music, music_seen) = watch::channel(None);
         let (spotify, mut accounts) = watch::channel(Accounts::default());
+        let (listen_along, _listen_inputs) = mpsc::unbounded_channel();
+        let (_listen_status, listen_status) = watch::channel(crate::listen_along::Status::Off);
+        let (listen_party, listen_party_seen) = watch::channel(None);
         let mut shared = Shared {
             snapshots,
             live: live.clone(),
@@ -1094,6 +1148,9 @@ mod tests {
             show_game,
             music: music_seen,
             spotify,
+            listen_along,
+            listen_status,
+            listen_party: listen_party_seen,
             plugin_activity: None,
             presence_filter: None,
             inactive: None,
@@ -1117,6 +1174,23 @@ mod tests {
         requests.send(Request::Status("invisible".into())).unwrap();
         assert_eq!(sent_activities(&mut peer).await, json!([]));
         requests.send(Request::Status("online".into())).unwrap();
+        assert_eq!(sent_activities(&mut peer).await, json!([song]));
+        // Listening along, the song joins the host's party, and leaves it
+        // when that ends.
+        listen_party.send_replace(Some("spotify:host".into()));
+        let mut joined = song.clone();
+        joined["party"] = json!({"id": "spotify:host"});
+        assert_eq!(sent_activities(&mut peer).await, json!([joined]));
+        listen_party.send_replace(None);
+        assert_eq!(sent_activities(&mut peer).await, json!([song]));
+        // Ten minutes without input hides the song, as Discord's client
+        // does.
+        let long_ago = now_ms() - 11 * 60 * 1000;
+        requests
+            .send(Request::Inactive(Some(long_ago), false, None))
+            .unwrap();
+        assert_eq!(sent_activities(&mut peer).await, json!([]));
+        requests.send(Request::Inactive(None, false, None)).unwrap();
         assert_eq!(sent_activities(&mut peer).await, json!([song]));
         // A pause takes the song out at once.
         music.send_replace(None);

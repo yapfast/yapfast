@@ -4,6 +4,7 @@
 pub mod activity;
 pub mod activity_feed;
 pub mod api;
+pub mod autopause;
 pub mod cache;
 mod call_connection;
 pub mod call_stats;
@@ -30,6 +31,7 @@ pub mod interactions;
 pub mod invite;
 pub mod limits;
 pub mod link;
+pub mod listen_along;
 pub mod marked;
 pub mod member_list;
 pub mod message;

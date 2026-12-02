@@ -35,6 +35,7 @@ mod header;
 mod interactions;
 mod join;
 mod link_prompts;
+pub mod listen_along;
 mod members;
 mod messages;
 mod mfa;
@@ -625,6 +626,19 @@ pub struct AppState {
     /// What the Discord account shows it's doing, on this device and its
     /// others, as its own profile shows it.
     pub discord_activities: chat::Activities,
+    /// Listening along to someone's Spotify: whom, and how it's going.
+    pub listen_along: chat::ListenAlongStatus,
+    /// Discord's "Sorry pal" dialog: its Premium check refused a Listen
+    /// Along.
+    pub spotify_not_premium: bool,
+    /// This account's own Spotify: linked, its active device, its song.
+    pub spotify_player: chat::SpotifyPlayer,
+    /// Discord's auto-pause paused Spotify: its notice
+    /// (`listen_along::AUTO_PAUSED`) shows in a card in the window's
+    /// corner, never as a strip over the chat, until its X closes it.
+    pub spotify_auto_paused: bool,
+    /// Whether Discord was last told this account talks in a call here.
+    pub transmitting: bool,
     /// How loud the Discord account's soundboard plays, as Discord keeps
     /// it: from 0 to 100, on its slider's curve.
     pub soundboard_volume: f32,
@@ -2818,6 +2832,20 @@ pub enum Action {
     /// it: in the presence's own metadata, else in what Discord gave for the
     /// person's activity, else asked of Discord.
     OpenActivityButton(ActivityButtonPress),
+    /// Listen along to someone's Spotify, from their card: their song plays
+    /// here from where they are and follows them, as Discord's Listen Along.
+    ListenAlong(String),
+    /// Stop listening along.
+    StopListenAlong,
+    /// Discord's Play on Spotify on someone's card: their song plays here.
+    PlayOnSpotify(String),
+    /// The "Sorry pal" dialog's answer: Upgrade Spotify opens Spotify's
+    /// Premium page, or Cancel.
+    CloseSpotifyPremium {
+        upgrade: bool,
+    },
+    /// The auto-pause notice's X.
+    CloseSpotifyAutoPaused,
     /// The account's card opened: ask for its own profile, which it draws from.
     LoadOwnProfile,
     /// Pick the server whose tag to wear in the profile editor; empty for none.
@@ -5202,6 +5230,21 @@ impl Application {
             }
             Action::OpenProfileTab(tab) => self.open_profile_tab(tab),
             Action::OpenActivityButton(press) => self.open_activity_button(press),
+            Action::ListenAlong(user) => self.listen_along(&user),
+            Action::StopListenAlong => self.stop_listen_along(),
+            Action::PlayOnSpotify(user) => self.play_on_spotify(&user),
+            Action::CloseSpotifyPremium { upgrade } => {
+                self.state.spotify_not_premium = false;
+                if upgrade {
+                    vec![Effect::OpenPage(listen_along::PREMIUM_SITE.to_owned())]
+                } else {
+                    vec![]
+                }
+            }
+            Action::CloseSpotifyAutoPaused => {
+                self.state.spotify_auto_paused = false;
+                vec![]
+            }
             Action::LoadOwnProfile => self.load_own_profile(),
             Action::OpenWishlist => self.open_wishlist(),
             Action::ChooseServerTag(server) => {
@@ -5405,6 +5448,7 @@ impl Application {
                 #[cfg(feature = "plugins")]
                 self.plugins_hide_video(true);
                 let mut effects = sounds;
+                effects.extend(self.tell_transmitting());
                 effects.extend(self.watch_when_connected());
                 effects.extend(self.film_when_connected());
                 return effects;
@@ -5607,6 +5651,10 @@ impl Application {
                 application,
                 result,
             } => return self.activity_links_came(&user, &session, &application, result),
+            Event::ListenAlong(status) => self.listen_along_changed(status),
+            Event::SpotifyNotPremium => self.state.spotify_not_premium = true,
+            Event::SpotifyPlayer(player) => self.state.spotify_player = player,
+            Event::SpotifyAutoPaused => self.state.spotify_auto_paused = true,
             Event::BadgeLevels { user, badges } => self.show_badge_levels(&user, badges),
             Event::ProfileFrame { user, frame } => self.show_profile_frame(&user, &frame),
             Event::ProfilePresence {
