@@ -244,7 +244,10 @@ impl App {
             }));
         }
         subscriptions.extend(crate::arrange::arrange_subscription(self));
+        subscriptions.extend(crate::keybinds::window_keys(self));
         subscriptions.extend(crate::rail::drag_subscription(self));
+        subscriptions.extend(crate::row_drag::subscription(self));
+        subscriptions.extend(crate::pane_fold::subscription(self));
         #[cfg(feature = "plugins")]
         subscriptions.extend(crate::plugin_tabs::drag_subscription(self));
         subscriptions.extend(crate::uploads::follow_subscription(self));

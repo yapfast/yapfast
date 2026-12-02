@@ -118,11 +118,20 @@ pub enum EventKind {
     /// plugin's column, or a theme's tree; `servers.folders` also says which
     /// are open. `servers.read`.
     FolderToggle,
+    /// Typing moved into the composer of the room in split view (`beside:
+    /// true`) or out of it, with that `room`: `servers.read`. A plugin marks
+    /// the split with `ui.mark_beside` while typing is on the other side.
+    BesideFocus,
+    /// A pane the plugin folds (`ui.fold_panes`) unrolled, folded, was
+    /// pinned or unpinned: `pane` (`sidebar` or `members`), `open` and
+    /// `pinned`, so the plugin keeps the person's pin across restarts:
+    /// `servers.read`.
+    PaneFold,
 }
 
 impl EventKind {
     /// Every kind a manifest may name after `event:`.
-    pub const ALL: [EventKind; 38] = [
+    pub const ALL: [EventKind; 40] = [
         EventKind::MessageCreate,
         EventKind::MessageUpdate,
         EventKind::MessageDelete,
@@ -161,6 +170,8 @@ impl EventKind {
         EventKind::PrivacyChange,
         EventKind::IdleChange,
         EventKind::FolderToggle,
+        EventKind::BesideFocus,
+        EventKind::PaneFold,
     ];
 
     /// The name written after `event:` in a manifest.
@@ -204,6 +215,8 @@ impl EventKind {
             EventKind::PrivacyChange => "privacy_change",
             EventKind::IdleChange => "idle_change",
             EventKind::FolderToggle => "folder_toggle",
+            EventKind::BesideFocus => "beside_focus",
+            EventKind::PaneFold => "pane_fold",
         }
     }
 

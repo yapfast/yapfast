@@ -733,6 +733,110 @@ impl Application {
                     },
                 )
             }
+            // Typing moves between the two composers in the window, which
+            // takes the ask once; nothing moves while no split shows.
+            MoreCall::UiFocusBeside(asked) => {
+                if !self.state.aside.as_ref().is_some_and(|aside| aside.split) {
+                    return (
+                        Vec::new(),
+                        HostReturn::Error {
+                            message: "no room shows in split view".to_owned(),
+                        },
+                    );
+                }
+                self.plugins_set_look(plugin, crate::plugins::prefs::Pref::FocusBeside(asked.to))
+            }
+            MoreCall::UiMarkBeside(asked) => {
+                self.plugins_set_look(plugin, crate::plugins::prefs::Pref::BesideDot(asked.dot))
+            }
+            // The owner's defaults fill what the plugin left out. A pane the
+            // theme keeps (as the window last reported its layout) is named
+            // in the answer; the ask is kept, so it folds once the theme
+            // lets it.
+            MoreCall::UiFoldPanes(asked) => {
+                use yapfast_plugin_api::call::PaneFoldAsk;
+                let fold = |ask: Option<PaneFoldAsk>, width: u32| {
+                    ask.map(|ask| {
+                        let sliver = ask.sliver.unwrap_or_default();
+                        crate::plugins::prefs::Fold {
+                            width: ask.width.unwrap_or(width) as f32,
+                            open_ms: ask.open_ms.unwrap_or(PaneFoldAsk::DEFAULT_OPEN_MS),
+                            close_ms: ask.close_ms.unwrap_or(PaneFoldAsk::DEFAULT_CLOSE_MS),
+                            over: ask.over.unwrap_or(true),
+                            shadow: ask.shadow.unwrap_or(true),
+                            animate_ms: ask.animate_ms.unwrap_or(PaneFoldAsk::DEFAULT_ANIMATE_MS),
+                            unread: sliver.unread.unwrap_or(true),
+                            voice: sliver.voice.unwrap_or(true),
+                            server_icon: sliver.server_icon.unwrap_or(true),
+                            pin_button: ask.pin_button.unwrap_or(true),
+                            pinned: ask.pinned.unwrap_or(false),
+                        }
+                    })
+                };
+                let asked_panes: Vec<&str> = [
+                    ("sidebar", asked.sidebar.is_some()),
+                    ("members", asked.members.is_some()),
+                ]
+                .into_iter()
+                .filter_map(|(pane, asked)| asked.then_some(pane))
+                .collect();
+                let refused: serde_json::Map<String, Value> = self
+                    .state
+                    .fixed_panes
+                    .iter()
+                    .filter(|(pane, _)| asked_panes.contains(&pane.as_str()))
+                    .map(|(pane, why)| (pane.clone(), Value::String(why.clone())))
+                    .collect();
+                let (effects, answer) = self.plugins_set_look(
+                    plugin,
+                    crate::plugins::prefs::Pref::Folds {
+                        sidebar: fold(asked.sidebar, PaneFoldAsk::SIDEBAR_WIDTH),
+                        members: fold(asked.members, PaneFoldAsk::MEMBERS_WIDTH),
+                    },
+                );
+                if refused.is_empty() {
+                    (effects, answer)
+                } else {
+                    (
+                        effects,
+                        HostReturn::Ok(serde_json::json!({ "refused": refused })),
+                    )
+                }
+            }
+            // A pin is the window's: it takes the ask once, and tells
+            // `pane_fold` after.
+            MoreCall::UiPinPane(asked) => {
+                use crate::plugins::prefs::FoldPane;
+                let Some(pane) = FoldPane::from_id(&asked.pane) else {
+                    return (
+                        Vec::new(),
+                        HostReturn::Error {
+                            message: format!("no pane `{}`", asked.pane),
+                        },
+                    );
+                };
+                if self
+                    .state
+                    .plugin_slots
+                    .as_deref()
+                    .and_then(|slots| slots.fold(pane))
+                    .is_none()
+                {
+                    return (
+                        Vec::new(),
+                        HostReturn::Error {
+                            message: format!("no plugin folds `{}`", asked.pane),
+                        },
+                    );
+                }
+                self.plugins_set_look(
+                    plugin,
+                    crate::plugins::prefs::Pref::PinPane {
+                        pane,
+                        pinned: asked.pinned,
+                    },
+                )
+            }
             _ => (
                 Vec::new(),
                 HostReturn::Error {

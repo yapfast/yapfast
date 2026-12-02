@@ -903,15 +903,34 @@ pub fn aside_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> 
         _ => Icon::Thread,
     };
     let close = if split { "Close" } else { "Close thread" };
+    let name = container(
+        elide(theme.heading(aside.name.as_str()).into_owned())
+            .size(theme.header_size(15.0))
+            .font(theme.header_font(BOLD))
+            .color(theme.text),
+    );
+    // A plugin's dot by the name of the room in split view (`ui.mark_beside`),
+    // as the owner's split view marks a message there while typing is on the
+    // other side.
+    let name: Element<'a, Message> = if split && beside_dot(ctx) {
+        let ink = theme.text;
+        let side = DOT;
+        row![
+            name,
+            container(Space::new())
+                .width(side)
+                .height(side)
+                .style(move |_| crate::style::rounded(ink, side / 2.0)),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center)
+        .into()
+    } else {
+        name.into()
+    };
     let mut head = row![
         ctx.look.glyph(icon, 18, theme.muted),
-        container(
-            elide(theme.heading(aside.name.as_str()).into_owned())
-                .size(theme.header_size(15.0))
-                .font(theme.header_font(BOLD))
-                .color(theme.text),
-        )
-        .width(Length::Fill),
+        container(name).width(Length::Fill),
     ];
     // A plugin's buttons for the room in split view (`aside.header`), before
     // the pane's own, as the owner's split view has Swap sides there.
@@ -942,6 +961,69 @@ pub fn aside_view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> 
         aside_composer(ctx, aside),
     ];
     Some(panel(ctx, body.into()))
+}
+
+/// The unread dot by a split's name.
+const DOT: f32 = 8.0;
+
+/// Whether a plugin puts a dot by the name of the room in split view
+/// (`ui.mark_beside`).
+#[cfg(feature = "plugins")]
+fn beside_dot(ctx: crate::ctx::Ctx<'_>) -> bool {
+    ctx.state
+        .plugin_slots
+        .as_deref()
+        .is_some_and(yapfast_core::plugins::slots::Slots::beside_dot)
+}
+
+#[cfg(not(feature = "plugins"))]
+fn beside_dot(_: crate::ctx::Ctx<'_>) -> bool {
+    false
+}
+
+/// Tells the core where typing is: in the composer of the room in split
+/// view, or out of it, once a change, so plugins hear `beside_focus`.
+pub fn tell_beside_focus(app: &mut App) {
+    let beside = splits(app) && crate::composer::writing_aside(app);
+    if app.client.state().beside_focus != beside {
+        app.client.dispatch(Action::BesideFocus(beside));
+    }
+}
+
+/// Moves typing where plugins asked (`ui.focus_beside`): into the composer
+/// of the room in split view (`beside`), the conversation's (`main`), or the
+/// other one (`other`); the last ask wins, and nothing moves while no split
+/// shows.
+#[cfg(feature = "plugins")]
+pub fn plugin_focus(app: &mut App) -> Task<Message> {
+    let acts = app
+        .client
+        .app
+        .state
+        .plugin_slots
+        .as_deref_mut()
+        .map(yapfast_core::plugins::slots::Slots::take_focus_acts)
+        .unwrap_or_default();
+    let Some(to) = acts.last() else {
+        return Task::none();
+    };
+    if !splits(app) || app.aside.is_none() {
+        return Task::none();
+    }
+    let beside = match to.as_str() {
+        "beside" => true,
+        "main" => false,
+        _ => !crate::composer::writing_aside(app),
+    };
+    let task = if beside {
+        app.composer.writing_last = Writing::Aside;
+        operation::focus(COMPOSER)
+    } else {
+        app.composer.writing_last = Writing::Draft;
+        operation::focus(crate::composer::COMPOSER)
+    };
+    tell_beside_focus(app);
+    task
 }
 
 /// The buttons plugins put in the head of a room in split view

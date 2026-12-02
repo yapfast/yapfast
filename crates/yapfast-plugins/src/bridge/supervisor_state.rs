@@ -126,6 +126,13 @@ impl Bridge {
                     click: click.clone(),
                 },
             ),
+            crate::Input::RowDrop { plugin, room, zone } => (
+                plugin.clone(),
+                yapfast_plugin_api::message::InputEvent::RowDrop {
+                    room: room.clone(),
+                    zone: zone.clone(),
+                },
+            ),
             crate::Input::Tab { plugin, act } => (
                 plugin.clone(),
                 match act {
@@ -189,6 +196,12 @@ impl Bridge {
         // A row's click reaches only a plugin whose manifest takes that click.
         if let crate::Input::RowClick { click, .. } = input
             && self.shared.row_click_taker(click).as_ref() != Some(&plugin)
+        {
+            return;
+        }
+        // A row's drop, only a plugin whose manifest takes that drop.
+        if let crate::Input::RowDrop { zone, .. } = input
+            && self.shared.row_drag_taker(zone).as_ref() != Some(&plugin)
         {
             return;
         }

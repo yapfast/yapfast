@@ -220,6 +220,8 @@ pub fn members_shown(app: &App) -> bool {
         && app.window.width >= MEMBERS_MIN_WINDOW
         && !crate::thread::aside_shown(app)
         && !crate::search::search_shown(app)
+        // A plugin may hide the pane (`ui.hide_parts` `members`).
+        && !app.plugin_hides_pane(crate::app::HiddenPane::Members)
 }
 
 /// Discord's small round dot between a name and its topic, with room

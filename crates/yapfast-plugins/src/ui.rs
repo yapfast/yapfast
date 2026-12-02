@@ -319,10 +319,13 @@ pub enum Part {
     Sidebar,
     Header,
     AccountPanel,
+    /// The member list beside the conversation; its header button stays,
+    /// and does nothing while it's hidden.
+    Members,
 }
 
 impl Part {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::SidebarBanner,
         Self::TimelineTyping,
         Self::MessageReply,
@@ -338,6 +341,7 @@ impl Part {
         Self::Sidebar,
         Self::Header,
         Self::AccountPanel,
+        Self::Members,
     ];
 
     pub const fn id(self) -> &'static str {
@@ -357,6 +361,7 @@ impl Part {
             Self::Sidebar => "sidebar",
             Self::Header => "header",
             Self::AccountPanel => "account.panel",
+            Self::Members => "members",
         }
     }
 
@@ -382,6 +387,7 @@ impl Part {
             Self::Sidebar => "the channel list",
             Self::Header => "the conversation's header",
             Self::AccountPanel => "the account panel",
+            Self::Members => "the member list",
         }
     }
 

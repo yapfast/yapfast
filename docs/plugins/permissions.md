@@ -47,14 +47,14 @@ audio capabilities, which share one line.
 | `microphone` | Record the microphone as Ogg Opus or PCM, asked about the first time, with a red bar while it does | Records your microphone when it asks: you're asked the first time, and a red bar shows while it does, with Stop |
 | `notifications` | OS notifications | Shows notifications |
 | `clipboard.write` | Write text to the clipboard, up to 1 MB, on a gesture | Copy text to your clipboard when you click something in it. |
-| `ui.modify` | Change, hide or replace named parts of the interface, and hide, rename, picture, dot, tint or reorder the rail's places and the friends page's rows (`ui.mark_place`), how the expression picker and the `:` suggestions behave (`ui.picker_options`), how the picture viewer and the players do (`ui.media_options`), and the pattern messages' times show in (`ui.time_options`) | Can change Yapfast's interface |
+| `ui.modify` | Change, hide or replace named parts of the interface, and hide, rename, picture, dot, tint or reorder the rail's places and the friends page's rows (`ui.mark_place`), how the expression picker and the `:` suggestions behave (`ui.picker_options`), how the picture viewer and the players do (`ui.media_options`), the pattern messages' times show in (`ui.time_options`), and the channel and member lists folded to a sliver that unrolls under the pointer, and pinned open (`ui.fold_panes`, `ui.pin_pane`) | Can change Yapfast's interface |
 | `network` | HTTPS to the hosts the manifest lists, and to no other | Uses network |
 | `network.local` | One exact loopback port, which the manifest names | Connects to an app on this computer |
 | `open.app` | Open other applications through listed URI schemes | Opens other apps |
 | `messages.attach` | Send files it made, fetched, or its own assets, with the messages it sends | Sends files it makes with the messages it sends, as you |
 | `activity.set` | An activity of its own on the account's presence | Shows an activity of its own on your profile, which everyone who sees you on Discord sees |
 | `profile.write` | The bio, the pronouns and the custom status, asked about the first time | Can change your bio, pronouns and custom status; you're asked the first time |
-| `keybinds` | Named actions the person binds to keys in Settings → Keybinds | Offers actions you can bind to keys; it never sees your keys |
+| `keybinds` | Named actions the person binds to keys in Settings → Keybinds, everywhere the desktop lets Yapfast watch keys or, with a keybind's `"scope": "window"`, only inside Yapfast's window (and with `when`, only while a room shows in split view), so it may suggest keys every app uses | Offers actions you can bind to keys; it never sees your keys |
 | `sounds.replace` | Its own sound assets in place of Yapfast's sound events | Replaces Yapfast's sounds with its own |
 | `messages.search` | Discord's search, as the search box asks it | Searches your messages through Discord's search, as the search box does |
 | `drafts.read` | The drafts the person left unsent, and `composer_change` as they type | Reads what you type before you send it, and the drafts you left |
@@ -74,7 +74,7 @@ audio capabilities, which share one line.
 | `startup.open` | `discord.open_room`, `ui.open_beside` or `ui.open_page` once without a click, in the first minute after Yapfast starts | Opens a conversation or page of its choice when Yapfast starts |
 | `ui.lock` | `ui.open_dialog` with `lock`: a dialog with no close button that Escape and a click outside don't close, until the plugin clears it or is turned off; a passcode lock, say. Shown in the warning tone: the review says plainly that Settings > Plugins always gets the person out | Can cover Yapfast with a dialog you can't close until it lets you (turning the plugin off in Settings > Plugins always does) |
 | `servers.arrange` | `servers.arrange`: move servers, and make, rename, recolour and take apart folders, in the server list every client of the account shows | Can rearrange your server list and its folders, on every device you use |
-| `channels.decorate` | `ui.mark_row` and `ui.clear_rows`: badges, a tooltip and buttons on the channel list's rows and on the people under a voice channel, and rows kept out of the list; and the manifest's `row_clicks`, the Ctrl, Shift, Alt and middle clicks on a channel or DM row it takes in place of the room opening | Marks, explains or hides rows in your channel list and the people in voice channels |
+| `channels.decorate` | `ui.mark_beside`, a dot by the name of the room in split view; the manifest's `row_drags`, the channel, thread and DM rows dragged onto the conversation's right half it hears as `row_drop`; `ui.mark_row` and `ui.clear_rows`: badges, a tooltip and buttons on the channel list's rows and on the people under a voice channel, and rows kept out of the list; and the manifest's `row_clicks`, the Ctrl, Shift, Alt and middle clicks on a channel or DM row it takes in place of the room opening | Marks, explains or hides rows in your channel list, the people in voice channels and the room in split view, and hears rows you drag beside the conversation |
 | `privacy.override` | `privacy.request` with `on: false`: streamer mode kept off while the screen is shared, a capture app runs or another plugin holds it on, so what it covers shows on stream | Can keep streamer mode off, even while you share your screen |
 
 Two of those sentences are shown in the dialog's danger tone:
@@ -265,6 +265,8 @@ with `notifications.intercept` (the latter never the plugin whose toast it is).
 | `relationship_add`, `relationship_remove`, `relationship_request` | `relationships.read` |
 | `startup_timing` | `app.timing` |
 | `media_open` | `media.read` |
+| `pane_fold` | `servers.read` |
+| `beside_focus` | `servers.read` |
 | `folder_toggle` | `servers.read` |
 | `idle_change` | `presence.write` |
 | `call_incoming` | `voice.read` |
@@ -380,6 +382,10 @@ using another plugin's button, is no gesture for this one.
 | `ui.set_column` | `ui.modify` (a column by the rail changes the layout, and keeps its folders closed in the rail) |
 | `ui.clear_column` | `ui.modify` |
 | `ui.open_folder` | `ui.modify` (it changes the rail as the person's click would) |
+| `ui.focus_beside` | none, and a recent user gesture |
+| `ui.mark_beside` | `channels.decorate` |
+| `ui.fold_panes` | `ui.modify` |
+| `ui.pin_pane` | `ui.modify`, and a recent user gesture |
 
 A curated action wraps something Yapfast already does, so the capability is the
 first of two gates and the person's own permissions are the second: a plugin may

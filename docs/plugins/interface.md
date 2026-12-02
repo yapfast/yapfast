@@ -1038,6 +1038,65 @@ so a plugin that closes other folders as one opens, or opens a server's
 folder as the server opens (BetterFolders), does it with the rail's own
 state. A folder the rail doesn't have is refused.
 
+### The pane beside the conversation
+
+A room a plugin shows in split view (`ui.open_beside`) is the panel a
+thread opens in, and it stays beside the friends list and a call too, as the
+owner's split view does. It keeps a width of its own (`split_width` in
+layout.json), half the room beside the sidebar until its edge is dragged, and
+a double click on the edge takes it back to half. Its head draws the
+`aside.header` slot's buttons before its own More, Open in full view and
+Close. `ui.mark_beside`, with `channels.decorate`, puts an 8 px dot in the
+text's ink by its name (`thread::aside_view`) while any plugin asks for one.
+`ui.focus_beside` moves typing between its composer and the conversation's
+(`thread::plugin_focus`, which takes the ask once as the window syncs), and
+the window tells the core where typing is as it moves (`Action::BesideFocus`,
+`thread::tell_beside_focus`), which plugins hear as `beside_focus`.
+
+A manifest's keybind may say `"scope": "window"`: its keys are left out of
+the desktop's watcher and heard only while Yapfast's window has the keys
+(`keybinds::window_keys`), and with `"when": { "beside": "split" }` only while
+a room shows in split view, so keys every app uses (`Ctrl+Tab`, `Ctrl+W`) are
+safe defaults. The window listens for keys only while one of them may run.
+
+A manifest's `row_drags: ["beside"]`, with `channels.decorate`, arms a drag
+on the sidebar's channel, thread and DM rows (`row_drag.rs`, from the owner's
+split_drag): once the pointer has moved 8 px with the button down, a faint
+copy of the row follows it and the conversation's right half shows a drop
+zone with left and right arrows, lit while the pointer is over it, in the
+theme's accent. Let go there and the plugin hears `row_drop { room, zone:
+"beside" }`, its gesture; let go elsewhere or press Escape and nothing
+happens. A channel dragged to rearrange the list shows the same zone once the
+pointer leaves the list. The window follows the pointer only while a drag is
+armed, and the first enabled plugin that names the zone takes it.
+
+### Folding panes
+
+`ui.fold_panes`, with `ui.modify`, folds the channel list and the member list
+as the owner's folding panels did (`pane_fold.rs`). Folded, the channel list
+is a sliver beside the rail (`sidebar/fold.rs`): each row keeps its place and
+its icon, an unread channel's bright with the rail's notch at the edge and its
+mentions counted on the icon's corner, a DM's picture at 24 px with its
+status dot, up to three faces of who's in a voice channel under its icon and
+then "+N" (a red dot on anyone sharing a screen, and by "+N" for someone
+further down), and the open server's icon, or the logo on the DM home, where
+the header was; headings and the filter go. The member list is its column of
+faces, the theme's collapsed strip (`members.rs` `collapsed_view`). The
+pointer resting on a sliver unrolls the pane after `open_ms`, over the chat
+with the theme's raised shadow (`over`, `shadow`), its rows keeping their
+width as it slides out over `animate_ms`; the channel list stays open while
+the pointer goes back over the rail, and either folds `close_ms` after the
+pointer leaves. Its foot (the account, the call's dock) folds with the
+channel list and comes back under it unrolled. A pin at the top of each,
+while it's unrolled or pinned, keeps it open and taking its room; plugins
+hear `pane_fold` as it unrolls, folds, is pinned or unpinned, and
+`ui.pin_pane` pins it from a keybind. The window reports what the theme keeps
+from folding (`Action::FixedPanes`), which the call's answer names. A plugin
+turning off, or its look turned off on its page, unfolds both.
+
+`ui.hide_parts` takes `members` too: the member list pane goes, its header
+button staying.
+
 ## Slots
 
 [`plugins/slots.rs`](../../crates/yapfast-plugins/src/slots.rs) keeps what

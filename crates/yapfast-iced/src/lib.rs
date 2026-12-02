@@ -89,6 +89,7 @@ mod message;
 mod mfa;
 mod nudge;
 mod paint;
+mod pane_fold;
 mod peek;
 mod people;
 mod person_menu;
@@ -110,6 +111,7 @@ mod plugin_toasts;
 mod plugin_tree;
 #[cfg(feature = "plugins")]
 mod plugins_ui;
+mod row_drag;
 use yapfast_iced_kit::piece;
 mod place_menus;
 mod playback;

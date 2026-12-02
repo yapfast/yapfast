@@ -147,6 +147,14 @@ pub enum MoreCall {
     UiClearColumn(call::UiClearColumn),
     /// `ui.open_folder`: a folder of the rail to open or close.
     UiOpenFolder(call::UiOpenFolder),
+    /// `ui.focus_beside`: where typing goes, checked to be one of three.
+    UiFocusBeside(call::UiFocusBeside),
+    /// `ui.mark_beside`: the split's dot, on or off.
+    UiMarkBeside(call::UiMarkBeside),
+    /// `ui.fold_panes`: each pane's fold, its widths and times in range.
+    UiFoldPanes(call::UiFoldPanes),
+    /// `ui.pin_pane`: a pane, checked to be one, pinned or not.
+    UiPinPane(call::UiPinPane),
 }
 
 /// The methods [`MoreCall`] carries.
@@ -190,6 +198,10 @@ const METHODS: &[&str] = &[
     call::method::UI_SET_COLUMN,
     call::method::UI_CLEAR_COLUMN,
     call::method::UI_OPEN_FOLDER,
+    call::method::UI_FOCUS_BESIDE,
+    call::method::UI_MARK_BESIDE,
+    call::method::UI_FOLD_PANES,
+    call::method::UI_PIN_PANE,
 ];
 
 /// Whether `method` is one of them.
@@ -740,6 +752,44 @@ pub fn parse(method: &str, request: &HostCall) -> Result<MoreCall, HostReturn> {
             }
             Ok(MoreCall::UiOpenFolder(asked))
         }
+        call::method::UI_FOCUS_BESIDE => {
+            let asked: call::UiFocusBeside =
+                request.parse().map_err(|error| wrong(method, error))?;
+            if !call::UiFocusBeside::TO.contains(&asked.to.as_str()) {
+                return Err(HostReturn::Error {
+                    message: format!(
+                        "typing goes `beside`, to `main` or to the `other` side, not `{}`",
+                        asked.to
+                    ),
+                });
+            }
+            Ok(MoreCall::UiFocusBeside(asked))
+        }
+        call::method::UI_MARK_BESIDE => request
+            .parse::<call::UiMarkBeside>()
+            .map(MoreCall::UiMarkBeside)
+            .map_err(|error| wrong(method, error)),
+        call::method::UI_FOLD_PANES => {
+            let asked: call::UiFoldPanes = request.parse().map_err(|error| wrong(method, error))?;
+            for (pane, fold) in [("sidebar", &asked.sidebar), ("members", &asked.members)] {
+                if let Some(message) = fold.as_ref().and_then(|fold| fold.refusal(pane)) {
+                    return Err(HostReturn::Error { message });
+                }
+            }
+            Ok(MoreCall::UiFoldPanes(asked))
+        }
+        call::method::UI_PIN_PANE => {
+            let asked: call::UiPinPane = request.parse().map_err(|error| wrong(method, error))?;
+            if !matches!(asked.pane.as_str(), "sidebar" | "members") {
+                return Err(HostReturn::Error {
+                    message: format!(
+                        "the panes are `sidebar` and `members`, not `{}`",
+                        asked.pane
+                    ),
+                });
+            }
+            Ok(MoreCall::UiPinPane(asked))
+        }
         _ => Err(HostReturn::Unsupported),
     }
 }
@@ -805,6 +855,14 @@ impl MoreCall {
     /// The capability it needs.
     pub fn capability(&self) -> Option<Capability> {
         match self {
+            // Folding and pinning panes change the window's layout, as
+            // hiding a part does.
+            MoreCall::UiPinPane(_) | MoreCall::UiFoldPanes(_) => Some(Capability::UiModify),
+            // A dot by a room's name is a mark on it, as a row's are.
+            MoreCall::UiMarkBeside(_) => Some(Capability::ChannelsDecorate),
+            // Moving typing between two composers of the person's own is a
+            // navigation, behind their gesture.
+            MoreCall::UiFocusBeside(_) => None,
             MoreCall::UiOpenFolder(_) => Some(Capability::UiModify),
             // A strip over the conversation and a column by the rail change
             // the window's layout, as hiding a part does.
@@ -871,7 +929,9 @@ impl MoreCall {
     pub fn needs_gesture(&self) -> bool {
         matches!(
             self,
-            MoreCall::UiOpenPage(_)
+            MoreCall::UiPinPane(_)
+                | MoreCall::UiFocusBeside(_)
+                | MoreCall::UiOpenPage(_)
                 | MoreCall::SuppressEmbeds { .. }
                 | MoreCall::Pin { .. }
                 | MoreCall::Befriend { .. }
@@ -912,6 +972,10 @@ impl MoreCall {
     /// The message it is about, for the timeline's form of its id.
     pub fn message_mut(&mut self) -> Option<(&str, &mut String)> {
         match self {
+            MoreCall::UiPinPane(_) => None,
+            MoreCall::UiFoldPanes(_) => None,
+            MoreCall::UiMarkBeside(_) => None,
+            MoreCall::UiFocusBeside(_) => None,
             MoreCall::UiOpenFolder(_) => None,
             MoreCall::UiClearColumn(_) => None,
             MoreCall::UiSetColumn(_) => None,

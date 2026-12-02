@@ -848,6 +848,12 @@ pub struct AppState {
     /// reports them ([`Action::ThemeColours`]) without any plugin's over
     /// them: what `ui.colors` answers.
     pub theme_colours: Vec<(String, u32)>,
+    /// Typing is in the composer of the room in split view, as the window
+    /// reports it ([`Action::BesideFocus`]): what `beside_focus` tells.
+    pub beside_focus: bool,
+    /// The panes the theme keeps from folding, each with why, as the window
+    /// reports them ([`Action::FixedPanes`]): what `ui.fold_panes` refuses.
+    pub fixed_panes: Vec<(String, String)>,
     /// What the window last said of the person's absence
     /// ([`Action::Inactive`]): since when nobody has used Yapfast, or `None`
     /// for someone using it, and whether idle may show.
@@ -2654,6 +2660,19 @@ pub enum Action {
     /// shows them before any plugin's: told whenever the theme changes, so
     /// `ui.colors` answers from them.
     ThemeColours(Vec<(String, u32)>),
+    /// Typing moved into the composer of the room in split view (`true`)
+    /// or out of it, as the window saw it: plugins hear `beside_focus`.
+    BesideFocus(bool),
+    /// A pane a plugin folds unrolled, folded, was pinned or unpinned in
+    /// the window: plugins hear `pane_fold`.
+    PaneFolded {
+        pane: String,
+        open: bool,
+        pinned: bool,
+    },
+    /// The panes the theme keeps from folding (`sidebar`, `members`), each
+    /// with why, as the window reads its layout.
+    FixedPanes(Vec<(String, String)>),
     /// Nobody has used Yapfast since then, in Unix milliseconds, or someone is
     /// using it again; and whether that may show Discord idle.
     Inactive {
@@ -2949,6 +2968,10 @@ pub struct Application {
     /// when plugins were last told of it with `beside_change`.
     #[cfg(feature = "plugins")]
     plugin_beside_told: Option<(String, bool)>,
+    /// Whether typing was in the beside composer when plugins were last told
+    /// of it with `beside_focus`.
+    #[cfg(feature = "plugins")]
+    plugin_beside_focus_told: bool,
     /// Who was in each voice channel and DM call the sidebar lists when
     /// plugins were last told of `voice_join` and `voice_leave`, and the
     /// lists' count of changes then; `None` until a plugin wants them.
@@ -4900,6 +4923,21 @@ impl Application {
             }
             Action::ThemeColours(colours) => {
                 self.state.theme_colours = colours;
+                vec![]
+            }
+            Action::BesideFocus(beside) => {
+                self.state.beside_focus = beside;
+                vec![]
+            }
+            Action::PaneFolded { pane, open, pinned } => {
+                #[cfg(feature = "plugins")]
+                self.plugins_pane_fold(&pane, open, pinned);
+                #[cfg(not(feature = "plugins"))]
+                let _ = (pane, open, pinned);
+                vec![]
+            }
+            Action::FixedPanes(panes) => {
+                self.state.fixed_panes = panes;
                 vec![]
             }
             Action::Inactive { since, show_idle } => {

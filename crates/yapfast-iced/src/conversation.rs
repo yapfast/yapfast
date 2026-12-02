@@ -27,7 +27,15 @@ pub fn themed_navigation(
     } else {
         crate::rail::resolved_width(package, chrome)
     };
-    rail + layout.plugin_column_width + crate::sidebar::width(layout, theme)
+    // A plugin's fold (`ui.fold_panes`) leaves its sliver, unless pinned or
+    // unrolled into its room.
+    let sidebar = crate::sidebar::width(layout, theme);
+    let sidebar = layout
+        .folds
+        .sidebar
+        .as_ref()
+        .map_or(sidebar, |fold| fold.docked(sidebar));
+    rail + layout.plugin_column_width + sidebar
 }
 
 /// Whether a theme puts the server rail on the window's right edge. The
@@ -418,7 +426,34 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
         .height(crate::header::HEIGHT);
         whole = whole.push(header).push(line);
     }
-    whole = whole.push(body.width(Length::Fill).height(Length::Fill));
+    // A plugin's fold of the member list, unrolled over the chat from the
+    // right edge, with the theme's shadow.
+    let body: Element<'_, Message> = match app.layout.folds.members.as_ref() {
+        Some(fold)
+            if fold.overlays()
+                && crate::header::members_shown(app)
+                && members_side == MembersSide::Right =>
+        {
+            let list = crate::pane_fold::unrolled(
+                app.ctx(),
+                crate::members::unrolled_view(&app.roster, app.ctx()),
+                crate::pane_fold::Pane::Members,
+                crate::members::width(&app.layout, &app.theme),
+            );
+            iced::widget::stack![
+                body.width(Length::Fill).height(Length::Fill),
+                iced::widget::container(list)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .align_x(Alignment::End)
+            ]
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+        }
+        _ => body.width(Length::Fill).height(Length::Fill).into(),
+    };
+    whole = whole.push(body);
     if let Some(tabs) = plugin_tabs(app, false) {
         whole = whole.push(tabs);
     }

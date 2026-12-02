@@ -139,7 +139,9 @@ pub fn event_capability(kind: EventKind) -> Option<Capability> {
         | EventKind::GroupDmRemove
         | EventKind::BesideChange
         | EventKind::FoldersChange
-        | EventKind::FolderToggle => Some(Capability::ServersRead),
+        | EventKind::FolderToggle
+        | EventKind::BesideFocus
+        | EventKind::PaneFold => Some(Capability::ServersRead),
         EventKind::GameStart | EventKind::GameStop => Some(Capability::ActivityRead),
         EventKind::ComposerChange | EventKind::ExpressionPick => Some(Capability::DraftsRead),
         EventKind::VoiceState
@@ -467,6 +469,8 @@ mod tests {
             (EventKind::ProfileOpen, Capability::PeopleRead),
             (EventKind::ExpressionPick, Capability::DraftsRead),
             (EventKind::MediaOpen, Capability::MediaRead),
+            (EventKind::PaneFold, Capability::ServersRead),
+            (EventKind::BesideFocus, Capability::ServersRead),
             (EventKind::FolderToggle, Capability::ServersRead),
             (EventKind::IdleChange, Capability::PresenceWrite),
             (EventKind::CallIncoming, Capability::VoiceRead),

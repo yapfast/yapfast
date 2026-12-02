@@ -1491,6 +1491,31 @@ impl Slots {
         Some((self.names.get(plugin)?, tabs))
     }
 
+    /// How a pane folds (`ui.fold_panes`), the first plugin to fold it
+    /// winning.
+    pub fn fold(&self, pane: crate::prefs::FoldPane) -> Option<(&PluginName, &crate::prefs::Fold)> {
+        let (plugin, fold) = self.prefs.fold(pane, &self.off_here)?;
+        Some((self.names.get(plugin)?, fold))
+    }
+
+    /// Whether a plugin puts a dot by the room in split view
+    /// (`ui.mark_beside`).
+    pub fn beside_dot(&self) -> bool {
+        self.prefs.beside_dot(&self.off_here)
+    }
+
+    /// Where plugins asked typing to go (`ui.focus_beside`), for the window
+    /// to take once.
+    pub fn take_focus_acts(&mut self) -> Vec<String> {
+        self.prefs.take_focus_acts()
+    }
+
+    /// The panes plugins asked to pin or unpin (`ui.pin_pane`), for the
+    /// window to take once.
+    pub fn take_pin_acts(&mut self) -> Vec<(crate::prefs::FoldPane, bool)> {
+        self.prefs.take_pin_acts()
+    }
+
     /// The column by the rail, with the plugin whose it is.
     pub fn column(&self) -> Option<(&PluginName, &crate::prefs::SideColumn)> {
         let (plugin, column) = self.prefs.column(&self.off_here)?;

@@ -837,9 +837,17 @@ impl<'a> super::View<'a> {
             .interaction(iced::mouse::Interaction::Pointer)
             .on_enter(Message::Side(Event::Point(id.clone(), true)))
             .on_exit(Message::Side(Event::Point(id, false)));
-        let area = match message {
-            Some(message) => area.on_press(message),
-            None => area,
+        // Its press arms a drag beside the conversation while a plugin
+        // takes rows dragged there (`row_drags`).
+        let area = match (message, &menu) {
+            (Some(message), Some(room)) if self.cx.layout.row_drags => {
+                area.on_press(Message::RowDrag(crate::row_drag::Event::Press(
+                    room.clone(),
+                    Box::new(message),
+                )))
+            }
+            (Some(message), _) => area.on_press(message),
+            (None, _) => area,
         };
         // A middle click a plugin may take (`row_clicks`).
         let area = match &menu {
@@ -1491,9 +1499,14 @@ pub(crate) fn listed_row_face<'a>(
         .interaction(iced::mouse::Interaction::Pointer)
         .on_enter(Message::Side(Event::Point(id.clone(), true)))
         .on_exit(Message::Side(Event::Point(id, false)));
-    let area = match message {
-        Some(message) => area.on_press(message),
-        None => area,
+    // A conversation's press also arms dragging it beside the conversation,
+    // while a plugin takes rows dragged there (`row_drags`).
+    let area = match (message, &menu) {
+        (Some(message), Some(room)) if cx.layout.row_drags => area.on_press(Message::RowDrag(
+            crate::row_drag::Event::Press(room.clone(), Box::new(message)),
+        )),
+        (Some(message), _) => area.on_press(message),
+        (None, _) => area,
     };
     // A middle click a plugin may take (`row_clicks`).
     let area = match &menu {

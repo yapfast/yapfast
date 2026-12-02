@@ -883,7 +883,7 @@ pub fn capability(name: &str) -> (String, Tone) {
             Tone::Strong,
         ),
         "channels.decorate" => (
-            "Marks, explains or hides rows in your channel list and the people in voice channels",
+            "Marks, explains or hides rows in your channel list, the people in voice channels and the room in split view, and hears rows you drag beside the conversation",
             Tone::Normal,
         ),
         _ => {

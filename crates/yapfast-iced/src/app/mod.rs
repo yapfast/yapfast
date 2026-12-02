@@ -63,6 +63,7 @@ pub(crate) enum HiddenPane {
     Sidebar,
     Header,
     Account,
+    Members,
 }
 
 pub struct App {
@@ -262,6 +263,11 @@ pub struct App {
     pub popovers: crate::header_popovers::Popovers,
     /// The room peeked at while Alt is held over the sidebar.
     pub peek: crate::peek::Peeking,
+    /// A row pressed while a plugin takes rows dragged beside
+    /// (`row_drags`).
+    pub row_drag: Option<crate::row_drag::RowDrag>,
+    /// The panes a plugin folds, as the pointer and the pins left them.
+    pub folds: crate::pane_fold::Folds,
     pub modal: crate::bot_modal::Shown,
     pub searching: crate::search::Searching,
     /// The forum's form for a post, as typed (`forum.rs`).
@@ -468,6 +474,8 @@ impl App {
             drafts: Default::default(),
             popovers: Default::default(),
             peek: Default::default(),
+            row_drag: None,
+            folds: Default::default(),
             modal: Default::default(),
             searching: Default::default(),
             forum_post: Default::default(),
@@ -975,6 +983,8 @@ impl App {
             Message::Thread(event) => crate::thread::update(self, event),
             Message::Popover(event) => crate::header_popovers::popover_event(self, event),
             Message::Peek(event) => crate::peek::update(self, event),
+            Message::RowDrag(event) => crate::row_drag::update(self, event),
+            Message::Fold(event) => crate::pane_fold::update(self, event),
             Message::Modal(event) => {
                 let mut cx = crate::ctx::cx!(self);
                 self.modal.update(event, &mut cx)
@@ -1046,6 +1056,7 @@ impl App {
             Message::Settings(event) => self.settings_event(*event),
             Message::Updates(event) => crate::updates::update(self, event),
             Message::Keybinds(count, told) => crate::keybinds::keybinds_told(self, count, told),
+            Message::WindowKey(physical, held) => crate::keybinds::window_key(self, physical, held),
             Message::ServerSettings(event) => self.server_settings_event(event),
             Message::ServerDialog(event) => {
                 let mut cx = crate::ctx::cx!(self);
