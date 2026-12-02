@@ -308,6 +308,11 @@ pub trait Desktop: Send + Sync {
     }
     /// Puts a picture, as it was downloaded, on the clipboard.
     fn copy_picture(&self, _bytes: Vec<u8>) {}
+    /// Writes text to the desktop clipboard, returning it for Iced to copy
+    /// if the desktop has no writer or the write fails.
+    fn copy_text(&self, text: String) -> Result<(), String> {
+        Err(text)
+    }
     /// Whether the desktop asks apps for less motion, as browsers read
     /// `prefers-reduced-motion`; none where it doesn't say. It may wait on
     /// D-Bus, so the window asks off its thread.
@@ -379,5 +384,12 @@ pub(crate) fn desktop() -> &'static dyn Desktop {
     match DESKTOP.get() {
         Some(desktop) => desktop.as_ref(),
         None => &Nothing,
+    }
+}
+
+pub(crate) fn copy_text<M>(text: String) -> iced::Task<M> {
+    match desktop().copy_text(text) {
+        Ok(()) => iced::Task::none(),
+        Err(text) => iced::clipboard::write(text),
     }
 }

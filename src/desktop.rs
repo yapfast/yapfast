@@ -368,6 +368,11 @@ impl yapfast_iced::Desktop for Shell {
         crate::copy::picture(bytes);
     }
 
+    #[cfg(target_os = "linux")]
+    fn copy_text(&self, text: String) -> Result<(), String> {
+        crate::copy::wayland_text(text)
+    }
+
     fn release_memory(&self) {
         release_memory();
     }

@@ -1148,10 +1148,10 @@ pub fn act(
                 .message(&item)
                 .map(|message| message.body.clone())
                 .unwrap_or_default();
-            Task::batch([iced::clipboard::write(body), focus])
+            Task::batch([crate::desktop::copy_text(body), focus])
         }
         MenuAct::CopySelection => match crate::timeline::selection::copied_selection(app) {
-            Some(copied) => Task::batch([iced::clipboard::write(copied), focus]),
+            Some(copied) => Task::batch([crate::desktop::copy_text(copied), focus]),
             None => focus,
         },
         MenuAct::Delete => {

@@ -515,7 +515,7 @@ impl App {
             && key.as_ref() == keyboard::Key::Character("c")
             && let Some(copied) = crate::timeline::selection::copied_selection(self)
         {
-            return iced::clipboard::write(copied);
+            return crate::desktop::copy_text(copied);
         }
         if named == Some(key::Named::Escape) {
             return self.escape();
