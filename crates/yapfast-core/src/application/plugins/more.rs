@@ -733,6 +733,86 @@ impl Application {
                     },
                 )
             }
+            // As the soundboard's own button: a sound the call offers, not
+            // while deafened or muted by the server, played here at once and
+            // sent to Discord, which plays it for everyone there.
+            MoreCall::VoiceSoundboardPlay(asked) => {
+                let voice = &self.state.voice;
+                if !voice.active() {
+                    return (Vec::new(), not_in_a_call());
+                }
+                let refused = |message: &str| {
+                    (
+                        Vec::new(),
+                        HostReturn::Error {
+                            message: message.to_owned(),
+                        },
+                    )
+                };
+                if voice.deafened {
+                    return refused("the soundboard doesn't play while you're deafened");
+                }
+                if voice
+                    .participants
+                    .iter()
+                    .any(|person| person.local && (person.server_muted || person.speaking_blocked))
+                {
+                    return refused("the soundboard doesn't play while the server mutes you");
+                }
+                let Some(groups) = voice.soundboard.as_deref() else {
+                    return refused("this call has no soundboard you may use");
+                };
+                let offered = groups.iter().flat_map(|group| &group.sounds).find(|sound| {
+                    sound.id == asked.sound
+                        && asked
+                            .server
+                            .as_ref()
+                            .is_none_or(|server| sound.guild.as_ref() == Some(server))
+                });
+                if offered.is_none() {
+                    return (
+                        Vec::new(),
+                        HostReturn::Error {
+                            message: format!(
+                                "the soundboard doesn't offer sound {} in this call",
+                                asked.sound
+                            ),
+                        },
+                    );
+                }
+                let effects = self.dispatch(super::super::Action::Voice(
+                    crate::voice::Command::Soundboard(asked.sound),
+                ));
+                (effects, HostReturn::Ok(Value::Bool(true)))
+            }
+            // Played by the window as its own sounds are, so the person's
+            // sound set, the theme's and a plugin's replacements all hold.
+            MoreCall::AudioPlayBuiltin(asked) => {
+                let Some(sound) = crate::sounds::Sound::ALL
+                    .into_iter()
+                    .find(|sound| crate::sounds::event_name(*sound) == asked.sound)
+                else {
+                    return (
+                        Vec::new(),
+                        HostReturn::Error {
+                            message: format!("`{}` isn't one of Yapfast's sounds", asked.sound),
+                        },
+                    );
+                };
+                let share = crate::sounds::gain(asked.volume.unwrap_or(100));
+                self.state.plugin_playing = Some(super::PlayingShown {
+                    plugin: plugin.clone(),
+                    name: self.plugin_name(plugin),
+                    at: crate::clock::now_ms(),
+                });
+                (
+                    vec![
+                        AppEffect::SoundAt(sound, share),
+                        AppEffect::Plugin(super::Effect::Slots),
+                    ],
+                    HostReturn::Ok(Value::Bool(true)),
+                )
+            }
             _ => (
                 Vec::new(),
                 HostReturn::Error {
@@ -835,6 +915,26 @@ impl Application {
         }
     }
 
+    /// Holds the person's leave of the call while the plugins with
+    /// `voice_pre_leave` answer, which [`MoreNotice::VoiceLeave`] ends; `None`
+    /// when no plugin is asked, and the call closes now.
+    ///
+    /// [`MoreNotice::VoiceLeave`]: crate::plugins::bridge::more_calls::MoreNotice::VoiceLeave
+    pub(in crate::application) fn plugins_hold_leave(&mut self) -> Option<Vec<AppEffect>> {
+        if !self.state.voice.active() {
+            return None;
+        }
+        let room = self.state.voice.room.clone()?;
+        let plugins = self.state.plugins.as_mut()?;
+        // A second click while they answer is the same leave.
+        if plugins.held_leave.is_some() {
+            return Some(Vec::new());
+        }
+        let id = plugins.voice_leaving(&room)?;
+        plugins.held_leave = Some(id);
+        Some(Vec::new())
+    }
+
     /// One of round 14b's notices from the bridge.
     pub(in crate::application) fn plugins_more_notice(
         &mut self,
@@ -845,6 +945,19 @@ impl Application {
         match notice {
             MoreNotice::Activity { id, activities } => {
                 self.plugins_activities_answered(id, activities)
+            }
+            // The plugins had their say, or ran out of time: the call
+            // closes, unless it already ended some other way.
+            MoreNotice::VoiceLeave { id } => {
+                let held = self
+                    .state
+                    .plugins
+                    .as_mut()
+                    .and_then(|plugins| plugins.held_leave.take_if(|held| *held == id));
+                if held.is_none() || !self.state.voice.active() {
+                    return Vec::new();
+                }
+                self.voice_command(crate::voice::Command::Leave)
             }
             MoreNotice::Toast { id, shown } => {
                 let Some(plugins) = self.state.plugins.as_mut() else {

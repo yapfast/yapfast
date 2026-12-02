@@ -4806,9 +4806,8 @@ impl Reach {
                 Reach::Network
             }
             "voice.camera" | "voice.screen" => Reach::Camera,
-            "audio.play" | "audio.speak" | "microphone" | "voice.control" | "sounds.replace" => {
-                Reach::Sound
-            }
+            "audio.play" | "audio.speak" | "microphone" | "voice.control" | "sounds.replace"
+            | "voice.soundboard" => Reach::Sound,
             "files.save" | "files.open" | "fs.folder" | "fs.full" => Reach::Files,
             other if other.starts_with("network.local:") => Reach::Network,
             _ => return None,

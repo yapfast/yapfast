@@ -93,6 +93,7 @@ now rather than from the last look.
 | `typing_pre_send` | Interactive | 10 ms per plugin, 25 ms for the chain |
 | `attachment_pre_upload` | Interactive | 50 ms per plugin, 150 ms for the chain |
 | `activity_pre_publish` | Background | 25 ms per plugin, 100 ms for the chain |
+| `voice_pre_leave` | Interactive | 250 ms per plugin, 500 ms for the chain; the call closes when it ends |
 | `notification_pre_show` | Interactive | 50 ms per plugin, 150 ms for the chain |
 | `toast_pre_show` | Interactive | 50 ms per plugin, 150 ms for the chain |
 | A batch of events | Background | 250 ms |

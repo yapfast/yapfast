@@ -74,6 +74,12 @@ impl HeldSend {
             // A link and the switcher are already on screen; no answer leaves
             // them as they are.
             HookKind::LinkOpen | HookKind::SwitcherRank => {}
+            // The call closes, whatever the plugins did before it.
+            HookKind::VoicePreLeave => {
+                shared.announce(Notice::More(super::more_calls::MoreNotice::VoiceLeave {
+                    id: self.id,
+                }));
+            }
             // The notification shows as Yapfast would show it.
             HookKind::NotificationPreShow => {
                 shared.announce(Notice::More(super::more_calls::MoreNotice::Notification {

@@ -436,14 +436,7 @@ impl Session {
             },
             call::method::AUDIO_PLAY => match request.parse::<PlaySound>() {
                 Err(error) => return Some(wrong_payload(method, error)),
-                Ok(play) => match carried(
-                    shared,
-                    plugin,
-                    &play.sound_base64,
-                    play.asset.as_deref(),
-                    MAX_PLAYED_SOUND_BYTES,
-                    Carried::Sound,
-                ) {
+                Ok(play) => match played_sound(shared, plugin, &play) {
                     Ok(sound) => Ok(AppCall::PlaySound {
                         sound,
                         volume: play.volume,
@@ -861,6 +854,31 @@ pub(super) fn carried(
         ));
     }
     Ok(bytes)
+}
+
+/// The sound `audio.play` plays: bytes inside the call, up to what one call
+/// can carry, or an asset or a kept body, which stay in Yapfast and so may be
+/// as large as [`PlaySound::MAX_KEPT_BYTES`].
+fn played_sound(shared: &Shared, plugin: &PluginId, play: &PlaySound) -> Result<Vec<u8>, String> {
+    let Some(body) = play.body else {
+        let cap = if play.asset.is_some() {
+            PlaySound::MAX_KEPT_BYTES as usize
+        } else {
+            MAX_PLAYED_SOUND_BYTES
+        };
+        return carried(
+            shared,
+            plugin,
+            &play.sound_base64,
+            play.asset.as_deref(),
+            cap,
+            Carried::Sound,
+        );
+    };
+    if !play.sound_base64.is_empty() || play.asset.is_some() {
+        return Err("`audio.play` takes `sound_base64`, `asset` or `body`, one of them".to_owned());
+    }
+    shared.body_bytes(plugin, body, PlaySound::MAX_KEPT_BYTES)
 }
 
 /// The files a plugin made, that its package carries or that it fetched, for

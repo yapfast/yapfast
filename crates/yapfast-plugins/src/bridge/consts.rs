@@ -54,9 +54,12 @@ pub(super) const MAX_ADDED_EMOJI_BYTES: usize = 256 << 10;
 
 pub(super) const MAX_ADDED_STICKER_BYTES: usize = 512 << 10;
 
-/// The largest sound `audio.play` may bring. A frame carries a megabyte, so
-/// this is the sound a plugin can hand over at all.
-pub(super) const MAX_PLAYED_SOUND_BYTES: usize = 512 << 10;
+/// The largest sound `audio.play` and `sounds.replace` take inside the call:
+/// what one call carries once base64 is undone, with 16 KiB for its other
+/// fields under the helper's own cap on a call (a frame less 16 KiB), so
+/// 761,856 bytes. A larger sound plays from a kept body or an asset, which
+/// never cross the pipe.
+pub(super) const MAX_PLAYED_SOUND_BYTES: usize = (frame::MAX_FRAME - (32 << 10)) / 4 * 3;
 
 /// How long the parent waits for one plugin's decoration: the helper's own
 /// budget is 16 ms, and the rest is the frame it takes to get there.

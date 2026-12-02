@@ -182,7 +182,7 @@ a letter, up to 64 bytes, each once), a `type`, a one-line `label` of up to
 | `bool` | | `false` | A switch |
 | `string` | `max_length` (256, at most 4096), `placeholder`, `pattern`, `pattern_message`, `secret` (drawn hidden, as a password) | Empty | A text field |
 | `text` | `max_length`, `placeholder` | Empty | A field several lines high, with Save |
-| `select` | `options`: 1 to 32, each a string or `{ "value", "label" }` | The first option | A drop-down |
+| `select` | `options`: 1 to 256, each a string or `{ "value", "label" }` | The first option | A drop-down, whose list scrolls |
 | `slider` | `min` and `max`, `step` (a hundredth of the range); at most 1000 steps | `min` | A slider |
 | `number` | `min`, `max`, `step` | 0, or the end of the range nearest it | A text field |
 | `integer` | `min`, `max`, `step`, whole numbers | As `number` | A text field |

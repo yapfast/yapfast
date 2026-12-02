@@ -32,9 +32,12 @@ impl Session {
         // `network` reaches anywhere the gate allows and `network.local` only
         // loopback: a plugin that asks for the second alone is asking for less,
         // and the gate below is what decides which hosts are reachable.
+        // `voice.soundboard` reaches soundboard sounds' files and nothing
+        // else, which the gate holds it to.
         let may_fetch = permissions.allows(Capability::Network)
             || permissions.allows(Capability::NetworkLocal)
-            || permissions.allows(Capability::NetAny);
+            || permissions.allows(Capability::NetAny)
+            || permissions.allows(Capability::VoiceSoundboard);
         if !may_fetch
             && let Err(denial) = crate::permissions::check(&permissions, Capability::Network)
         {

@@ -416,8 +416,8 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
 /// unmutes or deafens as it connects, as the next one should, a call
 /// rings while one does, and the frames follow what shows.
 pub fn call_sync(app: &mut App) {
-    for sound in app.client.take_sounds() {
-        play(app, sound);
+    for (sound, share) in app.client.take_sounds() {
+        play_at(app, sound, share);
     }
     let voice = &app.client.state().voice;
     let watching: Vec<String> = voice
@@ -492,20 +492,34 @@ pub(crate) fn play_at(app: &App, sound: Sound, share: f32) {
         return;
     }
     // A plugin with `sounds.replace` plays its own for the events it names,
-    // as loud and on the speakers Yapfast's own would be.
+    // or another of Yapfast's, as loud and on the speakers Yapfast's own
+    // would be, at the share of that its replacement asks.
     #[cfg(feature = "plugins")]
-    if let Some((_, file)) = app
+    if let Some(replaced) = app
         .client
         .state()
         .plugins
         .as_ref()
         .and_then(|plugins| plugins.sound_for(yapfast_core::sounds::event_name(sound)))
     {
-        yapfast_core::sounds::play_replaced(
-            file,
-            app.layout.voice.sound_gain(sound) * share,
-            voice.speaker.as_deref(),
-        );
+        use yapfast_core::plugins::bridge::supervisor_account::Replacement;
+        let gain = app.layout.voice.sound_gain(sound)
+            * share.clamp(0.0, 1.0)
+            * yapfast_core::sounds::gain(replaced.volume.unwrap_or(100));
+        match replaced.with {
+            Replacement::File(file) => {
+                yapfast_core::sounds::play_replaced(file.to_vec(), gain, voice.speaker.as_deref());
+            }
+            Replacement::Builtin(name) => {
+                let heard = yapfast_core::sounds::Sound::ALL
+                    .into_iter()
+                    .find(|other| yapfast_core::sounds::event_name(*other) == name)
+                    .unwrap_or(sound);
+                app.layout
+                    .voice
+                    .play_sound_with_gain(heard, gain, voice.speaker.as_deref());
+            }
+        }
         return;
     }
     app.layout

@@ -736,8 +736,20 @@ impl Voice {
         speaker: Option<&str>,
         share: f32,
     ) {
-        use yapfast_core::sounds;
         let gain = self.sound_gain(sound) * share.clamp(0.0, 1.0);
+        self.play_sound_with_gain(sound, gain, speaker);
+    }
+
+    /// `sound` as the person set it (their own file for it, else the sound
+    /// set), at `gain` from [`yapfast_core::sounds::gain`]: what another
+    /// event's sound a plugin put in its place plays at.
+    pub fn play_sound_with_gain(
+        &self,
+        sound: yapfast_core::sounds::Sound,
+        gain: f32,
+        speaker: Option<&str>,
+    ) {
+        use yapfast_core::sounds;
         if self.uses_custom_sounds() {
             let slot = SoundSlot::of_sound(sound);
             if self.sound_choice(slot) == Choice::File
