@@ -834,15 +834,27 @@ impl Voice {
         speaker: Option<&str>,
     ) {
         use yapfast_core::sounds;
-        if self.uses_custom_sounds() {
-            let slot = SoundSlot::of_sound(sound);
-            if self.sound_choice(slot) == Choice::File
-                && let Some(samples) = self.custom_sounds.get(&slot)
-            {
-                return sounds::play_decoded(samples.clone(), gain, speaker);
-            }
+        if let Some(samples) = self.custom_file(sound) {
+            return sounds::play_decoded(samples.clone(), gain, speaker);
         }
         sounds::play(self.sound_set, sound, gain, speaker);
+    }
+
+    /// The person's own file for `sound` while the Custom sound set is on
+    /// and that sound plays its file (Settings → Sounds): what plays in
+    /// place of the theme's or the set's sound.
+    pub(crate) fn custom_file(
+        &self,
+        sound: yapfast_core::sounds::Sound,
+    ) -> Option<&std::sync::Arc<[i16]>> {
+        if !self.uses_custom_sounds() {
+            return None;
+        }
+        let slot = SoundSlot::of_sound(sound);
+        if self.sound_choice(slot) != Choice::File {
+            return None;
+        }
+        self.custom_sounds.get(&slot)
     }
 }
 
