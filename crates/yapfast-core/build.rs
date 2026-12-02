@@ -100,10 +100,10 @@ fn main() {
             .file("native/stream-audio-macos.m")
             .flag("-fobjc-arc")
             .compile("yapfast_stream_audio");
-        println!("cargo:rerun-if-changed=native/hevc-macos.c");
+        println!("cargo:rerun-if-changed=native/decode-macos.c");
         cc::Build::new()
             .file("native/hwenc-macos.c")
-            .file("native/hevc-macos.c")
+            .file("native/decode-macos.c")
             .include(third_party.join("libyuv/include"))
             .compile("yapfast_hwenc");
         println!("cargo:rustc-cfg=hwenc");

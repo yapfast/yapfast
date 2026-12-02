@@ -361,9 +361,9 @@ keyframe through RTCP.
 Watching works the same way in reverse. Clicking someone's LIVE badge, or their
 tile in the call, sends op 20 and starts a worker with a watch job, one for
 each stream. The worker
-connects as a viewer, offers AV1, H265, H264 and VP8 for decoding only (H265
-through VideoToolbox on macOS or FFmpeg with assembly on Windows and Linux x86-64),
-and asks for video with op 15. It
+connects as a viewer and asks for video with op 15. It offers AV1, H264 and
+VP8, plus H265 on macOS and builds with FFmpeg's HEVC assembly. On macOS
+VideoToolbox decodes both H264 and H265. The worker
 learns the streamer's SSRCs and codec from op 12 and op 14, then puts RTP
 packets back in order (`rtp::Reorder`) and together into frames
 (`rtp::Assembler`: VP8 descriptors, H264 single units, STAP-A and FU-A, and

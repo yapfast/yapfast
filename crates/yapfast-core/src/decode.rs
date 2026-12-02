@@ -1,7 +1,5 @@
-//! Decoding a watched Go Live stream: VP8 with libvpx and H264 with FFmpeg,
-//! both inside libwebrtc, through native/decode.c; AV1 with libwebrtc's
-//! dav1d, through native/av1.c; and H265 with the HEVC decoder of
-//! vendor/ffmpeg-src's FFmpeg or macOS VideoToolbox.
+//! Decoding a watched Go Live stream: VP8 with libvpx, AV1 with dav1d,
+//! and H264 and H265 with FFmpeg or macOS VideoToolbox.
 
 use std::ffi::{c_int, c_uchar, c_uint};
 
@@ -45,7 +43,7 @@ unsafe extern "C" {
     fn yapfast_av1_free(decoder: *mut Raw);
 }
 
-#[cfg(any(hevcdec, target_os = "macos"))]
+#[cfg(all(hevcdec, not(target_os = "macos")))]
 unsafe extern "C" {
     fn yapfast_hevc_new(threads: c_uint) -> *mut Raw;
     fn yapfast_hevc_decode(
@@ -55,6 +53,18 @@ unsafe extern "C" {
         picture: *mut RawPicture,
     ) -> c_int;
     fn yapfast_hevc_free(decoder: *mut Raw);
+}
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn yapfast_vt_decoder_new(hevc: bool) -> *mut Raw;
+    fn yapfast_vt_decode(
+        decoder: *mut Raw,
+        data: *const c_uchar,
+        size: usize,
+        picture: *mut RawPicture,
+    ) -> c_int;
+    fn yapfast_vt_decoder_free(decoder: *mut Raw);
 }
 
 type DecodeFn = unsafe extern "C" fn(*mut Raw, *const c_uchar, usize, *mut RawPicture) -> c_int;
@@ -110,13 +120,21 @@ impl Decoder {
                 yapfast_decoder_decode,
                 yapfast_decoder_free,
             ),
+            #[cfg(not(target_os = "macos"))]
             Codec::H264 => (
                 // SAFETY: plain values.
                 unsafe { yapfast_decoder_new(1, threads) },
                 yapfast_decoder_decode,
                 yapfast_decoder_free,
             ),
-            #[cfg(any(hevcdec, target_os = "macos"))]
+            #[cfg(target_os = "macos")]
+            Codec::H264 | Codec::H265 => (
+                // SAFETY: plain value.
+                unsafe { yapfast_vt_decoder_new(codec == Codec::H265) },
+                yapfast_vt_decode,
+                yapfast_vt_decoder_free,
+            ),
+            #[cfg(all(hevcdec, not(target_os = "macos")))]
             Codec::H265 => (
                 // SAFETY: plain values.
                 unsafe { yapfast_hevc_new(threads) },
@@ -152,7 +170,7 @@ impl Decoder {
     pub fn engine(&self) -> &'static str {
         match self.codec {
             Codec::Vp8 => "libvpx",
-            Codec::H265 if cfg!(target_os = "macos") => "VideoToolbox",
+            Codec::H264 | Codec::H265 if cfg!(target_os = "macos") => "VideoToolbox",
             Codec::H264 | Codec::H265 => "FFmpeg",
             Codec::Av1 => "dav1d",
         }

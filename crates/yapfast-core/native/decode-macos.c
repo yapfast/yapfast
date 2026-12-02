@@ -1,4 +1,4 @@
-/* VideoToolbox's HEVC decoder for live Annex B access units. */
+/* VideoToolbox's H.264 and HEVC decoder for live Annex B access units. */
 #include <VideoToolbox/VideoToolbox.h>
 #include <libyuv/planar_functions.h>
 #include <stdbool.h>
@@ -14,12 +14,13 @@ struct yapfast_picture {
     int y_stride, u_stride, v_stride;
 };
 
-struct yapfast_hevc {
+struct yapfast_vt_decoder {
     VTDecompressionSessionRef session;
     CMVideoFormatDescriptionRef format;
     CVPixelBufferRef luma;
     uint8_t* chroma;
     size_t chroma_capacity;
+    bool hevc;
 };
 
 struct output {
@@ -39,7 +40,7 @@ static void decoded(void* context, void* frame, OSStatus status, VTDecodeInfoFla
         out->pixel = CVPixelBufferRetain(pixel);
 }
 
-static void release_picture(struct yapfast_hevc* decoder) {
+static void release_picture(struct yapfast_vt_decoder* decoder) {
     if (!decoder->luma)
         return;
     CVPixelBufferUnlockBaseAddress(decoder->luma, kCVPixelBufferLock_ReadOnly);
@@ -47,7 +48,7 @@ static void release_picture(struct yapfast_hevc* decoder) {
     decoder->luma = NULL;
 }
 
-void yapfast_hevc_free(struct yapfast_hevc* decoder) {
+void yapfast_vt_decoder_free(struct yapfast_vt_decoder* decoder) {
     if (!decoder)
         return;
     release_picture(decoder);
@@ -61,9 +62,11 @@ void yapfast_hevc_free(struct yapfast_hevc* decoder) {
     free(decoder);
 }
 
-struct yapfast_hevc* yapfast_hevc_new(unsigned threads) {
-    (void)threads;
-    return calloc(1, sizeof(struct yapfast_hevc));
+struct yapfast_vt_decoder* yapfast_vt_decoder_new(bool hevc) {
+    struct yapfast_vt_decoder* decoder = calloc(1, sizeof *decoder);
+    if (decoder)
+        decoder->hevc = hevc;
+    return decoder;
 }
 
 static const uint8_t* start_code(const uint8_t* p, const uint8_t* end) {
@@ -75,9 +78,11 @@ static const uint8_t* start_code(const uint8_t* p, const uint8_t* end) {
     return end;
 }
 
-static OSStatus configure(struct yapfast_hevc* decoder, const uint8_t* const sets[3], const size_t sizes[3]) {
+static OSStatus configure(struct yapfast_vt_decoder* decoder, const uint8_t* const sets[3], const size_t sizes[3]) {
     CMVideoFormatDescriptionRef format;
-    OSStatus result = CMVideoFormatDescriptionCreateFromHEVCParameterSets(NULL, 3, sets, sizes, 4, NULL, &format);
+    OSStatus result = decoder->hevc
+                          ? CMVideoFormatDescriptionCreateFromHEVCParameterSets(NULL, 3, sets, sizes, 4, NULL, &format)
+                          : CMVideoFormatDescriptionCreateFromH264ParameterSets(NULL, 2, sets, sizes, 4, &format);
     if (result)
         return result;
     CMVideoDimensions dimensions = CMVideoFormatDescriptionGetDimensions(format);
@@ -118,8 +123,8 @@ static OSStatus configure(struct yapfast_hevc* decoder, const uint8_t* const set
     return 0;
 }
 
-int yapfast_hevc_decode(struct yapfast_hevc* decoder, const uint8_t* data, size_t size,
-                        struct yapfast_picture* picture) {
+int yapfast_vt_decode(struct yapfast_vt_decoder* decoder, const uint8_t* data, size_t size,
+                      struct yapfast_picture* picture) {
     release_picture(decoder);
     if (size < 5 || size > MAX_UNIT)
         return -1;
@@ -130,25 +135,27 @@ int yapfast_hevc_decode(struct yapfast_hevc* decoder, const uint8_t* data, size_
     const uint8_t* sets[3] = {0};
     size_t sizes[3] = {0}, length = 0;
     bool video = false;
+    const unsigned first_set = decoder->hevc ? 32 : 7;
+    const unsigned set_count = decoder->hevc ? 3 : 2;
     for (const uint8_t* code = first; code != end;) {
         const uint8_t* nal = code + 3;
         code = start_code(nal, end);
         const uint8_t* tail = code;
         while (tail > nal && !tail[-1])
             --tail;
-        if (tail - nal < 2)
+        if (tail - nal < (decoder->hevc ? 2 : 1))
             return -1;
-        unsigned type = (nal[0] >> 1) & 63;
+        unsigned type = decoder->hevc ? (nal[0] >> 1) & 63 : nal[0] & 31;
         size_t bytes = (size_t)(tail - nal);
-        if (type >= 32 && type <= 34) {
-            sets[type - 32] = nal;
-            sizes[type - 32] = bytes;
+        if (type >= first_set && type < first_set + set_count) {
+            sets[type - first_set] = nal;
+            sizes[type - first_set] = bytes;
         } else {
             length += 4 + bytes;
-            video |= type < 32;
+            video |= decoder->hevc ? type < 32 : type >= 1 && type <= 5;
         }
     }
-    if (sets[0] && sets[1] && sets[2] && configure(decoder, sets, sizes))
+    if (sets[0] && sets[1] && (!decoder->hevc || sets[2]) && configure(decoder, sets, sizes))
         return -1;
     if (!video || !decoder->session)
         return 0;
@@ -166,8 +173,8 @@ int yapfast_hevc_decode(struct yapfast_hevc* decoder, const uint8_t* data, size_
         const uint8_t* tail = code;
         while (tail > nal && !tail[-1])
             --tail;
-        unsigned type = (nal[0] >> 1) & 63;
-        if (type >= 32 && type <= 34)
+        unsigned type = decoder->hevc ? (nal[0] >> 1) & 63 : nal[0] & 31;
+        if (type >= first_set && type < first_set + set_count)
             continue;
         size_t bytes = (size_t)(tail - nal);
         uint8_t prefix[4] = {bytes >> 24, bytes >> 16, bytes >> 8, bytes};
