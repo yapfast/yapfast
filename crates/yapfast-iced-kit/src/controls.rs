@@ -877,7 +877,10 @@ impl crate::look::Look<'_> {
             51.0
         } else if iconic {
             36.0
-        } else if matches!(item.check, Check::Submenu | Check::Fold(_) | Check::Folds(_)) {
+        } else if matches!(
+            item.check,
+            Check::Submenu | Check::Fold(_) | Check::Folds(_)
+        ) {
             34.0
         } else {
             ITEM

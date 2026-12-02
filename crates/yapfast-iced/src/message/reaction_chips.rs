@@ -309,10 +309,10 @@ fn plugin_addition<'a>(
         controls::tip(theme, tip),
         iced::widget::tooltip::Position::Top,
     )
-        .gap(6)
-        .delay(std::time::Duration::from_millis(500))
-        .style(|_| container::Style::default())
-        .into()
+    .gap(6)
+    .delay(std::time::Duration::from_millis(500))
+    .style(|_| container::Style::default())
+    .into()
 }
 
 /// The button after a message's reactions, 34 by 30, which opens the
