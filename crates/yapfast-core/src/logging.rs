@@ -1,8 +1,8 @@
 use std::{
     fs::File,
     io::{self, IsTerminal, Read, Seek, SeekFrom, Write},
-    path::Path,
-    process::{Command, Stdio},
+    path::{Path, PathBuf},
+    process::{ChildStderr, Command, Stdio},
     sync::{Mutex, OnceLock},
 };
 
@@ -38,26 +38,18 @@ pub fn init_desktop(root: &Path, console: bool, level: Option<LogLevel>, stable:
                 LogLevel::Info
             })
     });
-    let file = std::fs::create_dir_all(root)
-        .and_then(|()| {
-            std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(root.join(LOG_NAME))
-        })
-        .and_then(|file| {
-            if file.metadata()?.len() > LOG_FILE_SIZE {
-                File::create(root.join(LOG_NAME))?;
-            }
-            Ok(file)
-        });
-    let error = match file {
-        Ok(file) => {
-            let _ = LOG_FILE.set(file);
-            None
-        }
-        Err(error) => Some(error),
+    let level = level.or_else(|| match std::env::var("YAPFAST_LOG").as_deref() {
+        Ok("off" | "none") => Some(LogLevel::Off),
+        _ => None,
+    });
+    let mut desktop = DesktopLog {
+        level,
+        root: root.to_owned(),
+        console,
+        file: None,
     };
+    let error = desktop.open().err();
+    let _ = DESKTOP_LOG.set(Mutex::new(desktop));
     let (layer, handle) =
         tracing_subscriber::reload::Layer::new(level.map_or_else(filter, LogLevel::targets));
     if tracing_subscriber::registry()
@@ -65,40 +57,134 @@ pub fn init_desktop(root: &Path, console: bool, level: Option<LogLevel>, stable:
         .with(
             tracing_subscriber::fmt::layer()
                 .with_ansi(false)
-                .with_writer(move || LogWriter {
-                    console: console || LOG_FILE.get().is_none(),
-                }),
+                .with_writer(|| LogWriter),
         )
         .try_init()
         .is_ok()
     {
         let _ = DESKTOP_FILTER.set(handle);
-        let _ = DESKTOP_LEVEL.set(Mutex::new(level));
     }
     if let Some(error) = error {
         tracing::warn!(%error, "could not open the desktop log file");
     }
 }
 
-struct LogWriter {
+struct DesktopLog {
+    level: Option<LogLevel>,
+    root: PathBuf,
     console: bool,
+    file: Option<LogFile>,
 }
+
+impl DesktopLog {
+    fn open(&mut self) -> io::Result<()> {
+        if self.level != Some(LogLevel::Off) && self.file.is_none() {
+            self.file = Some(LogFile::open(&self.root)?);
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+        if self.level == Some(LogLevel::Off) {
+            return Ok(());
+        }
+        if let Some(file) = &mut self.file {
+            file.append(bytes)?;
+        }
+        if self.console || self.file.is_none() {
+            let mut stdout = io::stdout().lock();
+            stdout.write_all(bytes)?;
+            stdout.flush()?;
+        }
+        Ok(())
+    }
+}
+
+struct LogFile {
+    append: File,
+    truncate: File,
+    lines: usize,
+}
+
+impl LogFile {
+    fn open(root: &Path) -> io::Result<Self> {
+        std::fs::create_dir_all(root)?;
+        let path = root.join(LOG_NAME);
+        let append = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)?;
+        let truncate = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)?;
+        let mut log = Self {
+            append,
+            truncate,
+            lines: 0,
+        };
+        if log.truncate.metadata()?.len() > LOG_FILE_SIZE {
+            log.clear()?;
+        } else {
+            let mut buffer = [0; 8192];
+            let mut ends_with_newline = true;
+            loop {
+                let read = log.truncate.read(&mut buffer)?;
+                if read == 0 {
+                    break;
+                }
+                ends_with_newline = buffer[read - 1] == b'\n';
+                log.lines += buffer[..read].iter().filter(|&&byte| byte == b'\n').count();
+            }
+            if log.lines + usize::from(!ends_with_newline) > LOG_LINE_LIMIT {
+                log.clear()?;
+            }
+        }
+        Ok(log)
+    }
+
+    fn clear(&mut self) -> io::Result<()> {
+        self.truncate.set_len(0)?;
+        self.lines = 0;
+        Ok(())
+    }
+
+    fn append(&mut self, mut bytes: &[u8]) -> io::Result<()> {
+        while !bytes.is_empty() {
+            if self.lines == LOG_LINE_LIMIT {
+                self.clear()?;
+            }
+            let remaining = LOG_LINE_LIMIT - self.lines;
+            let mut lines = 0;
+            let end = bytes
+                .iter()
+                .position(|&byte| {
+                    lines += usize::from(byte == b'\n');
+                    lines == remaining
+                })
+                .map_or(bytes.len(), |index| index + 1);
+            self.append.write_all(&bytes[..end])?;
+            self.lines += lines;
+            bytes = &bytes[end..];
+        }
+        Ok(())
+    }
+}
+
+struct LogWriter;
 
 impl Write for LogWriter {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if let Some(mut file) = LOG_FILE.get() {
-            file.write_all(bytes)?;
-        }
-        if self.console {
-            io::stdout().write_all(bytes)?;
+        if let Some(desktop) = DESKTOP_LOG.get() {
+            desktop
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .write(bytes)?;
         }
         Ok(bytes.len())
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        if self.console {
-            io::stdout().flush()?;
-        }
         Ok(())
     }
 }
@@ -136,9 +222,9 @@ impl LogLevel {
 }
 
 pub fn desktop_level() -> LogLevel {
-    DESKTOP_LEVEL
+    DESKTOP_LOG
         .get()
-        .and_then(|current| *current.lock().ok()?)
+        .and_then(|desktop| desktop.lock().ok()?.level)
         .unwrap_or_else(|| match std::env::var("YAPFAST_LOG").as_deref() {
             Ok("off" | "none") => LogLevel::Off,
             Ok("error" | "warn") => LogLevel::Error,
@@ -147,28 +233,43 @@ pub fn desktop_level() -> LogLevel {
 }
 
 pub fn set_desktop_level(level: LogLevel) {
-    if let (Some(handle), Some(current)) = (DESKTOP_FILTER.get(), DESKTOP_LEVEL.get())
-        && let Ok(mut current) = current.lock()
-        && handle.reload(level.targets()).is_ok()
-    {
-        *current = Some(level);
+    let (Some(handle), Some(desktop)) = (DESKTOP_FILTER.get(), DESKTOP_LOG.get()) else {
+        return;
+    };
+    let error = {
+        let mut desktop = desktop
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        desktop.level = Some(level);
+        desktop.open().err()
+    };
+    let _ = handle.reload(level.targets());
+    if let Some(error) = error {
+        tracing::warn!(%error, "could not open the desktop log file");
     }
 }
 
-/// A new worker starts with the chosen level and writes to the desktop log.
+/// Route desktop worker output through the parent's current level.
 pub fn configure_worker(command: &mut Command) {
-    if let Some(level) = DESKTOP_LEVEL
-        .get()
-        .and_then(|current| *current.lock().ok()?)
-    {
-        command.env("YAPFAST_LOG", level.setting());
+    if let Some(desktop) = DESKTOP_LOG.get() {
+        if let Some(level) = desktop.lock().ok().and_then(|desktop| desktop.level) {
+            command.env("YAPFAST_LOG", level.setting());
+        }
+        command.stderr(Stdio::piped());
     }
-    command.stderr(
-        LOG_FILE
-            .get()
-            .and_then(|file| file.try_clone().ok())
-            .map_or_else(Stdio::inherit, Stdio::from),
-    );
+}
+
+/// Drain stderr even with logging off, so a worker cannot block on its output.
+pub fn forward_worker_stderr(mut stderr: ChildStderr) -> io::Result<()> {
+    std::thread::Builder::new()
+        .name("yapfast-stream-stderr".into())
+        .spawn(move || {
+            let mut buffer = [0; 4096];
+            while let Ok(read @ 1..) = stderr.read(&mut buffer) {
+                let _ = LogWriter.write_all(&buffer[..read]);
+            }
+        })?;
+    Ok(())
 }
 
 /// Read a bounded snapshot when the viewer opens or refreshes.
@@ -191,6 +292,13 @@ pub fn recent(root: &Path) -> io::Result<String> {
 
 /// Truncate in place so open append handles keep working.
 pub fn clear(root: &Path) -> io::Result<()> {
+    if let Some(desktop) = DESKTOP_LOG.get()
+        && let Ok(mut desktop) = desktop.lock()
+        && desktop.root == root
+        && let Some(file) = &mut desktop.file
+    {
+        return file.clear();
+    }
     match std::fs::OpenOptions::new()
         .write(true)
         .truncate(true)
@@ -202,14 +310,14 @@ pub fn clear(root: &Path) -> io::Result<()> {
     }
 }
 
-static LOG_FILE: OnceLock<File> = OnceLock::new();
-static DESKTOP_LEVEL: OnceLock<Mutex<Option<LogLevel>>> = OnceLock::new();
+static DESKTOP_LOG: OnceLock<Mutex<DesktopLog>> = OnceLock::new();
 static DESKTOP_FILTER: OnceLock<
     tracing_subscriber::reload::Handle<Targets, tracing_subscriber::Registry>,
 > = OnceLock::new();
 
 const LOG_NAME: &str = "yapfast.log";
 const LOG_FILE_SIZE: u64 = 4 << 20;
+const LOG_LINE_LIMIT: usize = 2_000;
 const LOG_VIEW_SIZE: u64 = 32 << 10;
 
 // Dependency debug logs can contain tokens or message content. Keep them off.
@@ -246,7 +354,9 @@ mod tests {
     use tracing::Level;
     use tracing_subscriber::prelude::*;
 
-    use super::{LOG_NAME, LOG_VIEW_SIZE, LogLevel, recent, targets};
+    use super::{
+        DesktopLog, LOG_LINE_LIMIT, LOG_NAME, LOG_VIEW_SIZE, LogFile, LogLevel, recent, targets,
+    };
 
     #[test]
     fn debug_for_only_the_targets_named() {
@@ -289,5 +399,50 @@ mod tests {
             recent(root.path()).unwrap(),
             "2026-12-02 INFO Yapfast started\n"
         );
+    }
+
+    #[test]
+    fn disabled_desktop_logging_never_creates_or_updates_the_log() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join(LOG_NAME);
+        let mut desktop = DesktopLog {
+            level: Some(LogLevel::Off),
+            root: folder.path().into(),
+            console: true,
+            file: None,
+        };
+        desktop.open().unwrap();
+        desktop.write(b"discarded\n").unwrap();
+        assert!(!path.exists());
+
+        desktop.level = Some(LogLevel::Info);
+        desktop.console = false;
+        desktop.open().unwrap();
+        desktop.write(b"kept\n").unwrap();
+        desktop.level = Some(LogLevel::Off);
+        desktop.write(b"discarded\n").unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), b"kept\n");
+    }
+
+    #[test]
+    fn log_rotation_caps_lines_and_keeps_accepting_output_after_clear() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut log = LogFile::open(folder.path()).unwrap();
+        log.append(&b"entry\n".repeat(LOG_LINE_LIMIT)).unwrap();
+        assert_eq!(
+            recent(folder.path()).unwrap().lines().count(),
+            LOG_LINE_LIMIT
+        );
+        drop(log);
+        let mut log = LogFile::open(folder.path()).unwrap();
+        assert_eq!(
+            recent(folder.path()).unwrap().lines().count(),
+            LOG_LINE_LIMIT
+        );
+        log.append(b"next entry\n").unwrap();
+        assert_eq!(recent(folder.path()).unwrap(), "next entry\n");
+        log.clear().unwrap();
+        log.append(b"after clear\n").unwrap();
+        assert_eq!(recent(folder.path()).unwrap(), "after clear\n");
     }
 }

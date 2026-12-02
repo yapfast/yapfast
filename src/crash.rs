@@ -21,7 +21,9 @@ pub fn run(root: &Path, launch: impl FnOnce() -> anyhow::Result<()>) -> anyhow::
         if std::thread::current().id() == desktop_thread {
             PANIC_DETAILS.set(Some(format!("{info}\n\n{}", Backtrace::force_capture())));
         }
-        previous(info);
+        if tracing::enabled!(target: "yapfast", tracing::Level::ERROR) {
+            previous(info);
+        }
     }));
 
     let result = panic::catch_unwind(AssertUnwindSafe(launch));
@@ -48,10 +50,14 @@ fn report(root: &Path, detail: &str) {
         })
         .ok();
     if let Err(error) = std::env::current_exe().and_then(|program| {
-        std::process::Command::new(program)
-            .arg(ARGUMENT)
-            .args(path)
-            .spawn()
+        let mut command = std::process::Command::new(program);
+        command.arg(ARGUMENT).args(path);
+        if yapfast_core::logging::desktop_level() == yapfast_core::logging::LogLevel::Off {
+            command
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+        }
+        command.spawn()
     }) {
         tracing::error!(%error, "could not show crash dialog");
     }

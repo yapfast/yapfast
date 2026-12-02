@@ -497,9 +497,11 @@ and refreshes it while Advanced is open. Log entries are colored by level.
 **Copy** copies the displayed text. **Clear** empties `yapfast.log`.
 Choose **Info**, **Error**, or **None**. Stable releases default to **None**,
 and other desktop builds default to **Info**. An explicit `YAPFAST_LOG`
-overrides the default until a level is saved. The chosen level takes effect immediately in the main
-process. Stream workers pick it up when they start.
-The desktop app clears the log at startup if it exceeds 4 MiB.
+overrides the default until a level is saved. **None** immediately stops
+desktop log output to the file and console, including output from existing
+stream workers. Workers set their own verbosity at launch. After 2,000 lines,
+the next entry starts the file over. An existing file larger than 4 MiB also
+starts over when opened for logging.
 
 If the desktop main thread panics or the desktop stops with an error, Yapfast
 saves a text report in the data directory's `crash-reports` folder and shows

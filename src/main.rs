@@ -450,9 +450,13 @@ fn launch(
         build_info::current().channel() == build_info::Channel::Stable,
     );
     log_link_notice(link_notice);
-    crash::run(&root, || {
+    let result = crash::run(&root, || {
         run_desktop(root.clone(), preview, start, instance)
-    })
+    });
+    if result.is_err() && logging::desktop_level() == logging::LogLevel::Off {
+        std::process::exit(1);
+    }
+    result
 }
 
 #[cfg(feature = "desktop")]
