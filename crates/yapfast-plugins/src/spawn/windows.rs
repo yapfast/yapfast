@@ -25,7 +25,7 @@
 //!   helper's lease: a Yapfast that crashes, or is killed, takes the helper
 //!   with it), one active process (no child, however it is started),
 //!   `DIE_ON_UNHANDLED_EXCEPTION` (no Windows Error Reporting dialog holding a
-//!   dead helper open), every UI restriction (no clipboard, no windows of
+//!   dead helper open), the eight classic UI restrictions (no clipboard, no windows of
 //!   other processes, no display or system settings), and `JOB_MEMORY`, the
 //!   commit limit: the plugin budget plus [`super::JOB_HEADROOM_BYTES`], moved
 //!   when the budget changes. Past it an allocation fails and the helper
@@ -192,8 +192,15 @@ pub const LIMIT_ACTIVE_PROCESS: u32 = 0x8;
 pub const LIMIT_JOB_MEMORY: u32 = 0x200;
 pub const LIMIT_DIE_ON_UNHANDLED_EXCEPTION: u32 = 0x400;
 pub const LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
-/// `JOB_OBJECT_UILIMIT_ALL`.
-pub const UILIMIT_ALL: u32 = 0x1ff;
+/// The eight classic `JOB_OBJECT_UILIMIT_*` bits (handles, both clipboards,
+/// system parameters, display settings, global atoms, desktop, exit
+/// Windows), which every Windows since XP takes. Chromium's lockdown job sets
+/// exactly these, one by one. Not the SDK's `JOB_OBJECT_UILIMIT_ALL`: newer
+/// SDKs put `IME` (0x100) and `INJECTION` (0x200) in it, and Windows 10
+/// refuses a job's UI restrictions with either (error 87, "The parameter is
+/// incorrect"), which took the whole job, and with it every AppContainer
+/// start, down.
+pub const UILIMIT_ALL: u32 = 0xff;
 
 impl JobPlan {
     /// The plan for a commit limit: everything the module's documentation
@@ -459,18 +466,38 @@ mod live {
             // SAFETY: an anonymous job with default security.
             let handle = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
             if handle.is_null() {
-                return Err(last_error());
+                let error = last_error();
+                return Err(std::io::Error::new(
+                    error.kind(),
+                    format!("CreateJobObjectW: {error}"),
+                ));
             }
             // SAFETY: a handle the call above returned, owned from here.
             let job = JobHandle(unsafe { OwnedHandle::from_raw_handle(handle) });
-            job.set_memory(memory_bytes)?;
+            job.set_memory(memory_bytes).map_err(|error| {
+                std::io::Error::new(
+                    error.kind(),
+                    format!("the job's limits (kill on close, one process, memory): {error}"),
+                )
+            })?;
+            // The desktop walls are worth a warning, not the job: without the
+            // job the helper has no memory ceiling and outlives a crashed
+            // Yapfast. The helper reports what the kernel holds either way.
+            if let Err(error) = job.set_ui(super::UILIMIT_ALL) {
+                tracing::warn!(%error, "the plugin helper's job refused its UI restrictions");
+            }
+            Ok(job)
+        }
+
+        /// Sets the job's UI restrictions to `bits`.
+        fn set_ui(&self, bits: u32) -> std::io::Result<()> {
             let ui = JOBOBJECT_BASIC_UI_RESTRICTIONS {
-                UIRestrictionsClass: super::UILIMIT_ALL,
+                UIRestrictionsClass: bits,
             };
             // SAFETY: a complete structure of the size passed.
             let set = unsafe {
                 SetInformationJobObject(
-                    job.0.as_raw_handle(),
+                    self.0.as_raw_handle(),
                     JobObjectBasicUIRestrictions,
                     (&raw const ui).cast(),
                     std::mem::size_of::<JOBOBJECT_BASIC_UI_RESTRICTIONS>() as u32,
@@ -479,7 +506,7 @@ mod live {
             if set == 0 {
                 return Err(last_error());
             }
-            Ok(job)
+            Ok(())
         }
 
         /// Sets the extended limits with `memory_bytes` as the commit limit.
@@ -1479,6 +1506,8 @@ mod tests {
         assert_eq!(plan.active_processes, 1);
         assert_eq!(plan.memory_bytes, 2048 << 20);
         assert_eq!(plan.ui_restrictions, UILIMIT_ALL);
+        // Windows 10's valid UI bits: no IME (0x100), no INJECTION (0x200).
+        assert_eq!(UILIMIT_ALL, 0xff);
         // Nothing that caps time: a plugin may run all day.
         assert_eq!(plan.limit_flags & 0x2, 0, "no per-process time limit");
         assert_eq!(plan.limit_flags & 0x4, 0, "no per-job time limit");

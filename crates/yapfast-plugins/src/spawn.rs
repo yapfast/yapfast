@@ -280,19 +280,23 @@ pub const START_PLAN: [Start; 4] = [
 ];
 
 impl Start {
-    /// The start in plain words, for the sandbox check.
+    /// The start in plain words, for the sandbox check: only what Yapfast
+    /// chose (the AppContainer or not, and how much the helper may put on
+    /// itself). What the helper's own steps then did is the `in short:` line,
+    /// read back from the kernel, since each step is left off when it would
+    /// stop the store being read.
     pub fn describe(self) -> &'static str {
         match (self.container, self.level) {
-            (true, _) => {
-                "in an AppContainer and a job, privileges removed (the full sandbox: files only in the plugin folders, no network)"
-            }
+            (true, _) => "in an AppContainer and a job",
             (false, 0) => {
-                "in a job at Low integrity, privileges removed, outside an AppContainer (it can still read the person's files and use the network)"
+                "outside an AppContainer, in a job, the helper trying Low integrity and removing privileges itself"
             }
             (false, 1) => {
-                "in a job with the person's own token (no Low integrity, privileges kept), outside an AppContainer"
+                "outside an AppContainer, in a job, the helper keeping its token (no Low integrity, privileges kept)"
             }
-            (false, _) => "in a job only, with nothing put on the helper itself",
+            (false, _) => {
+                "outside an AppContainer, in a job only, nothing put on the helper itself"
+            }
         }
     }
 }
@@ -343,7 +347,7 @@ pub fn start_summary() -> Option<String> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner))?;
     Some(format!(
-        "{} ({} of {} in the start-up self-test's order)",
+        "{} (start {} of {} in the start-up self-test's order; what applied is the next line)",
         chosen.describe(),
         START_PLAN
             .iter()
@@ -931,10 +935,16 @@ mod tests {
 
     #[test]
     fn each_start_says_plainly_what_the_helper_got() {
-        assert!(START_PLAN[0].describe().contains("AppContainer and a job"));
-        assert!(START_PLAN[0].describe().contains("full sandbox"));
-        assert!(START_PLAN[1].describe().contains("Low integrity"));
+        assert!(
+            START_PLAN[0]
+                .describe()
+                .contains("in an AppContainer and a job")
+        );
+        // Level 0 outside the container says what the helper tries, never
+        // that Low integrity is on: the probe may leave it off.
         assert!(START_PLAN[1].describe().contains("outside an AppContainer"));
+        assert!(START_PLAN[1].describe().contains("trying Low integrity"));
+        assert!(!START_PLAN[1].describe().contains("at Low integrity"));
         assert!(START_PLAN[2].describe().contains("privileges kept"));
         assert!(START_PLAN[3].describe().contains("job only"));
         let texts: Vec<&str> = START_PLAN.iter().map(|start| start.describe()).collect();

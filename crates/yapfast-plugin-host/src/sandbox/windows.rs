@@ -66,8 +66,9 @@ pub(super) struct JobState {
     pub ui_restrictions: u32,
 }
 
-/// `JOB_OBJECT_UILIMIT_ALL`: every UI restriction a job has.
-pub(super) const UI_ALL: u32 = 0x1ff;
+/// The eight classic UI restrictions the parent sets (its `UILIMIT_ALL`):
+/// Windows 10 refuses the newer IME and INJECTION bits.
+pub(super) const UI_ALL: u32 = 0xff;
 
 /// Turns the job's state into the report's lines: what is on, and a sentence
 /// for each wall that isn't.
@@ -253,8 +254,8 @@ mod live {
         JobObjectExtendedLimitInformation, QueryInformationJobObject,
     };
     use windows_sys::Win32::System::Threading::{
-        GetCurrentProcess, GetProcessMitigationPolicy, OpenProcessToken,
-        SetProcessMitigationPolicy, SetThreadToken,
+        GetCurrentProcess, GetCurrentThread, GetProcessMitigationPolicy, OpenProcessToken,
+        OpenThreadToken, SetProcessMitigationPolicy, SetThreadToken,
     };
 
     use super::super::{Paths, Report};
@@ -562,7 +563,7 @@ mod live {
             .map(|token| token_summary(token.0))
             .unwrap_or_else(|reason| reason);
         format!(
-            "error {} ({error}); token: {token}; file: {}",
+            "error {} ({error}); token acting: {token}; file: {}",
             error.raw_os_error().unwrap_or(0),
             file_security(path)
         )
@@ -668,6 +669,18 @@ mod live {
         if stores.is_empty() {
             return Probe::Readable;
         }
+        let stores = stores.to_vec();
+        probe_with(token, step, move || {
+            stores.iter().try_for_each(|store| store_readable(store))
+        })
+    }
+
+    /// Runs `read` on a thread acting as a copy of `token` with `step` on.
+    fn probe_with(
+        token: HANDLE,
+        step: Step,
+        read: impl FnOnce() -> Result<(), String> + Send + 'static,
+    ) -> Probe {
         let mut copy: HANDLE = std::ptr::null_mut();
         // SAFETY: a live token, no attributes, and a handle the call writes on
         // success; MAXIMUM_ALLOWED (0x02000000) asks for every right it may.
@@ -695,7 +708,6 @@ mod live {
         if let Err(reason) = applied {
             return Probe::Untried(format!("the step failed on the copy ({reason})"));
         }
-        let stores = stores.to_vec();
         let handle = copy.0 as usize;
         std::thread::spawn(move || {
             // SAFETY: a null thread pointer means the calling thread; the
@@ -706,7 +718,7 @@ mod live {
                     last_error()
                 ));
             }
-            match stores.iter().try_for_each(|store| store_readable(store)) {
+            match read() {
                 Ok(()) => Probe::Readable,
                 Err(reason) => Probe::Unreadable(reason),
             }
@@ -803,7 +815,18 @@ mod live {
 
     /// The helper's token to read only: what a helper already at Low can
     /// still open (reading isn't refused up, writing is).
+    /// The token the calling thread acts as, to read only: the thread's own
+    /// when it impersonates one (a probe's lowered copy), else the
+    /// process's. Reading isn't refused up, so a helper already at Low can
+    /// still open it.
     fn open_query_token() -> Result<Owned, String> {
+        let mut token: HANDLE = std::ptr::null_mut();
+        // SAFETY: the pseudo-handle of this thread; `token` is written on
+        // success. OpenAsSelf: the check is made as the process, so a thread
+        // acting as a Low copy may still read its own token.
+        if unsafe { OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, 1, &raw mut token) } != 0 {
+            return Ok(Owned(token));
+        }
         open_token_for(TOKEN_QUERY)
             .map_err(|error| format!("the helper's token could not be read ({error})"))
     }
@@ -1163,7 +1186,183 @@ mod live {
             };
             lines.push(format!("step.{name}={line}"));
         }
+        if let Ok(token) = &token {
+            isolate(token.0, store, &mut lines);
+        }
         lines
+    }
+
+    /// Which part of the store's security a Low token trips on: files made
+    /// now beside the store (no grant), with the AppContainer's grant, with
+    /// an ALL APPLICATION PACKAGES grant, and a copy of the canary made in
+    /// the store itself (its grant inherited), each read at Low. Everything
+    /// made here is deleted again.
+    fn isolate(token: HANDLE, store: &Path, lines: &mut Vec<String>) {
+        if let Some(data) = store.parent().and_then(Path::parent) {
+            lines.push(format!("data.security={}", file_security(data)));
+        }
+        lines.push(format!(
+            "low.list_store={}",
+            probe_with(token, Step::LowIntegrity, {
+                let store = store.to_path_buf();
+                move || {
+                    std::fs::read_dir(&store)
+                        .map(|_| ())
+                        .map_err(|error| format!("{}: {error}", store.display()))
+                }
+            })
+            .line()
+        ));
+        let Some(plugins) = store.parent() else {
+            return;
+        };
+        let folder = plugins.join(format!(".diag-{}", std::process::id()));
+        if let Err(error) = std::fs::create_dir(&folder) {
+            lines.push(format!("isolate=untried ({}: {error})", folder.display()));
+            return;
+        }
+        let in_store = store.join(format!(".diag-{}", std::process::id()));
+        let cases: [(&str, std::path::PathBuf, Option<&str>); 4] = [
+            ("plain", folder.join("plain.txt"), None),
+            ("package", folder.join("package.txt"), Some("package")),
+            (
+                "all_packages",
+                folder.join("all-packages.txt"),
+                Some("S-1-15-2-1"),
+            ),
+            ("in_store", in_store.clone(), None),
+        ];
+        for (name, path, grant) in cases {
+            if let Err(error) = std::fs::write(&path, b"yapfast diag\n") {
+                lines.push(format!("isolate.{name}=untried ({error})"));
+                continue;
+            }
+            if let Some(grant) = grant
+                && let Err(reason) = add_read_ace(&path, grant)
+            {
+                lines.push(format!("isolate.{name}=untried ({reason})"));
+                continue;
+            }
+            let read = probe_with(token, Step::LowIntegrity, {
+                let path = path.clone();
+                move || {
+                    std::fs::read(&path)
+                        .map(|_| ())
+                        .map_err(|error| format!("{}: {error}", path.display()))
+                }
+            });
+            lines.push(format!(
+                "isolate.{name}.low={} | {}",
+                read.line(),
+                file_security(&path)
+            ));
+        }
+        let _ = std::fs::remove_file(&in_store);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// Adds an ACE granting read to `who` on `path`: `package` is the
+    /// helper's AppContainer SID (derived from its name), anything else a SID
+    /// string.
+    fn add_read_ace(path: &Path, who: &str) -> Result<(), String> {
+        use windows_sys::Win32::Security::Authorization::{
+            EXPLICIT_ACCESS_W, GRANT_ACCESS, NO_MULTIPLE_TRUSTEE, SetEntriesInAclW,
+            SetNamedSecurityInfoW, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
+        };
+        use windows_sys::Win32::Security::{
+            ACL, DACL_SECURITY_INFORMATION, FreeSid, NO_INHERITANCE,
+        };
+        /// FILE_GENERIC_READ.
+        const READ: u32 = 0x0012_0089;
+        let mut sid: PSID = std::ptr::null_mut();
+        let from_profile = who == "package";
+        if from_profile {
+            let name = wide("Yapfast.PluginHelper");
+            // SAFETY: a NUL-terminated name and a SID the call allocates.
+            let made = unsafe {
+                windows_sys::Win32::Security::Isolation::DeriveAppContainerSidFromAppContainerName(
+                    name.as_ptr(),
+                    &raw mut sid,
+                )
+            };
+            if made < 0 || sid.is_null() {
+                return Err(format!(
+                    "the AppContainer SID could not be derived ({made:#x})"
+                ));
+            }
+        } else {
+            let text = wide(who);
+            // SAFETY: a NUL-terminated SID string; `sid` is LocalAlloc'd.
+            if unsafe { ConvertStringSidToSidW(text.as_ptr(), &raw mut sid) } == 0 {
+                return Err(format!("{who} could not be made ({})", last_error()));
+            }
+        }
+        let free = |sid: PSID| {
+            if from_profile {
+                // SAFETY: a SID the profile API allocated.
+                unsafe { FreeSid(sid) };
+            } else {
+                drop(Local(sid));
+            }
+        };
+        let name = wide_path(path);
+        let mut old: *mut ACL = std::ptr::null_mut();
+        let mut descriptor = std::ptr::null_mut();
+        // SAFETY: a NUL-terminated path; the descriptor is freed by `Local`.
+        let read = unsafe {
+            windows_sys::Win32::Security::Authorization::GetNamedSecurityInfoW(
+                name.as_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                &raw mut old,
+                std::ptr::null_mut(),
+                &raw mut descriptor,
+            )
+        };
+        let _descriptor = Local(descriptor);
+        if read != ERROR_SUCCESS {
+            free(sid);
+            return Err(format!("its ACL could not be read (error {read})"));
+        }
+        let entry = EXPLICIT_ACCESS_W {
+            grfAccessPermissions: READ,
+            grfAccessMode: GRANT_ACCESS,
+            grfInheritance: NO_INHERITANCE,
+            Trustee: TRUSTEE_W {
+                pMultipleTrustee: std::ptr::null_mut(),
+                MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE,
+                TrusteeForm: TRUSTEE_IS_SID,
+                TrusteeType: TRUSTEE_IS_UNKNOWN,
+                ptstrName: sid.cast(),
+            },
+        };
+        let mut new: *mut ACL = std::ptr::null_mut();
+        // SAFETY: one complete entry and the old ACL; the new one is freed by `Local`.
+        let merged = unsafe { SetEntriesInAclW(1, &raw const entry, old, &raw mut new) };
+        let new = Local(new.cast());
+        if merged != ERROR_SUCCESS {
+            free(sid);
+            return Err(format!("its ACL could not be extended (error {merged})"));
+        }
+        // SAFETY: a NUL-terminated path and a complete ACL.
+        let written = unsafe {
+            SetNamedSecurityInfoW(
+                name.as_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                new.0.cast::<ACL>().cast_const(),
+                std::ptr::null(),
+            )
+        };
+        free(sid);
+        if written != ERROR_SUCCESS {
+            return Err(format!("its ACL could not be written (error {written})"));
+        }
+        Ok(())
     }
 
     /// Sets every policy in [`MITIGATIONS`], naming each that took. One the

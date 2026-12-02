@@ -291,7 +291,8 @@ suspended, puts it in its walls, then resumes it:
 - A **job object** with `KILL_ON_JOB_CLOSE` (Yapfast's handle is the helper's
   lease; a Yapfast that crashes takes its helper with it), one active process,
   `DIE_ON_UNHANDLED_EXCEPTION` (no error dialog holding a dead helper open),
-  every UI restriction, and `JOB_MEMORY`: a commit limit of the plugin budget
+  the eight classic UI restrictions (Windows 10 refuses the newer IME and
+  injection bits, error 87), and `JOB_MEMORY`: a commit limit of the plugin budget
   plus 256 MiB for the helper's own code and runtime, moved when the budget
   setting changes. Past it an allocation fails and the helper aborts, which the
   parent treats as any crash (back off, restart, three in a minute and plugins
