@@ -778,7 +778,7 @@ pub fn capability(name: &str) -> (String, Tone) {
             Tone::Normal,
         ),
         "notifications.intercept" => (
-            "Sees your notifications about messages and can change them, keep them back or show them through Do Not Disturb",
+            "Sees your notifications about messages and can change them, add buttons to them, keep them back or show them through Do Not Disturb",
             Tone::Normal,
         ),
         "voice.read" => ("Sees your calls", Tone::Normal),

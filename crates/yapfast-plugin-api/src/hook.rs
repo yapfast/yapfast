@@ -257,6 +257,18 @@ pub struct NotificationPending {
     /// would play it, 0 to 100; none is as loud as they say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume: Option<u8>,
+    /// In an answer, buttons the notification shows after Yapfast's own Open,
+    /// as `notify.send`'s: at most [`NotifySend::BUTTONS`], their words up to
+    /// [`NotifySend::LABEL_CHARS`] characters. A press hands the answering
+    /// plugin `clicked { from: "notification", id }`, its gesture, and opens
+    /// no room; a click on the notification itself still opens its room, as
+    /// Yapfast's own does. Drawn where the system draws buttons (Linux);
+    /// Windows' toasts keep Open alone.
+    ///
+    /// [`NotifySend::BUTTONS`]: crate::call::NotifySend::BUTTONS
+    /// [`NotifySend::LABEL_CHARS`]: crate::call::NotifySend::LABEL_CHARS
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buttons: Vec<crate::call::NotifyButton>,
 }
 
 fn on() -> bool {

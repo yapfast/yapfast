@@ -2978,6 +2978,7 @@ mod tests {
                 id: "r1".into(),
                 room: Some("discord:@me:7".into()),
                 buttons: Vec::new(),
+                own: false,
             })
         );
 

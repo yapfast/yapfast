@@ -807,6 +807,7 @@ impl Application {
             show: !dnd,
             quiet: false,
             volume: None,
+            buttons: Vec::new(),
         };
         let alert = self.alert(notification);
         let pending = yapfast_plugin_api::hook::NotificationPending {
@@ -883,10 +884,28 @@ impl Application {
                     return Vec::new();
                 };
                 let (_, mut alert, dnd) = plugins.held_alerts.remove(place);
+                // A plugin's buttons after Open: their presses are its own,
+                // and a click on the notification opens its room as
+                // Yapfast's own does.
+                let shown = match shown {
+                    Shown::Buttons(changed, plugin, buttons) => {
+                        alert.plugin = Some(crate::chat::PluginAlert {
+                            plugin,
+                            click: true,
+                            id: String::new(),
+                            room: Some(alert.room.clone()),
+                            buttons,
+                            own: true,
+                        });
+                        Shown::Changed(changed)
+                    }
+                    shown => shown,
+                };
                 match shown {
                     Shown::AsIs if dnd => Vec::new(),
                     Shown::AsIs => vec![AppEffect::Notify(alert)],
                     Shown::Dropped => Vec::new(),
+                    Shown::Buttons(..) => Vec::new(),
                     Shown::Changed(changed) if !changed.show => Vec::new(),
                     // The words as the plugin answered them, an empty one
                     // blank (a plugin that hides who wrote it says nothing

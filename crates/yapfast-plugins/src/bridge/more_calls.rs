@@ -990,6 +990,13 @@ pub enum Shown {
     AsIs,
     /// As a plugin rewrote it, shown when its `show` says.
     Changed(Box<yapfast_plugin_api::hook::NotificationPending>),
+    /// As a plugin rewrote it, with that plugin's buttons after Open, checked
+    /// (id and words), whose presses reach that plugin.
+    Buttons(
+        Box<yapfast_plugin_api::hook::NotificationPending>,
+        String,
+        Vec<(String, String)>,
+    ),
     /// Not at all.
     Dropped,
 }

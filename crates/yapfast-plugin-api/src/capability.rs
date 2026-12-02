@@ -471,7 +471,7 @@ impl Capability {
                 "Adds and removes friends, answers friend requests and makes friend invites"
             }
             Capability::NotificationsIntercept => {
-                "Sees your notifications about messages and can change them, keep them back or show them through Do Not Disturb"
+                "Sees your notifications about messages and can change them, add buttons to them, keep them back or show them through Do Not Disturb"
             }
             Capability::StartupOpen => {
                 "Opens a conversation or page of its choice when Yapfast starts"

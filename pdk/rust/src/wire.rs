@@ -835,6 +835,11 @@ pub struct NotificationPending {
     /// none is as loud as they say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume: Option<u8>,
+    /// In an answer, up to 3 buttons after Open (words up to 32 characters):
+    /// a press hands this plugin `clicked { from: "notification", id }`, and
+    /// opens no room. Linux draws them; Windows keeps Open alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buttons: Vec<crate::ui::NotifyButton>,
 }
 
 /// A link on its way to the leaving dialog. Answer with the same `url` and an

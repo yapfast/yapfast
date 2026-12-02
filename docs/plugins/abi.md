@@ -397,9 +397,16 @@ notification as it should be (its `title` and `body` as they should read, an
 empty one blank; `avatar`: `false` leaves the author's picture out; `show`:
 `false` keeps it from showing, `true` shows it through Do Not Disturb, `quiet`: `true`
 shows it without its sound, and `volume`, 0 to 100, plays its sound at that
-percent of how loud the settings would, as NotificationVolume does), or
+percent of how loud the settings would, as NotificationVolume does; and
+`buttons`, up to 3 `{ id, label }` after Yapfast's own Open, checked as
+`notify.send`'s are, their words up to 32 characters), or
 `block` to keep it from showing. A chain that
-runs late shows it as Yapfast would.
+runs late shows it as Yapfast would. A button's press hands the plugin whose
+answer added it `clicked { from: "notification", id }`, its gesture, and opens
+no room; a click on the notification itself still opens its room, as Yapfast's
+own does. Buttons that fail the check are left off and the rest of the answer
+stands. Linux's notifications draw them as actions; Windows' toasts keep Open
+alone.
 
 A reply's draft says `reply_ping`, whether it pings the person it replies to
 as the reply bar's switch has it, and a `changed` draft sets it either way,
