@@ -122,7 +122,7 @@ recording. Each change is kept at once in
   there; its Display Name Styles is Appearance's Show name styles.
 - Language & Time offers a language and a time format. System language picks the first
   supported desktop language at startup, matching regional tags to their
-  base language (for example, `de-AT` to `de`). If no supported language is
+  base language. If no supported language is
   available, Yapfast uses English. An explicit choice is saved as a
   language tag in `layout.json`. Translated text updates immediately,
   including Settings navigation, labels and hints in the conversation
@@ -170,8 +170,8 @@ recording. Each change is kept at once in
   English text lives in the view code, for example
   `tr!(self.cx.i18n, "Interface language")`. Use `tr_mark!` for a source
   string stored in a constant and translate it through `Ctx::i18n` when
-  displaying it. The Russian and German catalogs live in
-  `assets/i18n/ru-RU.po` and `assets/i18n/de-DE.po`. Missing,
+  displaying it. Language catalogs live in
+  `assets/i18n/`. Missing,
   empty and fuzzy entries display the English source string.
 
   Extract a fresh template with a version of GNU gettext that supports
@@ -187,7 +187,7 @@ recording. Each change is kept at once in
 
   Default shortcut labels and descriptions come from
   `assets/keybinds/default.json`. When these strings change, update their
-  entries in both catalogs as well.
+  entries in the language catalogs as well.
 
 - Appearance (`appearance.rs`): each theme as a small window in its own
   colours, as many 150 px or wider across as fit, grouped by family with

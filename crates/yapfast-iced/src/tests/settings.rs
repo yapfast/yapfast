@@ -38,85 +38,45 @@ fn stored(folder: &tempfile::TempDir) -> serde_json::Value {
 
 #[test]
 fn interface_language_changes_live_and_survives_restart() {
-    let (mut app, folder) = preview();
-    open(&mut app, Section::LanguageTime);
-    assert!(shows(&app, "Interface language"));
-    interact(&mut app, |ui| {
-        ui.click("System language").expect("language dropdown");
-    });
-    interact(&mut app, |ui| {
-        ui.click("Русский").expect("Russian language option");
-    });
-    assert!(shows(&app, "Язык интерфейса"));
-    assert_eq!(stored(&folder)["language"], "ru");
+    for language in crate::i18n::LANGUAGES {
+        let (mut app, folder) = preview();
+        let locale = crate::i18n::I18n::new(Some(language.tag));
+        let label = locale.text("Interface language");
+        open(&mut app, Section::LanguageTime);
+        interact(&mut app, |ui| {
+            ui.click("System language").expect("language dropdown");
+        });
+        interact(&mut app, |ui| {
+            ui.click(language.name).expect("language option");
+        });
+        assert!(shows(&app, label));
+        assert_eq!(stored(&folder)["language"], language.tag);
 
-    open(&mut app, Section::Advanced);
-    assert!(shows(&app, "Расширенные"));
-    let _ = app.update(crate::app::settings(Event::Search("язык".into())));
-    assert!(shows(&app, "Язык и время"));
-    assert!(!shows(&app, "Appearance"));
-    interact(&mut app, |ui| {
-        ui.click("Язык и время").expect("translated section");
-    });
-    assert!(shows(&app, "Язык интерфейса"));
+        open(&mut app, Section::Advanced);
+        assert!(shows(&app, locale.text("Advanced")));
+        let section = locale.text("Language & Time");
+        let query = section.split_whitespace().next().unwrap().to_lowercase();
+        let _ = app.update(crate::app::settings(Event::Search(query)));
+        assert!(shows(&app, section));
+        assert!(!shows(&app, locale.text("Appearance")));
+        interact(&mut app, |ui| {
+            ui.click(section).expect("translated section");
+        });
+        assert!(shows(&app, label));
 
-    let mut app = start(&folder, true);
-    open(&mut app, Section::LanguageTime);
-    assert!(shows(&app, "Язык интерфейса"));
-    interact(&mut app, |ui| {
-        ui.click("Русский").expect("current language");
-    });
-    interact(&mut app, |ui| {
-        ui.click("Deutsch").expect("German language option");
-    });
-    assert!(shows(&app, "Sprache der Benutzeroberfläche"));
-    assert_eq!(stored(&folder)["language"], "de");
-
-    interact(&mut app, |ui| {
-        ui.click("Deutsch").expect("current language");
-    });
-    interact(&mut app, |ui| {
-        ui.click("Systemsprache").expect("system language option");
-    });
-    assert!(app.layout.prefs.language.is_none());
-    assert!(stored(&folder)["language"].is_null());
-}
-
-#[test]
-fn russian_settings_render_translations_for_the_reported_pages() {
-    let (mut app, _folder) = preview();
-    app.i18n.select(Some("ru"));
-    change(&mut app, |state| {
-        state.discord_linked = true;
-        state.storage = Some("The Discord token is stored in the OS credential store.");
-    });
-    for (section, label) in [
-        (
-            Section::Account,
-            "Токен Discord хранится в системном хранилище учётных данных.",
-        ),
-        (Section::Sounds, "Настроить громкость каждого звука"),
-        (Section::Appearance, "Использовать системный заголовок окна"),
-        (Section::Discord, "Показывать недоступные каналы"),
-        (Section::Games, "Имя исполняемого файла или полный путь"),
-        (Section::Themes, "Тем пока нет"),
-        (
-            Section::Advanced,
-            "Повышенное качество предпросмотра трансляции",
-        ),
-        (Section::About, "Устанавливать обновления автоматически"),
-    ] {
-        open(&mut app, section);
-        assert!(shows(&app, label), "{section:?}: {label}");
+        let mut app = start(&folder, true);
+        open(&mut app, Section::LanguageTime);
+        assert!(shows(&app, label));
+        interact(&mut app, |ui| {
+            ui.click(language.name).expect("current language");
+        });
+        interact(&mut app, |ui| {
+            ui.click(locale.text("System language"))
+                .expect("system language option");
+        });
+        assert!(app.layout.prefs.language.is_none());
+        assert!(stored(&folder)["language"].is_null());
     }
-    open(&mut app, Section::Sounds);
-    interact(&mut app, |ui| {
-        ui.click("Пользовательский набор звуков")
-            .expect("custom sound switch");
-    });
-    assert!(shows(&app, "Входящий звонок"));
-    assert!(shows(&app, "Участник завершает трансляцию"));
-    assert!(shows(&app, "По умолчанию"));
 }
 
 #[test]

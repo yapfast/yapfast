@@ -898,10 +898,13 @@ mod tests {
         assert_eq!(cards[0].doing, "Dota 2");
         assert!(cards[0].rows.iter().any(|row| row.detail == "2 People"));
         assert_eq!(cards[3].doing, "Listening to Spotify");
-        let russian = crate::i18n::I18n::new(Some("ru"));
-        assert_eq!(super::cards(&state, &russian)[3].doing, "Слушает Spotify");
-        let german = crate::i18n::I18n::new(Some("de"));
-        assert_eq!(super::cards(&state, &german)[3].doing, "Hört Spotify");
+        for language in crate::i18n::LANGUAGES {
+            let locale = crate::i18n::I18n::new(Some(language.tag));
+            let expected = locale
+                .text("Listening to {name}")
+                .replace("{name}", "Spotify");
+            assert_eq!(super::cards(&state, &locale)[3].doing, expected);
+        }
     }
 
     #[test]

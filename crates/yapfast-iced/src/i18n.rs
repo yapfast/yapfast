@@ -27,26 +27,12 @@ pub struct Language {
     source: Option<&'static str>,
 }
 
-macro_rules! language {
-    ($tag:literal, $name:literal, $file:literal) => {
-        Language {
-            tag: $tag,
-            name: $name,
-            source: Some(include_str!(concat!("../../../assets/i18n/", $file))),
-        }
-    };
-}
-
 const ENGLISH: Language = Language {
     tag: "en",
     name: "English",
     source: None,
 };
-pub static LANGUAGES: &[Language] = &[
-    ENGLISH,
-    language!("ru", "Русский", "ru-RU.po"),
-    language!("de", "Deutsch", "de-DE.po"),
-];
+pub static LANGUAGES: &[Language] = &[ENGLISH];
 
 /// The dropdown's first choice follows the system.
 pub fn choice(preferred: Option<&str>) -> usize {
@@ -141,11 +127,16 @@ mod tests {
 
     #[test]
     fn interface_language_follows_supported_system_preferences_by_default() {
-        assert_eq!(system_language(["de-AT", "en-US"]).tag, "de");
-        assert_eq!(system_language(["es-ES", "ru-RU"]).tag, "ru");
+        for language in LANGUAGES {
+            let regional = format!("{}-GB", language.tag);
+            assert_eq!(
+                system_language(["invalid!", &regional, "en-US"]).tag,
+                language.tag
+            );
+            assert_eq!(explicit(&regional).tag, language.tag);
+        }
         assert_eq!(system_language(["invalid!", "es-ES"]).tag, "en");
         assert_eq!(system_language([] as [&str; 0]).tag, "en");
-        assert_eq!(explicit("ru").tag, "ru");
         assert_eq!(explicit("es-ES").tag, "en");
     }
 
