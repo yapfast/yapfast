@@ -18,6 +18,7 @@ mod ownership;
 pub(crate) mod people;
 mod profile;
 pub(crate) mod roles;
+mod soundboard;
 
 use std::path::PathBuf;
 
@@ -29,7 +30,7 @@ use yapfast_core::{
     application::{
         Action, AppState, AuditInput, BanInput, EmojiInput, InviteInput, MemberInput,
         OwnershipInput, RoleInput, ServerSettings, SettingsChoice, SettingsPage, SettingsText,
-        SettingsToggle, StickerInput,
+        SettingsToggle, SoundInput, StickerInput,
     },
     chat::{ServerPicture, SettingsSection},
 };
@@ -111,6 +112,8 @@ pub enum Event {
     Audit(AuditInput),
     Emoji(EmojiInput),
     Sticker(StickerInput),
+    Soundboard(SoundInput),
+    PickSound,
     ExpressionLocal(expressions::Event),
     Ownership(OwnershipInput),
 }
@@ -187,6 +190,7 @@ impl Screen {
                 urls.extend(expressions::emoji_pictures(page, &self.expressions, height));
             }
             Some(SettingsPage::Stickers(page)) => urls.extend(expressions::sticker_pictures(page)),
+            Some(SettingsPage::Soundboard(page)) => urls.extend(soundboard::pictures(page)),
             _ => {}
         }
         if let Some(ownership) = &core.ownership {
@@ -262,6 +266,8 @@ impl Screen {
             }
             Event::Emoji(input) => Action::Emoji(input),
             Event::Sticker(input) => Action::Stickers(input),
+            Event::Soundboard(input) => Action::Soundboard(input),
+            Event::PickSound => return pick_sound(cx.i18n),
             Event::ExpressionLocal(event) => return self.expressions_local(event, cx),
             Event::Ownership(input) => Action::Ownership(input),
         };
@@ -334,6 +340,9 @@ fn dialog_cancel(core: Option<&ServerSettings>) -> Option<Event> {
         SettingsPage::Stickers(page) if page.draft.is_some() => {
             Some(Event::Sticker(StickerInput::Cancel))
         }
+        SettingsPage::Soundboard(page) if page.confirm.is_some() || page.draft.is_some() => {
+            Some(Event::Soundboard(SoundInput::Cancel))
+        }
         _ => None,
     }
 }
@@ -379,6 +388,7 @@ impl<'a> View<'a> {
                 SettingsPage::Invites(page) => (self.invites_page(core, page, screen), true),
                 SettingsPage::Emoji(page) => (self.emoji_page(core, page, screen), true),
                 SettingsPage::Stickers(page) => (self.stickers_page(core, page), false),
+                SettingsPage::Soundboard(page) => (self.soundboard_page(core, page), false),
             };
             fill = fills;
             page = page.push(view);
@@ -431,6 +441,7 @@ impl<'a> View<'a> {
             Some(SettingsPage::Invites(page)) => dialogs.extend(self.security_dialog(page, screen)),
             Some(SettingsPage::Emoji(page)) => dialogs.extend(self.emoji_dialog(page)),
             Some(SettingsPage::Stickers(page)) => dialogs.extend(self.sticker_dialog(core, page)),
+            Some(SettingsPage::Soundboard(page)) => dialogs.extend(self.soundboard_dialog(page)),
             _ => {}
         }
         if let Some(ownership) = &core.ownership {
@@ -457,9 +468,9 @@ impl<'a> View<'a> {
         let mut group = "";
         for section in app.settings_sections(&core.server) {
             let heading = match section {
-                SettingsSection::Emoji | SettingsSection::Stickers => {
-                    crate::i18n::tr!(self.cx.i18n, "EXPRESSION")
-                }
+                SettingsSection::Emoji
+                | SettingsSection::Stickers
+                | SettingsSection::Soundboard => crate::i18n::tr!(self.cx.i18n, "EXPRESSION"),
                 SettingsSection::Members | SettingsSection::Roles | SettingsSection::Invites => {
                     crate::i18n::tr!(self.cx.i18n, "PEOPLE")
                 }
@@ -527,7 +538,27 @@ fn section_look(section: SettingsSection) -> (&'static str, Icon) {
         SettingsSection::Bans => (crate::i18n::tr_mark!("Bans"), Icon::Gavel),
         SettingsSection::Emoji => (crate::i18n::tr_mark!("Emoji"), Icon::Smile),
         SettingsSection::Stickers => (crate::i18n::tr_mark!("Stickers"), Icon::StickyNote),
+        SettingsSection::Soundboard => (crate::i18n::tr_mark!("Soundboard"), Icon::Soundboard),
     }
+}
+
+/// The system's file dialog for a soundboard sound (MP3 or OGG).
+fn pick_sound(i18n: &crate::i18n::I18n) -> Task<Message> {
+    let title = crate::i18n::tr!(i18n, "Upload Sound").to_owned();
+    Task::perform(
+        async move {
+            rfd::AsyncFileDialog::new()
+                .set_title(title)
+                .add_filter("Audio", &["mp3", "ogg"][..])
+                .pick_file()
+                .await
+                .map(|file| file.path().to_owned())
+        },
+        move |path| match path {
+            Some(path) => message(Event::Soundboard(SoundInput::PickFile(path))),
+            None => Message::Nothing,
+        },
+    )
 }
 
 /// The system's file dialog for one of the server's pictures.

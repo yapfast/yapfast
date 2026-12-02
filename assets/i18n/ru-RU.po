@@ -4848,3 +4848,105 @@ msgstr "A или +"
 
 msgid "U or Alt + Enter"
 msgstr "U или Alt + Enter"
+
+msgid "Customize"
+msgstr "Настроить"
+
+msgid "Privacy settings"
+msgstr "Настройки конфиденциальности"
+
+msgid "Soundboard"
+msgstr "Звуковая панель"
+
+msgid "Loading server onboarding..."
+msgstr "Загрузка настройки сервера…"
+
+msgid "Nothing to complete right now."
+msgstr "Пока ничего заполнять не нужно."
+
+msgid "Question {current} of {total}"
+msgstr "Вопрос {current} из {total}"
+
+msgid "Required. Choose one."
+msgstr "Обязательно. Выберите один вариант."
+
+msgid "Required. Choose at least one."
+msgstr "Обязательно. Выберите хотя бы один вариант."
+
+msgid "Choose one."
+msgstr "Выберите один вариант."
+
+msgid "Choose all that apply."
+msgstr "Выберите все подходящие варианты."
+
+msgid "Finish"
+msgstr "Завершить"
+
+msgid "Skip"
+msgstr "Пропустить"
+
+msgid "Before you can talk here..."
+msgstr "Прежде чем вы сможете здесь общаться…"
+
+msgid "I have read and agree to the rules"
+msgstr "Я прочитал правила и соглашаюсь с ними"
+
+msgid "Write your answer..."
+msgstr "Введите ответ…"
+
+msgid "Submitting..."
+msgstr "Отправка…"
+
+msgid "Submit"
+msgstr "Отправить"
+
+msgid "You must complete a few more steps before you can talk in this server."
+msgstr "Выполните ещё несколько шагов, чтобы общаться на этом сервере."
+
+msgid "Complete"
+msgstr "Завершить"
+
+msgid "Finish this server's onboarding questions to customize your channels and roles."
+msgstr "Ответьте на вопросы сервера, чтобы настроить каналы и роли."
+
+msgid "Start"
+msgstr "Начать"
+
+msgid "Upload Sound"
+msgstr "Загрузить звук"
+
+msgid "No Sounds"
+msgstr "Нет звуков"
+
+msgid "Get the party started by uploading a sound"
+msgstr "Загрузите первый звук"
+
+msgid "Unavailable"
+msgstr "Недоступно"
+
+msgid "Edit Sound"
+msgstr "Изменить звук"
+
+msgid "Upload a Sound"
+msgstr "Загрузить звук"
+
+msgid "Reading audio file..."
+msgstr "Чтение аудиофайла…"
+
+msgid "SOUND NAME"
+msgstr "НАЗВАНИЕ ЗВУКА"
+
+msgid "SOUND VOLUME"
+msgstr "ГРОМКОСТЬ ЗВУКА"
+
+msgid "Optional emoji"
+msgstr "Эмодзи (необязательно)"
+
+msgid "Delete '{name}'"
+msgstr "Удалить «{name}»"
+
+msgid "Are you sure you want to delete {name}? This action cannot be undone."
+msgstr "Удалить «{name}»? Это действие нельзя отменить."
+
+msgid "⚡ {days}x Streak"
+msgstr "⚡ Серия ×{days}"

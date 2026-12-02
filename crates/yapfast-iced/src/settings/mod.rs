@@ -154,7 +154,7 @@ impl Section {
             Section::Discord => Icon::Discord,
             Section::Sounds => Icon::Volume,
             Section::Advanced => Icon::Settings,
-            Section::LanguageTime => Icon::Clock,
+            Section::LanguageTime => Icon::Languages,
             Section::Appearance => Icon::Palette,
             Section::Themes => Icon::Brush,
             Section::Games => Icon::Play,

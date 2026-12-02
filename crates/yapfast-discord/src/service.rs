@@ -78,6 +78,9 @@ pub struct VoiceMember {
     /// This account, in the call on another client, such as Discord's app
     /// on a phone, rather than on this gateway session.
     pub elsewhere: bool,
+    /// When this session saw them join the channel, in Unix seconds; none
+    /// for those already there when it started.
+    pub joined: Option<u64>,
     /// The display name style they draw their name with in the call's
     /// server, or everywhere, and the server tag they wear by it, as their
     /// member row has them: voice states carry neither.
@@ -446,6 +449,9 @@ pub struct Snapshot {
     /// READY sends it again.
     #[serde(skip)]
     pub status_settings: Option<Arc<[u8]>>,
+    /// Per-server privacy restriction lists from `PreloadedUserSettings.privacy`.
+    #[serde(default)]
+    pub privacy: Arc<settings::PrivacySettings>,
     /// The game this account shows it plays now.
     #[serde(skip)]
     pub playing: Option<Arc<crate::own_activity::Playing>>,
@@ -755,6 +761,8 @@ enum Request {
         thread: Option<Value>,
         beside: bool,
     },
+    /// Who the voice server says is connected to this account's call.
+    Heard(Option<tracker::Heard>),
     /// The thread shown beside the channel on screen, or none.
     Beside {
         guild: String,
@@ -1094,6 +1102,7 @@ impl Discord {
                 inactive: None,
                 viewing: None,
                 beside: None,
+                heard: None,
             },
         ));
         let kept_commands = commands::Kept::watching(live.subscribe());
@@ -2418,6 +2427,68 @@ impl Discord {
         self.api.delete_sticker(guild, sticker).await
     }
 
+    pub async fn guild_soundboard_sounds(
+        &self,
+        guild: &str,
+    ) -> Result<Vec<server_settings::GuildSoundboardSound>> {
+        let sounds = self.api.guild_soundboard_sounds(guild).await?;
+        let items = sounds["items"]
+            .as_array()
+            .or_else(|| sounds.as_array())
+            .into_iter()
+            .flatten();
+        Ok(items
+            .filter_map(server_settings::parse_soundboard_sound)
+            .collect())
+    }
+
+    pub async fn create_soundboard_sound(
+        &self,
+        guild: &str,
+        name: &str,
+        sound_data_uri: &str,
+        volume: f32,
+        emoji_name: Option<&str>,
+    ) -> Result<()> {
+        let mut body = serde_json::json!({
+            "name": name,
+            "sound": sound_data_uri,
+            "volume": volume,
+        });
+        if let Some(emoji) = emoji_name.filter(|s| !s.is_empty()) {
+            body["emoji_name"] = serde_json::json!(emoji);
+        }
+        self.api
+            .create_soundboard_sound(guild, &body)
+            .await
+            .map(drop)
+    }
+
+    pub async fn edit_soundboard_sound(
+        &self,
+        guild: &str,
+        sound: &str,
+        name: &str,
+        volume: f32,
+        emoji_id: Option<&str>,
+        emoji_name: Option<&str>,
+    ) -> Result<()> {
+        let body = serde_json::json!({
+            "name": name,
+            "volume": volume,
+            "emoji_id": emoji_id,
+            "emoji_name": emoji_name,
+        });
+        self.api
+            .edit_soundboard_sound(guild, sound, &body)
+            .await
+            .map(drop)
+    }
+
+    pub async fn delete_soundboard_sound(&self, guild: &str, sound: &str) -> Result<()> {
+        self.api.delete_soundboard_sound(guild, sound).await
+    }
+
     /// Pauses invites and DMs for `hours`, or resumes them; gives back when
     /// each pause ends, in Unix seconds.
     pub async fn pause_server(
@@ -3496,6 +3567,45 @@ impl Discord {
         self.api.redeem_gift_code(code, channel).await.map(drop)
     }
 
+    /// A server's onboarding prompts and options.
+    pub async fn guild_onboarding(&self, guild: &str) -> Result<crate::onboarding::Onboarding> {
+        let answer = self.api.guild_onboarding(guild).await?;
+        Ok(crate::onboarding::Onboarding::parse(&answer))
+    }
+
+    /// Submits this account's onboarding answers for `guild`.
+    pub async fn submit_onboarding(
+        &self,
+        guild: &str,
+        responses: &[String],
+        prompts_seen: &std::collections::HashMap<String, u64>,
+        responses_seen: &std::collections::HashMap<String, u64>,
+        update: bool,
+    ) -> Result<()> {
+        let body = crate::onboarding::responses_body(responses, prompts_seen, responses_seen);
+        self.api.submit_onboarding(guild, update, &body).await
+    }
+
+    /// A server's membership verification form (rules / questions).
+    pub async fn member_verification(
+        &self,
+        guild: &str,
+    ) -> Result<crate::onboarding::VerificationForm> {
+        let answer = self.api.member_verification(guild).await?;
+        Ok(crate::onboarding::VerificationForm::parse(&answer))
+    }
+
+    /// Submits this account's completed membership verification form for `guild`.
+    pub async fn submit_member_verification(
+        &self,
+        guild: &str,
+        version: Option<&str>,
+        fields: &[crate::onboarding::VerificationField],
+    ) -> Result<()> {
+        let body = crate::onboarding::verification_body(version, fields);
+        self.api.submit_member_verification(guild, &body).await
+    }
+
     /// What authorizing the application `request` names would do; see
     /// [`Api::oauth_preview`].
     pub async fn oauth_preview(&self, request: &oauth::Request) -> Result<oauth::Preview> {
@@ -3739,19 +3849,25 @@ impl Discord {
     /// A page of a server channel's threads, as its list of threads shows
     /// them: the archived ones, [`api::THREAD_PAGE`] from the `offset`th,
     /// those with the newest messages first; or with a `name`, the active
-    /// and archived ones Discord finds by it. Their owners' names are
-    /// learnt, waiting a while for them. Discord indexes a channel the
+    /// and archived ones Discord finds by it. In a forum, `tags` keeps the
+    /// posts with some of them, or all with `match_all`. Their owners' names
+    /// are learnt, waiting a while for them. Discord indexes a channel the
     /// first time it's searched, and asks to be asked again until it has.
     pub async fn threads(
         &self,
         guild: &str,
         channel: &str,
         name: Option<&str>,
+        tags: &[String],
+        match_all: bool,
         offset: u32,
     ) -> Result<ThreadPage> {
         let mut waited = Duration::ZERO;
         loop {
-            let answer = self.api.search_threads(channel, name, offset).await?;
+            let answer = self
+                .api
+                .search_threads(channel, name, tags, match_all, offset)
+                .await?;
             if let Some(found) = answer["threads"].as_array() {
                 return Ok(self.thread_page(guild, &answer, found).await);
             }
@@ -4456,6 +4572,19 @@ impl Discord {
             .map_err(|_| anyhow!("Discord disconnected while joining voice."))?
     }
 
+    /// Who the voice server of this account's call in `channel` of `guild`
+    /// says is connected, by Discord user id, as [`crate::voice::Call::connected`]
+    /// gives them; none once the call ends. The gateway's voice states may
+    /// miss some, who snapshots then list in that channel too.
+    pub fn heard_in_call(&self, guild: &str, channel: &str, users: &[u64]) {
+        let heard = (!users.is_empty()).then(|| tracker::Heard {
+            guild: guild.to_owned(),
+            channel: channel.to_owned(),
+            users: users.iter().map(u64::to_string).collect(),
+        });
+        let _ = self.requests.send(Request::Heard(heard));
+    }
+
     pub fn leave(&self, guild: &str) {
         let _ = self.requests.send(Request::Leave {
             guild: guild.into(),
@@ -4581,6 +4710,21 @@ impl Discord {
         let current = self.api.user_settings().await?;
         self.api
             .set_user_settings(&soundboard::write_volume(&current, volume))
+            .await
+    }
+
+    /// Sets a server's privacy switches (DMs, message requests, activity
+    /// status, activity joining) in `PreloadedUserSettings.privacy`.
+    pub async fn set_server_privacy(
+        &self,
+        guild: &str,
+        privacy: settings::ServerPrivacy,
+    ) -> Result<()> {
+        let current = self.api.user_settings().await?;
+        let raw = settings::privacy_field(&current).unwrap_or_default();
+        let next = settings::write_server_privacy(&raw, guild, privacy);
+        self.api
+            .set_user_settings(&settings::encode_privacy(&next))
             .await
     }
 

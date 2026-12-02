@@ -387,8 +387,13 @@ fn a_channels_threads_list_as_discords_client_lists_them() {
     // Opening it asks for the first page of archived threads, and only that.
     assert!(matches!(
         app.dispatch(Action::ShowThreads(true)).as_slice(),
-        [Effect::Backend(Command::Discord(DiscordCommand::Threads { room, query: None, offset: 0 }))]
-            if *room == general
+        [Effect::Backend(Command::Discord(DiscordCommand::Threads {
+            room,
+            query: None,
+            tags,
+            match_all: false,
+            offset: 0,
+        }))] if *room == general && tags.is_empty()
     ));
     let rooms = |threads: &[ListedThread]| {
         threads
@@ -417,6 +422,7 @@ fn a_channels_threads_list_as_discords_client_lists_them() {
     app.apply(Event::Threads {
         room: general.clone(),
         query: None,
+        tags: vec![],
         offset: 0,
         result: Ok((vec![listed("40", 250), listed("41", 150)], true)),
         starters: vec![],
@@ -443,6 +449,7 @@ fn a_channels_threads_list_as_discords_client_lists_them() {
     app.apply(Event::Threads {
         room: general.clone(),
         query: None,
+        tags: vec![],
         offset: 25,
         result: Ok((vec![listed("42", 100)], false)),
         starters: vec![],
@@ -462,6 +469,7 @@ fn a_channels_threads_list_as_discords_client_lists_them() {
     app.apply(Event::Threads {
         room: general.clone(),
         query: Some("book".into()),
+        tags: vec![],
         offset: 0,
         result: Ok((vec![listed("31", 310)], false)),
         starters: vec![],
@@ -515,7 +523,7 @@ fn a_thread_starts_from_discords_new_thread_form() {
         let mut server = ready::server(&serde_json::json!({
             "id": "10", "owner_id": "99", "properties": {"name": "Test"},
             "roles": [{"id": "10", "name": "@everyone", "position": 0, "permissions": bits(
-                permission::VIEW_CHANNEL | permission::SEND_MESSAGES
+                permission::VIEW_CHANNEL | permission::SEND_MESSAGES | permission::ATTACH_FILES
                     | permission::READ_MESSAGE_HISTORY | permission::SEND_MESSAGES_IN_THREADS
                     | permission::CREATE_PUBLIC_THREADS | permission::CREATE_PRIVATE_THREADS)}],
             "channels": [
@@ -837,8 +845,13 @@ fn a_forum_shows_its_posts_as_discords_client_does() {
     )));
     assert!(effects.iter().any(|effect| matches!(
         effect,
-        Effect::Backend(Command::Discord(DiscordCommand::Threads { room, query: None, offset: 0 }))
-            if *room == ideas
+        Effect::Backend(Command::Discord(DiscordCommand::Threads {
+            room,
+            query: None,
+            tags,
+            match_all: false,
+            offset: 0,
+        })) if *room == ideas && tags.is_empty()
     )));
     let asked: Vec<_> = effects
         .iter()
@@ -894,6 +907,7 @@ fn a_forum_shows_its_posts_as_discords_client_does() {
     app.apply(Event::Threads {
         room: ideas.clone(),
         query: None,
+        tags: vec![],
         offset: 0,
         result: Ok((
             vec![ListedThread {
@@ -934,6 +948,7 @@ fn a_forum_shows_its_posts_as_discords_client_does() {
     app.apply(Event::Threads {
         room: ideas,
         query: Some("Joined".into()),
+        tags: vec![],
         offset: 0,
         result: Ok((
             vec![ListedThread {
@@ -981,7 +996,7 @@ fn a_forum_post_needs_a_title_a_message_and_a_tag_the_forum_requires() {
     let server = ready::server(&serde_json::json!({
         "id": "10", "owner_id": "99", "properties": {"name": "Test"},
         "roles": [{"id": "10", "name": "@everyone", "position": 0, "permissions": (
-            permission::VIEW_CHANNEL | permission::SEND_MESSAGES
+            permission::VIEW_CHANNEL | permission::SEND_MESSAGES | permission::ATTACH_FILES
                 | permission::READ_MESSAGE_HISTORY).to_string()}],
         "channels": [
             {"id": "11", "type": 0, "name": "general", "position": 0},
@@ -1095,4 +1110,122 @@ fn a_forum_post_needs_a_title_a_message_and_a_tag_the_forum_requires() {
     app.dispatch(Action::Stage(vec![crash]));
     assert!(app.state.new_post().is_some());
     assert_eq!(app.state.staged().len(), 1);
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn a_forum_sorts_filters_by_tag_and_switches_to_gallery() {
+    use yapfast_discord::{
+        ready::{self, permission},
+        service::{Snapshot, Status},
+    };
+    let bits = |bits: u64| bits.to_string();
+    let post = |id: &str, name: &str, last: &str, flags: u64, tags: &[&str]| {
+        serde_json::json!({
+            "id": id, "type": 11, "name": name, "parent_id": "15", "guild_id": "10",
+            "last_message_id": last, "flags": flags, "applied_tags": tags, "message_count": 1,
+            "thread_metadata": {"archived": false, "locked": false},
+        })
+    };
+    let server = ready::server(&serde_json::json!({
+        "id": "10", "owner_id": "99", "properties": {"name": "Test"},
+        "roles": [{"id": "10", "name": "@everyone", "position": 0, "permissions": bits(
+            permission::VIEW_CHANNEL | permission::SEND_MESSAGES
+                | permission::READ_MESSAGE_HISTORY | permission::SEND_MESSAGES_IN_THREADS)}],
+        "channels": [
+            {"id": "15", "type": 15, "name": "ideas", "position": 0,
+             "default_forum_layout": 2,
+             "available_tags": [
+                 {"id": "7", "name": "Bug", "emoji_id": null, "emoji_name": "🐛"},
+                 {"id": "8", "name": "Idea", "emoji_id": null, "emoji_name": "💡"},
+             ]},
+            {"id": "16", "type": 16, "name": "gallery", "position": 1},
+        ],
+        "threads": [
+            post("40", "Pinned", "41", 2, &["7"]),
+            post("45", "OlderActive", "90", 0, &["7"]),
+            post("55", "NewerPost", "55", 0, &["7", "8"]),
+        ],
+    }))
+    .unwrap();
+    let mut app = Application::default();
+    app.apply(discord_event(Snapshot {
+        status: Status::Online,
+        user_id: Some("1".into()),
+        servers: vec![MarkedServer::from(server)],
+        ..Default::default()
+    }));
+    app.dispatch(Action::Navigate(Navigation::Server("discord:10".into())));
+    let ideas = "discord:10:15".to_owned();
+    app.dispatch(Action::SelectRoom(ideas.clone()));
+
+    // Default forum layout 2 opens in gallery mode, sorted by latest activity.
+    assert!(app.state.forum().unwrap().gallery);
+    let names = |app: &Application| {
+        app.forum_posts()
+            .unwrap()
+            .active
+            .into_iter()
+            .map(|post| post.thread.name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&app), ["Pinned", "OlderActive", "NewerPost"]);
+
+    // Sorting by when they were made puts NewerPost (id 55) ahead of
+    // OlderActive (id 45), without asking again: Discord's client asks for
+    // the older posts the same way and sorts them itself.
+    assert!(app.dispatch(Action::SetForumSort(true)).is_empty());
+    assert_eq!(names(&app), ["Pinned", "NewerPost", "OlderActive"]);
+
+    // A tag keeps the posts with it, and the older ones come again with it.
+    let asked = |effects: &[Effect], wanted: &[&str]| {
+        effects.iter().any(|effect| {
+            matches!(
+                effect,
+                Effect::Backend(Command::Discord(DiscordCommand::Threads {
+                    room,
+                    query: None,
+                    tags,
+                    match_all: false,
+                    offset: 0,
+                })) if *room == ideas && tags == wanted
+            )
+        })
+    };
+    let effects = app.dispatch(Action::ToggleForumTag("8".into()));
+    assert!(asked(&effects, &["8"]));
+    assert_eq!(names(&app), ["NewerPost"]);
+    // Two keep those with some of them, as the forum's tag setting says by
+    // default.
+    let effects = app.dispatch(Action::ToggleForumTag("7".into()));
+    assert!(asked(&effects, &["8", "7"]));
+    assert_eq!(names(&app), ["Pinned", "NewerPost", "OlderActive"]);
+    app.dispatch(Action::ToggleForumTag("7".into()));
+
+    // A search shows: a tag picked searches again, and the older posts come
+    // again too, for when the search is gone.
+    app.dispatch(Action::SearchPosts("Newer".into()));
+    let effects = app.dispatch(Action::ToggleForumTag("7".into()));
+    assert!(asked(&effects, &["8", "7"]));
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        Effect::Backend(Command::Discord(DiscordCommand::Threads { query: Some(query), .. }))
+            if query == "Newer"
+    )));
+    app.dispatch(Action::SearchPosts(String::new()));
+
+    // Clear shows every post again and asks for the older ones without tags.
+    let effects = app.dispatch(Action::ClearForumTags);
+    assert!(asked(&effects, &[]));
+    assert_eq!(names(&app), ["Pinned", "NewerPost", "OlderActive"]);
+
+    // A regular forum can switch between gallery and list view.
+    app.dispatch(Action::SetForumGallery(false));
+    assert!(!app.state.forum().unwrap().gallery);
+
+    // A media channel (type 16) opens in gallery layout and ignores list view.
+    app.dispatch(Action::SelectRoom("discord:10:16".into()));
+    assert!(app.state.forum().unwrap().gallery);
+    app.dispatch(Action::SetForumGallery(false));
+    assert!(app.state.forum().unwrap().gallery);
 }

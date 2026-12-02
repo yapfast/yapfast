@@ -11,7 +11,7 @@ use super::{
     *,
 };
 use crate::chat::{
-    EventPreview, GiftPreview, InvitePreview, JoinedServer, MemberChange, Muting,
+    self, EventPreview, GiftPreview, InvitePreview, JoinedServer, MemberChange, Muting,
     NotificationChange, NotifyLevel, OAuthGuild, OAuthPreview, RelationshipChange, SearchSort,
     Searched,
 };
@@ -755,6 +755,8 @@ pub(super) fn command(
     if let Command::Discord(DiscordCommand::Threads {
         room,
         query,
+        tags,
+        match_all,
         offset,
     }) = command
     {
@@ -766,7 +768,7 @@ pub(super) fn command(
                 tokio::spawn(async move {
                     let mut starters = vec![];
                     let result = match discord
-                        .threads(&guild, &channel, query.as_deref(), offset)
+                        .threads(&guild, &channel, query.as_deref(), &tags, match_all, offset)
                         .await
                     {
                         Ok(page) => {
@@ -802,6 +804,7 @@ pub(super) fn command(
                     let _ = events.send(Event::Threads {
                         room,
                         query,
+                        tags,
                         offset,
                         result,
                         starters,
@@ -812,6 +815,7 @@ pub(super) fn command(
                 let _ = events.send(Event::Threads {
                     room,
                     query,
+                    tags,
                     offset,
                     result: Err(discord.err().unwrap_or(NOT_DISCORD).into()),
                     starters: vec![],
@@ -1229,6 +1233,129 @@ pub(super) fn command(
         }
         return None;
     }
+    if let Command::Discord(DiscordCommand::LoadOnboarding {
+        server,
+        prompts,
+        verification,
+    }) = command
+    {
+        let guild = discord::parse_server(&server).map(str::to_owned);
+        match (discord, guild) {
+            (Ok(discord), Some(guild)) => {
+                let (discord, events) = (discord.clone(), events.clone());
+                tokio::spawn(async move {
+                    let result: Result<chat::OnboardingData, String> = async {
+                        let mut data = chat::OnboardingData::default();
+                        if prompts {
+                            let loaded = discord
+                                .guild_onboarding(&guild)
+                                .await
+                                .map_err(|error| format!("Couldn't load onboarding: {error}"))?;
+                            data.responses = loaded.responses;
+                            data.prompts = loaded
+                                .prompts
+                                .into_iter()
+                                .map(|prompt| chat::OnboardingPrompt {
+                                    id: prompt.id,
+                                    title: prompt.title,
+                                    single_select: prompt.single_select,
+                                    required: prompt.required,
+                                    in_onboarding: prompt.in_onboarding,
+                                    options: prompt
+                                        .options
+                                        .into_iter()
+                                        .map(|option| chat::OnboardingOption {
+                                            id: option.id,
+                                            title: option.title,
+                                            description: option.description,
+                                            emoji: option.emoji.as_ref().map(discord::shown_emoji),
+                                        })
+                                        .collect(),
+                                })
+                                .collect();
+                        }
+                        if verification {
+                            let form = discord
+                                .member_verification(&guild)
+                                .await
+                                .map_err(|error| format!("Couldn't load server rules: {error}"))?;
+                            data.verification = Some(to_chat_verification(form));
+                        }
+                        Ok(data)
+                    }
+                    .await;
+                    let _ = events.send(Event::OnboardingLoaded { server, result });
+                });
+            }
+            (discord, _) => {
+                let _ = events.send(Event::OnboardingLoaded {
+                    server,
+                    result: Err(discord.err().unwrap_or(NOT_DISCORD).into()),
+                });
+            }
+        }
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::SubmitOnboarding {
+        server,
+        onboarding,
+        verification,
+    }) = command
+    {
+        let guild = discord::parse_server(&server).map(str::to_owned);
+        match (discord, guild) {
+            (Ok(discord), Some(guild)) => {
+                let (discord, events) = (discord.clone(), events.clone());
+                tokio::spawn(async move {
+                    let result: Result<(), String> = async {
+                        if let Some(submission) = onboarding {
+                            let prompts_seen = submission.prompts_seen.into_iter().collect();
+                            let responses_seen = submission.responses_seen.into_iter().collect();
+                            discord
+                                .submit_onboarding(
+                                    &guild,
+                                    &submission.responses,
+                                    &prompts_seen,
+                                    &responses_seen,
+                                    submission.update,
+                                )
+                                .await
+                                .map_err(|error| {
+                                    format!("Couldn't save onboarding answers: {error}")
+                                })?;
+                        }
+                        if let Some(form) = verification {
+                            let fields: Vec<_> = form
+                                .fields
+                                .into_iter()
+                                .map(to_discord_verification_field)
+                                .collect();
+                            discord
+                                .submit_member_verification(
+                                    &guild,
+                                    form.version.as_deref(),
+                                    &fields,
+                                )
+                                .await
+                                .map_err(|error| {
+                                    format!("Couldn't submit server verification: {error}")
+                                })?;
+                        }
+                        Ok(())
+                    }
+                    .await;
+                    let _ = events.send(Event::OnboardingSubmitted { server, result });
+                });
+            }
+            (discord, _) => {
+                let _ = events.send(Event::OnboardingSubmitted {
+                    server,
+                    result: Err(discord.err().unwrap_or(NOT_DISCORD).into()),
+                });
+            }
+        }
+        return None;
+    }
     if let Command::Discord(DiscordCommand::ResolveEvent { guild, event }) = command {
         match discord {
             Ok(discord) => {
@@ -1449,6 +1576,10 @@ pub(super) fn command(
         leave(command, discord, events);
         return None;
     }
+    if let Command::Discord(DiscordCommand::SetServerPrivacy { server, privacy }) = command {
+        set_server_privacy(server, privacy, discord, events);
+        return None;
+    }
     if let Command::Discord(
         command @ (DiscordCommand::CreateChannel { .. }
         | DiscordCommand::ChannelSettings { .. }
@@ -1538,6 +1669,48 @@ fn leave(
             format!("Couldn't leave the {what}: {error}")
         });
         let _ = events.send(Event::Left { place, result });
+    });
+}
+
+/// Saves a Discord server's privacy settings, answering with
+/// [`Event::ServerPrivacySaved`].
+fn set_server_privacy(
+    server: String,
+    privacy: crate::chat::ServerPrivacy,
+    discord: Result<&Discord, &str>,
+    events: &UnboundedSender<Event>,
+) {
+    let guild = discord::parse_server(&server).map(str::to_owned);
+    let (discord, guild) = match (discord, guild) {
+        (Ok(discord), Some(guild)) => (discord.clone(), guild),
+        (discord, _) => {
+            let _ = events.send(Event::ServerPrivacySaved {
+                server,
+                result: Err(discord.err().unwrap_or(NOT_DISCORD).into()),
+            });
+            return;
+        }
+    };
+    let events = events.clone();
+    tokio::spawn(async move {
+        let settings = yapfast_discord::settings::ServerPrivacy {
+            direct_messages: privacy.direct_messages,
+            message_requests: privacy.message_requests,
+            activity_status: privacy.activity_status,
+            activity_joining: privacy.activity_joining,
+        };
+        let result = discord
+            .set_server_privacy(&guild, settings)
+            .await
+            .map_err(|error| {
+                tracing::warn!(
+                    error = format!("{error:#}"),
+                    guild,
+                    "could not save server privacy settings"
+                );
+                format!("Couldn't save privacy settings: {error}")
+            });
+        let _ = events.send(Event::ServerPrivacySaved { server, result });
     });
 }
 
@@ -2186,3 +2359,59 @@ async fn activity_feed(discord: Discord, events: UnboundedSender<Event>) {
 const FEED_WAIT_MS: u64 = 5 * 60 * 1000;
 /// The least wait however Discord answers, in milliseconds.
 const FEED_LEAST_WAIT_MS: u64 = 60 * 1000;
+
+fn to_chat_verification(
+    form: yapfast_discord::onboarding::VerificationForm,
+) -> chat::VerificationForm {
+    use yapfast_discord::onboarding::{VerificationKind as DKind, VerificationResponse as DResp};
+    chat::VerificationForm {
+        version: form.version,
+        description: form.description,
+        fields: form
+            .fields
+            .into_iter()
+            .map(|field| chat::VerificationField {
+                kind: match field.kind {
+                    DKind::Terms => chat::VerificationKind::Terms,
+                    DKind::TextInput => chat::VerificationKind::TextInput,
+                    DKind::Paragraph => chat::VerificationKind::Paragraph,
+                    DKind::MultipleChoice => chat::VerificationKind::MultipleChoice,
+                    DKind::Other(other) => chat::VerificationKind::Other(other),
+                },
+                label: field.label,
+                required: field.required,
+                values: field.values,
+                choices: field.choices,
+                answer: field.response.map(|response| match response {
+                    DResp::Terms(agreed) => chat::VerificationAnswer::Terms(agreed),
+                    DResp::Text(text) => chat::VerificationAnswer::Text(text),
+                    DResp::Choice(choice) => chat::VerificationAnswer::Choice(choice),
+                }),
+            })
+            .collect(),
+    }
+}
+
+fn to_discord_verification_field(
+    field: chat::VerificationField,
+) -> yapfast_discord::onboarding::VerificationField {
+    use yapfast_discord::onboarding::{VerificationKind as DKind, VerificationResponse as DResp};
+    yapfast_discord::onboarding::VerificationField {
+        kind: match field.kind {
+            chat::VerificationKind::Terms => DKind::Terms,
+            chat::VerificationKind::TextInput => DKind::TextInput,
+            chat::VerificationKind::Paragraph => DKind::Paragraph,
+            chat::VerificationKind::MultipleChoice => DKind::MultipleChoice,
+            chat::VerificationKind::Other(other) => DKind::Other(other),
+        },
+        label: field.label,
+        required: field.required,
+        values: field.values,
+        choices: field.choices,
+        response: field.answer.map(|answer| match answer {
+            chat::VerificationAnswer::Terms(agreed) => DResp::Terms(agreed),
+            chat::VerificationAnswer::Text(text) => DResp::Text(text),
+            chat::VerificationAnswer::Choice(choice) => DResp::Choice(choice),
+        }),
+    }
+}

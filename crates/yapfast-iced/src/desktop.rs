@@ -314,6 +314,12 @@ pub trait Desktop: Send + Sync {
     fn reduced_motion(&self) -> Option<bool> {
         None
     }
+    /// Whether the desktop asks for light or dark, as it is and then each
+    /// time it changes, where winit can't tell: on Linux. None leaves the
+    /// mode at dark there.
+    fn color_schemes(&self) -> Option<ColorSchemes> {
+        None
+    }
     /// Gives back memory freed with the window.
     fn release_memory(&self) {}
     fn updates(&self) -> Option<&dyn Updates> {
@@ -349,6 +355,9 @@ pub trait Desktop: Send + Sync {
 
 /// See [`Desktop::paste_reader`].
 pub type PasteReader = Box<dyn FnOnce() -> Option<Vec<PathBuf>> + Send>;
+
+/// See [`Desktop::color_schemes`].
+pub type ColorSchemes = iced::futures::stream::BoxStream<'static, yapfast_core::themes::Mode>;
 
 /// Hears a toggling keybind's press, from any thread.
 pub type Toggled = Arc<dyn Fn(Action) + Send + Sync>;

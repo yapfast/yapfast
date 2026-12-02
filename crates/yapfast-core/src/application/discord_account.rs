@@ -614,6 +614,19 @@ impl Application {
             self.state.favorites_muted = snapshot.favorites.muted;
             self.state.list_changes = self.state.list_changes.wrapping_add(1);
         }
+        if changed(|a, b| Arc::ptr_eq(&a.privacy, &b.privacy))
+            && let Some(dialog) = self.state.server_privacy.as_mut()
+            && !dialog.saving
+            && let Some(guild) = discord::parse_server(&dialog.server)
+        {
+            let p = snapshot.privacy.for_server(guild);
+            dialog.privacy = chat::ServerPrivacy {
+                direct_messages: p.direct_messages,
+                message_requests: p.message_requests,
+                activity_status: p.activity_status,
+                activity_joining: p.activity_joining,
+            };
+        }
         self.state.discord_ignored = snapshot.ignored.clone();
         self.state.discord_names = Some(snapshot.names.clone());
         if changed(|a, b| Arc::ptr_eq(&a.friend_list, &b.friend_list)) {
@@ -888,9 +901,13 @@ impl Application {
             self.state.discord_names = None;
         }
         self.state.person_dialog = None;
+        self.state.server_privacy = None;
         self.state.server_settings = None;
         self.state.channel_settings = None;
         self.state.browse = None;
+        self.state.onboarding = None;
+        self.pending_onboarding = None;
+        self.dismissed_onboarding.clear();
         self.state.mfa.clear();
         self.state.friends.clear();
         self.state.friend_requests.clear();

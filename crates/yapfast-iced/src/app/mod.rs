@@ -429,7 +429,13 @@ impl App {
             Task::none()
         };
         let away = crate::away::watch_away();
-        let system_theme = iced::system::theme().map(Message::SystemTheme);
+        // On Linux the subscription's first reading gives it; see
+        // `system_theme`.
+        let system_theme = if cfg!(target_os = "linux") {
+            Task::none()
+        } else {
+            iced::system::theme().map(Message::SystemTheme)
+        };
         let motion = if app.layout.sync_reduced_motion {
             crate::shell::read_system_motion()
         } else {
@@ -726,6 +732,7 @@ impl App {
             }
             Message::Forum(event) => crate::forum::update(self, event),
             Message::BrowseChannels(event) => crate::browse_channels::update(self, event),
+            Message::Onboarding(event) => crate::onboarding::update(self, event),
             Message::Search(crate::search::Event::Focus { channel }) => {
                 crate::search::focus(self, channel)
             }

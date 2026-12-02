@@ -224,6 +224,9 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
         .height(Length::Fill)
         .into();
     }
+    if let Some(screen) = crate::onboarding::view(app.ctx()) {
+        return screen;
+    }
     if let Some(screen) = crate::browse_channels::view(app.ctx()) {
         return screen;
     }

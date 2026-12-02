@@ -1201,6 +1201,7 @@ async fn room_index(client: &Client) -> RoomIndex {
             locked: false,
             join_locked: false,
             read_only: false,
+            can_attach: true,
             reacts: Reacts::Any,
             voice_limit: None,
             slowmode: 0,
@@ -1963,6 +1964,7 @@ async fn publish_timeline(
                             url: None,
                             spoiler: false,
                             video: false,
+                            audio: false,
                             preview: cached.flatten(),
                             description: None,
                         }];
@@ -1985,6 +1987,7 @@ async fn publish_timeline(
                             url: None,
                             spoiler: false,
                             video: false,
+                            audio: false,
                             description: None,
                         }];
                     }
@@ -2006,6 +2009,7 @@ async fn publish_timeline(
                             url: None,
                             spoiler: false,
                             video: false,
+                            audio: false,
                             description: None,
                         }];
                     }
@@ -2027,6 +2031,7 @@ async fn publish_timeline(
                             url: None,
                             spoiler: false,
                             video: false,
+                            audio: false,
                             description: None,
                         }];
                     }

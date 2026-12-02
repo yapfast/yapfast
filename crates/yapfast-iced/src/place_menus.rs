@@ -319,6 +319,7 @@ pub fn choose_place(app: &mut App, place: String, choice: MenuChoice) -> Task<Me
         MenuChoice::CloseDm => Action::CloseDm(place),
         MenuChoice::LeaveGroup => Action::AskLeaveGroup(place),
         MenuChoice::EditServerProfile => Action::EditServerProfile(place),
+        MenuChoice::ServerPrivacy => Action::OpenServerPrivacy(place),
         MenuChoice::ServerSettings => Action::OpenServerSettings(place),
         MenuChoice::EditChannel => Action::OpenChannelSettings(place),
         MenuChoice::Invite => Action::OpenInvite(place),
@@ -890,6 +891,7 @@ pub fn group_of(choice: MenuChoice) -> u8 {
         | MenuChoice::MuteServer
         | MenuChoice::UnmuteServer
         | MenuChoice::ServerNotifications
+        | MenuChoice::ServerPrivacy
         | MenuChoice::MuteFolder
         | MenuChoice::UnmuteFolder
         | MenuChoice::FolderNotifications
@@ -971,7 +973,7 @@ pub fn icon(choice: MenuChoice) -> Icon {
         C::CopyId => Icon::Id,
         C::Mention => Icon::AtSign,
         C::ServerNickname | C::EditChannel | C::EditServerProfile => Icon::Pencil,
-        C::Roles => Icon::Shield,
+        C::Roles | C::ServerPrivacy => Icon::Shield,
         C::Timeout | C::RemoveTimeout => Icon::Clock,
         C::Kick => Icon::UserX,
         C::Ban => Icon::Gavel,
@@ -1041,6 +1043,7 @@ pub fn label(choice: MenuChoice) -> &'static str {
         MenuChoice::ServerNotifications | MenuChoice::FolderNotifications => {
             crate::i18n::tr_mark!("Notification settings")
         }
+        MenuChoice::ServerPrivacy => crate::i18n::tr_mark!("Privacy settings"),
         MenuChoice::MuteFolder => crate::i18n::tr_mark!("Mute folder"),
         MenuChoice::UnmuteFolder => crate::i18n::tr_mark!("Unmute folder"),
         MenuChoice::ShowAllChannels => crate::i18n::tr_mark!("Show all channels"),

@@ -173,6 +173,7 @@ pub enum Message {
     Modal(crate::bot_modal::Event),
     Forum(crate::forum::Event),
     BrowseChannels(crate::browse_channels::Event),
+    Onboarding(crate::onboarding::Event),
     Search(crate::search::Event),
     /// The keys go to the field with this id.
     Focus(&'static str),

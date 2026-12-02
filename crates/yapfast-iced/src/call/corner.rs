@@ -52,7 +52,7 @@ pub fn corner_size(app: &App) -> Size {
     let width = if app.call.resize.is_some() {
         wanted.clamp(LEAST, (MOST + 20.0).min(room).max(LEAST))
     } else {
-        wanted.min(settle(room))
+        wanted.min(settle_most(room))
     };
     let width = on_pixels(app, width);
     Size::new(width, on_pixels(app, width * SHAPE))
@@ -62,6 +62,12 @@ pub fn corner_size(app: &App) -> Size {
 /// 40 px, within 200 and 960.
 fn settle(width: f32) -> f32 {
     ((width / STEP).round() * STEP).clamp(LEAST, MOST)
+}
+
+/// The widest the picture settles on in a window with `room` to spare: the
+/// last 40 px step within it, within 200 and 960.
+fn settle_most(room: f32) -> f32 {
+    ((room / STEP).floor() * STEP).clamp(LEAST, MOST)
 }
 
 /// A length in the app's units as the window's pixels have it: the picture
@@ -158,7 +164,7 @@ pub(super) fn let_go(app: &mut App) {
     let dragged = corner_size(app).width;
     app.call.resize = None;
     if app.layout.corner_width.is_some() {
-        app.layout.corner_width = Some(settle(dragged).min(settle(room(app))));
+        app.layout.corner_width = Some(settle(dragged).min(settle_most(room(app))));
     }
     crate::layout::store(app.client.root(), "corner_width", app.layout.corner_width);
     crate::call::stage::place_videos(app);

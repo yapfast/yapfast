@@ -4848,3 +4848,105 @@ msgstr "A oder +"
 
 msgid "U or Alt + Enter"
 msgstr "U oder Alt + Eingabetaste"
+
+msgid "Customize"
+msgstr "Anpassen"
+
+msgid "Privacy settings"
+msgstr "Datenschutzeinstellungen"
+
+msgid "Soundboard"
+msgstr "Soundboard"
+
+msgid "Loading server onboarding..."
+msgstr "Server-Einrichtung wird geladen…"
+
+msgid "Nothing to complete right now."
+msgstr "Zurzeit ist nichts auszufüllen."
+
+msgid "Question {current} of {total}"
+msgstr "Frage {current} von {total}"
+
+msgid "Required. Choose one."
+msgstr "Pflichtfrage. Wähle eine Option."
+
+msgid "Required. Choose at least one."
+msgstr "Pflichtfrage. Wähle mindestens eine Option."
+
+msgid "Choose one."
+msgstr "Wähle eine Option."
+
+msgid "Choose all that apply."
+msgstr "Wähle alle zutreffenden Optionen."
+
+msgid "Finish"
+msgstr "Abschließen"
+
+msgid "Skip"
+msgstr "Überspringen"
+
+msgid "Before you can talk here..."
+msgstr "Bevor du hier mitreden kannst…"
+
+msgid "I have read and agree to the rules"
+msgstr "Ich habe die Regeln gelesen und akzeptiere sie"
+
+msgid "Write your answer..."
+msgstr "Schreibe deine Antwort…"
+
+msgid "Submitting..."
+msgstr "Wird gesendet…"
+
+msgid "Submit"
+msgstr "Absenden"
+
+msgid "You must complete a few more steps before you can talk in this server."
+msgstr "Du musst noch ein paar Schritte abschließen, bevor du auf diesem Server mitreden kannst."
+
+msgid "Complete"
+msgstr "Abschließen"
+
+msgid "Finish this server's onboarding questions to customize your channels and roles."
+msgstr "Beantworte die Einrichtungsfragen dieses Servers, um deine Kanäle und Rollen anzupassen."
+
+msgid "Start"
+msgstr "Starten"
+
+msgid "Upload Sound"
+msgstr "Sound hochladen"
+
+msgid "No Sounds"
+msgstr "Keine Sounds"
+
+msgid "Get the party started by uploading a sound"
+msgstr "Lade einen Sound hoch, um loszulegen"
+
+msgid "Unavailable"
+msgstr "Nicht verfügbar"
+
+msgid "Edit Sound"
+msgstr "Sound bearbeiten"
+
+msgid "Upload a Sound"
+msgstr "Einen Sound hochladen"
+
+msgid "Reading audio file..."
+msgstr "Audiodatei wird gelesen…"
+
+msgid "SOUND NAME"
+msgstr "SOUNDNAME"
+
+msgid "SOUND VOLUME"
+msgstr "SOUND-LAUTSTÄRKE"
+
+msgid "Optional emoji"
+msgstr "Optionales Emoji"
+
+msgid "Delete '{name}'"
+msgstr "„{name}“ löschen"
+
+msgid "Are you sure you want to delete {name}? This action cannot be undone."
+msgstr "Möchtest du „{name}“ wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden."
+
+msgid "⚡ {days}x Streak"
+msgstr "⚡ {days}× in Folge"
