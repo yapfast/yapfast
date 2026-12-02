@@ -38,6 +38,10 @@ pub struct StatusInk {
 }
 
 impl StatusInk {
+    pub(crate) fn emoji_side(self) -> f32 {
+        (self.size + 3.0).round()
+    }
+
     /// Under a name in a list: 12 px in the muted ink, faded by `opacity`,
     /// the activity's icon first.
     pub fn under_name(theme: &crate::theme::Theme, opacity: f32) -> Self {
@@ -351,10 +355,19 @@ impl<'a> crate::ctx::Ctx<'a> {
         status: impl Into<Cow<'a, Status>>,
         look: StatusInk,
     ) -> Element<'a, Message> {
+        self.status_line_with_emoji(status, look, None)
+    }
+
+    pub(crate) fn status_line_with_emoji(
+        self,
+        status: impl Into<Cow<'a, Status>>,
+        look: StatusInk,
+        unicode_emoji: Option<(iced::advanced::image::Handle, &'a str)>,
+    ) -> Element<'a, Message> {
         let status = status.into();
         let theme = &self.look.theme;
         let mut line = row![].spacing(4).align_y(Alignment::Center);
-        let side = (look.size + 3.0).round();
+        let side = look.emoji_side();
         let ink = faded(look.ink, look.opacity);
         if look.icon
             && let Some(icon) = Icon::activity(status.icon)
@@ -384,11 +397,17 @@ impl<'a> crate::ctx::Ctx<'a> {
         }
         let more = (look.icon && status.more > 0 && !status.bullet && status.icon > 0)
             .then_some(status.more);
-        if !status.words.is_empty() {
-            let words: Cow<'a, str> = match status {
+        let words = match unicode_emoji {
+            Some((picture, words)) => {
+                line = line.push(Pic::square(picture, side).opacity(look.opacity));
+                Cow::Borrowed(words)
+            }
+            None => match status {
                 Cow::Borrowed(status) => Cow::Borrowed(status.words.as_str()),
                 Cow::Owned(status) => Cow::Owned(status.words),
-            };
+            },
+        };
+        if !words.is_empty() {
             line = line.push(elide(words).size(look.size).font(look.font).color(ink));
         }
         if let Some(more) = more {
