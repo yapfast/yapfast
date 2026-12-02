@@ -646,9 +646,9 @@ impl Chat {
                 tracing::warn!(%error, "a Fluxer account could not be started");
             }
         }
-        if chat.accounts.is_empty() {
-            return Ok(None);
-        }
+        // A device that has kept an account which would not start still has a
+        // chat: the window can add one, and its answer says why the kept one
+        // did not come back.
         Ok(Some(chat))
     }
 

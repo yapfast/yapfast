@@ -641,11 +641,19 @@ fn hex(bytes: &[u8]) -> String {
 /// PBKDF2 with HMAC-SHA-256, which is all an ALTCHA v2 challenge needs.
 struct Digest32([u8; 32]);
 
+/// PBKDF2 with HMAC-SHA-256, one block of it: the whole key an ALTCHA challenge
+/// is derived from.
+///
+/// The block index is part of the first round's message, `INT(1)` big-endian
+/// after the salt, as RFC 8018 has it. Without it the derivation is some other
+/// function's, and no counter this instance names would ever match.
 fn pbkdf2_sha256(password: &[u8], salt: &[u8], rounds: u32) -> Digest32 {
-    let mut key = [0u8; 32];
-    let mut previous = hmac(password, salt);
-    key.copy_from_slice(&previous);
-    for _ in 1..rounds {
+    let mut block = Vec::with_capacity(salt.len() + 4);
+    block.extend_from_slice(salt);
+    block.extend_from_slice(&1u32.to_be_bytes());
+    let mut previous = hmac(password, &block);
+    let mut key = previous;
+    for _ in 1..rounds.max(1) {
         previous = hmac(password, &previous);
         for (byte, next) in key.iter_mut().zip(previous.iter()) {
             *byte ^= next;
@@ -677,7 +685,7 @@ fn hmac(key: &[u8], message: &[u8]) -> [u8; 32] {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::instance::{AddressPolicy, Limits, Origin, RawEndpoints};
 
@@ -927,6 +935,16 @@ mod tests {
         assert!(!key.contains("token"));
     }
 
+    /// The bytes a hex string spells, for the tests in `service::signin` too.
+    pub(crate) fn unhex(text: &str) -> Option<Vec<u8>> {
+        super::unhex(text)
+    }
+
+    /// The hex a derived key spells.
+    pub(crate) fn pbkdf2(password: &[u8], salt: &str, rounds: u32) -> String {
+        hex(&super::pbkdf2_sha256(password, &super::unhex(salt).expect("hex"), rounds).0)
+    }
+
     /// A v2 challenge whose key prefix the counter `number` produces, built the
     /// way an instance builds one.
     fn challenge_for(number: u64, algorithm: &str) -> serde_json::Value {
@@ -946,6 +964,38 @@ mod tests {
             },
             "signature": "sig",
         })
+    }
+
+    #[test]
+    fn the_key_derivation_is_the_one_the_instance_names() {
+        // RFC 8018's own vectors for PBKDF2-HMAC-SHA-256, and one derived from
+        // chat.desu.re's challenge: the counter that spells its key prefix.
+        assert_eq!(
+            hex(&pbkdf2_sha256(b"password", b"salt", 1).0),
+            "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"
+        );
+        assert_eq!(
+            hex(&pbkdf2_sha256(b"password", b"salt", 2).0),
+            "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43"
+        );
+        assert_eq!(
+            hex(&pbkdf2_sha256(b"password", b"salt", 4096).0),
+            "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a"
+        );
+        // A round of zero is one, as the RFC requires, not none.
+        assert_eq!(
+            pbkdf2_sha256(b"password", b"salt", 0).0,
+            pbkdf2_sha256(b"password", b"salt", 1).0
+        );
+
+        let mut password = unhex("df4545b1d8f099a3583b511da494c7d1").expect("hex");
+        password.extend_from_slice(&972u32.to_be_bytes());
+        let derived = pbkdf2_sha256(
+            &password,
+            &unhex("e5be49cfb392023a2eb3ffd4a00e124f").expect("hex"),
+            5000,
+        );
+        assert!(hex(&derived.0).starts_with("9087caf85af375e51122bcd8c79e20c7"));
     }
 
     #[test]

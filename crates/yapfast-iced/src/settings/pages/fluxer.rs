@@ -496,18 +496,26 @@ impl<'a> Page<'a> {
         if matches!(sign_in.step, Step::Failed(_)) && !section.accounts.is_empty() {
             parts = parts.push(form::note(theme, "The accounts above are still signed in."));
         }
+        // The step's own button says what it is doing while the core has it:
+        // solving an instance's challenge takes as long as that instance sizes
+        // it for, and a button that looks dead reads as a button that broke.
+        let label = if sign_in.busy {
+            crate::fluxer::busy_action(&sign_in.step).to_owned()
+        } else {
+            sign_in.step.action().to_owned()
+        };
         parts = parts.push(
             row![
                 action(theme, "Cancel", Kind::Plain, Some(said(Event::Cancel))),
                 action(
                     theme,
-                    sign_in.step.action(),
+                    label,
                     if sign_in.step.takes_input() {
                         Kind::Primary
                     } else {
                         Kind::Plain
                     },
-                    Some(said(Event::Continue)),
+                    (!sign_in.busy).then_some(said(Event::Continue)),
                 ),
             ]
             .spacing(8)

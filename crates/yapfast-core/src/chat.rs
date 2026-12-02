@@ -5944,7 +5944,29 @@ pub async fn run(
     #[cfg(feature = "discord")]
     let linked =
         tokio::sync::watch::Sender::new(discord.as_ref().map(crate::discord_text::Chat::service));
-    #[cfg(not(feature = "matrix"))]
+    // Fluxer's own accounts, each signed in on this device: its own task per
+    // account, and one channel they all report into, which the actor selects
+    // on beside the others. A build without the feature has none of this.
+    // It starts before voice, because a Fluxer call's grant comes from one of
+    // these accounts and voice needs the map of them to ask.
+    //
+    // A device that keeps no Fluxer account yet still keeps a chat, because
+    // signing in to one starts from here: the first account on this computer is
+    // discovered and signed in before anything is kept.
+    #[cfg(feature = "fluxer")]
+    let mut fluxer = match crate::fluxer_chat::Chat::start() {
+        Ok(started) => Some(started.unwrap_or_default()),
+        Err(error) => {
+            let _ = events.send(Event::Error(error.to_string()));
+            Some(crate::fluxer_chat::Chat::default())
+        }
+    };
+    // A restore is refused only when this build has no network to restore: a
+    // Fluxer chat is always there in a build that has it, so its section is
+    // what the window opens on, and a kept account is listed by it.
+    #[cfg(all(feature = "fluxer", not(feature = "matrix")))]
+    let _ = start;
+    #[cfg(not(any(feature = "matrix", feature = "fluxer")))]
     {
         let refused = match start {
             Start::Login { .. } => Some("This build of Yapfast has no Matrix sign-in."),
@@ -5967,22 +5989,6 @@ pub async fn run(
             return;
         }
     }
-    // Fluxer's own accounts, each signed in on this device: its own task per
-    // account, and one channel they all report into, which the actor selects
-    // on beside the others. A build without the feature has none of this.
-    // It starts before voice, because a Fluxer call's grant comes from one of
-    // these accounts and voice needs the map of them to ask.
-    // A device that keeps no Fluxer account yet still keeps a chat, because
-    // signing in to one starts from here: the first account on this computer is
-    // discovered and signed in before anything is kept.
-    #[cfg(feature = "fluxer")]
-    let mut fluxer = match crate::fluxer_chat::Chat::start() {
-        Ok(started) => Some(started.unwrap_or_default()),
-        Err(error) => {
-            let _ = events.send(Event::Error(error.to_string()));
-            Some(crate::fluxer_chat::Chat::default())
-        }
-    };
     let calls = voice::Calls {
         #[cfg(feature = "matrix")]
         session: session.lease(),

@@ -369,6 +369,26 @@ impl Fluxer {
     }
 }
 
+/// What a step's button reads while the core is working on it.
+///
+/// The step itself does not know it is waiting — its own words are what it
+/// asks for — so the words for the wait live here, beside the event loop that
+/// knows a request is out.
+#[must_use]
+pub fn busy_action(step: &Step) -> &'static str {
+    match step {
+        Step::Discovering => "Checking the instance…",
+        Step::Credentials { .. } => "Signing in…",
+        Step::Mfa | Step::Recovery | Step::Sudo => "Checking the code…",
+        Step::Age => "Checking…",
+        Step::Registration => "Creating the account…",
+        Step::Failed(_) => "Trying again…",
+        // A step with no field is one the window itself carries out, so it is
+        // never waiting on the core.
+        _ => step.action(),
+    }
+}
+
 /// The account a sign-in at `origin` belongs to.
 ///
 /// The origin decides it, so a sign-in restarted before it finishes settles on

@@ -126,6 +126,11 @@ impl Section {
         let Some(sign_in) = &self.sign_in else {
             return;
         };
+        // The previous press is still with the core: a second one would send
+        // the same password again, or ask for the same document twice.
+        if sign_in.busy {
+            return;
+        }
         let account = crate::fluxer::account_for(&sign_in.origin);
         self.request = match &sign_in.step {
             Step::Discovering | Step::Failed(_) => Some(crate::fluxer::Request::Discover {
@@ -153,6 +158,11 @@ impl Section {
             // may hand an address to one.
             Step::Sso { .. } | Step::Captcha | Step::Done(_) => None,
         };
+        // Once the core has it, the step waits for the answer rather than
+        // sending the same password again on a second press.
+        if let Some(sign_in) = &mut self.sign_in {
+            sign_in.busy = self.request.is_some();
+        }
     }
 
     /// An account's connection came up.
@@ -217,6 +227,7 @@ impl Section {
             error: None,
             text: String::new(),
             password: String::new(),
+            busy: false,
         });
         Ok(())
     }
@@ -244,6 +255,7 @@ impl Section {
                 captcha: policy.captcha,
             };
             sign_in.error = None;
+            sign_in.busy = false;
         }
     }
 
@@ -259,6 +271,7 @@ impl Section {
             sign_in.password.clear();
             sign_in.text.clear();
             sign_in.error = None;
+            sign_in.busy = false;
         }
     }
 
@@ -470,6 +483,10 @@ pub struct SignIn {
     /// moment the step changes, so it lives no longer than the request it is
     /// sent with; `Debug` prints its length and never its text.
     pub password: String,
+    /// The step's request is with the core, and nothing more can be asked until
+    /// it answers. Solving an instance's challenge takes as long as the
+    /// instance sizes it for, so the button says so rather than looking dead.
+    pub busy: bool,
 }
 
 impl fmt::Debug for SignIn {
@@ -482,6 +499,7 @@ impl fmt::Debug for SignIn {
             .field("allow_local", &self.allow_local)
             .field("error", &self.error)
             .field("password", &self.password.len())
+            .field("busy", &self.busy)
             .finish()
     }
 }
@@ -654,11 +672,13 @@ impl SignIn {
         let reason = reason.into();
         self.error = Some(reason.clone());
         self.step = Step::Failed(reason);
+        self.busy = false;
     }
 
     /// Takes the next step, as the flow's own state machine allows.
     pub fn moved_to(&mut self, step: Step) {
         self.step = step;
+        self.busy = false;
     }
 }
 

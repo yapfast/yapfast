@@ -196,22 +196,22 @@ impl SignIn {
                 return Ok(Step::Failed(error.to_string()));
             }
         };
-        // An instance whose CAPTCHA this build cannot answer is refused before a
-        // password is ever sent anywhere.
-        if let Err(error) = self.flow.begin(parsed.clone()) {
-            drop(password);
-            self.flow = self.flow.failed(error.to_string());
-            return Ok(Step::Failed(error.to_string()));
-        }
+        // Into the state a password is spent from: an instance whose CAPTCHA
+        // this build cannot answer is refused here, before a password is ever
+        // sent anywhere. Keeping the state matters as much as asking for it --
+        // `answered` refuses a reply the flow did not ask for, and a flow left
+        // on `Start` would refuse the instance's own yes.
+        self.flow = match self.flow.begin(parsed.clone()) {
+            Ok(begun) => begun,
+            Err(error) => {
+                drop(password);
+                self.flow = self.flow.failed(error.to_string());
+                return Ok(Step::Failed(error.to_string()));
+            }
+        };
         // The flow the request was made from, which is what `answered` checks
         // the instance's reply against.
-        let flow = match &self.flow {
-            Flow::SigningIn { features, .. } => Flow::SigningIn {
-                identity: parsed.clone(),
-                features: features.clone(),
-            },
-            other => other.clone(),
-        };
+        let flow = self.flow.clone();
 
         let mut request = LoginRequest::new(&parsed, password);
         if let Some(token) = captcha {
@@ -401,4 +401,124 @@ fn read_outcome(answer: Result<Value, Error>) -> LoginOutcome {
             .and_then(Value::as_u64)
             .unwrap_or_default(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::instance::{Limits, RawEndpoints};
+
+    /// An instance that asks for a CAPTCHA on the first post and takes the
+    /// second, which is what chat.desu.re does.
+    struct Chaltenged {
+        challenge: Value,
+        posts: std::sync::Mutex<Vec<Option<String>>>,
+    }
+
+    impl Transport for Chaltenged {
+        fn execute(
+            &self,
+            request: &crate::http::Request,
+            _bounds: &Bounds,
+        ) -> Result<crate::http::Response, Error> {
+            assert!(request.url.ends_with("/auth/login"), "{}", request.url);
+            let token = request
+                .headers
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case("X-Captcha-Token"))
+                .map(|(_, value)| value.clone());
+            self.posts.lock().expect("posts").push(token.clone());
+            match token {
+                None => Ok(crate::http::Response {
+                    status: 400,
+                    headers: Vec::new(),
+                    body: serde_json::json!({
+                        "code": "CAPTCHA_REQUIRED",
+                        "message": "Verification required. Try again.",
+                        "altcha_challenge": self.challenge,
+                    })
+                    .to_string()
+                    .into_bytes(),
+                }),
+                Some(_) => Ok(crate::http::Response {
+                    status: 200,
+                    headers: Vec::new(),
+                    body: br#"{"token":"token-ann"}"#.to_vec(),
+                }),
+            }
+        }
+    }
+
+    /// A challenge whose key, after `counter`, starts with the prefix the
+    /// instance published, built the way an instance builds one.
+    fn challenge() -> Value {
+        let nonce = "00112233445566778899aabbccddeeff";
+        let salt = "fedcba98765432100123456789abcdef";
+        let mut password = crate::auth::tests::unhex(nonce).expect("hex");
+        password.extend_from_slice(&7u32.to_be_bytes());
+        let digest = crate::auth::tests::pbkdf2(&password, salt, 1);
+        serde_json::json!({
+            "parameters": {
+                "algorithm": "PBKDF2/SHA-256",
+                "nonce": nonce,
+                "salt": salt,
+                "cost": 1,
+                "keyLength": 32,
+                "keyPrefix": digest,
+            },
+            "signature": "sig",
+        })
+    }
+
+    fn instance() -> Discovered {
+        let origin = Origin::parse("https://fluxer.com", AddressPolicy::default()).expect("origin");
+        let endpoints = RawEndpoints {
+            api_public: Some("https://fluxer.com".to_owned()),
+            gateway: Some("wss://fluxer.com/gateway".to_owned()),
+            media: Some("https://fluxer.com/media".to_owned()),
+            static_cdn: Some("https://fluxer.com/static".to_owned()),
+            marketing: Some("https://fluxer.com".to_owned()),
+            ..RawEndpoints::default()
+        };
+        Discovered {
+            origin: origin.clone(),
+            version: 1,
+            endpoints: endpoints.validate(&origin).expect("endpoints"),
+            features: crate::instance::Features {
+                captcha: crate::instance::Captcha::Altcha,
+                ..crate::instance::Features::default()
+            },
+            limits: Limits::default(),
+        }
+    }
+
+    #[test]
+    fn a_challenge_is_solved_and_the_same_post_answers_it() {
+        let discovered = instance();
+        let origin = discovered.origin.clone();
+        let mut sign_in = SignIn {
+            flow: Flow::start(discovered.clone()),
+            origin,
+            discovered,
+        };
+        let transport = Chaltenged {
+            challenge: challenge(),
+            posts: std::sync::Mutex::new(Vec::new()),
+        };
+        let step = sign_in
+            .spend(
+                Secret::new("hunter2".to_owned()),
+                "ann",
+                None,
+                None,
+                &transport,
+            )
+            .expect("a step");
+        assert!(
+            matches!(step, Step::SignedIn(_)),
+            "the challenge was answered rather than shown: {step:?}"
+        );
+        // Two posts: the one that asked, and the one carrying the answer.
+        assert_eq!(transport.posts.lock().expect("posts").len(), 2);
+    }
 }
