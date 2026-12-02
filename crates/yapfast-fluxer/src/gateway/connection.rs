@@ -436,6 +436,39 @@ mod tests {
     }
 
     #[test]
+    fn a_lost_line_is_reopened_and_its_hello_taken() {
+        let mut socket = Canned::new([frame(json!({"op": 10, "d": {"heartbeat_interval": 1000}}))]);
+        let mut connection = connection();
+        let now = Instant::now();
+        connection.receive(&mut socket, now).expect("hello");
+        assert_eq!(connection.state(), State::Alive);
+
+        // The line goes without the protocol saying so, which is what a closed
+        // socket or a failed read is: the session has to hear about it, or the
+        // next socket's Hello is refused as one nobody opened.
+        let transition = connection.lost();
+        assert!(
+            matches!(transition, Transition::Reconnect { .. }),
+            "{transition:?}"
+        );
+        assert_eq!(connection.state(), State::Reconnecting);
+
+        // And with the next socket, its Hello is the one being opened.
+        connection.reopen(Box::new(Plain::new()), Box::new(Passthrough));
+        let mut second = Canned::new([frame(json!({"op": 10, "d": {"heartbeat_interval": 1000}}))]);
+        let step = connection
+            .receive(&mut second, now)
+            .expect("a Hello the session is opening for");
+        assert!(
+            matches!(
+                step,
+                Step::Send(Command::Resume { .. } | Command::Identify(_))
+            ),
+            "{step:?}"
+        );
+    }
+
+    #[test]
     fn a_known_event_is_handed_over_with_its_sequence() {
         let mut socket = Canned::new([
             frame(json!({"op": 10, "d": {"heartbeat_interval": 1000}})),
