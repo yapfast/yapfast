@@ -117,6 +117,11 @@ pub enum Ask {
     },
     Update {
         id: String,
+        /// It fetches the marketplace entry's pin, and is checked against
+        /// that entry. Otherwise it fetches the install's own source (a URL
+        /// install, which an entry sharing its id doesn't take over), which
+        /// no entry vouches for or refuses.
+        listed: bool,
     },
     /// One of a selection's: no review of its own, the selection's was read.
     Bulk {
@@ -127,7 +132,7 @@ pub enum Ask {
 impl Ask {
     fn id(&self) -> &str {
         match self {
-            Ask::Install { id } | Ask::Update { id } | Ask::Bulk { id } => id,
+            Ask::Install { id } | Ask::Update { id, .. } | Ask::Bulk { id } => id,
         }
     }
 
@@ -556,33 +561,46 @@ impl Application {
     ) {
         let id = ask.id().to_owned();
         let registry = self.plugin_page.registry.clone();
-        let entry = registry.as_deref().and_then(|registry| registry.entry(&id));
-        // The marketplace closed while this was being read, and with it the
-        // entry it was checked against: nothing is installed unchecked.
-        let Some((registry, entry)) = registry.as_deref().zip(entry) else {
-            self.plugin_page.progress.remove(&id);
-            if let Some(run) = self.plugin_page.bulk.as_mut() {
-                run.state(
-                    &id,
-                    BulkState::Failed("the marketplace was closed before it was read".into()),
-                );
+        // An update from the install's own source isn't the entry's pin: its
+        // commit is never the one the entry names, so checking it against the
+        // entry refused every such update, and it needs no marketplace open.
+        // It is installed as a URL install's update is.
+        let entry = if matches!(ask, Ask::Update { listed: false, .. }) {
+            None
+        } else {
+            let entry = registry.as_deref().and_then(|registry| registry.entry(&id));
+            // The marketplace closed while this was being read, and with it the
+            // entry it was checked against: nothing is installed unchecked.
+            let Some((registry, entry)) = registry.as_deref().zip(entry) else {
+                self.plugin_page.progress.remove(&id);
+                if let Some(run) = self.plugin_page.bulk.as_mut() {
+                    run.state(
+                        &id,
+                        BulkState::Failed("the marketplace was closed before it was read".into()),
+                    );
+                }
+                return;
+            };
+            // What the registry listed is what runs: a repository that
+            // changed under the commit a maintainer reviewed is refused,
+            // not installed.
+            if let Err(error) = registry.verify(entry, &fetched) {
+                self.plugins_fetch_failed(Some(&ask), url, FetchError::Mismatch(error));
+                return;
             }
-            return;
+            Some(entry)
         };
-        // What the registry listed is what runs: a repository that
-        // changed under the commit a maintainer reviewed is refused,
-        // not installed.
-        if let Err(error) = registry.verify(entry, &fetched) {
-            self.plugins_fetch_failed(Some(&ask), url, FetchError::Mismatch(error));
-            return;
-        }
         let mut review = fetched.review();
-        review.reviewed = true;
-        review.icon = entry.icon.as_ref().map(|_| marketplace::icon_url(&id));
-        if review.authors.is_empty() {
-            review.authors.clone_from(&entry.authors);
+        if let Some(entry) = entry {
+            review.reviewed = true;
+            review.icon = entry.icon.as_ref().map(|_| marketplace::icon_url(&id));
+            if review.authors.is_empty() {
+                review.authors.clone_from(&entry.authors);
+            }
         }
-        if matches!(ask, Ask::Bulk { .. }) {
+        if matches!(ask, Ask::Bulk { .. })
+            && let Some(entry) = entry
+        {
             // The selection's review showed the listing: a plugin whose
             // manifest asks for more than that is not what was read.
             let more = review
@@ -658,7 +676,9 @@ impl Application {
             self.plugins_install_fetched(&fetched, &id, effects);
             return;
         }
-        if ask.is_update() {
+        if ask.is_update()
+            && let Some(entry) = entry
+        {
             review.changes.clone_from(&entry.changes);
         }
         self.stop_updating_all(&review.name);
@@ -982,6 +1002,7 @@ impl Application {
                 })
             })
             .map(|entry| entry.url());
+        let listed = asked.is_some();
         let url = match asked {
             Some(url) => url,
             None => {
@@ -1008,6 +1029,7 @@ impl Application {
             url,
             Some(Ask::Update {
                 id: plugin.to_owned(),
+                listed,
             }),
         );
         vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
@@ -1919,6 +1941,59 @@ mod tests {
                 "skip {skip}, {capabilities:?}"
             );
             assert_eq!(view.installed.len(), usize::from(!reviewed));
+        }
+    }
+
+    /// A plugin installed from a URL of its own, whose id the marketplace
+    /// also lists from another repository, is updated from its own source:
+    /// what that fetch gives is installed, not refused because its commit
+    /// isn't the entry's pin. Nor does it need the marketplace open, as a
+    /// URL install nobody lists doesn't.
+    #[test]
+    fn a_url_install_listed_elsewhere_updates_from_its_own_source() {
+        let id = "org.example.alpha";
+        let listed = fetched_plugin(id, "Alpha", &["storage"]);
+        let (mut app, _directory) = marketplace_with(&[(&listed, "Alpha", &["storage"])]);
+        let own = |rev: char| {
+            let mut fetched = fetched_plugin(id, "Alpha", &["storage"]);
+            fetched.source = "file:///home/ada/ports".into();
+            fetched.path = "plugins/alpha".into();
+            fetched.rev = rev.to_string().repeat(40);
+            fetched
+        };
+        app.state
+            .plugins
+            .as_mut()
+            .expect("a runtime")
+            .install(&own('b').package())
+            .expect("it installs from its URL");
+
+        for (rev, registry) in [('c', true), ('d', false)] {
+            if !registry {
+                app.plugin_page.registry = None;
+            }
+            app.plugins_page_request(Request::Update { plugin: id.into() });
+            let url = app
+                .plugin_page
+                .asks
+                .keys()
+                .next()
+                .cloned()
+                .expect("an update on its way");
+            assert_eq!(
+                url, "file:///home/ada/ports#path=plugins/alpha",
+                "it fetches its own source, not the entry's pin"
+            );
+            app.plugins_fetched(url, Ok(own(rev)));
+            let view = app.plugins_page();
+            assert_eq!(
+                view.progress.get(id),
+                Some(&Progress::Installed),
+                "registry read: {registry}"
+            );
+            let installed = view.plugin(id).expect("still installed");
+            assert_eq!(installed.commit, rev.to_string().repeat(40));
+            assert_eq!(installed.source, "file:///home/ada/ports");
         }
     }
 
