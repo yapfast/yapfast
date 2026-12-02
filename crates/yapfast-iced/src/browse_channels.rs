@@ -50,21 +50,40 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
 pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
     let browse = ctx.state.browse.as_ref()?;
     let theme = ctx.look.theme;
-    let head = container(
-        row![
-            ctx.look.glyph(Icon::Hash, 22, theme.muted),
-            text("Browse Channels")
-                .size(16)
-                .font(BOLD)
-                .color(theme.text)
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center),
-    )
-    .padding([0, 16])
-    .width(Length::Fill)
-    .height(crate::header::HEIGHT)
+    let has_onboarding = ctx
+        .state
+        .servers
+        .iter()
+        .any(|server| server.id == browse.server && server.onboarding);
+    let mut head_row = row![
+        ctx.look.glyph(Icon::Hash, 22, theme.muted),
+        text("Browse Channels")
+            .size(16)
+            .font(BOLD)
+            .color(theme.text)
+            .width(Length::Fill),
+    ]
+    .spacing(10)
     .align_y(Alignment::Center);
+    if has_onboarding {
+        head_row = head_row.push(
+            controls::action(
+                theme,
+                "Customize",
+                Kind::Ghost,
+                Some(Message::Onboarding(crate::onboarding::Event::Open {
+                    server: browse.server.clone(),
+                    edit_prompts: true,
+                })),
+            )
+            .small(),
+        );
+    }
+    let head = container(head_row)
+        .padding([0, 16])
+        .width(Length::Fill)
+        .height(crate::header::HEIGHT)
+        .align_y(Alignment::Center);
     let field = controls::field(
         theme,
         FILTER,

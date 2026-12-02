@@ -70,16 +70,17 @@ recording. Each change is kept at once in
   the page's as one list, started again as they change; a toggle's press
   comes as a message and mutes, deafens or switches the input mode as
   its button does. [Keybinds](../keybinds.md) has the rest.
-  Default Keybinds follows, as Discord's list (`shortcuts::GROUPS`, its
-  words and order, keeping those the app has): the shortcut-list key on
+  Default Keybinds follows, as Discord's list (the groups in
+  `assets/keybinds/default.json`, its words and order, keeping those the
+  app has): the shortcut-list key on
   its own, then Messages, Navigation, Chat, Voice and Video, and
   Miscellaneous. Each group is a rounded card with divided rows, labels on
   the left and individual keycaps on the right; alternative chords stack
   vertically. Colours follow the selected theme.
   Ctrl+/ opens this page from the workspace, where Discord opens a dialog
-  with the same list. These shortcuts run
-  through `shortcuts.rs`, only in the focused window, including when a
-  text field captures the key (but Ctrl+E a field took stays the
+  with the same list. These shortcuts run through `shortcuts.rs`, which
+  matches that file's bindings, only in the focused window, including when
+  a text field captures the key (but Ctrl+E a field took stays the
   field's, which opens the picker for it); chat actions wait while a dialog takes keys,
   and all built-ins rest while recording.
 - Messages: a message as the clock and text size show it; the clock and
@@ -169,7 +170,7 @@ recording. Each change is kept at once in
   default goes back to DM Sans. The paths are kept as `ui_font_files` in
   `layout.json` and loaded at startup; the rows are measured again as the
   text size's change does. Font smoothing offers None, Grayscale
-  and Subpixel (the default). Changes take effect after restarting Yapfast.
+  (the default) and Subpixel. Changes take effect after restarting Yapfast.
   Subpixel uses horizontal RGB rendering in software and on GPUs that
   support dual-source blending. Unsupported GPUs use Grayscale. Application
   icon shows the colours of the built-in themes as preview tiles, with Yap

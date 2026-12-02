@@ -412,7 +412,7 @@ impl App {
         tasks.push(crate::timeline::scroll::follow_jumps(self));
         // Images of pictures the core let go of go too.
         self.win.pictures.prune();
-        crate::call::call_sync(self);
+        tasks.push(crate::call::call_sync(self));
         {
             let mut cx = crate::ctx::cx!(self);
             tasks.push(self.viewer.sync(&mut cx));
@@ -1107,6 +1107,7 @@ impl App {
         for url in crate::header_popovers::popover_pictures(self)
             .into_iter()
             .chain(crate::forum::forum_pictures(self))
+            .chain(crate::onboarding::onboarding_pictures(self))
         {
             want(Some(url));
         }

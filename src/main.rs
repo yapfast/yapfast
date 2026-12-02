@@ -9,6 +9,8 @@ mod autostart;
 #[cfg(feature = "desktop")]
 mod blur;
 mod build_info;
+#[cfg(all(feature = "desktop", target_os = "linux"))]
+mod color_scheme;
 #[cfg(feature = "desktop")]
 mod copy;
 #[cfg(feature = "desktop")]

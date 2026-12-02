@@ -376,6 +376,11 @@ impl yapfast_iced::Desktop for Shell {
         crate::motion::reduced()
     }
 
+    #[cfg(target_os = "linux")]
+    fn color_schemes(&self) -> Option<yapfast_iced::ColorSchemes> {
+        Some(crate::color_scheme::changes())
+    }
+
     fn paste_reader(&self) -> Option<yapfast_iced::PasteReader> {
         let pasted = self.pasted.clone();
         Some(Box::new(move || pasted_files(&pasted)))

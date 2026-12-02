@@ -40,6 +40,7 @@ mod messages;
 mod mfa;
 mod new_post;
 mod oauth;
+mod onboarding;
 mod peek;
 mod place_search;
 mod places;
@@ -78,10 +79,11 @@ pub use members::{member_server, with_clubs};
 pub use mfa::MfaPrompt;
 pub use new_post::{NewPost, POST_TAGS, POST_TITLE_LIMIT};
 pub use oauth::OAuthDialog;
+pub use onboarding::OnboardingScreen;
 pub use place_search::Place;
 pub use places::{
     ChannelAsk, ChannelDialog, INVITE_AGES, INVITE_USES, InviteDialog, LeaveDialog, ListedCategory,
-    SLOWMODES,
+    SLOWMODES, ServerPrivacyDialog,
 };
 pub use polls::{
     ANSWER_LIMIT, DraftAnswer, POLL_ANSWERS, POLL_HOURS, PollDraft, PollEdit, QUESTION_LIMIT,
@@ -102,10 +104,11 @@ pub use server_settings::{
     MEMBER_SORTS, MEMBERS_CHUNK, MemberInput, MembersPage, MfaRule, Ownership, OwnershipInput,
     PAUSE_HOURS, Page as SettingsPage, PermissionGroup, PermissionInfo, PermissionLock,
     ProfilePage, ROLE_COLORS, ROLE_NAME_LIMIT, ROLE_PERMISSIONS, RoleConfirm, RoleDraft, RoleInput,
-    RoleLock, RoleRules, RoleTab, RolesPage, SETUP_TIPS, STICKER_DESCRIPTION_LIMIT,
-    STICKER_NAME_LIMIT, SafetyChoice, SafetyPage, SecurityDraft, ServerSettings, SettingsChoice,
-    SettingsText, SettingsToggle, StickerCard, StickerDraft, StickerInput, StickersPage,
-    TransferAsk, WELCOME, WELCOME_STICKER, emoji_name,
+    RoleLock, RoleRules, RoleTab, RolesPage, SETUP_TIPS, SOUND_NAME_LIMIT, SOUNDBOARD_SLOTS,
+    STICKER_DESCRIPTION_LIMIT, STICKER_NAME_LIMIT, SafetyChoice, SafetyPage, SecurityDraft,
+    ServerSettings, SettingsChoice, SettingsText, SettingsToggle, SoundDraft, SoundInput,
+    SoundboardPage, StickerCard, StickerDraft, StickerInput, StickersPage, TransferAsk, WELCOME,
+    WELCOME_STICKER, emoji_name,
 };
 pub use slash::{CommandDraft, CommandRow, OptionDraft};
 pub use stickers::{
@@ -589,6 +592,8 @@ pub struct AppState {
     pub channel_dialog: Option<ChannelDialog>,
     /// Asks before leaving a Discord server or group DM, while it's open.
     pub leave: Option<LeaveDialog>,
+    /// A Discord server's privacy settings dialog, while it's open.
+    pub server_privacy: Option<ServerPrivacyDialog>,
     /// Asks whether a channel dragged into a category takes its
     /// permissions, while it's open.
     pub move_sync: Option<MoveSync>,
@@ -645,6 +650,9 @@ pub struct AppState {
     pub dm_screen: Option<DmScreen>,
     /// Browse Channels, open in place of a server's conversation.
     pub browse: Option<BrowseChannels>,
+    /// Server onboarding / membership verification flow, open in place of a
+    /// server's conversation.
+    pub onboarding: Option<OnboardingScreen>,
     /// Whether a one-to-one DM shows its other person's profile beside it.
     pub profile_panel: bool,
     /// That profile, for the open DM. Shared, so a client can tell a
@@ -1544,7 +1552,10 @@ impl AppState {
     }
 
     pub fn can_attach(&self) -> bool {
-        self.can_write() && !self.preview && self.staged().len() < chat::MAX_FILES
+        self.can_write()
+            && self.selected_room().is_some_and(|room| room.can_attach)
+            && !self.preview
+            && self.staged().len() < chat::MAX_FILES
     }
 
     /// Why files dropped on the window can't go with the next message, if
@@ -2086,6 +2097,39 @@ pub enum Action {
         room: String,
         follow: bool,
     },
+    /// Open a server's onboarding prompts and/or membership verification form.
+    OpenOnboarding {
+        server: String,
+        edit_prompts: bool,
+    },
+    /// Toggle an answer option in the open onboarding prompt.
+    ToggleOnboardingOption {
+        prompt: String,
+        option: String,
+    },
+    /// Move to the next onboarding step, or submit on the final step.
+    OnboardingNext,
+    /// Move back to the previous onboarding question.
+    OnboardingBack,
+    /// Submit the onboarding answers and/or membership verification form.
+    SubmitOnboarding,
+    /// Close the onboarding screen for now, leaving the banner available.
+    DismissOnboarding,
+    /// Update a TERMS checkbox on the verification step.
+    SetVerificationTerms {
+        index: usize,
+        agreed: bool,
+    },
+    /// Update a TEXT_INPUT or PARAGRAPH field on the verification step.
+    SetVerificationText {
+        index: usize,
+        text: String,
+    },
+    /// Update a MULTIPLE_CHOICE field on the verification step.
+    SetVerificationChoice {
+        index: usize,
+        choice: usize,
+    },
     /// Open the DM with someone, by Discord user id or Matrix ID, starting
     /// one with a Discord friend or a Matrix user if there's none.
     MessagePerson(String),
@@ -2202,6 +2246,15 @@ pub enum Action {
     MoreThreads,
     /// Search the forum's posts by title; an empty query shows them all.
     SearchPosts(String),
+    /// Toggle a tag filter on the forum on screen.
+    ToggleForumTag(String),
+    /// Clear all active tag filters on the forum on screen.
+    ClearForumTags,
+    /// Sort the forum on screen by when its posts were made (`true`) or by
+    /// their latest message (`false`).
+    SetForumSort(bool),
+    /// Switch the forum on screen between gallery grid (`true`) and list (`false`).
+    SetForumGallery(bool),
     /// The forum's list of posts scrolled near its end: load more of them.
     MorePosts,
     /// Open the form for a post in the forum on screen.
@@ -2327,14 +2380,12 @@ pub enum Action {
     /// Open Join a Server; look up the invite in what was typed or pasted
     /// into it; open it for a clicked invite link, by its code; join by
     /// the invite it shows, or open the server for a member; open the
-    /// captcha Discord asked for again; open the server's form in the
-    /// browser; or close it.
+    /// captcha Discord asked for again; or close it.
     OpenJoinServer,
     FindInvite(String),
     OpenInviteLink(String),
     JoinServer,
     OpenJoinCaptcha,
-    OpenJoinForm,
     CloseJoin,
     /// Open a clicked authorization link, by its query; pick the
     /// server it installs to, by its Discord id; authorize it; or
@@ -2387,6 +2438,11 @@ pub enum Action {
     ToggleSilentLeave,
     Leave,
     CloseLeave,
+    /// Open a Discord server's privacy settings dialog, save updated switches,
+    /// or close it.
+    OpenServerPrivacy(String),
+    SetServerPrivacy(chat::ServerPrivacy),
+    CloseServerPrivacy,
     /// Open the editor of this account's main Discord profile, or of its
     /// profile in a Discord server, by its server id or one of its
     /// channels' room ids; change a text in it; read a picture chosen for
@@ -2435,6 +2491,8 @@ pub enum Action {
     Emoji(EmojiInput),
     /// Something done on Stickers in a server's settings.
     Stickers(StickerInput),
+    /// Something done on Soundboard in a server's settings.
+    Soundboard(SoundInput),
     /// Something done on Members in a server's settings.
     Members(MemberInput),
     /// Something done in Delete Server's or Transfer Ownership's dialog.
@@ -2785,6 +2843,12 @@ pub struct Application {
     searched: HashSet<String>,
     /// A conversation to open once it's listed, such as a DM just started.
     pending_open: Option<String>,
+    /// A server just joined whose onboarding/verification form should open
+    /// once Discord lists it.
+    pending_onboarding: Option<String>,
+    /// Servers whose onboarding screen the user dismissed this session so it
+    /// does not re-open automatically on every click (the banner stays).
+    dismissed_onboarding: HashSet<String>,
     /// A message to jump to once its conversation (`pending_open`) is listed.
     pending_jump: Option<(String, String)>,
     /// A thread to show beside the selected channel once it's listed.
@@ -2994,6 +3058,7 @@ fn pictures_on_screen<'a>(
                     server_settings::Page::Engagement(_)
                     | server_settings::Page::Emoji(_)
                     | server_settings::Page::Stickers(_)
+                    | server_settings::Page::Soundboard(_)
                     | server_settings::Page::Members(_)
                     | server_settings::Page::Roles(_)
                     | server_settings::Page::Invites(_)
@@ -3313,6 +3378,14 @@ impl Application {
             .take_if(|room| self.state.rooms.iter().any(|listed| &listed.id == room))
         {
             effects.extend(self.dispatch(Action::OpenAside(room)));
+        }
+        if let Some(server) = self
+            .pending_onboarding
+            .take_if(|server| self.state.servers.iter().any(|listed| &listed.id == server))
+        {
+            effects.extend(self.open_onboarding(server, true));
+        } else if let Navigation::Server(server) = self.state.navigation.clone() {
+            effects.extend(self.maybe_open_onboarding(&server));
         }
         effects.extend(self.send_pending_message());
         effects.extend(self.show_panel_profile());
@@ -3689,6 +3762,36 @@ impl Application {
             Action::OpenDmScreen(screen) => self.open_dm_screen(screen),
             Action::BrowseChannels => self.open_browse(),
             Action::BrowseFollow { room, follow } => self.browse_follow(room, follow),
+            Action::OpenOnboarding {
+                server,
+                edit_prompts,
+            } => self.open_onboarding(server, edit_prompts),
+            Action::ToggleOnboardingOption { prompt, option } => {
+                self.toggle_onboarding_option(prompt, option);
+                vec![]
+            }
+            Action::OnboardingNext => self.onboarding_next(),
+            Action::OnboardingBack => {
+                self.onboarding_back();
+                vec![]
+            }
+            Action::SubmitOnboarding => self.submit_onboarding(),
+            Action::DismissOnboarding => {
+                self.dismiss_onboarding();
+                vec![]
+            }
+            Action::SetVerificationTerms { index, agreed } => {
+                self.set_verification_terms(index, agreed);
+                vec![]
+            }
+            Action::SetVerificationText { index, text } => {
+                self.set_verification_text(index, text);
+                vec![]
+            }
+            Action::SetVerificationChoice { index, choice } => {
+                self.set_verification_choice(index, choice);
+                vec![]
+            }
             Action::MessagePerson(user) => self.message_person(user),
             Action::MessageFromProfile { user, text } => self.message_from_profile(user, text),
             Action::ShowProfilePanel(shown) => {
@@ -4036,6 +4139,13 @@ impl Application {
             Action::SearchThreads(query) => self.search_threads(query),
             Action::MoreThreads => self.more_threads(),
             Action::SearchPosts(query) => self.search_posts(query),
+            Action::ToggleForumTag(tag) => self.toggle_forum_tag(tag),
+            Action::ClearForumTags => self.clear_forum_tags(),
+            Action::SetForumSort(by_creation) => self.set_forum_sort(by_creation),
+            Action::SetForumGallery(gallery) => {
+                self.set_forum_gallery(gallery);
+                vec![]
+            }
             Action::MorePosts => self.more_posts(),
             Action::NewPost => {
                 self.open_new_post();
@@ -4149,7 +4259,6 @@ impl Application {
             Action::OpenInviteLink(code) => self.open_invite_link(code),
             Action::JoinServer => self.join_server(),
             Action::OpenJoinCaptcha => self.open_join_captcha(),
-            Action::OpenJoinForm => self.open_join_form(),
             Action::CloseJoin => {
                 self.state.join = None;
                 vec![]
@@ -4201,6 +4310,12 @@ impl Application {
                 self.state.leave = None;
                 vec![]
             }
+            Action::OpenServerPrivacy(server) => self.open_server_privacy(server),
+            Action::SetServerPrivacy(privacy) => self.set_server_privacy(privacy),
+            Action::CloseServerPrivacy => {
+                self.state.server_privacy = None;
+                vec![]
+            }
             Action::EditProfile => self.edit_profile(),
             Action::EditServerProfile(place) => self.edit_server_profile(place),
             Action::WriteProfile { field, text } => {
@@ -4247,6 +4362,7 @@ impl Application {
             Action::Roles(input) => self.role_input(input),
             Action::Emoji(input) => self.emoji_input(input),
             Action::Stickers(input) => self.sticker_input(input),
+            Action::Soundboard(input) => self.soundboard_input(input),
             Action::Members(input) => self.member_input(input),
             Action::Ownership(input) => self.ownership_input(input),
             Action::Invites(input) => self.invite_input(input),
@@ -4957,10 +5073,11 @@ impl Application {
             Event::Threads {
                 room,
                 query,
+                tags,
                 offset,
                 result,
                 starters,
-            } => return self.threads_came(room, query, offset, result, starters),
+            } => return self.threads_came(room, query, tags, offset, result, starters),
             Event::Posts { room, result } => return self.posts_came(room, result),
             Event::ThreadStarted { room, result } => return self.thread_started(room, result),
             Event::ForumPosted { room, result } => return self.forum_posted(room, result),
@@ -4988,6 +5105,10 @@ impl Application {
             Event::InviteResolved { code, result } => return self.invite_resolved(code, result),
             Event::JoinCaptcha { code, page } => return self.join_captcha(code, page),
             Event::ServerJoined { code, result } => return self.server_joined(code, result),
+            Event::OnboardingLoaded { server, result } => self.onboarding_loaded(server, result),
+            Event::OnboardingSubmitted { server, result } => {
+                self.onboarding_submitted(server, result);
+            }
             Event::OAuthResolved { query, result } => return self.oauth_resolved(query, result),
             Event::OAuthAuthorized { query, result } => {
                 return self.oauth_authorized(query, result);
@@ -5010,6 +5131,9 @@ impl Application {
             Event::OverwritesChanged { room, result } => self.overwrites_changed(room, result),
             Event::OverwriteNames { room, members } => self.overwrite_names(room, members),
             Event::Left { place, result } => self.left(place, result),
+            Event::ServerPrivacySaved { server, result } => {
+                self.server_privacy_saved(server, result);
+            }
             Event::ServerDeleted { server, result } => self.server_deleted(server, result),
             Event::ServerTransferred { server, result } => self.server_transferred(server, result),
             Event::ServerPincodeSent { server, result } => self.server_pincode_sent(server, result),
@@ -5084,6 +5208,13 @@ impl Application {
                 stickers,
             } => self.stickers_changed(server, form, result, stickers),
             Event::ServerStickers { server, stickers } => self.server_stickers(server, stickers),
+            Event::SoundboardChanged {
+                server,
+                form,
+                result,
+                sounds,
+            } => self.soundboard_changed(server, form, result, sounds),
+            Event::ServerSoundFile { path, result } => self.server_sound_file(path, result),
             Event::ServerBan {
                 server,
                 ban,
@@ -5121,6 +5252,7 @@ impl Application {
                 self.state.discord_active = active;
                 // The list is what was stored, which may not have the connected
                 // account's name yet.
+                #[cfg(feature = "discord")]
                 let own = self.discord.as_deref().and_then(|snapshot| {
                     let account = snapshot.account.as_ref()?;
                     Some((
@@ -5129,6 +5261,7 @@ impl Application {
                         account.avatar.clone(),
                     ))
                 });
+                #[cfg(feature = "discord")]
                 if let Some((username, name, avatar)) = own {
                     self.describe_active_account(&username, &name, &avatar);
                 }
@@ -5441,21 +5574,23 @@ impl Application {
     /// not use greyed as Discord's does; everything else uses
     /// [`Application::usable_emoji`].
     pub fn emoji_sets(&self) -> Vec<chat::EmojiSet> {
+        self.emoji_sets_for(self.state.selected.as_deref())
+    }
+
+    /// Each server's custom emoji, each saying whether this account may use
+    /// it in `room`.
+    pub fn emoji_sets_for(&self, room: Option<&str>) -> Vec<chat::EmojiSet> {
         #[cfg(feature = "discord")]
         if let Some(snapshot) = &self.discord {
-            let here = self
-                .state
-                .selected
-                .as_deref()
-                .and_then(discord::parse_room)
-                .map(|(guild, _)| guild);
+            let here = room.and_then(discord::parse_room).map(|(guild, _)| guild);
             let nitro = snapshot
                 .account
                 .as_ref()
                 .is_some_and(|account| account.premium_type > 0);
             // Another server's emoji need Nitro, and in a server's channel
             // Use External Emojis too, as Discord's client has them.
-            let external = nitro && self.may_use_external(chat::Permission::UseExternalEmojis);
+            let external =
+                nitro && self.may_use_external_in(room, chat::Permission::UseExternalEmojis);
             let mut servers: Vec<_> = snapshot.servers.iter().collect();
             servers.sort_by_key(|server| Some(server.id.as_str()) != here);
             return servers
@@ -5491,6 +5626,8 @@ impl Application {
                 .filter(|set| !set.emoji.is_empty())
                 .collect();
         }
+        #[cfg(not(feature = "discord"))]
+        let _ = room;
         vec![]
     }
 
@@ -5520,21 +5657,28 @@ impl Application {
     /// time a row scrolls in, and making every server's emoji for that cost
     /// more than the scroll did.
     pub fn emoji_by_id(&self, ids: &HashSet<&str>) -> Vec<chat::CustomEmoji> {
+        self.emoji_by_id_in(self.state.selected.as_deref(), ids)
+    }
+
+    /// The custom emoji among `ids`, each saying whether this account may use
+    /// it in `room`.
+    pub fn emoji_by_id_in(
+        &self,
+        room: Option<&str>,
+        ids: &HashSet<&str>,
+    ) -> Vec<chat::CustomEmoji> {
         #[cfg(feature = "discord")]
         if let Some(snapshot) = &self.discord {
             if ids.is_empty() {
                 return Vec::new();
             }
-            let here = self
-                .state
-                .selected
-                .as_deref()
-                .and_then(discord::parse_room)
-                .map(|(guild, _)| guild);
+            let here = room.and_then(discord::parse_room).map(|(guild, _)| guild);
             let nitro = snapshot
                 .account
                 .as_ref()
                 .is_some_and(|account| account.premium_type > 0);
+            let external =
+                nitro && self.may_use_external_in(room, chat::Permission::UseExternalEmojis);
             return snapshot
                 .servers
                 .iter()
@@ -5544,7 +5688,14 @@ impl Application {
                         .emojis
                         .iter()
                         .filter(|emoji| emoji.available && ids.contains(emoji.id.as_str()))
-                        .map(move |emoji| (emoji, nitro || (ours && !emoji.animated)))
+                        .map(move |emoji| {
+                            let usable = if ours {
+                                nitro || !emoji.animated
+                            } else {
+                                external
+                            };
+                            (emoji, usable)
+                        })
                 })
                 .map(|(emoji, usable)| chat::CustomEmoji {
                     text: format!(":{}:", emoji.name),
@@ -5560,7 +5711,7 @@ impl Application {
                 .collect();
         }
         #[cfg(not(feature = "discord"))]
-        let _ = ids;
+        let _ = (room, ids);
         Vec::new()
     }
 
@@ -5587,15 +5738,15 @@ impl Application {
     /// are offered, as Discord's client filters its own; a custom emoji
     /// from a server this account left would be an empty square.
     pub fn frequent_reactions(&self, count: usize) -> Vec<String> {
+        self.frequent_reactions_in(self.state.selected.as_deref(), count)
+    }
+
+    /// As [`Self::frequent_reactions`], filtered for what may be used in `room`.
+    pub fn frequent_reactions_in(&self, room: Option<&str>, count: usize) -> Vec<String> {
         let mut used: Vec<_> = self.reaction_uses.iter().collect();
         used.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
         let local = used.into_iter().map(|(key, _)| key.clone());
-        let on_discord = self
-            .state
-            .selected
-            .as_deref()
-            .and_then(discord::parse_room)
-            .is_some();
+        let on_discord = room.and_then(discord::parse_room).is_some();
         let (synced, fallback): (Vec<String>, &[&str]) = if on_discord {
             let names = &self.state.discord_emojis.reactions;
             let names: Vec<String> = if names.is_empty() {
@@ -5607,7 +5758,7 @@ impl Application {
         } else {
             (Vec::new(), &DEFAULT_REACTIONS)
         };
-        // Custom emoji by id, as they may be used in the selected room.
+        // Custom emoji by id, as they may be used in `room`.
         let custom_ids: HashSet<&str> = synced
             .iter()
             .filter(|name| name.bytes().all(|byte| byte.is_ascii_digit()))
@@ -5618,7 +5769,7 @@ impl Application {
                     .filter_map(|key| key.rsplit_once(':').map(|(_, id)| id)),
             )
             .collect();
-        let custom = self.emoji_by_id(&custom_ids);
+        let custom = self.emoji_by_id_in(room, &custom_ids);
         let by_id: HashMap<&str, &chat::CustomEmoji> = custom
             .iter()
             .map(|emoji| (emoji.id.as_str(), emoji))

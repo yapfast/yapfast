@@ -1055,3 +1055,100 @@ fn a_name_begun_in_another_emojis_row_sends_only_the_row_left() {
         "the name still being written in the second row waits"
     );
 }
+
+#[test]
+fn soundboard_settings_lists_and_opens_upload_dialog() {
+    use yapfast_core::chat::{GuildSettings, ServerSound, SoundForm};
+
+    let (mut app, _folder) = discord_server(permission::MANAGE_GUILD_EXPRESSIONS, |_, _| {});
+    open_settings(&mut app);
+    interact(&mut app, |ui| {
+        ui.click("Soundboard").expect("Soundboard nav item");
+    });
+    load(
+        &mut app,
+        SettingsSection::Soundboard,
+        ServerSettingsPage::Soundboard {
+            sounds: vec![ServerSound {
+                id: "50".into(),
+                form: SoundForm {
+                    name: "Airhorn".into(),
+                    volume_pct: 90,
+                    emoji_name: Some("📯".into()),
+                },
+                emoji_id: None,
+                emoji_picture: None,
+                available: true,
+                user_id: Some("1".into()),
+                user: None,
+            }],
+            settings: GuildSettings::default(),
+        },
+    );
+    assert!(shows(&app, "Soundboard"));
+    assert!(shows(&app, "7 Slots of 8 available"));
+    assert!(shows(&app, "Airhorn"));
+
+    interact(&mut app, |ui| {
+        ui.click("Upload Sound").expect("Upload Sound button");
+    });
+    assert!(shows(&app, "SOUND NAME"));
+    assert!(shows(&app, "SOUND VOLUME"));
+    assert!(shows(&app, "Browse"));
+}
+
+#[test]
+fn server_privacy_dialog_opens_from_menu_and_saves_toggles() {
+    use yapfast_core::chat::{Command, DiscordCommand, ServerPrivacy};
+
+    let (mut app, _folder) = discord_server(0, |_, _| {});
+    app.client
+        .dispatch(yapfast_core::application::Action::Navigate(
+            yapfast_core::application::Navigation::Server(SERVER.into()),
+        ));
+    let _ = app.sync();
+    let _ = crate::place_menus::open_place_menu(&mut app, SERVER, Point::new(80.0, 44.0), true);
+    interact(&mut app, |ui| {
+        ui.click("Privacy settings")
+            .expect("Privacy settings menu item");
+    });
+    assert!(shows(&app, "Privacy settings"));
+    assert!(shows(&app, "Direct Messages"));
+    assert!(shows(&app, "Message requests"));
+    assert!(shows(&app, "Share my activity"));
+    assert!(shows(&app, "Activity joining"));
+
+    app.client.sent.clear();
+    interact(&mut app, |ui| {
+        ui.click("Direct Messages").expect("Direct Messages toggle");
+    });
+    assert!(app.client.sent.iter().any(|command| matches!(
+        command,
+        Command::Discord(DiscordCommand::SetServerPrivacy {
+            server,
+            privacy: ServerPrivacy {
+                direct_messages: false,
+                message_requests: true,
+                activity_status: true,
+                activity_joining: true,
+            },
+        }) if server == SERVER
+    )));
+
+    // Completing the save clears saving and Done closes the dialog.
+    app.client.apply(Event::ServerPrivacySaved {
+        server: SERVER.into(),
+        result: Ok(()),
+    });
+    let _ = app.sync();
+    // With DMs off, message requests stay off, as in Discord's client.
+    app.client.sent.clear();
+    interact(&mut app, |ui| {
+        let _ = ui.click("Message requests");
+    });
+    assert!(app.client.sent.is_empty(), "message requests stay locked");
+    interact(&mut app, |ui| {
+        ui.click("Done").expect("Done button");
+    });
+    assert!(app.client.state().server_privacy.is_none());
+}

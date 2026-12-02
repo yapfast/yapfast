@@ -220,6 +220,12 @@ static const char *const VA_DRIVERS[][4] = {
     {"i915", "iHD", "i965"},
     {"xe", "iHD", NULL},
     {"virtio_gpu", "virtio_gpu", NULL},
+    /* Apple silicon: the GPU doesn't encode, but its video encoder is a
+     * V4L2 device beside it, which libva-v4l2-request's driver reaches
+     * through the GPU's render node. Without that encoder the driver fails
+     * to open and x264 takes over. */
+    {"asahi", "v4l2_request", NULL},
+    {"aurora", "v4l2_request", NULL},
 };
 
 /* The kernel driver of /dev/dri/renderD<128 + n>, or an empty string. */
