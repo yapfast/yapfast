@@ -58,6 +58,8 @@ pub struct Paths {
     pub read: Vec<PathBuf>,
     /// Read and write: the compile cache.
     pub write: Vec<PathBuf>,
+    /// Windows: how much the helper puts on itself (see `host::Options::level`).
+    pub level: u8,
 }
 
 /// Applies every part of the sandbox this platform has.
@@ -417,6 +419,61 @@ mod linux {
     }
 }
 
+/// What went wrong reading `path`, for a helper whose sandbox is meant to let
+/// it: on Windows the token and the file's own security, elsewhere nothing.
+pub fn diagnose(path: &Path, error: &std::io::Error) -> String {
+    #[cfg(windows)]
+    {
+        windows::diagnose(path, error)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (path, error);
+        String::new()
+    }
+}
+
+/// `yapfast-plugins selftest LEVEL STORE CACHE`: the parent's check, before it
+/// starts the helper for real, that a helper sandboxed at `LEVEL` can still do
+/// the one thing it is for: read the plugin store. Prints `store=ok`, or
+/// `store=` and why, and the lines `sandbox-check` prints about what applied.
+pub fn selftest(arguments: Vec<String>) -> i32 {
+    let [level, store, cache] = arguments.as_slice() else {
+        eprintln!("usage: yapfast-plugins selftest LEVEL STORE CACHE");
+        return 2;
+    };
+    let paths = Paths {
+        read: vec![PathBuf::from(store)],
+        write: vec![PathBuf::from(cache)],
+        level: level.parse().unwrap_or(0),
+    };
+    // Safety: `main` calls this before anything starts a thread.
+    let report = unsafe { apply(&paths) };
+    println!("applied={}", report.applied.join(","));
+    for reason in &report.missing {
+        println!("missing={reason}");
+    }
+    match canary(Path::new(store)) {
+        Ok(()) => println!("store=ok"),
+        Err((error, path)) => println!("store=ERR {error} | {}", diagnose(&path, &error)),
+    }
+    0
+}
+
+/// Reads the parent's canary file in the store, which the parent wrote the way
+/// a plugin is written, and lists the store.
+pub fn canary(store: &Path) -> Result<(), (std::io::Error, PathBuf)> {
+    let file = store.join(".canary");
+    match std::fs::read(&file) {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err((error, file)),
+    }
+    std::fs::read_dir(store)
+        .map(|_| ())
+        .map_err(|error| (error, store.to_path_buf()))
+}
+
 /// `yapfast-plugins sandbox-check STORE CACHE OUTSIDE`: applies the sandbox
 /// as `run` would and reports, one `key=value` line each, whether the store
 /// can be read, the cache written, `OUTSIDE` read, a socket opened and used,
@@ -430,6 +487,7 @@ pub fn check(arguments: Vec<String>) -> i32 {
     let paths = Paths {
         read: vec![PathBuf::from(store)],
         write: vec![PathBuf::from(cache)],
+        level: 0,
     };
     // Safety: `main` calls this before anything starts a thread.
     let report = unsafe { apply(&paths) };

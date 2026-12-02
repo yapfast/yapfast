@@ -286,6 +286,9 @@ fn sandbox_lines(version: &str, sandbox: &yapfast_plugin_api::message::Sandbox) 
     if let Some(why) = crate::spawn::container_failure() {
         lines.push(format!("the AppContainer could not be made: {why}"));
     }
+    if let Some(note) = crate::spawn::selftest_note() {
+        lines.push(format!("start-up self-test: {note}"));
+    }
     lines.join("\n")
 }
 

@@ -89,11 +89,12 @@ impl Stderr {
         file.map_or(Stderr::Inherit, Stderr::File)
     }
 
-    fn into_stdio(self) -> Stdio {
+    /// As a child's standard error, leaving this to try again with.
+    fn stdio(&self) -> Stdio {
         match self {
             Stderr::Inherit => Stdio::inherit(),
             Stderr::Null => Stdio::null(),
-            Stderr::File(file) => Stdio::from(file),
+            Stderr::File(file) => file.try_clone().map_or_else(|_| Stdio::null(), Stdio::from),
         }
     }
 }
@@ -208,20 +209,147 @@ pub fn start(data_dir: &Path, stderr: Stderr, memory_bytes: u64) -> Result<Helpe
         tracing::warn!(%error, path = %cache.display(), "could not create the plugin compile cache");
     }
     let store = data_dir.join("plugins").join("store");
-    let arguments = [
-        OsString::from("run"),
-        OsString::from("--cache"),
-        cache.clone().into_os_string(),
-        // The one other folder the helper's OS sandbox lets it read.
-        OsString::from("--store"),
-        store.clone().into_os_string(),
-    ];
     let confine = Confine {
-        store,
-        cache,
+        store: store.clone(),
+        cache: cache.clone(),
         memory_bytes,
     };
-    launch(&program, &arguments, &environment(), stderr, &confine)
+    // How much of the sandbox this machine lets a helper read its plugins
+    // under, found by trying: Windows has more ways than one to refuse it.
+    #[cfg(windows)]
+    let level = choose_level(&program, &confine);
+    #[cfg(not(windows))]
+    let level = 0u8;
+    let mut arguments = vec![
+        OsString::from("run"),
+        OsString::from("--cache"),
+        cache.into_os_string(),
+        // The one other folder the helper's OS sandbox lets it read.
+        OsString::from("--store"),
+        store.into_os_string(),
+    ];
+    if level > 0 {
+        arguments.push(OsString::from("--level"));
+        arguments.push(OsString::from(level.to_string()));
+    }
+    launch_at(
+        &program,
+        &arguments,
+        &environment(),
+        stderr,
+        &confine,
+        level,
+    )
+}
+
+/// What the start-up self-test found, for the sandbox check: empty when the
+/// full sandbox could read the store.
+static SELFTEST_NOTE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+#[cfg_attr(
+    not(windows),
+    allow(dead_code, reason = "only Windows runs the self-test")
+)]
+fn set_selftest_note(note: Option<String>) {
+    *SELFTEST_NOTE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = note;
+}
+
+/// What the self-test said about the last start, if it found a problem.
+pub fn selftest_note() -> Option<String> {
+    SELFTEST_NOTE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+/// Runs the helper's `selftest` at each level, strongest first, and returns
+/// the first at which it reads the plugin store, writing a canary file the way
+/// a plugin is written first so an empty store tests something. A level other
+/// than the strongest is logged with everything the helper said: which token
+/// it held and what the file's own security looked like.
+#[cfg(windows)]
+fn choose_level(program: &Path, confine: &Confine) -> u8 {
+    let _ = std::fs::create_dir_all(&confine.store);
+    let _ = std::fs::write(confine.store.join(".canary"), b"yapfast canary\n");
+    let mut said = Vec::new();
+    for level in 0..=2u8 {
+        match selftest(program, confine, level) {
+            Ok(output) if output.lines().any(|line| line == "store=ok") => {
+                if level > 0 {
+                    let note = format!(
+                        "the full sandbox could not read the plugin store, so the helper runs at level {level}:\n{}",
+                        said.join("\n")
+                    );
+                    tracing::warn!("{note}");
+                    set_selftest_note(Some(note));
+                } else {
+                    set_selftest_note(None);
+                }
+                return level;
+            }
+            Ok(output) => {
+                tracing::warn!(level, output = %output.trim(), "the helper's self-test could not read the plugin store");
+                said.push(format!("level {level}:\n{}", output.trim()));
+            }
+            Err(error) => {
+                tracing::warn!(level, %error, "the helper's self-test did not finish");
+                said.push(format!("level {level}: {error}"));
+            }
+        }
+    }
+    let note = format!(
+        "even the lightest sandbox could not read the plugin store:\n{}",
+        said.join("\n")
+    );
+    set_selftest_note(Some(note));
+    2
+}
+
+/// One `selftest` run: its standard output, or why it didn't finish.
+#[cfg(windows)]
+fn selftest(program: &Path, confine: &Confine, level: u8) -> Result<String, String> {
+    use std::io::Read;
+    let arguments = [
+        OsString::from("selftest"),
+        OsString::from(level.to_string()),
+        confine.store.clone().into_os_string(),
+        confine.cache.clone().into_os_string(),
+    ];
+    let Helper {
+        mut child,
+        stdin,
+        stdout,
+        job: _job,
+    } = launch_at(
+        program,
+        &arguments,
+        &environment(),
+        Stderr::Null,
+        confine,
+        level,
+    )
+    .map_err(|error| format!("{error:#}"))?;
+    drop(stdin);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let mut stdout = stdout;
+        let _ = stdout.read_to_end(&mut bytes);
+        let _ = sender.send(String::from_utf8_lossy(&bytes).into_owned());
+    });
+    match receiver.recv_timeout(std::time::Duration::from_secs(20)) {
+        Ok(text) => {
+            let _ = child.wait();
+            Ok(text)
+        }
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            Err("it didn't finish in 20 seconds".to_owned())
+        }
+    }
 }
 
 /// The helper's environment: nothing of the parent's but what it needs.
@@ -251,20 +379,37 @@ pub fn launch(
     stderr: Stderr,
     confine: &Confine,
 ) -> Result<Helper> {
+    launch_at(program, arguments, environment, stderr, confine, 0)
+}
+
+/// [`launch`] at a start-up level: from 1 on, no AppContainer is tried, since
+/// the self-test found one that left the helper unable to read its store.
+fn launch_at(
+    program: &Path,
+    arguments: &[OsString],
+    environment: &[(OsString, OsString)],
+    stderr: Stderr,
+    confine: &Confine,
+    level: u8,
+) -> Result<Helper> {
     #[cfg(windows)]
-    match windows::launch(program, arguments, environment, &stderr, confine) {
-        Ok(helper) => {
-            set_container_failure(None);
-            return Ok(helper);
-        }
-        Err(error) => {
-            tracing::warn!(
-                error = %format!("{error:#}"),
-                "the plugin helper could not be started in an AppContainer; it runs in the job alone"
-            );
-            set_container_failure(Some(format!("{error:#}")));
+    if level == 0 {
+        match windows::launch(program, arguments, environment, &stderr, confine) {
+            Ok(helper) => {
+                set_container_failure(None);
+                return Ok(helper);
+            }
+            Err(error) => {
+                tracing::warn!(
+                    error = %format!("{error:#}"),
+                    "the plugin helper could not be started in an AppContainer; it runs in the job alone"
+                );
+                set_container_failure(Some(format!("{error:#}")));
+            }
         }
     }
+    #[cfg(not(windows))]
+    let _ = level;
     plain(program, arguments, environment, stderr, confine)
 }
 
@@ -272,7 +417,10 @@ pub fn launch(
 /// the helper only knows it isn't in one.
 static CONTAINER_FAILURE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
-#[cfg_attr(not(windows), allow(dead_code, reason = "only Windows has an AppContainer"))]
+#[cfg_attr(
+    not(windows),
+    allow(dead_code, reason = "only Windows has an AppContainer")
+)]
 fn set_container_failure(why: Option<String>) {
     *CONTAINER_FAILURE
         .lock()
@@ -297,15 +445,42 @@ fn plain(
     stderr: Stderr,
     confine: &Confine,
 ) -> Result<Helper> {
-    let mut command = command(program);
-    command
-        .args(arguments)
-        .env_clear()
-        .envs(environment.iter().map(|(key, value)| (key, value)))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(stderr.into_stdio());
-    let mut child = command
+    let build = |breakaway: bool| {
+        let mut command = command(program);
+        command
+            .args(arguments)
+            .env_clear()
+            .envs(environment.iter().map(|(key, value)| (key, value)))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(stderr.stdio());
+        #[cfg(windows)]
+        if breakaway {
+            use std::os::windows::process::CommandExt;
+            // Out of whatever job Yapfast itself was started in (a launcher's,
+            // a terminal's), so the helper's own job can hold it: a process
+            // that is in another job often can't be put in a second one.
+            command.creation_flags(windows::CREATE_NO_WINDOW | windows::CREATE_BREAKAWAY_FROM_JOB);
+        }
+        #[cfg(not(windows))]
+        let _ = breakaway;
+        command
+    };
+    // Breaking away is refused (access denied) by a job that doesn't allow
+    // it, and that is no reason to go without the helper: it starts again
+    // inside that job.
+    #[cfg(windows)]
+    let mut child = match build(true).spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            tracing::warn!(%error, "the plugin helper could not break away from Yapfast's job; starting it inside it");
+            build(false)
+                .spawn()
+                .with_context(|| format!("could not start {}", program.display()))?
+        }
+    };
+    #[cfg(not(windows))]
+    let mut child = build(false)
         .spawn()
         .with_context(|| format!("could not start {}", program.display()))?;
     let stdin = child
