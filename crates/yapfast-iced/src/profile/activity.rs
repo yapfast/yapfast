@@ -266,6 +266,14 @@ fn card_view<'a>(
             .small(),
         );
     }
+    // Spotify's card: Play on Spotify and Listen Along, as Discord's
+    // popout has them (a wide Play with Spotify's mark and an icon button)
+    // and its full profile (two buttons in words).
+    if let Some(user) = &activity.spotify_sync
+        && menu != Some(true)
+    {
+        card = card.push(spotify_buttons(ctx, activity, user, inks, big));
+    }
     // Its Rich Presence buttons, each opening its address once asked.
     for (label, press) in &activity.buttons {
         card = card.push(
@@ -281,6 +289,170 @@ fn card_view<'a>(
         );
     }
     card.into()
+}
+
+/// What Discord's card knows to draw its Spotify buttons (`useSpotifyData`,
+/// module 286617), for someone else's song.
+pub(crate) struct SpotifyData {
+    /// This account has Spotify linked.
+    linked: bool,
+    /// Linked, but no active device and no way to start one: "Spotify is
+    /// not detected".
+    pub(crate) not_playable: bool,
+    /// This account plays their song already.
+    pub(crate) same_track: bool,
+    /// Following them, or in their party already.
+    pub(crate) syncing: bool,
+    /// Following them is on its way (the button's loading).
+    loading: bool,
+}
+
+impl SpotifyData {
+    pub(crate) fn of(ctx: &crate::ctx::Ctx<'_>, activity: &ActivityLook, user: &str) -> Self {
+        use yapfast_core::chat::ListenAlongStatus;
+        let state = ctx.state;
+        let player = &state.spotify_player;
+        let own = state
+            .discord_activities
+            .iter()
+            .find(|activity| activity.spotify());
+        // The song playing here, else the one this account shares.
+        let current = player
+            .track
+            .as_deref()
+            .or_else(|| own.and_then(|own| own.sync_id.as_deref()));
+        let theirs = activity.spotify_track.as_deref();
+        let party = activity.spotify_party.as_deref();
+        let in_party = party.is_some() && own.and_then(|own| own.party_id.as_deref()) == party;
+        Self {
+            linked: player.linked,
+            not_playable: player.linked && !player.device,
+            same_track: current.is_some() && current == theirs,
+            syncing: matches!(&state.listen_along, ListenAlongStatus::Following { host, .. } if host == user)
+                || in_party,
+            loading: matches!(&state.listen_along, ListenAlongStatus::Starting { host } if host == user),
+        }
+    }
+}
+
+/// Discord's "is not detected" for Spotify.
+const NOT_DETECTED: &str = "Spotify is not detected";
+
+/// Play on Spotify and Listen Along on someone's Spotify card, as Discord's
+/// (the hooks of module 353411, tooltips 341335): always shown, faint and
+/// unclickable with Discord's reason when they can't be used. Play is faint
+/// when Spotify is not detected or this account plays their song already;
+/// Listen Along when Spotify is not detected or this account follows them
+/// or is in their party already.
+fn spotify_buttons<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    activity: &'a ActivityLook,
+    user: &'a str,
+    inks: &Inks,
+    big: bool,
+) -> Element<'a, Message> {
+    use iced::widget::tooltip;
+    let theme = ctx.look.theme;
+    let data = SpotifyData::of(&ctx, activity, user);
+    let play_why = if data.same_track {
+        Some("You're already playing this.")
+    } else if data.not_playable {
+        Some(NOT_DETECTED)
+    } else {
+        None
+    };
+    let along_why = if data.syncing {
+        Some("You're already along for this ride.".to_owned())
+    } else if data.not_playable {
+        Some(NOT_DETECTED.to_owned())
+    } else {
+        None
+    };
+    let name = ctx
+        .state
+        .spotify_activity_of(user)
+        .map_or_else(|| user.to_owned(), |(_, member)| member.name);
+    let along_tip = along_why
+        .clone()
+        .unwrap_or_else(|| format!("Listen along with {name}"));
+    // Without Spotify linked Discord offers to connect it, which Yapfast
+    // has no page for.
+    let play = (play_why.is_none() && data.linked)
+        .then(|| Message::Profile(super::Event::PlayOnSpotify(user.to_owned())));
+    let along = (along_why.is_none() && !data.loading)
+        .then(|| Message::Profile(super::Event::ListenAlong(user.to_owned())));
+    let play_label = if data.linked {
+        "Play on Spotify"
+    } else {
+        "Connect Spotify"
+    };
+    let tipped = |button: Element<'a, Message>, why: Option<String>| -> Element<'a, Message> {
+        match why {
+            Some(why) => tooltip(
+                button,
+                crate::controls::tip(theme, why),
+                tooltip::Position::Top,
+            )
+            .gap(4)
+            .into(),
+            None => button,
+        }
+    };
+    if big {
+        return row![
+            tipped(
+                action(theme, "Listen Along", Kind::Plain, along)
+                    .small()
+                    .faint(theme)
+                    .into(),
+                Some(along_tip),
+            ),
+            tipped(
+                action(theme, play_label, Kind::Plain, play)
+                    .small()
+                    .faint(theme)
+                    .into(),
+                play_why.map(str::to_owned),
+            ),
+        ]
+        .spacing(crate::form::TIGHT)
+        .into();
+    }
+    // The faint button draws its mark at half strength too.
+    let half = |color: Color| Color {
+        a: color.a * 0.5,
+        ..color
+    };
+    let mark = ctx
+        .look
+        .icon(Icon::Spotify, 16, crate::theme::rgb(inks.ink));
+    let along_faint = along.is_none() && !data.loading;
+    row![
+        tipped(
+            action(theme, play_label, Kind::Plain, play)
+                .icon(mark)
+                .small()
+                .wide(28.0)
+                .faint(theme)
+                .into(),
+            play_why.map(str::to_owned),
+        ),
+        ctx.look
+            .icon_button(Icon::UserPlay, along_tip, along)
+            .ink(if along_faint {
+                half(inks.ink)
+            } else {
+                inks.ink
+            })
+            .fill(if along_faint {
+                half(theme.button_default)
+            } else {
+                theme.button_default
+            }),
+    ]
+    .spacing(crate::form::TIGHT)
+    .align_y(Alignment::Center)
+    .into()
 }
 
 /// The picture, or a plain square when there's none, with the small one
