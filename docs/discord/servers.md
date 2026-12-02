@@ -442,18 +442,14 @@ isn't a Community server (`COMMUNITY` among its `features`) has neither the
 choice nor the filter, as in Discord's client.
 
 With Show All Channels off, the server's own `flags` in the user guild
-settings hold `OPT_IN_CHANNELS_ON`, `1 << 14`, and the list shows a text
+settings hold `OPT_IN_CHANNELS_ON`, `1 << 14`, and the list shows a text or voice
 channel only if its override, or its category's, holds `OPT_IN_ENABLED`,
 `1 << 12`; its threads go with it. One left out still shows while it, or a
 thread of it, is open or mentions the account, and a pinned channel shows
 in the pinned section all the same. A channel left out marks the server on
-the rail only with its mentions, not its unread messages. Voice channels
-all show. Discord's
-client differs in where it puts some of these: a channel left out that's
-open or mentions the account shows in a "Suggested" section at the top,
-which also suggests new channels, and the voice channels not followed show
-in a section of their own after the categories. Yapfast keeps each in its
-category.
+the rail only with its mentions, not its unread messages. Yapfast keeps
+visible channels in their categories. A category's heading disappears
+when all of its channels are filtered out.
 
 A channel's menu then offers Remove from channel list or Add to channel
 list, after pinning, by its own flag, or Unfollow channel category when its
@@ -493,7 +489,8 @@ Ticking or clearing writes what a channel's menu writes, but it also
 turns Show All Channels off, as Discord's client does, in one `PATCH
 /users/@me/guilds/{guild}/settings` with the server's `flags` and the
 channel's. With Show All Channels on and nothing followed every box shows
-ticked, and clearing one follows every other channel the account sees.
+ticked. Clearing a channel follows every other channel the account sees.
+Clearing a category follows the visible channels outside that category.
 Discord's client lets a page of changes wait and sends them when it
 closes; Yapfast sends each at once and ticks the box when Discord confirms
 it. Its "Channels & Roles" tab of onboarding questions, the Create button

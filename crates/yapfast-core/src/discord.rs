@@ -884,11 +884,9 @@ fn server_rooms(
         .into_iter()
         .map(|(_, _, channel)| room_id(&server.id, channel))
         .collect();
-    // With Show All Channels off, the list leaves out the text channels
-    // this account doesn't follow, itself or through their category, as
-    // Discord's client does; pinned ones show above the rest all the same,
-    // and voice channels all show, as Discord's client lists them after
-    // the rest.
+    // With Show All Channels off, the list leaves out channels this account
+    // doesn't follow directly or through their category. Pinned channels
+    // still show above the rest.
     let follows_only = server.follows_only();
     let unlisted = |channel: &yapfast_discord::ready::Channel| {
         follows_only
@@ -968,7 +966,7 @@ fn server_rooms(
                 parent: None,
                 forum: false,
                 mark: mark(server, channel),
-                unlisted: false,
+                unlisted: unlisted(channel),
                 tag: None,
                 official: false,
                 empty: false,
