@@ -99,7 +99,15 @@ pub(super) fn place_mark(
                 call::MarkPlace::ID_BYTES
             ));
         }
-        Some(icon) if icon.starts_with("https://") || crate::ui::ICONS.contains(&icon) => {
+        Some(icon) if crate::ui::ICONS.contains(&icon) => Some(icon.to_owned()),
+        // A picture from the web: Discord's CDN, which Yapfast shows as it
+        // shows avatars, or a host the manifest lists with `images.web`, as
+        // an image cell's is.
+        Some(icon) if icon.starts_with("https://") => {
+            if !crate::ui::source(icon).is_some_and(|source| source.discord_cdn()) {
+                crate::web_picture::allowed(permissions, icon)
+                    .map_err(|why| format!("its icon: {why}"))?;
+            }
             Some(icon.to_owned())
         }
         Some(icon) => {

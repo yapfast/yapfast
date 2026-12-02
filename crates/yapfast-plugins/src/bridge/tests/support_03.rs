@@ -172,12 +172,13 @@ pub(super) fn curated_actions()
             },
         ),
         (
+            // With `video` it needs `voice.camera` too (`part_perm_holes`).
             call::method::VOICE_JOIN,
-            serde_json::json!({ "room": "room-1", "video": true }),
+            serde_json::json!({ "room": "room-1" }),
             Some(Capability::VoiceControl),
             AppCall::VoiceJoin {
                 room: "room-1".into(),
-                video: true,
+                video: false,
             },
         ),
         (

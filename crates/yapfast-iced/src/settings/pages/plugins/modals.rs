@@ -668,8 +668,25 @@ fn permission_rows<'a>(
         ]
         .spacing(1)
         .width(Length::Fill);
+        // A line in the danger tone is red and heavier, as it is on the
+        // plugin's page: the camera, the screen, the microphone, the
+        // powerful tier.
         for line in &kind.lines {
-            words = words.push(text(line.clone()).size(13).color(theme.secondary));
+            let danger = kind.danger_lines.contains(line);
+            words = words.push(
+                text(line.clone())
+                    .size(13)
+                    .font(if danger {
+                        crate::fonts::MEDIUM
+                    } else {
+                        iced::Font::DEFAULT
+                    })
+                    .color(if danger {
+                        theme.danger
+                    } else {
+                        theme.secondary
+                    }),
+            );
         }
         rows.push(
             row![

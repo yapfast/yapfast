@@ -92,8 +92,9 @@ impl Mark {
         self
     }
 
-    /// A Discord CDN picture for a server or folder, or a kit icon's name for
-    /// the home and a rail button.
+    /// A Discord CDN picture for a server or folder, or one from a host the
+    /// manifest's `network` lists with `images.web` (any other host is an
+    /// error), or a kit icon's name for the home and a rail button.
     pub fn icon(mut self, icon: impl Into<String>) -> Self {
         self.icon = Some(icon.into());
         self

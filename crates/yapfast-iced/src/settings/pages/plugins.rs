@@ -4776,16 +4776,18 @@ enum Reach {
     Sends,
     Network,
     Sound,
+    Camera,
     Files,
 }
 
 #[cfg(feature = "plugins")]
 impl Reach {
-    const ALL: [Reach; 5] = [
+    const ALL: [Reach; 6] = [
         Reach::Reads,
         Reach::Sends,
         Reach::Network,
         Reach::Sound,
+        Reach::Camera,
         Reach::Files,
     ];
 
@@ -4800,9 +4802,10 @@ impl Reach {
             | "messages.attach"
             | "messages.intercept"
             | "uploads.intercept" => Reach::Sends,
-            "net.any" | "net.socket" | "net.listen" | "images.web" | "oauth.login" => {
+            "network" | "net.any" | "net.socket" | "net.listen" | "images.web" | "oauth.login" => {
                 Reach::Network
             }
+            "voice.camera" | "voice.screen" => Reach::Camera,
             "audio.play" | "audio.speak" | "microphone" | "voice.control" | "sounds.replace" => {
                 Reach::Sound
             }
@@ -4819,6 +4822,7 @@ impl Reach {
             Reach::Sends => Icon::Send,
             Reach::Network => Icon::Globe,
             Reach::Sound => Icon::Volume,
+            Reach::Camera => Icon::Video,
             Reach::Files => Icon::File,
         }
     }
@@ -4829,6 +4833,7 @@ impl Reach {
             Reach::Sends => "Sending",
             Reach::Network => "Network",
             Reach::Sound => "Sound and voice",
+            Reach::Camera => "Camera and screen",
             Reach::Files => "Files",
         }
     }
@@ -4841,6 +4846,8 @@ impl Reach {
 struct Reaches {
     reach: Reach,
     lines: Vec<String>,
+    /// The lines in the danger tone, which the review draws in red.
+    danger_lines: Vec<String>,
     danger: bool,
 }
 
@@ -4852,17 +4859,20 @@ fn reaches_of(capabilities: &[String], network: &[String]) -> Vec<Reaches> {
     let mut found = Vec::new();
     for reach in Reach::ALL {
         let mut lines: Vec<String> = Vec::new();
-        let mut danger = false;
+        let mut danger_lines: Vec<String> = Vec::new();
         for name in capabilities {
             if Reach::of(name) != Some(reach) {
                 continue;
             }
             let (words, tone) = page::capability(name);
-            danger |= tone == Tone::Danger;
+            if tone == Tone::Danger && !danger_lines.contains(&words) {
+                danger_lines.push(words.clone());
+            }
             if !lines.contains(&words) {
                 lines.push(words);
             }
         }
+        let danger = !danger_lines.is_empty();
         if reach == Reach::Network {
             lines.extend(network.iter().map(|host| format!("Connects to {host}")));
         }
@@ -4870,6 +4880,7 @@ fn reaches_of(capabilities: &[String], network: &[String]) -> Vec<Reaches> {
             found.push(Reaches {
                 reach,
                 lines,
+                danger_lines,
                 danger,
             });
         }
@@ -5846,6 +5857,26 @@ mod tests {
         assert!(finds(newer.card(app.look(), 200.0), "Update to 1.1.0"));
         assert!(finds(tile(true, None).row(app.look()), "Installed"));
         assert!(finds(tile(false, None).row(app.look()), "Install"));
+    }
+
+    /// The camera and the screen are a kind of their own, in the danger tone
+    /// line by line; `network` is the network's.
+    #[test]
+    fn the_camera_and_the_screen_are_a_red_kind_of_their_own() {
+        let caps = |names: &[&str]| -> Vec<String> {
+            names.iter().map(|name| (*name).to_owned()).collect()
+        };
+        let kinds = reaches_of(
+            &caps(&["voice.control", "voice.camera", "voice.screen", "network"]),
+            &[],
+        );
+        let said: Vec<Reach> = kinds.iter().map(|kind| kind.reach).collect();
+        assert_eq!(said, [Reach::Network, Reach::Sound, Reach::Camera]);
+        let camera = &kinds[2];
+        assert!(camera.danger);
+        assert_eq!(camera.lines, camera.danger_lines, "every line in red");
+        assert_eq!(camera.lines.len(), 2);
+        assert!(!kinds[1].danger, "the microphone and speakers' line isn't");
     }
 
     /// A row's icons are the kinds of what a plugin can do, each with the
