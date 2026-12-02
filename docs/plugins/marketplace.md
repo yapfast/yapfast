@@ -164,7 +164,9 @@ the install replaced, as it does for a URL install.
 
 A plugin nobody lists is a URL install, and its *Update* fetches its own ref and
 installs what it finds: a URL install is updated when the person asks, and
-nothing checks a remote ref behind their back.
+nothing checks a remote ref behind their back. So is one installed from a URL
+whose id an entry lists from another repository: its own source is fetched,
+and the entry, which pins another commit, neither vouches for it nor refuses it.
 
 ## What is not there yet
 
