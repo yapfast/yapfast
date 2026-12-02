@@ -55,6 +55,8 @@ use super::Confine;
 /// `CREATE_NO_WINDOW`, from `WinBase.h`: a console program started by a
 /// windowed one gets no console of its own.
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// `CREATE_BREAKAWAY_FROM_JOB`: the new process isn't put in the creator's job.
+pub const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 
 /// The AppContainer profile's name: one per Windows user, shared by every
 /// Yapfast on it (a preview and the real one grant their own folders to the
@@ -347,8 +349,8 @@ mod live {
     use super::super::{Confine, Helper, Inner, Job, Process, Stderr};
     use super::{
         Access, CHILD_PROCESS_RESTRICTED, CONTAINER_DESCRIPTION, CONTAINER_DISPLAY, CONTAINER_NAME,
-        CREATE_NO_WINDOW, CREATION_MITIGATIONS, Grant, JobPlan, LOW_LABEL_SDDL, command_line,
-        environment_block, grants, wide,
+        CREATE_BREAKAWAY_FROM_JOB, CREATE_NO_WINDOW, CREATION_MITIGATIONS, Grant, JobPlan,
+        LOW_LABEL_SDDL, command_line, environment_block, grants, wide,
     };
 
     fn last_error() -> std::io::Error {
@@ -858,6 +860,57 @@ mod live {
         stderr: &Stderr,
         confine: &Confine,
     ) -> Result<Helper> {
+        // The strongest start first, then the same with one thing taken off at
+        // a time that some Windows refuses: the creation-time mitigation
+        // policies (the helper sets what it can on itself afterwards), and
+        // breaking away from the job Yapfast was started in. A container with
+        // less is far better than none, and every reason is kept for the
+        // sandbox check.
+        let mut reasons = Vec::new();
+        for (policy, breakaway) in [(true, true), (false, true), (true, false), (false, false)] {
+            match launch_once(
+                program,
+                arguments,
+                environment,
+                stderr,
+                confine,
+                policy,
+                breakaway,
+            ) {
+                Ok(helper) => {
+                    if !reasons.is_empty() {
+                        tracing::warn!(
+                            reasons = %reasons.join("; "),
+                            policy,
+                            breakaway,
+                            "the plugin helper started in its AppContainer after an earlier attempt failed"
+                        );
+                    }
+                    return Ok(helper);
+                }
+                Err(error) => reasons.push(format!(
+                    "{} policies, {}: {error:#}",
+                    if policy { "with" } else { "without" },
+                    if breakaway {
+                        "breaking away"
+                    } else {
+                        "inside the job"
+                    },
+                )),
+            }
+        }
+        Err(anyhow!("{}", reasons.join("; ")))
+    }
+
+    fn launch_once(
+        program: &Path,
+        arguments: &[OsString],
+        environment: &[(OsString, OsString)],
+        stderr: &Stderr,
+        confine: &Confine,
+        policy: bool,
+        breakaway: bool,
+    ) -> Result<Helper> {
         let container = Container::open()?;
         for grant in grants(program, confine) {
             if let Err(error) = container.grant(&grant) {
@@ -893,7 +946,8 @@ mod live {
         };
         let mitigations: u64 = CREATION_MITIGATIONS;
         let child_policy: u32 = CHILD_PROCESS_RESTRICTED;
-        let mut attributes = Attributes::new(4).context("the helper's process attributes")?;
+        let mut attributes = Attributes::new(if policy { 4 } else { 2 })
+            .context("the helper's process attributes")?;
         attributes
             .set(
                 PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
@@ -908,20 +962,22 @@ mod live {
                 std::mem::size_of_val(&handles),
             )
             .context("the helper's handle list")?;
-        attributes
-            .set(
-                PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY,
-                (&raw const mitigations).cast(),
-                std::mem::size_of::<u64>(),
-            )
-            .context("the helper's mitigation policy")?;
-        attributes
-            .set(
-                PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY,
-                (&raw const child_policy).cast(),
-                std::mem::size_of::<u32>(),
-            )
-            .context("the helper's child process policy")?;
+        if policy {
+            attributes
+                .set(
+                    PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY,
+                    (&raw const mitigations).cast(),
+                    std::mem::size_of::<u64>(),
+                )
+                .context("the helper's mitigation policy")?;
+            attributes
+                .set(
+                    PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY,
+                    (&raw const child_policy).cast(),
+                    std::mem::size_of::<u32>(),
+                )
+                .context("the helper's child process policy")?;
+        }
         // SAFETY: a zeroed plain-data structure, filled below.
         let mut startup: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
         startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
@@ -948,6 +1004,11 @@ mod live {
                 std::ptr::null(),
                 1,
                 CREATE_NO_WINDOW
+                    | if breakaway {
+                        CREATE_BREAKAWAY_FROM_JOB
+                    } else {
+                        0
+                    }
                     | CREATE_SUSPENDED
                     | CREATE_UNICODE_ENVIRONMENT
                     | EXTENDED_STARTUPINFO_PRESENT,
@@ -976,11 +1037,20 @@ mod live {
         drop(child_stdin);
         drop(child_stdout);
         drop(child_stderr);
-        if let Err(error) = job.assign(process.as_raw_handle()) {
-            // SAFETY: a live process handle; the process never ran.
-            unsafe { TerminateProcess(process.as_raw_handle(), 1) };
-            return Err(anyhow!("the helper could not be put in its job: {error}"));
-        }
+        // A helper that can't be put in the job still runs, in its container:
+        // without the job it has no memory ceiling and doesn't end with
+        // Yapfast by itself (it ends when its pipe does), which the sandbox
+        // check says.
+        let job = match job.assign(process.as_raw_handle()) {
+            Ok(()) => Job(Some(job)),
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    "the plugin helper could not be put in its job object; it runs in its AppContainer without one"
+                );
+                Job(None)
+            }
+        };
         // SAFETY: the main thread's handle, suspended by CREATE_SUSPENDED.
         if unsafe { ResumeThread(thread.as_raw_handle()) } == u32::MAX {
             let error = last_error();
@@ -996,7 +1066,7 @@ mod live {
             })),
             stdin: File::from(parent_stdin),
             stdout: File::from(parent_stdout),
-            job: Job(Some(job)),
+            job,
         })
     }
 }
