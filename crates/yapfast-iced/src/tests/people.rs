@@ -1370,6 +1370,32 @@ fn select_and_copy(app: &mut App, line: iced::Rectangle) -> (Vec<String>, iced::
 }
 
 #[test]
+fn repeated_left_clicks_select_a_word_or_line_in_the_timeline() {
+    use iced::mouse::{Button, Event as Mouse};
+
+    for (clicks, expected) in [(2, "Yep"), (3, RILEYS)] {
+        let (mut app, _folder) = preview();
+        let body = text_bounds(&app, RILEYS);
+        interact(&mut app, |ui| {
+            ui.point_at(Point::new(body.x + 6.0, body.center_y()));
+            ui.simulate((0..clicks).flat_map(|_| {
+                [
+                    iced::Event::Mouse(Mouse::ButtonPressed(Button::Left)),
+                    iced::Event::Mouse(Mouse::ButtonReleased(Button::Left)),
+                ]
+            }));
+        });
+        interact(&mut app, |ui| {
+            ui.simulate([iced::Event::Mouse(Mouse::ButtonReleased(Button::Left))]);
+        });
+        assert_eq!(
+            crate::timeline::selection::copied_selection(&app).as_deref(),
+            Some(expected)
+        );
+    }
+}
+
+#[test]
 fn a_cards_username_selects_and_ctrl_c_copies_it_not_the_timelines_selection() {
     let (mut app, _folder) = preview();
     // Riley's message selected in the timeline first: a press on it, then
