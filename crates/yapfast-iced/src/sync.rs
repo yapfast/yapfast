@@ -394,6 +394,7 @@ impl App {
             self.timeline
                 .revealed
                 .retain(|key| !crate::message::is_spoiler_key(key));
+            self.timeline.moves.clear();
             self.timeline.from_end = 0.0;
             self.timeline.at_end = true;
             self.timeline.latest_due = false;
@@ -462,7 +463,7 @@ impl App {
             let reading = if switched {
                 None
             } else {
-                crate::timeline::scroll::reading(self)
+                crate::timeline::scroll::reading_at(self)
             };
             let messages = self.client.state().messages.clone();
             let old = std::mem::replace(&mut self.timeline.messages, messages);
@@ -995,11 +996,26 @@ impl App {
 
     /// The timeline's viewport moved or changed size.
     pub fn timeline_scrolled(&mut self, viewport: Viewport) -> Task<Message> {
-        self.timeline.from_end = viewport.absolute_offset().y;
-        self.timeline.height = viewport.bounds().height;
-        self.timeline.place.set(viewport.bounds());
-        self.timeline.at_end = self.timeline.from_end <= timeline::TAIL;
-        let width = viewport.bounds().width;
+        self.timeline_reported(viewport.absolute_offset().y, viewport.bounds())
+    }
+
+    /// The list is `from_end` from its end and takes `bounds`, as its last
+    /// report says.
+    pub(crate) fn timeline_reported(
+        &mut self,
+        from_end: f32,
+        bounds: iced::Rectangle,
+    ) -> Task<Message> {
+        self.timeline.height = bounds.height;
+        self.timeline.place.set(bounds);
+        // While a move asked of the list is in flight, this report was made
+        // before it ran: the list is somewhere else by now, and it says so
+        // as the move answers (`timeline::scroll::moved`).
+        if !self.timeline.moves.flying() {
+            self.timeline.from_end = from_end;
+            self.timeline.at_end = from_end <= timeline::TAIL;
+        }
+        let width = bounds.width;
         if (width - self.timeline.width).abs() > 1.0 {
             self.timeline.width = width;
             self.timeline.heights.clear();
@@ -1010,7 +1026,14 @@ impl App {
         // messages the last one was closed on, before the end is reported
         // as read.
         if let Some(left_at) = self.timeline.left_at.take() {
-            let back = crate::timeline::scroll::keep_reading(self, Some(left_at));
+            let back = crate::timeline::scroll::keep_reading(
+                self,
+                Some(crate::timeline::scroll::Reading {
+                    item: left_at.0,
+                    into: left_at.1,
+                    to_end: None,
+                }),
+            );
             self.timeline.at_end = self.timeline.from_end <= timeline::TAIL;
             return Task::batch([back, self.report(), self.ask()]);
         }
