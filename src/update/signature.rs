@@ -9,6 +9,9 @@
 //! people who chose nightlies. The signature's trusted comment names the
 //! release's tag, so a signed file can't be passed off as another release's,
 //! an older one say. See docs/packaging.md.
+//!
+//! A plugin tester's build trusts only the tester builds' key, for every
+//! release, and Yapfast's own builds never trust it ([`keys`]).
 
 use minisign_verify::{PublicKey, Signature};
 
@@ -44,6 +47,33 @@ pub const KEYS: Keys = Keys {
     stable: &[include_str!("testdata/stable.pub")],
     nightly: &[include_str!("testdata/nightly.pub")],
 };
+
+/// The key a plugin tester's build trusts, for whichever kind its releases'
+/// versions read as. Its secret key stays on the machine that publishes the
+/// tester builds.
+#[cfg(not(test))]
+pub const TESTER_KEYS: Keys = Keys {
+    stable: &[include_str!("../../packaging/keys/plugins-test.pub")],
+    nightly: &[include_str!("../../packaging/keys/plugins-test.pub")],
+};
+
+/// The tests' own tester key.
+#[cfg(test)]
+pub const TESTER_KEYS: Keys = Keys {
+    stable: &[include_str!("testdata/plugins-test.pub")],
+    nightly: &[include_str!("testdata/plugins-test.pub")],
+};
+
+/// The keys of a build's line: the tester key for a plugin tester's build,
+/// Yapfast's keys for every other.
+pub fn keys_for(tester: bool) -> &'static Keys {
+    if tester { &TESTER_KEYS } else { &KEYS }
+}
+
+/// The keys this build trusts.
+pub fn keys() -> &'static Keys {
+    keys_for(super::is_tester_build())
+}
 
 /// The trusted comment a signature of `tag`'s sums carries.
 pub fn comment(tag: &str) -> String {
@@ -141,11 +171,60 @@ mod tests {
             include_str!("../../packaging/keys/stable.pub"),
             include_str!("../../packaging/keys/stable-backup.pub"),
             include_str!("../../packaging/keys/nightly.pub"),
+            include_str!("../../packaging/keys/plugins-test.pub"),
         ];
         let keys: Vec<PublicKey> = built_in
             .iter()
             .map(|key| PublicKey::decode(key).expect("a minisign public key"))
             .collect();
-        assert!(keys[0] != keys[1] && keys[1] != keys[2] && keys[0] != keys[2]);
+        for (at, key) in keys.iter().enumerate() {
+            assert!(
+                keys[at + 1..].iter().all(|other| other != key),
+                "{at} shares a key"
+            );
+        }
+    }
+
+    #[test]
+    fn a_tester_build_takes_only_the_tester_key_and_yapfast_never_does() {
+        let tester = release("v0.5.0-nightly.20261128.22.plugins-test.8");
+        let signed = include_str!("testdata/plugins-test.minisig");
+        assert_eq!(verify(keys_for(true), SUMS, signed, &tester), Ok(()));
+        // Yapfast's keys don't take the tester key's signature.
+        assert!(
+            verify(keys_for(false), SUMS, signed, &tester)
+                .unwrap_err()
+                .contains("doesn't check out")
+        );
+        // The tester key's list doesn't take Yapfast's signatures.
+        for (signed, tag) in [
+            (include_str!("testdata/stable.minisig"), "v0.4.1"),
+            (
+                include_str!("testdata/nightly.minisig"),
+                "v0.5.0-nightly.20261114.3",
+            ),
+        ] {
+            assert_eq!(verify(keys_for(false), SUMS, signed, &release(tag)), Ok(()));
+            assert!(
+                verify(keys_for(true), SUMS, signed, &release(tag))
+                    .unwrap_err()
+                    .contains("doesn't check out"),
+                "{tag}"
+            );
+        }
+        // Signed for test 8, offered as test 9.
+        assert!(
+            verify(
+                keys_for(true),
+                SUMS,
+                signed,
+                &release("v0.5.0-nightly.20261128.22.plugins-test.9")
+            )
+            .unwrap_err()
+            .contains("another release")
+        );
+        let tester = crate::update::feed() == crate::update::PLUGIN_TESTS;
+        assert_eq!(keys().stable, keys_for(tester).stable);
+        assert_eq!(keys().nightly, keys_for(tester).nightly);
     }
 }

@@ -648,7 +648,9 @@ impl yapfast_iced::Updates for Shell {
         let part = target.part();
         let reading = progress.clone();
         updating.install = Some(self.runtime.spawn(async move {
-            let result = install::prepare(&runtime, &client, &release, &target, reading).await;
+            let keys = update::signature::keys();
+            let result =
+                install::prepare(&runtime, &client, keys, &release, &target, reading).await;
             let mut updating = shared
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);

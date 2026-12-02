@@ -360,6 +360,22 @@ The tests sign with their own keys in `src/update/testdata`, without a
 password; `src/update/testdata/sign` remakes their signatures after a test
 changes what it serves.
 
+### Plugin tester builds
+
+A build whose version has `plugins-test` in its prerelease part, such as
+`0.5.0-nightly.20261128.22.plugins-test.7`, is a plugin tester's build, a
+line of its own. It looks its releases up on
+`github.com/6gah/yapfast-plugin-tests` instead of this repository's, trusts
+only `packaging/keys/plugins-test.pub` for them, and is offered only that
+line's releases, whatever the nightlies switch says; Yapfast's own builds
+never offer a tester release nor trust the tester key. The version is a
+prerelease rather than build metadata, which precedence ignores, so test 8
+sorts after test 7. A tester release is laid out as a nightly is: the tag
+`v` and the version, the files named `Yapfast-VERSION-...`, `SHA256SUMS.txt`
+and its signature by the tester key with the trusted comment
+`yapfast TAG SHA256SUMS.txt`. As with Yapfast's, the AppImage and the
+installer's copy update themselves and an unpacked ZIP doesn't.
+
 ## The app icon
 
 `assets/icons/app/icon.svg` is Yapfast's icon: the logo in marigold, its dots in

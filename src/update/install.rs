@@ -384,18 +384,20 @@ pub enum Prepared {
     },
 }
 
-/// Downloads `target`'s file, checks it against the release's sums, and gets
-/// it ready: an AppImage is tested and put in place, an installer waits. On a
-/// failure the downloaded file is removed.
+/// Downloads `target`'s file, checks it against the release's sums, whose
+/// signature must be one of `keys` ([`signature::keys`] for this build), and
+/// gets it ready: an AppImage is tested and put in place, an installer waits.
+/// On a failure the downloaded file is removed.
 pub async fn prepare(
     runtime: &BackgroundRuntime,
     client: &reqwest::Client,
+    keys: &signature::Keys,
     release: &Release,
     target: &Target,
     progress: Arc<Progress>,
 ) -> Result<Prepared, String> {
     let part = target.part();
-    let result = prepare_in(runtime, client, release, target, &part, &progress).await;
+    let result = prepare_in(runtime, client, keys, release, target, &part, &progress).await;
     if result.is_err() {
         let _ = std::fs::remove_file(&part);
     }
@@ -405,6 +407,7 @@ pub async fn prepare(
 async fn prepare_in(
     runtime: &BackgroundRuntime,
     client: &reqwest::Client,
+    keys: &signature::Keys,
     release: &Release,
     target: &Target,
     part: &Path,
@@ -416,7 +419,7 @@ async fn prepare_in(
     let signed = signature_of(release).ok_or(UNSIGNED)?;
     let sums = fetch_small(client, &sums.url, 1 << 20).await?;
     let signed = fetch_small(client, &signed.url, signature::LIMIT).await?;
-    signature::verify(&signature::KEYS, sums.as_bytes(), &signed, release)?;
+    signature::verify(keys, sums.as_bytes(), &signed, release)?;
     let sums = parse_sums(&sums);
     let expected = sums.get(&asset.name).ok_or_else(|| {
         format!(
@@ -842,9 +845,16 @@ mod tests {
                     download_dir: folder.path().join("download"),
                 };
                 let progress = Arc::new(Progress::default());
-                let result = prepare(&runtime, &client(), &release, &target, progress.clone())
-                    .await
-                    .unwrap_err();
+                let result = prepare(
+                    &runtime,
+                    &client(),
+                    &signature::KEYS,
+                    &release,
+                    &target,
+                    progress.clone(),
+                )
+                .await
+                .unwrap_err();
                 assert!(result.contains(error), "{result}");
                 assert_eq!(progress.read().0, Stage::Starting, "nothing was downloaded");
                 assert!(!target.part().exists());
@@ -890,9 +900,16 @@ mod tests {
             download_dir: folder.path().join("download"),
         };
         let progress = Arc::new(Progress::default());
-        let prepared = prepare(runtime, &client(), &release, &target, progress.clone())
-            .await
-            .unwrap();
+        let prepared = prepare(
+            runtime,
+            &client(),
+            &signature::KEYS,
+            &release,
+            &target,
+            progress.clone(),
+        )
+        .await
+        .unwrap();
         let Prepared::Installer { installer, .. } = prepared else {
             panic!("an installer was expected");
         };
@@ -900,6 +917,113 @@ mod tests {
         let (stage, fraction) = progress.read();
         assert_eq!(stage, Stage::Installing);
         assert_eq!(fraction, Some(1.0));
+    }
+
+    /// A plugin tester's release, as `release-test.sh` publishes it: the
+    /// files named as Yapfast's are, with the tester version in them.
+    fn tester_release(base: &str) -> Release {
+        let tag = "v0.5.0-nightly.20261128.22.plugins-test.8";
+        let version = &tag[1..];
+        let names = [
+            format!("Yapfast-{version}-x86_64.AppImage"),
+            format!("Yapfast-{version}-windows-x64-setup.exe"),
+            format!("Yapfast-{version}-windows-x64.zip"),
+            "SHA256SUMS.txt".to_owned(),
+            "SHA256SUMS.txt.minisig".to_owned(),
+        ];
+        Release {
+            version: Version::parse(tag).unwrap(),
+            tag: tag.into(),
+            page: String::new(),
+            notes: String::new(),
+            assets: names
+                .into_iter()
+                .map(|name| Asset {
+                    url: format!("{base}/{name}"),
+                    name,
+                    size: 1,
+                })
+                .collect(),
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn a_tester_release_offers_its_appimage_and_installer() {
+        let folder = tempfile::tempdir().unwrap();
+        let app = folder.path().join("Yapfast.AppImage");
+        let program = folder.path().join("yapfast.exe");
+        std::fs::write(folder.path().join("unins000.exe"), b"").unwrap();
+        let release = tester_release("https://example.test");
+        let file = |source| {
+            target_for(&release, source, &program, Some(&app), FLAVOUR)
+                .map(|target| target.asset().name.clone())
+        };
+        assert_eq!(
+            file(Source::AppImage).unwrap(),
+            "Yapfast-0.5.0-nightly.20261128.22.plugins-test.8-x86_64.AppImage"
+        );
+        assert_eq!(
+            file(Source::Installer).unwrap(),
+            "Yapfast-0.5.0-nightly.20261128.22.plugins-test.8-windows-x64-setup.exe"
+        );
+        // An unpacked ZIP isn't updated, the tester's as Yapfast's.
+        assert!(
+            file(Source::Other)
+                .unwrap_err()
+                .contains("can't update itself")
+        );
+    }
+
+    /// The tester key's signed sums install a tester's release, and Yapfast's
+    /// keys refuse them before anything is downloaded.
+    #[test]
+    fn a_tester_release_installs_with_the_tester_key_only() {
+        let runtime = BackgroundRuntime::new().unwrap();
+        runtime.block_on(async {
+            let new = b"#!/bin/sh\nexit 0\n".to_vec();
+            let name = "Yapfast-0.5.0-nightly.20261128.22.plugins-test.8-windows-x64-setup.exe";
+            let sums = format!("{}  {name}\n", sha(&new)).into_bytes();
+            for (keys, works) in [(&signature::KEYS, false), (&signature::TESTER_KEYS, true)] {
+                let base = serve(vec![
+                    (name, new.clone()),
+                    ("SHA256SUMS.txt", sums.clone()),
+                    ("SHA256SUMS.txt.minisig", signed("tester-installer")),
+                ]);
+                let release = tester_release(&base);
+                let folder = tempfile::tempdir().unwrap();
+                let target = Target::Installer {
+                    asset: release
+                        .assets
+                        .iter()
+                        .find(|asset| asset.name == name)
+                        .unwrap()
+                        .clone(),
+                    program: folder.path().join("yapfast.exe"),
+                    download_dir: folder.path().join("download"),
+                };
+                let progress = Arc::new(Progress::default());
+                let result = prepare(
+                    &runtime,
+                    &client(),
+                    keys,
+                    &release,
+                    &target,
+                    progress.clone(),
+                )
+                .await;
+                match result {
+                    Ok(Prepared::Installer { installer, .. }) if works => {
+                        assert_eq!(std::fs::read(&installer).unwrap(), new);
+                    }
+                    Err(error) if !works => {
+                        assert!(error.contains("doesn't check out"), "{error}");
+                        assert_eq!(progress.read().0, Stage::Starting, "nothing was downloaded");
+                    }
+                    other => panic!("works: {works}, got {other:?}"),
+                }
+            }
+        });
     }
 
     #[test]
@@ -934,6 +1058,7 @@ mod tests {
         let error = prepare(
             runtime,
             &client(),
+            &signature::KEYS,
             &release,
             &target,
             Arc::new(Progress::default()),
@@ -952,6 +1077,7 @@ mod tests {
         let error = prepare(
             runtime,
             &client(),
+            &signature::KEYS,
             &release,
             &target,
             Arc::new(Progress::default()),
@@ -1001,6 +1127,7 @@ mod tests {
             let result = prepare(
                 runtime,
                 &client(),
+                &signature::KEYS,
                 &release,
                 &target,
                 Arc::new(Progress::default()),

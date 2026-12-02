@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 minisign() { nix shell nixpkgs#minisign -c minisign "$@"; }
 if [[ ${1:-} == new-keys ]]; then
-  for key in stable nightly; do
+  for key in stable nightly plugins-test; do
     minisign -G -f -W -p "$key.pub" -s "$key.key" -c "Yapfast update tests: $key key"
   done
 fi
@@ -25,9 +25,14 @@ sign mismatched stable v0.4.1 "$(sum 'what was published')  $setup"$'\n'
 sign empty stable v0.4.1 ''
 sign appimage-works stable v0.4.1 "$(sum $'#!/bin/sh\nexit 0\n')  $appimage"$'\n'
 sign appimage-fails stable v0.4.1 "$(sum $'#!/bin/sh\nexit 3\n')  $appimage"$'\n'
+# A plugin tester's installer, signed with the tester key for its own tag.
+tester=v0.5.0-nightly.20261128.22.plugins-test.8
+sign tester-installer plugins-test $tester "$(sum $'#!/bin/sh\nexit 0\n')  Yapfast-${tester#v}-windows-x64-setup.exe"$'\n'
 # What signature.rs's tests check.
 sums="$(sum 'release')  $appimage"$'\n'
 printf '%s' "$sums" > sums.txt
 sign stable stable v0.4.1 "$sums"
 sign nightly nightly v0.5.0-nightly.20261114.3 "$sums"
 sign nightly-as-stable nightly v0.4.1 "$sums"
+# A plugin tester's release, signed with the tester builds' key.
+sign plugins-test plugins-test v0.5.0-nightly.20261128.22.plugins-test.8 "$sums"

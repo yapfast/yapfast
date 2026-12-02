@@ -9,6 +9,12 @@
 //! The check is off until it's turned on: Yapfast makes no request of its own
 //! to GitHub otherwise, and it installs only what a person asked for. See
 //! docs/packaging.md.
+//!
+//! A plugin tester's build (a version with `plugins-test` in its prerelease
+//! part, such as `0.5.0-nightly.20261128.22.plugins-test.7`) is a line of its
+//! own: it looks its releases up on the tester builds' repository
+//! ([`PLUGIN_TESTS`]), installs only what the tester key signed
+//! ([`signature::keys`]), and neither line is offered the other's releases.
 
 use std::cmp::Ordering;
 
@@ -23,6 +29,50 @@ const RELEASES: &str = "https://api.github.com/repos/yapfast/yapfast/releases?pe
 
 /// Where a release's page is, for the browser to open: only this project's.
 const PAGES: &str = "https://github.com/yapfast/yapfast/releases/";
+
+/// Where a line of builds lists its releases, and where their pages are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Feed {
+    /// GitHub's list of the releases.
+    pub releases: &'static str,
+    /// The start of every release page's address; a page elsewhere isn't
+    /// opened.
+    pub pages: &'static str,
+}
+
+/// Yapfast's own releases.
+pub const YAPFAST: Feed = Feed {
+    releases: RELEASES,
+    pages: PAGES,
+};
+
+/// The plugin tester builds' releases, on their own repository.
+pub const PLUGIN_TESTS: Feed = Feed {
+    releases: "https://api.github.com/repos/6gah/yapfast-plugin-tests/releases?per_page=30",
+    pages: "https://github.com/6gah/yapfast-plugin-tests/releases/",
+};
+
+/// The prerelease identifier that marks a plugin tester's build and release.
+const TESTER: &str = "plugins-test";
+
+/// The releases of the line `version` belongs to.
+pub fn feed_for(version: &str) -> Feed {
+    if Version::parse(version).is_some_and(|version| version.is_tester()) {
+        PLUGIN_TESTS
+    } else {
+        YAPFAST
+    }
+}
+
+/// The releases of this build's line.
+pub fn feed() -> Feed {
+    feed_for(crate::build_info::current().version())
+}
+
+/// Whether this build is a plugin tester's.
+pub fn is_tester_build() -> bool {
+    feed() == PLUGIN_TESTS
+}
 
 /// A SemVer version, as `scripts/set-version` allows them: a core of three
 /// numbers and a dotted prerelease part. Build metadata is dropped, as it
@@ -93,6 +143,14 @@ impl Version {
     pub fn is_nightly(&self) -> bool {
         matches!(self.pre.first(), Some(Identifier::Text(text)) if text == "nightly")
     }
+
+    /// Whether this is a plugin tester's build, `plugins-test` in its
+    /// prerelease part: `0.5.0-nightly.20261128.22.plugins-test.7`.
+    pub fn is_tester(&self) -> bool {
+        self.pre
+            .iter()
+            .any(|part| matches!(part, Identifier::Text(text) if text == TESTER))
+    }
 }
 
 impl Ord for Version {
@@ -139,8 +197,9 @@ pub struct Release {
 }
 
 /// Reads GitHub's list of releases (`GET /repos/{owner}/{repo}/releases`),
-/// leaving out drafts and tags that aren't versions.
-pub fn parse_releases(json: &[u8]) -> Result<Vec<Release>, serde_json::Error> {
+/// leaving out drafts and tags that aren't versions. `pages` is where the
+/// line's release pages are ([`Feed::pages`]).
+pub fn parse_releases(json: &[u8], pages: &str) -> Result<Vec<Release>, serde_json::Error> {
     #[derive(serde::Deserialize)]
     struct Listed {
         tag_name: String,
@@ -167,10 +226,10 @@ pub fn parse_releases(json: &[u8]) -> Result<Vec<Release>, serde_json::Error> {
         .filter_map(|release| {
             // The page opens in a browser, so it is this project's or a guess
             // from the tag, whatever the listing says.
-            let page = if release.html_url.starts_with(PAGES) {
+            let page = if release.html_url.starts_with(pages) {
                 release.html_url
             } else {
-                format!("{PAGES}tag/{}", release.tag_name)
+                format!("{pages}tag/{}", release.tag_name)
             };
             Some(Release {
                 version: Version::parse(&release.tag_name)?,
@@ -346,7 +405,10 @@ pub enum Outcome {
 
 /// Compares `current` with `releases`. Nightlies count only where
 /// `nightlies` is set. A build from source isn't compared: its version is the
-/// release it grew from, so every later release would look like news.
+/// release it grew from, so every later release would look like news. A
+/// plugin tester's build and Yapfast's are two lines: each is offered only
+/// its own line's releases, and a tester's build every one of its line,
+/// though their versions read as nightlies.
 pub fn decide(
     releases: &[Release],
     current: &Version,
@@ -357,9 +419,11 @@ pub fn decide(
     if channel == Channel::Development {
         return Outcome::FromSource;
     }
+    let tester = current.is_tester();
     let newest = releases
         .iter()
-        .filter(|release| nightlies || !release.version.is_nightly())
+        .filter(|release| release.version.is_tester() == tester)
+        .filter(|release| tester || nightlies || !release.version.is_nightly())
         .max_by(|a, b| a.version.cmp(&b.version))
         .filter(|release| release.version > *current);
     match newest {
@@ -458,8 +522,9 @@ pub(crate) fn client() -> Result<reqwest::Client, String> {
 /// Asks GitHub for the releases: one request, with no account or identifier
 /// beyond the program's name and version.
 pub async fn check() -> Result<Vec<Release>, String> {
+    let feed = feed();
     let response = client()?
-        .get(RELEASES)
+        .get(feed.releases)
         .header("Accept", "application/vnd.github+json")
         .timeout(std::time::Duration::from_secs(20))
         .send()
@@ -467,7 +532,7 @@ pub async fn check() -> Result<Vec<Release>, String> {
         .and_then(|response| response.error_for_status())
         .map_err(|error| error.without_url().to_string())?;
     let body = response.bytes().await.map_err(|error| error.to_string())?;
-    parse_releases(&body).map_err(|error| error.to_string())
+    parse_releases(&body, feed.pages).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
@@ -528,7 +593,7 @@ mod tests {
             {"tag_name": "v0.4.0-nightly.1", "body": "first nightly"},
             {"tag_name": "v0.4.0-nightly.2", "body": "second nightly"}
         ]"#;
-        let notes: Vec<_> = parse_releases(json)
+        let notes: Vec<_> = parse_releases(json, PAGES)
             .unwrap()
             .into_iter()
             .map(|release| release.notes)
@@ -575,7 +640,7 @@ mod tests {
             {"tag_name": "preview", "draft": false, "html_url": ""},
             {"tag_name": "v0.5.0-nightly.20261107.12", "draft": false, "prerelease": true, "html_url": ""}
         ]"#;
-        let releases = parse_releases(json).unwrap();
+        let releases = parse_releases(json, PAGES).unwrap();
         let tags: Vec<_> = releases.iter().map(|r| r.tag.as_str()).collect();
         assert_eq!(tags, ["v0.4.0", "v0.5.0-nightly.20261107.12"]);
         assert_eq!(releases[0].assets[0].size, 12);
@@ -588,7 +653,7 @@ mod tests {
             releases[1].page,
             "https://github.com/yapfast/yapfast/releases/tag/v0.5.0-nightly.20261107.12"
         );
-        assert!(parse_releases(b"{\"message\": \"rate limited\"}").is_err());
+        assert!(parse_releases(b"{\"message\": \"rate limited\"}", PAGES).is_err());
     }
 
     #[test]
@@ -668,6 +733,138 @@ mod tests {
                 true,
                 None
             ),
+            Outcome::FromSource
+        );
+    }
+
+    #[test]
+    fn tester_versions_sort_by_their_number_after_the_nightly_they_grew_from() {
+        let test = |n: u32| version(&format!("0.5.0-nightly.20261128.22.plugins-test.{n}"));
+        assert!(test(7) < test(8));
+        assert!(test(9) < test(10), "the number sorts as a number");
+        assert!(test(7).is_tester() && test(7).is_nightly());
+        // A later nightly's tester build sorts after the earlier one's.
+        assert!(test(9) < version("0.5.0-nightly.20261205.3.plugins-test.10"));
+        for plain in ["0.4.1", "0.5.0-nightly.20261128.22", "0.5.0-rc.1"] {
+            assert!(!version(plain).is_tester(), "{plain}");
+        }
+        // Build metadata doesn't take part, so the old `+plugins-test.N` form
+        // read as the nightly itself.
+        assert!(!version("0.5.0-nightly.20261128.22+plugins-test.7-win").is_tester());
+    }
+
+    #[test]
+    fn a_tester_build_reads_the_tester_releases_and_yapfast_its_own() {
+        for tester in [
+            "0.5.0-nightly.20261128.22.plugins-test.7",
+            "v0.6.0-nightly.20270101.1.plugins-test.12",
+        ] {
+            assert_eq!(feed_for(tester), PLUGIN_TESTS, "{tester}");
+        }
+        for plain in ["0.4.1", "0.5.0-nightly.20261128.22", "not a version"] {
+            assert_eq!(feed_for(plain), YAPFAST, "{plain}");
+        }
+        assert_eq!(
+            YAPFAST.releases,
+            "https://api.github.com/repos/yapfast/yapfast/releases?per_page=30"
+        );
+        assert_eq!(
+            YAPFAST.pages,
+            "https://github.com/yapfast/yapfast/releases/"
+        );
+        assert!(
+            PLUGIN_TESTS
+                .releases
+                .starts_with("https://api.github.com/repos/6gah/yapfast-plugin-tests/releases")
+        );
+        assert_eq!(feed(), feed_for(env!("CARGO_PKG_VERSION")));
+        // A tester release's page stays on the tester repository, and one
+        // that points elsewhere is guessed there from its tag.
+        let json = br#"[
+            {"tag_name": "v0.5.0-nightly.20261128.22.plugins-test.8",
+             "html_url": "https://github.com/6gah/yapfast-plugin-tests/releases/tag/v0.5.0-nightly.20261128.22.plugins-test.8"},
+            {"tag_name": "v0.5.0-nightly.20261128.22.plugins-test.9",
+             "html_url": "https://github.com/yapfast/yapfast/releases/tag/v0.5.0-nightly.20261128.22.plugins-test.9"}
+        ]"#;
+        let pages: Vec<_> = parse_releases(json, PLUGIN_TESTS.pages)
+            .unwrap()
+            .into_iter()
+            .map(|release| release.page)
+            .collect();
+        assert_eq!(
+            pages,
+            [
+                "https://github.com/6gah/yapfast-plugin-tests/releases/tag/v0.5.0-nightly.20261128.22.plugins-test.8",
+                "https://github.com/6gah/yapfast-plugin-tests/releases/tag/v0.5.0-nightly.20261128.22.plugins-test.9",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_tester_build_and_yapfast_are_never_offered_each_others_releases() {
+        let tester = |n: u32| format!("v0.5.0-nightly.20261128.22.plugins-test.{n}");
+        let official = [
+            release("v0.5.0-nightly.20261128.22"),
+            release("v0.5.0-nightly.20261129.1"),
+            release("v0.5.0"),
+            release("v0.6.0"),
+        ];
+        let tests = [
+            release(&tester(6)),
+            release(&tester(7)),
+            release(&tester(8)),
+        ];
+        let both: Vec<Release> = official.iter().chain(&tests).cloned().collect();
+        let test7 = version(&tester(7));
+        // A tester's build takes the next tester build, whether or not
+        // nightlies are on, and never Yapfast's newer releases.
+        for nightlies in [false, true] {
+            assert_eq!(
+                decide(&both, &test7, Channel::Nightly, nightlies, None),
+                Outcome::Available(release(&tester(8)))
+            );
+            assert_eq!(
+                decide(&official, &test7, Channel::Nightly, nightlies, None),
+                Outcome::UpToDate
+            );
+        }
+        assert_eq!(
+            decide(&tests, &version(&tester(8)), Channel::Nightly, false, None),
+            Outcome::UpToDate
+        );
+        assert_eq!(
+            decide(
+                &tests,
+                &test7,
+                Channel::Nightly,
+                false,
+                Some(tester(8).as_str())
+            ),
+            Outcome::Skipped(release(&tester(8)))
+        );
+        // Yapfast's own builds never take a tester build, though one sorts
+        // after the nightly it grew from.
+        let nightly = version("0.5.0-nightly.20261128.22");
+        assert!(version(&tester(8)) > nightly);
+        assert_eq!(
+            decide(&tests, &nightly, Channel::Nightly, true, None),
+            Outcome::UpToDate
+        );
+        assert_eq!(
+            decide(&both, &nightly, Channel::Nightly, true, None),
+            Outcome::Available(release("v0.6.0"))
+        );
+        assert_eq!(
+            decide(&both, &version("0.4.1"), Channel::Stable, false, None),
+            Outcome::Available(release("v0.6.0"))
+        );
+        assert_eq!(
+            decide(&tests, &version("0.4.1"), Channel::Stable, true, None),
+            Outcome::UpToDate
+        );
+        // A tester's build from source is still a build from source.
+        assert_eq!(
+            decide(&both, &test7, Channel::Development, true, None),
             Outcome::FromSource
         );
     }
