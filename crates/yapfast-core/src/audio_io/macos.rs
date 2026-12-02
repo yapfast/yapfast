@@ -221,9 +221,104 @@ pub fn full_speed(_: bool) {}
 
 #[cfg(feature = "discord")]
 pub fn others(
-    _: fn(&str) -> bool,
-    _: super::Hear,
-    _: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    skip: fn(&str) -> bool,
+    heard: super::Hear,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) -> Result<std::thread::JoinHandle<()>> {
-    bail!("Sharing other applications' sound is unavailable on macOS.")
+    capture(0, skip, heard, stop)
+}
+
+#[cfg(feature = "discord")]
+pub fn window_audio(
+    window: u64,
+    heard: super::Hear,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Result<std::thread::JoinHandle<()>> {
+    if window == 0 {
+        bail!("No window was selected for audio capture.");
+    }
+    capture(window, |_| false, heard, stop)
+}
+
+#[cfg(feature = "discord")]
+fn capture(
+    window: u64,
+    skip: fn(&str) -> bool,
+    heard: super::Hear,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Result<std::thread::JoinHandle<()>> {
+    use super::Heard;
+    use std::sync::{atomic::Ordering, mpsc};
+
+    struct Capture {
+        skip: fn(&str) -> bool,
+        heard: super::Hear,
+    }
+
+    unsafe extern "C" {
+        fn yapfast_stream_audio_open(
+            window: u64,
+            samples: extern "C" fn(*mut c_void, *const f32, usize),
+            skip: extern "C" fn(*mut c_void, *const c_char) -> bool,
+            context: *mut c_void,
+        ) -> *mut c_void;
+        fn yapfast_stream_audio_close(handle: *mut c_void);
+    }
+
+    extern "C" fn samples(context: *mut c_void, samples: *const f32, len: usize) {
+        // SAFETY: ScreenCaptureKit runs these callbacks on one serial queue.
+        let capture = unsafe { &mut *context.cast::<Capture>() };
+        // SAFETY: The buffer is aligned and readable for this callback.
+        let samples = unsafe { std::slice::from_raw_parts(samples, len) };
+        (capture.heard)(Heard::Samples { source: 1, samples });
+    }
+
+    extern "C" fn excluded(context: *mut c_void, name: *const c_char) -> bool {
+        // SAFETY: Called during setup, before the queue can call samples.
+        let capture = unsafe { &*context.cast::<Capture>() };
+        // SAFETY: The app name or bundle identifier is a live, terminated string.
+        let name = unsafe { CStr::from_ptr(name) }.to_string_lossy();
+        (capture.skip)(&name.to_lowercase())
+    }
+
+    let (ready, result) = mpsc::sync_channel(1);
+    let thread = std::thread::Builder::new()
+        .name("yapfast-screen-audio".into())
+        .spawn(move || {
+            let mut state = Box::new(Capture { skip, heard });
+            (state.heard)(Heard::Started {
+                source: 1,
+                process: None,
+            });
+            // SAFETY: State stays boxed until close has disabled and drained
+            // the audio callback, or open reports failure without a callback.
+            let handle = unsafe {
+                yapfast_stream_audio_open(
+                    window,
+                    samples,
+                    excluded,
+                    std::ptr::from_mut(state.as_mut()).cast(),
+                )
+            };
+            if handle.is_null() {
+                (state.heard)(Heard::Stopped { source: 1 });
+                let _ = ready.send(false);
+                return;
+            }
+            if ready.send(true).is_ok() {
+                while !stop.load(Ordering::Acquire) {
+                    std::thread::park_timeout(Duration::from_millis(100));
+                }
+            }
+            // SAFETY: This handle is live and closed only by its owner.
+            unsafe { yapfast_stream_audio_close(handle) };
+            (state.heard)(Heard::Stopped { source: 1 });
+        })?;
+    if !result.recv().unwrap_or(false) {
+        let _ = thread.join();
+        bail!(
+            "Could not start macOS stream audio. Check Screen & System Audio Recording permission and the selected window."
+        );
+    }
+    Ok(thread)
 }

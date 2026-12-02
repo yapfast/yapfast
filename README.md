@@ -343,8 +343,8 @@ download's checksum and use **Open Anyway** in **System Settings → Privacy & S
 
 Calls use the Mac's microphone, speakers and cameras. Go Live can use
 VideoToolbox for H.264 and HEVC encoding, and **Update and restart** replaces the app when
-its enclosing folder is writable. Sharing other applications' audio is
-currently unavailable on macOS.
+its enclosing folder is writable. Go Live audio uses ScreenCaptureKit
+and requires **Screen & System Audio Recording** permission.
 
 <details>
 <summary><b>Nightly builds</b></summary>

@@ -474,14 +474,14 @@ pub fn window_audio(
     heard: impl FnMut(Heard<'_>) + Send + 'static,
     stop: Arc<AtomicBool>,
 ) -> Result<JoinHandle<()>> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         platform::window_audio(window, Box::new(heard), stop)
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (window, heard, stop);
-        anyhow::bail!("Application audio capture is only supported on Windows")
+        anyhow::bail!("Application audio capture is unavailable on this platform")
     }
 }
 

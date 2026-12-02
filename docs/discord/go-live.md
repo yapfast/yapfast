@@ -265,9 +265,9 @@ stopping the share cancels it.
 
 The share menu's Audio choices apply before Go Live and immediately
 while sharing, independently of the video source: No audio, All applications,
-or on Windows an application selected by its window title. The latter captures
-the window's owning process and its child processes using WASAPI's include
-process-tree mode. This shares an application's audio, not an individual browser
+or on Windows and macOS an application selected by its window title. Windows
+captures the owning process tree through WASAPI. macOS uses a ScreenCaptureKit
+filter for the owning application. This shares an application's audio, not an individual browser
 tab or one window within the same process. A closed or unsupported window gives
 an audio error and keeps the video running without falling back to all applications.
 Choosing No audio stops and releases capture; choosing another source opens a
@@ -276,7 +276,7 @@ fresh capture on the same stream connection.
 Yapfast remembers the choice with the stream's quality (`devices.json`, its
 `audio`), as Discord's client keeps its Share Audio switch with the resolution
 and frame rate (`soundshareEnabled` in its `ApplicationStreamingSettingsStore`).
-A window's id ends with its window, so an application is remembered by its
+A window's id ends with its window. On Windows an application is remembered by its
 program's file name, such as `game.exe` (`audio_io::window_programs`, kept in
 `voice::State::stream_app`). When the share menu lists the windows, before
 going live, a window of that program becomes the choice. While the application
@@ -306,8 +306,10 @@ as plain Opus RTP on the stream's audio SSRC, DAVE-encrypted, with sender
 reports, and op 5 marks them as shared sound (speaking flag 2). Nothing is
 sent while no application plays. On Windows, WASAPI's process loopback hears
 everything but Yapfast's own process tree as one stream, from Windows 10's 2004
-update on; it can't leave other Discord clients out. Other systems share
-video only for now, and so does the test pattern. Two ignored tests check the capture against the
+update on; it can't leave other Discord clients out. On macOS, ScreenCaptureKit
+captures a stereo mix, excludes Yapfast's audio, and excludes known Discord
+clients that are running when capture starts. macOS asks for Screen & System
+Audio Recording permission. The test pattern shares video only. Two ignored tests check the capture against the
 machine's sound server with a quiet tone: another process's is heard, and
 Yapfast's own is not.
 

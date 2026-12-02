@@ -95,6 +95,11 @@ fn main() {
     }
     if target_os == "macos" {
         println!("cargo:rerun-if-changed=native/hwenc-macos.c");
+        println!("cargo:rerun-if-changed=native/stream-audio-macos.m");
+        cc::Build::new()
+            .file("native/stream-audio-macos.m")
+            .flag("-fobjc-arc")
+            .compile("yapfast_stream_audio");
         println!("cargo:rerun-if-changed=native/hevc-macos.c");
         cc::Build::new()
             .file("native/hwenc-macos.c")

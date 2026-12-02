@@ -439,7 +439,12 @@ pub(crate) fn list(
 pub(in crate::call) fn share_event(app: &mut App, event: ShareEvent) -> Task<Message> {
     match event {
         ShareEvent::Listed(count, listing) => {
-            return list(app, count, &listing, cfg!(windows));
+            return list(
+                app,
+                count,
+                &listing,
+                cfg!(any(windows, target_os = "macos")),
+            );
         }
         ShareEvent::Picture(count, source, preview) => {
             if let Some(share) = &mut app.call.share
