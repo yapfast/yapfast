@@ -433,6 +433,33 @@ pub fn diagnose(path: &Path, error: &std::io::Error) -> String {
     }
 }
 
+/// `yapfast-plugins sandbox-diag STORE CACHE`, Windows only: prints, one
+/// `key=value` line each, the token this process holds, the cache's and the
+/// store's security, whether this token could label the cache
+/// (`WRITE_OWNER`) or grant on it (`WRITE_DAC`), and whether the store reads
+/// with each token step tried on a copy (Low integrity; privileges removed
+/// with and without bypass traverse checking; both). It changes nothing. Run
+/// it from an ordinary (not elevated) terminal, as Yapfast runs.
+pub fn diag(arguments: Vec<String>) -> i32 {
+    let [store, cache] = arguments.as_slice() else {
+        eprintln!("usage: yapfast-plugins sandbox-diag STORE CACHE");
+        return 2;
+    };
+    #[cfg(windows)]
+    {
+        for line in windows::diagnostics(Path::new(store), Path::new(cache)) {
+            println!("{line}");
+        }
+        0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (store, cache);
+        eprintln!("sandbox-diag reads Windows tokens and labels; this is not Windows");
+        2
+    }
+}
+
 /// `yapfast-plugins selftest LEVEL STORE CACHE`: the parent's check, before it
 /// starts the helper for real, that a helper sandboxed at `LEVEL` can still do
 /// the one thing it is for: read the plugin store. Prints `store=ok`, or

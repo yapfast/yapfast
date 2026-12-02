@@ -16,10 +16,14 @@
 //!
 //! * **Low integrity**, when the token is not an AppContainer's (which is Low
 //!   already): a Low process can't write a file or key that isn't labelled Low,
-//!   which is the whole user profile. The cache is labelled Low first (the
-//!   parent does it in the AppContainer path; here it is done for a helper that
-//!   runs on its own), so it stays writable.
-//! * **Privileges removed** from the token, every one.
+//!   which is the whole user profile. The cache is labelled Low by the parent,
+//!   at Medium, before the helper starts (a Low process can label nothing, and
+//!   labelling takes `WRITE_OWNER`, which a folder under `C:\` doesn't give a
+//!   person who isn't elevated); a helper run by hand tries it here while its
+//!   token is still Medium.
+//! * **Privileges removed** from the token, every one but bypass traverse
+//!   checking ([`TRAVERSE_PRIVILEGE`]): without it every folder on a path is
+//!   checked for the traverse right and the store can't be reached.
 //! * **Mitigation policies**: no child process (seccomp's `execve` refusal), no
 //!   extension points (AppInit DLLs, IMEs, Winsock providers), image loading
 //!   from the system only (no remote, no Low-labelled DLLs), Microsoft-signed
@@ -174,15 +178,60 @@ pub(super) const LOW_INTEGRITY_SID: &str = "S-1-16-4096";
 /// `SECURITY_MANDATORY_LOW_RID`.
 pub(super) const LOW_RID: u32 = 0x1000;
 
+/// The one privilege the helper keeps: "bypass traverse checking". Without it
+/// Windows checks the traverse right on every folder of a path, and the
+/// object manager's on every directory of `\??\C:`, so a Low token that may
+/// read a file still can't reach it (error 5, even for the file's own
+/// security). Chromium keeps it too for every sandbox level that opens files
+/// by path; it grants nothing else.
+pub(super) const TRAVERSE_PRIVILEGE: &str = "SeChangeNotifyPrivilege";
+
+/// The report's name for the privilege step, which keeps [`TRAVERSE_PRIVILEGE`].
+pub(super) const NO_PRIVILEGES: &str = "no privileges but bypass traverse checking";
+
+/// Whether a folder's security, as SDDL, carries a Low label that makes it
+/// writable at Low: a mandatory label for Low (`LW`) on the folder itself,
+/// inherited by files and folders (`OI`, `CI`, not `IO`), no-write-up. The
+/// parent's `spawn::windows::has_low_label` reads it the same way.
+pub(super) fn has_low_label(sddl: &str) -> bool {
+    let Some(start) = sddl.find("S:") else {
+        return false;
+    };
+    sddl[start..].split('(').skip(1).any(|ace| {
+        let ace = ace.split(')').next().unwrap_or_default();
+        let fields: Vec<&str> = ace.split(';').collect();
+        let [kind, flags, rights, _, _, sid, ..] = fields.as_slice() else {
+            return false;
+        };
+        // Runs of two-letter codes: `CIOI` holds `CI` and `OI`, not `IO`.
+        let codes = |field: &str| -> Vec<String> {
+            field
+                .as_bytes()
+                .chunks(2)
+                .map(|pair| String::from_utf8_lossy(pair).into_owned())
+                .collect()
+        };
+        let flags = codes(flags);
+        let rights = codes(rights);
+        let has = |list: &[String], code: &str| list.iter().any(|item| item == code);
+        *kind == "ML"
+            && has(&flags, "OI")
+            && has(&flags, "CI")
+            && !has(&flags, "IO")
+            && (rights.is_empty() || has(&rights, "NW"))
+            && (*sid == "LW" || *sid == "S-1-16-4096")
+    })
+}
+
 #[cfg(windows)]
-pub(super) use live::{apply, diagnose};
+pub(super) use live::{apply, diagnose, diagnostics};
 
 #[cfg(windows)]
 mod live {
     use std::path::Path;
 
     use windows_sys::Win32::Foundation::{
-        CloseHandle, ERROR_SUCCESS, GetLastError, HANDLE, HLOCAL, LocalFree,
+        CloseHandle, ERROR_SUCCESS, GetLastError, HANDLE, HLOCAL, LUID, LocalFree,
     };
     use windows_sys::Win32::Security::Authorization::{
         ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW,
@@ -190,10 +239,11 @@ mod live {
     };
     use windows_sys::Win32::Security::{
         AdjustTokenPrivileges, DuplicateTokenEx, GetSecurityDescriptorSacl, GetSidSubAuthority,
-        GetSidSubAuthorityCount, GetTokenInformation, LABEL_SECURITY_INFORMATION, PSID,
-        SE_PRIVILEGE_REMOVED, SecurityImpersonation, SetTokenInformation, TOKEN_ADJUST_DEFAULT,
-        TOKEN_ADJUST_PRIVILEGES, TOKEN_MANDATORY_LABEL, TOKEN_PRIVILEGES, TOKEN_QUERY,
-        TokenImpersonation, TokenIntegrityLevel, TokenIsAppContainer, TokenPrivileges,
+        GetSidSubAuthorityCount, GetTokenInformation, LABEL_SECURITY_INFORMATION,
+        LookupPrivilegeValueW, PSID, SE_PRIVILEGE_ENABLED, SE_PRIVILEGE_REMOVED,
+        SecurityImpersonation, SetTokenInformation, TOKEN_ADJUST_DEFAULT, TOKEN_ADJUST_PRIVILEGES,
+        TOKEN_DUPLICATE, TOKEN_MANDATORY_LABEL, TOKEN_PRIVILEGES, TOKEN_QUERY, TokenImpersonation,
+        TokenIntegrityLevel, TokenIsAppContainer, TokenPrivileges,
     };
     use windows_sys::Win32::System::JobObjects::{
         IsProcessInJob, JOB_OBJECT_LIMIT_ACTIVE_PROCESS,
@@ -260,6 +310,11 @@ mod live {
             ));
         }
 
+        // Every right the steps below use: the probes copy the token
+        // (TOKEN_DUPLICATE), the steps adjust it. Opened once, now, because
+        // a token lowered to Low can no longer open itself for a change: the
+        // token object keeps the Medium label it was made with, and Medium's
+        // no-write-up refuses Low the adjust rights.
         let token = match open_token() {
             Ok(token) => token,
             Err(reason) => {
@@ -270,7 +325,6 @@ mod live {
                 return report;
             }
         };
-        let mut low_ok = false;
         let in_container = is_app_container(token.0);
         report
             .applied
@@ -282,48 +336,65 @@ mod live {
                 "the helper runs outside an AppContainer, so it can read any file the person can"
                     .to_owned(),
             );
-            if paths.level == 0 {
-                // A helper on its own holds a Medium token, which may label the
-                // cache; done before the token drops to Low, which couldn't.
-                for cache in &paths.write {
-                    if let Err(reason) = label_low(cache) {
-                        report.missing.push(reason);
+        }
+        if paths.level == 0 {
+            // The cache is labelled Low by Yapfast, at Medium, before the
+            // helper starts. A helper on its own (a hand-run check) tries it
+            // here, while its token is still Medium: at Low it couldn't.
+            for cache in &paths.write {
+                if is_low(cache) {
+                    continue;
+                }
+                let reason = if in_container {
+                    format!(
+                        "`{}` is not labelled Low, and Yapfast labels it before the helper starts",
+                        cache.display()
+                    )
+                } else {
+                    match label_low(cache) {
+                        Ok(()) => continue,
+                        Err(reason) => reason,
                     }
-                }
-                // Each step is tried on a copy of the token first, on a thread
-                // that acts as it, and taken only when the plugin store is
-                // still readable.
-                let low = probe(token.0, &paths.read, Step::LowIntegrity);
-                low_ok = low.is_ok();
-                match low {
-                    Ok(()) => match lower_integrity(token.0) {
-                        Ok(()) => report.applied.push("low integrity".to_owned()),
-                        Err(reason) => report.missing.push(reason),
-                    },
-                    Err(reason) => report.missing.push(format!(
-                        "low integrity was left off: with it the helper can't read the plugin store ({reason})"
-                    )),
-                }
+                };
+                report.missing.push(format!(
+                    "{reason}, so the helper at Low integrity can't write its compile cache and compiles each plugin at every start"
+                ));
+            }
+        }
+        let mut low_ok = false;
+        if paths.level == 0 && !in_container {
+            // Each step is tried on a copy of the token first, on a thread
+            // that acts as it, and taken only when the plugin store is still
+            // readable.
+            match probe(token.0, &paths.read, Step::LowIntegrity) {
+                Probe::Unreadable(reason) => report.missing.push(format!(
+                    "low integrity was left off: with it the helper can't read the plugin store ({reason})"
+                )),
+                Probe::Readable | Probe::Untried(_) => match lower_integrity(token.0) {
+                    Ok(()) => {
+                        low_ok = true;
+                        report.applied.push("low integrity".to_owned());
+                    }
+                    Err(reason) => report.missing.push(reason),
+                },
             }
         }
         if paths.level == 0 {
             // Privileges are probed on the token they will really be removed
             // from: with integrity lowered too, when it was.
-            let privileges = if in_container {
-                Ok(())
-            } else if low_ok {
-                probe(token.0, &paths.read, Step::Both)
+            let step = if low_ok {
+                Step::Both { traverse: true }
             } else {
-                probe(token.0, &paths.read, Step::NoPrivileges)
+                Step::NoPrivileges { traverse: true }
             };
-            match privileges {
-                Ok(()) => match remove_privileges(token.0) {
-                    Ok(()) => report.applied.push("no privileges".to_owned()),
-                    Err(reason) => report.missing.push(reason),
-                },
-                Err(reason) => report.missing.push(format!(
+            match probe(token.0, &paths.read, step) {
+                Probe::Unreadable(reason) => report.missing.push(format!(
                     "removing privileges was left off: without them the helper can't read the plugin store ({reason})"
                 )),
+                Probe::Readable | Probe::Untried(_) => match remove_privileges(token.0, true) {
+                    Ok(()) => report.applied.push(super::NO_PRIVILEGES.to_owned()),
+                    Err(reason) => report.missing.push(reason),
+                },
             }
         }
         report
@@ -341,16 +412,57 @@ mod live {
                 ));
             }
         }
+        for cache in &paths.write {
+            if let Err(error) = cache_writable(cache) {
+                report.missing.push(format!(
+                    "the helper can't write its compile cache `{}` ({error}), so plugins are compiled again at every start",
+                    cache.display()
+                ));
+            }
+        }
         report
+    }
+
+    /// Makes and deletes a file in `cache`, as the compile cache will.
+    fn cache_writable(cache: &Path) -> std::io::Result<()> {
+        let probe = cache.join(format!(".write-check-{}", std::process::id()));
+        std::fs::write(&probe, b"ok")?;
+        std::fs::remove_file(&probe)
     }
 
     /// A step of the sandbox the helper puts on its own token.
     #[derive(Clone, Copy)]
     enum Step {
         LowIntegrity,
-        NoPrivileges,
+        /// Every privilege removed; `traverse` keeps bypass traverse checking.
+        NoPrivileges {
+            traverse: bool,
+        },
         /// Both, on one token.
-        Both,
+        Both {
+            traverse: bool,
+        },
+    }
+
+    /// What a probe found.
+    enum Probe {
+        /// The store reads with the step on.
+        Readable,
+        /// The step stops the store being read: why.
+        Unreadable(String),
+        /// The step couldn't be tried on a copy: why. The step is taken
+        /// anyway; Yapfast's start-up self-test is the check behind this one.
+        Untried(String),
+    }
+
+    impl Probe {
+        fn line(&self) -> String {
+            match self {
+                Probe::Readable => "ok".to_owned(),
+                Probe::Unreadable(reason) => format!("ERR {reason}"),
+                Probe::Untried(reason) => format!("untried: {reason}"),
+            }
+        }
     }
 
     /// Whether `store` can be listed and read: the parent's canary file, and
@@ -446,7 +558,7 @@ mod live {
 
     /// Why `path` couldn't be read, as far as the token and the file say.
     pub(in super::super) fn diagnose(path: &Path, error: &std::io::Error) -> String {
-        let token = open_token()
+        let token = open_query_token()
             .map(|token| token_summary(token.0))
             .unwrap_or_else(|reason| reason);
         format!(
@@ -459,11 +571,21 @@ mod live {
     /// A file's owner, DACL and label as SDDL, with the machine's part of
     /// every long SID left out.
     fn file_security(path: &Path) -> String {
+        use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION};
+        match security_sddl(
+            path,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION,
+        ) {
+            Ok(sddl) => short_sids(&sddl),
+            Err(reason) => reason,
+        }
+    }
+
+    /// The parts `what` of `path`'s security descriptor, as SDDL. Reading
+    /// them takes `READ_CONTROL`, which a file's owner always holds.
+    fn security_sddl(path: &Path, what: u32) -> Result<String, String> {
         use windows_sys::Win32::Security::Authorization::{
             ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW,
-        };
-        use windows_sys::Win32::Security::{
-            DACL_SECURITY_INFORMATION, LABEL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION,
         };
         let name = wide_path(path);
         let mut descriptor = std::ptr::null_mut();
@@ -473,7 +595,7 @@ mod live {
             GetNamedSecurityInfoW(
                 name.as_ptr(),
                 SE_FILE_OBJECT,
-                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION,
+                what,
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
@@ -483,7 +605,7 @@ mod live {
         };
         let descriptor = Local(descriptor);
         if code != ERROR_SUCCESS {
-            return format!("its security can't be read (error {code})");
+            return Err(format!("its security can't be read (error {code})"));
         }
         let mut text: *mut u16 = std::ptr::null_mut();
         // SAFETY: a descriptor the call above made; the string is LocalAlloc'd.
@@ -491,13 +613,16 @@ mod live {
             ConvertSecurityDescriptorToStringSecurityDescriptorW(
                 descriptor.0,
                 1,
-                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION,
+                what,
                 &raw mut text,
                 std::ptr::null_mut(),
             )
         };
         if converted == 0 || text.is_null() {
-            return format!("its security can't be written out ({})", last_error());
+            return Err(format!(
+                "its security can't be written out ({})",
+                last_error()
+            ));
         }
         let text = Local(text.cast());
         // SAFETY: a NUL-terminated UTF-16 string the call made.
@@ -508,7 +633,7 @@ mod live {
             }
             String::from_utf16_lossy(std::slice::from_raw_parts(text.0.cast::<u16>(), length))
         };
-        short_sids(&sddl)
+        Ok(sddl)
     }
 
     /// `S-1-5-21-a-b-c-RID` as `S-1-5-21-X-RID`: what a log needs to say whose
@@ -537,9 +662,11 @@ mod live {
     }
 
     /// Applies `step` to a copy of `token` and reads the store as that copy.
-    fn probe(token: HANDLE, stores: &[std::path::PathBuf], step: Step) -> Result<(), String> {
+    /// The copy needs `TOKEN_DUPLICATE` on `token`; without it nothing is
+    /// tried, and the answer says so rather than passing.
+    fn probe(token: HANDLE, stores: &[std::path::PathBuf], step: Step) -> Probe {
         if stores.is_empty() {
-            return Ok(());
+            return Probe::Readable;
         }
         let mut copy: HANDLE = std::ptr::null_mut();
         // SAFETY: a live token, no attributes, and a handle the call writes on
@@ -555,19 +682,18 @@ mod live {
             )
         };
         if made == 0 {
-            // No copy to try on: the step is taken as the earlier builds took
-            // it, since a refusal here says nothing about the store.
-            return Ok(());
+            return Probe::Untried(format!("the token could not be copied ({})", last_error()));
         }
         let copy = Owned(copy);
         let applied = match step {
             Step::LowIntegrity => lower_integrity(copy.0),
-            Step::NoPrivileges => remove_privileges(copy.0),
-            Step::Both => lower_integrity(copy.0).and_then(|()| remove_privileges(copy.0)),
+            Step::NoPrivileges { traverse } => remove_privileges(copy.0, traverse),
+            Step::Both { traverse } => {
+                lower_integrity(copy.0).and_then(|()| remove_privileges(copy.0, traverse))
+            }
         };
-        if applied.is_err() {
-            // The real step will say why it failed itself.
-            return Ok(());
+        if let Err(reason) = applied {
+            return Probe::Untried(format!("the step failed on the copy ({reason})"));
         }
         let stores = stores.to_vec();
         let handle = copy.0 as usize;
@@ -575,12 +701,18 @@ mod live {
             // SAFETY: a null thread pointer means the calling thread; the
             // token is an impersonation token that outlives this thread.
             if unsafe { SetThreadToken(std::ptr::null(), handle as HANDLE) } == 0 {
-                return Ok(());
+                return Probe::Untried(format!(
+                    "the thread could not act as the copy ({})",
+                    last_error()
+                ));
             }
-            stores.iter().try_for_each(|store| store_readable(store))
+            match stores.iter().try_for_each(|store| store_readable(store)) {
+                Ok(()) => Probe::Readable,
+                Err(reason) => Probe::Unreadable(reason),
+            }
         })
         .join()
-        .unwrap_or(Ok(()))
+        .unwrap_or_else(|_| Probe::Untried("the probe thread panicked".to_owned()))
     }
 
     /// The job the calling process is in, if any, and its limits.
@@ -655,22 +787,33 @@ mod live {
         }
     }
 
+    /// The helper's token with every right the steps and their probes use.
+    /// A token that refuses the copy right gets the steps without it: then
+    /// the probes say they were not tried, and the steps still go on.
     fn open_token() -> Result<Owned, String> {
+        let adjust = TOKEN_QUERY | TOKEN_ADJUST_DEFAULT | TOKEN_ADJUST_PRIVILEGES;
+        open_token_for(adjust | TOKEN_DUPLICATE)
+            .or_else(|_| open_token_for(adjust))
+            .map_err(|error| {
+            format!(
+                "the helper's token could not be opened ({error}), so its integrity level and privileges stay as they are"
+            )
+        })
+    }
+
+    /// The helper's token to read only: what a helper already at Low can
+    /// still open (reading isn't refused up, writing is).
+    fn open_query_token() -> Result<Owned, String> {
+        open_token_for(TOKEN_QUERY)
+            .map_err(|error| format!("the helper's token could not be read ({error})"))
+    }
+
+    fn open_token_for(access: u32) -> std::io::Result<Owned> {
         let mut token: HANDLE = std::ptr::null_mut();
         // SAFETY: the pseudo-handle for the current process; `token` is
         // written on success.
-        let opened = unsafe {
-            OpenProcessToken(
-                GetCurrentProcess(),
-                TOKEN_QUERY | TOKEN_ADJUST_DEFAULT | TOKEN_ADJUST_PRIVILEGES,
-                &raw mut token,
-            )
-        };
-        if opened == 0 {
-            return Err(format!(
-                "the helper's token could not be opened ({}), so its integrity level and privileges stay as they are",
-                last_error()
-            ));
+        if unsafe { OpenProcessToken(GetCurrentProcess(), access, &raw mut token) } == 0 {
+            return Err(last_error());
         }
         Ok(Owned(token))
     }
@@ -795,7 +938,7 @@ mod live {
         } == 0
         {
             return Err(format!(
-                "the Low label could not be made ({}), so `{}` may not be writable once the helper drops to Low",
+                "the Low label could not be made ({}) for `{}`",
                 last_error(),
                 path.display()
             ));
@@ -817,7 +960,7 @@ mod live {
             || present == 0
         {
             return Err(format!(
-                "the Low label has no SACL ({}), so `{}` may not be writable once the helper drops to Low",
+                "the Low label has no SACL ({}) for `{}`",
                 last_error(),
                 path.display()
             ));
@@ -837,15 +980,17 @@ mod live {
         };
         if error != ERROR_SUCCESS {
             return Err(format!(
-                "`{}` could not be labelled Low (error {error}), so it may not be writable once the helper drops to Low",
+                "`{}` could not be labelled Low by the helper (error {error}; labelling takes WRITE_OWNER on it, which a folder under C:\\ does not give a person who is not elevated)",
                 path.display()
             ));
         }
         Ok(())
     }
 
-    /// Removes every privilege the token holds.
-    fn remove_privileges(token: HANDLE) -> Result<(), String> {
+    /// Removes every privilege the token holds, but bypass traverse checking
+    /// when `traverse` says to keep it.
+    fn remove_privileges(token: HANDLE, traverse: bool) -> Result<(), String> {
+        let keep = if traverse { traverse_luid() } else { None };
         let mut needed = 0;
         // SAFETY: a size query.
         unsafe {
@@ -890,7 +1035,17 @@ mod live {
             }
             let first = (*privileges).Privileges.as_mut_ptr();
             for index in 0..count {
-                (*first.add(index)).Attributes = SE_PRIVILEGE_REMOVED;
+                let entry = &mut *first.add(index);
+                let kept = keep.is_some_and(|luid| {
+                    luid.LowPart == entry.Luid.LowPart && luid.HighPart == entry.Luid.HighPart
+                });
+                // The kept one is passed back enabled, as a token has it by
+                // default; every other is removed for good.
+                entry.Attributes = if kept {
+                    SE_PRIVILEGE_ENABLED
+                } else {
+                    SE_PRIVILEGE_REMOVED
+                };
             }
             if AdjustTokenPrivileges(
                 token,
@@ -909,6 +1064,106 @@ mod live {
             }
         }
         Ok(())
+    }
+
+    /// The LUID of [`super::TRAVERSE_PRIVILEGE`] on this machine.
+    fn traverse_luid() -> Option<LUID> {
+        let name = wide(super::TRAVERSE_PRIVILEGE);
+        let mut luid = LUID {
+            LowPart: 0,
+            HighPart: 0,
+        };
+        // SAFETY: a NUL-terminated name and a LUID the call writes.
+        (unsafe { LookupPrivilegeValueW(std::ptr::null(), name.as_ptr(), &raw mut luid) } != 0)
+            .then_some(luid)
+    }
+
+    /// Whether `path` carries the Low label that lets a Low token write it.
+    fn is_low(path: &Path) -> bool {
+        label_sddl(path).is_some_and(|sddl| super::has_low_label(&sddl))
+    }
+
+    /// `path`'s mandatory label as SDDL, if its security can be read.
+    fn label_sddl(path: &Path) -> Option<String> {
+        security_sddl(path, LABEL_SECURITY_INFORMATION).ok()
+    }
+
+    /// Whether `path` opens with `access` for this token: `WRITE_OWNER` is
+    /// what labelling takes, `WRITE_DAC` what granting takes.
+    fn can_open(path: &Path, access: u32) -> String {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_FLAG_BACKUP_SEMANTICS, without which a folder doesn't open.
+        match std::fs::OpenOptions::new()
+            .access_mode(access)
+            .custom_flags(0x0200_0000)
+            .open(path)
+        {
+            Ok(_) => "yes".to_owned(),
+            Err(error) => format!("no ({error})"),
+        }
+    }
+
+    /// `yapfast-plugins sandbox-diag`'s lines: what this token is, what the
+    /// cache and the store say about themselves, whether this token could
+    /// label the cache, and whether the store reads with each token step on a
+    /// copy, privileges removed with and without bypass traverse checking.
+    /// Nothing is changed: every step is tried on a copy.
+    pub(in super::super) fn diagnostics(store: &Path, cache: &Path) -> Vec<String> {
+        const READ_CONTROL: u32 = 0x0002_0000;
+        const WRITE_DAC: u32 = 0x0004_0000;
+        const WRITE_OWNER: u32 = 0x0008_0000;
+        let mut lines = Vec::new();
+        let token = open_token();
+        lines.push(format!(
+            "token={}",
+            token
+                .as_ref()
+                .map_or_else(Clone::clone, |token| token_summary(token.0))
+        ));
+        lines.push(format!("cache.security={}", file_security(cache)));
+        lines.push(format!("cache.low={}", is_low(cache)));
+        lines.push(format!(
+            "cache.write_owner={}",
+            can_open(cache, WRITE_OWNER | READ_CONTROL)
+        ));
+        lines.push(format!(
+            "cache.write_dac={}",
+            can_open(cache, WRITE_DAC | READ_CONTROL)
+        ));
+        if let Some(parent) = cache.parent() {
+            lines.push(format!("data.security={}", file_security(parent)));
+        }
+        lines.push(format!("store.security={}", file_security(store)));
+        lines.push(format!(
+            "canary.security={}",
+            file_security(&store.join(".canary"))
+        ));
+        lines.push(format!(
+            "store.read={}",
+            store_readable(store)
+                .map_or_else(|reason| format!("ERR {reason}"), |()| "ok".to_owned())
+        ));
+        let stores = [store.to_path_buf()];
+        for (name, step) in [
+            ("low", Step::LowIntegrity),
+            (
+                "no_privileges_keep_traverse",
+                Step::NoPrivileges { traverse: true },
+            ),
+            ("no_privileges_all", Step::NoPrivileges { traverse: false }),
+            (
+                "low_no_privileges_keep_traverse",
+                Step::Both { traverse: true },
+            ),
+            ("low_no_privileges_all", Step::Both { traverse: false }),
+        ] {
+            let line = match &token {
+                Ok(token) => probe(token.0, &stores, step).line(),
+                Err(reason) => format!("untried: {reason}"),
+            };
+            lines.push(format!("step.{name}={line}"));
+        }
+        lines
     }
 
     /// Sets every policy in [`MITIGATIONS`], naming each that took. One the
@@ -1037,6 +1292,25 @@ mod tests {
         // The classes, from winnt.h's PROCESS_MITIGATION_POLICY.
         let classes: Vec<i32> = MITIGATIONS.iter().map(|m| m.policy).collect();
         assert_eq!(classes, [13, 6, 10, 8, 4]);
+    }
+
+    #[test]
+    fn the_privilege_step_keeps_bypass_traverse_checking_and_says_so() {
+        assert_eq!(TRAVERSE_PRIVILEGE, "SeChangeNotifyPrivilege");
+        assert!(NO_PRIVILEGES.starts_with("no privileges"));
+        assert!(NO_PRIVILEGES.contains("traverse"));
+    }
+
+    #[test]
+    fn the_cache_label_is_read_as_low_only_when_low_may_write_under_it() {
+        assert!(has_low_label(LOW_LABEL_SDDL));
+        assert!(has_low_label("S:AI(ML;OICIID;NW;;;LW)"));
+        assert!(has_low_label("S:(ML;CIOI;NW;;;S-1-16-4096)"));
+        assert!(!has_low_label(""));
+        assert!(!has_low_label("S:(ML;;NW;;;LW)"));
+        assert!(!has_low_label("S:(ML;OICIIO;NW;;;LW)"));
+        assert!(!has_low_label("S:(ML;OICI;NW;;;ME)"));
+        assert!(!has_low_label("S:(ML;OICI;NR;;;LW)"));
     }
 
     #[test]

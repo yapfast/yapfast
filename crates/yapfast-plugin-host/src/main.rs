@@ -44,7 +44,9 @@ manifest and the icon. A registry's CI runs it on every pull request.
 `run` confines itself before it reads a frame: on Linux, Landlock limits it to
 `--store` (read), `--cache` (read and write) and the system's libraries, and
 seccomp refuses sockets, ptrace and exec. `sandbox-check STORE CACHE OUTSIDE`
-applies the same sandbox and prints what it still reaches.
+applies the same sandbox and prints what it still reaches. On Windows,
+`sandbox-diag STORE CACHE` changes nothing and prints the token, the folders'
+security, and whether the store reads with each token step tried on a copy.
 ";
 
 fn main() {
@@ -66,6 +68,7 @@ fn run() -> anyhow::Result<()> {
         Some("verify-entry") => std::process::exit(fetch::run_verify(arguments.collect())),
         Some("selftest") => std::process::exit(sandbox::selftest(arguments.collect())),
         Some("sandbox-check") => std::process::exit(sandbox::check(arguments.collect())),
+        Some("sandbox-diag") => std::process::exit(sandbox::diag(arguments.collect())),
         Some("help" | "--help" | "-h") => {
             print!("{HELP}");
             Ok(())

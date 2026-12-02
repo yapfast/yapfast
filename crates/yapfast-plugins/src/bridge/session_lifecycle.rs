@@ -273,6 +273,15 @@ fn sandbox_lines(version: &str, sandbox: &yapfast_plugin_api::message::Sandbox) 
             "sandbox: NOT complete".to_owned()
         },
     ];
+    if let Some(started) = crate::spawn::start_summary() {
+        lines.push(format!("started: {started}"));
+    }
+    if let Some(short) = windows_in_short(&sandbox.applied) {
+        lines.push(format!("in short: {short}"));
+    }
+    if let Some(cache) = crate::spawn::cache_note() {
+        lines.push(format!("cache: {cache}"));
+    }
     if sandbox.applied.is_empty() {
         lines.push("applied: nothing".to_owned());
     } else {
@@ -290,6 +299,47 @@ fn sandbox_lines(version: &str, sandbox: &yapfast_plugin_api::message::Sandbox) 
         lines.push(format!("start-up self-test: {note}"));
     }
     lines.join("\n")
+}
+
+/// The Sandbox check's text for a helper's `Ready`, exactly as Settings >
+/// Plugins > Advanced shows it (with this process's notes about the last
+/// start): for a Windows test that starts the helper without a session.
+pub fn sandbox_check_text(version: &str, sandbox: &yapfast_plugin_api::message::Sandbox) -> String {
+    sandbox_lines(version, sandbox)
+}
+
+/// The four Windows walls as yes or no, read from what the helper reported
+/// (the kernel's answer, not the parent's plan); `None` for a report with no
+/// Windows parts, as Linux's.
+fn windows_in_short(applied: &[String]) -> Option<String> {
+    let has = |name: &str| applied.iter().any(|part| part == name);
+    let windows = ["job", "appcontainer", "low integrity"]
+        .iter()
+        .any(|name| has(name))
+        || applied.iter().any(|part| part.starts_with("token"));
+    if !windows {
+        return None;
+    }
+    let container = has("appcontainer");
+    // An AppContainer's token is Low already; elsewhere the helper drops to
+    // it, which the token read back after the steps shows too.
+    let low = container
+        || has("low integrity")
+        || applied
+            .iter()
+            .any(|part| part.starts_with("token after: integrity 0x1000"));
+    let privileges = applied
+        .iter()
+        .find(|part| part.starts_with("no privileges"))
+        .map_or("no", |_| "yes");
+    let yes = |on: bool| if on { "yes" } else { "no" };
+    Some(format!(
+        "AppContainer {}, job {}, Low integrity {}, privileges removed {}",
+        yes(container),
+        yes(has("job")),
+        yes(low),
+        privileges
+    ))
 }
 
 #[cfg(test)]
@@ -330,5 +380,62 @@ mod sandbox_lines_tests {
     fn a_helper_that_applied_nothing_says_so() {
         let text = sandbox_lines("0.1.0", &Sandbox::default());
         assert!(text.contains("applied: nothing"), "{text}");
+        assert!(!text.contains("in short"), "{text}");
+    }
+
+    fn parts(list: &[&str]) -> Vec<String> {
+        list.iter().map(|part| (*part).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_full_windows_sandbox_reads_yes_four_times() {
+        let short = super::windows_in_short(&parts(&[
+            "job",
+            "one process",
+            "token: integrity 0x1000, primary, elevated false, appcontainer true",
+            "appcontainer",
+            "no privileges but bypass traverse checking",
+            "token after: integrity 0x1000, primary",
+        ]));
+        assert_eq!(
+            short.as_deref(),
+            Some("AppContainer yes, job yes, Low integrity yes, privileges removed yes")
+        );
+    }
+
+    #[test]
+    fn the_tester_s_level_one_start_reads_as_what_it_was() {
+        // test.6 on a Windows tester's PC: the job and the mitigations only.
+        let short = super::windows_in_short(&parts(&[
+            "job",
+            "one process",
+            "job memory 2304 MiB",
+            "token: integrity 0x2000, primary, elevated false, appcontainer false, restricted SIDs 0, groups 14, privileges 5",
+            "token after: integrity 0x2000, primary, elevated false, appcontainer false, restricted SIDs 0, groups 14, privileges 5",
+            "no child processes",
+        ]));
+        assert_eq!(
+            short.as_deref(),
+            Some("AppContainer no, job yes, Low integrity no, privileges removed no")
+        );
+    }
+
+    #[test]
+    fn low_integrity_outside_a_container_is_seen_from_the_token_too() {
+        let short = super::windows_in_short(&parts(&[
+            "job",
+            "token after: integrity 0x1000, primary, appcontainer false",
+        ]))
+        .expect("Windows parts");
+        assert!(short.contains("Low integrity yes"), "{short}");
+        assert!(short.contains("AppContainer no"), "{short}");
+    }
+
+    #[test]
+    fn a_linux_report_has_no_windows_summary() {
+        assert_eq!(
+            super::windows_in_short(&parts(&["landlock v6", "seccomp"])),
+            None
+        );
     }
 }

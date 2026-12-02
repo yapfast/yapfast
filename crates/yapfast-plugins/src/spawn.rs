@@ -203,6 +203,12 @@ pub struct Confine {
 pub fn start(data_dir: &Path, stderr: Stderr, memory_bytes: u64) -> Result<Helper> {
     let program = program()?;
     let cache = data_dir.join("plugins").join("cache");
+    // On Windows the cache is made, or kept, labelled Low here, at Medium:
+    // the helper runs at Low (an AppContainer always does) and a Low process
+    // can neither write an unlabelled folder nor label one.
+    #[cfg(windows)]
+    prepare_cache(&cache);
+    #[cfg(not(windows))]
     if let Err(error) = std::fs::create_dir_all(&cache) {
         // A missing cache costs a compile per module and nothing else, so this
         // is worth a line in the log, not the end of the plugin system.
@@ -217,9 +223,9 @@ pub fn start(data_dir: &Path, stderr: Stderr, memory_bytes: u64) -> Result<Helpe
     // How much of the sandbox this machine lets a helper read its plugins
     // under, found by trying: Windows has more ways than one to refuse it.
     #[cfg(windows)]
-    let level = choose_level(&program, &confine);
+    let chosen = choose_start(&program, &confine);
     #[cfg(not(windows))]
-    let level = 0u8;
+    let chosen = START_PLAN[0];
     let mut arguments = vec![
         OsString::from("run"),
         OsString::from("--cache"),
@@ -228,9 +234,9 @@ pub fn start(data_dir: &Path, stderr: Stderr, memory_bytes: u64) -> Result<Helpe
         OsString::from("--store"),
         store.into_os_string(),
     ];
-    if level > 0 {
+    if chosen.level > 0 {
         arguments.push(OsString::from("--level"));
-        arguments.push(OsString::from(level.to_string()));
+        arguments.push(OsString::from(chosen.level.to_string()));
     }
     launch_at(
         &program,
@@ -238,8 +244,113 @@ pub fn start(data_dir: &Path, stderr: Stderr, memory_bytes: u64) -> Result<Helpe
         &environment(),
         stderr,
         &confine,
-        level,
+        chosen,
     )
+}
+
+/// One way to start the helper on Windows: in an AppContainer or not, and the
+/// helper's `--level` (0 every step it puts on its own token, 1 none of them,
+/// 2 nothing on itself but the job).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Start {
+    pub container: bool,
+    pub level: u8,
+}
+
+/// The starts the self-test tries, strongest first. The AppContainer is
+/// tried at level 0 only; without it, the helper at level 0 still drops to
+/// Low integrity and sheds its privileges, which is the next best wall.
+pub const START_PLAN: [Start; 4] = [
+    Start {
+        container: true,
+        level: 0,
+    },
+    Start {
+        container: false,
+        level: 0,
+    },
+    Start {
+        container: false,
+        level: 1,
+    },
+    Start {
+        container: false,
+        level: 2,
+    },
+];
+
+impl Start {
+    /// The start in plain words, for the sandbox check.
+    pub fn describe(self) -> &'static str {
+        match (self.container, self.level) {
+            (true, _) => {
+                "in an AppContainer and a job, privileges removed (the full sandbox: files only in the plugin folders, no network)"
+            }
+            (false, 0) => {
+                "in a job at Low integrity, privileges removed, outside an AppContainer (it can still read the person's files and use the network)"
+            }
+            (false, 1) => {
+                "in a job with the person's own token (no Low integrity, privileges kept), outside an AppContainer"
+            }
+            (false, _) => "in a job only, with nothing put on the helper itself",
+        }
+    }
+}
+
+/// Whether a `selftest`'s output came from a helper inside an AppContainer:
+/// its `applied=` line, read back from the kernel, names it.
+pub fn ran_in_container(output: &str) -> bool {
+    output
+        .lines()
+        .filter_map(|line| line.strip_prefix("applied="))
+        .any(|applied| applied.split(',').any(|part| part == "appcontainer"))
+}
+
+/// How the last start found the cache's Low label, for the sandbox check.
+static CACHE_NOTE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// What the last start did about the cache's Low label: `labelled Low (...)`
+/// or why it couldn't. Nothing off Windows.
+pub fn cache_note() -> Option<String> {
+    CACHE_NOTE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+#[cfg(windows)]
+fn prepare_cache(cache: &Path) {
+    let note = match windows::prepare_low_folder(cache) {
+        Ok(outcome) => outcome.describe().to_owned(),
+        Err(reason) => {
+            tracing::warn!(%reason, "the plugin compile cache could not be labelled Low");
+            // Made plainly, so a helper outside a sandbox still has it.
+            let _ = std::fs::create_dir_all(cache);
+            format!("NOT labelled Low: {reason}; a helper at Low integrity can't write it")
+        }
+    };
+    *CACHE_NOTE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(note);
+}
+
+/// The start the self-test chose last, for the sandbox check.
+static CHOSEN: std::sync::Mutex<Option<Start>> = std::sync::Mutex::new(None);
+
+/// How the last helper was started, in plain words. Nothing off Windows.
+pub fn start_summary() -> Option<String> {
+    let chosen = (*CHOSEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner))?;
+    Some(format!(
+        "{} ({} of {} in the start-up self-test's order)",
+        chosen.describe(),
+        START_PLAN
+            .iter()
+            .position(|start| *start == chosen)
+            .map_or(0, |index| index + 1),
+        START_PLAN.len()
+    ))
 }
 
 /// What the start-up self-test found, for the sandbox check: empty when the
@@ -264,56 +375,87 @@ pub fn selftest_note() -> Option<String> {
         .clone()
 }
 
-/// Runs the helper's `selftest` at each level, strongest first, and returns
-/// the first at which it reads the plugin store, writing a canary file the way
-/// a plugin is written first so an empty store tests something. A level other
-/// than the strongest is logged with everything the helper said: which token
-/// it held and what the file's own security looked like.
+/// Runs the helper's `selftest` at each start of [`START_PLAN`], strongest
+/// first, and returns the first at which it reads the plugin store, writing a
+/// canary file the way a plugin is written first so an empty store tests
+/// something. A start other than the strongest is logged with everything the
+/// helper said: which token it held and what the file's own security looked
+/// like.
 #[cfg(windows)]
-fn choose_level(program: &Path, confine: &Confine) -> u8 {
+fn choose_start(program: &Path, confine: &Confine) -> Start {
     let _ = std::fs::create_dir_all(&confine.store);
     let _ = std::fs::write(confine.store.join(".canary"), b"yapfast canary\n");
     let mut said = Vec::new();
-    for level in 0..=2u8 {
-        match selftest(program, confine, level) {
-            Ok(output) if output.lines().any(|line| line == "store=ok") => {
-                if level > 0 {
-                    let note = format!(
-                        "the full sandbox could not read the plugin store, so the helper runs at level {level}:\n{}",
-                        said.join("\n")
-                    );
-                    tracing::warn!("{note}");
-                    set_selftest_note(Some(note));
-                } else {
-                    set_selftest_note(None);
-                }
-                return level;
-            }
+    // A container start that couldn't make the container ran as the plain
+    // level-0 start already; that one isn't run twice.
+    let mut plain_tried = false;
+    let mut chosen = None;
+    for start in START_PLAN {
+        if !start.container && start.level == 0 && plain_tried {
+            continue;
+        }
+        let name = if start.container {
+            format!("level {} in an AppContainer", start.level)
+        } else {
+            format!("level {} without an AppContainer", start.level)
+        };
+        match selftest(program, confine, start) {
             Ok(output) => {
-                tracing::warn!(level, output = %output.trim(), "the helper's self-test could not read the plugin store");
-                said.push(format!("level {level}:\n{}", output.trim()));
+                let contained = ran_in_container(&output);
+                if start.container && !contained {
+                    plain_tried = true;
+                    said.push(format!(
+                        "{name}: the AppContainer could not be made (the reason is on its own line), so this start ran without one"
+                    ));
+                }
+                // What really ran: a container start may have fallen back.
+                let ran = Start {
+                    container: contained,
+                    level: start.level,
+                };
+                if output.lines().any(|line| line == "store=ok") {
+                    chosen = Some(ran);
+                    break;
+                }
+                tracing::warn!(level = start.level, container = contained, output = %output.trim(), "the helper's self-test could not read the plugin store");
+                said.push(format!("{name}:\n{}", output.trim()));
             }
             Err(error) => {
-                tracing::warn!(level, %error, "the helper's self-test did not finish");
-                said.push(format!("level {level}: {error}"));
+                tracing::warn!(level = start.level, container = start.container, %error, "the helper's self-test did not finish");
+                said.push(format!("{name}: {error}"));
             }
         }
     }
-    let note = format!(
-        "even the lightest sandbox could not read the plugin store:\n{}",
-        said.join("\n")
-    );
-    set_selftest_note(Some(note));
-    2
+    let note = match chosen {
+        Some(start) if start == START_PLAN[0] => None,
+        Some(start) => Some(format!(
+            "the helper runs {} because each stronger start could not be made or could not read the plugin store:\n{}",
+            start.describe(),
+            said.join("\n")
+        )),
+        None => Some(format!(
+            "even the lightest sandbox could not read the plugin store:\n{}",
+            said.join("\n")
+        )),
+    };
+    if let Some(note) = &note {
+        tracing::warn!("{note}");
+    }
+    set_selftest_note(note);
+    let chosen = chosen.unwrap_or(START_PLAN[START_PLAN.len() - 1]);
+    *CHOSEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(chosen);
+    chosen
 }
 
 /// One `selftest` run: its standard output, or why it didn't finish.
 #[cfg(windows)]
-fn selftest(program: &Path, confine: &Confine, level: u8) -> Result<String, String> {
+fn selftest(program: &Path, confine: &Confine, start: Start) -> Result<String, String> {
     use std::io::Read;
     let arguments = [
         OsString::from("selftest"),
-        OsString::from(level.to_string()),
+        OsString::from(start.level.to_string()),
         confine.store.clone().into_os_string(),
         confine.cache.clone().into_os_string(),
     ];
@@ -328,7 +470,7 @@ fn selftest(program: &Path, confine: &Confine, level: u8) -> Result<String, Stri
         &environment(),
         Stderr::Null,
         confine,
-        level,
+        start,
     )
     .map_err(|error| format!("{error:#}"))?;
     drop(stdin);
@@ -379,21 +521,30 @@ pub fn launch(
     stderr: Stderr,
     confine: &Confine,
 ) -> Result<Helper> {
-    launch_at(program, arguments, environment, stderr, confine, 0)
+    launch_at(
+        program,
+        arguments,
+        environment,
+        stderr,
+        confine,
+        START_PLAN[0],
+    )
 }
 
-/// [`launch`] at a start-up level: from 1 on, no AppContainer is tried, since
-/// the self-test found one that left the helper unable to read its store.
+/// [`launch`] as `start` says: in an AppContainer only when it says so (the
+/// self-test may have found one that left the helper unable to read its
+/// store), falling back to the ordinary start when the container can't be
+/// made.
 fn launch_at(
     program: &Path,
     arguments: &[OsString],
     environment: &[(OsString, OsString)],
     stderr: Stderr,
     confine: &Confine,
-    level: u8,
+    start: Start,
 ) -> Result<Helper> {
     #[cfg(windows)]
-    if level == 0 {
+    if start.container {
         match windows::launch(program, arguments, environment, &stderr, confine) {
             Ok(helper) => {
                 set_container_failure(None);
@@ -409,7 +560,7 @@ fn launch_at(
         }
     }
     #[cfg(not(windows))]
-    let _ = level;
+    let _ = start;
     plain(program, arguments, environment, stderr, confine)
 }
 
@@ -747,5 +898,60 @@ mod tests {
         assert!(status.success(), "{status:?}");
         drop(helper.stdin);
         drop(helper.stdout);
+    }
+
+    #[test]
+    fn the_self_test_tries_the_appcontainer_first_then_ever_lighter_starts() {
+        assert_eq!(
+            START_PLAN[0],
+            Start {
+                container: true,
+                level: 0
+            }
+        );
+        // Without the container, the token steps still come before nothing.
+        assert_eq!(
+            START_PLAN[1..],
+            [
+                Start {
+                    container: false,
+                    level: 0
+                },
+                Start {
+                    container: false,
+                    level: 1
+                },
+                Start {
+                    container: false,
+                    level: 2
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn each_start_says_plainly_what_the_helper_got() {
+        assert!(START_PLAN[0].describe().contains("AppContainer and a job"));
+        assert!(START_PLAN[0].describe().contains("full sandbox"));
+        assert!(START_PLAN[1].describe().contains("Low integrity"));
+        assert!(START_PLAN[1].describe().contains("outside an AppContainer"));
+        assert!(START_PLAN[2].describe().contains("privileges kept"));
+        assert!(START_PLAN[3].describe().contains("job only"));
+        let texts: Vec<&str> = START_PLAN.iter().map(|start| start.describe()).collect();
+        for (index, text) in texts.iter().enumerate() {
+            assert!(!texts[..index].contains(text), "{text} said twice");
+        }
+    }
+
+    #[test]
+    fn a_self_test_in_a_container_is_told_by_its_applied_line() {
+        assert!(ran_in_container(
+            "applied=job,one process,token: integrity 0x1000, appcontainer true,appcontainer,no child processes\nstore=ok"
+        ));
+        // The token summary's words are not the part's name.
+        assert!(!ran_in_container(
+            "applied=job,token: integrity 0x2000, appcontainer false,low integrity\nmissing=the helper runs outside an AppContainer\nstore=ok"
+        ));
+        assert!(!ran_in_container("store=ok"));
     }
 }

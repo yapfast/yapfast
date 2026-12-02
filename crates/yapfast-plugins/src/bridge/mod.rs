@@ -85,6 +85,7 @@ mod session_frame;
 mod session_graph;
 mod session_hooks;
 mod session_lifecycle;
+pub use session_lifecycle::sandbox_check_text;
 mod session_more;
 pub(in crate::bridge) mod session_oauth;
 mod session_powerful;
