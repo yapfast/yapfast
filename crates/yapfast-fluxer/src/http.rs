@@ -231,6 +231,18 @@ impl Response {
                 .get("message")
                 .and_then(serde_json::Value::as_str)
                 .map(str::to_owned);
+            // A form body names the field that was wrong and says why, which is
+            // the sentence a person can act on: "Invalid username or password",
+            // not "Invalid form body".
+            if let Some(said) = json
+                .get("errors")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .find_map(|error| error.get("message").and_then(serde_json::Value::as_str))
+            {
+                message = Some(said.to_owned());
+            }
         }
         let described = match (code.as_deref(), message) {
             (Some(code), Some(message)) => format!("{code}: {message}"),

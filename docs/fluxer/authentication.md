@@ -76,9 +76,12 @@ unchanged, because the instance checks its own signature over them.
 
 The answer is the counter whose `PBKDF2/SHA-256` key, derived from the nonce with
 that counter appended and salted with the salt, starts with the prefix. The
-search is by time, not by count: an instance sizes its own challenge so a browser's
-workers finish inside a few seconds, and one this derivation does not solve inside
-its budget is shown to the person rather than retried. The token goes in
+derivation is `aws-lc-rs`'s, the C a browser's worker runs: a challenge at
+`cost: 5000` solves in about a second, where the same rounds written here took
+forty. The search is by time, not by count: an instance sizes its own challenge
+so a browser's workers finish inside a few seconds, and one this derivation does
+not solve inside its budget is shown to the person rather than retried. The
+token goes in
 `X-Captcha-Token` as base64 of `{"challenge": …, "solution": {"counter": …,
 "derivedKey": …}}`, the same post goes again, and the challenge is single-use and
 expires in ten minutes. An instance whose challenge names another algorithm, asks

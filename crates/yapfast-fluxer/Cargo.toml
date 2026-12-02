@@ -16,8 +16,10 @@ workspace = true
 doctest = false
 
 [dependencies]
-# The digests an ALTCHA challenge is solved with, and nothing else's.
-sha2 = "0.10"
+# The key derivation an ALTCHA challenge is solved with: thousands of rounds per
+# counter, so this is the one the TLS stack already links rather than one
+# written here — the same C a browser runs, and on hardware.
+aws-lc-rs = "1.19"
 # The real transport: the caller supplies it, and this is the one the desktop
 # supplies. Discovery and every API call go through it.
 reqwest = { version = "0.13", default-features = false, features = ["http2", "rustls-no-provider", "json", "stream", "gzip", "deflate", "zstd"] }

@@ -9,7 +9,6 @@
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::error::{Error, Secret};
 use crate::instance::{Captcha, Discovered, Features, Identity};
@@ -644,44 +643,20 @@ struct Digest32([u8; 32]);
 /// PBKDF2 with HMAC-SHA-256, one block of it: the whole key an ALTCHA challenge
 /// is derived from.
 ///
-/// The block index is part of the first round's message, `INT(1)` big-endian
-/// after the salt, as RFC 8018 has it. Without it the derivation is some other
-/// function's, and no counter this instance names would ever match.
+/// The derivation is the TLS stack's, which is the C one a browser runs: every
+/// counter in the search costs thousands of rounds, and doing them in hand
+/// took forty seconds a challenge on a core where this takes one.
 fn pbkdf2_sha256(password: &[u8], salt: &[u8], rounds: u32) -> Digest32 {
-    let mut block = Vec::with_capacity(salt.len() + 4);
-    block.extend_from_slice(salt);
-    block.extend_from_slice(&1u32.to_be_bytes());
-    let mut previous = hmac(password, &block);
-    let mut key = previous;
-    for _ in 1..rounds.max(1) {
-        previous = hmac(password, &previous);
-        for (byte, next) in key.iter_mut().zip(previous.iter()) {
-            *byte ^= next;
-        }
-    }
+    let rounds = std::num::NonZeroU32::new(rounds.max(1)).expect("at least one round");
+    let mut key = [0u8; 32];
+    aws_lc_rs::pbkdf2::derive(
+        aws_lc_rs::pbkdf2::PBKDF2_HMAC_SHA256,
+        rounds,
+        salt,
+        password,
+        &mut key,
+    );
     Digest32(key)
-}
-
-fn hmac(key: &[u8], message: &[u8]) -> [u8; 32] {
-    let mut block = [0u8; 64];
-    if key.len() > 64 {
-        let digest = Sha256::digest(key);
-        block[..32].copy_from_slice(&digest);
-    } else {
-        block[..key.len()].copy_from_slice(key);
-    }
-    let mut inner = Sha256::new();
-    let mut outer = Sha256::new();
-    for byte in block {
-        inner.update([byte ^ 0x36]);
-        outer.update([byte ^ 0x5c]);
-    }
-    inner.update(message);
-    let inner = inner.finalize();
-    outer.update(inner);
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&outer.finalize());
-    out
 }
 
 #[cfg(test)]
