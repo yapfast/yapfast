@@ -30,6 +30,24 @@ impl Bridge {
         )
     }
 
+    /// Holds the person's leaving the call in `room` while the plugins with
+    /// `voice_pre_leave` answer; the id its end comes back under as
+    /// [`MoreNotice::VoiceLeave`], or `None` when no plugin there asks.
+    ///
+    /// [`MoreNotice::VoiceLeave`]: super::more_calls::MoreNotice::VoiceLeave
+    pub fn voice_leaving(&mut self, room: &str) -> Option<u64> {
+        if !self.shared.enabled.load(Ordering::Relaxed) {
+            return None;
+        }
+        self.hold_hook(
+            HookKind::VoicePreLeave,
+            HookSubject::VoiceLeave(yapfast_plugin_api::hook::VoiceLeavePending {
+                room: room.to_owned(),
+            }),
+            room,
+        )
+    }
+
     /// Whether an enabled plugin gates notifications, which every
     /// notification asks; one lookup when none does.
     pub fn gates_notifications(&self) -> bool {

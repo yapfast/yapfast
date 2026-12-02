@@ -33,8 +33,11 @@ pub const DESCRIPTION_CHARS: usize = 256;
 /// manifest names none.
 pub const TEXT_CHARS: usize = 4096;
 pub const DEFAULT_TEXT_CHARS: usize = 256;
-/// The most options in a select.
-pub const OPTIONS: usize = 32;
+/// The most options in a select. Its open list scrolls, so this isn't how many
+/// fit: it keeps one setting's list to rows the page builds within a frame
+/// while it is open, and a manifest's settings to a size read at once. A list
+/// of every sound Discord has (about 100) fits.
+pub const OPTIONS: usize = 256;
 /// The most fields in a list's record.
 pub const FIELDS: usize = 8;
 /// The most rows a list can hold, and its cap when the manifest names none.
@@ -2022,6 +2025,19 @@ mod tests {
 
     fn schema_of(json: Json) -> Schema {
         schema(json).unwrap()
+    }
+
+    /// A select as long as Discord's list of sounds: its list scrolls.
+    #[test]
+    fn a_select_holds_a_list_as_long_as_discords_sounds() {
+        let options: Vec<String> = (0..120).map(|at| format!("sound_{at}")).collect();
+        let long =
+            schema(json!([{ "key": "a", "type": "select", "label": "A", "options": options }]));
+        assert!(long.is_ok(), "{:?}", long.err());
+        let options: Vec<String> = (0..=OPTIONS).map(|at| format!("sound_{at}")).collect();
+        let over =
+            schema(json!([{ "key": "a", "type": "select", "label": "A", "options": options }]));
+        assert!(over.is_err());
     }
 
     #[test]

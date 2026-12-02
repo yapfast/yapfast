@@ -213,6 +213,7 @@ the one shape and, for a plugin that kept an older one, the others listed
 | Role | The bare role snowflake; the `role` menu's target is `<server>:<role>` while a server is open | |
 | Sticker | The bare sticker snowflake | |
 | Tab | The plugin's own `id` from `ui.set_tabs`: the `tab` menu's target and the `tab_*` inputs | |
+| Soundboard sound | The bare sound snowflake, with its server's bare guild id beside it as `server` (none for Discord's own): `voice.soundboard_play` | |
 
 Text has two shapes, and every message carries both: `body` is what the
 timeline shows (names for mentions, `:name:` for a custom emoji, a time as its
@@ -438,6 +439,16 @@ showing; a notification takes only `title`, `text` and `show`), or `block` to
 keep it from showing. `plugin`, `kind`, `room`, `message` and `key` are the
 poster's and don't change. The poster is answered as if its toast was drawn
 either way; a chain that runs late shows it as posted.
+
+`voice_pre_leave` is asked, with `voice.soundboard`, when the person leaves the call
+this account is in (its button, or a plugin's `voice.leave`), before the call
+closes: the place Discord's ExitSounds patches `disconnect()` to play a
+soundboard sound first. Its subject is `{ "voice_leave": { "room": … } }`, the
+call's room. Nothing in it changes and the call can't be kept: every answer,
+`block` too, lets it close, which it does when the chain ends or after 500 ms.
+A `voice.soundboard_play` made inside the hook is sent before the call closes,
+and the call waits up to 3 seconds for Discord to take it. Switching to
+another call or being moved isn't a leave and asks nothing.
 
 ### A file's bytes
 
@@ -700,8 +711,11 @@ while nobody is there. Without one they answer `denied`.
 
 | Call | Payload | Answer | Does |
 | --- | --- | --- | --- |
-| `audio.play` | `{ sound_base64, volume? }` or `{ asset, volume? }` | `true` | Plays a sound file on the speakers, at `volume` percent: one the call carries, or one of the package's sound assets by name |
+| `audio.play` | `{ sound_base64, volume? }`, `{ asset, volume? }` or `{ body, volume? }` | `true` | Plays a sound file on the speakers, at `volume` percent: one the call carries, one of the package's sound assets by name, or a kept body (`http.fetch`'s `body_id` for an answer too large to come back inside one, `files.open`'s `body`), which stays in Yapfast |
 | `audio.speak` | `{ text, voice?, rate?, volume? }` | `true` | Says up to 1000 characters in the OS's speech: `voice` one of its voices by name (spd-say `-y`, `say -v`, SAPI `SelectVoice`), `rate` percent of its own pace from 50 to 200, `volume` 0 to 100 |
+| `audio.play_builtin` | `{ sound, volume? }` | `true` | Plays one of the app's own sounds as the app plays it (the person's sound set, the theme's sounds, a plugin's `sounds.replace`, Settings > Sounds' volume, quiet while deafened or while streamer mode silences sounds), at `volume` percent of that, 0 to 100. `sound` is an event (`join`, `leave`, `mute`, `unmute`, `deafen`, `undeafen`, `message`, `mention`, `viewer_join`, `viewer_leave`, `stream_start`, `stream_stop`) or Discord's own name for one, as `SoundUtils.playSound` takes it: `user_join`, `user_leave`, `disconnect`, `mute`, `unmute`, `deafen`, `undeafen`, `message1` to `message3`, `mention1` to `mention3`, `stream_user_joined`, `stream_user_left`, `stream_started`, `stream_ended`, with their `halloween_` and `winter_` forms. Discord's other sounds have none here and are an `error` naming those |
+| `sounds.replace` | `{ event, volume?, sound_base64? \| asset? \| body? \| builtin? }` | `true` | What one of the app's sounds (`event`, as above) plays from now on, while the plugin runs: a file in the call, an asset, a kept body, another of the app's sounds by the names `audio.play_builtin` takes, or none of those for the event's own sound, at `volume` percent of the event's loudness (0 to 100). It takes the place of the plugin's earlier answer for the event and of its manifest's `sounds` there; a file the person picked for the event on the plugin's page still comes first, and the first plugin in the registry's order wins an event two replace. A file that isn't a WAV, Ogg or MP3 is an `error`. Needs `sounds.replace` |
+| `sounds.clear` | `{ event? }` | `true` | Undoes the plugin's `sounds.replace` for `event`, or for every event; a plugin that stops takes its replacements with it. Needs `sounds.replace` |
 | `assets.list` | none | `[{ name, kind, bytes }]` | The pictures and sounds the package carries; `kind` is `png`, `jpeg`, `gif`, `webp`, `wav`, `ogg` or `mp3` |
 | `assets.get` | `{ name }` | `{ name, kind, bytes, bytes_base64 }` | One of them, read from the store and checked again as it is read |
 
@@ -718,8 +732,13 @@ carries bytes as well is an `error`.
 The sound is decoded before the call answers, so what isn't a sound is an
 `error`; then it plays on a thread of its own, as Yapfast's own sounds do, and
 another sound overlaps it. A WAV file is read here; in a build with Discord's
-media stack the MP3 and Ogg the soundboard plays are read too. A sound is at
-most 512 KB, plays for at most 10 seconds, and is cut where that ends.
+media stack the MP3 and Ogg the soundboard plays are read too. A sound inside
+the call is at most what one call carries with its other fields (761,856
+bytes); an asset or a kept
+body, which never crosses the pipe, at most 16 MiB, what a sound the person
+picks may be, since it is read whole: that holds any sound of the 10 seconds
+played in the forms read (a 10 s 16-bit WAV is 1.9 MB at 48 kHz stereo). A
+sound plays for at most 10 seconds, and is cut where that ends.
 
 Speech is the operating system's: `spd-say` on Linux, `say` on macOS, and SAPI
 through PowerShell on Windows. The words are one argument of the program, or a
@@ -747,6 +766,7 @@ answer says the voice was asked to speak, not that it finished.
 | `voice.hide_video` | `{ all?, people? }`, with `voice.control` | `true`: other people's cameras in the call stop showing and stop coming while the plugin runs, everyone's with `all`, else those of the `people` listed by id (bare or `discord:`, at most 256); they show as with their camera off. Each call takes the place of the plugin's last; `{}` shows them again, as turning the plugin off does. This account's own camera and screen shares stay |
 | `voice.decline` | `{ "room": … }`, a room `call_incoming` named, with `voice.control` | `true`: declined as the Decline button does; an error when nothing rings there |
 | `voice.ignore_call` | `{ "room": …, "ignore": true\|false }` (`true` when left out), with `voice.control` | `true`: the room's calls neither ring nor notify on this device while Yapfast runs (the room still shows the call, `call_incoming` is still told); `false` takes it back. The list is the plugin's to keep across runs |
+| `voice.soundboard_play` | `{ sound, server? }`: the sound's bare id, and its own server's (absent for Discord's own, or for whichever the call offers) | `true` once it is sent: it plays into the call as the soundboard's button plays it, for everyone there and here. An error out of a call, while deafened or muted by the server, in a call with no soundboard for this account, and for a sound the soundboard doesn't offer in it (Discord's own; the call's server's; with Nitro and Use External Sounds the account's other servers'); Discord's own refusal later shows as the soundboard's does | `voice.soundboard` |
 | `files.save` | `{ name, text }` or `{ name, bytes_base64 }` | `pending`, then `{ saved, name? }` | `files.save`, and a recent user gesture |
 | `files.open` | `{ title?, extensions? }` | `pending`, then `{ opened, body?, name?, bytes?, type? }` | `files.open`, and a recent user gesture |
 | `window.set_title` | `{ suffix }`, or `{}` to take it away | `true` | `window.title` |

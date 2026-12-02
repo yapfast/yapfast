@@ -768,6 +768,11 @@ pub fn capability(name: &str) -> (String, Tone) {
         "media.read" => ("Reads attachments and pictures", Tone::Normal),
         "files.save" => ("Saves files where you choose", Tone::Normal),
         "files.open" => ("Reads files you pick for it", Tone::Normal),
+        // Red: others hear it, as they hear the person's own soundboard.
+        "voice.soundboard" => (
+            "Plays soundboard sounds into your calls, which everyone in the call hears",
+            Tone::Danger,
+        ),
         // What streamer mode hides would then show on stream.
         "privacy.override" => (
             "Can keep streamer mode off, even while you share your screen",
@@ -814,7 +819,10 @@ pub fn capability(name: &str) -> (String, Tone) {
             "Offers actions you can bind to keys; it never sees your keys",
             Tone::Normal,
         ),
-        "sounds.replace" => ("Replaces Yapfast's sounds with its own", Tone::Normal),
+        "sounds.replace" => (
+            "Replaces Yapfast's sounds with its own, and sets how loud they play",
+            Tone::Normal,
+        ),
         "messages.search" => (
             "Searches your messages through Discord's search, as the search box does",
             Tone::Strong,

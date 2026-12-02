@@ -540,6 +540,14 @@ pub mod method {
     pub const UI_SET_COLUMN: &str = "ui.set_column";
     pub const UI_CLEAR_COLUMN: &str = "ui.clear_column";
     pub const UI_OPEN_FOLDER: &str = "ui.open_folder";
+    /// A soundboard sound into the call: `voice.soundboard`.
+    pub const VOICE_SOUNDBOARD_PLAY: &str = "voice.soundboard_play";
+    /// One of the app's own sounds, by name: `audio.play`.
+    pub const AUDIO_PLAY_BUILTIN: &str = "audio.play_builtin";
+    /// What one of the app's sounds plays while the plugin runs:
+    /// `sounds.replace`.
+    pub const SOUNDS_REPLACE: &str = "sounds.replace";
+    pub const SOUNDS_CLEAR: &str = "sounds.clear";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.
@@ -718,6 +726,9 @@ pub enum HookKind {
     /// A toast or notification another plugin posts, before it shows
     /// (`notifications.intercept`).
     ToastPreShow,
+    /// The person leaving the call, before it closes (`voice.soundboard`): play a
+    /// soundboard sound into it first with `voice.soundboard_play`.
+    VoicePreLeave,
 }
 
 /// The thing a hook is about.
@@ -743,6 +754,17 @@ pub enum HookSubject {
     /// `changed` with its `title`, `text`, `from`, `avatar`, `icon`,
     /// `timeout_ms`, `sticky` and `show`, or `block`.
     Toast(ToastPending),
+    /// The call the person is leaving: answer `unchanged`, the call closes
+    /// whatever the plugin answers.
+    VoiceLeave(VoiceLeavePending),
+}
+
+/// `voice_pre_leave`'s subject: the call the person is leaving.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VoiceLeavePending {
+    /// `discord:<guild>:<channel>`, or `discord:@me:<channel>` for a DM's
+    /// call.
+    pub room: String,
 }
 
 /// A toast (`ui.toast`) or notification (`notify.send`) another plugin

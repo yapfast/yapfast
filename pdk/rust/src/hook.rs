@@ -68,6 +68,14 @@ impl HookRequest {
         }
     }
 
+    /// The call being left, for `voice_pre_leave`.
+    pub fn voice_leave(&self) -> Option<&VoiceLeavePending> {
+        match &self.subject {
+            HookSubject::VoiceLeave(leaving) => Some(leaving),
+            _ => None,
+        }
+    }
+
     /// The file this hook is about, for the upload hook.
     pub fn attachment(&self) -> Option<&AttachmentPending> {
         match &self.subject {

@@ -505,6 +505,24 @@ fn split_authority(authority: &str) -> Result<(String, u16), Denial> {
     Ok((host, port))
 }
 
+/// Whether `target` is one soundboard sound's file on Discord's CDN, in the
+/// one form the soundboard itself downloads it:
+/// `https://cdn.discordapp.com/soundboard-sounds/<id>`, no query, port 443.
+/// The one address on Discord's hosts a plugin may reach, with
+/// `voice.soundboard` and `GET`: a sound file, public, that the request
+/// carries nothing of the account to (`Yapfast-Plugin/1`, no cookie, no
+/// token), as Discord's ExitSounds plays a sound's preview from it.
+pub fn is_soundboard_sound(target: &Target) -> bool {
+    target.host().eq_ignore_ascii_case("cdn.discordapp.com")
+        && target.port() == 443
+        && target
+            .path()
+            .strip_prefix("/soundboard-sounds/")
+            .is_some_and(|id| {
+                (1..=20).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_digit())
+            })
+}
+
 /// Whether `host` is one of Discord's own names, or below one.
 pub fn is_discord_host(host: &str) -> bool {
     let host = host.to_ascii_lowercase();
@@ -854,8 +872,16 @@ impl NetworkGate {
         let mut target = Target::parse(&request.url)?;
         let mut hops = 0;
         loop {
+            // A soundboard sound is asked for as the soundboard asks: a
+            // bare GET, which says nothing but which sound.
+            if is_soundboard_sound(&target) {
+                if body.is_some() || file.is_some() {
+                    return Err(Denial::new("a soundboard sound is fetched with no body").into());
+                }
+                headers.retain(|(name, _)| name.eq_ignore_ascii_case("accept"));
+            }
             let addresses = match self
-                .check_target(plugin, &permissions, &target, reach)
+                .check_target(plugin, &permissions, &target, reach, &method)
                 .await?
             {
                 Checked::Go(addresses) => addresses,
@@ -955,9 +981,26 @@ impl NetworkGate {
         permissions: &Permissions,
         target: &Target,
         reach: Reach,
+        method: &str,
     ) -> Result<Checked, Denial> {
         let any_host = reach == Reach::AnyHost;
         let host = target.host();
+        if is_soundboard_sound(target)
+            && reach != Reach::Picture
+            && method == "GET"
+            && permissions.allows(Capability::VoiceSoundboard)
+        {
+            let addresses = self.resolve(host, target.port()).await?;
+            if let Some((address, problem)) = addresses
+                .iter()
+                .find_map(|address| address_problem(*address).map(|problem| (address, problem)))
+            {
+                return Err(Denial::new(format!(
+                    "`{host}` resolves to {address}, which {problem}, so this request was refused"
+                )));
+            }
+            return Ok(Checked::Go(addresses));
+        }
         if is_discord_host(host) {
             return Err(Denial::new(format!(
                 "`{host}` is Discord's own host; a plugin reaches Discord through Yapfast's \

@@ -55,7 +55,7 @@ audio capabilities, which share one line.
 | `activity.set` | An activity of its own on the account's presence | Shows an activity of its own on your profile, which everyone who sees you on Discord sees |
 | `profile.write` | The bio, the pronouns and the custom status, asked about the first time | Can change your bio, pronouns and custom status; you're asked the first time |
 | `keybinds` | Named actions the person binds to keys in Settings → Keybinds | Offers actions you can bind to keys; it never sees your keys |
-| `sounds.replace` | Its own sound assets in place of Yapfast's sound events | Replaces Yapfast's sounds with its own |
+| `sounds.replace` | Its own sound assets in place of Yapfast's sound events, from the manifest's `sounds`, and `sounds.replace` and `sounds.clear` while it runs: a file of its own or the person's, another of Yapfast's sounds, and a volume for each | Replaces Yapfast's sounds with its own, and sets how loud they play |
 | `messages.search` | Discord's search, as the search box asks it | Searches your messages through Discord's search, as the search box does |
 | `drafts.read` | The drafts the person left unsent, and `composer_change` as they type | Reads what you type before you send it, and the drafts you left |
 | `account.sessions` | The devices signed in to the account, read-only | Sees the devices signed in to your account and where they are |
@@ -76,10 +76,11 @@ audio capabilities, which share one line.
 | `servers.arrange` | `servers.arrange`: move servers, and make, rename, recolour and take apart folders, in the server list every client of the account shows | Can rearrange your server list and its folders, on every device you use |
 | `channels.decorate` | `ui.mark_row` and `ui.clear_rows`: badges, a tooltip and buttons on the channel list's rows and on the people under a voice channel, and rows kept out of the list; and the manifest's `row_clicks`, the Ctrl, Shift, Alt and middle clicks on a channel or DM row it takes in place of the room opening | Marks, explains or hides rows in your channel list and the people in voice channels |
 | `privacy.override` | `privacy.request` with `on: false`: streamer mode kept off while the screen is shared, a capture app runs or another plugin holds it on, so what it covers shows on stream | Can keep streamer mode off, even while you share your screen |
+| `voice.soundboard` | `voice.soundboard_play`: a soundboard sound into the call the account is in, and the `voice_pre_leave` hook to play one as the person leaves, as the soundboard's button plays it, which everyone there hears; and `http.fetch` of a soundboard sound's file on Discord's CDN, `https://cdn.discordapp.com/soundboard-sounds/<id>`, the one form the soundboard downloads it in, to play here (Discord's ExitSounds previews a sound so). Shown in the danger tone: others hear it | Plays soundboard sounds into your calls, which everyone in the call hears |
 
 Two of those sentences are shown in the dialog's danger tone:
 `messages.send.background`, the one that lets a plugin act as the person without
-them, and `microphone`. The lines that reach something people care about are a step below it, in
+them, `microphone`, and `voice.soundboard`, which the others in a call hear. The lines that reach something people care about are a step below it, in
 bold: `messages.read`, `messages.intercept`, `messages.send`, `messages.retain`,
 `servers.manage`, `uploads.intercept`, `ui.modify`, `messages.attach`,
 `profile.write`, `messages.search`, `drafts.read` and `account.sessions`.
@@ -253,6 +254,8 @@ because intercepting a send is not something a plugin can do by accident.
 the hosts their `link-hosts` list; `switcher_rank` asks the first plugin with
 `switcher.rank`, and `notification_pre_show` and `toast_pre_show` the plugins
 with `notifications.intercept` (the latter never the plugin whose toast it is).
+`voice_pre_leave` asks the plugins with `voice.soundboard`, the ones that may play
+into the call before it closes; it can't keep the person in the call.
 
 | Event | Needs |
 | --- | --- |
@@ -334,7 +337,7 @@ using another plugin's button, is no gesture for this one.
 | `discord.mark_read`, `set_mute` | `notifications.manage` |
 | `discord.reactors` | `messages.read`: it answers what people gave to a message |
 | `discord.pause_invites`, `add_emoji`, `add_sticker` | `servers.manage`, and the person's own roles on that server |
-| `audio.play` | `audio.play`, whether the sound is carried in the call or is one of the package's assets |
+| `audio.play` | `audio.play`, whether the sound is carried in the call, one of the package's assets or a kept body; `audio.play_builtin`, one of the app's own sounds |
 | `audio.speak` | `audio.speak` |
 | `files.save` | `files.save`, and a recent user gesture; one dialog per plugin at a time, titled with the plugin's name |
 | `files.open` | `files.open`, and a recent user gesture; one file dialog per plugin at a time, titled with the plugin's name and the 64 MB limit |
@@ -380,6 +383,10 @@ using another plugin's button, is no gesture for this one.
 | `ui.set_column` | `ui.modify` (a column by the rail changes the layout, and keeps its folders closed in the rail) |
 | `ui.clear_column` | `ui.modify` |
 | `ui.open_folder` | `ui.modify` (it changes the rail as the person's click would) |
+| `voice.soundboard_play` | `voice.soundboard` (others in the call hear it) |
+| `audio.play_builtin` | `audio.play` (one of the app's own sounds, as the app plays it) |
+| `sounds.replace` | `sounds.replace` (while it runs; gone when it stops) |
+| `sounds.clear` | `sounds.replace` |
 
 A curated action wraps something Yapfast already does, so the capability is the
 first of two gates and the person's own permissions are the second: a plugin may
@@ -489,7 +496,11 @@ point a request at a private address as a plugin is.
 - **Discord's own hosts.** `discord.com`, `discordapp.com`, `discordapp.net`,
   `discord.gg`, `discord.dev` and `discord.media`, plus the gateway, voice and
   CDN names under them. A plugin reaches Discord through Yapfast's curated
-  actions and `media.get`, never with the account's credentials.
+  actions and `media.get`, never with the account's credentials. One address
+  is let through: a soundboard sound's file,
+  `https://cdn.discordapp.com/soundboard-sounds/<id>` with a numeric id and no
+  query, by `GET` with no body and no header but `Accept`, for a plugin with
+  `voice.soundboard`, as the soundboard downloads it.
 - **The host must be declared.** It has to match an entry in the manifest's
   `network` list, or a grant the person gave. `api.example.com` is exact;
   `*.cdn.example.com` matches `cdn.example.com` and the names below it. A bare
