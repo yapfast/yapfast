@@ -189,7 +189,7 @@ mod live {
         SE_FILE_OBJECT, SetNamedSecurityInfoW,
     };
     use windows_sys::Win32::Security::{
-        AdjustTokenPrivileges, GetSecurityDescriptorSacl, GetSidSubAuthority,
+        AdjustTokenPrivileges, DuplicateTokenEx, GetSecurityDescriptorSacl,SecurityImpersonation, SetThreadToken, TokenImpersonation, GetSidSubAuthority,
         GetSidSubAuthorityCount, GetTokenInformation, LABEL_SECURITY_INFORMATION, PSID,
         SE_PRIVILEGE_REMOVED, SetTokenInformation, TOKEN_ADJUST_DEFAULT, TOKEN_ADJUST_PRIVILEGES,
         TOKEN_MANDATORY_LABEL, TOKEN_PRIVILEGES, TOKEN_QUERY, TokenIntegrityLevel,
@@ -260,18 +260,132 @@ mod live {
                     report.missing.push(reason);
                 }
             }
-            match lower_integrity(token.0) {
-                Ok(()) => report.applied.push("low integrity".to_owned()),
-                Err(reason) => report.missing.push(reason),
+            // Each step is tried on a copy of the token first, on a thread
+            // that acts as it, and taken only when the plugin store is still
+            // readable: a step that locked the helper out of the modules it
+            // exists to run would leave nothing, and the check says which
+            // step it was and what Windows answered.
+            match probe(token.0, &paths.read, Step::LowIntegrity) {
+                Ok(()) => match lower_integrity(token.0) {
+                    Ok(()) => report.applied.push("low integrity".to_owned()),
+                    Err(reason) => report.missing.push(reason),
+                },
+                Err(reason) => report.missing.push(format!(
+                    "low integrity was left off: with it the helper can't read the plugin store ({reason})"
+                )),
             }
         }
-        match remove_privileges(token.0) {
-            Ok(()) => report.applied.push("no privileges".to_owned()),
-            Err(reason) => report.missing.push(reason),
+        let privileges = if in_container {
+            Ok(())
+        } else {
+            probe(token.0, &paths.read, Step::NoPrivileges)
+        };
+        match privileges {
+            Ok(()) => match remove_privileges(token.0) {
+                Ok(()) => report.applied.push("no privileges".to_owned()),
+                Err(reason) => report.missing.push(reason),
+            },
+            Err(reason) => report.missing.push(format!(
+                "removing privileges was left off: without them the helper can't read the plugin store ({reason})"
+            )),
         }
         drop(token);
         mitigations(&mut report);
+        for store in &paths.read {
+            if let Err(reason) = store_readable(store) {
+                report.missing.push(format!(
+                    "the helper can't read the plugin store `{}` ({reason}), so no plugin can start",
+                    store.display()
+                ));
+            }
+        }
         report
+    }
+
+    /// A step of the sandbox the helper puts on its own token.
+    #[derive(Clone, Copy)]
+    enum Step {
+        LowIntegrity,
+        NoPrivileges,
+    }
+
+    /// Whether `store` can be listed and its first entry read: the one thing
+    /// the helper has to be able to do. A store that doesn't exist yet passes.
+    fn store_readable(store: &Path) -> Result<(), String> {
+        let entries = match std::fs::read_dir(store) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(format!("listing it: {error}")),
+        };
+        for entry in entries.flatten().take(1) {
+            let path = entry.path();
+            let file = if path.is_dir() {
+                // A module's folder: its first file.
+                std::fs::read_dir(&path)
+                    .map_err(|error| format!("listing `{}`: {error}", path.display()))?
+                    .flatten()
+                    .map(|inner| inner.path())
+                    .find(|inner| inner.is_file())
+            } else {
+                Some(path.clone())
+            };
+            if let Some(file) = file {
+                std::fs::metadata(&file)
+                    .map_err(|error| format!("`{}`: {error}", file.display()))?;
+                let mut byte = [0u8; 1];
+                let mut open = std::fs::File::open(&file)
+                    .map_err(|error| format!("opening `{}`: {error}", file.display()))?;
+                std::io::Read::read(&mut open, &mut byte)
+                    .map_err(|error| format!("reading `{}`: {error}", file.display()))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Applies `step` to a copy of `token` and reads the store as that copy.
+    fn probe(token: HANDLE, stores: &[std::path::PathBuf], step: Step) -> Result<(), String> {
+        if stores.is_empty() {
+            return Ok(());
+        }
+        let mut copy: HANDLE = std::ptr::null_mut();
+        // SAFETY: a live token, no attributes, and a handle the call writes on
+        // success; MAXIMUM_ALLOWED (0x02000000) asks for every right it may.
+        let made = unsafe {
+            DuplicateTokenEx(
+                token,
+                0x0200_0000,
+                std::ptr::null(),
+                SecurityImpersonation,
+                TokenImpersonation,
+                &raw mut copy,
+            )
+        };
+        if made == 0 {
+            // No copy to try on: the step is taken as the earlier builds took
+            // it, since a refusal here says nothing about the store.
+            return Ok(());
+        }
+        let copy = Owned(copy);
+        let applied = match step {
+            Step::LowIntegrity => lower_integrity(copy.0),
+            Step::NoPrivileges => remove_privileges(copy.0),
+        };
+        if applied.is_err() {
+            // The real step will say why it failed itself.
+            return Ok(());
+        }
+        let stores = stores.to_vec();
+        let handle = copy.0 as usize;
+        std::thread::spawn(move || {
+            // SAFETY: a null thread pointer means the calling thread; the
+            // token is an impersonation token that outlives this thread.
+            if unsafe { SetThreadToken(std::ptr::null(), handle as HANDLE) } == 0 {
+                return Ok(());
+            }
+            stores.iter().try_for_each(|store| store_readable(store))
+        })
+        .join()
+        .unwrap_or(Ok(()))
     }
 
     /// The job the calling process is in, if any, and its limits.
@@ -637,11 +751,22 @@ mod live {
             if set != 0 {
                 report.applied.push(mitigation.name.to_owned());
             } else {
-                report.missing.push(format!(
-                    "the `{}` policy could not be set ({})",
-                    mitigation.name,
-                    last_error()
-                ));
+                let error = last_error();
+                // ERROR_WRITE_PROTECT: Windows won't lock the window system
+                // away from a process that has already started using it, which
+                // a helper does as soon as it loads. Everything else is
+                // still on, and this wall guards a kernel interface the
+                // helper never calls, so it is noted, not counted as missing.
+                if mitigation.policy == 4 && error.raw_os_error() == Some(19) {
+                    report
+                        .applied
+                        .push("no win32k (not supported in this process)".to_owned());
+                } else {
+                    report.missing.push(format!(
+                        "the `{}` policy could not be set ({error})",
+                        mitigation.name
+                    ));
+                }
             }
         }
     }

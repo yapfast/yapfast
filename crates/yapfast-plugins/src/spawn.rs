@@ -253,13 +253,39 @@ pub fn launch(
 ) -> Result<Helper> {
     #[cfg(windows)]
     match windows::launch(program, arguments, environment, &stderr, confine) {
-        Ok(helper) => return Ok(helper),
-        Err(error) => tracing::warn!(
-            %error,
-            "the plugin helper could not be started in an AppContainer; it runs in the job alone"
-        ),
+        Ok(helper) => {
+            set_container_failure(None);
+            return Ok(helper);
+        }
+        Err(error) => {
+            tracing::warn!(
+                error = %format!("{error:#}"),
+                "the plugin helper could not be started in an AppContainer; it runs in the job alone"
+            );
+            set_container_failure(Some(format!("{error:#}")));
+        }
     }
     plain(program, arguments, environment, stderr, confine)
+}
+
+/// Why the last start could not use an AppContainer, for the sandbox check:
+/// the helper only knows it isn't in one.
+static CONTAINER_FAILURE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+#[cfg_attr(not(windows), allow(dead_code, reason = "only Windows has an AppContainer"))]
+fn set_container_failure(why: Option<String>) {
+    *CONTAINER_FAILURE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = why;
+}
+
+/// The reason the AppContainer could not be made, if the last start went
+/// without one.
+pub fn container_failure() -> Option<String> {
+    CONTAINER_FAILURE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
 }
 
 /// The ordinary start: `std`'s `Command`, which is the whole story on Linux,

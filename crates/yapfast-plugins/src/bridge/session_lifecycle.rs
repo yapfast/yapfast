@@ -218,7 +218,9 @@ impl Session {
                     for reason in &sandbox.missing {
                         tracing::warn!("plugin helper sandbox: {reason}");
                     }
-                    return Ok((sandbox.complete(), sandbox_lines(&version, &sandbox)));
+                    let lines = sandbox_lines(&version, &sandbox);
+                    tracing::info!("plugin helper sandbox report:\n{lines}");
+                    return Ok((sandbox.complete(), lines));
                 }
                 Ok(_) => return Err("it said something before the hello".to_owned()),
                 Err(_) => return Err("its hello wasn't a message this build knows".to_owned()),
@@ -280,6 +282,9 @@ fn sandbox_lines(version: &str, sandbox: &yapfast_plugin_api::message::Sandbox) 
     if !sandbox.missing.is_empty() {
         lines.push("missing:".to_owned());
         lines.extend(sandbox.missing.iter().map(|why| format!("  {why}")));
+    }
+    if let Some(why) = crate::spawn::container_failure() {
+        lines.push(format!("the AppContainer could not be made: {why}"));
     }
     lines.join("\n")
 }
