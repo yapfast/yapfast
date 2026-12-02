@@ -711,7 +711,8 @@ while nobody is there. Without one they answer `denied`.
 
 | Call | Payload | Answer | Does |
 | --- | --- | --- | --- |
-| `audio.play` | `{ sound_base64, volume? }`, `{ asset, volume? }` or `{ body, volume? }` | `true` | Plays a sound file on the speakers, at `volume` percent: one the call carries, one of the package's sound assets by name, or a kept body (`http.fetch`'s `body_id` for an answer too large to come back inside one, `files.open`'s `body`), which stays in Yapfast |
+| `audio.play` | `{ sound_base64, volume? }`, `{ asset, volume? }`, `{ body, volume? }` or `{ sound, volume? }` | `true` | Plays a sound file on the speakers, at `volume` percent: one the call carries, one of the package's sound assets by name, a kept body (`http.fetch`'s `body_id` for an answer too large to come back inside one, `files.open`'s `body`), which stays in Yapfast, or a sound `audio.load` answered, by its `sound` |
+| `audio.load` | `{ sound_base64 }`, `{ asset }` or `{ body }` | `{ sound, duration_ms }` | Decodes a sound file once and keeps it, as a browser's `Audio` with `preload` loads its file before it plays: `sound` names it to `audio.play`, which then carries no bytes and decodes nothing. A file that isn't a sound read here is an `error` now rather than at the first play. `duration_ms` is how long it plays, at most 10 s. The plugin's loaded sounds go when it stops; past 64 MiB of decoded sound in all, the least lately played go first, and a `sound` that went is an `error` naming it, to load again. Needs `audio.play` |
 | `audio.speak` | `{ text, voice?, rate?, volume? }` | `true` | Says up to 1000 characters in the OS's speech: `voice` one of its voices by name (spd-say `-y`, `say -v`, SAPI `SelectVoice`), `rate` percent of its own pace from 50 to 200, `volume` 0 to 100 |
 | `audio.play_builtin` | `{ sound, volume? }` | `true` | Plays one of the app's own sounds as the app plays it (the person's sound set, the theme's sounds, a plugin's `sounds.replace`, Settings > Sounds' volume, quiet while deafened or while streamer mode silences sounds), at `volume` percent of that, 0 to 100. `sound` is an event (`join`, `leave`, `mute`, `unmute`, `deafen`, `undeafen`, `message`, `mention`, `viewer_join`, `viewer_leave`, `stream_start`, `stream_stop`) or Discord's own name for one, as `SoundUtils.playSound` takes it: `user_join`, `user_leave`, `disconnect`, `mute`, `unmute`, `deafen`, `undeafen`, `message1` to `message3`, `mention1` to `mention3`, `stream_user_joined`, `stream_user_left`, `stream_started`, `stream_ended`, with their `halloween_` and `winter_` forms. Discord's other sounds have none here and are an `error` naming those |
 | `sounds.replace` | `{ event, volume?, sound_base64? \| asset? \| body? \| builtin? }` | `true` | What one of the app's sounds (`event`, as above) plays from now on, while the plugin runs: a file in the call, an asset, a kept body, another of the app's sounds by the names `audio.play_builtin` takes, or none of those for the event's own sound, at `volume` percent of the event's loudness (0 to 100). It takes the place of the plugin's earlier answer for the event and of its manifest's `sounds` there; a file the person picked for the event on the plugin's page still comes first, and the first plugin in the registry's order wins an event two replace. A file that isn't a WAV, Ogg or MP3 is an `error`. Needs `sounds.replace` |
@@ -730,9 +731,20 @@ names an asset of the wrong kind — a picture to `audio.play` — or names one 
 carries bytes as well is an `error`.
 
 The sound is decoded before the call answers, so what isn't a sound is an
-`error`; then it plays on a thread of its own, as Yapfast's own sounds do, and
-another sound overlaps it. A WAV file is read here; in a build with Discord's
-media stack the MP3 and Ogg the soundboard plays are read too. A sound inside
+`error`; a file decoded once is kept by its contents' SHA-256, so the same
+bytes again aren't decoded again. Plugins' sounds play mixed into one stream
+of the speakers, as a browser's `Audio` elements share its output: the first
+sound opens it, and it stays open five seconds after the last ends, so a sound
+is mixed in at the next 5 ms piece and waits behind 20 ms queued, plus the
+system's own output latency.
+Sounds overlap with no refusal: past 32 of one plugin playing at once, its
+oldest stops for the newest, and past 64 from every plugin, the oldest of all.
+A WAV file is read here in every build: 8-bit unsigned, 16, 24 and 32-bit PCM,
+32 and 64-bit float, A-law and µ-law, plain or extensible, mono, stereo (kept
+stereo) or up to 8 channels, at 8 to 192 kHz. In a build with Discord's media
+stack the MP3 and Ogg the soundboard plays are read too, an MP3's encoder delay
+and padding trimmed by its LAME or Xing header, as a browser plays it, and so
+is a WAV coded another way. A sound inside
 the call is at most what one call carries with its other fields (761,856
 bytes); an asset or a kept
 body, which never crosses the pipe, at most 16 MiB, what a sound the person

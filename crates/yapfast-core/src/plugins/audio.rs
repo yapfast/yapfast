@@ -1,22 +1,32 @@
 //! A plugin's own sound, and its words through the OS's speech.
 //!
-//! Both are played the way Yapfast's own sounds are: the application asks, the
-//! sound is decoded here and handed to a thread of its own, which opens the
-//! speakers through [`crate::audio_io`] and writes it to the end. Nothing on
-//! the interface thread waits, and a call that arrives while another sound
-//! plays starts beside it rather than after it.
+//! A plugin's sound plays as a browser plays an `Audio` element, which is what
+//! the plugins ported here handed theirs to: decoded once and kept by its
+//! contents ([`decoded`], and [`load`] for a sound a plugin names and plays
+//! again), then mixed into one stream of the speakers that every plugin's
+//! sounds share ([`mixer`]), so a sound per key press starts within a few
+//! milliseconds and as many overlap as come. Nothing on the interface thread
+//! waits for a sound to play.
 //!
-//! The sound is whatever the plugin brings: a WAV file read here, and, in a
-//! build with Discord's media stack, the MP3 and Ogg the soundboard plays too.
-//! Speech is the operating system's own voice, so there is nothing to ship and
-//! nothing to configure: `spd-say` on the desktop Linux uses, `say` on macOS,
-//! and SAPI through PowerShell on Windows.
+//! The sound is whatever the plugin brings: a WAV file read here in any of the
+//! common codings, and, in a build with Discord's media stack, the MP3 and Ogg
+//! the soundboard plays too. Speech is the operating system's own voice, so
+//! there is nothing to ship and nothing to configure: `spd-say` on the desktop
+//! Linux uses, `say` on macOS, and SAPI through PowerShell on Windows.
 
-use std::process::{Command, Stdio};
+use std::{
+    collections::HashMap,
+    process::{Command, Stdio},
+    sync::{Arc, LazyLock, Mutex, PoisonError},
+};
 
 use anyhow::{Context, Result, bail};
+use sha2::{Digest, Sha256};
 
 use crate::audio_io::{Output, RATE};
+
+mod mixer;
+mod wav;
 
 /// The longest a plugin's sound may play. A sound longer than this is cut
 /// where it is: a plugin is a notification, not a player.
@@ -26,15 +36,169 @@ pub const LONGEST_SECONDS: usize = 10;
 /// cannot read a book aloud with one call.
 pub const MAX_SPEECH_CHARS: usize = 1_000;
 
-/// The most of a plugin's sounds that play at once, so a plugin that asks for
-/// one per event doesn't hold a thread and its samples for each.
-const MAX_PLAYING: usize = 4;
-static PLAYING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// The decoded sound one plugin keeps loaded with `audio.load`: 32 MiB, about
+/// 17 sounds of the 10 seconds a sound may last, or thousands of clicks. Past
+/// it, the plugin's least lately played sound is let go, and its name is an
+/// error until it is loaded again. A memory bound, not a policy: the sounds
+/// sit in the app's memory, decoded.
+pub const MOST_LOADED_BYTES: usize = 32 << 20;
 
-/// Decodes a sound file into 48 kHz interleaved stereo samples.
+/// The decoded sounds kept for files played without `audio.load`, from every
+/// plugin together, so the same bytes played again aren't decoded again: the
+/// least lately played go past 32 MiB.
+const MOST_KEPT_BYTES: usize = 32 << 20;
+
+/// A file's SHA-256: what a decoded sound is kept by, and, written in hex,
+/// the name `audio.load` gives it.
+type Hash = [u8; 32];
+
+/// A decoded sound kept.
+struct Kept {
+    samples: Arc<[i16]>,
+    /// The plugins that loaded it, for whom it stays while they run.
+    loaded_by: Vec<String>,
+    /// When it was last played or loaded, as [`Cache::clock`] counts.
+    used: u64,
+}
+
+#[derive(Default)]
+struct Cache {
+    kept: HashMap<Hash, Kept>,
+    clock: u64,
+}
+
+static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Mutex::default);
+
+fn cache() -> std::sync::MutexGuard<'static, Cache> {
+    CACHE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn hash(data: &[u8]) -> Hash {
+    Sha256::digest(data).into()
+}
+
+fn name(hash: &Hash) -> String {
+    hash.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn named(sound: &str) -> Option<Hash> {
+    if sound.len() != 64 || !sound.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut hash = [0u8; 32];
+    for (at, byte) in hash.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&sound[at * 2..at * 2 + 2], 16).ok()?;
+    }
+    Some(hash)
+}
+
+impl Cache {
+    fn tick(&mut self) -> u64 {
+        self.clock += 1;
+        self.clock
+    }
+
+    /// Lets the least lately played go: each plugin's loaded sounds past
+    /// [`MOST_LOADED_BYTES`], then the sounds no plugin loaded past
+    /// [`MOST_KEPT_BYTES`].
+    fn trim(&mut self) {
+        let size = |kept: &Kept| kept.samples.len() * 2;
+        let mut plugins: Vec<String> = self
+            .kept
+            .values()
+            .flat_map(|kept| kept.loaded_by.iter().cloned())
+            .collect();
+        plugins.sort();
+        plugins.dedup();
+        for plugin in plugins {
+            let mut own: Vec<(u64, Hash, usize)> = self
+                .kept
+                .iter()
+                .filter(|(_, kept)| kept.loaded_by.contains(&plugin))
+                .map(|(hash, kept)| (kept.used, *hash, size(kept)))
+                .collect();
+            own.sort_unstable();
+            let mut total: usize = own.iter().map(|(_, _, size)| size).sum();
+            for (_, hash, size) in own {
+                if total <= MOST_LOADED_BYTES {
+                    break;
+                }
+                if let Some(kept) = self.kept.get_mut(&hash) {
+                    kept.loaded_by.retain(|by| *by != plugin);
+                }
+                total -= size;
+            }
+        }
+        let mut loose: Vec<(u64, Hash, usize)> = self
+            .kept
+            .iter()
+            .filter(|(_, kept)| kept.loaded_by.is_empty())
+            .map(|(hash, kept)| (kept.used, *hash, size(kept)))
+            .collect();
+        loose.sort_unstable();
+        let mut total: usize = loose.iter().map(|(_, _, size)| size).sum();
+        for (_, hash, size) in loose {
+            if total <= MOST_KEPT_BYTES {
+                break;
+            }
+            self.kept.remove(&hash);
+            total -= size;
+        }
+    }
+}
+
+/// `data` decoded, from the cache when the same bytes were decoded before,
+/// and kept there, loaded for `plugin` when it is given.
+fn kept(data: &[u8], plugin: Option<&str>) -> Result<(Hash, Arc<[i16]>)> {
+    let hash = hash(data);
+    let found = {
+        let mut cache = cache();
+        let used = cache.tick();
+        cache.kept.get_mut(&hash).map(|kept| {
+            kept.used = used;
+            kept.samples.clone()
+        })
+    };
+    // Decoded with the cache let go, so one plugin's long file doesn't hold
+    // up another's click.
+    let samples = match found {
+        Some(samples) => samples,
+        None => Arc::from(decode(data)?),
+    };
+    let mut cache = cache();
+    let used = cache.tick();
+    let kept = cache.kept.entry(hash).or_insert_with(|| Kept {
+        samples: samples.clone(),
+        loaded_by: Vec::new(),
+        used,
+    });
+    if let Some(plugin) = plugin
+        && !kept.loaded_by.iter().any(|by| by == plugin)
+    {
+        kept.loaded_by.push(plugin.to_owned());
+    }
+    cache.trim();
+    Ok((hash, samples))
+}
+
+/// A sound file decoded into 48 kHz interleaved stereo, kept by its contents
+/// so the same file played again is only mixed in: what a sound a plugin put
+/// in place of one of the app's plays from too.
+pub fn decoded(data: &[u8]) -> Result<Arc<[i16]>> {
+    kept(data, None).map(|(_, samples)| samples)
+}
+
+/// Decodes a sound file into 48 kHz interleaved stereo.
 pub fn decode(data: &[u8]) -> Result<Vec<i16>> {
     let samples = if data.starts_with(b"RIFF") {
-        wav(data)?
+        match wav::decode(data) {
+            Ok(Some(samples)) => samples,
+            // A WAV coded in a way only the media stack reads (ADPCM, GSM
+            // ...), as a browser reads it through FFmpeg.
+            Ok(None) => other(data)
+                .context("this WAV file's sound is coded in a way Yapfast doesn't read")?,
+            Err(error) => return Err(error),
+        }
     } else {
         other(data)?
     };
@@ -48,7 +212,9 @@ pub fn decode(data: &[u8]) -> Result<Vec<i16>> {
 #[cfg(feature = "discord")]
 fn other(data: &[u8]) -> Result<Vec<i16>> {
     // The soundboard's own decoder, which is how a soundboard sound, an MP3 or
-    // an Ogg becomes what the speakers take.
+    // an Ogg becomes what the speakers take. FFmpeg's MP3 reader trims the
+    // encoder's delay and padding its LAME or Xing header gives, as a
+    // browser's does.
     crate::soundboard::decode(data)
 }
 
@@ -57,38 +223,73 @@ fn other(_data: &[u8]) -> Result<Vec<i16>> {
     bail!("this build reads only WAV files: it carries no other sound decoder")
 }
 
-/// A sound, played on a thread of its own at `volume` from
-/// [`crate::sounds::gain`], as it is when that is absent.
+/// What `audio.load` answers: the sound's name for `audio.play`, and how long
+/// it plays.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Loaded {
+    pub sound: String,
+    pub duration_ms: u64,
+}
+
+/// Decodes a plugin's sound and keeps it for the plugin, which then plays it
+/// by the name this answers, as a browser's `Audio` with `preload` loads its
+/// file before the first play.
+pub fn load(plugin: &str, data: &[u8]) -> Result<Loaded> {
+    let (hash, samples) = kept(data, Some(plugin))?;
+    Ok(Loaded {
+        sound: name(&hash),
+        duration_ms: (samples.len() / 2) as u64 * 1_000 / u64::from(RATE),
+    })
+}
+
+/// A sound file, played at `volume` from [`crate::sounds::gain`], as it is
+/// when that is absent.
 ///
-/// The sound is decoded before this answers, so a plugin is told when what it
-/// brought isn't a sound Yapfast can play; nothing waits for it to end.
-pub fn play(data: Vec<u8>, volume: Option<u8>) -> Result<()> {
-    use std::sync::atomic::Ordering;
-    let mut samples = decode(&data)?;
+/// The sound is decoded before this answers (unless the same bytes were),
+/// so a plugin is told when what it brought isn't a sound Yapfast can play;
+/// nothing waits for it to end.
+pub fn play(plugin: &str, data: &[u8], volume: Option<u8>) -> Result<()> {
+    let samples = decoded(data)?;
+    start(plugin, samples, volume)
+}
+
+/// A sound [`load`] kept for `plugin`, by the name it answered.
+pub fn play_loaded(plugin: &str, sound: &str, volume: Option<u8>) -> Result<()> {
+    let samples = named(sound).and_then(|hash| {
+        let mut cache = cache();
+        let used = cache.tick();
+        cache
+            .kept
+            .get_mut(&hash)
+            .filter(|kept| kept.loaded_by.iter().any(|by| by == plugin))
+            .map(|kept| {
+                kept.used = used;
+                kept.samples.clone()
+            })
+    });
+    let Some(samples) = samples else {
+        bail!("`{sound}` isn't a sound this plugin has loaded: `audio.load` it again");
+    };
+    start(plugin, samples, volume)
+}
+
+fn start(plugin: &str, samples: Arc<[i16]>, volume: Option<u8>) -> Result<()> {
     let gain = crate::sounds::gain(volume.unwrap_or(100));
-    samples
-        .iter_mut()
-        .for_each(|sample| *sample = (f32::from(*sample) * gain) as i16);
-    if PLAYING.fetch_add(1, Ordering::Relaxed) >= MAX_PLAYING {
-        PLAYING.fetch_sub(1, Ordering::Relaxed);
-        bail!("{MAX_PLAYING} sounds already play: let one finish");
+    if gain <= 0.0 {
+        return Ok(());
     }
-    let spawned = std::thread::Builder::new()
-        .name("yapfast-plugin-sound".into())
-        .spawn(move || {
-            if let Err(error) = play_samples(&samples) {
-                tracing::warn!(
-                    error = format!("{error:#}"),
-                    "could not play a plugin's sound"
-                );
-            }
-            PLAYING.fetch_sub(1, Ordering::Relaxed);
-        });
-    if let Err(error) = spawned {
-        PLAYING.fetch_sub(1, Ordering::Relaxed);
-        return Err(error).context("could not start the sound's thread");
+    mixer::start(plugin, samples, gain)
+}
+
+/// A plugin that stopped: its sounds stop, as a page's do when it goes, and
+/// what it loaded is let go.
+pub fn forget(plugin: &str) {
+    mixer::stop(plugin);
+    let mut cache = cache();
+    for kept in cache.kept.values_mut() {
+        kept.loaded_by.retain(|by| by != plugin);
     }
-    Ok(())
+    cache.trim();
 }
 
 /// Which listen-back plays now: each new one, and each stop, counts it on,
@@ -366,21 +567,6 @@ fn speech(_text: String, _voice: &Voice) -> Result<std::process::Child> {
     bail!("this system has no speech Yapfast knows how to ask")
 }
 
-/// Plays interleaved 48 kHz stereo samples to the end, on the default output.
-fn play_samples(samples: &[i16]) -> Result<()> {
-    let mut output =
-        Output::<i16>::open(None, "Plugin sound", RATE, 2, None).context("no speakers")?;
-    let mut chunk = [0i16; RATE as usize / 50 * 2];
-    for part in samples.chunks(chunk.len()) {
-        chunk[..part.len()].copy_from_slice(part);
-        output
-            .write(&chunk[..part.len()])
-            .context("could not play")?;
-    }
-    output.drain().context("could not finish playing")?;
-    Ok(())
-}
-
 /// A sound's samples, cut where [`LONGEST_SECONDS`] ends.
 fn cut(mut samples: Vec<i16>) -> Vec<i16> {
     let longest = LONGEST_SECONDS * RATE as usize * 2;
@@ -388,100 +574,6 @@ fn cut(mut samples: Vec<i16>) -> Vec<i16> {
         samples.truncate(longest);
     }
     samples
-}
-
-/// A WAV file as 48 kHz interleaved stereo samples: 16-bit PCM, to any number
-/// of channels, moved to the shape the speakers take.
-fn wav(data: &[u8]) -> Result<Vec<i16>> {
-    const BAD: &str = "this isn't a WAV file Yapfast can read";
-    let small = |at: usize| -> Result<u32> {
-        data.get(at..at + 2)
-            .map(|bytes| u32::from(u16::from_le_bytes([bytes[0], bytes[1]])))
-            .ok_or_else(|| anyhow::anyhow!("{BAD}"))
-    };
-    let word = |at: usize| -> Result<u32> {
-        data.get(at..at + 4)
-            .and_then(|bytes| <[u8; 4]>::try_from(bytes).ok())
-            .map(u32::from_le_bytes)
-            .ok_or_else(|| anyhow::anyhow!("{BAD}"))
-    };
-    if data.get(8..12) != Some(b"WAVE".as_slice()) {
-        bail!("{BAD}");
-    }
-    let mut at = 12;
-    while let Some(header) = data.get(at..at + 8) {
-        // A chunk is its id and then its length, as RIFF writes one.
-        let length = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
-        let body = at + 8;
-        if &header[0..4] == b"fmt " {
-            // 1 is PCM; 0xFFFE is the extensible form of the same thing.
-            if !matches!(small(body)?, 1 | 0xfffe) || small(body + 14)? != 16 {
-                bail!("only 16-bit PCM WAV files are read");
-            }
-            let channels = small(body + 2)?.max(1) as usize;
-            let rate = word(body + 4)?.max(1);
-            // A plugin wrote this header. Each sample played averages every
-            // channel, and the output is as long as the longest sound whatever
-            // the rate, so 65,535 channels or a rate of 1 Hz made one sound
-            // billions of steps of work on the thread that decodes it.
-            if channels > 8 || !(8_000..=192_000).contains(&rate) {
-                bail!("only WAV files of 1 to 8 channels at 8 to 192 kHz are played");
-            }
-            let mut sound = body + length;
-            while let Some(header) = data.get(sound..sound + 8) {
-                let length =
-                    u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
-                if &header[0..4] == b"data" {
-                    let pcm = data
-                        .get(sound + 8..(sound + 8 + length).min(data.len()))
-                        .ok_or_else(|| anyhow::anyhow!("{BAD}"))?;
-                    return Ok(wave(pcm, channels, rate));
-                }
-                sound += 8 + length + (length & 1);
-            }
-            bail!("this WAV file has no sound in it");
-        }
-        at += 8 + length + (length & 1);
-    }
-    bail!("{BAD}")
-}
-
-/// 16-bit PCM of `channels` at `rate`, as 48 kHz interleaved stereo.
-fn wave(pcm: &[u8], channels: usize, rate: u32) -> Vec<i16> {
-    let frames = pcm.len() / 2 / channels;
-    if frames == 0 {
-        return Vec::new();
-    }
-    // One sample of a frame, every channel of it averaged into the middle.
-    let sample = |frame: usize| -> f64 {
-        (0..channels)
-            .map(|channel| {
-                let index = (frame * channels + channel) * 2;
-                pcm.get(index..index + 2).map_or(0.0, |bytes| {
-                    f64::from(i16::from_le_bytes([bytes[0], bytes[1]]))
-                })
-            })
-            .sum::<f64>()
-            / channels as f64
-    };
-    let step = f64::from(rate) / f64::from(RATE);
-    let longest = LONGEST_SECONDS * RATE as usize;
-    let mut out = Vec::new();
-    let mut at = 0.0f64;
-    while out.len() / 2 < longest && (at as usize) < frames {
-        // Frames between stored ones by a straight line, the quietest
-        // resampling there is: a plugin's sound is short, and its source is
-        // usually 48 kHz already.
-        let index = at as usize;
-        let next = (index + 1).min(frames - 1);
-        let between = at - index as f64;
-        let value = sample(index) * (1.0 - between) + sample(next) * between;
-        let value = value.clamp(-32768.0, 32767.0) as i16;
-        out.push(value);
-        out.push(value);
-        at += step;
-    }
-    out
 }
 
 #[cfg(test)]
@@ -567,5 +659,231 @@ mod tests {
             ..Voice::default()
         };
         assert_eq!((paced.rate(), paced.volume()), (Some(200), Some(100)));
+    }
+
+    fn fixture(name: &str) -> Vec<u8> {
+        std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../testing/fixtures/keyboard-sounds")
+                .join(name),
+        )
+        .unwrap()
+    }
+
+    /// A short WAV no other test plays, so the cache's counts are this
+    /// test's own.
+    fn unique_wav(seed: i16) -> Vec<u8> {
+        let samples: Vec<i16> = (0..960).map(|at| (at as i16).wrapping_mul(seed)).collect();
+        wav_of(&samples, 48_000)
+    }
+
+    /// The OperaGX pack is 24-bit PCM at 44.1 kHz stereo: read, moved to
+    /// 48 kHz, its two sides kept.
+    #[test]
+    fn the_operagx_packs_24_bit_wav_files_play() {
+        for (name, frames) in [
+            ("operagx-click1.wav", 1_490),
+            ("operagx-backspace.wav", 1_272),
+        ] {
+            let decoded =
+                decode(&fixture(name)).unwrap_or_else(|error| panic!("{name}: {error:#}"));
+            let expected = frames * 48_000 / 44_100;
+            assert!(
+                (decoded.len() / 2).abs_diff(expected) <= 1,
+                "{name}: {} frames, {expected} expected",
+                decoded.len() / 2
+            );
+            let peak = decoded
+                .iter()
+                .map(|sample| sample.unsigned_abs())
+                .max()
+                .unwrap();
+            assert!(peak > 3_000, "{name} peaks at {peak}");
+            assert!(
+                decoded
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .any(|[left, right]| left != right),
+                "{name} stays stereo"
+            );
+        }
+    }
+
+    /// The osu! pack's MP3s carry a LAME tag of 576 samples of encoder
+    /// delay and some padding. A browser (and FFmpeg) drops those and the
+    /// decoder's own 529, so the key's attack is the sound's first
+    /// millisecond, not its 25th; Yapfast plays the same samples.
+    #[cfg(feature = "discord")]
+    #[test]
+    fn the_osu_packs_mp3_is_trimmed_as_a_browser_trims_it() {
+        // 29 frames of 1,152 samples, less 576 + 529 at the start and 614 at
+        // the end: 32,218 at 44.1 kHz, 35,067 at 48 kHz.
+        for (name, frames) in [
+            ("osu-key-press-1.mp3", 32_218),
+            ("osu-key-delete.mp3", 11_728),
+        ] {
+            let decoded = decode(&fixture(name)).unwrap();
+            let expected = frames * 48_000 / 44_100;
+            assert!(
+                (decoded.len() / 2).abs_diff(expected) <= 2,
+                "{name}: {} frames, {expected} expected",
+                decoded.len() / 2
+            );
+            let first = decoded
+                .iter()
+                .position(|sample| sample.unsigned_abs() > 100);
+            assert!(
+                first.is_some_and(|at| at / 2 < 48),
+                "{name}: first sound at frame {:?}",
+                first.map(|at| at / 2)
+            );
+        }
+    }
+
+    #[test]
+    fn the_same_file_is_decoded_once() {
+        let data = unique_wav(7);
+        let first = decoded(&data).unwrap();
+        let again = decoded(&data).unwrap();
+        assert!(
+            Arc::ptr_eq(&first, &again),
+            "the second play is a cache hit"
+        );
+        // A load of the same bytes finds the same samples too.
+        let loaded = load("com.example.once", &data).unwrap();
+        let hash = named(&loaded.sound).unwrap();
+        assert!(Arc::ptr_eq(&cache().kept[&hash].samples, &first));
+        forget("com.example.once");
+    }
+
+    #[test]
+    fn a_loaded_sound_plays_by_name_for_the_plugin_that_loaded_it() {
+        let data = unique_wav(11);
+        let loaded = load("com.example.keys", &data).unwrap();
+        assert_eq!(loaded.sound.len(), 64);
+        assert_eq!(loaded.duration_ms, 20, "960 frames at 48 kHz");
+        play_loaded("com.example.keys", &loaded.sound, Some(50)).unwrap();
+        assert!(play_loaded("com.example.other", &loaded.sound, None).is_err());
+        assert!(play_loaded("com.example.keys", "not a name", None).is_err());
+        forget("com.example.keys");
+        assert!(
+            play_loaded("com.example.keys", &loaded.sound, None).is_err(),
+            "a plugin that stopped let its sounds go"
+        );
+    }
+
+    /// A browser plays every `Audio` it is asked to: a burst of key presses
+    /// is never refused.
+    #[test]
+    fn rapid_plays_are_never_refused() {
+        let data = fixture("operagx-click1.wav");
+        let loaded = load("com.example.rapid", &data).unwrap();
+        for _ in 0..200 {
+            play("com.example.rapid", &data, Some(100)).unwrap();
+            play_loaded("com.example.rapid", &loaded.sound, Some(100)).unwrap();
+        }
+        forget("com.example.rapid");
+    }
+
+    #[test]
+    fn a_plugin_past_its_loaded_bytes_lets_its_least_lately_played_go() {
+        let mut cache = Cache::default();
+        let big = |fill: i16| -> Arc<[i16]> { vec![fill; (9 << 20) / 2].into() };
+        for at in 0..4u8 {
+            let used = cache.tick();
+            cache.kept.insert(
+                [at; 32],
+                Kept {
+                    samples: big(i16::from(at)),
+                    loaded_by: vec!["p".into()],
+                    used,
+                },
+            );
+        }
+        cache.trim();
+        assert!(
+            cache.kept[&[0; 32]].loaded_by.is_empty(),
+            "the oldest let go"
+        );
+        assert!((1..4).all(|at| cache.kept[&[at; 32]].loaded_by == ["p"]));
+        assert_eq!(
+            cache.kept.len(),
+            4,
+            "still kept, as a sound no plugin loaded"
+        );
+    }
+
+    /// Measures, on a private PulseAudio of one null sink, the time from a
+    /// play call to the first sound heard on that sink's monitor.
+    #[test]
+    #[ignore = "needs YAPFAST_TEST_AUDIO and a private PulseAudio whose default source is a null sink's monitor"]
+    fn latency_from_the_call_to_the_first_sound_heard() {
+        use std::time::{Duration, Instant};
+        let files: Vec<(String, Vec<u8>)> = std::env::var("YAPFAST_LATENCY_FILES")
+            .expect("YAPFAST_LATENCY_FILES")
+            .split(',')
+            .map(|path| (path.to_owned(), std::fs::read(path).unwrap()))
+            .collect();
+        let onsets = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Instant>::new()));
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let reader = {
+            let (onsets, stop) = (onsets.clone(), stop.clone());
+            std::thread::spawn(move || {
+                let block = RATE as usize / 200;
+                let mut input = crate::audio_io::Input::<i16>::open(
+                    None,
+                    "Latency",
+                    RATE,
+                    1,
+                    Duration::from_millis(5),
+                )
+                .unwrap();
+                let mut samples = vec![0i16; block];
+                let mut quiet = usize::MAX;
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    input.read(&mut samples).unwrap();
+                    let now = Instant::now();
+                    for (index, sample) in samples.iter().enumerate() {
+                        if sample.unsigned_abs() > 100 {
+                            if quiet > RATE as usize / 20 {
+                                let after = (block - index) as f64 / f64::from(RATE);
+                                onsets
+                                    .lock()
+                                    .unwrap()
+                                    .push(now - Duration::from_secs_f64(after));
+                            }
+                            quiet = 0;
+                        } else {
+                            quiet = quiet.saturating_add(1);
+                        }
+                    }
+                }
+            })
+        };
+        std::thread::sleep(Duration::from_millis(500));
+        for (name, data) in &files {
+            let mut each = Vec::new();
+            for _ in 0..8 {
+                let called = Instant::now();
+                press(data.clone());
+                std::thread::sleep(Duration::from_millis(1_500));
+                let heard = onsets
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .copied()
+                    .find(|onset| *onset >= called);
+                each.push(heard.map(|heard| (heard - called).as_secs_f64() * 1000.0));
+            }
+            eprintln!("LATENCY {name}: {each:.1?}");
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        reader.join().unwrap();
+    }
+
+    /// One play call, as a plugin's makes it.
+    fn press(data: Vec<u8>) {
+        play("latency", &data, Some(100)).unwrap();
     }
 }

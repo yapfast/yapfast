@@ -548,6 +548,8 @@ pub mod method {
     /// `sounds.replace`.
     pub const SOUNDS_REPLACE: &str = "sounds.replace";
     pub const SOUNDS_CLEAR: &str = "sounds.clear";
+    /// Decodes a sound once and names it for `audio.play`: `audio.play`.
+    pub const AUDIO_LOAD: &str = "audio.load";
 }
 
 /// `storage.set`: the value is the plugin's own JSON.

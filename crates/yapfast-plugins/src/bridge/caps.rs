@@ -37,6 +37,7 @@ pub(super) fn is_app_call(method: &str) -> bool {
             | call::method::DISCORD_MODERATE
             | call::method::UI_OPEN_INVITE
             | call::method::AUDIO_PLAY
+            | call::method::AUDIO_LOAD
             | call::method::AUDIO_SPEAK
             | call::method::FILES_SAVE
             | call::method::FILES_OPEN
@@ -93,7 +94,9 @@ pub(super) fn app_capability(call: &AppCall) -> Option<Capability> {
         | AppCall::AddEmoji { .. }
         | AppCall::AddSticker { .. }
         | AppCall::Moderate(_) => Some(Capability::ServersManage),
-        AppCall::PlaySound { .. } => Some(Capability::AudioPlay),
+        AppCall::PlaySound { .. } | AppCall::LoadSound { .. } | AppCall::PlayLoaded { .. } => {
+            Some(Capability::AudioPlay)
+        }
         AppCall::Speak { .. } => Some(Capability::AudioSpeak),
         AppCall::SaveFile { .. } => Some(Capability::FilesSave),
         AppCall::OpenFile(_) => Some(Capability::FilesOpen),

@@ -385,6 +385,7 @@ using another plugin's button, is no gesture for this one.
 | `ui.open_folder` | `ui.modify` (it changes the rail as the person's click would) |
 | `voice.soundboard_play` | `voice.soundboard` (others in the call hear it) |
 | `audio.play_builtin` | `audio.play` (one of the app's own sounds, as the app plays it) |
+| `audio.load` | `audio.play` (a sound decoded and kept for `audio.play`) |
 | `sounds.replace` | `sounds.replace` (while it runs; gone when it stops) |
 | `sounds.clear` | `sounds.replace` |
 

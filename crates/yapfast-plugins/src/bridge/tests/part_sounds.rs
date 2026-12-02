@@ -124,6 +124,85 @@ fn a_sound_larger_than_a_call_plays_from_a_kept_body() {
     assert!(matches!(answer, HostReturn::Error { .. }), "{answer:?}");
 }
 
+/// `audio.load` hands the application the file, as `audio.play` would, and
+/// `audio.play` by the name it answered carries no bytes at all.
+#[test]
+fn a_sound_is_loaded_once_and_played_by_name() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = plugin_with(directory.path(), &["audio.play"]);
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let click = wav_of(9_086);
+
+    let (answer, handed) = call_once(
+        &shared,
+        &notices,
+        &plugin,
+        call::method::AUDIO_LOAD,
+        serde_json::json!({ "sound_base64": call::base64::encode(&click) }),
+    );
+    assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
+    assert_eq!(handed, Some(AppCall::LoadSound { sound: click }));
+
+    let name = "0123456789abcdef".repeat(4);
+    let (answer, handed) = call_once(
+        &shared,
+        &notices,
+        &plugin,
+        call::method::AUDIO_PLAY,
+        serde_json::json!({ "sound": name, "volume": 40 }),
+    );
+    assert!(matches!(answer, HostReturn::Pending { .. }), "{answer:?}");
+    assert_eq!(
+        handed,
+        Some(AppCall::PlayLoaded {
+            sound: name.clone(),
+            volume: Some(40),
+        })
+    );
+
+    // A name with bytes as well, a name of the wrong shape, and a load with
+    // a field it doesn't take are refused here.
+    for (method, payload) in [
+        (
+            call::method::AUDIO_PLAY,
+            serde_json::json!({ "sound": name, "sound_base64": "aGk=" }),
+        ),
+        (
+            call::method::AUDIO_PLAY,
+            serde_json::json!({ "sound": "click1" }),
+        ),
+        (
+            call::method::AUDIO_LOAD,
+            serde_json::json!({ "sound_base64": "aGk=", "volume": 3 }),
+        ),
+    ] {
+        let (answer, _) = call_once(&shared, &notices, &plugin, method, payload.clone());
+        assert!(
+            matches!(answer, HostReturn::Error { .. }),
+            "{payload}: {answer:?}"
+        );
+    }
+}
+
+/// Loading is playing's: a plugin without `audio.play` loads nothing.
+#[test]
+fn loading_a_sound_needs_audio_play() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let plugin = plugin_with(directory.path(), &[]);
+    let (wake, notices) = notice_channel();
+    let shared = shared(directory.path(), wake);
+    let (answer, handed) = call_once(
+        &shared,
+        &notices,
+        &plugin,
+        call::method::AUDIO_LOAD,
+        serde_json::json!({ "sound_base64": call::base64::encode(&wav_of(64)) }),
+    );
+    assert!(handed.is_none(), "{handed:?}");
+    assert!(matches!(answer, HostReturn::Denied { .. }), "{answer:?}");
+}
+
 #[test]
 fn a_plugin_replaces_a_sound_while_it_runs_and_takes_it_back() {
     let directory = tempfile::tempdir().expect("a temporary directory");
