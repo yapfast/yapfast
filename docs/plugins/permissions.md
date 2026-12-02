@@ -79,15 +79,17 @@ audio capabilities, which share one line.
 | `channels.decorate` | `ui.mark_row` and `ui.clear_rows`: badges, a tooltip and buttons on the channel list's rows and on the people under a voice channel, and rows kept out of the list; and the manifest's `row_clicks`, the Ctrl, Shift, Alt and middle clicks on a channel or DM row it takes in place of the room opening | Marks, explains or hides rows in your channel list and the people in voice channels |
 | `privacy.override` | `privacy.request` with `on: false`: streamer mode kept off while the screen is shared, a capture app runs or another plugin holds it on, so what it covers shows on stream | Can keep streamer mode off, even while you share your screen |
 | `voice.soundboard` | `voice.soundboard_play`: a soundboard sound into the call the account is in, and the `voice_pre_leave` hook to play one as the person leaves, as the soundboard's button plays it, which everyone there hears; and `http.fetch` of a soundboard sound's file on Discord's CDN, `https://cdn.discordapp.com/soundboard-sounds/<id>`, the one form the soundboard downloads it in, to play here (Discord's ExitSounds previews a sound so). Shown in the danger tone: others hear it | Plays soundboard sounds into your calls, which everyone in the call hears |
+| `keys.read` | `key_down` and `key_up`: every key pressed and let go while a Yapfast window has the keyboard, wherever the focus is in it, named as the web's `KeyboardEvent.code` (and `KeyboardEvent.key` for a key that types nothing), never the character typed; nothing pressed in another app. Shown in the danger tone: what is typed in Yapfast could be spelled out from the keys | Sees which keys you press anywhere in Yapfast (not what you type into other apps) |
 
-Five of those sentences are shown in the dialog's danger tone, red and heavier:
+Six of those sentences are shown in the dialog's danger tone, red and heavier:
 `messages.send.background`, the one that lets a plugin act as the person without
-them, `microphone`, `voice.camera`, `voice.screen` and `voice.soundboard`, which
-the others in a call hear. `microphone`, `voice.camera` and `voice.screen` show
-what is around the person, so each is also asked about the first time a plugin
-uses it, in the red dialog the powerful tier's first use opens (below), without
-the powerful tier's switch; the answer is kept, and the plugin's page has a
-Revoke for it. The lines that reach something people care about are a step below it, in
+them, `microphone`, `voice.camera`, `voice.screen`, `voice.soundboard`, which
+the others in a call hear, and `keys.read`, since every key pressed in the window
+could spell out what is typed there. `microphone`, `voice.camera` and
+`voice.screen` show what is around the person, so each is also asked about the
+first time a plugin uses it, in the red dialog the powerful tier's first use
+opens (below), without the powerful tier's switch; the answer is kept, and the
+plugin's page has a Revoke for it. The lines that reach something people care about are a step below it, in
 bold: `messages.read`, `messages.intercept`, `messages.send`, `messages.retain`,
 `servers.manage`, `uploads.intercept`, `ui.modify`, `messages.attach`,
 `profile.write`, `messages.search`, `drafts.read` and `account.sessions`.
@@ -274,6 +276,7 @@ into the call before it closes; it can't keep the person in the call.
 | `presence`, `member_join`, `member_leave` | `people.read` |
 | `relationship_add`, `relationship_remove`, `relationship_request` | `relationships.read` |
 | `startup_timing` | `app.timing` |
+| `key_down`, `key_up` | `keys.read` |
 | `media_open` | `media.read` |
 | `folder_toggle` | `servers.read` |
 | `idle_change` | `presence.write` |

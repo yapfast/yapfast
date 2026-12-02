@@ -61,6 +61,7 @@ pub mod hook;
 pub mod http;
 pub mod image;
 pub mod input;
+pub mod keys;
 pub mod log;
 pub mod media;
 pub mod microphone;
