@@ -482,26 +482,31 @@ impl Application {
                 &description,
                 &image,
             )),
-            AppCall::PlaySound { sound, volume } => {
-                match crate::plugins::audio::play(sound, volume) {
-                    // Whose sound it is shows while it plays, so a noise from
-                    // nowhere always has a name.
-                    Ok(()) => {
-                        self.state.plugin_playing = Some(PlayingShown {
-                            plugin: plugin.clone(),
-                            name: self.plugin_name(plugin),
-                            at: crate::clock::now_ms(),
-                        });
-                        (vec![AppEffect::Plugin(Effect::Slots)], done)
-                    }
+            AppCall::LoadSound { sound } => {
+                match crate::plugins::audio::load(plugin.as_str(), &sound) {
+                    Ok(loaded) => (
+                        Vec::new(),
+                        HostReturn::Ok(serde_json::json!({
+                            "sound": loaded.sound,
+                            "duration_ms": loaded.duration_ms,
+                        })),
+                    ),
                     Err(error) => (
                         Vec::new(),
                         HostReturn::Error {
-                            message: error.to_string(),
+                            message: format!("{error:#}"),
                         },
                     ),
                 }
             }
+            AppCall::PlaySound { sound, volume } => self.plugin_played(
+                plugin,
+                crate::plugins::audio::play(plugin.as_str(), &sound, volume),
+            ),
+            AppCall::PlayLoaded { sound, volume } => self.plugin_played(
+                plugin,
+                crate::plugins::audio::play_loaded(plugin.as_str(), &sound, volume),
+            ),
             // Answered when the dialog closes, by `plugins_save_file`; a call
             // that reaches here wasn't routed there.
             AppCall::SaveFile { .. } => (
@@ -1205,5 +1210,36 @@ fn suppressor_name(suppressor: crate::noise::Suppressor) -> &'static str {
         crate::noise::Suppressor::DeepFilterNet => "deepfilternet",
         crate::noise::Suppressor::RNNoise => "rnnoise",
         crate::noise::Suppressor::Off => "off",
+    }
+}
+
+impl Application {
+    /// The answer to a plugin's `audio.play`: on a sound that plays, whose it
+    /// is shows while it plays, so a noise from nowhere always has a name.
+    fn plugin_played(
+        &mut self,
+        plugin: &yapfast_plugin_api::PluginId,
+        played: anyhow::Result<()>,
+    ) -> (Vec<AppEffect>, yapfast_plugin_api::call::HostReturn) {
+        use yapfast_plugin_api::call::HostReturn;
+        match played {
+            Ok(()) => {
+                self.state.plugin_playing = Some(PlayingShown {
+                    plugin: plugin.clone(),
+                    name: self.plugin_name(plugin),
+                    at: crate::clock::now_ms(),
+                });
+                (
+                    vec![AppEffect::Plugin(Effect::Slots)],
+                    HostReturn::Ok(serde_json::Value::Bool(true)),
+                )
+            }
+            Err(error) => (
+                Vec::new(),
+                HostReturn::Error {
+                    message: format!("{error:#}"),
+                },
+            ),
+        }
     }
 }

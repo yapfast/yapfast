@@ -41,11 +41,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, Rw
 use std::time::{Duration, Instant};
 use yapfast_plugin_api::call::{
     self, AddEmoji, AddSticker, ClearSlot, CommandInvocation, CommandOutcome, CopyText,
-    DraftRequest, EditMessage, HostCall, HostReturn, HttpRequest, InsertText, Line, MediaGet,
-    MessageGet, MessageHistory, MessageRef, NotifySend, OpenDialog, OpenUrl, PauseInvites,
-    PeopleGet, PeopleMember, PlaySound, PluginCall, PluginSubscribe, ReactMessage, RoomGet,
-    RoomsList, SaveFile, SendMessage, SetActivity, SetCustomStatus, SetMute, SetSlot, SetStatus,
-    SettingsNews, SlotDrawn, Speak, StorageGet, StorageList, StorageSet, TimerCancel, TimerRequest,
+    DraftRequest, EditMessage, HostCall, HostReturn, HttpRequest, InsertText, Line, LoadSound,
+    LoadedSound, MediaGet, MessageGet, MessageHistory, MessageRef, NotifySend, OpenDialog, OpenUrl,
+    PauseInvites, PeopleGet, PeopleMember, PlaySound, PluginCall, PluginSubscribe, ReactMessage,
+    RoomGet, RoomsList, SaveFile, SendMessage, SetActivity, SetCustomStatus, SetMute, SetSlot,
+    SetStatus, SettingsNews, SlotDrawn, Speak, StorageGet, StorageList, StorageSet, TimerCancel,
+    TimerRequest,
 };
 use yapfast_plugin_api::capability::{Capability, HostPattern};
 use yapfast_plugin_api::event::{EventEnvelope, EventKind, TopicEvent};
