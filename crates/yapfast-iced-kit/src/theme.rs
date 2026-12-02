@@ -433,6 +433,31 @@ macro_rules! for_theme_colours {
     };
 }
 
+/// The surface tokens the desktop shows through when the window is
+/// see-through ([`Theme::see_through`]).
+const SEE_THROUGH: &[&str] = &[
+    "rail",
+    "sidebar",
+    "chat",
+    "members",
+    "header",
+    "aside",
+    "window",
+    "panel",
+    "account",
+    "stage",
+    "call",
+    "sunken",
+    "composer",
+    "row-selected",
+];
+
+/// How far the quieter inks lean toward the text's while `clear` of the
+/// desktop shows through: from none, to most of the way at 60%.
+fn lean(clear: f32) -> f32 {
+    (clear * 1.4).min(0.85)
+}
+
 /// Declares [`Theme`] with its colours.
 macro_rules! declare_theme {
     ($($name:ident,)*) => {
@@ -442,6 +467,7 @@ macro_rules! declare_theme {
             /// The theme's id, as `layout.json` names it.
             pub id: String,
             pub dark: bool,
+            pub reduced_motion: bool,
             /// Bonfire or a theme made from it, which draws a few things in
             /// Discord's measured dark-theme inks instead of its palette's.
             pub bonfire: bool,
@@ -475,6 +501,10 @@ macro_rules! declare_theme {
             /// [`Theme::header_ground`].
             pub own_pill: Option<Color>,
             pub own_header: Option<Color>,
+            /// How much of the desktop shows through the window's grounds,
+            /// 0 to 1, as Appearance's See-through sets it with
+            /// [`Theme::see_through`]. Text and raised surfaces keep theirs.
+            pub clear: f32,
             /// What iced's own styles read: the theme's ground, text and
             /// accent.
             iced: iced::Theme,
@@ -489,6 +519,7 @@ macro_rules! declare_theme {
                 Self {
                     id: id.to_owned(),
                     dark,
+                    reduced_motion: false,
                     bonfire: false,
                     $($name: Color::TRANSPARENT,)*
                     menu: Color::TRANSPARENT,
@@ -504,6 +535,7 @@ macro_rules! declare_theme {
                     mention: Color::TRANSPARENT,
                     own_pill: None,
                     own_header: None,
+                    clear: 0.0,
                     iced: iced::Theme::Dark,
                     metrics: Shared(None),
                 }
@@ -700,6 +732,7 @@ impl Theme {
     pub fn surface_ground(&self, surface: &str) -> Option<Background> {
         self.metrics()
             .and_then(|metrics| metrics.shapes.get(surface).and_then(|shape| shape.ground))
+            .map(|ground| self.faded(surface, ground))
     }
 
     /// A paint explicitly supplied by an installed package. Ordinary
@@ -709,6 +742,55 @@ impl Theme {
     pub fn package_paint(&self, token: &str) -> Option<Background> {
         self.metrics()
             .and_then(|metrics| metrics.paints.get(token).copied())
+            .map(|paint| self.faded(token, paint))
+    }
+
+    /// `paint` as the window's see-through leaves it, if `token` is one of
+    /// the grounds the desktop shows through; other surfaces keep it.
+    fn faded(&self, token: &str, paint: Background) -> Background {
+        if self.clear > 0.0 && SEE_THROUGH.contains(&token) {
+            paint.scale_alpha(1.0 - self.clear)
+        } else {
+            paint
+        }
+    }
+
+    /// The window with `clear` (0 to 1) of the desktop showing through its
+    /// grounds: the rail, lists, conversation, call stage, fields and the
+    /// rows' highlights. Text, outlines, accents and what rises over the
+    /// window (menus, popouts, cards, tooltips, dialogs) stay as they are.
+    #[must_use]
+    pub fn see_through(mut self, clear: f32) -> Self {
+        let clear = clear.clamp(0.0, 1.0);
+        let keep = 1.0 - clear;
+        for colour in [
+            &mut self.rail,
+            &mut self.sidebar,
+            &mut self.panel,
+            &mut self.chat,
+            &mut self.stage,
+            &mut self.sunken,
+            &mut self.field,
+            &mut self.active,
+            &mut self.row_hover,
+            &mut self.composer,
+        ] {
+            *colour = colour.scale_alpha(keep);
+        }
+        if let Some(header) = self.own_header.as_mut() {
+            *header = header.scale_alpha(keep);
+        }
+        // The quieter inks lean toward the text's as the desktop shows
+        // through, so names, times and read channels still read over it.
+        let lean = lean(clear);
+        self.secondary = mix(self.text, self.secondary, lean);
+        self.muted = mix(self.text, self.muted, lean);
+        self.faint = mix(self.text, self.faint, lean * 0.8);
+        self.channel_read = mix(self.text, self.channel_read, lean);
+        self.nav_read = mix(self.text, self.nav_read, lean);
+        self.placeholder = mix(self.text, self.placeholder, lean);
+        self.clear = clear;
+        self
     }
 
     /// A package's explicit solid colour. Extra tokens are required to be
@@ -766,9 +848,11 @@ impl Theme {
         }
         match token {
             "rail" => self.rail,
-            "sidebar" | "embed" | "popout" | "label" => self.sidebar,
+            "sidebar" => self.sidebar,
+            "embed" | "popout" | "label" => self.risen(self.sidebar),
             "chat" | "members" | "header" | "aside" | "window" => self.chat,
-            "panel" | "account" | "code" | "settings" => self.panel,
+            "panel" | "account" | "code" => self.panel,
+            "settings" => self.risen(self.panel),
             "raised" | "card" | "dialog" | "toast" | "picker" | "card_over" => self.raised,
             "accent" => self.accent,
             "composer" => self.composer,
@@ -1024,6 +1108,52 @@ impl Theme {
         }
     }
 
+    /// `ink`, a grey of the window's own that isn't one of the theme's (as
+    /// the member list's measured headings), leaning toward the text's as
+    /// the theme's greys do while the window is see-through.
+    pub fn legible(&self, ink: Color) -> Color {
+        if self.clear > 0.0 {
+            mix(self.text, ink, lean(self.clear))
+        } else {
+            ink
+        }
+    }
+
+    /// A person's name colour (a role's, a name style's) as drawn while the
+    /// window is see-through: its hue and saturation kept, its lightness
+    /// moved toward what reads on the theme's side (lighter on a dark theme,
+    /// darker on a light one), and a faded name (offline, idle) less faded,
+    /// by the same curve as [`Theme::legible`]. Solid, as it was.
+    pub fn legible_name(&self, colour: Color) -> Color {
+        if self.clear <= 0.0 {
+            return colour;
+        }
+        let lean = lean(self.clear);
+        let (hue, saturation, lightness) = to_hsl(colour);
+        let lightness = if self.dark {
+            lightness + (0.9 - lightness).max(0.0) * lean
+        } else {
+            lightness - (lightness - 0.18).max(0.0) * lean
+        };
+        let (r, g, b) = from_hsl(hue, saturation, lightness);
+        Color {
+            r,
+            g,
+            b,
+            a: colour.a + (1.0 - colour.a) * lean * 0.6,
+        }
+    }
+
+    /// A colour faded by [`Theme::see_through`], solid again, for a surface
+    /// that rises over the window (Settings, popouts).
+    pub fn risen(&self, colour: Color) -> Color {
+        if self.clear > 0.0 {
+            Color { a: 1.0, ..colour }
+        } else {
+            colour
+        }
+    }
+
     /// iced's own theme in these colours, for the styles iced draws itself.
     pub fn iced(&self) -> iced::Theme {
         self.iced.clone()
@@ -1228,6 +1358,42 @@ pub fn mix(color: Color, other: Color, factor: f32) -> Color {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn see_through_fades_the_grounds_and_keeps_text_and_raised_surfaces() {
+        let mut solid = Theme::new("test:see-through", true);
+        solid.chat = crate::style::hex(0x1e1f24);
+        solid.rail = crate::style::hex(0x111215);
+        solid.sidebar = crate::style::hex(0x17181c);
+        solid.raised = crate::style::hex(0x26272e);
+        solid.text = crate::style::hex(0xeef0f4);
+        solid.muted = crate::style::hex(0x8d919c);
+        let solid = solid.worked_out();
+        let seen = solid.clone().see_through(0.6);
+        assert!((seen.chat.a - solid.chat.a * 0.4).abs() < 1e-4);
+        assert!((seen.rail.a - solid.rail.a * 0.4).abs() < 1e-4);
+        assert_eq!(seen.text, solid.text);
+        assert_eq!(seen.raised, solid.raised);
+        // A dark role colour lightens, a faded one fades less; solid, the
+        // window leaves names alone.
+        let role = Color::from_rgb8(0x34, 0x3a, 0xa0);
+        let read = seen.legible_name(role);
+        assert!(read.r > role.r && read.g > role.g && read.b > role.b);
+        assert!(read.b > read.r, "the hue stays blue");
+        assert!(seen.legible_name(role.scale_alpha(0.3)).a > 0.3);
+        assert_eq!(solid.legible_name(role), role);
+        // The grey inks lean toward the text's, and stay solid.
+        assert!(seen.muted.r > solid.muted.r && seen.muted.a == 1.0);
+        // A popout takes the sidebar's colour, solid again over the window.
+        let iced::Background::Color(popout) = seen.surface_paint("popout") else {
+            panic!("a popout's paint is a colour");
+        };
+        assert_eq!(popout.a, 1.0);
+        // 0 leaves the window as it was.
+        let none = solid.clone().see_through(0.0);
+        assert_eq!(none.chat, solid.chat);
+        assert_eq!(none.clear, 0.0);
+    }
 
     #[test]
     fn danger_text_reads_at_four_and_a_half_on_any_ground_keeping_its_hue() {

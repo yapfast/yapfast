@@ -23,6 +23,7 @@ use crate::{
     settings::{self, CustomStatus},
     stream::{self, StreamServer},
     unread::Unreads,
+    voice::VOICE_PRESENCE,
 };
 
 /// Relationship types: a friend, someone blocked, and friend requests to and
@@ -102,6 +103,18 @@ struct VoiceEntry {
     server_deafened: bool,
     streaming: bool,
     video: bool,
+    /// When this session saw them join the channel, in Unix seconds; none
+    /// for those already there when it learned of them.
+    joined: Option<u64>,
+}
+
+/// Who the voice server of this account's call says is connected, in the
+/// call's channel: there, those the gateway's voice states miss show too.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Heard {
+    pub guild: String,
+    pub channel: String,
+    pub users: Vec<String>,
 }
 
 /// The account's servers and voice channels, kept current from gateway events.
@@ -134,10 +147,16 @@ pub(super) struct Tracker {
     /// seconds, by channel id; shared with snapshots while it stays the
     /// same.
     voice_started: Arc<HashMap<String, u64>>,
-    /// The calls in DMs and group DMs, by channel id, with whom each rings.
-    calls: HashMap<String, Vec<String>>,
+    /// Who the call's voice server says is connected, while in a call.
+    heard: Option<Heard>,
+    /// The ongoing calls in DMs and group DMs, by channel id.
+    calls: HashMap<String, PrivateCall>,
     /// This account's roles, by server id.
     my_roles: HashMap<String, Vec<String>>,
+    /// This account's `pending` flag per server (membership verification gate).
+    my_pending: HashMap<String, bool>,
+    /// This account's guild member `flags` per server (onboarding completion).
+    my_member_flags: HashMap<String, u64>,
     pub(super) unreads: Unreads,
     /// DMs and group DMs.
     private: Vec<Private>,
@@ -169,6 +188,8 @@ pub(super) struct Tracker {
     /// The settings' `status`, as Discord last sent it: what a change to the
     /// status, custom status or game sharing starts from.
     status_settings: Option<Arc<[u8]>>,
+    /// Per-server privacy restrictions from `PreloadedUserSettings.privacy`.
+    privacy: Arc<settings::PrivacySettings>,
     /// Whether Discord lets the account see age-restricted content, and
     /// whether its settings offer age-restricted commands in DMs.
     nsfw_allowed: bool,
@@ -220,6 +241,21 @@ fn premium_type(user: &Value) -> u8 {
         .unwrap_or_default()
 }
 
+#[derive(Default)]
+struct PrivateCall {
+    region: Option<Arc<str>>,
+    /// The region changed since the call began.
+    region_updated: bool,
+    ringing: Vec<String>,
+}
+
+impl PrivateCall {
+    /// The call's region once someone chose one, as Discord's client shows it.
+    fn chosen_region(&self) -> Option<&Arc<str>> {
+        self.region.as_ref().filter(|_| self.region_updated)
+    }
+}
+
 impl Tracker {
     pub(super) fn from_ready(me: String, ready: &Value, names: Arc<RwLock<Names>>) -> Self {
         let mut tracker = Self {
@@ -237,8 +273,11 @@ impl Tracker {
             names,
             voice: HashMap::new(),
             voice_started: Arc::default(),
+            heard: None,
             calls: HashMap::new(),
             my_roles: HashMap::new(),
+            my_pending: HashMap::new(),
+            my_member_flags: HashMap::new(),
             unreads: Unreads::from_ready(ready),
             private: Vec::new(),
             presences: HashMap::new(),
@@ -255,6 +294,7 @@ impl Tracker {
             // As in Discord's apps, until the settings say otherwise.
             show_game: true,
             status_settings: None,
+            privacy: Arc::default(),
             playing: None,
             here: Vec::new(),
             elsewhere: Vec::new(),
@@ -284,6 +324,7 @@ impl Tracker {
             tracker.put_private(channel);
         }
         tracker.learn_members(&ready["guilds"], &ready["merged_members"]);
+        tracker.guild_voice_states(&Event::Ready, &ready["guilds"]);
         tracker
     }
 
@@ -410,14 +451,7 @@ impl Tracker {
                         self.presence(user, presence);
                     }
                 }
-                for guild in data["guilds"].as_array().into_iter().flatten() {
-                    let Some(id) = guild["id"].as_str() else {
-                        continue;
-                    };
-                    for state in guild["voice_states"].as_array().into_iter().flatten() {
-                        self.voice_state(id, state);
-                    }
-                }
+                self.guild_voice_states(event, &data["guilds"]);
                 self.learn_members(&data["guilds"], &data["merged_members"]);
                 true
             }
@@ -425,10 +459,10 @@ impl Tracker {
                 match data["guild_id"].as_str() {
                     Some(guild) => {
                         self.learn_member(guild, &data["member"]);
-                        self.voice_state(guild, data);
+                        self.voice_state(guild, data, event);
                     }
                     // In a DM or group DM call.
-                    None => self.voice_state(PRIVATE, data),
+                    None => self.voice_state(PRIVATE, data, event),
                 }
                 true
             }
@@ -438,15 +472,26 @@ impl Tracker {
                 let Some(channel) = data["channel_id"].as_str() else {
                     return false;
                 };
-                let ringing = data["ringing"]
+                let known = self.calls.contains_key(channel);
+                let call = self.calls.entry(channel.to_owned()).or_default();
+                // Discord's client names the region only once someone has
+                // changed it during the call; until then it is Automatic.
+                let region = match data.get("region") {
+                    Some(region) => region.as_str().map(Arc::from),
+                    None => call.region.clone(),
+                };
+                call.region_updated = matches!(event, Event::CallUpdate)
+                    && known
+                    && (call.region_updated || call.region != region);
+                call.region = region;
+                call.ringing = data["ringing"]
                     .as_array()
                     .into_iter()
                     .flatten()
                     .filter_map(|user| user.as_str().map(str::to_owned))
                     .collect();
-                self.calls.insert(channel.to_owned(), ringing);
                 for state in data["voice_states"].as_array().into_iter().flatten() {
-                    self.voice_state(PRIVATE, state);
+                    self.voice_state(PRIVATE, state, event);
                 }
                 true
             }
@@ -455,8 +500,15 @@ impl Tracker {
                     return false;
                 };
                 self.calls.remove(channel);
+                let before = self.voice.len();
                 self.voice
                     .retain(|(guild, _), entry| guild != PRIVATE || entry.channel != channel);
+                tracing::debug!(
+                    target: VOICE_PRESENCE,
+                    channel,
+                    removed = before - self.voice.len(),
+                    "CALL_DELETE"
+                );
                 true
             }
             Event::GuildCreate => {
@@ -470,8 +522,17 @@ impl Tracker {
                     known.unavailable = true;
                     return true;
                 }
-                for state in data["voice_states"].as_array().into_iter().flatten() {
-                    self.voice_state(&server.id, state);
+                let states = data["voice_states"]
+                    .as_array()
+                    .map_or(&[][..], Vec::as_slice);
+                tracing::debug!(
+                    target: VOICE_PRESENCE,
+                    guild = server.id,
+                    states = states.len(),
+                    "GUILD_CREATE"
+                );
+                for state in states {
+                    self.voice_state(&server.id, state, event);
                 }
                 for member in data["members"].as_array().into_iter().flatten() {
                     self.learn_member(&server.id, member);
@@ -669,8 +730,18 @@ impl Tracker {
                     }
                 } else {
                     self.servers.retain(|server| server.id != id);
+                    self.my_roles.remove(id);
+                    self.my_pending.remove(id);
+                    self.my_member_flags.remove(id);
                 }
+                let before = self.voice.len();
                 self.voice.retain(|(guild, _), _| guild != id);
+                tracing::debug!(
+                    target: VOICE_PRESENCE,
+                    guild = id,
+                    removed = before - self.voice.len(),
+                    "GUILD_DELETE"
+                );
                 true
             }
             Event::ChannelCreate | Event::ChannelUpdate | Event::ChannelDelete
@@ -983,23 +1054,41 @@ impl Tracker {
                 for member in members.into_iter().flatten() {
                     self.learn_member(guild, member);
                 }
-                if *event == Event::PassiveUpdateV1 {
-                    self.voice.retain(|(server, _), _| server != guild);
-                }
                 let states = data["voice_states"]
                     .as_array()
-                    .or_else(|| data["updated_voice_states"].as_array());
-                for state in states.into_iter().flatten() {
-                    self.voice_state(guild, state);
-                }
-                for user in data["removed_voice_states"]
+                    .or_else(|| data["updated_voice_states"].as_array())
+                    .map_or(&[][..], Vec::as_slice);
+                let removed = data["removed_voice_states"]
                     .as_array()
-                    .into_iter()
-                    .flatten()
-                {
-                    if let Some(user) = user.as_str() {
-                        self.voice.remove(&(guild.to_owned(), user.to_owned()));
-                    }
+                    .map_or(&[][..], Vec::as_slice);
+                // V1 gives everyone in voice there: anyone else left.
+                let gone: Vec<String> = if *event == Event::PassiveUpdateV1 {
+                    let listed: HashSet<&str> = states
+                        .iter()
+                        .filter_map(|state| state["user_id"].as_str())
+                        .collect();
+                    self.voice
+                        .keys()
+                        .filter(|(server, user)| server == guild && !listed.contains(user.as_str()))
+                        .map(|(_, user)| user.clone())
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                tracing::debug!(
+                    target: VOICE_PRESENCE,
+                    guild,
+                    updated = states.len(),
+                    removed = removed.len() + gone.len(),
+                    "{}",
+                    event.name()
+                );
+                for state in states {
+                    self.voice_state(guild, state, event);
+                }
+                let removed = removed.iter().filter_map(Value::as_str);
+                for user in gone.iter().map(String::as_str).chain(removed) {
+                    self.voice_left(guild, user, event);
                 }
                 true
             }
@@ -1121,7 +1210,29 @@ impl Tracker {
         self.session.is_some() && entry.session.is_some() && entry.session != self.session
     }
 
-    fn voice_state(&mut self, guild: &str, state: &Value) {
+    /// The voice states of each server of READY's or READY_SUPPLEMENTAL's
+    /// `guilds`.
+    fn guild_voice_states(&mut self, event: &Event, guilds: &Value) {
+        for guild in guilds.as_array().into_iter().flatten() {
+            let (Some(id), Some(states)) = (guild["id"].as_str(), guild["voice_states"].as_array())
+            else {
+                continue;
+            };
+            tracing::debug!(
+                target: VOICE_PRESENCE,
+                guild = id,
+                states = states.len(),
+                "{}",
+                event.name()
+            );
+            for state in states {
+                self.voice_state(id, state, event);
+            }
+        }
+    }
+
+    /// Applies a voice state `event` gave, logging who joined, moved or left.
+    fn voice_state(&mut self, guild: &str, state: &Value, event: &Event) {
         let Some(user) = state["user_id"].as_str() else {
             return;
         };
@@ -1129,6 +1240,30 @@ impl Tracker {
         match state["channel_id"].as_str() {
             Some(channel) => {
                 let flag = |name: &str| state[name].as_bool().unwrap_or(false);
+                let was = self.voice.get(&key).map(|entry| entry.channel.as_str());
+                // Only a voice state that comes as they join says when they
+                // did; READY and GUILD_CREATE list those already there.
+                let joined = if was == Some(channel) {
+                    self.voice.get(&key).and_then(|entry| entry.joined)
+                } else if matches!(event, Event::VoiceStateUpdate) {
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .ok()
+                        .map(|now| now.as_secs())
+                } else {
+                    None
+                };
+                if was != Some(channel) {
+                    tracing::debug!(
+                        target: VOICE_PRESENCE,
+                        guild,
+                        channel,
+                        user,
+                        from = event.name(),
+                        "{}",
+                        if was.is_some() { "moved" } else { "joined" }
+                    );
+                }
                 self.voice.insert(
                     key,
                     VoiceEntry {
@@ -1141,13 +1276,35 @@ impl Tracker {
                         server_deafened: flag("deaf"),
                         streaming: flag("self_stream"),
                         video: flag("self_video"),
+                        joined,
                     },
                 );
             }
-            None => {
-                self.voice.remove(&key);
-            }
+            None => self.voice_left(guild, user, event),
         }
+    }
+
+    fn voice_left(&mut self, guild: &str, user: &str, event: &Event) {
+        let left = self.voice.remove(&(guild.to_owned(), user.to_owned()));
+        tracing::debug!(
+            target: VOICE_PRESENCE,
+            guild,
+            channel = left.as_ref().map(|entry| entry.channel.as_str()),
+            user,
+            from = event.name(),
+            "{}",
+            if left.is_some() { "left" } else { "left, not known in voice" }
+        );
+    }
+
+    /// Who the voice server of this account's call says is connected, or
+    /// none once the call ends; returns whether it changed.
+    pub(super) fn hear(&mut self, heard: Option<Heard>) -> bool {
+        if self.heard == heard {
+            return false;
+        }
+        self.heard = heard;
+        true
     }
 
     fn learn_user(&self, user: &Value) {
@@ -1376,6 +1533,11 @@ impl Tracker {
         // Each change to the status settings starts from these, whole.
         if let Some(status) = settings::status_field(encoded) {
             self.status_settings = Some(status.into());
+        }
+        if let Some(privacy) = settings::read_privacy(encoded)
+            && *self.privacy != privacy
+        {
+            self.privacy = Arc::new(privacy);
         }
         let read = settings::read(encoded);
         if let Some(status) = read.status.filter(|status| !status.is_empty()) {
@@ -1826,10 +1988,11 @@ impl Tracker {
             )
                 .hash(&mut hasher);
         }
-        let ringing = self.calls.get(&private.id);
-        ringing.is_some().hash(&mut hasher);
+        let call = self.calls.get(&private.id);
+        call.is_some().hash(&mut hasher);
+        call.and_then(PrivateCall::chosen_region).hash(&mut hasher);
         (self.unreads.last_message(&private.id) == 0).hash(&mut hasher);
-        for user in ringing.into_iter().flatten() {
+        for user in call.into_iter().flat_map(|call| &call.ringing) {
             (user, names.user_name(user), names.avatar_hash(user)).hash(&mut hasher);
         }
         if private.request {
@@ -1873,17 +2036,16 @@ impl Tracker {
         } else {
             None
         };
-        let call = self.calls.contains_key(&private.id);
+        let call = self.calls.get(&private.id);
         let known = (!private.group)
             .then(|| private.recipients.first())
             .flatten()
             .and_then(|user| self.presences.get(user));
-        let ringing = self
-            .calls
-            .get(&private.id)
+        let ringing = call
             .into_iter()
-            .flatten()
+            .flat_map(|call| &call.ringing)
             .map(|user| VoiceMember {
+                joined: None,
                 user_id: user.clone(),
                 name: name(user).to_owned(),
                 avatar: names.avatar(None, user),
@@ -1949,7 +2111,8 @@ impl Tracker {
             mentions: if private.request { 0 } else { mentions },
             last_read,
             muted,
-            call,
+            call: call.is_some(),
+            call_region: call.and_then(PrivateCall::chosen_region).cloned(),
             ringing,
             presence: if private.group {
                 self.group_online(private).then_some(Presence::Online)
@@ -1971,6 +2134,12 @@ impl Tracker {
             .or_else(|| member["user"]["id"].as_str());
         if user == Some(self.me.as_str()) {
             self.unreads.learn_own_member(guild, member);
+            if let Some(pending) = member["pending"].as_bool() {
+                self.my_pending.insert(guild.to_owned(), pending);
+            }
+            if let Some(flags) = member["flags"].as_u64() {
+                self.my_member_flags.insert(guild.to_owned(), flags);
+            }
         }
         if user == Some(self.me.as_str())
             && let Some(roles) = member["roles"].as_array()
@@ -2056,9 +2225,44 @@ impl Tracker {
                     streaming: entry.streaming,
                     video: entry.video,
                     elsewhere: *user == self.me && self.elsewhere(entry),
+                    joined: entry.joined,
                     style: names.style(server(guild), user),
                     tag: names.server_tag(user).cloned(),
                 });
+        }
+        // Those connected to this account's call whom the gateway's voice
+        // states miss; once it reports them, its state stands.
+        if let Some(heard) = &self.heard {
+            let mut key = (heard.guild.clone(), String::new());
+            for user in &heard.users {
+                key.1.clear();
+                key.1.push_str(user);
+                if self.voice.contains_key(&key) {
+                    continue;
+                }
+                voice
+                    .entry(heard.channel.clone())
+                    .or_default()
+                    .push(VoiceMember {
+                        joined: None,
+                        user_id: user.clone(),
+                        name: names
+                            .name(&heard.guild, user)
+                            .unwrap_or("Discord user")
+                            .to_owned(),
+                        avatar: names.avatar(server(&heard.guild), user),
+                        muted: false,
+                        deafened: false,
+                        server_muted: false,
+                        speaking_blocked: false,
+                        server_deafened: false,
+                        streaming: false,
+                        video: false,
+                        elsewhere: false,
+                        style: names.style(server(&heard.guild), user),
+                        tag: names.server_tag(user).cloned(),
+                    });
+            }
         }
         for members in voice.values_mut() {
             members.sort_by(|a, b| {
@@ -2077,6 +2281,21 @@ impl Tracker {
         let now = now_ms();
         for server in &self.servers {
             let roles = self.my_roles.get(&server.id).map_or(&[][..], Vec::as_slice);
+            let owner = server.owner_id.as_deref() == Some(self.me.as_str());
+            let member_flags = self.my_member_flags.get(&server.id).copied();
+            let bypass = member_flags
+                .is_some_and(|flags| flags & crate::onboarding::BYPASSES_VERIFICATION != 0);
+            let pending =
+                !owner && !bypass && self.my_pending.get(&server.id).copied().unwrap_or(false);
+            // Discord's client takes a member back to onboarding only once
+            // it started (`STARTED_ONBOARDING`) and didn't finish: one who
+            // joined before the server turned onboarding on has neither.
+            let onboarding_needed = !owner
+                && server.onboarding
+                && member_flags.is_some_and(|flags| {
+                    flags & crate::onboarding::STARTED_ONBOARDING != 0
+                        && flags & crate::onboarding::COMPLETED_ONBOARDING == 0
+                });
             let timeout = names
                 .timed_out_until(&server.id, &self.me)
                 .filter(|until| *until > now);
@@ -2087,10 +2306,12 @@ impl Tracker {
             let last = last.filter(|last| {
                 Arc::ptr_eq(&last.source, server)
                     && last.listed.marks.roles == roles
+                    && last.listed.marks.pending == pending
+                    && last.listed.marks.onboarding_needed == onboarding_needed
                     && last.timeout == timeout
             });
-            // What the account may do stays while the server, its roles
-            // and its timeout do.
+            // What the account may do stays while the server, its roles,
+            // onboarding/verification state, and its timeout do.
             let listed = match last {
                 Some(last) => {
                     let MarkedServer { server, marks } = last.listed;
@@ -2115,7 +2336,15 @@ impl Tracker {
                         }),
                         None => server.clone(),
                     };
-                    let marks = ServerMarks::new(&server, &self.me, roles, &self.unreads, now);
+                    let marks = ServerMarks::new(
+                        &server,
+                        &self.me,
+                        roles,
+                        pending,
+                        onboarding_needed,
+                        &self.unreads,
+                        now,
+                    );
                     MarkedServer {
                         server,
                         marks: Arc::new(marks),
@@ -2169,6 +2398,7 @@ impl Tracker {
                 .filter(|custom| !custom.expired(now_ms())),
             show_game: self.show_game,
             status_settings: self.status_settings.clone(),
+            privacy: self.privacy.clone(),
             soundboard_volume: self.soundboard_volume,
             join_sounds: self.join_sounds.clone(),
             playing: self.playing.clone(),
@@ -2188,6 +2418,134 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    /// The voice server says who is in the call where the gateway's voice
+    /// states miss them; the gateway's state, once it comes, stands.
+    #[test]
+    fn lists_those_the_voice_server_says_are_in_the_call() {
+        let ready = json!({
+            "user": {"id": "1", "username": "me"},
+            "users": [{"id": "2", "username": "ann", "global_name": "Ann", "avatar": "abc"}],
+            "guilds": [{"id": "10", "properties": {"name": "Test"}, "channels": [
+                {"id": "11", "name": "Lounge", "type": 2, "position": 0},
+            ]}],
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        tracker.apply(
+            &Event::VoiceStateUpdate,
+            &json!({"guild_id": "10", "user_id": "1", "channel_id": "11"}),
+        );
+        let heard = |users: &[&str]| {
+            Some(Heard {
+                guild: "10".into(),
+                channel: "11".into(),
+                users: users.iter().map(|user| (*user).to_owned()).collect(),
+            })
+        };
+        assert!(tracker.hear(heard(&["1", "2", "3"])));
+        assert!(!tracker.hear(heard(&["1", "2", "3"])), "nothing changed");
+        let in_lounge = |tracker: &mut Tracker| {
+            tracker.snapshot().voice["11"]
+                .iter()
+                .map(|member| (member.user_id.clone(), member.name.clone(), member.muted))
+                .collect::<Vec<_>>()
+        };
+        // Ann by the name Yapfast knows; someone unknown as Discord user.
+        assert_eq!(
+            in_lounge(&mut tracker),
+            [
+                ("2".into(), "Ann".into(), false),
+                ("3".into(), "Discord user".into(), false),
+                ("1".into(), "me".into(), false),
+            ]
+        );
+        // The gateway reports Ann muted: hers is the state shown, once.
+        tracker.apply(
+            &Event::VoiceStateUpdate,
+            &json!({"guild_id": "10", "user_id": "2", "channel_id": "11", "self_mute": true}),
+        );
+        let lounge = in_lounge(&mut tracker);
+        assert_eq!(lounge.len(), 3);
+        assert!(lounge.contains(&("2".into(), "Ann".into(), true)));
+        // The voice server says someone left (op 13), and then the call ends.
+        tracker.hear(heard(&["1", "2"]));
+        assert!(!in_lounge(&mut tracker).iter().any(|(user, ..)| user == "3"));
+        tracker.hear(None);
+        tracker.apply(
+            &Event::VoiceStateUpdate,
+            &json!({"guild_id": "10", "user_id": "1", "channel_id": null}),
+        );
+        assert_eq!(in_lounge(&mut tracker), [("2".into(), "Ann".into(), true)]);
+    }
+
+    /// A voice state that comes as someone joins says when they did; one
+    /// listing those already there doesn't, and a change in place keeps it.
+    #[test]
+    fn knows_when_someone_joined_voice_only_as_it_happens() {
+        let mut tracker = Tracker::from_ready("1".into(), &json!({}), Default::default());
+        let joined = |tracker: &mut Tracker, user: &str| {
+            tracker
+                .snapshot()
+                .voice
+                .values()
+                .flatten()
+                .find(|member| member.user_id == user)
+                .map(|member| member.joined)
+        };
+        tracker.apply(
+            &Event::PassiveUpdateV1,
+            &json!({"guild_id": "10", "voice_states": [{"user_id": "2", "channel_id": "11"}]}),
+        );
+        assert_eq!(joined(&mut tracker, "2"), Some(None));
+        tracker.apply(
+            &Event::VoiceStateUpdate,
+            &json!({"guild_id": "10", "user_id": "3", "channel_id": "11"}),
+        );
+        let at = joined(&mut tracker, "3")
+            .flatten()
+            .expect("when they joined");
+        tracker.apply(
+            &Event::VoiceStateUpdate,
+            &json!({"guild_id": "10", "user_id": "3", "channel_id": "11", "self_mute": true}),
+        );
+        assert_eq!(joined(&mut tracker, "3"), Some(Some(at)), "muting keeps it");
+    }
+
+    /// PASSIVE_UPDATE_V1 lists everyone in voice in a server; V2 says who
+    /// changed and who left.
+    #[test]
+    fn follows_passive_updates() {
+        let mut tracker = Tracker::from_ready("1".into(), &json!({}), Default::default());
+        let users = |tracker: &mut Tracker| {
+            let mut users: Vec<_> = tracker
+                .snapshot()
+                .voice
+                .values()
+                .flatten()
+                .map(|member| member.user_id.clone())
+                .collect();
+            users.sort();
+            users
+        };
+        tracker.apply(
+            &Event::PassiveUpdateV1,
+            &json!({"guild_id": "10", "voice_states": [
+                {"user_id": "2", "channel_id": "11"}, {"user_id": "3", "channel_id": "11"},
+            ]}),
+        );
+        assert_eq!(users(&mut tracker), ["2", "3"]);
+        tracker.apply(
+            &Event::PassiveUpdateV1,
+            &json!({"guild_id": "10", "voice_states": [{"user_id": "3", "channel_id": "11"}]}),
+        );
+        assert_eq!(users(&mut tracker), ["3"]);
+        tracker.apply(
+            &Event::PassiveUpdateV2,
+            &json!({"guild_id": "10", "updated_voice_states": [{"user_id": "4", "channel_id": "11"}],
+                "removed_voice_states": ["3"]}),
+        );
+        assert_eq!(users(&mut tracker), ["4"]);
+    }
 
     /// Voice states carry no name style or tag: people in voice take
     /// theirs from what the member list learned, a server's own style
@@ -2481,6 +2839,63 @@ mod tests {
     }
 
     #[test]
+    fn tracks_onboarding_and_pending_verification_through_member_updates() {
+        let ready = json!({
+            "user": {"id": "1", "username": "me"},
+            "guilds": [{
+                "id": "10",
+                "owner_id": "99",
+                "properties": {
+                    "name": "Community",
+                    "features": ["COMMUNITY", "GUILD_ONBOARDING", "GUILD_ONBOARDING_HAS_PROMPTS", "MEMBER_VERIFICATION_GATE_ENABLED"]
+                }
+            }],
+            "merged_members": [[{
+                "user_id": "1",
+                "roles": [],
+                "pending": true,
+                "flags": crate::onboarding::STARTED_ONBOARDING
+            }]]
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        let first = tracker.snapshot();
+        assert!(first.servers[0].marks.pending);
+        assert!(first.servers[0].marks.onboarding_needed);
+
+        tracker.apply(
+            &Event::GuildMemberUpdate,
+            &json!({
+                "guild_id": "10",
+                "user": {"id": "1"},
+                "roles": ["20"],
+                "pending": false,
+                "flags": crate::onboarding::COMPLETED_ONBOARDING
+            }),
+        );
+        let updated = tracker.snapshot();
+        assert!(!updated.servers[0].marks.pending);
+        assert!(!updated.servers[0].marks.onboarding_needed);
+    }
+
+    #[test]
+    fn a_member_from_before_onboarding_is_not_sent_to_it() {
+        let ready = json!({
+            "user": {"id": "1", "username": "me"},
+            "guilds": [{
+                "id": "10",
+                "owner_id": "99",
+                "properties": {
+                    "name": "Community",
+                    "features": ["COMMUNITY", "GUILD_ONBOARDING", "GUILD_ONBOARDING_HAS_PROMPTS"]
+                }
+            }],
+            "merged_members": [[{"user_id": "1", "roles": [], "flags": 0}]]
+        });
+        let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
+        assert!(!tracker.snapshot().servers[0].marks.onboarding_needed);
+    }
+
+    #[test]
     fn tells_a_server_mute_from_ones_own() {
         let ready = json!({"user": {"id": "1", "username": "me"}});
         let mut tracker = Tracker::from_ready("1".into(), &ready, Default::default());
@@ -2579,6 +2994,8 @@ mod tests {
             .map(|person| (person.user_id.as_str(), person.name.as_str()))
             .collect();
         assert_eq!(ringing, [("1", "me")]);
+        // Automatic until someone changes the region, as Discord's client shows it.
+        assert!(snapshot.conversations[0].call_region.is_none());
 
         // Answering: this account joins, without a server, and stops ringing.
         tracker.apply(
@@ -2594,9 +3011,21 @@ mod tests {
         let snapshot = tracker.snapshot();
         assert_eq!(snapshot.voice["20"].len(), 2);
         assert!(snapshot.conversations[0].ringing.is_empty());
+        assert!(snapshot.conversations[0].call_region.is_none());
+
+        tracker.apply(
+            &Event::CallUpdate,
+            &json!({"channel_id": "20", "message_id": "30", "region": "us-east", "ringing": []}),
+        );
+        assert_eq!(
+            tracker.snapshot().conversations[0].call_region.as_deref(),
+            Some("us-east")
+        );
 
         tracker.apply(&Event::CallDelete, &json!({"channel_id": "20"}));
-        assert!(tracker.snapshot().voice.is_empty());
+        let snapshot = tracker.snapshot();
+        assert!(snapshot.voice.is_empty());
+        assert!(snapshot.conversations[0].call_region.is_none());
     }
 
     #[test]

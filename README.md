@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="packaging/icon.svg" width="96" height="96" alt="">
+  <img src="assets/icons/app/icon.svg" width="96" height="96" alt="">
 </p>
 
 <h1 align="center">Yapfast</h1>
@@ -29,7 +29,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/yapfast.png" alt="Yapfast showing a group DM, with the server list on the left, the conversation in the middle and its members on the right"><br>
+  <img src="assets/images/yapfast.png" alt="Yapfast showing a group DM, with the server list on the left, the conversation in the middle and its members on the right"><br>
   <sub>A test account on a fake Discord server. Nobody in there said any of this, or endorses Yapfast (sadly).</sub>
 </p>
 
@@ -100,7 +100,7 @@ My favorite part :p Your favorites live on disk as 40 KB clips, so they're
 there the moment it opens, and you're done sitting there cringing while the
 GOATed GIF loads.
 
-<img src="docs/images/features/gif-picker.webp" alt="The GIF picker opening on its favorites over #general, and one of them sent to the channel.">
+<img src="assets/images/features/gif-picker.webp" alt="The GIF picker opening on its favorites over #general, and one of them sent to the channel.">
 
 ### Voice, cameras and Go Live
 
@@ -117,7 +117,7 @@ whose camera is on.
 The noise suppression could be better, though. Know an open source one that
 does a better job? PLEASE tell me.
 
-<img src="docs/images/features/voice.webp" alt="A voice channel of seven people, two with their cameras on. One person's stream opens large, then the grid comes back.">
+<img src="assets/images/features/voice.webp" alt="A voice channel of seven people, two with their cameras on. One person's stream opens large, then the grid comes back.">
 
 ### Forums and polls
 
@@ -125,19 +125,21 @@ Browse a forum's posts as cards, with their tags, first message, top reaction
 and thumbnail, search them, post in them, and read one beside the forum. Vote
 in polls, watch the votes come in, make your own and end them early.
 
-<img src="docs/images/features/forum.webp" alt="A help forum's posts as cards; one opens beside the list with its replies, then closes.">
+<img src="assets/images/features/forum.webp" alt="A help forum's posts as cards; one opens beside the list with its replies, then closes.">
 
 <p align="center">
-  <img src="docs/images/features/poll.webp" width="640" alt="A movie night poll: an answer is picked and voted for, and the results fill in.">
+  <img src="assets/images/features/poll.webp" width="640" alt="A movie night poll: an answer is picked and voted for, and the results fill in.">
 </p>
 
 ### Themes
 
-Ten of them, Catppuccin and Tokyo Night among them, and Bonfire, which is
-Discord's own colors. Or make your own in the editor, and watch the window
-change as you type each color.
+Twenty-one of them, Catppuccin, Solarized and Tokyo Night among them, and
+Bonfire, which is Discord's own colors. **Settings → Themes** installs more
+from the [themes catalog](https://github.com/yapfast/themes) or a GitHub link,
+or make your own in the theme creator and watch the window change as you type
+each color.
 
-<img src="docs/images/features/themes.webp" alt="The same channel in each of the ten built-in themes, one after another.">
+<img src="assets/images/features/themes.webp" alt="The same channel in ten of the built-in themes, one after another.">
 
 ### Games on your profile
 
@@ -156,7 +158,7 @@ Yapfast open, from any player, as Discord's own "Display Spotify as your status"
 setting says. See [Spotify](docs/discord/people.md#listening-to-spotify).
 
 <p align="center">
-  <img src="docs/images/features/playing.webp" width="260" alt="A profile card saying Playing Deadlock, with the game's icon.">
+  <img src="assets/images/features/playing.webp" width="260" alt="A profile card saying Playing Deadlock, with the game's icon.">
 </p>
 
 ### Running a server
@@ -167,11 +169,12 @@ Make and edit channels and categories, invite people, hand out roles, change
 nicknames, time out, kick and ban. In voice, server mute, deafen and move people
 to another channel, from their menu or by dragging them there. Edit your server
 profile, and leave. Join a server by invite, from the + under your servers or a
-link in chat, and open a scheduled event from its link to mark yourself
+link in chat: the invite opens in Discord in your browser for now, and Yapfast
+takes over once you're in, with the server's onboarding and rules. Open a scheduled event from its link to mark yourself
 interested. Folders show up as they do in Discord.
 
 <p align="center">
-  <img src="docs/images/features/server-settings.webp" width="640" alt="Server Settings on a role's Display page: its name, a gold color picked, and its icon.">
+  <img src="assets/images/features/server-settings.webp" width="640" alt="Server Settings on a role's Display page: its name, a gold color picked, and its icon.">
 </p>
 
 ### Everything else
@@ -212,8 +215,6 @@ interested. Folders show up as they do in Discord.
 
 - Activities.
 - Making and changing server folders.
-- A server's form for new members, such as its rules, when you join. Yapfast
-  sends you to Discord in your browser to fill it in.
 - Captchas, sort of. If Discord asks for one while you link or join a server,
   Yapfast opens it in your browser, but I haven't hit one against real
   Discord yet, so who knows..
@@ -283,7 +284,8 @@ Don't want to take my word for it? Fair, the code's all right here.
    Scan QR Code**, and point the camera at it.
 
 Rather skip the installer? The release has a portable ZIP too: extract it and
-double-click `yapfast.exe`.
+double-click `yapfast.exe`. On an ARM64 PC, such as a Snapdragon laptop, the
+portable ZIP for ARM64 is in the nightly builds for now; releases are x64 only.
 
 Yapfast starts with Windows and waits in the tray, so messages and calls still
 reach you. Untick that in the installer, or turn it off later in **Settings →
@@ -295,10 +297,11 @@ It runs great on both X11 and Wayland, screen sharing too (Hyprland here).
 Every release has two packages, on the
 [latest release](https://github.com/yapfast/yapfast/releases/latest):
 
-- **AppImage**, `Yapfast-…-x86_64.AppImage`, for any distro with glibc 2.39 or
-  newer, like Ubuntu 24.04, Fedora 40 or Debian 13. Make it executable
+- **AppImage**, `Yapfast-…-x86_64.AppImage`, for any distro with glibc 2.39
+  or newer, like Ubuntu 24.04, Fedora 40 or Debian 13. Make it executable
   (`chmod +x`, or "Allow executing" in its properties) and run it. It adds
   itself to your app menu, and uses your own graphics driver, Mesa or NVIDIA.
+  The aarch64 AppImage, for ARM64, is in the nightly builds for now.
 - **Arch package**, `yapfast-…-x86_64.pkg.tar.zst`. Install it with
   `sudo pacman -U` and the file or its link. Rather build it yourself? The
   [PKGBUILD](packaging/arch/PKGBUILD) builds the release's tag from source.
@@ -345,8 +348,9 @@ yourself? Every now and then I put out a nightly build of the Discord-only app.
 They're on the [releases page](https://github.com/yapfast/yapfast/releases),
 marked **Pre-release**, newest first, each with a list of what changed:
 
-- **Windows:** the portable ZIP. Extract it and double-click `yapfast.exe`.
-- **Linux:** the AppImage. `chmod +x` it and run it.
+- **Windows:** the installer, or the portable ZIP for x64 or ARM64. Extract
+  the ZIP and double-click `yapfast.exe`.
+- **Linux:** the AppImage for x86_64 or aarch64. `chmod +x` it and run it.
 - **Arch Linux:** the `.pkg.tar.zst`. Install it with `sudo pacman -U` and the
   file or its link.
 
@@ -415,7 +419,7 @@ Serein draws with wgpu, which costs more memory before you've opened a single
 channel. Yapfast draws with iced, on the processor by default (WAY lighter) or
 the GPU if you ask. It also does Matrix (from source, for now), DeepFilterNet
 noise suppression on top of RNNoise, voice gates, and the cached GIF picker.
-It's still missing a few things, like media channels and activities.
+It's still missing a few things, like activities and making server folders.
 
 </details>
 
@@ -461,6 +465,8 @@ nix develop path:./nix --command cargo run --locked --profile fast --features ma
 
 # Windows installer and ZIP, cross-built from Linux, into target/dist
 nix develop path:./nix#windows --command scripts/build-windows
+# The ARM64 ZIP, the same way
+nix develop path:./nix#windows-arm64 --command scripts/build-windows
 
 # Format, lint and test everything
 scripts/check --fast
@@ -473,7 +479,7 @@ on each system and for running against the fake Discord server.
 ### Without Nix
 
 On Linux, `cargo run --locked` works without Nix too, with rustup, which
-installs Rust 1.100 from `rust-toolchain.toml`, and the tools and libraries
+installs Rust 1.100.1 from `rust-toolchain.toml`, and the tools and libraries
 the Arch package builds with, in `packaging/arch/PKGBUILD`. Cargo downloads
 the same libwebrtc archive the Nix shell pins.
 

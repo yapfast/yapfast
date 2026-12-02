@@ -166,7 +166,11 @@ const INSERTION_LINE: f32 = 2.0;
 const ABOVE: f32 = (GAP + INSERTION_LINE) / 2.0;
 /// Room below the tile for its badge.
 const BELOW: f32 = 4.0;
-const LIST_TOP: f32 = TILE + 2.0 * GAP + 1.0;
+/// The room over the home tile, so it starts a tile's gap under the
+/// window's top or the title bar, as the gaps between the tiles.
+const TOP: f32 = GAP;
+/// Where the servers' list starts: under the home tile and its line.
+const LIST_TOP: f32 = TOP + TILE + 2.0 * GAP + 1.0;
 const DROP_EDGE: f32 = 6.0;
 /// How opaque the dragged tile's face is.
 const DRAGGED: f32 = 0.5;
@@ -723,6 +727,16 @@ pub fn server_initials(name: &str) -> String {
         .flat_map(char::to_uppercase)
         .collect();
     if shown.is_empty() { "?".into() } else { shown }
+}
+
+/// The letters' size on a tile `side` px across, as Discord's server list
+/// sizes a tile's acronym on its 40 px tile by how many letters it has: 18
+/// px for one or two, 16 for three or four, 14 for five, 12 for six and 10
+/// past that.
+fn acronym_size(letters: &str, side: f32) -> f32 {
+    const SIZES: [f32; 7] = [18.0, 18.0, 16.0, 16.0, 14.0, 12.0, 10.0];
+    let count = letters.chars().count().max(1);
+    SIZES[(count - 1).min(SIZES.len() - 1)] * side / TILE
 }
 
 /// A tile's letters: a server's initials, a DM's first letter.
@@ -1342,7 +1356,7 @@ impl<'a> View<'a> {
             }
         });
         let content: Element<'a, Message> = container(items.padding(Padding {
-            top: if tiles.is_some() { inset } else { 0.0 },
+            top: if tiles.is_some() { inset } else { TOP },
             bottom: 12.0_f32.max(inset),
             ..Padding::ZERO
         }))
@@ -2183,7 +2197,7 @@ impl<'a> View<'a> {
             return crate::theme_art::card_ground(
                 container(
                     text(tile_initials(item))
-                        .size(16)
+                        .size(acronym_size(&tile_initials(item), width.min(height)))
                         .font(theme.font("body", MEDIUM))
                         .color(ink),
                 )
@@ -2214,7 +2228,7 @@ impl<'a> View<'a> {
             };
             let face = container(
                 text(tile_initials(item))
-                    .size(16)
+                    .size(acronym_size(&tile_initials(item), width.min(height)))
                     .font(font)
                     .color(crate::style::faded(ink, opacity)),
             )
@@ -2234,7 +2248,9 @@ impl<'a> View<'a> {
         } else {
             theme.surface_paint("raised")
         };
-        container(text(tile_initials(item)).size(16).font(font).color(ink))
+        let letters = tile_initials(item);
+        let size = acronym_size(&letters, width.min(height));
+        container(text(letters).size(size).font(font).color(ink))
             .center_x(width)
             .center_y(height)
             .style(move |_| {
@@ -2963,7 +2979,11 @@ impl<'a> View<'a> {
             };
             layers = layers.push(
                 container(crate::theme_effects::slot(
-                    badge,
+                    crate::widgets::motion::pop(
+                        badge,
+                        marks.badge,
+                        !self.cx.layout.reduced_motion(),
+                    ),
                     self.cx,
                     yapfast_core::themes::package::Slot::Mention,
                     Some(theme.rail),
@@ -3185,6 +3205,16 @@ impl<'a> View<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tiles_letters_shrink_as_discords_acronyms_do() {
+        assert_eq!(acronym_size("C", TILE), 18.0);
+        assert_eq!(acronym_size("CC", TILE), 18.0);
+        assert_eq!(acronym_size("C2S", TILE), 16.0);
+        assert_eq!(acronym_size("ABCDE", TILE), 14.0);
+        assert_eq!(acronym_size("ABCDEFGH", TILE), 10.0);
+        assert_eq!(acronym_size("C2S", 2.0 * TILE), 32.0);
+    }
 
     fn item(id: String, kind: Kind) -> RailItem {
         RailItem {

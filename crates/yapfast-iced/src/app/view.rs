@@ -125,12 +125,18 @@ impl App {
                 1.0,
                 self.theme.outline,
             );
-            let rail: Element<'_, Message> = container(rail)
-                .width(crate::rail::resolved_width(
-                    self.themes.package_layout(&self.theme.id),
-                    self.themes.chrome(&self.theme.id),
-                ))
-                .into();
+            let rail = container(rail).width(crate::rail::resolved_width(
+                self.themes.package_layout(&self.theme.id),
+                self.themes.chrome(&self.theme.id),
+            ));
+            let rail: Element<'_, Message> = if self.theme.clear > 0.0 && !paned {
+                let ground = self.theme.rail;
+                rail.height(Length::Fill)
+                    .style(move |_| crate::style::fill(ground))
+                    .into()
+            } else {
+                rail.into()
+            };
             // While the channel list folds, the rail keeps it unrolled as
             // the pointer goes back over it.
             if sidebar_fold.is_some() {
@@ -203,7 +209,7 @@ impl App {
                 sidebar_content,
                 self.theme.outline,
                 layout.outline_width.unwrap_or(1.0),
-                self.theme.radius(12.0),
+                crate::sidebar::corner(&self.theme),
             ),
             _ => sidebar_content,
         };
@@ -339,7 +345,17 @@ impl App {
                 ]
             }
             .height(Length::Fill);
-            column![navigation_body, foot.push(account)].into()
+            let foot = foot.push(account);
+            // See-through, the navigation has no ground of its own (below),
+            // so the foot takes the rail's, as it has while solid.
+            let foot: Element<'_, Message> = if self.theme.clear > 0.0 && !paned {
+                container(foot)
+                    .style(move |_| crate::style::fill(rail))
+                    .into()
+            } else {
+                foot.into()
+            };
+            column![navigation_body, foot].into()
         };
         let navigation_inner = if paned {
             crate::theme_art::pane(navigation_inner, self.ctx(), None)
@@ -409,6 +425,10 @@ impl App {
                 border: iced::Border::default().rounded(radius),
                 ..Default::default()
             }
+        } else if self.theme.clear > 0.0 {
+            // See-through, the rail's ground lies under the rail alone
+            // (below): under the sidebar too, the two would add up.
+            iced::widget::container::Style::default()
         } else {
             crate::style::fill(rail_ground)
         };
@@ -434,6 +454,18 @@ impl App {
         } else {
             stack![navigation, splitter].into()
         };
+        // See-through and frosted, each pane its own sheet of glass, or
+        // the whole window one (below).
+        let see = self.see_through();
+        let (pane_frost, window_frost) = (
+            see.frosted() && see.each_pane,
+            see.frosted() && !see.each_pane,
+        );
+        let navigation: Element<'_, Message> = if pane_frost {
+            crate::see_through::frost(navigation, &see, &self.theme)
+        } else {
+            navigation
+        };
         // The chat's ground, art and glass under the whole conversation,
         // header and member list included, as in the Slint build.
         let conversation = crate::theme_art::outlined(
@@ -451,6 +483,11 @@ impl App {
         );
         let conversation = if paned {
             crate::theme_art::pane(conversation, self.ctx(), None)
+        } else {
+            conversation
+        };
+        let conversation = if pane_frost {
+            crate::see_through::frost(conversation, &see, &self.theme)
         } else {
             conversation
         };
@@ -558,6 +595,11 @@ impl App {
             self.ctx(),
             yapfast_core::themes::package::art::ArtSurface::Window,
         );
+        let base = if window_frost {
+            crate::see_through::frost(base, &see, &self.theme)
+        } else {
+            base
+        };
         // Always a stack, so the window's widget state stays as overlays
         // come and go: the card, the suggestions, the picker, a menu, the
         // modal, each over the last.
@@ -721,6 +763,10 @@ impl App {
                 Layer::LinkDialog,
                 crate::link_dialogs::view(&self.link_dialogs, self.ctx()),
             ),
+            (
+                Layer::Boosts,
+                crate::sidebar::boosts::view(&self.sidebar, self.ctx()),
+            ),
         ] {
             if let Some(dialog) = dialog {
                 layers = layers.push(self.popup(L(layer), dialog));
@@ -753,6 +799,7 @@ impl App {
             .win
             .menu
             .as_ref()
+            .filter(|menu| menu.window.is_none())
             .filter(|_| !crate::window_bar::inbox_shown(self))
             .and_then(|menu| crate::menus::view(menu, self.ctx()))
         {
@@ -892,6 +939,7 @@ impl App {
                 .win
                 .menu
                 .as_ref()
+                .filter(|menu| menu.window.is_none())
                 .and_then(|menu| crate::menus::view(menu, self.ctx()))
             {
                 layers = layers
@@ -907,6 +955,9 @@ impl App {
         }
         if let Some(edges) = crate::window_bar::resize_edges(self) {
             layers = layers.push(edges);
+        }
+        if let Some(fade) = self.theme_fade.view() {
+            layers = layers.push(fade);
         }
         let frame =
             crate::widgets::CtrlWheel::new(layers, zoom_turn, yapfast_core::zoom::Wheel::reset);
@@ -955,7 +1006,12 @@ impl App {
 
     pub fn window_style(&self, _: &iced::Theme) -> iced::theme::Style {
         iced::theme::Style {
-            background_color: self.theme.chat,
+            // See-through, the panes' own grounds are all the window has.
+            background_color: if self.theme.clear > 0.0 {
+                iced::Color::TRANSPARENT
+            } else {
+                self.theme.chat
+            },
             text_color: self.theme.text,
         }
     }
@@ -1104,6 +1160,7 @@ impl App {
     }
 
     pub fn show_theme(&mut self, theme: Theme) {
+        self.theme_fade = Default::default();
         #[cfg(feature = "plugins")]
         {
             // Plugins read the person's own colours (`ui.colors`), never
@@ -1124,6 +1181,12 @@ impl App {
     /// Paints with `theme` from now on, laying out again what was laid out in
     /// the old one's inks.
     pub fn put_theme(&mut self, theme: Theme) {
+        // The desktop shows through its grounds as See-through has it.
+        let see = self
+            .layout
+            .see_through
+            .with_theme(self.themes.window(&theme.id));
+        let theme = theme.see_through(see.clear());
         if theme == self.theme {
             return;
         }

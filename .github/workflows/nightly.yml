@@ -1,5 +1,5 @@
 # A nightly release of main, made on demand: Actions > Nightly > Run workflow.
-# It builds the Linux AppImage and the Windows ZIP as the releases are built, and publishes them as a prerelease of the next minor
+# It builds the Linux and Windows packages and publishes them as a prerelease of the next minor
 # version, such as v0.2.0-nightly.20261020.5. See docs/packaging.md.
 name: Nightly
 
@@ -33,7 +33,17 @@ jobs:
 
   linux:
     needs: version
-    runs-on: ubuntu-26.04
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-26.04
+          - arch: aarch64
+            runner: ubuntu-26.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      RELEASE_ARCH: ${{ matrix.arch }}
     steps:
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
@@ -52,9 +62,13 @@ jobs:
       - run: scripts/build-appimage
       # The AppImage's binary as an Arch package, in an Arch container.
       - run: scripts/package-arch
+        if: matrix.arch == 'x86_64'
+      - name: Smoke-test the AppImage
+        run: |
+          "target/dist/linux/Yapfast-$VERSION-$RELEASE_ARCH.AppImage" --appimage-extract-and-run --smoke-test
       - uses: actions/upload-artifact@v7
         with:
-          name: linux
+          name: linux-${{ matrix.arch }}
           path: |
             target/dist/linux/Yapfast-*
             target/dist/linux/yapfast-*.pkg.tar.zst
@@ -64,6 +78,13 @@ jobs:
   windows:
     needs: version
     runs-on: ubuntu-26.04
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            shell: windows
+          - arch: arm64
+            shell: windows-arm64
     steps:
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
@@ -77,10 +98,10 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.cache/cargo-xwin
-          key: windows-xwin-${{ hashFiles('nix/flake.lock') }}
+          key: windows-xwin-${{ matrix.arch }}-${{ hashFiles('nix/flake.lock') }}
       - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
         with:
-          version: 2.3.0
+          version: 2.4.0
           cache-dir: ${{ runner.temp }}/kache
           max-size: 6GiB
           github-cache: false
@@ -93,12 +114,12 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: kache-nightly-windows-${{ hashFiles('rust-toolchain.toml', 'nix/flake.lock') }}-${{ github.run_id }}
-          restore-keys: kache-nightly-windows-${{ hashFiles('rust-toolchain.toml', 'nix/flake.lock') }}-
+          key: kache-nightly-windows-${{ matrix.arch }}-${{ hashFiles('rust-toolchain.toml', 'nix/flake.lock') }}-${{ github.run_id }}
+          restore-keys: kache-nightly-windows-${{ matrix.arch }}-${{ hashFiles('rust-toolchain.toml', 'nix/flake.lock') }}-
       - run: scripts/set-version "${{ needs.version.outputs.version }}"
       # Wine doesn't start on the runner (kernel32.dll, c0000135), so Inno
       # Setup can't make the installer there.
-      - run: nix develop path:./nix#windows --command scripts/build-windows discord --no-installer
+      - run: nix develop path:./nix#${{ matrix.shell }} --command scripts/build-windows discord --no-installer
       - name: Trim and stop Kache
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         run: |
@@ -115,13 +136,69 @@ jobs:
           key: ${{ steps.restore.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v7
         with:
-          name: windows
+          name: windows-${{ matrix.arch }}
           path: target/dist/discord/Yapfast-*
           if-no-files-found: error
           compression-level: 0
 
+  # Wine doesn't start on the Linux runner, so a Windows one makes the x64
+  # Setup EXE from the x64 ZIP and checks that what it installs starts.
+  windows-installer:
+    needs: [version, windows]
+    runs-on: windows-2025
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.commit }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-x64
+          path: dist
+      - name: Build the x64 Setup EXE
+        run: python scripts/package-windows.py --installer-from-zip "dist/Yapfast-$env:VERSION-windows-x64.zip" --output installer
+      - name: Install and smoke-test the x64 Setup EXE
+        run: |
+          $setup = (Resolve-Path "installer/Yapfast-$env:VERSION-windows-x64-setup.exe").Path
+          $installDir = Join-Path $env:RUNNER_TEMP yapfast-setup
+          $log = Join-Path $env:RUNNER_TEMP yapfast-setup.log
+          $arguments = '/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS="" /DIR="{0}" /LOG="{1}"' -f $installDir, $log
+          $install = Start-Process $setup -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
+          if ($install.ExitCode -ne 0) {
+            Get-Content $log -Tail 100
+            exit $install.ExitCode
+          }
+          $program = Join-Path $installDir yapfast.exe
+          exit (Start-Process $program -ArgumentList '--smoke-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: installer/*-windows-x64-setup.exe
+          if-no-files-found: error
+          compression-level: 0
+
+  # The ARM64 ZIP starts on an ARM64 PC: the only run that build gets before
+  # it is published. The x64 one is the Setup EXE's.
+  windows-arm64-smoke:
+    needs: [version, windows]
+    runs-on: windows-11-arm
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-arm64
+          path: dist
+      - name: Extract and smoke-test the ZIP
+        run: |
+          $name = "Yapfast-$env:VERSION-windows-arm64"
+          Expand-Archive "dist/$name.zip" -DestinationPath $env:RUNNER_TEMP
+          $program = Join-Path $env:RUNNER_TEMP "$name/yapfast.exe"
+          exit (Start-Process $program -ArgumentList '--smoke-test' -Wait -PassThru -WindowStyle Hidden).ExitCode
+
   release:
-    needs: [version, linux, windows]
+    needs: [version, linux, windows, windows-installer, windows-arm64-smoke]
     runs-on: ubuntu-26.04
     # Holds the nightly signing key, and gives it only to runs from main.
     environment: nightly
@@ -149,13 +226,20 @@ jobs:
         run: |
           # A failed request must fail the job, not leave the list empty.
           set -o pipefail
-          # Both jobs zip the commit's source; SOURCE.txt and each BUILD.json
+          # The builds zip the commit's source; SOURCE.txt and each BUILD.json
           # name the one file the release carries.
-          cmp "dist/linux/Yapfast-$VERSION-source.zip" "dist/windows/Yapfast-$VERSION-source.zip"
+          source="Yapfast-$VERSION-source.zip"
+          for build in linux-aarch64 windows-x64 windows-arm64; do
+            cmp "dist/linux-x86_64/$source" "dist/$build/$source"
+          done
           mkdir release
-          mv dist/linux/Yapfast-* dist/linux/yapfast-*.pkg.tar.zst release/
-          mv dist/windows/Yapfast-*-windows-x64* release/
-          (cd release && sha256sum Yapfast-* yapfast-*.pkg.tar.zst > SHA256SUMS.txt)
+          cp "dist/linux-x86_64/$source" dist/linux-x86_64/*.pkg.tar.zst release/
+          for arch in x86_64 aarch64; do
+            cp dist/linux-"$arch"/*.AppImage{,.zsync} release/
+          done
+          cp dist/windows-x64/*-windows-x64.zip dist/windows-arm64/*-windows-arm64.zip release/
+          cp "dist/installer/Yapfast-$VERSION-windows-x64-setup.exe" release/
+          (cd release && sha256sum -- * > SHA256SUMS.txt)
           # The updater installs a nightly only with the nightly key's
           # signature, naming its tag. The key has no password: the secret
           # is what guards it.
@@ -182,6 +266,7 @@ jobs:
               echo "All changes: https://github.com/$GH_REPO/compare/$previous...$COMMIT"
               echo
             fi
+            echo "On Windows, the x64 Setup EXE installs just for you; the portable ZIPs are for x64 and ARM64 PCs. On Linux, pick the AppImage for x86_64 or aarch64."
             echo "AppImage updaters take the AppImage to the latest stable release, not to newer nightlies."
             echo
             echo "On Arch Linux, install the .pkg.tar.zst with \`sudo pacman -U\` and its link."

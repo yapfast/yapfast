@@ -19,6 +19,7 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, tungstenite::Message};
 use crate::{
     dave::{Dave, Out},
     rtp::{Codec, Transport},
+    voice::VOICE_PRESENCE,
     websocket,
 };
 
@@ -266,6 +267,14 @@ async fn discover_waiting(udp: &UdpSocket, ssrc: u32, wait: Duration) -> Result<
     })
 }
 
+/// Before discovery, the packets Settings → Advanced → Network sends, if
+/// it's on ([`crate::net`]); nothing otherwise.
+async fn primed(udp: &UdpSocket) {
+    if let Some(prime) = crate::net::prime_setting() {
+        crate::net::prime(udp, &prime).await;
+    }
+}
+
 /// The address and port in an address discovery answer.
 fn discovered(answer: &[u8]) -> Result<(IpAddr, u16)> {
     let Some(answer) = answer.first_chunk::<74>() else {
@@ -301,6 +310,7 @@ pub(crate) struct Identity {
 /// A connection after its handshake.
 pub(crate) struct Connection {
     pub ws: Socket,
+    _priority: Option<crate::voice_qos::Priority>,
     pub udp: UdpSocket,
     pub transport: Transport,
     pub dave: Dave,
@@ -319,8 +329,14 @@ pub(crate) struct Connection {
 impl Connection {
     /// Identifies, offers `codecs`, and agrees encryption. DAVE starts
     /// knowing `known` are in the call.
-    pub async fn open(identity: &Identity, codecs: Value, known: &[u64]) -> Result<Self> {
+    pub async fn open(
+        identity: &Identity,
+        codecs: Value,
+        known: &[u64],
+        call_media: bool,
+    ) -> Result<Self> {
         let url = gateway_url(&identity.endpoint)?;
+        tracing::debug!(host = url.host_str(), "Discord assigned a voice server");
         let (mut ws, _) = timeout(HANDSHAKE, websocket::connect(url.as_str()))
             .await
             .context("the voice server didn't answer")?
@@ -386,6 +402,7 @@ impl Connection {
 
             let udp = UdpSocket::bind(if ip.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" }).await?;
             udp.connect((ip, port)).await?;
+            primed(&udp).await;
             let (address, port) = discover(&udp, ssrc).await?;
             send_json(
                 &mut ws,
@@ -433,12 +450,14 @@ impl Connection {
             let mut text = data.to_string();
             text.truncate(400);
             tracing::debug!(op, data = %text, "the voice server said while connecting");
+            log_video(*op, data);
             if let Some(user) = announced(*op, data) {
                 dave.recognise(user);
             }
         }
         send_out(&mut ws, dave.start(version)).await?;
         for event in dave_early {
+            log_clients(&event);
             send_out(&mut ws, dave.handle(event)).await?;
         }
         tracing::info!(
@@ -448,8 +467,14 @@ impl Connection {
             group = identity.group,
             "connected to a Discord voice server"
         );
+        let priority = if call_media {
+            crate::voice_qos::apply(&udp)
+        } else {
+            None
+        };
         Ok(Self {
             ws,
+            _priority: priority,
             udp,
             transport,
             dave,
@@ -491,6 +516,7 @@ impl Connection {
                     }
                     Incoming::Json(op, data) => self.early.push((op, data)),
                     Incoming::Dave(event) => {
+                        log_clients(&event);
                         let out = self.dave.handle(event);
                         send_out(&mut ws, out).await?;
                     }
@@ -534,17 +560,49 @@ impl Connection {
     pub async fn handle(&mut self, message: Incoming) -> Result<Option<(u64, Value)>> {
         match message {
             Incoming::Dave(event) => {
+                log_clients(&event);
                 let out = self.dave.handle(event);
                 send_out(&mut self.ws, out).await?;
                 Ok(None)
             }
             Incoming::Json(op, data) => {
+                log_video(op, &data);
                 if let Some(user) = announced(op, &data) {
                     self.dave.recognise(user);
                 }
                 Ok(Some((op, data)))
             }
         }
+    }
+}
+
+/// Logs who the voice server says connected (op 11) or left (op 13).
+fn log_clients(event: &Event) {
+    match event {
+        Event::ClientsConnect(connect) => tracing::debug!(
+            target: VOICE_PRESENCE,
+            users = ?connect.user_ids,
+            "voice server: clients connected (op 11)"
+        ),
+        Event::ClientDisconnect(disconnect) => tracing::debug!(
+            target: VOICE_PRESENCE,
+            user = disconnect.user_id.0,
+            "voice server: client disconnected (op 13)"
+        ),
+        _ => {}
+    }
+}
+
+/// Logs whom a video message (op 12), which comes for everyone in a call,
+/// names.
+fn log_video(op: u64, data: &Value) {
+    if op == 12 {
+        tracing::debug!(
+            target: VOICE_PRESENCE,
+            user = data["user_id"].as_str(),
+            audio_ssrc = data["audio_ssrc"].as_u64(),
+            "voice server: video attributes (op 12)"
+        );
     }
 }
 
@@ -668,6 +726,37 @@ mod tests {
             );
             assert_eq!(*lock(&asks), lost + 1);
         }
+    }
+
+    /// Off, the default, the first packet on the socket is discovery's 74
+    /// bytes, as before; on, Drover's two come first, then the pause.
+    /// One test, as the setting is the process's.
+    #[tokio::test]
+    async fn priming_follows_the_setting() {
+        for on in [false, true] {
+            crate::net::set_prime(on.then(crate::net::Prime::drover));
+            let server = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            let udp = client(server.local_addr().unwrap()).await;
+            let started = std::time::Instant::now();
+            primed(&udp).await;
+            udp.send(&[0u8; 74]).await.unwrap();
+            let mut lengths = Vec::new();
+            let mut packet = [0u8; 1500];
+            loop {
+                let (length, _) = server.recv_from(&mut packet).await.unwrap();
+                lengths.push(length);
+                if length == 74 {
+                    break;
+                }
+            }
+            if on {
+                assert_eq!(lengths, [1, 1, 74]);
+                assert!(started.elapsed() >= crate::net::DROVER_DELAY);
+            } else {
+                assert_eq!(lengths, [74]);
+            }
+        }
+        crate::net::set_prime(None);
     }
 
     #[tokio::test]

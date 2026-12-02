@@ -61,9 +61,10 @@ type DecodeFn = unsafe extern "C" fn(*mut Raw, *const c_uchar, usize, *mut RawPi
 type FreeFn = unsafe extern "C" fn(*mut Raw);
 
 /// The codecs a viewer tells Discord it decodes, most wanted first: AV1
-/// everywhere, H265 only where FFmpeg's HEVC decoder is built in, on Linux
-/// and Windows.
-pub const DECODES: &[Codec] = if cfg!(hevcdec) {
+/// everywhere, H265 only where FFmpeg's HEVC decoder is built in with its
+/// assembly, on Windows and Linux x86-64. aarch64's is built without, which
+/// makes H265 cost several times H264, so it plays only files there.
+pub const DECODES: &[Codec] = if cfg!(all(hevcdec, not(target_arch = "aarch64"))) {
     &[Codec::Av1, Codec::H265, Codec::H264, Codec::Vp8]
 } else {
     &[Codec::Av1, Codec::H264, Codec::Vp8]

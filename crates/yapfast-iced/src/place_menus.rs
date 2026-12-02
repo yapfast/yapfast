@@ -99,7 +99,7 @@ fn place_menu(
         Vec::new()
     };
     let mut group = None;
-    let rows: Vec<MenuRow> = choices
+    let mut rows: Vec<MenuRow> = choices
         .into_iter()
         .filter(|choice| developer || *choice != MenuChoice::CopyId)
         .map(|choice| {
@@ -192,13 +192,17 @@ fn place_menu(
             row
         })
         .collect();
-    // The rows plugins add extend it below, so it stays mutable in a build
-    // with them and is only written here otherwise.
-    #[cfg_attr(
-        not(feature = "plugins"),
-        allow(unused_mut, reason = "a build without the plugin system adds no row")
-    )]
-    let mut rows = rows;
+    if state
+        .servers
+        .iter()
+        .any(|server| server.id == id && server.icon.as_ref().is_some_and(|icon| !icon.is_empty()))
+    {
+        rows.push(MenuRow {
+            icon: Some(Icon::Image),
+            separated: true,
+            ..MenuRow::plain(MenuAct::ViewServerIcon, "View Server Icon")
+        });
+    }
     if folder && !header {
         rows.extend(folder_rows(app, id, &folder_known, twelve));
     }
@@ -302,10 +306,16 @@ fn place_menu(
 /// The header's bell: the open channel's mute and levels, under the
 /// button.
 pub fn open_bell(app: &mut App, at: Point) -> Task<Message> {
-    let core = &app.client.app;
-    let Some(room) = core.state.selected.clone() else {
+    let Some(room) = app.client.app.state.selected.clone() else {
         return Task::none();
     };
+    open_bell_for(app, room, at)
+}
+
+/// A channel's mute and levels at `at`, as the header's bell and the
+/// inbox's Notification Settings open them.
+pub fn open_bell_for(app: &mut App, room: String, at: Point) -> Task<Message> {
+    let core = &app.client.app;
     let Some(settings) = core.notifications(&room) else {
         return Task::none();
     };
@@ -373,6 +383,10 @@ pub fn open_events_menu(app: &mut App, server: &str, at: Point) -> Task<Message>
 
 /// A place's menu row was chosen.
 pub fn choose_place(app: &mut App, place: String, choice: MenuChoice) -> Task<Message> {
+    // The header's server's boosts, which its dialog shows.
+    if choice == MenuChoice::ServerBoost {
+        return crate::sidebar::update(app, crate::sidebar::Event::Boosts(true));
+    }
     let action = match choice {
         MenuChoice::AddFavorite | MenuChoice::RemoveFavorite => Action::FavoriteChannel {
             room: place,
@@ -390,6 +404,7 @@ pub fn choose_place(app: &mut App, place: String, choice: MenuChoice) -> Task<Me
         MenuChoice::CloseDm => Action::CloseDm(place),
         MenuChoice::LeaveGroup => Action::AskLeaveGroup(place),
         MenuChoice::EditServerProfile => Action::EditServerProfile(place),
+        MenuChoice::ServerPrivacy => Action::OpenServerPrivacy(place),
         MenuChoice::ServerSettings => Action::OpenServerSettings(place),
         MenuChoice::EditChannel => Action::OpenChannelSettings(place),
         MenuChoice::Invite => Action::OpenInvite(place),
@@ -949,6 +964,7 @@ pub fn group_of(choice: MenuChoice) -> u8 {
         | MenuChoice::MuteServer
         | MenuChoice::UnmuteServer
         | MenuChoice::ServerNotifications
+        | MenuChoice::ServerPrivacy
         | MenuChoice::MuteFolder
         | MenuChoice::UnmuteFolder
         | MenuChoice::FolderNotifications
@@ -987,6 +1003,8 @@ pub fn group_of(choice: MenuChoice) -> u8 {
         MenuChoice::DeleteChannel | MenuChoice::LeaveServer | MenuChoice::LeaveGroup => 7,
         // A group of its own, as in Discord's menus.
         MenuChoice::AddFavorite | MenuChoice::RemoveFavorite => 11,
+        // Above the rest, as in Discord's server dropdown.
+        MenuChoice::ServerBoost => 12,
         _ => 0,
     }
 }
@@ -1010,6 +1028,7 @@ pub fn icon(choice: MenuChoice) -> Icon {
         C::LeaveGroup | C::LeaveServer | C::LeaveThread => Icon::LogOut,
         C::Apps => Icon::Slash,
         C::ServerSettings => Icon::Settings,
+        C::ServerBoost => Icon::Gem,
         C::Unfriend => Icon::UserMinus,
         C::Ignore | C::Unignore | C::HideMuted | C::RemoveFromChannelList | C::UnfollowCategory => {
             Icon::EyeOff
@@ -1027,7 +1046,7 @@ pub fn icon(choice: MenuChoice) -> Icon {
         C::CopyId => Icon::Id,
         C::Mention => Icon::AtSign,
         C::ServerNickname | C::EditChannel | C::EditServerProfile => Icon::Pencil,
-        C::Roles => Icon::Shield,
+        C::Roles | C::ServerPrivacy => Icon::Shield,
         C::Timeout | C::RemoveTimeout => Icon::Clock,
         C::Kick => Icon::UserX,
         C::Ban => Icon::Gavel,
@@ -1097,6 +1116,7 @@ pub fn label(choice: MenuChoice) -> &'static str {
         MenuChoice::ServerNotifications | MenuChoice::FolderNotifications => {
             "Notification settings"
         }
+        MenuChoice::ServerPrivacy => "Privacy settings",
         MenuChoice::MuteFolder => "Mute folder",
         MenuChoice::UnmuteFolder => "Unmute folder",
         MenuChoice::ShowAllChannels => "Show all channels",
@@ -1119,5 +1139,6 @@ pub fn label(choice: MenuChoice) -> &'static str {
         MenuChoice::LeaveThread => "Leave thread",
         MenuChoice::EditServerProfile => "Edit server profile",
         MenuChoice::ServerSettings => "Server settings",
+        MenuChoice::ServerBoost => "Server Boost",
     }
 }

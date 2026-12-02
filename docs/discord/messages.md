@@ -33,12 +33,15 @@ and years), when the message renders, as messages render once; a tag with
 another style, or a time it can't place, shows as written. The profile
 editor's preview writes its bio's the same way. Custom emoji and
 stickers show as pictures, every attachment shows, images with previews
-scaled by Discord's media proxy, and channels the account can't send in are
-read-only. Reacting follows Add Reactions instead, as in Discord's
+scaled by Discord's media proxy, channels the account can't send in are
+read-only, and attaching files follows Attach Files. Reacting follows Add
+Reactions and Read Message History instead, as in Discord's
 client: a channel the account can't send in, such as an announcement channel,
-still takes reactions, and without Add Reactions it can add to a reaction
-already on a message or take its own back. A timeout, or an archived thread
-it couldn't open again, takes reacting away. A click on a reaction waits for
+still takes reactions, without Add Reactions it can add to a reaction
+already on a message or take its own back, and new custom emoji reactions
+from other servers also follow Use External Emojis. A timeout, missing Read
+Message History, or an archived thread it couldn't open again, takes
+reacting away. A click on a reaction waits for
 the one before it on the same reaction to reach Discord, and the account's own
 reaction counts once however its events arrive, so clicking fast can't push a
 count past the real one. Bots and webhooks have an APP tag after their name. An
@@ -343,7 +346,8 @@ Yapfast is back, rather than showing an error.
   which moving back to it would hold up while playing. MP4, MOV and WebM
   play, with H264, VP8, VP9, AV1 or HEVC pictures in 4:2:0, 4:2:2 or 4:4:4
   at 8 or 10 bits, or 4:2:0 at 12, and AAC, Opus, MP3, Vorbis or FLAC sound.
-  HEVC uses the separate FFmpeg decoder on Windows and Linux x86-64.
+  HEVC uses the separate FFmpeg decoder on Windows, Linux x86-64 and Linux
+  aarch64, where it is built without assembly.
   MP4 and MOV display matrices with quarter turns and reflections are applied
   to the picture and its display size.
   A WebM's transparency shows, at 8 bits: it's a second video, in each block's
@@ -605,6 +609,31 @@ Yapfast is back, rather than showing an error.
   as when another device clears it or it runs out there. Each session shows the status to others itself, so Yapfast sends it with
   opcode 3 once connected, whenever the settings change, and clears it when
   it ends. A custom emoji in a status needs Nitro.
+
+## Unread messages in the inbox
+
+The inbox's Unreads tab lists the rooms Discord's would: a channel with
+unread messages or a mention, a DM only with a mention, nothing muted
+(itself, its category or its server), in Discord's order (DMs, then rooms
+with mentions, rooms notifying for all messages, the rest, and those whose
+notifications are off last, under "Notifications disabled"). For each room
+near its top, and more as it's scrolled (ten at a time, and on by itself
+while fewer than six show), Yapfast asks for its unread messages without
+opening or reading it:
+`GET /channels/{id}/messages?limit=26&after={last read}` (or the newest 26
+for a room never read), keeping the oldest 25 and knowing from the 26th
+that more wait, for "View all unreads". Discord's client asks one room at a
+time, around the read mark (`limit=30&around={last read}`), and keeps those
+after it; asking after it gives the unread ones alone. Nothing of them is
+kept in the channel's history, and none of them acknowledged; they go when
+the tab closes. As in Discord's, a room's messages are asked for once while
+the tab is open: those that come after show the next time it opens. A forum,
+or a room that isn't Discord's, shows its header alone.
+Mark As Read acknowledges the room as its menu does (through the batched
+`POST /read-states/ack-bulk`), Mark All as Read every room listed, and
+Ctrl+Z after Mark As Read marks the room unread from where it was read up
+to, as Mark Unread does (`POST /channels/{id}/messages/{last read}/ack`
+with `manual`).
 
 ## Recent mentions
 
@@ -1062,9 +1091,17 @@ Discord controls turns it on.
 
 A Stickers tab in the same picker, beside GIFs and Emoji, and a sticker button
 of its own between the GIF's and the emoji's. A search field heads it, as
-Discord's client's does: what it holds keeps the stickers whose names hold it,
-and Enter sends the first of them. The collections run down its left —
-Frequently Used, the open server's, then Discord's default packs — and the
+Discord's client's does: what it holds lists the matching stickers alone, the
+best first, and Enter sends the first of them. A sticker matches by its name,
+by its server's or pack's name, and a server's sticker by its tags (its related
+emoji's name), as Discord's search scores them: the whole word, its start, or
+within a name. Discord's client doesn't match a pack sticker's tags. So
+"wumpus" finds Discord's Wumpus packs. The stickers this account may send there
+come first, those that need Nitro after them, as Discord's client splits them.
+The collections run down its left — Favorites with a star, Frequently Used with
+a clock, every server's stickers (the open server's first, the rest in the
+order of the server list, as the emoji picker has them), then Discord's default
+packs, in the order Discord lists them — and the
 grid shows the one the rail chose under the collection's name, in columns of
 96px tiles as Discord's client draws them, 4 of them at the 498px the picker
 opens at. A click sends one. The picker's left edge drags it wider as it does
@@ -1072,12 +1109,24 @@ for the GIFs and the emoji, and the grid takes another 96px column as it goes;
 the width is the same for all three tabs and comes back at the next start
 (`picker_width`).
 
-- Frequently Used lists the 8 stickers this device sent most, by how often it
-  sent them, kept in `layout.json` as the frequent reactions are. Its rail
-  button and its heading carry a clock, Yapfast's own drawing, rather than a
+- Favorites and Frequently Used come from the account's settings, as the
+  emoji's do: `favorite_stickers` (field 3, `sticker_ids`, `fixed64`s) and
+  `sticker_frecency` (field 4, a map from a sticker's id to its
+  `FrecencyItem`) in `FrecencyUserSettings`, read with the favourite GIFs and
+  emoji at the picker's first opening and again when `USER_SETTINGS_PROTO_UPDATE`
+  carries them. Frequently Used ranks the uses as Discord's client does (the
+  same weights as the emoji's) and keeps 20, those whose server or pack is
+  known. A sticker sent counts at once in the same list, and the stickers this
+  device sent, kept in `layout.json`, follow after. Nothing is listed before a
+  sticker is used. A star puts a sticker among `favorite_stickers` and writes
+  only that field back; the account's other clients share it. Past 250 the
+  star is refused with a notice, as Discord's client refuses it. Without a
+  Discord account a star is this device's, and Favorites also lists the
+  stickers this device starred before. The rail
+  buttons carry a star and a clock, Yapfast's own drawing, rather than a
   system emoji.
 - A collection's rail button is its picture, 32px: a server's icon, or a
-  pack's first sticker. A server's heading carries the same icon at 16px
+  pack's cover sticker (`cover_sticker_id`, as Discord's rail has it). A server's heading carries the same icon at 16px
   before its name, which is written as it is named, not in capitals.
 
 - A server's own stickers are the guild object's `stickers`, as READY and

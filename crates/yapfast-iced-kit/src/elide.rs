@@ -166,6 +166,23 @@ impl State {
     }
 }
 
+/// How wide `content` is on one line at `size` in `font`, uncut: for a
+/// row that picks what to show by the room it has.
+pub fn natural_width(content: &str, size: f32, font: Font) -> f32 {
+    Paragraph::with_text(text::Text {
+        content,
+        bounds: Size::new(f32::INFINITY, f32::INFINITY),
+        size: Pixels(size),
+        line_height: LineHeight::default(),
+        font,
+        align_x: text::Alignment::Default,
+        align_y: iced::alignment::Vertical::Top,
+        shaping: Shaping::Advanced,
+        wrapping: Wrapping::None,
+    })
+    .min_width()
+}
+
 /// `content` on one line: what shapes as several lines can't be cut by
 /// glyph, whose ends count from their own line's start.
 fn one_line(content: Cow<'_, str>) -> Cow<'_, str> {

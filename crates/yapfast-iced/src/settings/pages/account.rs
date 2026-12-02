@@ -60,6 +60,10 @@ impl<'a> Page<'a> {
         let state = self.cx.state;
         let account = self.cx.account;
         let linked = self.linked();
+        let avatar = self.cx.face(
+            crate::pictures::Face::new(account.avatar.as_deref(), &account.name, 64.0)
+                .decoration(state.account_decoration.as_deref(), false),
+        );
         // Streamer mode covers who this is, as Discord's Hide Personal
         // Information does.
         let card = form::card(
@@ -67,10 +71,7 @@ impl<'a> Page<'a> {
             self.cx.cover(
                 crate::privacy::Detail::Account,
                 row![
-                    self.cx.face(
-                        crate::pictures::Face::new(account.avatar.as_deref(), &account.name, 64.0)
-                            .decoration(state.account_decoration.as_deref(), false)
-                    ),
+                    account.viewable_avatar(avatar),
                     column![
                         text(account.name.as_str())
                             .size(20)

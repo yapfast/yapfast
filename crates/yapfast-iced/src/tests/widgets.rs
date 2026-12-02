@@ -12,8 +12,8 @@ use iced_test::Simulator;
 use crate::{
     app::Message,
     widgets::{
-        Above, Autoscroll, AutoscrollLook, Below, Corner, CtrlWheel, Drags, Framed, RightPress,
-        Scrub, Spot, Watch,
+        Above, Autoscroll, AutoscrollLook, Below, Corner, CtrlWheel, Drags, Framed, Overhang,
+        RightPress, Scrub, Spot, Watch, Whole,
     },
 };
 
@@ -95,6 +95,71 @@ fn every_wrapper_shows_its_childs_tooltip() {
             "{name}'s child's tooltip"
         );
     }
+}
+
+#[test]
+fn an_overhanging_ring_reaches_as_far_past_its_avatar_on_every_side() {
+    use iced::widget::{Space, stack};
+    let green = Color::from_rgb(0.0, 1.0, 0.0);
+    // A 22 px avatar at 10, 10 and a 28 px ring 3 px up and left of it,
+    // as a speaker's in the voice list.
+    let avatar = container(Space::new())
+        .width(22)
+        .height(22)
+        .style(|_| container::Style {
+            background: Some(Color::from_rgb(1.0, 0.0, 0.0).into()),
+            ..Default::default()
+        });
+    let ring = container(Space::new())
+        .width(28)
+        .height(28)
+        .style(move |_| container::Style {
+            border: iced::Border {
+                color: green,
+                width: 2.0,
+                radius: 0.0.into(),
+            },
+            ..Default::default()
+        });
+    let view = container(stack![avatar, Overhang::new(ring, -3.0, -3.0)]).padding(10);
+    let mut ui = Simulator::with_size(Settings::default(), Size::new(60.0, 60.0), view);
+    let (width, height, pixels) = super::drawn(&mut ui);
+    let green_at = |x: u32, y: u32| {
+        let at = ((y * width + x) * 4) as usize;
+        pixels[at..at + 3] == [0, 255, 0]
+    };
+    let xs: Vec<u32> = (0..width)
+        .filter(|&x| (0..height).any(|y| green_at(x, y)))
+        .collect();
+    let ys: Vec<u32> = (0..height)
+        .filter(|&y| (0..width).any(|x| green_at(x, y)))
+        .collect();
+    // Drawn at twice the size: 7 to 35 px is 14 to 70.
+    assert_eq!((xs[0], xs[xs.len() - 1] + 1), (14, 70), "left to right");
+    assert_eq!((ys[0], ys[ys.len() - 1] + 1), (14, 70), "top to bottom");
+}
+
+#[test]
+fn a_whole_banner_leaves_what_is_under_it_on_the_pixel_grid() {
+    use iced::widget::column;
+    let red = Color::from_rgb(1.0, 0.0, 0.0);
+    // A 14 px line is 18.2 px tall: the banner 32.2 px, unrounded.
+    let banner = container(text("a banner").size(14))
+        .padding(7)
+        .width(200)
+        .style(move |_| container::Style {
+            background: Some(red.into()),
+            ..Default::default()
+        });
+    let view = column![Whole::new(banner), text("below")];
+    let mut ui = Simulator::with_size(Settings::default(), Size::new(200.0, 100.0), view);
+    let below = ui.find("below").expect("the text under it");
+    let top = below.visible_bounds().expect("in view").y;
+    assert_eq!(top, 33.0, "on the next whole pixel");
+    // The banner's own ground fills the sliver it grew by.
+    let (width, _, pixels) = super::drawn(&mut ui);
+    let at = |x: usize, y: usize| &pixels[(y * width as usize + x) * 4..][..3];
+    assert_eq!(at(20, 65), [255, 0, 0], "32.5 px down, the banner's");
 }
 
 #[test]

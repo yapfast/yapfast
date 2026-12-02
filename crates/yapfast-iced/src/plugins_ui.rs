@@ -180,6 +180,7 @@ pub fn rows(
             key: String::new(),
             submenu: Vec::new(),
             side: Vec::new(),
+            shortcut: None,
             click: None,
         });
     }

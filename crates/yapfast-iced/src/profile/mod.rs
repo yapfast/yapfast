@@ -13,7 +13,7 @@ pub(crate) mod activity;
 pub mod body;
 mod cosmetic;
 pub mod editor;
-mod full;
+pub(crate) mod full;
 pub mod look;
 pub mod name_style;
 
@@ -93,6 +93,10 @@ pub enum Event {
     /// The full profile, on a tab or the first: from the card, or from the
     /// DM's panel.
     Enlarge(Option<Tab>, bool),
+    /// The full profile's Mutual Friends search changed.
+    FriendSearch(String),
+    /// A mutual tab scrolled: its offset and the height it shows.
+    TabScrolled(f32, f32),
     Close,
     Befriend(String),
     /// What a one-to-one DM's opening does about its person, by their id.
@@ -200,6 +204,11 @@ pub struct Profiles {
     pub field: String,
     pub note: String,
     note_of: String,
+    /// What the full profile's Mutual Friends tab is searched for.
+    pub friend_search: String,
+    /// How far a mutual tab is scrolled and how tall it shows: only the
+    /// rows there ask for their pictures.
+    pub tab_scroll: (f32, f32),
     pub pointed: bool,
     pub panel_pointed: bool,
     pub bubble: bool,
@@ -214,7 +223,10 @@ pub struct Profiles {
 }
 
 impl Profiles {
-    /// Opens `user`'s card at `at`.
+    /// Opens `user`'s card at `at`, its message box taking the keys, as
+    /// Discord's popout focuses its `Message @name` box as it opens, so
+    /// typing goes there. Their own card and a bot's have no box, and the
+    /// keys go nowhere, as under any card.
     pub fn open_card(&mut self, user: String, at: Point, cx: &mut Cx<'_>) {
         cx.dispatch(Action::ShowProfile {
             user: user.clone(),
@@ -223,6 +235,7 @@ impl Profiles {
         self.card = Some(Card { user, at });
         self.field.clear();
         self.unpoint_card();
+        cx.request(Request::Focus(Focus::Id(MESSAGE_FIELD)));
     }
 
     /// The full profile's tab, once per tab and person: Board, Activity and
@@ -249,6 +262,9 @@ impl Profiles {
             return;
         }
         self.told = Some(told);
+        // Another tab, or another person's, starts with its first rows: a
+        // list short enough to fit is never told it scrolled.
+        self.tab_scroll = (0.0, 0.0);
         let tab = match tab {
             Tab::Activity => ProfileTab::Activity,
             Tab::Board => ProfileTab::Board,
@@ -294,6 +310,8 @@ impl Profiles {
             Event::Enlarge(tab, panel) => {
                 self.save_note(cx);
                 self.tab = tab;
+                self.friend_search.clear();
+                self.tab_scroll = (0.0, 0.0);
                 if panel {
                     let Some(room) = cx.state().selected.clone() else {
                         return Task::none();
@@ -402,6 +420,19 @@ impl Profiles {
                 return self.point_effect(true, pointed, cx.state());
             }
             Event::EffectTick(generation) => return self.effect_tick(generation, cx.state()),
+            Event::FriendSearch(words) => {
+                // The list it leaves starts at its top, and one short
+                // enough to fit is never told it scrolled.
+                self.friend_search = words;
+                self.tab_scroll = (0.0, 0.0);
+                cx.request(Request::Ask);
+                return Task::none();
+            }
+            Event::TabScrolled(offset, height) => {
+                self.tab_scroll = (offset, height);
+                cx.request(Request::Ask);
+                return Task::none();
+            }
             Event::Bubble(pointed) => {
                 self.bubble = pointed;
                 return Task::none();
@@ -447,7 +478,8 @@ pub fn profile_sync(app: &mut App) -> Task<Message> {
         .profile
         .as_ref()
         .and_then(|view| live_of(state, &view.profile.id));
-    app.profiles.shown = make_shown(core, shown, state.profile.as_ref(), shown_live, link);
+    let (made, remade) = make_shown(core, shown, state.profile.as_ref(), shown_live, link);
+    app.profiles.shown = made;
     let live = panel_view
         .and(state.selected_room())
         .map(|room| look::Live {
@@ -455,7 +487,7 @@ pub fn profile_sync(app: &mut App) -> Task<Message> {
             activity: room.activity.clone(),
             activities: room.activities.clone(),
         });
-    app.profiles.panel = make_shown(core, panel, panel_view, live, link);
+    app.profiles.panel = make_shown(core, panel, panel_view, live, link).0;
     {
         let mut cx = crate::ctx::cx!(app);
         editor::follow(&mut app.profiles.editor, &mut cx);
@@ -478,7 +510,53 @@ pub fn profile_sync(app: &mut App) -> Task<Message> {
     }
     let mut cx = crate::ctx::cx!(app);
     app.profiles.tell_tab(&mut cx);
-    Task::none()
+    keep_card_keys(app, remade)
+}
+
+/// The card's message box keeps the keys it took as the card opened:
+/// a Discord profile's answer adds rows above it (mutual servers, roles),
+/// and iced gives a widget that moved in the tree new state, unfocused.
+/// So each time the card is made again while it's on top, its box takes
+/// the keys back, its caret left where it is when it still has them.
+fn keep_card_keys(app: &App, remade: bool) -> Task<Message> {
+    let has_box = app
+        .profiles
+        .shown
+        .as_ref()
+        .is_some_and(|shown| !shown.look.view.large && !shown.look.message_hint.is_empty());
+    if !remade
+        || app.profiles.card.is_none()
+        || !has_box
+        || app.layers().next() != Some(crate::app::layers::Layer::Card)
+    {
+        return Task::none();
+    }
+    iced::advanced::widget::operate(HoldFocus(iced::widget::Id::new(MESSAGE_FIELD)))
+}
+
+/// Focuses the field `0` unless it has the keys already, unfocusing the
+/// rest; iced's own focus moves the caret to the end each time.
+struct HoldFocus(iced::widget::Id);
+
+impl<T> iced::advanced::widget::Operation<T> for HoldFocus {
+    fn focusable(
+        &mut self,
+        id: Option<&iced::widget::Id>,
+        _bounds: iced::Rectangle,
+        state: &mut dyn iced::advanced::widget::operation::Focusable,
+    ) {
+        if id == Some(&self.0) {
+            if !state.is_focused() {
+                state.focus();
+            }
+        } else {
+            state.unfocus();
+        }
+    }
+
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<T>)) {
+        operate(self);
+    }
 }
 
 /// The account's own card while its popover shows: made again only
@@ -555,6 +633,24 @@ pub(crate) fn live_of(state: &yapfast_core::application::AppState, id: &str) -> 
         })
 }
 
+/// The rows of a list that show at `(offset, height)`, and ten either side:
+/// the first and how many. Rows are `short` to `tall` px each, so the first
+/// counts by the tallest and the last by the shortest. Before it has
+/// scrolled, the first screenful.
+pub(crate) fn rows_shown((offset, height): (f32, f32), short: f32, tall: f32) -> (usize, usize) {
+    let height = if height > 0.0 { height } else { 900.0 };
+    let offset = offset.max(0.0);
+    let first = ((offset / tall).floor() as usize).saturating_sub(10);
+    let last = ((offset + height) / short).ceil() as usize + 10;
+    (first, last.saturating_sub(first))
+}
+
+/// Whether a mutual friend shows under the Mutual Friends search, already
+/// trimmed and in lower case: all of them without one.
+pub(crate) fn friend_found(search: &str, name: &str) -> bool {
+    search.is_empty() || name.to_lowercase().contains(search)
+}
+
 /// The card's frame: its ground (a theme's gradient, or plain), corners and
 /// outline, and the shadow of one that floats.
 pub(crate) fn frame_style(
@@ -596,8 +692,10 @@ fn make_shown(
     view: Option<&Arc<ProfileView>>,
     live: Option<look::Live>,
     link: u32,
-) -> Option<Shown> {
-    let view = view?;
+) -> (Option<Shown>, bool) {
+    let Some(view) = view else {
+        return (None, false);
+    };
     // The core shares a view while it stays the same.
     let same = |shown: &Shown| {
         Arc::ptr_eq(&shown.look.view, view)
@@ -605,19 +703,20 @@ fn make_shown(
             && shown.look.live == live
     };
     if shown.as_ref().is_some_and(same) {
-        return shown;
+        return (shown, false);
     }
     let look = || {
         let choices = app.person_choices(&view.profile.id);
         Look::new(&app.state, view, live, &choices, link)
     };
-    Some(match shown {
+    let made = match shown {
         Some(mut shown) if shown.look.view.profile.id == view.profile.id => {
             shown.look = look();
             shown
         }
         _ => Shown::new(look()),
-    })
+    };
+    (Some(made), true)
 }
 
 /// The tab the full profile shows.
@@ -888,19 +987,31 @@ pub fn profile_pictures(ctx: crate::ctx::Ctx<'_>) -> Vec<String> {
             continue;
         }
         match profile_tab(ctx, &shown.look) {
+            // Only the rows on screen, and a few either side: a long list
+            // asked for every picture as it opened, and lagged.
             Tab::Friends => {
+                // The rows the search leaves, as the tab lists them.
+                let (first, count) = rows_shown(ctx.profiles.tab_scroll, 40.0, 40.0);
+                let search = ctx.profiles.friend_search.trim().to_lowercase();
                 urls.extend(
                     profile
                         .friends
                         .iter()
+                        .filter(|friend| friend_found(&search, &friend.name))
+                        .skip(first)
+                        .take(count)
                         .filter_map(|friend| friend.avatar.clone()),
                 );
             }
             Tab::Servers => {
+                // A server with a nickname there takes a taller row.
+                let (first, count) = rows_shown(ctx.profiles.tab_scroll, 40.0, 46.0);
                 urls.extend(
                     profile
                         .servers
                         .iter()
+                        .skip(first)
+                        .take(count)
                         .filter_map(|server| server.icon.clone()),
                 );
             }

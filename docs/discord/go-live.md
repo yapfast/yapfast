@@ -351,11 +351,16 @@ encoder follows the stream's target". The voice connection logs the voice server
 with a sender Discord accepts. Messages the stream server sends are logged
 too, except those carrying keys.
 
+On Windows, when a Go Live UDP send returns WSAENOBUFS (10055), the
+stream continues and counts the rejected packet in `send_buffer_drops`
+in the same log. Viewers can still request missing video packets or a
+keyframe through RTCP.
+
 Watching works the same way in reverse. Clicking someone's LIVE badge, or their
 tile in the call, sends op 20 and starts a worker with a watch job, one for
 each stream. The worker
 connects as a viewer, offers AV1, H265, H264 and VP8 for decoding only (H265
-only where it's built, on Linux and Windows), and asks for video with op 15. It
+only where it's built with its assembly, on Windows and Linux x86-64), and asks for video with op 15. It
 learns the streamer's SSRCs and codec from op 12 and op 14, then puts RTP
 packets back in order (`rtp::Reorder`) and together into frames
 (`rtp::Assembler`: VP8 descriptors, H264 single units, STAP-A and FU-A, and

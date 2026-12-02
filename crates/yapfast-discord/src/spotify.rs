@@ -216,7 +216,7 @@ fn show(shown: &watch::Sender<Activity>, next: Activity) {
 
 /// A client of its own, so that Discord's cookies and login never reach Spotify.
 fn http() -> reqwest::Result<Client> {
-    Client::builder()
+    crate::net::with_proxy(Client::builder())
         .user_agent(client::user_agent())
         .connect_timeout(REQUEST_TIMEOUT)
         .timeout(REQUEST_TIMEOUT)
