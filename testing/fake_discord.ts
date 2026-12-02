@@ -3000,12 +3000,40 @@ if (args.folders && !env) {
   settings = Buffer.concat([Buffer.from(settings, "base64"), protoBytes(14, folders)]).toString("base64");
 }
 
-function ready(ws: Socket) {
+function ready(ws: Socket, clientState?: {
+  guild_versions?: Record<string, number>;
+  read_state_version?: number;
+  user_guild_settings_version?: number;
+}) {
   const { user: _, ...alice } = member(users.alice);
   const own = (guild: string) => {
     const { user: _, ...mine } = memberIn(guild, users.alice);
     return mine;
   };
+  const fullGuilds = world ? world.guilds.map(envGuild) : [...(leftServer ? [] : [guild()]), ...fillers];
+  const guildVersions = clientState?.guild_versions ?? {};
+  const guilds = fullGuilds.map((g: any) => {
+    if (typeof g.version === "number" && guildVersions[g.id] === g.version) {
+      return {
+        id: g.id,
+        version: g.version,
+        data_mode: "partial",
+        partial_updates: {},
+        threads: g.threads ?? [],
+        stage_instances: g.stage_instances ?? [],
+        guild_scheduled_events: g.guild_scheduled_events ?? [],
+        activity_instances: g.activity_instances ?? [],
+        member_count: g.member_count,
+        joined_at: g.joined_at,
+        large: g.large ?? false,
+        lazy: g.lazy ?? true,
+        premium_subscription_count: g.premium_subscription_count ?? 0,
+      };
+    }
+    return g;
+  });
+  const partialReadState = clientState?.read_state_version === 1;
+  const partialGuildSettings = clientState?.user_guild_settings_version === 1;
   return {
     v: 9,
     geo_ordered_rtc_regions: voiceRegions.map((region) => region.id),
@@ -3024,27 +3052,31 @@ function ready(ws: Socket) {
     users: (world ? [...userById.values()] : [...Object.values(users), ...Object.values(strangers), ...fillerPeople])
       .filter((user) => user.id !== ALICE)
       .map(wireUser),
-    guilds: world ? world.guilds.map(envGuild) : [...(leftServer ? [] : [guild()]), ...fillers],
+    guilds,
     merged_members: world
       ? world.guilds.map((guild) => [own(guild.id)])
       : [...(leftServer ? [] : [[alice]]), ...fillers.map((filler) => [{ ...alice, roles: [filler.roles[1]!.id, filler.roles[4]!.id] }])],
     read_state: {
-      entries: [...readStates].map(([id, read]) => ({
-        id,
-        last_message_id: read.last,
-        mention_count: read.mentions,
-        last_pin_timestamp: "1970-01-01T00:00:00+00:00",
-        flags: 0,
-      })),
-      partial: false,
+      entries: partialReadState
+        ? []
+        : [...readStates].map(([id, read]) => ({
+            id,
+            last_message_id: read.last,
+            mention_count: read.mentions,
+            last_pin_timestamp: "1970-01-01T00:00:00+00:00",
+            flags: 0,
+          })),
+      partial: partialReadState,
       version: 1,
     },
     user_guild_settings: {
-      entries: [
-        ...(world ? world.guilds.map((guild) => wireGuildSettings(guild.id)) : [wireGuildSettings(GUILD)]),
-        wireGuildSettings("@me"),
-      ],
-      partial: false,
+      entries: partialGuildSettings
+        ? []
+        : [
+            ...(world ? world.guilds.map((guild) => wireGuildSettings(guild.id)) : [wireGuildSettings(GUILD)]),
+            wireGuildSettings("@me"),
+          ],
+      partial: partialGuildSettings,
       version: 1,
     },
     private_channels: [...privates].map(([id, channel]) => wirePrivate(id, channel, "ids")),
@@ -3479,9 +3511,9 @@ function gatewayMessage(ws: Socket, text: string) {
       if (refreshingTo && !ws.data.bea) {
         apiToken = refreshingTo;
         refreshingTo = null;
-        send(ws, 0, { ...ready(ws), auth_token: apiToken }, "READY");
+        send(ws, 0, { ...ready(ws, d.client_state), auth_token: apiToken }, "READY");
       } else {
-        send(ws, 0, ready(ws), "READY");
+        send(ws, 0, ready(ws, d.client_state), "READY");
       }
       send(ws, 0, readySupplemental(), "READY_SUPPLEMENTAL");
       // Calls going on, as Yapfast's capabilities ask.

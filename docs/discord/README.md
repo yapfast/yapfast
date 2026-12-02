@@ -74,6 +74,15 @@ Yapfast follows the rules Discord documents for every client:
   Discord's HELLO and each send give up after 10 seconds, so a dead connection
   fails rather than hangs. Yapfast drops a connection without a close frame,
   because a close with 1000 or 1001 ends the session.
+- **Cached READY state.** Beside the saved account snapshot in
+  `discord-account.json`, Yapfast keeps each server's version from the last
+  READY along with `highest_last_message_id`, `read_state_version`,
+  `user_guild_settings_version`, `api_code_version` and the cached unread and
+  notification state. When identifying with a local cache, it sends those
+  versions in `client_state` (with `user_settings_version: -1` and
+  `private_channels_version: "0"`) and merges `data_mode: "partial"` guilds
+  and partial `read_state` / `user_guild_settings` payloads onto the cached
+  snapshot, keeping READY smaller on restarts and reconnects.
 - **Gateway send limit.** A connection may send 120 commands a minute and is
   closed with 4008 past that. Yapfast holds commands back at 110, so heartbeats
   always fit. The connection runs in a task of its own, so heartbeats go on
@@ -279,15 +288,6 @@ In rough order. The browser covers these until then.
 - A custom status's end while Yapfast is closed, or set from a device whose
   clock is off: Yapfast trusts the time Discord gives.
 - Opening embed pictures from a card in the viewer with their neighbours.
-- A smaller READY. Yapfast identifies with an empty
-  `client_state.guild_versions`, so every connect brings every server in full.
-  Discord's web client, when it has a local cache, sends each server's
-  version from its last READY, with `highest_last_message_id`,
-  `read_state_version`, `user_guild_settings_version`,
-  `user_settings_version`, `private_channels_version` and `api_code_version`,
-  and Discord leaves out what hasn't changed. Yapfast would keep those versions
-  beside its saved snapshot, fill in what READY leaves out from it, and the
-  fake would answer the same way.
 
 ## Mirroring into Matrix
 

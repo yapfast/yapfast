@@ -1055,6 +1055,8 @@ impl Discord {
             snapshot: cached,
             names,
             lists,
+            client_state,
+            unreads: saved_unreads,
         } = cache::load(&token, key);
         let presence = settings::presence(
             if cached.presence.is_empty() {
@@ -1103,6 +1105,8 @@ impl Discord {
                 viewing: None,
                 beside: None,
                 heard: None,
+                client_state,
+                saved_unreads,
             },
         ));
         let kept_commands = commands::Kept::watching(live.subscribe());

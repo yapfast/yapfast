@@ -257,7 +257,18 @@ impl PrivateCall {
 }
 
 impl Tracker {
+    #[cfg(test)]
     pub(super) fn from_ready(me: String, ready: &Value, names: Arc<RwLock<Names>>) -> Self {
+        Self::from_ready_with_cache(me, ready, names, &[], None)
+    }
+
+    pub(super) fn from_ready_with_cache(
+        me: String,
+        ready: &Value,
+        names: Arc<RwLock<Names>>,
+        cached_servers: &[MarkedServer],
+        cached_unreads: Option<&crate::unread::SavedUnreads>,
+    ) -> Self {
         let mut tracker = Self {
             me,
             session: ready["session_id"].as_str().map(str::to_owned),
@@ -266,7 +277,10 @@ impl Tracker {
             email: ready["user"]["email"].is_string(),
             nsfw_allowed: ready["user"]["nsfw_allowed"].as_bool().unwrap_or_default(),
             nsfw_commands_in_dms: false,
-            servers: ready::servers(ready).into_iter().map(Arc::new).collect(),
+            servers: ready::servers_with_cache(ready, cached_servers)
+                .into_iter()
+                .map(Arc::new)
+                .collect(),
             published: HashMap::new(),
             emptied: HashMap::new(),
             kept: Kept::default(),
@@ -278,7 +292,7 @@ impl Tracker {
             my_roles: HashMap::new(),
             my_pending: HashMap::new(),
             my_member_flags: HashMap::new(),
-            unreads: Unreads::from_ready(ready),
+            unreads: Unreads::from_ready_with_cache(ready, cached_unreads),
             private: Vec::new(),
             presences: HashMap::new(),
             friends: Vec::new(),
