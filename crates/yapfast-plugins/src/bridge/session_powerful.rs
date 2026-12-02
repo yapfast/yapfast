@@ -124,9 +124,8 @@ impl Session {
                             .collect()
                     })
                     .unwrap_or_default();
-                if super::more_calls::unlisted_link(&permissions, &urls).is_none() {
-                    return None;
-                }
+                // Every link on a listed host: nothing to ask about.
+                super::more_calls::unlisted_link(&permissions, &urls)?;
                 Capability::NetAny
             }
             call::method::NET_LISTEN => Capability::NetListen,
