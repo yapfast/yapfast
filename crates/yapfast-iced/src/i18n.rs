@@ -32,7 +32,14 @@ const ENGLISH: Language = Language {
     name: "English",
     source: None,
 };
-pub static LANGUAGES: &[Language] = &[ENGLISH];
+pub static LANGUAGES: &[Language] = &[
+    ENGLISH,
+    Language {
+        tag: "ru",
+        name: "Русский",
+        source: Some(include_str!("../../../assets/i18n/ru-RU.po")),
+    },
+];
 
 /// The dropdown's first choice follows the system.
 pub fn choice(preferred: Option<&str>) -> usize {
