@@ -78,7 +78,12 @@ fn hash(data: &[u8]) -> Hash {
 }
 
 fn name(hash: &Hash) -> String {
-    hash.iter().map(|byte| format!("{byte:02x}")).collect()
+    use std::fmt::Write;
+    hash.iter()
+        .fold(String::with_capacity(64), |mut name, byte| {
+            let _ = write!(name, "{byte:02x}");
+            name
+        })
 }
 
 fn named(sound: &str) -> Option<Hash> {

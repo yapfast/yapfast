@@ -154,7 +154,7 @@ pub(super) fn decode(data: &[u8]) -> Result<Option<Vec<i16>>> {
                 // The container, which the block size gives, rather than the
                 // bits said to be valid: 20 or 24 valid bits sit in 3 or 4
                 // bytes.
-                let bytes = if align >= channels && align % channels == 0 {
+                let bytes = if align >= channels && align.is_multiple_of(channels) {
                     align / channels
                 } else {
                     bits.div_ceil(8)
