@@ -335,7 +335,10 @@ marks the packets with DSCP 46. The call continues normally if the OS
 rejects the request. Network equipment decides whether to honor the priority.
 
 Received audio waits in a jitter buffer per speaker (`Speaker` in
-`call_connection.rs`). Playing starts once 60 ms has arrived, and each 20 ms
+`call_connection.rs`). Playing starts with 40 ms when consecutive packets
+arrive close to their RTP cadence, or 60 ms when arrivals are irregular.
+After an irregular arrival, three steady intervals restore the shorter target
+for the next talk spurt. Each 20 ms
 tick of the call's thread decodes one frame from everyone and mixes them
 (`Hearing` in `discord_audio.rs`). A packet that hasn't come yet plays as
 Opus's loss concealment, and the packet itself plays next when it comes, so
@@ -364,8 +367,9 @@ speaker's audio" gives the first such packet's size and Opus TOC byte. After
 an upgrade from transport-only encryption, unencrypted frames pass for 10 s,
 libdave's transition expiry, and all along a pending downgrade.
 
-The 40 ms that waits once playing has started is the cushion against late
-packets. When more than that waited for a whole second, as a sender whose
+The 20 or 40 ms that waits once playing has started is the cushion against
+late packets. Irregular arrivals raise the cushion to 40 ms. When more than
+that waited for a whole second, as a sender whose
 clock runs fast makes it, one frame quieter than -50 dBFS is skipped, and
 any frame once four more wait. The skipped frame fades into the next over
 5 ms so the skip doesn't click. Counting the cushion as surplus, or taking
@@ -411,8 +415,9 @@ ending gives both back. Linux has neither.
 Before it selects the protocol, a connection, a call's or a stream's, learns
 its public address and port with UDP address discovery: a 74-byte ask, which
 the voice server answers with them. A lost packet would otherwise end the
-connection, so it asks again each second while no answer comes, up to five
-times, and takes the first answer it can read, passing over any other packet.
+connection. It first retries after 250 ms, then spaces the remaining
+requests across the five-second window. It makes up to five requests and
+takes the first valid answer.
 After five asks without one, five seconds, the connection fails with "the
 voice server didn't answer address discovery". At the default log level, an
 answer to a later ask logs at info ("address discovery answered on attempt 3
