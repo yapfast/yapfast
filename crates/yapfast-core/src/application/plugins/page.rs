@@ -151,7 +151,9 @@ pub enum Ask {
 impl Ask {
     fn id(&self) -> &str {
         match self {
-            Ask::Install { id } | Ask::Update { id, .. } | Ask::Bulk { id } | Ask::Bring { id } => id,
+            Ask::Install { id } | Ask::Update { id, .. } | Ask::Bulk { id } | Ask::Bring { id } => {
+                id
+            }
         }
     }
 
