@@ -379,6 +379,25 @@ pub struct AddPeople {
     pub error: Option<String>,
 }
 
+/// Editing a Discord group DM's name and icon from the header.
+#[derive(Clone, Debug, Default)]
+pub struct GroupEdit {
+    pub room: String,
+    pub name: String,
+    pub initial_name: String,
+    pub name_edited: bool,
+    /// Pending icon change: `None` keeps current, `Some(None)` removes it,
+    /// `Some(Some(picture))` previews and uploads the chosen image.
+    pub icon: Option<Option<chat::PickedPicture>>,
+    pub reading_icon: bool,
+    pub has_icon: bool,
+    pub saving: bool,
+    pub error: Option<String>,
+}
+
+/// Maximum length of a Discord group DM name, in characters.
+pub const GROUP_NAME_LIMIT: usize = 100;
+
 /// The most people in a Discord group DM, this account included.
 pub const GROUP_LIMIT: usize = 10;
 
@@ -888,6 +907,7 @@ pub struct AppState {
     /// The sticker picker, and Discord's default packs once they came.
     pub stickers: StickerPicker,
     pub add_people: Option<AddPeople>,
+    pub group_edit: Option<GroupEdit>,
     /// The selected Discord channel's topic, once the backend has said it.
     pub topic: Option<Arc<chat::Topic>>,
     /// The image viewer, open over the selected room.
@@ -1122,6 +1142,7 @@ impl AppState {
             || self.confirm_end_poll.is_some()
             || self.reactions.is_some()
             || self.add_people.is_some()
+            || self.group_edit.is_some()
             || self.switch_voice.is_some()
             || self.viewer.is_some()
     }
@@ -2314,6 +2335,13 @@ pub enum Action {
     ChoosePerson(String),
     AddPeople,
     CloseAddPeople,
+    /// Open the editor for the selected Discord group DM's name and icon,
+    /// change its fields, save, or close it.
+    OpenGroupEdit,
+    GroupEditName(String),
+    GroupEditIcon(Option<std::path::PathBuf>),
+    SaveGroupEdit,
+    CloseGroupEdit,
     /// Mute a Discord DM, or unmute it.
     MuteDm {
         room: String,
@@ -4232,6 +4260,23 @@ impl Application {
                 self.state.add_people = None;
                 vec![]
             }
+            Action::OpenGroupEdit => self.open_group_edit(),
+            Action::GroupEditName(name) => {
+                if let Some(edit) = &mut self.state.group_edit
+                    && !edit.saving
+                {
+                    edit.name = name.chars().take(GROUP_NAME_LIMIT).collect();
+                    edit.name_edited = true;
+                    edit.error = None;
+                }
+                vec![]
+            }
+            Action::GroupEditIcon(icon) => self.group_edit_icon(icon),
+            Action::SaveGroupEdit => self.save_group_edit(),
+            Action::CloseGroupEdit => {
+                self.state.group_edit = None;
+                vec![]
+            }
             Action::MuteDm { room, muting } => self.mute_dm(room, muting),
             Action::ChangeNotifications { place, change } => {
                 self.change_notifications(place, change)
@@ -5094,6 +5139,8 @@ impl Application {
                 }
             }
             Event::GroupChanged(result) => self.group_changed(result),
+            Event::GroupIconRead(result) => self.group_icon_read(result),
+            Event::GroupEdited(result) => self.group_edited(result),
             Event::InviteMade { room, result } => {
                 let made = result.is_ok();
                 self.invite_made(room.clone(), result);

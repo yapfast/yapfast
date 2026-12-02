@@ -1745,7 +1745,13 @@ impl OpenChannel {
         let marks = server.map(|server| &*server.marks);
         let server = server.map(|server| &*server.server);
         let (body, mentions) = rendered(discord, server, &message.content);
-        let body = match &message.system {
+        let guild = (self.guild != yapfast_discord::ready::PRIVATE).then_some(self.guild.as_str());
+        let notice = chat_notice(discord, guild, message);
+        let body = match notice
+            .as_ref()
+            .map(|notice| notice.text.as_str())
+            .or(message.system.as_deref())
+        {
             Some(system) => system_body(&author, system),
             None => body,
         };
@@ -1948,7 +1954,7 @@ impl OpenChannel {
             thread: self.thread_link(&snapshot.names, server, message),
             poll: message.poll.as_ref().map(|poll| chat_poll(poll, own)),
             voice: chat_voice(message),
-            notice: chat_notice(message),
+            notice,
         }
     }
 

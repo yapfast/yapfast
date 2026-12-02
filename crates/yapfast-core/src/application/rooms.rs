@@ -1079,6 +1079,7 @@ impl Application {
             self.state.search = None;
         }
         self.state.add_people = None;
+        self.state.group_edit = None;
         self.state.topic = None;
         self.searched.clear();
         // The list of threads goes, as the popout does in Discord's client,

@@ -824,3 +824,40 @@ fn the_filters_dialog_writes_the_box_in_discords_order_and_searches() {
         Some(want)
     );
 }
+
+#[test]
+fn clicking_a_group_dm_header_opens_the_group_editor() {
+    use std::sync::Arc;
+    use yapfast_core::{
+        chat::ChatRoom,
+        network::{Capabilities, Network},
+    };
+    let (mut app, _folder) = preview();
+    change(&mut app, |state| {
+        let mut room = ChatRoom::clone(&state.rooms[0]);
+        room.id = "discord:@me:31".into();
+        room.name = "Weekend plans".into();
+        room.network = Network::Discord;
+        room.direct = true;
+        room.person = None;
+        room.capabilities = Capabilities {
+            group_dms: true,
+            ..Capabilities::default()
+        };
+        state.preview = false;
+        state.account = Some("1".into());
+        state.discord_user = Some("1".into());
+        state.discord_online = true;
+        state.rooms = vec![Arc::new(room)];
+        state.selected = Some("discord:@me:31".into());
+    });
+    assert!(app.header.can_edit_group);
+    interact(&mut app, |ui| {
+        ui.click("Weekend plans").expect("group DM header name");
+    });
+    assert!(app.client.state().group_edit.is_some());
+    assert!(shows(&app, "Edit Group"));
+    assert!(shows(&app, "Change Icon"));
+    escape(&mut app);
+    assert!(app.client.state().group_edit.is_none());
+}
