@@ -151,6 +151,13 @@ fn assert_contained(values: &BTreeMap<String, String>, missing: &[String]) {
         values["compile"], "ok",
         "a plugin didn't compile in the container: {values:?}"
     );
+    // The compile went through wasmtime's cache, which must work in the
+    // container too (vendor/wasmtime-internal-cache): a cold compile per
+    // start costs about 200 ms a plugin.
+    assert_ne!(
+        values["cached"], "0",
+        "the compile cache wrote nothing in the container: {values:?}"
+    );
 }
 
 /// The smallest start in the AppContainer and the job, with the same UI

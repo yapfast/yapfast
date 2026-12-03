@@ -182,6 +182,9 @@ cryoglyph = { path = "vendor/cryoglyph" }
 # cosmic-text with a hook for characters no loaded font has; see
 # vendor/cosmic-text/README.yapfast.md.
 cosmic-text = { path = "vendor/cosmic-text" }
+# wasmtime's compile cache with a fallback for a Windows AppContainer, where
+# canonicalize is refused; see vendor/wasmtime-internal-cache/README.yapfast.md.
+wasmtime-internal-cache = { path = "vendor/wasmtime-internal-cache" }
 
 [profile.dev]
 debug = "line-tables-only"

@@ -842,12 +842,12 @@ fn write_cache_config(directory: &Path) -> std::io::Result<PathBuf> {
     // on a folder it may write, and the cache was off for every tester.
     let directory = std::path::absolute(directory).map_err(step("resolving the folder"))?;
     let entries = directory.join("wasmtime");
-    // wasmtime's cache canonicalizes this folder itself when it compiles, and
-    // fails the compile when it can't: in a Windows AppContainer it can't
-    // (test 10 suspended every plugin that way). Doing the same here first
-    // turns that into a cache that is off, with a line saying why.
+    // wasmtime's cache canonicalizes this folder when it compiles. A Windows
+    // AppContainer is refused that for every folder, so the vendored
+    // wasmtime-internal-cache falls back to a verbatim absolute path there
+    // (vendor/wasmtime-internal-cache/README.yapfast.md). Should the cache
+    // still fail, `compile` retries without it.
     std::fs::create_dir_all(&entries).map_err(step("making the entries folder"))?;
-    std::fs::canonicalize(&entries).map_err(step("resolving the entries folder"))?;
     let config = directory.join(CACHE_CONFIG);
     let toml = format!(
         "[cache]\ndirectory = {}\n",

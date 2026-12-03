@@ -11495,8 +11495,6 @@ dependencies = [
 [[package]]
 name = "wasmtime-internal-cache"
 version = "49.0.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d2a438cdc6de186f61d8c18f87a530ab4fb231516aa39e8fbd89ac9fc608fe04"
 dependencies = [
  "base64 0.22.1",
  "directories-next",
