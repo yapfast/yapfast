@@ -32,7 +32,8 @@ crates, give the version, license, and reason workspace crates cannot be reused.
 
 ## Risks / blockers
 
-<!-- Failing or pending CI, missing evidence, migrations, live checks still needed. -->
+<!-- Failing or pending CI, missing evidence, migrations, live checks still needed.
+A fake Discord run does not prove it works with Discord. -->
 
 ## Screenshots / recordings
 
