@@ -5,7 +5,7 @@
 //! (`voice_connection.rs`).
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     io,
     sync::{
         Arc, Mutex,
@@ -41,6 +41,11 @@ const SILENCE: [u8; 3] = [0xf8, 0xff, 0xfe];
 const SILENT_FRAMES: u8 = 5;
 /// Op 5's flag for a microphone.
 const MICROPHONE: u8 = 1;
+/// The speaking flag of someone talking as a priority speaker: while they
+/// talk, everyone else in the call plays quieter.
+const PRIORITY: u64 = 4;
+/// How loud everyone else plays under a priority speaker, about 10 dB down.
+const DUCKED: f32 = 0.3;
 /// How often UDP carries a keepalive, so a quiet connection stays open
 /// through NAT, as songbird, which ran calls before, sent one.
 const KEEPALIVE: Duration = Duration::from_secs(5);
@@ -417,6 +422,8 @@ struct Media {
     /// Everyone else, by their audio SSRC, and whose each SSRC is.
     speakers: HashMap<u32, Speaker>,
     users: HashMap<u32, u64>,
+    /// Who last said they speak as a priority speaker.
+    priority: HashSet<u64>,
     /// Why each SSRC's audio is being dropped and how many packets have
     /// gone, and whether the microphone was last sent end-to-end encrypted,
     /// as logged.
@@ -563,6 +570,7 @@ impl Media {
             short: 0,
             speakers: HashMap::new(),
             users: HashMap::new(),
+            priority: HashSet::new(),
             dropped: HashMap::new(),
             encrypting: None,
             filming: None,
@@ -580,6 +588,7 @@ impl Media {
         self.connected.reset();
         self.speakers.clear();
         self.users.clear();
+        self.priority.clear();
         self.dropped.clear();
         self.encrypting = None;
         self.camera_stopped = false;
@@ -762,11 +771,16 @@ impl Media {
             12 => &data["audio_ssrc"],
             _ => return,
         };
-        if let (Some(user), Some(ssrc)) = (
-            data["user_id"].as_str().and_then(|id| id.parse().ok()),
-            ssrc.as_u64().filter(|&ssrc| ssrc != 0),
-        ) {
+        let user = data["user_id"].as_str().and_then(|id| id.parse().ok());
+        if let (Some(user), Some(ssrc)) = (user, ssrc.as_u64().filter(|&ssrc| ssrc != 0)) {
             self.users.insert(ssrc as u32, user);
+        }
+        if let (5, Some(user)) = (op, user) {
+            if data["speaking"].as_u64().unwrap_or(0) & PRIORITY != 0 {
+                self.priority.insert(user);
+            } else {
+                self.priority.remove(&user);
+            }
         }
     }
 
@@ -1030,8 +1044,40 @@ impl Media {
             .values_mut()
             .filter_map(|speaker| Some((speaker.user, speaker.next()?)))
             .collect();
-        listener.tick(&voices);
+        match ducked(&voices, &self.priority) {
+            Some(quieter) => {
+                let quieter: Vec<(u64, &[i16])> = quieter
+                    .iter()
+                    .map(|(user, pcm)| (*user, &pcm[..]))
+                    .collect();
+                listener.tick(&quieter);
+            }
+            None => listener.tick(&voices),
+        }
     }
+}
+
+/// `voices` with everyone but the priority speakers played quieter, while
+/// a priority speaker talks; `None` while none does.
+fn ducked(voices: &[(u64, &[i16])], priority: &HashSet<u64>) -> Option<Vec<(u64, Vec<i16>)>> {
+    voices
+        .iter()
+        .any(|(user, _)| priority.contains(user))
+        .then(|| {
+            voices
+                .iter()
+                .map(|&(user, pcm)| {
+                    let pcm = if priority.contains(&user) {
+                        pcm.to_vec()
+                    } else {
+                        pcm.iter()
+                            .map(|&sample| (f32::from(sample) * DUCKED) as i16)
+                            .collect()
+                    };
+                    (user, pcm)
+                })
+                .collect()
+        })
 }
 
 /// One speaker's audio on its way to the mix: packets in order, waiting a
@@ -1640,6 +1686,25 @@ mod tests {
             &json!({"user_id": "9", "audio_ssrc": 0, "video_ssrc": 0}),
         );
         assert_eq!(media.users, HashMap::from([(100, 7), (200, 8)]));
+    }
+
+    /// A priority speaker plays everyone else quieter while they talk, and
+    /// only while their last speaking message said so.
+    #[test]
+    fn a_priority_speaker_plays_everyone_else_quieter() {
+        let (frames, _) = channel::sync_channel(1);
+        let mut media = Media::new(frames, Arc::default(), Arc::default()).unwrap();
+        media.learn(5, &json!({"user_id": "7", "ssrc": 100, "speaking": 1 | 4}));
+        media.learn(5, &json!({"user_id": "8", "ssrc": 200, "speaking": 1}));
+        let voice = [1000_i16; 4];
+        let quieter = ducked(&[(7, &voice[..]), (8, &voice[..])], &media.priority).unwrap();
+        assert_eq!(quieter, [(7, voice.to_vec()), (8, vec![300; 4])]);
+        assert!(
+            ducked(&[(8, &voice[..])], &media.priority).is_none(),
+            "nobody's quieter while the priority speaker is silent"
+        );
+        media.learn(5, &json!({"user_id": "7", "ssrc": 100, "speaking": 1}));
+        assert!(media.priority.is_empty(), "no longer a priority speaker");
     }
 
     /// Plays `seconds` of someone talking without a pause, their packets
