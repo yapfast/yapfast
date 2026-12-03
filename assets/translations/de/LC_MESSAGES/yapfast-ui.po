@@ -1241,7 +1241,7 @@ msgstr "Automatisch"
 
 #: crates/yapfast-iced/src/settings/pages/language_time.rs
 msgid "Auto follows the clock your system's regional settings use."
-msgstr ""
+msgstr "Automatisch folgt der Uhrzeit, die die Regionseinstellungen deines Systems nutzen."
 
 #: crates/yapfast-iced/src/call/details.rs crates/yapfast-iced/src/channel_settings.rs
 msgid "Automatic"
@@ -3649,7 +3649,7 @@ msgstr "Mitglied ausgeschlossen"
 
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Kick Members"
-msgstr ""
+msgstr "Mitglieder kicken"
 
 #: crates/yapfast-core/src/application/server_settings/permissions.rs
 msgid "Kick will remove other members from this server. Kicked members will be able to rejoin if they have another invite. If the server enables Member Requirements, this permission enables the ability to approve or reject members who request to join."
@@ -6049,7 +6049,7 @@ msgstr "Text-zu-Sprache-Nachrichten senden"
 
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "Send TTS Messages"
-msgstr ""
+msgstr "TTS-Nachrichten senden"
 
 #: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
 msgid "Send Voice Messages"
@@ -7285,7 +7285,7 @@ msgstr "Threads"
 
 #: crates/yapfast-iced/src/settings/pages/language_time.rs
 msgid "TIME FORMAT"
-msgstr ""
+msgstr "ZEITFORMAT"
 
 #: crates/yapfast-iced/src/person_menu.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Time out"
@@ -7925,7 +7925,7 @@ msgstr "Serverstatistiken ansehen"
 
 #: crates/yapfast-core/src/application/server_settings/audit_log.rs
 msgid "View Server Subscription Insights"
-msgstr ""
+msgstr "Einblicke in Server-Abonnements anzeigen"
 
 #: crates/yapfast-iced/src/menus.rs
 msgid "View Thread"

@@ -117,7 +117,8 @@ impl Plural {
     }
 }
 
-/// A language Discord offers, and what Yapfast knows of it.
+/// A language Discord offers (or Belarusian, which it doesn't), and what
+/// Yapfast knows of it.
 #[derive(Debug)]
 pub struct Locale {
     /// Discord's code for it, such as `pt-BR`; the folder in `assets/translations/` too.
@@ -168,7 +169,7 @@ macro_rules! locale {
 }
 
 /// How many languages there are.
-const COUNT: usize = 32;
+const COUNT: usize = 33;
 
 /// The languages, in the order the settings page lists them. A language's
 /// place here is what the settings page shows as chosen, not what is saved.
@@ -186,6 +187,15 @@ pub static LOCALES: [Locale; COUNT] = [
         "English (UK)",
         OneOther,
         DayMonthYear
+    ),
+    // Not one of Discord's; offered because it has translations.
+    locale!(
+        "be",
+        "Беларуская",
+        "Belarusian",
+        Slavic,
+        DayMonthYear,
+        translated
     ),
     locale!("bg", "Български", "Bulgarian", OneOther, DayMonthYear),
     locale!("zh-CN", "中文", "Chinese (China)", One, YearMonthDay),
@@ -220,7 +230,7 @@ pub static LOCALES: [Locale; COUNT] = [
     locale!("ko", "한국어", "Korean", One, YearMonthDay),
     locale!("lt", "Lietuvių", "Lithuanian", Lithuanian, YearMonthDay),
     locale!("no", "Norsk", "Norwegian", OneOther, DayMonthYear),
-    locale!("pl", "Polski", "Polish", Polish, DayMonthYear),
+    locale!("pl", "Polski", "Polish", Polish, DayMonthYear, translated),
     locale!(
         "pt-BR",
         "Português (Brasil)",
@@ -229,7 +239,7 @@ pub static LOCALES: [Locale; COUNT] = [
         DayMonthYear
     ),
     locale!("ro", "Română", "Romanian", Romanian, DayMonthYear),
-    locale!("ru", "Русский", "Russian", Slavic, DayMonthYear),
+    locale!("ru", "Русский", "Russian", Slavic, DayMonthYear, translated),
     locale!("es-ES", "Español", "Spanish", OneOther, DayMonthYear),
     locale!(
         "es-419",
@@ -241,7 +251,14 @@ pub static LOCALES: [Locale; COUNT] = [
     locale!("sv-SE", "Svenska", "Swedish", OneOther, YearMonthDay),
     locale!("th", "ไทย", "Thai", One, DayMonthYear),
     locale!("tr", "Türkçe", "Turkish", OneOther, DayMonthYear),
-    locale!("uk", "Українська", "Ukrainian", Slavic, DayMonthYear),
+    locale!(
+        "uk",
+        "Українська",
+        "Ukrainian",
+        Slavic,
+        DayMonthYear,
+        translated
+    ),
     locale!("vi", "Tiếng Việt", "Vietnamese", One, DayMonthYear),
 ];
 
@@ -630,12 +647,13 @@ mod tests {
     }
 
     #[test]
-    fn there_are_discords_thirty_two_languages() {
+    fn there_are_discords_thirty_two_languages_and_belarusian() {
         let mut codes: Vec<&str> = LOCALES.iter().map(|l| l.code).collect();
         codes.sort_unstable();
         codes.dedup();
-        assert_eq!(codes.len(), 32);
-        assert_eq!(Language::ALL.len(), 32);
+        assert_eq!(codes.len(), 33);
+        assert_eq!(Language::ALL.len(), 33);
+        assert!(codes.contains(&"be"));
         assert_eq!(Language::ENGLISH.code(), "en-US");
         assert!(Language::ENGLISH.is_english());
         assert_eq!(german().name(), "Deutsch");
@@ -648,7 +666,10 @@ mod tests {
             .into_iter()
             .map(Language::code)
             .collect();
-        assert_eq!(offered, ["en-US", "en-GB", "fr", "de"]);
+        assert_eq!(
+            offered,
+            ["en-US", "en-GB", "be", "fr", "de", "pl", "ru", "uk"]
+        );
         assert!(!Language::from_code("es-ES").unwrap().is_offered());
         // A language nobody translated reads in English rather than breaking.
         assert_eq!(
