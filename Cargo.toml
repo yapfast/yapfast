@@ -66,7 +66,7 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 yapfast-core = { path = "crates/yapfast-core", default-features = false }
-yapfast-iced = { path = "crates/yapfast-iced", default-features = false, optional = true }
+yapfast-iced = { path = "crates/yapfast-iced", optional = true }
 # Pictures copied from messages.
 arboard = { version = "3.6", default-features = false, features = ["image-data", "wayland-data-control"], optional = true }
 # Saves pictures pasted as pixels to PNG files to attach, after decoding the

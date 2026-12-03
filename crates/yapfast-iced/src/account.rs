@@ -317,9 +317,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let names = mouse_area(
         container(
             column![
-                // As Slint's dock: 15 px bold in the window's own face (a
-                // theme's body), not the theme's names; cut with "…" where
-                // the card is narrow, as Discord's.
+                // Account names use the theme's body face in the dock.
                 crate::elide::elide(account.name.as_str())
                     .size(15.0)
                     .font(if theme.packaged() {
