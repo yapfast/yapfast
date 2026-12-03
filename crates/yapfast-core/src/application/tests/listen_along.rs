@@ -239,3 +239,67 @@ fn the_party_names_its_listeners_with_the_host_first() {
     assert_eq!(activity.party_id.as_deref(), Some("spotify:4"));
     assert_eq!(member.name, "Friend 4");
 }
+
+/// A tester's screenshot: the Listening Along panel showed the host, then
+/// a teal circle with a "1", this account's id, where its own face and
+/// name belonged. The party took them from the profile card, which is
+/// fetched late (or never) and left the user id as the name.
+#[test]
+fn the_party_pictures_this_account_as_its_card_does_without_a_profile() {
+    let mut app = connected();
+    app.state.discord_user = Some("1".into());
+    app.state.discord_activities = vec![song("spotify:2", true)].into();
+    app.state.friends = vec![friend("2", vec![song("spotify:2", true)])];
+    app.state.account_profile = None;
+    app.state.account_name = Some("Xoey".into());
+    app.state.account_avatar = Some("https://cdn.example/xoey.png".into());
+    let party = app.state.spotify_party("spotify:2");
+    assert_eq!(
+        party[1],
+        PartyMember {
+            id: "1".into(),
+            name: "Xoey".into(),
+            avatar: Some("https://cdn.example/xoey.png".into()),
+        },
+        "the card's name and avatar, with no profile loaded"
+    );
+    let (_, own) = app.state.spotify_activity_of("1").expect("Its own song");
+    assert_eq!(own.name, "Xoey");
+}
+
+#[test]
+fn the_party_never_names_this_account_by_its_id() {
+    let mut app = connected();
+    app.state.discord_user = Some("1474960899340107838".into());
+    app.state.discord_activities = vec![song("spotify:2", true)].into();
+    app.state.account_profile = None;
+    let (_, own) = app
+        .state
+        .spotify_activity_of("1474960899340107838")
+        .expect("Its own song");
+    assert_eq!(own.name, "", "no name yet, not the id");
+    assert_eq!(own.avatar, None);
+    // The profile fills in what the card hasn't got.
+    app.state.account_profile = Some(Arc::new(crate::chat::Profile {
+        id: "1474960899340107838".into(),
+        name: "Profile Name".into(),
+        avatar: Some("https://cdn.example/profile.png".into()),
+        ..Default::default()
+    }));
+    let (_, own) = app
+        .state
+        .spotify_activity_of("1474960899340107838")
+        .expect("Its own song");
+    assert_eq!(own.name, "Profile Name");
+    assert_eq!(
+        own.avatar.as_deref(),
+        Some("https://cdn.example/profile.png")
+    );
+    // The card's own name wins over the profile's.
+    app.state.account_name = Some("Card Name".into());
+    let (_, own) = app
+        .state
+        .spotify_activity_of("1474960899340107838")
+        .expect("Its own song");
+    assert_eq!(own.name, "Card Name");
+}
