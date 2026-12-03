@@ -37,7 +37,7 @@ mod reaction_chips;
 pub use attachments::files;
 #[cfg(test)]
 pub use reaction_chips::CHIP_HEIGHT;
-pub use reaction_chips::{emoji_shortcode, reacts};
+pub use reaction_chips::reacts;
 
 /// The line above a reply or a command's answer, and its avatar.
 const HEADER_LINE: f32 = 22.0;

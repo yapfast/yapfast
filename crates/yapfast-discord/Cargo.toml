@@ -24,7 +24,8 @@ davey = "0.1.4"
 rand = "0.9"
 # Linking by QR code: Discord's remote login encrypts what it sends with the
 # client's RSA key, OAEP with SHA-256.
-rsa = { version = "0.9", features = ["getrandom"] }
+getrandom = "0.4"
+rsa = "0.10"
 sha2 = "0.10"
 anyhow.workspace = true
 base64 = "0.22"
