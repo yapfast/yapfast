@@ -1885,6 +1885,7 @@ impl OpenChannel {
             color: server.and_then(|server| discord.color(server, &message.author_id)),
             color_end: server.and_then(|server| discord.gradient(server, &message.author_id)),
             bot: message.bot,
+            webhook: message.webhook_id.is_some(),
             tag: discord::server_tag(discord.server_tag(&message.author_id)),
             // Discord's client marks a person, not a bot, who joined in the
             // last week, unless the server itself is that new.
@@ -1938,6 +1939,8 @@ impl OpenChannel {
             cards,
             mentions,
             emoji: custom_emoji(message),
+            left_out: message.left_out.clone().unwrap_or_default(),
+            linked: message.linked.clone(),
             can_reply: ordinary && shared,
             can_edit: own && message.editable,
             can_delete: shared && self.rendered_with.deletes.allow(message, me),
@@ -2188,6 +2191,7 @@ fn change(messages: &mut BTreeMap<u64, Message>, channel: &str, event: &Live) ->
             emoji,
             me,
             added,
+            ..
         } if id == channel => {
             let order = message.parse().unwrap_or_default();
             messages.get_mut(&order)?.react(key, emoji, *me, *added);

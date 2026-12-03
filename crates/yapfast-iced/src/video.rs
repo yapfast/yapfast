@@ -207,7 +207,8 @@ impl Drop for SlotBytes {
 static FRAME_MADE: Notify = Notify::const_new();
 
 /// Has cameras' frames made in the client's memory, with a wake for each,
-/// and the CPU renderer draw them (and a stream's) through [`draw`].
+/// and the CPU renderer draw them (and a stream's) through [`draw`], which
+/// also blurs for streamer mode.
 pub fn install() {
     picture::set_frame_buffers(|width, height| {
         Box::new(Frame {
@@ -262,8 +263,12 @@ mod yuv {
 }
 
 /// The renderer's hook (patch 13): a frame of ours, RGBA, copied or scaled
-/// into the BGRA window, only inside the clip.
+/// into the BGRA window, only inside the clip; and streamer mode's blur,
+/// whose markers blur what's drawn under them (`widgets::cover`).
 fn draw(draw: &mut iced_tiny_skia::video::Draw<'_>) -> bool {
+    if crate::widgets::cover::blur_frame(draw) {
+        return true;
+    }
     if !is_video(draw.source.as_ptr() as usize) {
         return false;
     }

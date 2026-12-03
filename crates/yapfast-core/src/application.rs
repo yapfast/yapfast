@@ -44,6 +44,8 @@ mod onboarding;
 mod peek;
 mod place_search;
 mod places;
+#[cfg(feature = "plugins")]
+pub mod plugins;
 mod polls;
 mod preview;
 mod profile_editor;
@@ -685,6 +687,80 @@ pub struct AppState {
     pub activity_cards_hidden: bool,
     /// Which of the cosmetics people wear show, and are fetched.
     pub cosmetics: Cosmetics,
+    /// The plugin system, while it is on: `None` in a build without the
+    /// feature, in a run started with `--no-plugins`, and until startup has
+    /// read the store. Every tap in the send path, the event path and the
+    /// menus checks it before it looks at anything else.
+    #[cfg(feature = "plugins")]
+    pub plugins: Option<Box<crate::plugins::PluginState>>,
+    /// A plugin waiting on whether it may reach a site, while the dialog that
+    /// asks is up. It lives here and not in the page, so the question outlives
+    /// Settings and is asked wherever the person is looking.
+    #[cfg(feature = "plugins")]
+    pub plugin_consent: Option<crate::application::plugins::ConsentAsk>,
+    /// A powerful capability's first-use question, while its red dialog is up.
+    #[cfg(feature = "plugins")]
+    pub plugin_powerful: Option<crate::application::plugins::PowerfulAsk>,
+    /// A plugin's sign-in through a service's own server, while its dialog
+    /// waits for the token to be pasted or to come back by a link.
+    #[cfg(feature = "plugins")]
+    pub plugin_sign_in: Option<crate::application::plugins::SignInAsk>,
+    /// The plugin that last sent as an agent, without a keystroke, and when:
+    /// the window shows that it is doing so while it is recent.
+    #[cfg(feature = "plugins")]
+    pub plugin_agent: Option<crate::application::plugins::AgentShown>,
+    /// The activity a plugin shows on the account, and which plugin.
+    #[cfg(feature = "plugins")]
+    pub plugin_activity: Option<crate::application::plugins::ActivityShown>,
+    /// The last warning that a plugin came close to Discord's rate limits,
+    /// reached them or went over, until the person closes it.
+    #[cfg(feature = "plugins")]
+    pub plugin_rate_warning: Option<crate::application::plugins::RateShown>,
+    /// The last run didn't close properly while plugins were on: what the
+    /// window asks about it, until the person answers.
+    #[cfg(feature = "plugins")]
+    pub plugin_crash: Option<crate::plugins::safe_mode::Crash>,
+    /// How kept deleted rows are drawn, as the retaining plugin chose.
+    #[cfg(feature = "plugins")]
+    pub retained_look: crate::plugins::retention::Look,
+    /// When each kept deleted row was seen to go, in Unix milliseconds.
+    #[cfg(feature = "plugins")]
+    pub retained_at: std::collections::HashMap<String, u64>,
+    /// What each plugin's overlay shows over the window, by plugin id, and
+    /// whose name it is. Nothing while no plugin draws one.
+    #[cfg(feature = "plugins")]
+    pub plugin_overlays:
+        std::collections::BTreeMap<String, Arc<yapfast_plugin_api::call::OverlaySet>>,
+    /// What paces the overlays: the window hands it a frame for each plugin
+    /// that asked for them.
+    #[cfg(feature = "plugins")]
+    pub plugin_overlay_ticker: Option<crate::plugins::bridge::OverlayTicker>,
+    /// The plugin recording the microphone, which a red bar the plugin can't
+    /// hide names for as long as it does, with Stop.
+    #[cfg(feature = "plugins")]
+    pub plugin_recording: Option<crate::application::plugins::RecordingShown>,
+    /// The link the leaving dialog is about while plugins are asked, and what
+    /// they offered to open it in.
+    #[cfg(feature = "plugins")]
+    pub plugin_link: Option<crate::application::plugins::LinkAsk>,
+    /// The quick switcher's places in a plugin's order, for the search it was
+    /// asked about.
+    #[cfg(feature = "plugins")]
+    pub plugin_switcher: Option<crate::application::plugins::SwitcherRanking>,
+    /// The words a plugin adds after the window's title.
+    #[cfg(feature = "plugins")]
+    pub plugin_title: Option<crate::application::plugins::TitleShown>,
+    /// The plugin whose sound is playing, for the line that says so.
+    #[cfg(feature = "plugins")]
+    pub plugin_playing: Option<crate::application::plugins::PlayingShown>,
+    /// The messages a plugin sent, by item, with the plugin's name: each says
+    /// so under it.
+    #[cfg(feature = "plugins")]
+    pub plugin_sent_by: HashMap<String, String>,
+    /// The rooms whose calls plugins keep quiet on this device
+    /// (`voice.ignore_call`): no ring, no notification, the call still shown.
+    #[cfg(feature = "plugins")]
+    pub plugin_quiet_calls: std::collections::BTreeSet<String>,
     pub switch_voice: Option<String>,
     /// A stream to watch once its call connects and they show sharing in
     /// it, as clicking them in the channel list asks: the voice channel and
@@ -772,6 +848,32 @@ pub struct AppState {
     /// can tell when its own copies of them are out of date. Whatever
     /// changes either counts it.
     pub list_changes: u64,
+    /// The channel categories folded shut in the window's channel list, by
+    /// room id, as the window reports them ([`Action::FoldedCategories`]):
+    /// what plugins read as a room's `collapsed`.
+    pub folded_categories: std::collections::BTreeSet<String>,
+    /// The rail's folders open in the window, by folder id, as the window
+    /// reports them ([`Action::OpenFolders`]): what plugins read as a
+    /// folder's `open` and hear as `folder_toggle`.
+    pub open_folders: std::collections::BTreeSet<String>,
+    /// The person's theme's colours by token, `0xaarrggbb`, as the window
+    /// reports them ([`Action::ThemeColours`]) without any plugin's over
+    /// them: what `ui.colors` answers.
+    pub theme_colours: Vec<(String, u32)>,
+    /// Typing is in the composer of the room in split view, as the window
+    /// reports it ([`Action::BesideFocus`]): what `beside_focus` tells.
+    pub beside_focus: bool,
+    /// The panes the theme keeps from folding, each with why, as the window
+    /// reports them ([`Action::FixedPanes`]): what `ui.fold_panes` refuses.
+    pub fixed_panes: Vec<(String, String)>,
+    /// What the window last said of the person's absence
+    /// ([`Action::Inactive`]): since when nobody has used Yapfast, or `None`
+    /// for someone using it, and whether idle may show.
+    pub away_told: Option<(Option<u64>, bool)>,
+    /// Since when Discord was told nobody is using Yapfast, as the plugins'
+    /// `presence.idle_options` left it: `stay` keeps it past the window's
+    /// return until `presence.wake`.
+    pub away_since: Option<u64>,
     /// Counts changes to the people lists: [`Self::friends`],
     /// [`Self::friend_requests`], [`Self::discord_friends`],
     /// [`Self::discord_blocked`] and [`Self::pinned`], so a client can
@@ -910,6 +1012,10 @@ pub struct AppState {
     edit: Option<Editing>,
     /// Files waiting in each room's composer for the next message.
     staged: HashMap<String, Vec<chat::Staged>>,
+    /// What plugins draw in the interface's slots; `None` with no plugin
+    /// enabled.
+    #[cfg(feature = "plugins")]
+    pub plugin_slots: Option<Box<crate::plugins::slots::Slots>>,
 }
 
 impl AppState {
@@ -961,6 +1067,11 @@ impl AppState {
                 (self.discord_online || self.preview) && server(guild)
             }
             DiscordRoute::Gift { .. } => self.discord_online || self.preview,
+            // A plugin's sign-in coming back, whatever is open.
+            #[cfg(feature = "plugins")]
+            DiscordRoute::PluginSignIn { .. } => self.plugins.is_some(),
+            #[cfg(not(feature = "plugins"))]
+            DiscordRoute::PluginSignIn { .. } => false,
             DiscordRoute::DirectMessages => self.discord_linked,
             DiscordRoute::Server { guild } => server(guild),
             DiscordRoute::Channel { guild, channel }
@@ -2014,6 +2125,13 @@ pub enum Action {
         items: Vec<String>,
         at_end: bool,
     },
+    /// People in or near the open room's member list viewport, in the list's
+    /// order: what a plugin that badges people is asked about, so a large
+    /// server costs what its list shows.
+    VisibleMembers {
+        room: String,
+        ids: Vec<String>,
+    },
     /// Show the selected room's message with this item; see
     /// [`AppState::jump`]. When the timeline doesn't have it, the messages
     /// around it load in its place; see [`AppState::detached`].
@@ -2615,6 +2733,31 @@ pub enum Action {
         server: Option<String>,
         sound: Option<String>,
     },
+    /// The channel categories the window's list has folded shut, by room id,
+    /// every one of them: told at start and whenever one is toggled, so
+    /// plugins read the folds as a room's `collapsed`.
+    FoldedCategories(Vec<String>),
+    /// The rail's folders the window has open, by folder id, every one of
+    /// them: told at start and whenever one is toggled, so plugins read a
+    /// folder's `open` and hear `folder_toggle`.
+    OpenFolders(Vec<String>),
+    /// The person's theme's colours by token, `0xaarrggbb`, as the window
+    /// shows them before any plugin's: told whenever the theme changes, so
+    /// `ui.colors` answers from them.
+    ThemeColours(Vec<(String, u32)>),
+    /// Typing moved into the composer of the room in split view (`true`)
+    /// or out of it, as the window saw it: plugins hear `beside_focus`.
+    BesideFocus(bool),
+    /// A pane a plugin folds unrolled, folded, was pinned or unpinned in
+    /// the window: plugins hear `pane_fold`.
+    PaneFolded {
+        pane: String,
+        open: bool,
+        pinned: bool,
+    },
+    /// The panes the theme keeps from folding (`sidebar`, `members`), each
+    /// with why, as the window reads its layout.
+    FixedPanes(Vec<(String, String)>),
     /// Nobody has used Yapfast since then, in Unix milliseconds, or someone is
     /// using it again; and whether that may show Discord idle.
     Inactive {
@@ -2724,6 +2867,15 @@ pub enum Action {
     /// Show the members of a role mentioned in a message, or stop.
     ShowRole(String),
     CloseRole,
+    /// The person used a plugin's menu row or widget.
+    #[cfg(feature = "plugins")]
+    PluginInput(crate::plugins::Input),
+    /// Something asked of the plugin system; see [`plugins::Action`].
+    #[cfg(feature = "plugins")]
+    Plugin(plugins::Action),
+    /// Something asked of Settings → Plugins; see [`plugins::page::Request`].
+    #[cfg(feature = "plugins")]
+    PluginsPage(crate::plugins::page::Request),
 }
 
 /// A Rich Presence button clicked on someone's activity card: whose it is,
@@ -2749,6 +2901,9 @@ pub enum Effect {
     Notify(chat::Alert),
     /// Play one of Yapfast's sounds, as the person set them.
     Sound(crate::sounds::Sound),
+    /// [`Effect::Sound`] at a share of its loudness, from 0 to 1: a plugin's
+    /// `audio.play_builtin` at its volume.
+    SoundAt(crate::sounds::Sound, f32),
     /// List the system's audio devices for the preview, then report them
     /// through [`Application::preview_devices`].
     ListDevices,
@@ -2766,9 +2921,25 @@ pub enum Effect {
     AskToOpen(String),
     /// Put this picture, a file as it was downloaded, on the clipboard.
     CopyPicture(Vec<u8>),
+    /// Put this text on the clipboard, for a plugin that asked with
+    /// `clipboard.write`.
+    #[cfg(feature = "plugins")]
+    CopyText(String),
+    /// Ask the person before opening this link for a plugin: `open.url`,
+    /// whose every link is confirmed (PLAN.md 9.1, `open.app`). `plugin` is
+    /// the name the question shows, with the plugin's id beside it.
+    #[cfg(feature = "plugins")]
+    ConfirmOpen {
+        url: String,
+        plugin: String,
+    },
     /// Film for a preview call with the camera with this id, or the first,
     /// into this feed; or stop filming.
     PreviewCamera(Option<(Option<String>, crate::picture::Feed)>),
+    /// Something the plugin system did, for the interface to show; see
+    /// [`plugins::Effect`].
+    #[cfg(feature = "plugins")]
+    Plugin(plugins::Effect),
 }
 
 /// A timeline as the app state holds it, sharing its messages.
@@ -2789,6 +2960,54 @@ pub struct DiscordEmojiLists {
 #[derive(Default)]
 pub struct Application {
     pub state: AppState,
+    /// Settings → Plugins' own state: the fetch, its review, and what a review
+    /// would install, none of which the runtime's view holds.
+    #[cfg(feature = "plugins")]
+    pub plugin_page: plugins::page::PageState,
+    /// The plugins whose save dialog is open: one each at a time, so a plugin
+    /// can't stack dialogs in front of a person.
+    #[cfg(feature = "plugins")]
+    plugin_saves: std::collections::BTreeSet<yapfast_plugin_api::PluginId>,
+    /// Messages plugins sent that the timeline hasn't shown yet: the room,
+    /// the text, the plugin's name and when, matched to the account's own
+    /// message when it arrives.
+    #[cfg(feature = "plugins")]
+    plugin_sent_pending: Vec<(String, String, String, u64)>,
+    /// Whether `startup_timing` went to the plugins this session.
+    #[cfg(feature = "plugins")]
+    plugin_timing_sent: bool,
+    /// The friends and requests the plugins were last told of, so a change in
+    /// the lists is told as who was added and who went.
+    #[cfg(feature = "plugins")]
+    plugin_relationships: Option<crate::plugins::presence::Relationships>,
+    /// The servers and group DMs the plugins were last told of, so a change
+    /// in the lists is told as what was joined and what went.
+    #[cfg(feature = "plugins")]
+    plugin_places: Option<crate::plugins::presence::Places>,
+    /// The game the plugins were last told of: `None` until the first sync
+    /// after one listens, which says nothing.
+    #[cfg(feature = "plugins")]
+    plugin_game: Option<Option<String>>,
+    /// The friends' presences the plugins were last told of, at the
+    /// `people_changes` they were read at.
+    /// The recording under way, which its plugin or the person stops.
+    #[cfg(feature = "plugins")]
+    plugin_recorder: Option<crate::plugins::recorder::Recording>,
+    /// What the timeline and the member list were before plugins dressed the
+    /// people in them, and what they were dressed as: see
+    /// [`crate::plugins::dress`].
+    #[cfg(feature = "plugins")]
+    plugin_dress: Option<crate::application::plugins::Dressed>,
+    /// A plugin asked for its names and pictures to be asked for again
+    /// (`identity.refresh`): the people on screen are, at the next dressing.
+    #[cfg(feature = "plugins")]
+    plugin_identity_reask: bool,
+    /// The open conversation's composer caret and selection, as the window
+    /// last said them.
+    #[cfg(feature = "plugins")]
+    plugin_caret: Option<crate::application::plugins::Caret>,
+    #[cfg(feature = "plugins")]
+    plugin_friend_presences: Option<(u64, std::collections::BTreeMap<String, &'static str>)>,
     feed_asks: activity_panel::FeedAsks,
     /// The lists from Matrix; `state` shows them with Discord's.
     matrix_rooms: Vec<Arc<ChatRoom>>,
@@ -2822,6 +3041,86 @@ pub struct Application {
     /// gone through again.
     pictured_timeline: Arc<Vec<Arc<ChatMessage>>>,
     visible_messages: Vec<String>,
+    /// The people the member list last reported in view, so a report that says
+    /// the same asks nobody and a new one asks only what changed.
+    visible_members: Vec<String>,
+    /// The room the member badges in `state.plugin_slots` were answered for.
+    /// `None` forgets them and asks again for everything in sight, which
+    /// another room's list does.
+    #[cfg(feature = "plugins")]
+    badges_rooms: Option<String>,
+    /// A new snapshot of the same room's member list came: the badges are
+    /// asked again for the rows in sight and stay drawn until each answer
+    /// replaces them.
+    #[cfg(feature = "plugins")]
+    badges_again: bool,
+    /// The people whose open profiles (the card or full one, and the one
+    /// beside a DM) plugins were last told of with `profile_open`.
+    #[cfg(feature = "plugins")]
+    plugin_profiles_told: Vec<String>,
+    /// The room beside the conversation, and whether it's in split view,
+    /// when plugins were last told of it with `beside_change`.
+    #[cfg(feature = "plugins")]
+    plugin_beside_told: Option<(String, bool)>,
+    /// Whether typing was in the beside composer when plugins were last told
+    /// of it with `beside_focus`.
+    #[cfg(feature = "plugins")]
+    plugin_beside_focus_told: bool,
+    /// Who was in each voice channel and DM call the sidebar lists when
+    /// plugins were last told of `voice_join` and `voice_leave`, and the
+    /// lists' count of changes then; `None` until a plugin wants them.
+    #[cfg(feature = "plugins")]
+    plugin_voice_told: std::collections::HashMap<String, Vec<(String, String)>>,
+    #[cfg(feature = "plugins")]
+    plugin_voice_seen: Option<u64>,
+    /// `account_ready` held until the Discord account's own id is known, as
+    /// whether the device is trusted: a plugin is told the id it compares
+    /// people with, never the word the sign-in gave first.
+    #[cfg(feature = "plugins")]
+    plugin_account_waiting: Option<bool>,
+    /// The rail's server list when plugins were last told of it with
+    /// `folders_change`, and the lists' count of changes then.
+    #[cfg(feature = "plugins")]
+    plugin_folders_told: Option<Vec<yapfast_plugin_api::call::RailEntry>>,
+    #[cfg(feature = "plugins")]
+    plugin_folders_seen: Option<u64>,
+    /// The open room and the scopes' count of changes when what shows of the
+    /// plugins there was last worked out (`plugins_place_moved`).
+    #[cfg(feature = "plugins")]
+    plugin_place_seen: Option<(Option<String>, u64)>,
+    /// Whose cameras plugins keep from showing (`voice.hide_video`) as last
+    /// applied to the call, and the feeds taken out of it for that, by the
+    /// participant's id, to put back when a plugin shows them again.
+    #[cfg(feature = "plugins")]
+    plugin_hidden_video: crate::plugins::prefs::HiddenVideo,
+    #[cfg(feature = "plugins")]
+    plugin_hidden_feeds: Vec<(String, crate::picture::Feed)>,
+    /// Streamer mode as the window last told it (`privacy.state`'s answer
+    /// and `privacy_change`'s payload); none until it has.
+    #[cfg(feature = "plugins")]
+    plugin_privacy: Option<serde_json::Value>,
+    /// The enabled plugins' [`crate::plugins::PluginState::interface_key`]
+    /// when the interface last built their changes, so a status that changes
+    /// nothing it draws rebuilds nothing.
+    #[cfg(feature = "plugins")]
+    plugin_interface: u64,
+    /// Safe mode's part of the run: the question about the last one, and
+    /// what "Turn all plugins off" remembers.
+    #[cfg(feature = "plugins")]
+    plugin_safe: plugins::SafeState,
+    /// The room the `typing.pre_send` chain was last asked about, and when, so
+    /// a run of keystrokes asks once per indicator rather than once per key.
+    #[cfg(feature = "plugins")]
+    plugin_typing: Option<(String, std::time::Instant)>,
+    /// Files the `attachment.pre_upload` chain is holding, by the id it
+    /// answered under, each with the room it was going to.
+    #[cfg(feature = "plugins")]
+    pending_uploads: std::collections::BTreeMap<u64, (String, crate::chat::Staged)>,
+    /// Set while a plugin's own `messages.send` is going out, so the
+    /// interception chain doesn't see it: that chain is for what the person
+    /// wrote, and a plugin that both intercepts and sends would meet itself.
+    #[cfg(feature = "plugins")]
+    plugin_sending: bool,
     /// How many pictures other than custom emoji were kept the last time
     /// those off screen went.
     pictures_kept: usize,
@@ -3341,6 +3640,118 @@ impl Application {
         self.requested_pictures.contains(url)
     }
 
+    /// Keeps track of what these plugins draw, by their ids and names; none
+    /// drops it all.
+    #[cfg(feature = "plugins")]
+    pub fn enable_plugins(&mut self, names: Vec<crate::plugins::ui::PluginName>) {
+        self.state.plugin_slots =
+            (!names.is_empty()).then(|| Box::new(crate::plugins::slots::Slots::new(names)));
+        self.plugin_place_seen = None;
+    }
+
+    /// Adds these plugins to the ones whose drawings are kept, leaving what the
+    /// others drew where it is: what turning a plugin on, or installing one,
+    /// does while the window is open.
+    #[cfg(feature = "plugins")]
+    pub fn add_plugin_names(&mut self, names: Vec<crate::plugins::ui::PluginName>) {
+        // A plugin named now may be one off where the person is.
+        self.plugin_place_seen = None;
+        match &mut self.state.plugin_slots {
+            Some(slots) => {
+                slots.add_names(names);
+            }
+            None if !names.is_empty() => {
+                self.state.plugin_slots = Some(Box::new(crate::plugins::slots::Slots::new(names)));
+            }
+            None => {}
+        }
+        // The rows on screen may have been reported before there were slots to
+        // draw in, which asks nothing; a report of the same rows asks nothing
+        // either, so they are asked about now.
+        if let Some(room) = self.state.selected.clone()
+            && !self.visible_messages.is_empty()
+        {
+            let items = self.visible_messages.clone();
+            self.plugins_decorate_visible(&room, &items);
+            self.plugins_colour_code_visible(&room, &items);
+        }
+    }
+
+    /// The enabled plugins' manifests from the store, as the interface reads
+    /// them: what a plugin installed from Settings changes in the window.
+    #[cfg(feature = "plugins")]
+    pub fn plugin_interfaces(&self) -> Vec<crate::plugins::Manifest> {
+        self.state
+            .plugins
+            .as_ref()
+            .map_or_else(Vec::new, |plugins| plugins.interfaces())
+    }
+
+    /// What the person did with a plugin's row or widget goes to its
+    /// runtime; a closed notice or toast goes from the interface at once.
+    #[cfg(feature = "plugins")]
+    fn plugin_input(&mut self, input: crate::plugins::Input) -> Vec<Effect> {
+        let mut effects = Vec::new();
+        // The interface changed when the person clicked, so this is delivered
+        // here rather than handed back to the interface to deliver: the runtime
+        // that would take it is the one this application owns.
+        // A click on the plugin's own toast or notification opens the room it
+        // named (at its message, when it named one), as a click in the
+        // sidebar would, while that room is still one this account sees; the
+        // toast leaves the screen as a notification does.
+        if let crate::plugins::Input::Clicked {
+            plugin,
+            notification,
+            room,
+            message,
+            toast,
+            ..
+        } = &input
+        {
+            if let Some(room) = room
+                && self.listed_place(room)
+            {
+                effects.extend(match message {
+                    Some(message) => self.dispatch(Action::JumpInRoom {
+                        room: room.clone(),
+                        item: message.clone(),
+                    }),
+                    None => self.dispatch(Action::Open(room.clone())),
+                });
+            }
+            if !notification
+                && let Some(slots) = &mut self.state.plugin_slots
+                && slots.clear_for(plugin, crate::plugins::slots::Slot::Toast, toast.as_deref())
+            {
+                effects.push(Effect::Plugin(crate::application::plugins::Effect::Slots));
+            }
+        }
+        // A closed toast of several leaves the screen at once; the plugin
+        // hears `dismissed` once the last of its toasts has gone, which is
+        // what its slot being empty always told it.
+        if let crate::plugins::Input::Dismissed {
+            plugin,
+            slot,
+            toast,
+        } = &input
+            && let Some(slots) = &mut self.state.plugin_slots
+        {
+            if slots.clear_for(plugin, *slot, toast.as_deref()) {
+                // It leaves the screen now rather than when the plugin next
+                // draws: the person closed it, and the plugin hears about it
+                // afterwards.
+                effects.push(Effect::Plugin(crate::application::plugins::Effect::Slots));
+            }
+            if toast.is_some() && slots.drawn_by(plugin, *slot).is_some() {
+                return effects;
+            }
+        }
+        if let Some(plugins) = self.state.plugins.as_mut() {
+            plugins.deliver(&input);
+        }
+        effects
+    }
+
     pub fn dispatch(&mut self, action: Action) -> Vec<Effect> {
         // A keystroke in the composer shows no picture that wasn't on screen.
         let composing = matches!(
@@ -3348,6 +3759,12 @@ impl Application {
             Action::SetDraft(_) | Action::SetEditText(_) | Action::MentionQuery(_)
         );
         let mut effects = self.dispatch_action(action);
+        #[cfg(feature = "plugins")]
+        self.plugins_sync_world();
+        #[cfg(feature = "plugins")]
+        effects.extend(self.plugins_place_moved());
+        #[cfg(feature = "plugins")]
+        self.plugins_hide_video(false);
         effects.extend(self.send_pending_message());
         effects.extend(self.show_panel_profile());
         if !composing {
@@ -3358,6 +3775,14 @@ impl Application {
 
     pub fn apply(&mut self, event: Event) -> Vec<Effect> {
         let mut effects = self.apply_event(event);
+        // What a plugin's reads answer from follows the application's own
+        // state, whether or not anything subscribed to an event.
+        #[cfg(feature = "plugins")]
+        self.plugins_sync_world();
+        #[cfg(feature = "plugins")]
+        effects.extend(self.plugins_place_moved());
+        #[cfg(feature = "plugins")]
+        self.plugins_hide_video(false);
         // A DM just started, or a thread asked for, opens once the lists
         // have it.
         if let Some(room) = self
@@ -3675,6 +4100,17 @@ impl Application {
             )
             .map(str::to_owned)
             .collect();
+        // What plugins draw (an avatar in a row over the account, an icon on a
+        // chip) is on screen too: let go, its picture went back to its letter
+        // until something else made the window ask again.
+        #[cfg(feature = "plugins")]
+        let shown = {
+            let mut shown = shown;
+            if let Some(slots) = self.state.plugin_slots.as_deref() {
+                shown.extend(slots.discord_pictures());
+            }
+            shown
+        };
         // The viewer releases its enlarged avatar as soon as it closes.
         let kept = |url: &String| {
             shown.contains(url) || is_custom_emoji(url) || url.ends_with(chat::VIEW_AVATAR)
@@ -3721,7 +4157,20 @@ impl Application {
             }
             // The preview has no backend to tell, and its messages are all
             // there.
-            Action::VisibleMessages { .. } if self.state.preview => vec![],
+            // The preview has no backend to tell what is on screen, and its
+            // plugins still draw over the sample conversation: a decoration and
+            // a code block's colours are asked for the rows in view there too.
+            Action::VisibleMessages { room, items, .. } if self.state.preview => {
+                #[cfg(feature = "plugins")]
+                if self.state.selected.as_ref() == Some(&room) && self.visible_messages != items {
+                    self.visible_messages.clone_from(&items);
+                    self.plugins_decorate_visible(&room, &items);
+                    self.plugins_colour_code_visible(&room, &items);
+                }
+                #[cfg(not(feature = "plugins"))]
+                let _ = (room, items);
+                vec![]
+            }
             Action::VisibleMessages {
                 room,
                 items,
@@ -3752,13 +4201,37 @@ impl Application {
                 }
                 self.visible_messages.clone_from(&items);
                 self.pictured_timeline = Arc::new(Vec::new());
+                // A plugin that draws under messages is asked about the rows on
+                // screen and no others, so a long channel costs what a screen
+                // costs. The same pass asks a plugin that colours code blocks
+                // about the fences in those rows.
+                #[cfg(feature = "plugins")]
+                self.plugins_decorate_visible(&room, &items);
+                #[cfg(feature = "plugins")]
+                self.plugins_colour_code_visible(&room, &items);
                 vec![Effect::Backend(Command::VisibleMessages {
                     room,
                     items,
                     at_end,
                 })]
             }
+            Action::VisibleMembers { room, ids } => {
+                if self.state.selected.as_ref() != Some(&room) {
+                    return vec![];
+                }
+                // Only a list that changed asks anyone: scrolling a list that
+                // nobody badges costs one compare.
+                if self.visible_members == ids {
+                    return vec![];
+                }
+                self.visible_members.clone_from(&ids);
+                #[cfg(feature = "plugins")]
+                self.plugins_decorate_members(&room, &ids);
+                vec![]
+            }
             Action::Navigate(navigation) => self.navigate(navigation),
+            #[cfg(feature = "plugins")]
+            Action::PluginInput(input) => self.plugin_input(input),
             Action::OpenDmScreen(screen) => self.open_dm_screen(screen),
             Action::BrowseChannels => self.open_browse(),
             Action::BrowseFollow { room, follow } => self.browse_follow(room, follow),
@@ -3829,7 +4302,13 @@ impl Application {
                 Some(aside) => self.toggle_spoiler_in(aside.room.clone(), index),
                 None => vec![],
             },
-            Action::SelectRoom(id) => self.select_room(id),
+            Action::SelectRoom(id) => {
+                // Before it changes, so a plugin hears the conversation that
+                // opened rather than every room drawn again.
+                #[cfg(feature = "plugins")]
+                self.plugins_room_selected(&id);
+                self.select_room(id)
+            }
             Action::MarkRead(id) => self.mark_read(id),
             Action::EditLast => self.edit_last(),
             Action::OpenNewDm => self.open_new_dm(),
@@ -3893,11 +4372,17 @@ impl Application {
                 if let Some(switcher) = &mut self.state.switcher {
                     *switcher = query;
                 }
+                #[cfg(feature = "plugins")]
+                self.plugins_rank_switcher();
                 vec![]
             }
             Action::SwitchTo(id) => self.switch_to(id),
             Action::CloseSwitcher => {
                 self.state.switcher = None;
+                #[cfg(feature = "plugins")]
+                {
+                    self.state.plugin_switcher = None;
+                }
                 vec![]
             }
             Action::CancelDelete => {
@@ -4625,6 +5110,48 @@ impl Application {
                     DiscordCommand::SetJoinSound { server, sound },
                 ))]
             }
+            Action::FoldedCategories(folded) => {
+                let folded: std::collections::BTreeSet<String> = folded.into_iter().collect();
+                if folded != self.state.folded_categories {
+                    self.state.folded_categories = folded;
+                    // Plugins read the folds with the rooms, so the rooms
+                    // are published again.
+                    self.state.list_changes += 1;
+                }
+                vec![]
+            }
+            Action::OpenFolders(open) => {
+                let open: std::collections::BTreeSet<String> = open.into_iter().collect();
+                if open == self.state.open_folders {
+                    return vec![];
+                }
+                let before = std::mem::replace(&mut self.state.open_folders, open);
+                self.state.list_changes += 1;
+                #[cfg(feature = "plugins")]
+                self.plugins_folders_toggled(&before);
+                #[cfg(not(feature = "plugins"))]
+                let _ = before;
+                vec![]
+            }
+            Action::ThemeColours(colours) => {
+                self.state.theme_colours = colours;
+                vec![]
+            }
+            Action::BesideFocus(beside) => {
+                self.state.beside_focus = beside;
+                vec![]
+            }
+            Action::PaneFolded { pane, open, pinned } => {
+                #[cfg(feature = "plugins")]
+                self.plugins_pane_fold(&pane, open, pinned);
+                #[cfg(not(feature = "plugins"))]
+                let _ = (pane, open, pinned);
+                vec![]
+            }
+            Action::FixedPanes(panes) => {
+                self.state.fixed_panes = panes;
+                vec![]
+            }
             Action::Inactive { since, show_idle } => {
                 // Discord keeps it through reconnecting, so it goes even
                 // before Discord connects. On the sign-in screen nothing
@@ -4633,11 +5160,8 @@ impl Application {
                 if self.state.preview || signed_out {
                     return vec![];
                 }
-                let mut effects = self.feed_quiet_since(since);
-                effects.push(Effect::Backend(Command::Discord(
-                    DiscordCommand::Inactive { since, show_idle },
-                )));
-                effects
+                self.state.away_told = Some((since, show_idle));
+                self.tell_discord_away(since, show_idle)
             }
             Action::ConfirmVoiceSwitch => self.confirm_voice_switch(),
             Action::CancelVoiceSwitch => {
@@ -4696,7 +5220,21 @@ impl Application {
                 self.state.cosmetics = cosmetics;
                 vec![]
             }
-            Action::WindowFocused(focused) => self.window_focused(focused),
+            Action::WindowFocused(focused) => {
+                #[cfg(feature = "plugins")]
+                self.plugins_focus(focused);
+                #[cfg(feature = "plugins")]
+                let revisited = if focused {
+                    self.plugins_catalog_revisit()
+                } else {
+                    Vec::new()
+                };
+                #[cfg(not(feature = "plugins"))]
+                let revisited = Vec::new();
+                let mut effects = self.window_focused(focused);
+                effects.extend(revisited);
+                effects
+            }
             Action::ActivityCardsHidden(hidden) => self.set_activity_cards_hidden(hidden),
             Action::SkipCallPrompt(skip) => {
                 self.state.skip_call_prompt = skip;
@@ -4748,6 +5286,7 @@ impl Application {
             Action::AnswerRequest(accept) => self.answer_request(accept),
             Action::Voice(voice::Command::Join(id)) => self.dispatch(Action::RequestJoinVoice(id)),
             Action::Voice(voice::Command::Watch(user)) => self.watch(user, false),
+            Action::Voice(voice::Command::Leave) => self.leave_voice(),
             Action::Voice(command) => self.voice_command(command),
             Action::WatchAlongside(user) => self.watch(user, true),
             Action::UnmuteOnJoin => self.voice_command_quietly(voice::Command::Mute(false)),
@@ -4756,6 +5295,10 @@ impl Application {
             } else {
                 voice::Command::Deafen(true)
             }),
+            #[cfg(feature = "plugins")]
+            Action::Plugin(action) => self.plugins_action(action),
+            #[cfg(feature = "plugins")]
+            Action::PluginsPage(request) => self.plugins_page_request(request),
         }
     }
 
@@ -4787,6 +5330,7 @@ impl Application {
             body,
             avatar,
             mention,
+            ..
         } = notification;
         let place = self.state.rooms.iter().find(|known| known.id == room);
         let server = self
@@ -4810,6 +5354,9 @@ impl Application {
             picture,
             call: false,
             mention,
+            quiet: false,
+            volume: None,
+            plugin: None,
         }
     }
 
@@ -4818,6 +5365,12 @@ impl Application {
             Event::InteractionModal(modal) => self.open_interaction_modal(modal),
             Event::InteractionFailed { nonce, reason } => {
                 self.interaction_answered(&nonce, Some(reason), false);
+            }
+            #[cfg(feature = "plugins")]
+            Event::PluginSlot(output) => {
+                if let Some(slots) = &mut self.state.plugin_slots {
+                    slots.apply(output);
+                }
             }
             Event::InteractionSucceeded(nonce) => self.interaction_answered(&nonce, None, false),
             Event::InteractionSettled(nonce) => self.interaction_answered(&nonce, None, true),
@@ -4851,7 +5404,16 @@ impl Application {
                 {
                     self.state.pending_camera = None;
                 }
+                // What the call is now, before the state takes it: a plugin is
+                // told when the call, its mute or its people change.
+                #[cfg(feature = "plugins")]
+                let before = std::mem::take(&mut self.state.voice);
+                #[cfg(feature = "plugins")]
+                self.plugins_voice(&before, &state);
                 self.state.voice = state;
+                // The call's own cameras, then those plugins hide taken out.
+                #[cfg(feature = "plugins")]
+                self.plugins_hide_video(true);
                 let mut effects = sounds;
                 effects.extend(self.watch_when_connected());
                 effects.extend(self.film_when_connected());
@@ -4862,7 +5424,11 @@ impl Application {
                 trusted,
                 storage,
             } => {
+                #[cfg(feature = "plugins")]
+                let told = user.clone();
                 self.state.account = Some(user);
+                #[cfg(feature = "plugins")]
+                self.plugins_account_ready(&told, trusted);
                 self.state.trusted = trusted;
                 self.state.storage = Some(storage);
                 self.state.busy = false;
@@ -4894,10 +5460,47 @@ impl Application {
                 self.state.video = video.filter(|video| self.state.shows_room(&video.room));
             }
             Event::VoiceMessage(playback) => {
+                // One that played to its end, for a plugin's loop: it was
+                // playing, and comes back stopped at its start.
+                #[cfg(feature = "plugins")]
+                let ended = match (&self.state.voice_message, &playback) {
+                    (Some(was), Some(now)) => {
+                        was.playing
+                            && was.item == now.item
+                            && !now.playing
+                            && !now.loading
+                            && now.position_ms == 0
+                            && now.error.is_none()
+                    }
+                    _ => false,
+                };
                 self.state.voice_message =
                     playback.filter(|playback| self.state.shows_room(&playback.room));
+                // A plugin's loop starts it again (`ui.media_options`
+                // `voice_loop`).
+                #[cfg(feature = "plugins")]
+                if ended
+                    && self.plugin_media().voice_loop == Some(true)
+                    && let Some(item) = self
+                        .state
+                        .voice_message
+                        .as_ref()
+                        .map(|playback| playback.item.clone())
+                {
+                    return self.toggle_voice_message(item);
+                }
             }
             // Do Not Disturb holds back message notifications, as in Discord.
+            // A plugin that gates notifications hears of it first, even in
+            // Do Not Disturb, which it may show through.
+            #[cfg(feature = "plugins")]
+            Event::PluginPresence { id, activities } => {
+                return self.plugins_activities(id, activities);
+            }
+            #[cfg(feature = "plugins")]
+            Event::Notify(notification) if self.plugins_gate_notifications() => {
+                return self.plugins_hold_alert(notification);
+            }
             Event::Notify(_) if self.state.do_not_disturb() => {}
             Event::Notify(notification) => return vec![Effect::Notify(self.alert(notification))],
             Event::Typing { room, names } => {
@@ -4949,6 +5552,38 @@ impl Application {
                         self.state.history_start = false;
                     }
                     self.state.room_ready = true;
+                    // A plugin that asked for `messages.retain` wants a row the
+                    // backend dropped kept, flagged, so the person sees what
+                    // went and can read what the plugin kept of it.
+                    //
+                    // What an earlier run kept of this conversation comes back
+                    // too, and what is newly kept is written down for the next.
+                    #[cfg(feature = "plugins")]
+                    let messages = if self
+                        .state
+                        .plugins
+                        .as_ref()
+                        .is_some_and(|plugins| plugins.retains())
+                    {
+                        let kept = crate::plugins::retention::keep(messages, self.messages_made());
+                        let mut at = std::mem::take(&mut self.state.retained_at);
+                        let kept = match self.state.plugins.as_mut() {
+                            Some(plugins) => plugins.retained.restore(&room, kept, &mut at),
+                            None => kept,
+                        };
+                        // When each newly kept row went, for its tag.
+                        let now = crate::clock::now_ms();
+                        for message in kept.iter().filter(|message| message.deleted) {
+                            at.entry(message.item.clone()).or_insert(now);
+                        }
+                        if let Some(plugins) = self.state.plugins.as_mut() {
+                            plugins.retained.remember(&room, &kept, &at);
+                        }
+                        self.state.retained_at = at;
+                        kept
+                    } else {
+                        messages
+                    };
                     self.state.messages = self.without_blocked(Arc::new(messages));
                     self.show_sent_commands();
                     let mut effects = self.place_unread();
@@ -5004,6 +5639,14 @@ impl Application {
                 let listed = members.is_err() && matches!(self.state.members, Some(Ok(_)));
                 if self.state.selected.as_ref() == Some(&room) && !listed {
                     self.state.members = Some(members.map(Arc::new));
+                    // A new snapshot: someone's roles or name may have changed,
+                    // so what a plugin badged them with is asked again for the
+                    // rows in sight, and drawn until the answers replace it.
+                    #[cfg(feature = "plugins")]
+                    {
+                        self.badges_again = true;
+                        self.visible_members.clear();
+                    }
                 }
             }
             Event::People {
@@ -5508,7 +6151,30 @@ impl Application {
                 self.state.busy = false;
                 self.state.notice = Some(error);
             }
-            Event::LoggedOut => self.reset(),
+            // The plugin system tells the application what a hook answered and
+            // what a tap saw here, on the path every other event takes.
+            #[cfg(feature = "plugins")]
+            Event::Plugin(news) => return self.plugins_news_watched(news),
+            #[cfg(feature = "plugins")]
+            Event::PluginAnswered {
+                plugin,
+                call,
+                answer,
+            } => self.plugins_answered(&plugin, call, answer),
+            #[cfg(feature = "plugins")]
+            Event::PluginRate { plugin, note } => self.plugins_rate(&plugin, &note),
+            #[cfg(feature = "plugins")]
+            Event::SpotifyShared(now) => self.plugins_spotify_shared(now),
+            Event::LoggedOut => {
+                // Signing out stops the helper too: what it was granted names
+                // the account, and the state reset takes the plugin system
+                // with it. A plugin runs again once Yapfast reopens plugins.
+                #[cfg(feature = "plugins")]
+                if let Some(mut plugins) = self.state.plugins.take() {
+                    plugins.shutdown();
+                }
+                self.reset();
+            }
         }
         vec![]
     }

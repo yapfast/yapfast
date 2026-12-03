@@ -44,6 +44,8 @@ pub struct Shot<'a> {
     pub radius: f32,
     /// Under a spoiler's cover.
     pub covered: bool,
+    /// What the cover says in place of "SPOILER", when a plugin covers it.
+    pub words: Option<&'a str>,
     /// Its ground shows behind it while it comes, and behind a picture
     /// with see-through parts; a sticker has none.
     pub ground: bool,
@@ -57,6 +59,7 @@ impl<'a> Shot<'a> {
             fit: Fit::Cover,
             radius: 0.0,
             covered: false,
+            words: None,
             ground: true,
         }
     }
@@ -73,6 +76,12 @@ impl<'a> Shot<'a> {
 
     pub fn covered(mut self, covered: bool) -> Self {
         self.covered = covered;
+        self
+    }
+
+    /// The words on its cover, when they aren't "SPOILER".
+    pub fn worded(mut self, words: Option<&'a str>) -> Self {
+        self.words = words;
         self
     }
 
@@ -195,7 +204,7 @@ impl<'a> crate::ctx::Ctx<'a> {
     /// A picture in its box: the core's own pixels when it fills the box
     /// at its own size, else a copy at the box's size (made off the window's
     /// thread, its ground showing until then); a moving one plays.
-    pub fn shot(self, shot: Shot<'_>) -> Element<'a, Message> {
+    pub fn shot(self, shot: Shot<'a>) -> Element<'a, Message> {
         let size = shot.size;
         self.shot_in(shot, size, false)
     }
@@ -203,17 +212,18 @@ impl<'a> crate::ctx::Ctx<'a> {
     /// A picture at its box's size in the middle of `viewport`, drawn from
     /// the core's own pixels: the picture viewer's while it zooms, which
     /// scales it as it draws.
-    pub fn shot_centered(self, shot: Shot<'_>, viewport: Size) -> Element<'a, Message> {
+    pub fn shot_centered(self, shot: Shot<'a>, viewport: Size) -> Element<'a, Message> {
         self.shot_in(shot, viewport, true)
     }
 
-    fn shot_in(self, shot: Shot<'_>, viewport: Size, zoomed: bool) -> Element<'a, Message> {
+    fn shot_in(self, shot: Shot<'a>, viewport: Size, zoomed: bool) -> Element<'a, Message> {
         let Shot {
             picture,
             size,
             fit,
             radius,
             covered,
+            words,
             ground,
         } = shot;
         let shown = picture.filter(|picture| picture.width > 0 && picture.height > 0);
@@ -324,7 +334,7 @@ impl<'a> crate::ctx::Ctx<'a> {
         };
         let mut layers = stack![inner].width(size.width).height(size.height);
         if covered {
-            layers = layers.push(self.spoiler_cover(radius));
+            layers = layers.push(self.spoiler_cover(radius, words));
         }
         let boxed = container(layers).width(size.width).height(size.height);
         if !ground || hidden {
@@ -335,14 +345,19 @@ impl<'a> crate::ctx::Ctx<'a> {
     }
 
     /// A spoiler's cover over a picture: the picture dimmed, "SPOILER" on a
-    /// pill.
-    pub fn spoiler_cover(self, radius: f32) -> Element<'a, Message> {
+    /// pill, or the words a plugin's cover gave.
+    pub fn spoiler_cover(self, radius: f32, words: Option<&'a str>) -> Element<'a, Message> {
         container(
-            container(text("SPOILER").size(13).font(BOLD).color(Color::WHITE))
-                .padding([0, 12])
-                .height(28)
-                .align_y(Alignment::Center)
-                .style(|_| rounded(crate::style::SMOKE, 14)),
+            container(
+                text(words.unwrap_or("SPOILER"))
+                    .size(self.look.theme.type_size("small", 13.0))
+                    .font(self.look.theme.font("small", BOLD))
+                    .color(Color::WHITE),
+            )
+            .padding([0, 12])
+            .height(28)
+            .align_y(Alignment::Center)
+            .style(|_| rounded(crate::style::SMOKE, 14)),
         )
         .center(Length::Fill)
         .style(move |_| rounded(COVER_DIM, radius))

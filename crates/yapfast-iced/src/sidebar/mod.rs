@@ -24,6 +24,7 @@ use crate::{
 pub(crate) mod boosts;
 mod channels;
 mod dms;
+mod fold;
 mod rows;
 mod top;
 pub mod tree;
@@ -74,6 +75,16 @@ pub struct Sidebar {
 /// The sidebar beside the rail.
 pub fn view<'a>(sidebar: &'a Sidebar, cx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     View { s: sidebar, cx }.sidebar_view()
+}
+
+/// The sidebar folded to a sliver by a plugin (`ui.fold_panes`): each row's
+/// icon at its place, the pointer on it unrolling the list.
+pub fn sliver_view<'a>(
+    sidebar: &'a Sidebar,
+    cx: crate::ctx::Ctx<'a>,
+    fold: &'a crate::pane_fold::PaneFold,
+) -> Element<'a, Message> {
+    View { s: sidebar, cx }.sliver_view(fold)
 }
 
 /// A theme's server tree, in the sidebar under its header.
@@ -190,6 +201,7 @@ const MOST: f32 = 380.0;
 pub fn width(layout: &crate::layout::Layout, theme: &crate::theme::Theme) -> f32 {
     layout
         .sidebar_width
+        .or(layout.plugin_sidebar_width)
         .or(theme.spacing().sidebar_width)
         .map_or(WIDTH, |width| width.clamp(LEAST, MOST))
 }
@@ -209,6 +221,16 @@ pub const HEADER: f32 = 50.0;
 /// A channel's row, a DM's, a category's heading, someone in a voice
 /// channel, and the gap after each row.
 pub const ROW: f32 = 32.0;
+
+/// A channel row's height: a plugin's, while one sets it, else [`ROW`].
+#[cfg(test)]
+pub fn channel_row() -> f32 {
+    #[cfg(feature = "plugins")]
+    if let Some(height) = crate::plugins_ui::channel_row() {
+        return height;
+    }
+    ROW
+}
 const DM_ROW: f32 = 42.0;
 /// The Friends and Requests rows, taller than a channel's.
 const NAV_ROW: f32 = 38.0;
@@ -283,6 +305,9 @@ pub enum Event {
     Resized,
     ResetWidth,
     Select(String),
+    /// A room's row was middle-clicked, which a plugin may take
+    /// (`row_clicks`); without one it does nothing, as before.
+    Middle(String),
     /// A room in any place, such as a friend's voice channel from the DM
     /// home: goes to its place and shows it.
     Open(String),
@@ -376,6 +401,12 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             // pointed at; a peek follows the row.
             return Task::batch([app.ask(), crate::peek::follow(app)]);
         }
+        // A click a plugin's manifest takes (Ctrl, Shift, Alt, the middle
+        // button) goes to it in place of opening the room.
+        Event::Select(id) | Event::Voice(id) if plugin_click(app, &id, None) => {}
+        Event::Middle(id) => {
+            plugin_click(app, &id, Some("middle"));
+        }
         // A server tree lists other places' channels too, which go to
         // their place first.
         Event::Select(id) if !in_scope(app, &id) => app.client.dispatch(Action::Open(id)),
@@ -405,10 +436,13 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::Toggle(fold) => {
             app.lists_shown = None;
             let navigation = app.client.state().navigation.clone();
-            let navigation = if navigation == Navigation::Favorites {
-                Navigation::Server("@favorites".into())
-            } else {
-                navigation
+            let navigation = match navigation {
+                Navigation::Favorites => Navigation::Server("@favorites".into()),
+                // A plugin's section heading on the DM home folds too.
+                Navigation::DirectMessages => {
+                    Navigation::Server(yapfast_core::discord::DM_GUILD.into())
+                }
+                navigation => navigation,
             };
             let Navigation::Server(server) = navigation else {
                 return Task::none();
@@ -421,6 +455,9 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                 app.layout.collapsed.remove(&server);
             }
             crate::layout::store(app.client.root(), "collapsed", &app.layout.collapsed);
+            // Plugins read the folds with the rooms: told now, not at the
+            // next sync some other change brings.
+            app.report_folds();
         }
         Event::Filter(filter) => {
             app.lists_shown = None;
@@ -516,6 +553,51 @@ fn row_gap(rows: Option<&yapfast_core::themes::lists::ChannelRows>) -> f32 {
 }
 
 /// Whether room `id` is listed where the window is.
+/// Hands a click on a room's row to the plugin that takes it (`row_clicks`):
+/// `click`, or the one the held keys make; true when one took it. A plain
+/// click is never a plugin's.
+fn plugin_click(app: &mut App, room: &str, click: Option<&'static str>) -> bool {
+    #[cfg(feature = "plugins")]
+    {
+        let held = app.modifiers;
+        let click = click.or(match (held.command(), held.shift(), held.alt()) {
+            (true, true, false) => Some("ctrl+shift"),
+            (true, false, false) => Some("ctrl"),
+            (false, true, false) => Some("shift"),
+            (false, false, true) => Some("alt"),
+            _ => None,
+        });
+        let state = app.client.state();
+        let Some(taker) = click
+            .zip(state.plugins.as_ref())
+            .and_then(|(click, plugins)| plugins.row_click_taker(click))
+        else {
+            return false;
+        };
+        // A plugin turned off here doesn't take the room's clicks.
+        if state
+            .plugin_slots
+            .as_deref()
+            .is_some_and(|slots| slots.is_off_here(taker.as_str()))
+        {
+            return false;
+        }
+        app.client.dispatch(Action::PluginInput(
+            yapfast_core::plugins::Input::RowClick {
+                plugin: taker.to_string(),
+                room: room.to_owned(),
+                click: click.unwrap_or_default().to_owned(),
+            },
+        ));
+        true
+    }
+    #[cfg(not(feature = "plugins"))]
+    {
+        let _ = (app, room, click);
+        false
+    }
+}
+
 fn in_scope(app: &App, id: &str) -> bool {
     let state = app.client.state();
     state

@@ -1213,6 +1213,7 @@ async fn room_index(client: &Client) -> RoomIndex {
             person,
             people: vec![],
             ringing: vec![],
+            recipients: Vec::new(),
             call_region: None,
             incoming: false,
             avatar: None,
@@ -1797,12 +1798,15 @@ async fn notification_of(
     Some(Notification {
         room: room.room_id().to_string(),
         author,
+        author_id: event.sender().to_string(),
+        message: String::new(),
         body,
         avatar: None,
         mention: notification
             .actions
             .iter()
             .any(|action| action.is_highlight()),
+        ..Notification::default()
     })
 }
 

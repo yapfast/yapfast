@@ -195,8 +195,65 @@ impl App {
                     .map(|_| Message::Call(crate::call::Event::Second)),
             );
         }
+        // The recording bar's clock goes on while a plugin records.
+        #[cfg(feature = "plugins")]
+        if self.client.state().plugin_recording.is_some() {
+            subscriptions.push(iced::time::every(Duration::from_secs(1)).map(|_| Message::Nothing));
+        }
+        // The site question's clock, and the devtools' view of a plugin, each
+        // second while they show.
+        #[cfg(feature = "plugins")]
+        if self.client.state().plugin_consent.is_some() {
+            subscriptions.push(
+                iced::time::every(Duration::from_secs(1))
+                    .map(|_| Message::Dialog(crate::dialogs::Event::ConsentTick)),
+            );
+        }
+        #[cfg(feature = "plugins")]
+        // The warning about a plugin and Discord's limits closes on its own.
+        if self.client.state().plugin_rate_warning.is_some() {
+            subscriptions.push(
+                iced::time::every(Duration::from_secs(1))
+                    .map(|_| Message::PluginRate(crate::plugin_slots::RateAct::Tick)),
+            );
+        }
+        // Streamer mode looks for capture programs while it's to come on
+        // with one.
+        if self.layout.streamer_mode.while_capturing {
+            subscriptions.push(
+                iced::time::every(crate::privacy::SCAN_EVERY)
+                    .map(|_| Message::Privacy(crate::privacy::Event::Scan)),
+            );
+        }
+        subscriptions.extend(crate::privacy_notice::subscriptions(self));
+        // A plugin's toast goes on its own after a while, and comes and goes
+        // in the theme's motion.
+        #[cfg(feature = "plugins")]
+        subscriptions.extend(crate::plugin_toasts::subscriptions(self));
+        // Every key, for the plugins that listen (`key_down`, `key_up`).
+        #[cfg(feature = "plugins")]
+        subscriptions.extend(crate::plugin_keys::subscription(self));
+        // The Installed tab and a plugin's page show what each plugin costs
+        // now, which moves every second.
+        #[cfg(feature = "plugins")]
+        if self.win.settings.get().is_some_and(|settings| {
+            settings.section == Some(crate::settings::Section::Plugins)
+                && (settings.plugins.open.is_some()
+                    || settings.plugins.tab == crate::settings::PluginTab::Installed)
+        }) {
+            subscriptions.push(iced::time::every(Duration::from_secs(1)).map(|_| {
+                crate::app::settings(crate::settings::Event::Plugin(
+                    crate::settings::PluginEvent::Tick,
+                ))
+            }));
+        }
         subscriptions.extend(crate::arrange::arrange_subscription(self));
+        subscriptions.extend(crate::keybinds::window_keys(self));
         subscriptions.extend(crate::rail::drag_subscription(self));
+        subscriptions.extend(crate::row_drag::subscription(self));
+        subscriptions.extend(crate::pane_fold::subscription(self));
+        #[cfg(feature = "plugins")]
+        subscriptions.extend(crate::plugin_tabs::drag_subscription(self));
         subscriptions.extend(crate::uploads::follow_subscription(self));
         if shown {
             subscriptions.extend(crate::typing::subscription(self));

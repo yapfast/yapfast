@@ -255,6 +255,10 @@ where
 /// clock and `10/20/2026 9:41 PM` on a 12-hour one, as British and American
 /// English write it, unless a date format is chosen.
 pub fn sent(seconds: u64, now: u64, twelve_hour: bool, with_seconds: bool) -> String {
+    // A plugin's pattern for that day, when one gave one.
+    if let Some(sent) = crate::clock_format::sent(seconds, now) {
+        return sent;
+    }
     sent_in(
         &Local,
         seconds,

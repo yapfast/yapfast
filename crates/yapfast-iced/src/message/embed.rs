@@ -186,22 +186,42 @@ pub(super) fn embed<'a>(
             Shot::new(attachment.preview.as_ref(), size)
                 .fit(Fit::Contain)
                 .radius(PICTURE_RADIUS)
-                .covered(crate::message::attachments::covered(ctx, message, at)),
+                .covered(crate::message::attachments::covered(ctx, message, at))
+                .worded(crate::message::attachments::cover_words(ctx, message)),
         );
         beside = beside.push(crate::message::attachments::pressed(
             ctx, index, message, at, shot,
         ));
     }
+    card_frame(ctx, beside.into(), embed.color)
+}
+
+/// An embed's card round `content`: the bar at its left in `colour` (the
+/// card's own grey without one, the accent in a theme that styles embeds),
+/// its ground, the 1 px line a dark card has, its padding (10 above, 16
+/// below and at its end, 12 after the bar), a theme's embed art and
+/// outline, at most `EMBED_WIDTH` wide. A plugin's card under a message is
+/// drawn in it too.
+pub(crate) fn card_frame<'a>(
+    ctx: crate::ctx::Ctx<'a>,
+    beside: Element<'a, Message>,
+    colour: Option<u32>,
+) -> Element<'a, Message> {
+    let theme = ctx.look.theme;
+    let theme_embeds = ctx
+        .themes
+        .content(&theme.id, ctx.layout.theme_content.contains(&theme.id))
+        .is_some_and(|c| c.embeds == yapfast_core::themes::content::Follow::Theme);
     // Discord's dark card has a 1px line round it, in a step above its
     // ground, that its bar covers on the left.
     let (stock_bar, stock_ground, line) = if theme.bonfire {
         (
-            embed.color.map_or(hex(0x3a3a40), hex),
+            colour.map_or(hex(0x3a3a40), hex),
             hex(0x242429),
             Some(hex(0x313137)),
         )
     } else {
-        (embed.color.map_or(theme.edge, hex), theme.sidebar, None)
+        (colour.map_or(theme.edge, hex), theme.sidebar, None)
     };
     let bar_ink = if theme_embeds {
         theme.accent

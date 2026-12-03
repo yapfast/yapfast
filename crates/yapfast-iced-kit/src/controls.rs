@@ -793,6 +793,9 @@ pub enum Check {
     Box(bool),
     /// It opens a submenu: a chevron at its end.
     Submenu,
+    /// It folds rows open under itself, in the same menu: a chevron that
+    /// points down while they're shut and up while they show.
+    Fold(bool),
     /// Its submenu folds down under it, inside the menu: the chevron at its
     /// end turned this many hundredths of the way from right to down.
     Folds(u8),
@@ -874,7 +877,10 @@ impl crate::look::Look<'_> {
             51.0
         } else if iconic {
             36.0
-        } else if matches!(item.check, Check::Submenu | Check::Folds(_)) {
+        } else if matches!(
+            item.check,
+            Check::Submenu | Check::Fold(_) | Check::Folds(_)
+        ) {
             34.0
         } else {
             ITEM
@@ -995,6 +1001,14 @@ impl crate::look::Look<'_> {
         }
         if item.check == Check::Submenu {
             face = face.push(self.glyph(Icon::ChevronRight, SUBMENU_ARROW, theme.text));
+        }
+        if let Check::Fold(open) = item.check {
+            let chevron = if open {
+                Icon::ChevronUp
+            } else {
+                Icon::ChevronDown
+            };
+            face = face.push(self.glyph(chevron, SUBMENU_ARROW, theme.text));
         }
         if let Check::Folds(turned) = item.check {
             let turned = f32::from(turned.min(100)) / 100.0 * 90.0;

@@ -1,0 +1,2341 @@
+//! Settings → Plugins, from the application's side: what the page shows, and
+//! what its requests do.
+//!
+//! The page reaches the runtime through [`crate::plugins::page::Source`], which
+//! the interface's half (`src/ui/plugin_settings.rs`) implements over
+//! [`Application::plugins_page`]; a request comes back here as an [`Action`], so
+//! the runtime stays the only writer of a plugin's state.
+//!
+//! [`Application::plugins_page`] is a copy of what the runtime knows, taken when
+//! the page draws itself: the page holds no lock and nothing is kept while it's
+//! closed. With no plugin enabled there is no runtime either, and the page's one
+//! question is whether plugins could run at all.
+
+use crate::plugins::installing;
+use crate::plugins::marketplace::{self, Catalog as Registry};
+use crate::plugins::page::{
+    self, Bulk, BulkRow, BulkState, Catalog, FetchError, Find, Helper, Progress, Request, Step,
+};
+use crate::plugins::spawn;
+use crate::plugins::store::Store;
+use std::sync::Arc;
+use yapfast_plugin_api::PluginId;
+use yapfast_plugin_api::capability::HostPattern;
+
+use super::super::{Action as AppAction, Application, Effect as AppEffect};
+use super::Action as PluginAction;
+
+/// What Settings → Plugins is in the middle of, which the runtime's view doesn't
+/// hold: the fetch, its review, and the marketplace behind the catalog tab.
+#[derive(Default)]
+pub struct PageState {
+    pub find: Find,
+    /// What a review shows, kept until Install asks the store to write it.
+    pub fetched: Option<installing::Fetched>,
+    /// The marketplace tab's state, and the registry whose entries it lists.
+    /// Both exist only while the page is open: `Request::Close` drops them, and
+    /// the icons' bytes with them.
+    pub catalog: Catalog,
+    pub registry: Option<Arc<Registry>>,
+    /// What each fetch the marketplace started is for, by the address it
+    /// fetches, so its answer is checked against the entry that named it.
+    /// They run side by side: browsing goes on while some are read.
+    pub asks: std::collections::BTreeMap<String, Ask>,
+    /// Where each marketplace install or update stands, by plugin id.
+    pub progress: std::collections::BTreeMap<String, Progress>,
+    /// Fetched plugins whose review waits for the one that is open: the
+    /// review shows one at a time.
+    pub ready: std::collections::VecDeque<Ready>,
+    /// A marketplace plugin that asks for nothing risky installs without a
+    /// review (Advanced's switch).
+    pub skip_review: bool,
+    /// A plugin installed from the marketplace or a URL turns on once it is
+    /// written (Advanced's switch); an update never does.
+    pub turn_on_installed: bool,
+    /// The review that is open was said yes to, and is written by
+    /// [`Request::Write`].
+    pub confirmed: bool,
+    /// The run of installs a selection asked for.
+    pub bulk: Option<BulkRun>,
+    /// Whether the registry was asked for since the page opened, so that
+    /// showing the tab again doesn't fetch it twice.
+    pub asked: bool,
+    /// Whether the page that asked for the marketplace is open. A catalog
+    /// that arrives after it closed is dropped rather than held: nothing of
+    /// the marketplace outlives the page.
+    pub open: bool,
+    /// The plugins Update all has yet to update, in the order it goes: each
+    /// starts when the one before was installed, and a plugin whose update
+    /// needs the person's review, or fails, ends the rest.
+    pub updating: Vec<String>,
+    /// When the registry the page holds was read: an update goes by what the
+    /// registry says now, not by a copy read when the page opened.
+    pub read_at: Option<std::time::Instant>,
+    /// The registry is being read again, on an update's or a return to the
+    /// page, while the list goes on showing the copy it has.
+    pub refreshing: bool,
+    /// The updates pressed while it is read again, started when it lands.
+    pub after_refresh: Vec<Then>,
+}
+
+/// An update waiting on a fresh read of the registry.
+pub enum Then {
+    One(String),
+    All,
+    Many(Vec<String>),
+}
+
+/// A registry copy older than this is read again before an update goes by it.
+const CATALOG_FRESH: std::time::Duration = std::time::Duration::from_secs(60);
+/// A page the person comes back to reads the registry again past this age.
+const CATALOG_REVISIT: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// A fetched plugin and the review it waits to show.
+pub struct Ready {
+    fetched: installing::Fetched,
+    review: page::Review,
+}
+
+/// A selection's installs: what is left to start, and how each row stands.
+pub struct BulkRun {
+    pub rows: Vec<BulkRow>,
+    pub queue: std::collections::VecDeque<String>,
+    pub turn_on: bool,
+}
+
+impl BulkRun {
+    fn state(&mut self, id: &str, state: BulkState) {
+        if let Some(row) = self.rows.iter_mut().find(|row| row.id == id) {
+            row.state = state;
+        }
+    }
+}
+
+/// Whether a selection's row has its answer.
+fn bulk_done(state: &BulkState) -> bool {
+    matches!(
+        state,
+        BulkState::Installed | BulkState::Skipped(_) | BulkState::Failed(_)
+    )
+}
+
+impl PageState {
+    /// Sets the rows of a selection's run as they are, for the window's tests
+    /// to draw each state a run passes through without fetching anything.
+    #[doc(hidden)]
+    pub fn show_bulk_rows(&mut self, rows: Vec<BulkRow>, turn_on: bool) {
+        self.bulk = Some(BulkRun {
+            rows,
+            queue: std::collections::VecDeque::new(),
+            turn_on,
+        });
+    }
+}
+
+/// What a fetch the page started is for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ask {
+    Install {
+        id: String,
+    },
+    Update {
+        id: String,
+        /// It fetches the marketplace entry's pin, and is checked against
+        /// that entry. Otherwise it fetches the install's own source (a URL
+        /// install, which an entry sharing its id doesn't take over), which
+        /// no entry vouches for or refuses.
+        listed: bool,
+    },
+    /// One of a selection's: no review of its own, the selection's was read.
+    Bulk {
+        id: String,
+    },
+}
+
+impl Ask {
+    fn id(&self) -> &str {
+        match self {
+            Ask::Install { id } | Ask::Update { id, .. } | Ask::Bulk { id } => id,
+        }
+    }
+
+    fn is_update(&self) -> bool {
+        matches!(self, Ask::Update { .. })
+    }
+}
+
+impl Application {
+    /// What Settings → Plugins shows: a row per installed plugin, what each is
+    /// doing, and what the helper is doing.
+    pub fn plugins_page(&self) -> page::View {
+        let mut view = match self.state.plugins.as_deref() {
+            Some(plugins) => plugins.page(),
+            None => page::View {
+                helper: if spawn::program().is_ok() {
+                    Helper::Stopped
+                } else {
+                    Helper::Missing
+                },
+                ..page::View::default()
+            },
+        };
+        // The fetch and its review are the page's own: the runtime's view can't
+        // hold a plugin that isn't installed yet.
+        view.find = self.plugin_page.find.clone();
+        view.progress = self.plugin_page.progress.clone();
+        view.bulk = self.plugin_page.bulk.as_ref().map(|run| Bulk {
+            rows: run.rows.clone(),
+            turn_on: run.turn_on,
+        });
+        view.catalog = self.plugin_page.catalog.clone();
+        // What the registry lists is what makes a plugin's origin The
+        // marketplace, and what says whether a newer commit is listed. It is
+        // read here rather than kept in the row, so a page with no catalog
+        // says nothing about a marketplace it hasn't read.
+        if let Some(registry) = &self.plugin_page.registry {
+            registry.describe(&mut view.installed);
+        }
+        // What "Turn them back on" would restore is safe mode's, not the
+        // runtime's: it outlives the plugins being off.
+        view.all_off = self.plugins_all_off();
+        // The routes a plugin's page lists name their channel or server.
+        for plugin in &mut view.installed {
+            for route in &mut plugin.rates {
+                route.route = self.route_words(&route.route);
+            }
+        }
+        view
+    }
+
+    /// Carries out what the page asked for, and hands back what the interface
+    /// has to do about it.
+    ///
+    /// An install, a removal, a switch or a folder loaded changes which
+    /// plugins are on, so what the window draws for them is checked here too,
+    /// with the click, rather than only when the statuses arrive.
+    pub fn plugins_page_request(&mut self, request: Request) -> Vec<AppEffect> {
+        let mut effects = self.plugins_page_answer(request);
+        effects.extend(self.plugins_interface_moved());
+        effects
+    }
+
+    fn plugins_page_answer(&mut self, request: Request) -> Vec<AppEffect> {
+        match request {
+            Request::SetEnabled { plugin, enabled } => match PluginId::parse(&plugin) {
+                // The state it settles in comes back as `Effect::Plugin` with a
+                // status, which redraws the row: nothing is guessed here.
+                Ok(plugin) => self.dispatch(AppAction::Plugin(PluginAction::SetEnabled {
+                    plugin,
+                    enabled,
+                })),
+                Err(error) => {
+                    tracing::warn!(%error, %plugin, "the plugin page asked about a name that isn't a plugin id");
+                    Vec::new()
+                }
+            },
+            Request::Restart { plugin } => self.plugins_restart(&plugin),
+            // The page is open or closed. The view is a copy taken when it
+            // draws, so nothing is held or sampled in between either way; the
+            // marketplace is the one thing that is: it is read while the page
+            // is open and dropped when it closes.
+            Request::Open => self.plugins_catalog_open(),
+            Request::Close => self.plugins_catalog_close(),
+            Request::LoadCatalog => self.plugins_catalog_ask(true),
+            Request::Install { plugin } => self.plugins_install_listed(&plugin),
+            Request::Update { plugin } => self.plugins_update_fresh(Then::One(plugin)),
+            Request::UpdateAll => self.plugins_update_fresh(Then::All),
+            Request::UpdateMany { plugins } => self.plugins_update_fresh(Then::Many(plugins)),
+            Request::InstallMany { plugins, turn_on } => self.plugins_bulk_start(&plugins, turn_on),
+            Request::EndBulk => self.plugins_bulk_end(),
+            Request::SkipReview(skip) => {
+                self.plugin_page.skip_review = skip;
+                Vec::new()
+            }
+            Request::TurnOnInstalled(on) => {
+                self.plugin_page.turn_on_installed = on;
+                Vec::new()
+            }
+            Request::Find { url } => {
+                self.plugins_find(url, None);
+                vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
+            }
+            Request::Confirm => {
+                // Nothing to install: the page's Install button without a review
+                // behind it, which asks for nothing rather than redrawing.
+                if self.plugin_page.fetched.is_none() || self.plugin_page.confirmed {
+                    return Vec::new();
+                }
+                // Said yes: the row says it is installing now, and the write
+                // follows as `Request::Write`, once that has been drawn.
+                if let Find::Review(review) = &self.plugin_page.find {
+                    let name = review.name.clone();
+                    if let Some(progress) = self.plugin_page.progress.get_mut(&review.id) {
+                        *progress = Progress::Installing;
+                    }
+                    self.plugin_page.find = Find::Installing { name };
+                }
+                self.plugin_page.confirmed = true;
+                vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
+            }
+            Request::Write => {
+                if !std::mem::take(&mut self.plugin_page.confirmed) {
+                    return Vec::new();
+                }
+                let mut effects = self.plugins_install();
+                self.plugins_promote_review();
+                effects.push(AppEffect::Plugin(crate::application::plugins::Effect::Page));
+                effects
+            }
+            Request::Cancel => {
+                self.plugin_page.updating.clear();
+                if let Find::Review(review) = &self.plugin_page.find {
+                    self.plugin_page.progress.remove(&review.id);
+                }
+                self.plugin_page.find = Find::Idle;
+                self.plugin_page.fetched = None;
+                self.plugin_page.confirmed = false;
+                self.plugins_promote_review();
+                vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
+            }
+            Request::Uninstall {
+                plugin,
+                delete_data,
+            } => self.plugins_remove(&plugin, delete_data),
+            Request::RollBack { plugin } => self.plugins_roll_back(&plugin),
+            Request::InstallWasm(path) => self.plugins_install_wasm(&path),
+            // Taking something back from a plugin's page takes effect on its
+            // next request, not on the next start: the gate asks every time.
+            Request::Revoke { plugin, permission } => self.plugins_revoke(&plugin, &permission),
+            // The development loop: a folder that reloads as its files change.
+            Request::LoadFolder(path) => self.plugins_load_folder(&path),
+            // A setting changed: the runtime applies it, writes it down and tells
+            // a running instance, so it takes effect with no restart. The page
+            // draws itself again either way, because a value the form refused
+            // says why under its field.
+            Request::Setting { plugin, edit } => {
+                self.plugins_set_setting(&plugin, edit);
+                let mut effects =
+                    vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)];
+                // Menu rows that follow its settings are built again.
+                if self.plugin_menus_follow_settings(&plugin) {
+                    effects.push(AppEffect::Plugin(
+                        crate::application::plugins::Effect::Interface,
+                    ));
+                }
+                effects
+            }
+            // The person used a widget a widget setting draws. It holds no value
+            // to store; the plugin hears about it the way it hears about a
+            // change, and draws its answer itself.
+            Request::SettingWidget {
+                plugin,
+                key,
+                id,
+                value,
+            } => {
+                self.plugins_setting_widget(&plugin, &key, &id, &value);
+                Vec::new()
+            }
+            // Advanced's two pickers. Each changes one number of the pair the
+            // runtime holds, and the page draws itself again so it shows the
+            // pair in force.
+            Request::SetMemoryBudget(mib) => {
+                self.plugins_set_limits(|limits| yapfast_plugin_api::limits::Limits {
+                    memory_mib: mib,
+                    ..limits
+                })
+            }
+            Request::TurnAllOff => self.plugins_turn_all_off(),
+            Request::TurnBackOn => self.plugins_turn_back_on(),
+            Request::SetIdleMinutes(minutes) => {
+                self.plugins_set_limits(|limits| yapfast_plugin_api::limits::Limits {
+                    idle_minutes: minutes,
+                    ..limits
+                })
+            }
+        }
+    }
+
+    /// What one Advanced picker asks for: the pair in force with one number
+    /// changed, kept in `budget.json` and sent to a helper that is running.
+    ///
+    /// The choice applies now even when it couldn't be written down, so a save
+    /// that failed is a notice and not a refusal. With no plugin runtime there
+    /// is nothing to keep and nothing to tell: the picker moves and changes
+    /// nothing, and the page keeps showing the defaults.
+    fn plugins_set_limits(
+        &mut self,
+        change: impl FnOnce(yapfast_plugin_api::limits::Limits) -> yapfast_plugin_api::limits::Limits,
+    ) -> Vec<AppEffect> {
+        let Some(plugins) = self.state.plugins.as_mut() else {
+            return Vec::new();
+        };
+        let chosen = change(plugins.limits());
+        if let Err(error) = plugins.set_limits(chosen) {
+            self.state.notice = Some(format!(
+                "These limits apply now, but couldn't be saved: {error:#}"
+            ));
+        }
+        vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
+    }
+    /// Takes back one of a plugin's permissions, from its page.
+    ///
+    /// A host is the one the gate holds: taking it back refuses the plugin's
+    /// next request for it, and refuses the requests already waiting about it.
+    /// A capability is the manifest's, which the page only reads.
+    fn plugins_revoke(&mut self, plugin: &str, permission: &page::Permission) -> Vec<AppEffect> {
+        let host = match permission {
+            page::Permission::Host(host) => host,
+            // A powerful capability is the person's to take back: one click,
+            // and its next use asks again. Any other is the manifest's own.
+            page::Permission::Capability(name) => {
+                let capability = serde_json::from_value::<yapfast_plugin_api::capability::Capability>(
+                    serde_json::Value::String(name.clone()),
+                );
+                let (Ok(id), Ok(capability)) = (PluginId::parse(plugin), capability) else {
+                    return Vec::new();
+                };
+                if !capability.asks_first() {
+                    tracing::debug!(
+                        %plugin,
+                        "a capability is declared by the manifest, so there is nothing to take back"
+                    );
+                    return Vec::new();
+                }
+                if let Some(plugins) = self.state.plugins.as_mut()
+                    && let Err(error) = plugins.revoke_powerful(&id, capability)
+                {
+                    self.state.notice = Some(format!("Couldn't take {name} back: {error:#}"));
+                }
+                return vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)];
+            }
+        };
+        let (Ok(id), Ok(pattern)) = (PluginId::parse(plugin), HostPattern::parse(host)) else {
+            self.state.notice = Some(format!("Couldn't take {host} back from {plugin}"));
+            return Vec::new();
+        };
+        if let Some(plugins) = self.state.plugins.as_ref()
+            && let Err(error) = plugins.revoke_host(&id, &pattern)
+        {
+            self.state.notice = Some(format!("Couldn't take {host} back: {error:#}"));
+            return Vec::new();
+        }
+        // A question about the host that was just taken back has its answer:
+        // nobody is going to allow what was taken away.
+        let asked = self
+            .state
+            .plugin_consent
+            .as_ref()
+            .is_some_and(|ask| ask.plugin == id && ask.host == *host);
+        let mut effects = if asked {
+            self.close_consent()
+        } else {
+            Vec::new()
+        };
+        effects.push(AppEffect::Plugin(crate::application::plugins::Effect::Page));
+        effects
+    }
+
+    /// Applies one setting's change, which the runtime makes true at once: the
+    /// value is checked as the form declares it, stored, and handed to the
+    /// running instance.
+    /// Whether a plugin's menu rows follow one of its settings.
+    pub(in crate::application) fn plugin_menus_follow_settings(&self, plugin: &str) -> bool {
+        self.state.plugins.as_ref().is_some_and(|plugins| {
+            plugins
+                .interfaces()
+                .iter()
+                .any(|manifest| manifest.id == plugin && manifest.menus_follow_settings())
+        })
+    }
+
+    /// A plugin's settings, for the window to test its manifest's menu rows
+    /// against.
+    pub fn plugin_setting_values(&self, plugin: &str) -> Option<serde_json::Value> {
+        let plugin = PluginId::parse(plugin).ok()?;
+        self.state.plugins.as_ref()?.setting_values(&plugin)
+    }
+
+    fn plugins_set_setting(&mut self, plugin: &str, edit: crate::plugins::settings::Edit) {
+        let Ok(plugin) = PluginId::parse(plugin) else {
+            tracing::warn!(%plugin, "a setting changed for a name that isn't a plugin id");
+            return;
+        };
+        if let Some(plugins) = self.state.plugins.as_mut() {
+            plugins.set_setting(&plugin, edit);
+        }
+    }
+
+    /// Hands a widget's input to the plugin that drew it.
+    fn plugins_setting_widget(&mut self, plugin: &str, key: &str, id: &str, value: &str) {
+        let Ok(plugin) = PluginId::parse(plugin) else {
+            tracing::warn!(%plugin, "a widget answered for a name that isn't a plugin id");
+            return;
+        };
+        if let Some(plugins) = self.state.plugins.as_mut() {
+            plugins.setting_widget(&plugin, key, id, value);
+        }
+    }
+
+    /// Asks the runtime to read a plugin out of its repository. The answer
+    /// arrives as a notice on the application's own event path, so the window
+    /// never waits on a fetch.
+    ///
+    /// One the marketplace asked for (`ask`) runs beside the others and keeps
+    /// to its own row's progress; Add from URL (none) is the page's one fetch,
+    /// and shows in the page.
+    fn plugins_find(&mut self, url: String, ask: Option<Ask>) {
+        let Some(ask) = ask else {
+            self.plugin_page.fetched = None;
+            let Some(plugins) = self.state.plugins.as_mut() else {
+                self.plugin_page.find = Find::Failed {
+                    url,
+                    error: FetchError::Unavailable(
+                        self.plugins_unavailable("no repository can be read"),
+                    ),
+                };
+                return;
+            };
+            self.plugin_page.find = Find::Fetching {
+                url: url.clone(),
+                step: Step::Fetching,
+            };
+            plugins.fetch(url);
+            return;
+        };
+        let id = ask.id().to_owned();
+        // Pressed twice, or while it is already on its way.
+        if matches!(
+            self.plugin_page.progress.get(&id),
+            Some(Progress::Fetching | Progress::Waiting | Progress::Installing)
+        ) {
+            return;
+        }
+        if self.state.plugins.is_none() {
+            let why = self.plugins_unavailable("no repository can be read");
+            self.plugin_page.progress.insert(id, Progress::Failed(why));
+            return;
+        }
+        self.plugin_page.progress.insert(id, Progress::Fetching);
+        self.plugin_page.asks.insert(url.clone(), ask);
+        if let Some(plugins) = self.state.plugins.as_mut() {
+            plugins.fetch(url);
+        }
+    }
+
+    /// A fetch the marketplace asked for failed: its row says why, and the
+    /// page shows the reason where the person is looking. A selection's goes
+    /// on to its next plugin and keeps the reason for its summary.
+    fn plugins_fetch_failed(&mut self, ask: Option<&Ask>, url: String, error: FetchError) {
+        self.plugin_page.updating.clear();
+        let Some(ask) = ask else {
+            self.plugin_page.find = Find::Failed { url, error };
+            self.plugin_page.fetched = None;
+            return;
+        };
+        let id = ask.id().to_owned();
+        let why = error.text();
+        self.plugin_page
+            .progress
+            .insert(id.clone(), Progress::Failed(why.clone()));
+        // A selection's reason is in its summary, and a single install's on
+        // its row: the page itself has nothing new in it, where the person
+        // may be scrolled to somewhere else.
+        if let Some(run) = self.plugin_page.bulk.as_mut() {
+            run.state(&id, BulkState::Failed(why));
+        }
+    }
+
+    /// What a fetch found, or why it found nothing: the notice's answer.
+    pub(in crate::application) fn plugins_fetched(
+        &mut self,
+        url: String,
+        result: Result<installing::Fetched, String>,
+    ) -> Vec<AppEffect> {
+        let ask = self.plugin_page.asks.remove(&url);
+        let mut effects = Vec::new();
+        match result {
+            Ok(fetched) => {
+                let Some(ask) = ask else {
+                    // Add from URL: nothing reviewed it, and the dialog says so.
+                    if matches!(self.plugin_page.find, Find::Fetching { .. }) {
+                        self.plugin_page.find = Find::Idle;
+                    }
+                    let review = fetched.review();
+                    self.plugins_review_ready(fetched, review);
+                    return effects;
+                };
+                self.plugins_marketplace_fetched(ask, url, fetched, &mut effects);
+            }
+            Err(error) => {
+                self.plugins_fetch_failed(ask.as_ref(), url, FetchError::Unreachable(error));
+            }
+        }
+        // A selection's next plugin starts once this one has an answer.
+        if self.plugin_page.bulk.is_some() {
+            self.plugins_bulk_next();
+        }
+        effects
+    }
+
+    /// A marketplace plugin was read: it is checked against the entry that
+    /// named it, and then installed or put up for review.
+    fn plugins_marketplace_fetched(
+        &mut self,
+        ask: Ask,
+        url: String,
+        fetched: installing::Fetched,
+        effects: &mut Vec<AppEffect>,
+    ) {
+        let id = ask.id().to_owned();
+        let registry = self.plugin_page.registry.clone();
+        // An update from the install's own source isn't the entry's pin: its
+        // commit is never the one the entry names, so checking it against the
+        // entry refused every such update, and it needs no marketplace open.
+        // It is installed as a URL install's update is.
+        let entry = if matches!(ask, Ask::Update { listed: false, .. }) {
+            None
+        } else {
+            let entry = registry.as_deref().and_then(|registry| registry.entry(&id));
+            // The marketplace closed while this was being read, and with it the
+            // entry it was checked against: nothing is installed unchecked.
+            let Some((registry, entry)) = registry.as_deref().zip(entry) else {
+                self.plugin_page.progress.remove(&id);
+                if let Some(run) = self.plugin_page.bulk.as_mut() {
+                    run.state(
+                        &id,
+                        BulkState::Failed("the marketplace was closed before it was read".into()),
+                    );
+                }
+                return;
+            };
+            // What the registry listed is what runs: a repository that
+            // changed under the commit a maintainer reviewed is refused,
+            // not installed.
+            if let Err(error) = registry.verify(entry, &fetched) {
+                self.plugins_fetch_failed(Some(&ask), url, FetchError::Mismatch(error));
+                return;
+            }
+            Some(entry)
+        };
+        let mut review = fetched.review();
+        if let Some(entry) = entry {
+            review.reviewed = true;
+            review.icon = entry.icon.as_ref().map(|_| marketplace::icon_url(&id));
+            if review.authors.is_empty() {
+                review.authors.clone_from(&entry.authors);
+            }
+        }
+        if matches!(ask, Ask::Bulk { .. })
+            && let Some(entry) = entry
+        {
+            // The selection's review showed the listing: a plugin whose
+            // manifest asks for more than that is not what was read.
+            let more = review
+                .capabilities
+                .iter()
+                .any(|capability| !entry.capabilities.contains(capability))
+                || review
+                    .network
+                    .iter()
+                    .any(|host| !entry.network.contains(host));
+            if more {
+                self.plugins_fetch_failed(
+                    Some(&ask),
+                    url,
+                    FetchError::Mismatch(format!(
+                        "{} asks for more than the marketplace lists for it, so it was skipped",
+                        review.name
+                    )),
+                );
+                return;
+            }
+            self.plugins_install_fetched(&fetched, &id, effects);
+            return;
+        }
+        let installed = self
+            .plugins_page()
+            .installed
+            .into_iter()
+            .find(|installed| installed.id == id);
+        if let Some(installed) = &installed {
+            review.replaces = Some(installed.version.clone());
+            let adds_capability = review
+                .capabilities
+                .iter()
+                .any(|capability| !installed.capabilities.contains(capability));
+            // A host is reach as much as a capability is: a new one in
+            // the manifest would be granted by the one click, and with
+            // `messages.read` it is where messages could go. So is more
+            // memory than the person agreed to.
+            let adds_host = review.network.iter().any(|host| {
+                !installed
+                    .grants
+                    .iter()
+                    .any(|grant| &grant.host == host && (grant.declared || grant.allowed))
+            });
+            let adds_memory = review.memory_pages > installed.memory_pages;
+            let adds = adds_capability || adds_host || adds_memory;
+            // An update that asks for nothing the person hasn't already
+            // given is one click (`docs/plugins/host.md`); one that
+            // does shows its review first.
+            if ask.is_update() && !adds {
+                self.plugin_page
+                    .progress
+                    .insert(id.clone(), Progress::Installing);
+                let installed_now = self.plugins_install_fetched(&fetched, &id, effects);
+                // Update all goes on to the next, if this one went in.
+                if installed_now {
+                    self.plugins_update_next();
+                } else {
+                    self.plugin_page.updating.clear();
+                }
+                return;
+            }
+        }
+        // Advanced's switch: one that asks for nothing risky goes in on the
+        // click. An update never does (what it adds is for the person to see),
+        // and a repository's own address isn't reviewed by anyone.
+        if self.plugin_page.skip_review
+            && installed.is_none()
+            && matches!(ask, Ask::Install { .. })
+            && !review.risky()
+        {
+            self.plugins_install_fetched(&fetched, &id, effects);
+            return;
+        }
+        if ask.is_update()
+            && let Some(entry) = entry
+        {
+            review.changes.clone_from(&entry.changes);
+        }
+        self.stop_updating_all(&review.name);
+        self.plugin_page.progress.insert(id, Progress::Waiting);
+        self.plugins_review_ready(fetched, review);
+    }
+
+    /// Puts a fetched plugin's review up, or behind the one that is open.
+    fn plugins_review_ready(&mut self, fetched: installing::Fetched, review: page::Review) {
+        self.plugin_page.ready.push_back(Ready { fetched, review });
+        self.plugins_promote_review();
+    }
+
+    /// Opens the next waiting review when none is open.
+    fn plugins_promote_review(&mut self) {
+        if !matches!(self.plugin_page.find, Find::Idle | Find::Failed { .. }) {
+            return;
+        }
+        if let Some(next) = self.plugin_page.ready.pop_front() {
+            self.plugin_page.find = Find::Review(Box::new(next.review));
+            self.plugin_page.fetched = Some(next.fetched);
+        }
+    }
+
+    /// Writes a fetched plugin without a review of its own, and says how the
+    /// row's install went. Whether it went in.
+    fn plugins_install_fetched(
+        &mut self,
+        fetched: &installing::Fetched,
+        id: &str,
+        effects: &mut Vec<AppEffect>,
+    ) -> bool {
+        self.plugin_page
+            .progress
+            .insert(id.to_owned(), Progress::Installing);
+        if let Some(run) = self.plugin_page.bulk.as_mut() {
+            run.state(id, BulkState::Installing);
+        }
+        // A plugin new to this computer, as an update replaces one already here.
+        let new_here = !self
+            .plugins_page()
+            .installed
+            .iter()
+            .any(|installed| installed.id == id);
+        let Some(plugins) = self.state.plugins.as_mut() else {
+            let why = self.plugins_unavailable("it can't be installed");
+            self.plugin_page
+                .progress
+                .insert(id.to_owned(), Progress::Failed(why.clone()));
+            if let Some(run) = self.plugin_page.bulk.as_mut() {
+                run.state(id, BulkState::Failed(why));
+            }
+            return false;
+        };
+        match plugins.install(&fetched.package()) {
+            Ok(()) => {
+                self.plugin_page
+                    .progress
+                    .insert(id.to_owned(), Progress::Installed);
+                let turn_on = match self.plugin_page.bulk.as_mut() {
+                    Some(run) if run.rows.iter().any(|row| row.id == id) => {
+                        run.state(id, BulkState::Installed);
+                        run.turn_on
+                    }
+                    _ => self.plugin_page.turn_on_installed && new_here,
+                };
+                if turn_on && let Ok(plugin) = PluginId::parse(id) {
+                    effects.extend(self.dispatch(AppAction::Plugin(PluginAction::SetEnabled {
+                        plugin,
+                        enabled: true,
+                    })));
+                }
+                effects.extend(self.plugins_interface_moved());
+                true
+            }
+            Err(error) => {
+                let why = format!("{error:#}");
+                self.plugin_page
+                    .progress
+                    .insert(id.to_owned(), Progress::Failed(why.clone()));
+                if let Some(run) = self.plugin_page.bulk.as_mut() {
+                    run.state(id, BulkState::Failed(why));
+                }
+                false
+            }
+        }
+    }
+
+    /// Update all: starts the plugins that have an update and ask for nothing
+    /// new (their capabilities, as the row says, and the review of one that
+    /// turns out to ask for a host or memory shows when its turn comes).
+    fn plugins_update_all(&mut self) -> Vec<AppEffect> {
+        self.plugins_update_these(None)
+    }
+
+    /// Update all, or those of `only`.
+    fn plugins_update_these(&mut self, only: Option<&[String]>) -> Vec<AppEffect> {
+        self.plugin_page.updating = self
+            .plugins_page()
+            .installed
+            .into_iter()
+            .filter(|installed| only.is_none_or(|only| only.contains(&installed.id)))
+            .filter(|installed| {
+                installed
+                    .update
+                    .as_ref()
+                    .is_some_and(|update| update.adds.is_empty())
+            })
+            .map(|installed| installed.id)
+            .collect();
+        self.plugin_page.updating.reverse();
+        self.plugins_update_next();
+        vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
+    }
+
+    /// Starts the next plugin Update all has, if any.
+    fn plugins_update_next(&mut self) {
+        while let Some(next) = self.plugin_page.updating.pop() {
+            let _ = self.plugins_update(&next);
+            // A plugin that couldn't start (nothing to update from) is
+            // passed over; one that did is on its way.
+            if matches!(
+                self.plugin_page.progress.get(&next),
+                Some(Progress::Fetching)
+            ) {
+                return;
+            }
+        }
+    }
+
+    /// An update that needs the person's review ends Update all: what is left
+    /// of it is theirs to update from the rows, and it says so.
+    fn stop_updating_all(&mut self, name: &str) {
+        let left = std::mem::take(&mut self.plugin_page.updating);
+        if left.is_empty() {
+            return;
+        }
+        self.state.notice = Some(format!(
+            "{name} asks for more than it had, so Update all stopped there. {} more can be \
+             updated from their rows.",
+            left.len()
+        ));
+    }
+
+    /// The marketplace was read, or it couldn't be: its listings take the
+    /// place of the tab's spinner, and a plugin the registry took down for a
+    /// security reason is said where the person is looking.
+    pub(in crate::application) fn plugins_catalog_read(
+        &mut self,
+        source: String,
+        result: Result<Box<Registry>, String>,
+    ) -> Vec<AppEffect> {
+        let refreshed = std::mem::take(&mut self.plugin_page.refreshing);
+        let waiting = std::mem::take(&mut self.plugin_page.after_refresh);
+        // The page may have closed while the registry was being read. Holding
+        // the answer then would keep the catalog, its entries and its icons
+        // alive with no page to show them, which is exactly what closing it is
+        // for.
+        if !self.plugin_page.open {
+            tracing::debug!(%source, "the marketplace arrived after its page closed, so it wasn't kept");
+            return Vec::new();
+        }
+        match result {
+            Ok(registry) => {
+                for refused in &registry.refused {
+                    tracing::warn!(%source, %refused, "the marketplace lists an entry Yapfast refused");
+                }
+                let mut installed = self.plugins_page().installed;
+                // A registry that re-pins every entry to its newest commit moves
+                // the pin of a plugin whose module is the one already running.
+                // That is no update: the lock follows the pin without a word.
+                if self.plugins_adopt_pins(&registry.adopted(&installed)) {
+                    installed = self.plugins_page().installed;
+                }
+                if let Some(warning) = registry.warnings(&installed).into_iter().next() {
+                    self.state.notice = Some(warning);
+                }
+                self.plugin_page.catalog = Catalog::Ready(Arc::clone(&registry.listings));
+                self.plugin_page.registry = Some(Arc::from(registry));
+                self.plugin_page.read_at = Some(std::time::Instant::now());
+            }
+            // Read again and it failed: the list keeps the copy it has, and an
+            // update goes by that, as it would have without the second read.
+            Err(error) if refreshed && self.plugin_page.registry.is_some() => {
+                self.state.notice = Some(format!(
+                    "The marketplace couldn't be read again ({error}), so this is the copy \
+                     read earlier."
+                ));
+            }
+            Err(error) => {
+                self.plugin_page.catalog = Catalog::Failed(error);
+                self.plugin_page.registry = None;
+            }
+        }
+        let mut effects = Vec::new();
+        for then in waiting {
+            if let Then::One(plugin) = &then {
+                self.plugin_page.progress.remove(plugin);
+            }
+            effects.extend(self.plugins_update_then(then));
+        }
+        effects
+    }
+
+    /// Reads the registry again in the background. Whether it was asked: it is
+    /// not when there is no plugin system, and it is already when one is
+    /// being read.
+    fn plugins_catalog_refresh(&mut self) -> bool {
+        if self.plugin_page.refreshing {
+            return true;
+        }
+        let Some(plugins) = self.state.plugins.as_mut() else {
+            return false;
+        };
+        self.plugin_page.refreshing = true;
+        plugins.catalog(marketplace::registry());
+        true
+    }
+
+    /// An update, or Update all: by what the registry says now. A copy read a
+    /// minute ago or more is read again first (once, for any number of
+    /// updates pressed meanwhile), and the update starts when it lands.
+    fn plugins_update_fresh(&mut self, then: Then) -> Vec<AppEffect> {
+        let stale = self.plugin_page.open
+            && self.plugin_page.registry.is_some()
+            && self
+                .plugin_page
+                .read_at
+                .is_some_and(|at| at.elapsed() > CATALOG_FRESH);
+        if stale && self.plugins_catalog_refresh() {
+            // The row says so while the registry is read.
+            if let Then::One(plugin) = &then {
+                self.plugin_page
+                    .progress
+                    .insert(plugin.clone(), Progress::Fetching);
+            }
+            self.plugin_page.after_refresh.push(then);
+            return vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)];
+        }
+        self.plugins_update_then(then)
+    }
+
+    fn plugins_update_then(&mut self, then: Then) -> Vec<AppEffect> {
+        match then {
+            Then::One(plugin) => self.plugins_update(&plugin),
+            Then::All => self.plugins_update_all(),
+            Then::Many(plugins) => self.plugins_update_these(Some(&plugins)),
+        }
+    }
+
+    /// The window came back to the front with the page open: a registry copy
+    /// read some minutes ago is read again, so the list and the updates it
+    /// offers are what the registry holds now.
+    pub(in crate::application) fn plugins_catalog_revisit(&mut self) -> Vec<AppEffect> {
+        let old = self
+            .plugin_page
+            .read_at
+            .is_some_and(|at| at.elapsed() > CATALOG_REVISIT);
+        if self.plugin_page.open
+            && self.plugin_page.registry.is_some()
+            && old
+            && self.plugins_catalog_refresh()
+        {
+            return vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)];
+        }
+        Vec::new()
+    }
+
+    /// Writes the commits a registry re-pinned unchanged modules to into the
+    /// lock, and says whether any was written.
+    fn plugins_adopt_pins(&self, pins: &[(String, String)]) -> bool {
+        let (false, Some(dir)) = (pins.is_empty(), self.plugin_safe.dir.as_deref()) else {
+            return false;
+        };
+        let Ok(store) = Store::open(dir) else {
+            return false;
+        };
+        let mut wrote = false;
+        for (plugin, rev) in pins {
+            let Ok(id) = PluginId::parse(plugin) else {
+                continue;
+            };
+            match store.repin(&id, rev) {
+                Ok(()) => wrote = true,
+                Err(error) => {
+                    tracing::warn!(%plugin, %error, "could not follow the registry's new pin");
+                }
+            }
+        }
+        wrote
+    }
+
+    /// Reads the marketplace when the page opens, once per time it is open. A
+    /// forced ask is the tab's own: showing it again after a failure tries
+    /// again.
+    fn plugins_catalog_ask(&mut self, forced: bool) -> Vec<AppEffect> {
+        let loaded = matches!(self.plugin_page.catalog, Catalog::Ready(_));
+        let busy = matches!(self.plugin_page.catalog, Catalog::Loading);
+        if busy || loaded || (!forced && self.plugin_page.asked) {
+            return Vec::new();
+        }
+        self.plugin_page.asked = true;
+        match self.state.plugins.as_mut() {
+            Some(plugins) => {
+                self.plugin_page.catalog = Catalog::Loading;
+                plugins.catalog(marketplace::registry());
+            }
+            None => {
+                self.plugin_page.catalog =
+                    Catalog::Failed(self.plugins_unavailable("there's no marketplace to browse"));
+            }
+        }
+        vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
+    }
+
+    /// The page opened: the marketplace is read if it isn't already.
+    fn plugins_catalog_open(&mut self) -> Vec<AppEffect> {
+        self.plugin_page.open = true;
+        self.plugins_catalog_ask(false)
+    }
+
+    /// The page closed: the catalog, its entries and its icons' bytes go, and
+    /// so do the decoded pictures the rows asked for. Nothing keeps a copy.
+    fn plugins_catalog_close(&mut self) -> Vec<AppEffect> {
+        let held = !matches!(self.plugin_page.catalog, Catalog::Unloaded)
+            || self.plugin_page.registry.is_some();
+        self.plugin_page.catalog = Catalog::Unloaded;
+        self.plugin_page.registry = None;
+        // What was being read goes unchecked when it arrives (`asks` is
+        // kept to know it), and nothing a selection or a row was doing is
+        // held for a page that isn't there.
+        self.plugin_page.ready.clear();
+        self.plugin_page.progress.clear();
+        self.plugin_page.bulk = None;
+        self.plugin_page.updating.clear();
+        self.plugin_page.asked = false;
+        self.plugin_page.open = false;
+        self.plugin_page.read_at = None;
+        self.plugin_page.refreshing = false;
+        self.plugin_page.after_refresh.clear();
+        let forgot = self.forget_plugin_icons();
+        if held || forgot {
+            vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Drops the pictures the marketplace's rows had decoded, which were only
+    /// ever on screen while the page was open.
+    fn forget_plugin_icons(&mut self) -> bool {
+        let icons: Vec<String> = {
+            let state = &self.state;
+            state
+                .pictures
+                .keys()
+                .filter(|url| marketplace::icon_id(url).is_some())
+                .cloned()
+                .collect()
+        };
+        for url in &icons {
+            self.state.pictures.remove(url);
+        }
+        if !icons.is_empty() {
+            self.state.picture_changes += 1;
+        }
+        !icons.is_empty()
+    }
+
+    /// A marketplace row's Install: the entry it lists pins a commit and a
+    /// hash, and the fetch that follows is checked against both.
+    fn plugins_install_listed(&mut self, plugin: &str) -> Vec<AppEffect> {
+        let Some(entry) = self
+            .plugin_page
+            .registry
+            .as_deref()
+            .and_then(|registry| registry.entry(plugin))
+            .cloned()
+        else {
+            self.state.notice = Some(format!(
+                "The marketplace doesn't list {plugin}. Reload the page to read it again."
+            ));
+            return Vec::new();
+        };
+        self.plugins_find(entry.url(), Some(Ask::Install { id: entry.id }));
+        vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
+    }
+
+    /// Update: the marketplace's entry pins the commit to go to; a plugin from
+    /// a URL is fetched again at its own ref, and its own source, since no
+    /// registry lists it (`docs/plugins/host.md`: URL installs stay manual).
+    fn plugins_update(&mut self, plugin: &str) -> Vec<AppEffect> {
+        let installed = self
+            .plugins_page()
+            .installed
+            .into_iter()
+            .find(|installed| installed.id == plugin);
+        // The registry's entry is the pin to go to for a plugin that came
+        // from the marketplace, or from the repository the entry names. One
+        // the person installed from a URL of their own (a fork, a branch) is
+        // updated from there: an entry that happens to share its id, listed
+        // after the install, doesn't take its place.
+        let asked = self
+            .plugin_page
+            .registry
+            .as_deref()
+            .and_then(|registry| registry.entry(plugin))
+            .filter(|entry| {
+                installed.as_ref().is_none_or(|installed| {
+                    installed.origin == page::Origin::Marketplace
+                        || installed.source.is_empty()
+                        || marketplace::names(&installed.source, &entry.repo)
+                })
+            })
+            .map(|entry| entry.url());
+        let listed = asked.is_some();
+        let url = match asked {
+            Some(url) => url,
+            None => {
+                let Some(installed) = installed else {
+                    return Vec::new();
+                };
+                if installed.source.is_empty() {
+                    self.state.notice = Some(format!(
+                        "{} comes from a folder, and reloads when its files change, so there is \
+                         nothing to update from.",
+                        installed.name
+                    ));
+                    return Vec::new();
+                }
+                let mut url = installed.source.clone();
+                if !installed.path.is_empty() {
+                    url.push_str("#path=");
+                    url.push_str(&installed.path);
+                }
+                url
+            }
+        };
+        self.plugins_find(
+            url,
+            Some(Ask::Update {
+                id: plugin.to_owned(),
+                listed,
+            }),
+        );
+        vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
+    }
+
+    /// The pictures the marketplace's rows ask for: an icon's address is
+    /// decoded from the catalog's own bytes here, so a row off screen costs
+    /// nothing and a picture is made only where it shows. Everything else goes
+    /// on to the backend, which is what fetches pictures from the network.
+    #[cfg(feature = "plugins")]
+    pub(in crate::application) fn plugin_icons(&mut self, urls: Vec<String>) -> Vec<String> {
+        let Some(registry) = self.plugin_page.registry.clone() else {
+            return urls;
+        };
+        let mut rest: Vec<String> = Vec::with_capacity(urls.len());
+        for url in urls {
+            if marketplace::icon_id(&url).is_none() {
+                rest.push(url);
+                continue;
+            }
+            if self.state.pictures.contains_key(&url) {
+                continue;
+            }
+            let Some(bytes) = registry.icon(&url) else {
+                continue;
+            };
+            let Some(picture) =
+                crate::chat::decode_picture(&bytes, marketplace::ICON_SIDE, marketplace::ICON_SIDE)
+            else {
+                tracing::warn!(%url, "a marketplace icon isn't a picture this build can read");
+                continue;
+            };
+            self.keep_picture(url, Arc::new(picture));
+        }
+        rest
+    }
+
+    /// Why nothing can be installed, or a folder loaded, when the plugin
+    /// system isn't open. A run started with `--no-plugins` is the person's own
+    /// choice, so it says so rather than blaming a system that didn't fail.
+    fn plugins_unavailable(&self, then: &str) -> String {
+        if crate::plugins::safe_mode() {
+            format!("Plugins are off in this run (--no-plugins), so {then}.")
+        } else {
+            format!("The plugin system isn't running, so {then}.")
+        }
+    }
+
+    /// Writes what the review showed into the store, which is what Install
+    /// means. The page then lists it, and nothing is running until it is
+    /// enabled.
+    fn plugins_install(&mut self) -> Vec<AppEffect> {
+        let Some(fetched) = self.plugin_page.fetched.clone() else {
+            return Vec::new();
+        };
+        let id = fetched.review().id;
+        // Turns on afterwards only when Advanced's switch says so: otherwise
+        // its row offers the switch.
+        let mut effects = Vec::new();
+        if self.plugins_install_fetched(&fetched, &id, &mut effects) {
+            self.plugin_page.find = Find::Idle;
+            self.plugin_page.fetched = None;
+            return effects;
+        }
+        let why = match self.plugin_page.progress.get(&id) {
+            Some(Progress::Failed(why)) => why.clone(),
+            _ => "it couldn't be written".to_owned(),
+        };
+        self.plugin_page.find = Find::Failed {
+            url: fetched.source,
+            error: FetchError::Unreachable(why),
+        };
+        effects
+    }
+
+    /// A selection's installs: those already installed or no longer listed
+    /// are passed over with the reason, and the rest go one after another.
+    fn plugins_bulk_start(&mut self, plugins: &[String], turn_on: bool) -> Vec<AppEffect> {
+        if self
+            .plugin_page
+            .bulk
+            .as_ref()
+            .is_some_and(|run| !run.rows.iter().all(|row| bulk_done(&row.state)))
+        {
+            return Vec::new();
+        }
+        let installed: Vec<String> = self
+            .plugins_page()
+            .installed
+            .into_iter()
+            .map(|installed| installed.id)
+            .collect();
+        let mut run = BulkRun {
+            rows: Vec::new(),
+            queue: std::collections::VecDeque::new(),
+            turn_on,
+        };
+        for id in plugins {
+            if run.rows.iter().any(|row| row.id == *id) {
+                continue;
+            }
+            let entry = self
+                .plugin_page
+                .registry
+                .as_deref()
+                .and_then(|registry| registry.entry(id));
+            let name = entry.map_or_else(|| id.clone(), |entry| entry.name.clone());
+            let state = if installed.contains(id) {
+                BulkState::Skipped("already installed".into())
+            } else if entry.is_none() {
+                BulkState::Failed("the marketplace doesn't list it any more".into())
+            } else {
+                run.queue.push_back(id.clone());
+                BulkState::Waiting
+            };
+            run.rows.push(BulkRow {
+                id: id.clone(),
+                name,
+                state,
+            });
+        }
+        self.plugin_page.bulk = Some(run);
+        self.plugins_bulk_next();
+        vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
+    }
+
+    /// Starts the selection's next plugin, when none of it is being read.
+    fn plugins_bulk_next(&mut self) {
+        loop {
+            let Some(run) = self.plugin_page.bulk.as_mut() else {
+                return;
+            };
+            if run
+                .rows
+                .iter()
+                .any(|row| matches!(row.state, BulkState::Fetching | BulkState::Installing))
+            {
+                return;
+            }
+            let Some(id) = run.queue.pop_front() else {
+                return;
+            };
+            run.state(&id, BulkState::Fetching);
+            let url = self
+                .plugin_page
+                .registry
+                .as_deref()
+                .and_then(|registry| registry.entry(&id))
+                .map(marketplace::Entry::url);
+            let Some(url) = url else {
+                if let Some(run) = self.plugin_page.bulk.as_mut() {
+                    run.state(&id, BulkState::Failed("the marketplace was closed".into()));
+                }
+                continue;
+            };
+            self.plugin_page.progress.remove(&id);
+            self.plugins_find(url, Some(Ask::Bulk { id: id.clone() }));
+            // One that couldn't even start has its reason already.
+            if let Some(Progress::Failed(why)) = self.plugin_page.progress.get(&id).cloned()
+                && let Some(run) = self.plugin_page.bulk.as_mut()
+            {
+                run.state(&id, BulkState::Failed(why));
+                continue;
+            }
+            return;
+        }
+    }
+
+    /// Stops what a selection has not started; once it is over, dismisses its
+    /// summary.
+    fn plugins_bulk_end(&mut self) -> Vec<AppEffect> {
+        let Some(run) = self.plugin_page.bulk.as_mut() else {
+            return Vec::new();
+        };
+        for row in &mut run.rows {
+            if row.state == BulkState::Waiting {
+                row.state = BulkState::Skipped("stopped before it started".into());
+            }
+        }
+        run.queue.clear();
+        if run.rows.iter().all(|row| bulk_done(&row.state)) {
+            self.plugin_page.bulk = None;
+        }
+        vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
+    }
+
+    /// Writes a `.wasm` file the person picked into the store.
+    ///
+    /// The plugin it becomes is installed and off: nothing runs until they
+    /// enable it, which is the choice the row offers next.
+    fn plugins_install_wasm(&mut self, path: &std::path::Path) -> Vec<AppEffect> {
+        let fetched = match installing::from_wasm(path) {
+            Ok(fetched) => fetched,
+            Err(error) => {
+                self.state.notice = Some(error);
+                return Vec::new();
+            }
+        };
+        let name = fetched.review().name;
+        let Some(plugins) = self.state.plugins.as_mut() else {
+            self.state.notice = Some(self.plugins_unavailable("nothing can be installed"));
+            return Vec::new();
+        };
+        match plugins.install(&fetched.package()) {
+            // The row it becomes offers the switch, so nothing has to say so.
+            Ok(()) => vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)],
+            Err(error) => {
+                self.state.notice = Some(format!("Couldn't install {name}: {error:#}"));
+                Vec::new()
+            }
+        }
+    }
+
+    /// Installs a plugin from a folder and watches it, so a save in that folder
+    /// reloads it: the development loop.
+    fn plugins_load_folder(&mut self, folder: &std::path::Path) -> Vec<AppEffect> {
+        let Some(plugins) = self.state.plugins.as_mut() else {
+            self.state.notice = Some(self.plugins_unavailable("no folder can be loaded"));
+            return Vec::new();
+        };
+        match plugins.load_folder(folder) {
+            Ok(plugin) => {
+                self.state.notice = Some(format!(
+                    "{plugin} is loaded from {} and reloads when it changes.",
+                    folder.display()
+                ));
+                vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
+            }
+            Err(error) => {
+                self.state.notice = Some(format!("Couldn't load {}: {error:#}", folder.display()));
+                Vec::new()
+            }
+        }
+    }
+
+    /// Removes a plugin from the store, and its data when asked.
+    fn plugins_remove(&mut self, plugin: &str, delete_data: bool) -> Vec<AppEffect> {
+        let parsed = match PluginId::parse(plugin) {
+            Ok(id) => id,
+            Err(error) => {
+                self.state.notice = Some(format!("Couldn't remove {plugin}: {error}"));
+                return Vec::new();
+            }
+        };
+        let Some(plugins) = self.state.plugins.as_mut() else {
+            return Vec::new();
+        };
+        match plugins.uninstall(&parsed, delete_data) {
+            Ok(()) => vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)],
+            Err(error) => {
+                self.state.notice = Some(format!("Couldn't remove {plugin}: {error}"));
+                Vec::new()
+            }
+        }
+    }
+
+    /// Goes back to the version an install replaced.
+    fn plugins_roll_back(&mut self, plugin: &str) -> Vec<AppEffect> {
+        let Some(plugins) = self.state.plugins.as_mut() else {
+            return Vec::new();
+        };
+        let parsed = match PluginId::parse(plugin) {
+            Ok(id) => id,
+            Err(error) => {
+                self.state.notice = Some(format!("Couldn't roll {plugin} back: {error}"));
+                return Vec::new();
+            }
+        };
+        match plugins.roll_back(&parsed) {
+            Ok(()) => vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)],
+            Err(error) => {
+                self.state.notice = Some(format!("Couldn't roll {plugin} back: {error}"));
+                Vec::new()
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A run with no plugin system open still answers the page: nothing is
+    /// installed, and the only question left is whether plugins could run.
+    #[test]
+    fn the_page_without_a_runtime_has_no_plugins() {
+        let app = Application::default();
+        let view = app.plugins_page();
+        assert!(view.installed.is_empty(), "nothing is installed");
+        // Whether the helper sits beside this test binary is the machine's
+        // business; either answer is the truth while no runtime is open.
+        assert!(matches!(view.helper, Helper::Stopped | Helper::Missing));
+    }
+
+    /// A picked `.wasm` becomes a row: installed, not enabled, and drawn again
+    /// at once.
+    #[test]
+    fn a_picked_file_shows_up_installed_and_off() {
+        let directory = tempfile::tempdir().expect("a data directory");
+        let source = tempfile::tempdir().expect("a folder to pick from");
+        let module = source.path().join("echo.wasm");
+        std::fs::copy(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../testing/plugins/bad_answer.wasm"),
+            &module,
+        )
+        .expect("a module");
+        // A plugin is its manifest: the module alone declares no command and
+        // nothing to reach.
+        std::fs::write(
+            source.path().join("yapfast-plugin.json"),
+            r#"{
+                "api": 1, "id": "local.echo", "name": "Echo", "version": "0.1.0",
+                "wasm": "echo.wasm", "limits": { "memory_pages": 64 },
+                "permissions": { "capabilities": [], "network": [] }
+            }"#,
+        )
+        .expect("its manifest");
+
+        let mut app = Application::default();
+        let (events, _received) = tokio::sync::mpsc::unbounded_channel();
+        app.open_plugins(directory.path(), "0.3.0", events);
+
+        let effects = app.plugins_page_request(Request::InstallWasm(module));
+        assert_eq!(effects.len(), 1, "the page draws itself again");
+
+        let view = app.plugins_page();
+        assert_eq!(view.installed.len(), 1, "it is listed");
+        assert_eq!(view.installed[0].id, "local.echo");
+        assert!(!view.installed[0].enabled, "and off until the person says");
+        assert_eq!(view.installed[0].status, crate::plugins::page::Status::Off);
+    }
+
+    /// The page's requests that the runtime can't do yet answer nothing rather
+    /// than failing, so a page with a marketplace tab and no marketplace still
+    /// works.
+    ///
+    /// Finding a plugin is answered without a runtime too: the page says why
+    /// rather than staying on a spinner, which is one redraw and no fetch.
+    #[test]
+    fn finding_a_plugin_without_a_runtime_says_why() {
+        let mut app = Application::default();
+        let effects = app.plugins_page_request(Request::Find {
+            url: "https://example.org/ada/word-filter".into(),
+        });
+        assert_eq!(effects.len(), 1, "one redraw");
+        assert!(matches!(app.plugin_page.find, Find::Failed { .. }));
+    }
+
+    /// A setting changed on the page is checked, kept and shown: the runtime
+    /// reads the schema its manifest declares, refuses what it can't take in
+    /// plain words, and writes down what it can, with nothing running and no
+    /// restart.
+    #[test]
+    fn a_setting_changed_on_the_page_is_checked_and_stored() {
+        use crate::plugins::settings::{Edit, Input, Value as SettingValue};
+
+        let directory = tempfile::tempdir().expect("a data directory");
+        install_with_settings(directory.path());
+        let mut app = Application::default();
+        let (events, _received) = tokio::sync::mpsc::unbounded_channel();
+        app.open_plugins(directory.path(), "0.0.0", events);
+
+        let effects = app.plugins_page_request(Request::Setting {
+            plugin: "local.settings".into(),
+            edit: Edit::Set {
+                key: "mode".into(),
+                value: Input::Text("hide".into()),
+            },
+        });
+        assert_eq!(effects.len(), 1, "the page draws itself again");
+
+        // A value the form can't take changes nothing, and says why under its
+        // field: the refusal is the runtime's, because the page's own copy of
+        // the form is read back from the store.
+        app.plugins_page_request(Request::Setting {
+            plugin: "local.settings".into(),
+            edit: Edit::Set {
+                key: "shortest".into(),
+                value: Input::Text("banana".into()),
+            },
+        });
+        let view = app.plugins_page();
+        let form = &view.installed[0].settings;
+        assert!(
+            form.refused.contains_key("shortest"),
+            "a refused value keeps its reason: {:?}",
+            form.refused
+        );
+        assert_eq!(
+            form.values.get("shortest"),
+            Some(&SettingValue::Integer(3)),
+            "and the value it had"
+        );
+
+        // What was taken is written down. The store writes on a thread of its
+        // own, once 500 ms pass without another change.
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        let view = app.plugins_page();
+        assert_eq!(
+            view.installed[0].settings.values.get("mode"),
+            Some(&SettingValue::Text("hide".into())),
+            "the page reads back what it stored"
+        );
+        assert!(
+            view.installed[0].settings.refused.contains_key("shortest"),
+            "a refusal stays until that field changes, not until any does"
+        );
+
+        // A value the field does take clears it.
+        app.plugins_page_request(Request::Setting {
+            plugin: "local.settings".into(),
+            edit: Edit::Set {
+                key: "shortest".into(),
+                value: Input::Text("5".into()),
+            },
+        });
+        let view = app.plugins_page();
+        assert!(
+            view.installed[0].settings.refused.is_empty(),
+            "a field that changed forgets its refusal: {:?}",
+            view.installed[0].settings.refused
+        );
+        let mut stored = None;
+        for _ in 0..20 {
+            stored = app.plugins_page().installed[0]
+                .settings
+                .values
+                .get("shortest")
+                .cloned();
+            if stored == Some(SettingValue::Integer(5)) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert_eq!(
+            stored,
+            Some(SettingValue::Integer(5)),
+            "and the value it took is written down"
+        );
+    }
+
+    /// A plugin whose manifest declares two settings, installed but off: the
+    /// form is the manifest's, so it exists without anything running.
+    fn install_with_settings(directory: &std::path::Path) {
+        use crate::plugins::store::{Package, Store};
+        use yapfast_plugin_api::PluginId;
+
+        let manifest = r#"{
+            "api": 1, "id": "local.settings", "name": "Settings", "version": "0.1.0",
+            "wasm": "plugin.wasm", "limits": { "memory_pages": 64 },
+            "permissions": { "capabilities": [], "network": [] },
+            "settings": [
+                { "key": "mode", "type": "select", "label": "When a word matches",
+                  "default": "replace", "options": ["hide", "replace"] },
+                { "key": "shortest", "type": "integer", "label": "Shortest word",
+                  "min": 1, "max": 20, "default": 3 }
+            ]
+        }"#;
+        let module = std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../testing/plugins/bad_answer.wasm"),
+        )
+        .expect("a module");
+        let mut store = Store::open(directory).expect("a store");
+        store
+            .install(&Package {
+                id: PluginId::parse("local.settings").expect("a plugin id"),
+                source: String::new(),
+                path: String::new(),
+                reference: String::new(),
+                rev: "0".repeat(40),
+                manifest: manifest.to_owned(),
+                module,
+                icon: None,
+                assets: Vec::new(),
+            })
+            .expect("it installs");
+    }
+
+    #[test]
+    fn requests_the_runtime_cannot_do_answer_nothing() {
+        let mut app = Application::default();
+        for request in [
+            Request::Close,
+            Request::Confirm,
+            Request::SetEnabled {
+                plugin: "not a plugin id".into(),
+                enabled: true,
+            },
+        ] {
+            assert!(
+                app.plugins_page_request(request).is_empty(),
+                "nothing to do without a runtime"
+            );
+        }
+    }
+
+    /// The Advanced pickers apply at once: each changes its own number, keeps
+    /// the other as it was, and redraws the page once with the pair in force.
+    #[test]
+    fn the_advanced_limits_apply_at_once_and_only_their_own_number() {
+        let directory = tempfile::tempdir().expect("a data directory");
+        let mut app = Application::default();
+        let (events, _received) = tokio::sync::mpsc::unbounded_channel();
+        app.open_plugins(directory.path(), "0.0.0", events);
+
+        let effects = app.plugins_page_request(Request::SetMemoryBudget(512));
+        assert_eq!(effects.len(), 1, "one redraw");
+        let view = app.plugins_page();
+        assert_eq!(view.advanced.memory_budget, 512);
+        assert_eq!(
+            view.advanced.idle_minutes, 5,
+            "the idle time is untouched by the budget"
+        );
+
+        let effects = app.plugins_page_request(Request::SetIdleMinutes(15));
+        assert_eq!(effects.len(), 1, "one redraw");
+        let view = app.plugins_page();
+        assert_eq!(
+            view.advanced.memory_budget, 512,
+            "the budget is untouched by the idle time"
+        );
+        assert_eq!(view.advanced.idle_minutes, 15);
+    }
+
+    /// Without a plugin runtime the pickers move and change nothing: the page
+    /// keeps showing the pair the helper would run with.
+    #[test]
+    fn the_advanced_limits_without_a_runtime_stay_the_defaults() {
+        let mut app = Application::default();
+        for request in [Request::SetMemoryBudget(512), Request::SetIdleMinutes(15)] {
+            assert!(
+                app.plugins_page_request(request).is_empty(),
+                "nothing to do without a runtime"
+            );
+        }
+        let view = app.plugins_page();
+        assert_eq!(view.advanced.memory_budget, 2048);
+        assert_eq!(view.advanced.idle_minutes, 5);
+    }
+
+    /// The page opening without a runtime says why the marketplace is empty
+    /// rather than staying on a spinner; closing it drops what was there.
+    #[test]
+    fn the_marketplace_without_a_runtime_says_why_it_is_empty() {
+        let mut app = Application::default();
+        assert_eq!(
+            app.plugins_page_request(Request::Open).len(),
+            1,
+            "one redraw"
+        );
+        assert!(matches!(app.plugin_page.catalog, Catalog::Failed(_)));
+        // Nothing to browse, so the tab's state goes back to Unloaded, which
+        // is one redraw and nothing held.
+        assert_eq!(app.plugins_page_request(Request::Close).len(), 1);
+        assert!(matches!(app.plugins_page().catalog, Catalog::Unloaded));
+        // An install from a listing nobody read says so rather than hanging.
+        assert!(
+            app.plugins_page_request(Request::Install {
+                plugin: "com.example.word-filter".into()
+            })
+            .is_empty()
+        );
+        assert!(
+            app.state.notice.is_some(),
+            "it says the marketplace doesn't list it"
+        );
+    }
+
+    /// The marketplace's catalog, and the icons it holds, exist only while the
+    /// page is open: closing it drops the whole catalog, and nothing keeps a
+    /// copy.
+    #[test]
+    fn closing_the_page_drops_the_catalog_and_its_icons() {
+        let mut app = Application::default();
+        let catalog = registry(Some(webp_fixture()));
+        assert_eq!(catalog.icon_count(), 1, "its icon's bytes are held");
+        app.plugin_page.catalog = Catalog::Ready(std::sync::Arc::clone(&catalog.listings));
+        app.plugin_page.registry = Some(std::sync::Arc::new(catalog));
+        app.plugin_page.asked = true;
+        app.plugin_page.open = true;
+        assert!(matches!(app.plugins_page().catalog, Catalog::Ready(_)));
+
+        let effects = app.plugins_page_request(Request::Close);
+        assert_eq!(effects.len(), 1, "the page draws itself again");
+        assert!(
+            app.plugin_page.registry.is_none(),
+            "the entries and the icons' bytes are gone"
+        );
+        assert!(matches!(app.plugins_page().catalog, Catalog::Unloaded));
+    }
+
+    /// A registry read that arrives after the page closed is dropped rather
+    /// than held: the page is what keeps a marketplace in memory, and a fetch
+    /// in flight when it closes is no exception.
+    #[test]
+    fn a_catalog_that_arrives_after_the_page_closed_is_dropped() {
+        let mut app = Application::default();
+        app.plugins_page_request(Request::Open);
+        app.plugins_page_request(Request::Close);
+        app.plugins_catalog_read(
+            "https://codeberg.org/yapfast/plugin-registry".into(),
+            Ok(Box::new(registry(Some(webp_fixture())))),
+        );
+        assert!(app.plugin_page.registry.is_none(), "nothing is kept");
+        assert!(matches!(app.plugins_page().catalog, Catalog::Unloaded));
+    }
+
+    /// A plugin in a folder, as a fetch would hand it over, pinned to a commit
+    /// the registry below names.
+    fn fetched_plugin(id: &str, name: &str, capabilities: &[&str]) -> installing::Fetched {
+        let source = tempfile::tempdir().expect("a folder");
+        std::fs::copy(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../testing/plugins/bad_answer.wasm"),
+            source.path().join("plugin.wasm"),
+        )
+        .expect("a module");
+        let capabilities = serde_json::json!(capabilities);
+        std::fs::write(
+            source.path().join("yapfast-plugin.json"),
+            serde_json::json!({
+                "api": 1, "id": id, "name": name, "version": "1.0.0",
+                "wasm": "plugin.wasm", "limits": { "memory_pages": 64 },
+                "permissions": { "capabilities": capabilities, "network": [] }
+            })
+            .to_string(),
+        )
+        .expect("its manifest");
+        let mut fetched = installing::from_folder(source.path()).expect("a plugin");
+        fetched.rev = "a".repeat(40);
+        fetched
+    }
+
+    /// A registry listing `plugins` as they were fetched, each asking for
+    /// `listed` capabilities, open on a page with a runtime.
+    fn marketplace_with(
+        plugins: &[(&installing::Fetched, &str, &[&str])],
+    ) -> (
+        Application,
+        (
+            tempfile::TempDir,
+            tokio::sync::mpsc::UnboundedReceiver<crate::chat::Event>,
+        ),
+    ) {
+        let directory = tempfile::tempdir().expect("a data directory");
+        let mut app = Application::default();
+        let (events, received) = tokio::sync::mpsc::unbounded_channel();
+        // Nothing here reads what the runtime announces: the fetches the page
+        // asks for are answered by the test itself, and the channel is kept
+        // open for as long as the test holds the second part.
+        app.open_plugins(directory.path(), "0.0.0", events);
+        let mut entries = Vec::new();
+        let mut ids = Vec::new();
+        for (fetched, name, listed) in plugins {
+            let id = fetched.id.to_string();
+            let written = serde_json::json!({
+                "api": 1, "id": id, "name": name, "version": "1.0.0",
+                "repo": "https://codeberg.org/ada/sample", "path": "",
+                "rev": fetched.rev,
+                "sha256": crate::plugins::store::sha256(fetched.module.as_deref().unwrap_or_default()),
+                "source": "https://codeberg.org/ada/sample", "license": "MIT",
+                "permissions": { "capabilities": listed, "network": [] }
+            });
+            entries.push((format!("plugins/{id}.json"), written.to_string()));
+            ids.push(id);
+        }
+        let catalog = crate::plugins::marketplace::Catalog::read(
+            "https://codeberg.org/yapfast/plugin-registry",
+            &"a".repeat(40),
+            &serde_json::json!({ "api": 1, "plugins": ids, "delisted": [] }).to_string(),
+            &entries,
+            &[],
+        )
+        .expect("a registry");
+        app.plugin_page.catalog = Catalog::Ready(std::sync::Arc::clone(&catalog.listings));
+        app.plugin_page.registry = Some(std::sync::Arc::new(catalog));
+        app.plugin_page.open = true;
+        (app, (directory, received))
+    }
+
+    /// Asks as the marketplace row does, without the fetch: the answer is the
+    /// test's.
+    fn asked(app: &mut Application, fetched: &installing::Fetched, ask: Ask) -> String {
+        let url = format!(
+            "https://codeberg.org/ada/sample@{}#{}",
+            fetched.rev, fetched.id
+        );
+        app.plugin_page
+            .progress
+            .insert(ask.id().to_owned(), Progress::Fetching);
+        app.plugin_page.asks.insert(url.clone(), ask);
+        url
+    }
+
+    /// An install from the marketplace answers on its row: it is fetching, then
+    /// its review is open, then it says Installing the moment it is confirmed
+    /// (nothing is written until `Write`), then installed; the page's tab and
+    /// its find state beside it are not the install's to move.
+    #[test]
+    fn an_install_says_where_it_is_on_its_row() {
+        let fetched = fetched_plugin("org.example.alpha", "Alpha", &["storage"]);
+        let (mut app, _directory) = marketplace_with(&[(&fetched, "Alpha", &["storage"])]);
+        let url = asked(
+            &mut app,
+            &fetched,
+            Ask::Install {
+                id: "org.example.alpha".into(),
+            },
+        );
+        assert_eq!(
+            app.plugins_page().progress.get("org.example.alpha"),
+            Some(&Progress::Fetching)
+        );
+        assert!(
+            matches!(app.plugins_page().find, Find::Idle),
+            "reading it shows nothing over the page"
+        );
+
+        app.plugins_fetched(url, Ok(fetched));
+        assert!(matches!(app.plugins_page().find, Find::Review(_)));
+        assert_eq!(
+            app.plugins_page().progress.get("org.example.alpha"),
+            Some(&Progress::Waiting)
+        );
+
+        let effects = app.plugins_page_request(Request::Confirm);
+        assert!(!effects.is_empty(), "the page draws again at once");
+        assert_eq!(
+            app.plugins_page().progress.get("org.example.alpha"),
+            Some(&Progress::Installing),
+            "its row says it is installing"
+        );
+        assert!(
+            app.plugins_page().installed.is_empty(),
+            "and nothing is written before the page has said so"
+        );
+
+        app.plugins_page_request(Request::Write);
+        let view = app.plugins_page();
+        assert_eq!(view.installed.len(), 1);
+        assert!(!view.installed[0].enabled, "it goes in off");
+        assert_eq!(
+            view.progress.get("org.example.alpha"),
+            Some(&Progress::Installed)
+        );
+        assert!(matches!(view.find, Find::Idle));
+    }
+
+    /// Several installs are asked for while browsing: their reviews wait their
+    /// turn, one open at a time, and cancelling one opens the next.
+    #[test]
+    fn reviews_asked_together_open_one_after_another() {
+        let first = fetched_plugin("org.example.alpha", "Alpha", &["storage"]);
+        let second = fetched_plugin("org.example.beta", "Beta", &["storage"]);
+        let (mut app, _directory) = marketplace_with(&[
+            (&first, "Alpha", &["storage"]),
+            (&second, "Beta", &["storage"]),
+        ]);
+        let one = asked(
+            &mut app,
+            &first,
+            Ask::Install {
+                id: "org.example.alpha".into(),
+            },
+        );
+        let two = asked(
+            &mut app,
+            &second,
+            Ask::Install {
+                id: "org.example.beta".into(),
+            },
+        );
+        app.plugins_fetched(two, Ok(second));
+        app.plugins_fetched(one, Ok(first));
+        let Find::Review(open) = app.plugins_page().find else {
+            panic!("a review is open");
+        };
+        assert_eq!(open.id, "org.example.beta", "the first to arrive is first");
+        assert_eq!(app.plugin_page.ready.len(), 1, "the other waits");
+
+        app.plugins_page_request(Request::Cancel);
+        let view = app.plugins_page();
+        let Find::Review(open) = &view.find else {
+            panic!("the next review opens");
+        };
+        assert_eq!(open.id, "org.example.alpha");
+        assert!(
+            !view.progress.contains_key("org.example.beta"),
+            "a cancelled one is no longer on its way"
+        );
+    }
+
+    /// A run of installs from a selection: each one is checked against its
+    /// listing and goes in with no review of its own, one that asks for more
+    /// than its listing says is refused with the reason, and the summary
+    /// counts them.
+    #[test]
+    fn a_selections_installs_are_checked_and_counted() {
+        let honest = fetched_plugin("org.example.alpha", "Alpha", &["storage"]);
+        let greedy = fetched_plugin("org.example.beta", "Beta", &["storage", "messages.read"]);
+        let (mut app, _directory) = marketplace_with(&[
+            (&honest, "Alpha", &["storage"]),
+            (&greedy, "Beta", &["storage"]),
+        ]);
+        app.plugin_page.bulk = Some(BulkRun {
+            rows: ["org.example.alpha", "org.example.beta"]
+                .map(|id| BulkRow {
+                    id: id.into(),
+                    name: id.into(),
+                    state: BulkState::Fetching,
+                })
+                .to_vec(),
+            queue: std::collections::VecDeque::new(),
+            turn_on: false,
+        });
+        let one = asked(
+            &mut app,
+            &honest,
+            Ask::Bulk {
+                id: "org.example.alpha".into(),
+            },
+        );
+        app.plugins_fetched(one, Ok(honest));
+        assert!(
+            matches!(app.plugins_page().find, Find::Idle),
+            "no review of its own"
+        );
+        assert_eq!(app.plugins_page().installed.len(), 1);
+
+        let two = asked(
+            &mut app,
+            &greedy,
+            Ask::Bulk {
+                id: "org.example.beta".into(),
+            },
+        );
+        app.plugins_fetched(two, Ok(greedy));
+        let bulk = app.plugins_page().bulk.expect("a summary");
+        assert!(bulk.finished());
+        assert_eq!(bulk.counts(), (1, 0, 1));
+        let BulkState::Failed(why) = &bulk.rows[1].state else {
+            panic!("the greedy one failed");
+        };
+        assert!(why.contains("asks for more"), "{why}");
+        assert_eq!(app.plugins_page().installed.len(), 1, "it wasn't installed");
+
+        // The summary is dismissed once, when it is over.
+        app.plugins_page_request(Request::EndBulk);
+        assert!(app.plugins_page().bulk.is_none());
+    }
+
+    /// Plugins that are installed already are passed over and say so, and one
+    /// the marketplace doesn't list fails with that reason, with nothing
+    /// fetched for either; stopping leaves the rest unstarted.
+    #[test]
+    fn a_selection_skips_what_is_installed_and_can_be_stopped() {
+        let fetched = fetched_plugin("org.example.alpha", "Alpha", &["storage"]);
+        let (mut app, _directory) = marketplace_with(&[(&fetched, "Alpha", &["storage"])]);
+        let url = asked(
+            &mut app,
+            &fetched,
+            Ask::Install {
+                id: "org.example.alpha".into(),
+            },
+        );
+        app.plugins_fetched(url, Ok(fetched));
+        app.plugins_page_request(Request::Confirm);
+        app.plugins_page_request(Request::Write);
+        assert_eq!(app.plugins_page().installed.len(), 1);
+
+        app.plugins_page_request(Request::InstallMany {
+            plugins: vec!["org.example.alpha".into(), "org.example.gone".into()],
+            turn_on: true,
+        });
+        let bulk = app.plugins_page().bulk.expect("a summary");
+        assert_eq!(bulk.counts(), (0, 1, 1));
+        assert_eq!(
+            bulk.rows[0].state,
+            BulkState::Skipped("already installed".into())
+        );
+        assert!(bulk.finished(), "nothing was left to fetch");
+    }
+
+    /// Advanced's switch: a plugin that asks for nothing risky goes in on the
+    /// click and says so, one that reads messages is still reviewed, and with
+    /// the switch off both are.
+    #[test]
+    fn skipping_the_review_is_only_for_what_asks_for_nothing_risky() {
+        for (skip, capabilities, reviewed) in [
+            (true, &["storage"][..], false),
+            (true, &["storage", "messages.read"][..], true),
+            (false, &["storage"][..], true),
+        ] {
+            let fetched = fetched_plugin("org.example.alpha", "Alpha", capabilities);
+            let (mut app, _directory) = marketplace_with(&[(&fetched, "Alpha", capabilities)]);
+            app.plugins_page_request(Request::SkipReview(skip));
+            let url = asked(
+                &mut app,
+                &fetched,
+                Ask::Install {
+                    id: "org.example.alpha".into(),
+                },
+            );
+            app.plugins_fetched(url, Ok(fetched));
+            let view = app.plugins_page();
+            assert_eq!(
+                matches!(view.find, Find::Review(_)),
+                reviewed,
+                "skip {skip}, {capabilities:?}"
+            );
+            assert_eq!(view.installed.len(), usize::from(!reviewed));
+        }
+    }
+
+    /// A plugin installed from a URL of its own, whose id the marketplace
+    /// also lists from another repository, is updated from its own source:
+    /// what that fetch gives is installed, not refused because its commit
+    /// isn't the entry's pin. Nor does it need the marketplace open, as a
+    /// URL install nobody lists doesn't.
+    #[test]
+    fn a_url_install_listed_elsewhere_updates_from_its_own_source() {
+        let id = "org.example.alpha";
+        let listed = fetched_plugin(id, "Alpha", &["storage"]);
+        let (mut app, _directory) = marketplace_with(&[(&listed, "Alpha", &["storage"])]);
+        let own = |rev: char| {
+            let mut fetched = fetched_plugin(id, "Alpha", &["storage"]);
+            fetched.source = "file:///home/ada/ports".into();
+            fetched.path = "plugins/alpha".into();
+            fetched.rev = rev.to_string().repeat(40);
+            fetched
+        };
+        app.state
+            .plugins
+            .as_mut()
+            .expect("a runtime")
+            .install(&own('b').package())
+            .expect("it installs from its URL");
+
+        for (rev, registry) in [('c', true), ('d', false)] {
+            if !registry {
+                app.plugin_page.registry = None;
+            }
+            app.plugins_page_request(Request::Update { plugin: id.into() });
+            let url = app
+                .plugin_page
+                .asks
+                .keys()
+                .next()
+                .cloned()
+                .expect("an update on its way");
+            assert_eq!(
+                url, "file:///home/ada/ports#path=plugins/alpha",
+                "it fetches its own source, not the entry's pin"
+            );
+            app.plugins_fetched(url, Ok(own(rev)));
+            let view = app.plugins_page();
+            assert_eq!(
+                view.progress.get(id),
+                Some(&Progress::Installed),
+                "registry read: {registry}"
+            );
+            let installed = view.plugin(id).expect("still installed");
+            assert_eq!(installed.commit, rev.to_string().repeat(40));
+            assert_eq!(installed.source, "file:///home/ada/ports");
+        }
+    }
+
+    /// A registry that moves the pin of a module that didn't change is
+    /// followed in the lock; one whose module changed is left to the person.
+    #[test]
+    fn the_lock_follows_a_pin_moved_over_the_same_module() {
+        let directory = tempfile::tempdir().expect("a folder");
+        let mut store = Store::open(directory.path()).expect("a store");
+        let module = b"module".to_vec();
+        store
+            .install(&crate::plugins::store::Package {
+                id: PluginId::parse("com.example.word-filter").expect("a plugin id"),
+                source: "https://codeberg.org/ada/word-filter".into(),
+                path: String::new(),
+                reference: String::new(),
+                rev: "b".repeat(40),
+                manifest: r#"{"api":1,"id":"com.example.word-filter","name":"M","version":"1.4.0","wasm":"plugin.wasm"}"#.into(),
+                module,
+                icon: None,
+                assets: Vec::new(),
+            })
+            .expect("it installs");
+        let mut app = Application::default();
+        app.plugin_safe.dir = Some(directory.path().to_owned());
+        assert!(!app.plugins_adopt_pins(&[]), "nothing to follow");
+        let pin = ("com.example.word-filter".to_owned(), "a".repeat(40));
+        assert!(app.plugins_adopt_pins(&[pin]));
+        let lock = store.lock().expect("a lock");
+        let id = PluginId::parse("com.example.word-filter").expect("a plugin id");
+        assert_eq!(lock.plugins[&id].rev, "a".repeat(40));
+    }
+
+    /// A registry holding one plugin, for the page's own tests: the entries
+    /// and the icons a closed page has to let go of.
+    fn registry(icon: Option<Vec<u8>>) -> crate::plugins::marketplace::Catalog {
+        let mut written = serde_json::json!({
+            "api": 1,
+            "id": "com.example.word-filter",
+            "name": "Word Filter",
+            "version": "1.4.0",
+            "repo": "https://codeberg.org/ada/word-filter",
+            "path": "",
+            "rev": "a".repeat(40),
+            "sha256": "0".repeat(64),
+            "source": "https://codeberg.org/ada/word-filter",
+            "license": "MIT"
+        });
+        let mut icons = Vec::new();
+        if let Some(bytes) = icon {
+            written["icon"] = serde_json::json!("icons/com.example.word-filter.webp");
+            icons.push(("icons/com.example.word-filter.webp".to_owned(), bytes));
+        }
+        crate::plugins::marketplace::Catalog::read(
+            "https://codeberg.org/yapfast/plugin-registry",
+            &"a".repeat(40),
+            r#"{ "api": 1, "plugins": ["com.example.word-filter"], "delisted": [] }"#,
+            &[(
+                "plugins/com.example.word-filter.json".to_owned(),
+                written.to_string(),
+            )],
+            &icons,
+        )
+        .expect("a registry")
+    }
+
+    /// A WebP header for a 128 by 128 picture, which is what a listing's icon
+    /// is measured by.
+    fn webp_fixture() -> Vec<u8> {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"RIFF");
+        bytes.extend_from_slice(&22u32.to_le_bytes());
+        bytes.extend_from_slice(b"WEBP");
+        bytes.extend_from_slice(b"VP8X");
+        bytes.extend_from_slice(&10u32.to_le_bytes());
+        bytes.push(0);
+        bytes.extend_from_slice(&[0, 0, 0]);
+        bytes.extend_from_slice(&[127, 0, 0]);
+        bytes.extend_from_slice(&[127, 0, 0]);
+        bytes
+    }
+    /// The registry as it stood when `rev` was the newest commit of `fetched`.
+    fn registry_at(
+        fetched: &installing::Fetched,
+        rev: &str,
+    ) -> crate::plugins::marketplace::Catalog {
+        let id = fetched.id.to_string();
+        let written = serde_json::json!({
+            "api": 1, "id": id, "name": "Alpha", "version": "1.0.0",
+            "repo": "https://codeberg.org/ada/sample", "path": "",
+            "rev": rev,
+            "sha256": crate::plugins::store::sha256(fetched.module.as_deref().unwrap_or_default()),
+            "source": "https://codeberg.org/ada/sample", "license": "MIT",
+            "permissions": { "capabilities": ["storage"], "network": [] }
+        });
+        crate::plugins::marketplace::Catalog::read(
+            "https://codeberg.org/yapfast/plugin-registry",
+            &"a".repeat(40),
+            &serde_json::json!({ "api": 1, "plugins": [id], "delisted": [] }).to_string(),
+            &[(format!("plugins/{id}.json"), written.to_string())],
+            &[],
+        )
+        .expect("a registry")
+    }
+
+    /// The commits an update has asked for, as the addresses it fetches name them.
+    fn asked_revs(app: &Application) -> Vec<String> {
+        app.plugin_page
+            .asks
+            .keys()
+            .filter_map(|url| url.split('@').nth(1))
+            .map(|rest| rest.chars().take(1).collect())
+            .collect()
+    }
+
+    /// An update goes by what the registry says now: the copy read when the page
+    /// opened is read again first once it is a minute old, and the update is for
+    /// the commit the new copy pins; a copy just read is used as it is.
+    #[test]
+    fn an_update_reads_a_stale_registry_again_first() {
+        let fetched = fetched_plugin("org.example.alpha", "Alpha", &["storage"]);
+        let (mut app, _directory) = marketplace_with(&[(&fetched, "Alpha", &["storage"])]);
+        let old = std::time::Duration::from_secs(120);
+
+        // Read just now: no second read, the update starts from this copy.
+        app.plugin_page.read_at = Some(std::time::Instant::now());
+        app.plugins_page_request(Request::Update {
+            plugin: "org.example.alpha".into(),
+        });
+        assert!(!app.plugin_page.refreshing, "a fresh copy is used as it is");
+        assert_eq!(asked_revs(&app), ["a"], "it asked for the commit it lists");
+        app.plugin_page.asks.clear();
+        app.plugin_page.progress.clear();
+
+        // Two minutes old, and a newer commit published since.
+        app.plugin_page.read_at = std::time::Instant::now().checked_sub(old);
+        app.plugins_page_request(Request::Update {
+            plugin: "org.example.alpha".into(),
+        });
+        assert!(app.plugin_page.refreshing, "the registry is read again");
+        assert!(
+            app.plugin_page.asks.is_empty(),
+            "and nothing is fetched before it lands"
+        );
+        assert_eq!(
+            app.plugins_page().progress.get("org.example.alpha"),
+            Some(&Progress::Fetching),
+            "the row says it is on its way"
+        );
+        // Update all pressed meanwhile waits on the same read.
+        app.plugins_page_request(Request::UpdateAll);
+        assert_eq!(app.plugin_page.after_refresh.len(), 2);
+
+        let newer = registry_at(&fetched, &"b".repeat(40));
+        let _ = app.plugins_catalog_read(
+            "https://codeberg.org/yapfast/plugin-registry".into(),
+            Ok(Box::new(newer)),
+        );
+        assert!(!app.plugin_page.refreshing);
+        assert!(app.plugin_page.after_refresh.is_empty());
+        assert_eq!(
+            asked_revs(&app),
+            ["b"],
+            "the update is for the newer commit"
+        );
+        assert!(
+            app.plugin_page.read_at.is_some_and(|at| at.elapsed() < old),
+            "the new copy is a fresh one"
+        );
+    }
+
+    /// A second read that fails leaves the copy the page has, and the update
+    /// goes by it with a word, rather than hanging.
+    #[test]
+    fn a_failed_second_read_updates_from_the_copy_held() {
+        let fetched = fetched_plugin("org.example.alpha", "Alpha", &["storage"]);
+        let (mut app, _directory) = marketplace_with(&[(&fetched, "Alpha", &["storage"])]);
+        app.plugin_page.read_at =
+            std::time::Instant::now().checked_sub(std::time::Duration::from_secs(120));
+        app.plugins_page_request(Request::Update {
+            plugin: "org.example.alpha".into(),
+        });
+        assert!(app.plugin_page.refreshing);
+        let _ = app.plugins_catalog_read(
+            "https://codeberg.org/yapfast/plugin-registry".into(),
+            Err("no route".into()),
+        );
+        assert!(
+            matches!(app.plugin_page.catalog, Catalog::Ready(_)),
+            "the list stays"
+        );
+        assert_eq!(asked_revs(&app), ["a"]);
+        assert!(
+            app.state
+                .notice
+                .as_deref()
+                .is_some_and(|note| note.contains("read earlier"))
+        );
+    }
+
+    /// The window coming back to the front reads a copy of the registry some
+    /// minutes old again, and leaves a younger one.
+    #[test]
+    fn coming_back_to_the_page_reads_an_old_registry_again() {
+        let fetched = fetched_plugin("org.example.alpha", "Alpha", &["storage"]);
+        let (mut app, _directory) = marketplace_with(&[(&fetched, "Alpha", &["storage"])]);
+        app.plugin_page.read_at =
+            std::time::Instant::now().checked_sub(std::time::Duration::from_secs(60));
+        assert!(
+            app.plugins_catalog_revisit().is_empty(),
+            "a minute is young"
+        );
+        assert!(!app.plugin_page.refreshing);
+        app.plugin_page.read_at =
+            std::time::Instant::now().checked_sub(std::time::Duration::from_secs(6 * 60));
+        assert!(!app.plugins_catalog_revisit().is_empty());
+        assert!(app.plugin_page.refreshing);
+        assert!(
+            matches!(app.plugin_page.catalog, Catalog::Ready(_)),
+            "the list keeps its copy while it is read"
+        );
+    }
+}

@@ -27,7 +27,15 @@ pub fn themed_navigation(
     } else {
         crate::rail::resolved_width(package, chrome)
     };
-    rail + crate::sidebar::width(layout, theme)
+    // A plugin's fold (`ui.fold_panes`) leaves its sliver, unless pinned or
+    // unrolled into its room.
+    let sidebar = crate::sidebar::width(layout, theme);
+    let sidebar = layout
+        .folds
+        .sidebar
+        .as_ref()
+        .map_or(sidebar, |fold| fold.docked(sidebar));
+    rail + layout.plugin_column_width + sidebar
 }
 
 /// Whether a theme puts the server rail on the window's right edge. The
@@ -201,8 +209,17 @@ fn status_line(app: &App) -> Option<(Element<'_, Message>, bool)> {
 /// with a server's member list beside them; or a voice channel's call.
 pub fn conversation(app: &App) -> Element<'_, Message> {
     if crate::call::stage::voice_panel(app) {
-        // The stage alone takes the `call` surface (see `call_view`).
-        return crate::call::stage::call_view(app);
+        // The stage alone takes the `call` surface (see `call_view`). A room
+        // in split view stays beside the call, as the theme draws a pane
+        // beside the chat.
+        let call = crate::call::stage::call_view(app);
+        return match split_aside(app) {
+            Some(aside) => row![call, aside]
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into(),
+            None => call,
+        };
     }
     let outline = app.theme.outline_chat;
     let line = bar(outline, Length::Fill, 1);
@@ -215,14 +232,28 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
                 crate::friends::requests::requests_screen(app.ctx())
             }
         };
-        return column![
-            crate::friends::friends_header(app.ctx(), screen),
-            line,
-            page
-        ]
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into();
+        // What plugins say (their notices and toasts) over the friends
+        // list too, as over a conversation, and a plugin's tab strip.
+        let mut screen_view = column![].width(Length::Fill).height(Length::Fill);
+        if let Some(tabs) = plugin_tabs(app, true) {
+            screen_view = screen_view.push(tabs);
+        }
+        screen_view = screen_view
+            .push(crate::friends::friends_header(app.ctx(), screen))
+            .push(line)
+            .push(column(friends_strips(app.ctx())))
+            .push(page);
+        if let Some(tabs) = plugin_tabs(app, false) {
+            screen_view = screen_view.push(tabs);
+        }
+        // A room in split view stays beside the friends list.
+        if let Some(aside) = split_aside(app) {
+            return row![screen_view, aside]
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into();
+        }
+        return screen_view.into();
     }
     if let Some(screen) = crate::onboarding::view(app.ctx()) {
         return screen;
@@ -234,6 +265,16 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
         .extend(crate::banners::view(app.ctx()))
         .width(Length::Fill)
         .height(Length::Fill);
+    // A plugin sending as an agent says so for as long as it does, with the
+    // button that stops it; nothing a plugin draws can hide this.
+    #[cfg(feature = "plugins")]
+    if let Some(agent) = crate::plugin_slots::agent_strip(app.ctx()) {
+        chat = chat.push(agent);
+    }
+    #[cfg(feature = "plugins")]
+    if let Some(playing) = crate::plugin_slots::playing_strip(app.ctx()) {
+        chat = chat.push(playing);
+    }
     // A DM's call shows above its messages.
     if let Some(call) = crate::call::dm::dm_call_view(app) {
         chat = chat.push(call);
@@ -336,6 +377,21 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
             1.0,
             app.theme.outline,
         ));
+    } else if let Some(panel) = plugin_aside(app) {
+        let panel = crate::theme_art::surface(
+            panel,
+            app.ctx(),
+            yapfast_core::themes::package::art::ArtSurface::Aside,
+        );
+        body = body.push(crate::theme_art::outlined(
+            panel,
+            app.ctx(),
+            yapfast_core::themes::layout::BorderPlace::Panes,
+            "panel",
+            0.0,
+            1.0,
+            app.theme.outline,
+        ));
     } else if !members_left && let Some(members) = members.take() {
         body = body.push(members);
     } else if crate::profile::panel_shown(app)
@@ -356,17 +412,98 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
             app.theme.outline,
         ));
     }
-    let header = iced::widget::container(crate::theme_art::surface(
-        crate::header::view(app.ctx()),
+    // A plugin's tab strip over the header, or under the composer
+    // (`ui.set_tabs`), across the conversation and what stands beside it.
+    let mut whole = column![].width(Length::Fill).height(Length::Fill);
+    if let Some(tabs) = plugin_tabs(app, true) {
+        whole = whole.push(tabs);
+    }
+    // A plugin may hide the header (`ui.hide_parts` `header`): the line
+    // under it goes with it.
+    if !app.plugin_hides_pane(crate::app::HiddenPane::Header) {
+        let header = iced::widget::container(crate::theme_art::surface(
+            crate::header::view(app.ctx()),
+            app.ctx(),
+            yapfast_core::themes::package::art::ArtSurface::Header,
+        ))
+        .height(crate::header::HEIGHT);
+        let header = see_through_ground(app, header);
+        whole = whole.push(header).push(line);
+    }
+    // A plugin's fold of the member list, unrolled over the chat from the
+    // right edge, with the theme's shadow.
+    let body: Element<'_, Message> = match app.layout.folds.members.as_ref() {
+        Some(fold)
+            if fold.overlays()
+                && crate::header::members_shown(app)
+                && members_side == MembersSide::Right =>
+        {
+            let list = crate::pane_fold::unrolled(
+                app.ctx(),
+                crate::members::unrolled_view(&app.roster, app.ctx()),
+                crate::pane_fold::Pane::Members,
+                crate::members::width(&app.layout, &app.theme),
+            );
+            iced::widget::stack![
+                body.width(Length::Fill).height(Length::Fill),
+                iced::widget::container(list)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .align_x(Alignment::End)
+            ]
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+        }
+        _ => body.width(Length::Fill).height(Length::Fill).into(),
+    };
+    whole = whole.push(body);
+    if let Some(tabs) = plugin_tabs(app, false) {
+        whole = whole.push(tabs);
+    }
+    whole.into()
+}
+
+/// The room in split view (`Aside::split`) beside a screen that isn't a
+/// conversation, the friends list or a call, as the theme draws its Aside
+/// surface and outline; `None` while no split shows.
+fn split_aside(app: &App) -> Option<Element<'_, Message>> {
+    if !crate::thread::splits(app) || crate::search::search_shown(app) {
+        return None;
+    }
+    let aside = crate::thread::aside_view(app.ctx())?;
+    let aside = crate::theme_art::surface(
+        aside,
         app.ctx(),
-        yapfast_core::themes::package::art::ArtSurface::Header,
+        yapfast_core::themes::package::art::ArtSurface::Aside,
+    );
+    Some(crate::theme_art::outlined(
+        aside,
+        app.ctx(),
+        yapfast_core::themes::layout::BorderPlace::Panes,
+        "panel",
+        0.0,
+        1.0,
+        app.theme.outline,
     ))
-    .height(crate::header::HEIGHT);
-    let header = see_through_ground(app, header);
-    column![header, line, body.height(Length::Fill)]
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+}
+
+/// A plugin's tab strip over the header (`top`) or under the composer,
+/// while one draws.
+#[cfg(feature = "plugins")]
+fn plugin_tabs(app: &App, top: bool) -> Option<Element<'_, Message>> {
+    use yapfast_core::plugins::prefs::StripPlace;
+    let place = if top {
+        StripPlace::Top
+    } else {
+        StripPlace::Bottom
+    };
+    crate::plugin_tabs::view(app.ctx(), &app.plugin_tabs, place)
+}
+
+#[cfg(not(feature = "plugins"))]
+fn plugin_tabs(_: &App, _: bool) -> Option<Element<'_, Message>> {
+    None
 }
 
 /// See-through, the window has no ground of its own (`window_style`), so
@@ -419,7 +556,8 @@ pub fn chat_right(app: &App) -> f32 {
         - navigation
         - if crate::search::search_shown(app) {
             crate::search::WIDTH
-        } else if crate::thread::aside_shown(app) {
+        } else if crate::thread::aside_shown(app) || plugin_aside_shown(app) {
+            // A plugin's side panel is as wide as the thread's.
             crate::thread::aside_width(app)
         } else if crate::header::members_shown(app)
             && app
@@ -441,6 +579,40 @@ pub fn chat_right(app: &App) -> f32 {
         } else {
             0.0
         }
+}
+
+/// A plugin's side panel (`aside`), while one draws and nothing of
+/// Yapfast's shows beside the conversation.
+#[cfg(feature = "plugins")]
+fn plugin_aside(app: &App) -> Option<Element<'_, Message>> {
+    plugin_aside_shown(app)
+        .then(|| crate::plugin_slots::aside_panel(app.ctx()))
+        .flatten()
+}
+
+#[cfg(not(feature = "plugins"))]
+fn plugin_aside(_: &App) -> Option<Element<'_, Message>> {
+    None
+}
+
+#[cfg(feature = "plugins")]
+fn plugin_aside_shown(app: &App) -> bool {
+    crate::plugin_slots::aside_shown(app)
+}
+
+#[cfg(not(feature = "plugins"))]
+fn plugin_aside_shown(_: &App) -> bool {
+    false
+}
+
+#[cfg(feature = "plugins")]
+fn friends_strips<'a>(ctx: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
+    crate::plugin_slots::strips(ctx)
+}
+
+#[cfg(not(feature = "plugins"))]
+fn friends_strips<'a>(_: crate::ctx::Ctx<'a>) -> Vec<Element<'a, Message>> {
+    Vec::new()
 }
 
 #[cfg(test)]

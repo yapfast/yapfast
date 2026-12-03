@@ -302,11 +302,16 @@ pub(crate) fn write_server_order(folders: &[&[u64]]) -> String {
 pub(crate) fn write_server_list(entries: &[Folder]) -> String {
     let mut message = Vec::new();
     for entry in entries {
+        // A server id that isn't a snowflake has no place in the list.
         let packed: Vec<u8> = entry
             .servers
             .iter()
-            .flat_map(|id| id.parse::<u64>().unwrap().to_le_bytes())
+            .filter_map(|id| id.parse::<u64>().ok())
+            .flat_map(u64::to_le_bytes)
             .collect();
+        if packed.is_empty() {
+            continue;
+        }
         let mut folder = Vec::new();
         put_bytes(&mut folder, FOLDER_GUILDS, &packed);
         if let Ok(id) = entry.id.parse::<u64>() {
@@ -760,18 +765,22 @@ impl Away {
     /// How a session is away when nobody has used Yapfast since
     /// `inactive_since`, in Unix milliseconds: AFK after the account's AFK
     /// timeout, at most 10 minutes, and idle after 10 minutes unless
-    /// `show_idle` is off. Also returns when that next changes.
+    /// `show_idle` is off. A plugin's `idle_after_ms` (`presence.idle_options`)
+    /// moves the idle moment, `Some(0)` never showing idle. Also returns when
+    /// that next changes.
     pub fn after(
         inactive_since: Option<u64>,
         afk_timeout: u64,
         show_idle: bool,
+        idle_after_ms: Option<u64>,
         now_ms: u64,
     ) -> (Self, Option<u64>) {
         let Some(since) = inactive_since else {
             return (Self::default(), None);
         };
+        let show_idle = show_idle && idle_after_ms != Some(0);
         let afk_at = since + afk_timeout.saturating_mul(1000).min(IDLE_AFTER_MS);
-        let idle_at = since + IDLE_AFTER_MS;
+        let idle_at = since.saturating_add(idle_after_ms.unwrap_or(IDLE_AFTER_MS));
         let away = Self {
             afk: now_ms >= afk_at,
             idle_since: (show_idle && now_ms >= idle_at).then_some(since),
@@ -1215,9 +1224,12 @@ mod tests {
         const MINUTE: u64 = 60_000;
         let since = 1_000_000;
         let at = |minutes: u64, show_idle| {
-            Away::after(Some(since), 60, show_idle, since + minutes * MINUTE)
+            Away::after(Some(since), 60, show_idle, None, since + minutes * MINUTE)
         };
-        assert_eq!(Away::after(None, 60, true, since), (Away::default(), None));
+        assert_eq!(
+            Away::after(None, 60, true, None, since),
+            (Away::default(), None)
+        );
         assert_eq!(at(0, true), (Away::default(), Some(since + MINUTE)));
         let afk = Away {
             afk: true,
@@ -1232,8 +1244,23 @@ mod tests {
         assert_eq!(at(10, false), (afk, None), "never idle when that's off");
         // A long AFK timeout still goes AFK at 10 minutes.
         assert_eq!(
-            Away::after(Some(since), 3600, true, since + 10 * MINUTE).0,
+            Away::after(Some(since), 3600, true, None, since + 10 * MINUTE).0,
             idle
+        );
+        // A plugin's own idle delay: two minutes shows idle at two, and 0
+        // never does.
+        assert_eq!(
+            Away::after(Some(since), 60, true, Some(2 * MINUTE), since + 2 * MINUTE).0,
+            idle
+        );
+        assert_eq!(
+            Away::after(Some(since), 60, true, Some(2 * MINUTE), since + MINUTE),
+            (afk, Some(since + 2 * MINUTE))
+        );
+        assert_eq!(
+            Away::after(Some(since), 60, true, Some(0), since + 60 * MINUTE),
+            (afk, None),
+            "never idle at 0"
         );
 
         let shown = presence("online", None, 0, idle);

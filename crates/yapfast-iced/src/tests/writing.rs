@@ -96,6 +96,37 @@ fn escape_in_the_composer_cancels_a_reply_and_keeps_the_draft() {
     );
 }
 
+/// An edit the core begins without the window (a plugin's
+/// `discord.start_edit`, a double click on one's own message) opens in its
+/// row, as the pencil's does: the core had it and the window never showed it.
+#[test]
+fn an_edit_the_core_began_opens_in_its_row() {
+    let (mut app, _folder) = preview();
+    let item = app
+        .client
+        .state()
+        .messages
+        .iter()
+        .rev()
+        .find(|message| message.own && message.can_edit && !message.deleted)
+        .expect("a message of one's own")
+        .item
+        .clone();
+    assert!(app.composer.editing.is_none());
+    app.client
+        .dispatch(yapfast_core::application::Action::Edit(item.clone()));
+    let _ = app.sync();
+    assert_eq!(app.composer.editing.as_deref(), Some(item.as_str()));
+    let body = app
+        .client
+        .state()
+        .message(&item)
+        .expect("the message")
+        .body
+        .clone();
+    assert_eq!(app.composer.edit.text(), body, "with its text in the field");
+}
+
 #[test]
 fn up_in_an_empty_composer_edits_ones_last_message_in_its_row() {
     let (mut app, _folder) = preview();
@@ -423,6 +454,27 @@ fn an_at_words_suggestions_follow_the_members_as_they_change() {
         crate::composer::Writing::Draft
     ));
     assert!(shows(&app, "Zoe"), "suggested once she's a member");
+}
+
+/// The list of suggestions over the composer covers who's typing, as
+/// Discord's does, so the line never shows cut in the gap under it.
+#[test]
+fn suggestions_over_the_composer_hide_whos_typing() {
+    let (mut app, _folder) = preview();
+    super::change(&mut app, |state| {
+        let room = state.selected.clone().expect("a room open");
+        state.typing.insert(room, vec!["Zebedee".into()]);
+    });
+    assert!(shows(&app, "Zebedee"), "typing while nothing is suggested");
+    interact(&mut app, |ui| {
+        ui.click(Id::new(COMPOSER)).expect("the composer");
+        ui.typewrite("hi @");
+    });
+    assert!(crate::suggest::suggesting(
+        app.ctx(),
+        crate::composer::Writing::Draft
+    ));
+    assert!(!shows(&app, "Zebedee"), "covered while the list shows");
 }
 
 #[test]

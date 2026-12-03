@@ -309,6 +309,24 @@ mod ownership;
 #[cfg(feature = "discord")]
 mod people;
 mod pickers;
+#[cfg(all(feature = "plugins", feature = "discord"))]
+mod plugins_flicker;
+#[cfg(all(feature = "plugins", feature = "discord"))]
+mod plugins_keys;
+#[cfg(all(feature = "plugins", feature = "discord"))]
+mod plugins_more;
+#[cfg(all(feature = "plugins", feature = "discord"))]
+mod plugins_panes;
+#[cfg(all(feature = "plugins", feature = "discord"))]
+mod plugins_privacy;
+#[cfg(all(feature = "plugins", feature = "discord"))]
+mod plugins_r19;
+#[cfg(all(feature = "plugins", feature = "discord"))]
+mod plugins_r20;
+#[cfg(all(feature = "plugins", feature = "discord"))]
+mod plugins_r21;
+#[cfg(all(feature = "plugins", feature = "discord"))]
+mod plugins_sounds;
 mod polls;
 #[cfg(feature = "discord")]
 mod profile_editor;

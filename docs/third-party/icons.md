@@ -8,6 +8,8 @@ Bold style unless noted, and run through svgo, which rounds coordinates to two
 decimals. Filled icons are the rule, as in Discord; line icons are kept for
 glyphs such as check, x and chevrons.
 
+- From Solar, unchanged, taken on 2026-11-29: bot, code, globe (global) and
+  sparkles (stars).
 - From Solar, unchanged: accessibility, at-sign (mention-circle), ban (forbidden-circle),
   bell, bell-off, chart-bar (chart), circle-plus (add-circle), circle-stop
   (stop-circle), clipboard-paste (clipboard), clock (clock-circle), copy,
@@ -17,12 +19,14 @@ glyphs such as check, x and chevrons.
   headphones (headphones-round), history, image (gallery), inbox, link, lock,
   log-out (logout-2), message-circle (chat-round), message-square-text
   (chat-square), palette (palette-2), pause, pencil (pen), phone, phone-off
-  (end-call), pin, play, refresh-cw (refresh), scissors, send-horizontal
-  (plain), settings, shield, smile and smile-plus (smile-circle), square-pen
-  (pen-new-square), star (star, Linear style), star-filled (star), sticky-note
-  (notes), text-select (text-selection), trash-2 (trash-bin-trash),
-  trending-up (graph-up), triangle-alert (danger-triangle), user, users
-  (users-group-rounded), video (videocamera) and keyboard.
+  (end-call), pin, play, plugins (widget-add, taken on 2026-11-09),
+  refresh-cw (refresh), scissors, send-horizontal (plain), settings, shield,
+  smile and smile-plus (smile-circle), square-pen (pen-new-square), star
+  (star, Linear style), star-filled (star), sticky-note (notes), text-select
+  (text-selection), trash-2 (trash-bin-trash), trending-up (graph-up),
+  triangle-alert (danger-triangle), user, users (users-group-rounded),
+  video (videocamera) and keyboard.
+
 - Adapted from Solar: headphone-off, eye-off, pin-off and video-off are the
   icon of the same name with a slash, and a gap cut around it; screen-share is
   Solar's monitor with an arrow cut out of its screen, and screen-share-off
@@ -42,7 +46,10 @@ glyphs such as check, x and chevrons.
   message-circle with a check cut into its corner, the unread banner's mark
   as read) and notice-notch (the point at the "NEW" tag's left end); gem, a hexagonal gem
   drawn as an outline round a solid core, which marks a member boosting
-  their Discord server; noise-bars and noise-bars-off (five rounded bars of
+  their Discord server; platform-desktop, platform-web, platform-mobile, platform-console and platform-vr,
+  the platform marks Vencord's PlatformIndicators draws, its paths exactly (GPL-3.0-or-later, by kemo, TheSun,
+  Nuckyz and Vendicated; outlines with hollow insides, each on a square view box so the phone keeps its 2:3
+  shape), for a person's platform indicators; noise-bars and noise-bars-off (five rounded bars of
   a sound, and the same with a slash and a gap cut around it), the call
   panel's noise suppression toggle; and for Discord's channel kinds,
   megaphone (an announcement channel), stage (a broadcast mast) and rules (a
@@ -59,6 +66,15 @@ These icons include calendar, check, chevron-down, chevron-left, chevron-right,
 hand, maximize, minimize, minus, restore, slash, square and x. restore is
 Lucide's copy icon, which the title bar shows for its restore button. forward
 and reply are Lucide's corner-up-right and corner-up-left.
+
+shuffle, repeat and repeat-one are Google's Material Icons (Rounded), under
+the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0), as
+Vencord's SpotifyControls draws them; repeat-one is repeat with a 1 in it.
+bold, italic, strikethrough (strikethrough-s), text-case (match-case),
+translate and pencil-off (edit-off) are Google's Material Symbols (Rounded),
+under the same licence, taken from Iconify's copy on 2026-11-29, their
+coordinates rounded to two decimals: the glyphs a plugin's formatting and
+translating buttons name.
 
 discord.svg is Discord's logo from Simple Icons 16.34.0
 (https://simpleicons.org/, CC0 1.0), filled white. It marks Discord servers

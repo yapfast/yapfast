@@ -112,6 +112,7 @@ fn live_events_echoes_and_failed_sends() {
         emoji: "👍".into(),
         me: true,
         added: true,
+        user: String::new(),
     }));
     let edited = Message {
         content: "changed".into(),
@@ -350,6 +351,7 @@ fn changes_render_again_only_the_messages_they_change() {
         emoji: "👍".into(),
         me: false,
         added: true,
+        user: String::new(),
     });
     assert_eq!(kept(&open), [3, 7, 9]);
     show(&mut open);

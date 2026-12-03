@@ -91,6 +91,21 @@ pub struct Measuring<'a> {
     pub foot: f32,
 }
 
+/// Whether a row's code blocks still show the tones the plugins answer for
+/// them now: a block coloured since the row's text was laid out, one whose
+/// colours changed and one whose colours went are all laid out again.
+#[cfg(feature = "plugins")]
+fn code_same(look: &RowLook, colours: &impl Fn(&str) -> Option<crate::code::Spans>) -> bool {
+    crate::markdown::same_code(&look.body, colours)
+}
+
+/// A build without the plugin system colours no block, so no row is laid out
+/// again for one.
+#[cfg(not(feature = "plugins"))]
+fn code_same(_look: &RowLook, _colours: &impl Fn(&str) -> Option<crate::code::Spans>) -> bool {
+    true
+}
+
 /// What the rail, the sidebar, the header and the history's edge are made
 /// from, as one number: the rooms' and servers' changes, where the window
 /// is, the people lists' changes, the topic, the history's state.
@@ -133,6 +148,28 @@ pub fn lists_key(state: &yapfast_core::application::AppState, theme: &str) -> u6
     (state.people_changes, state.reading, theme).hash(&mut hasher);
     // The DMs someone types in, which their rows show.
     state.typing_dms.hash(&mut hasher);
+    // What plugins marked the rail's places and the friends' rows with.
+    #[cfg(feature = "plugins")]
+    state
+        .plugin_slots
+        .as_deref()
+        .map(yapfast_core::plugins::slots::Slots::place_changes)
+        .hash(&mut hasher);
+    // What plugins asked of the window (a column by the rail, a tab strip),
+    // which the lists are made with.
+    #[cfg(feature = "plugins")]
+    state
+        .plugin_slots
+        .as_deref()
+        .map(yapfast_core::plugins::slots::Slots::pref_changes)
+        .hash(&mut hasher);
+    // What plugins mark the rows with, which may keep a row out of the list.
+    #[cfg(feature = "plugins")]
+    state
+        .plugin_slots
+        .as_deref()
+        .map(|slots| slots.changes(yapfast_core::plugins::slots::Slot::ChannelRows))
+        .hash(&mut hasher);
     hasher.finish()
 }
 
@@ -145,10 +182,19 @@ impl App {
             crate::sidebar::tree::follow_place(self);
         }
         let state = self.client.state();
-        let rail = rail(state, &crate::sidebar::tree::folders_shown(self));
+        let rail = rail(state, &crate::rail::open_folders(self));
         if self.rail.items != rail {
             self.rail.items = rail;
         }
+        #[cfg(feature = "plugins")]
+        {
+            let column = crate::plugin_column::items(self);
+            if self.plugin_column.items != column {
+                self.plugin_column.items = column;
+            }
+            self.layout.plugin_column_width = crate::plugin_column::width(self);
+        }
+        let state = self.client.state();
         let home = crate::rail::home(state);
         if self.rail.home != home {
             self.rail.home = home;
@@ -181,6 +227,20 @@ impl App {
             self.sidebar.places = places;
             // What's dragged may have gone, or moved to another place.
             self.sidebar.arranging = None;
+        }
+        #[cfg_attr(
+            not(feature = "plugins"),
+            allow(unused_mut, reason = "only a plugin hides the banner")
+        )]
+        let mut head = crate::sidebar::side_header(&self.client.app);
+        // A plugin may hide the server's banner over the channel list
+        // (`sidebar.banner`); the header is as tall as without one.
+        #[cfg(feature = "plugins")]
+        if crate::plugins_ui::hides(
+            self.plugin_ui.as_deref(),
+            yapfast_core::plugins::ui::Part::SidebarBanner,
+        ) {
+            head.banner = None;
         }
         // A theme's server tree: made after the rail and the sidebar's
         // rows, which it's made from.
@@ -223,6 +283,12 @@ impl App {
     /// Takes in what changed in the client's state; returns the work that
     /// follows (a scroll, pictures to ask for, rows to report).
     pub fn sync(&mut self) -> Task<Message> {
+        self.report_folds();
+        #[cfg(feature = "plugins")]
+        self.report_open_folders();
+        // Streamer mode follows what turns it on by itself (a share ended
+        // lets go of a hand's off) and tells plugins of a change.
+        crate::privacy::settle(self);
         // Discord's Mentions inbox fills the inbox's tab as it first shows
         // (`window_bar.rs`), again after Discord went away and came back,
         // and while only one server's list, once another room opened, as
@@ -316,6 +382,10 @@ impl App {
             self.composer.editing = None;
             self.composer.edit.reset("");
         }
+        // An edit the core began that the window did not (a plugin's
+        // `discord.start_edit`, as a double click on a message may ask)
+        // opens in its row as the pencil's does.
+        let edit_begun = self.composer.editing.is_none() && state.edit().is_some();
         if switched {
             self.selected = state.selected.clone();
             // Spoilers cover what they hid again, as Discord's client's do
@@ -450,7 +520,138 @@ impl App {
         tasks.push(self.mfa.sync(&self.client.app));
         tasks.push(crate::accounts::sync(self));
         tasks.push(self.follow_backend());
+        #[cfg(feature = "plugins")]
+        tasks.push(self.follow_plugins());
+        #[cfg(feature = "plugins")]
+        tasks.push(self.plugins_outbox());
+        #[cfg(feature = "plugins")]
+        crate::plugin_slots::follow(self);
+        // Whether rows arm a drag for a plugin (`row_drags`), and the panes
+        // plugins fold, as asked and as the pointer left them.
+        self.layout.row_drags = crate::row_drag::drags(self);
+        crate::pane_fold::show(self);
+        #[cfg(feature = "plugins")]
+        tasks.push(crate::thread::plugin_focus(self));
+        crate::thread::tell_beside_focus(self);
+        #[cfg(feature = "plugins")]
+        tasks.push(crate::keybinds::plugin_defaults(self));
+        #[cfg(feature = "plugins")]
+        crate::dialogs::follow_consent(self);
         tasks.push(crate::timeline::clocks::arm_clocks(self));
+        if edit_begun {
+            tasks.push(crate::edit::take_edit(self));
+        }
+        Task::batch(tasks)
+    }
+
+    /// The plugin system's notices, once: its stream is the window's own, so
+    /// it starts with the window and lives as long as it does, whatever
+    /// sessions come and go.
+    #[cfg(feature = "plugins")]
+    fn follow_plugins(&mut self) -> Task<Message> {
+        let Some(events) = self.client.take_plugin_events() else {
+            return Task::none();
+        };
+        let (task, handle) = Task::run(crate::app::batches(events), Message::Events).abortable();
+        self.plugin_events = Some(handle.abort_on_drop());
+        task
+    }
+
+    /// Does what the plugin system asked of the window since the last sync:
+    /// builds the enabled plugins' changes again, forgets the plugins page's
+    /// Tells the core which Discord categories the channel list has folded
+    /// shut, once at start and again whenever one is toggled, so plugins read
+    /// a room's `collapsed`; the folds of headings that aren't categories
+    /// (voice, a plugin's DM sections) are the window's alone.
+    pub(crate) fn report_folds(&mut self) {
+        let folded: Vec<String> = self
+            .layout
+            .collapsed
+            .values()
+            .flatten()
+            .filter(|fold| yapfast_core::discord::parse_room(fold).is_some())
+            .cloned()
+            .collect();
+        if self.folds_reported.as_ref() == Some(&folded) {
+            return;
+        }
+        self.folds_reported = Some(folded.clone());
+        self.client
+            .dispatch(yapfast_core::application::Action::FoldedCategories(folded));
+    }
+
+    /// Tells the core which of the rail's folders are open, every one of
+    /// them, when that changes: plugins read a folder's `open` and hear
+    /// `folder_toggle` from it.
+    #[cfg(feature = "plugins")]
+    pub(crate) fn report_open_folders(&mut self) {
+        let open: Vec<String> = crate::sidebar::tree::folders_shown(self)
+            .iter()
+            .cloned()
+            .collect();
+        if self.open_folders_reported.as_ref() == Some(&open) {
+            return;
+        }
+        self.open_folders_reported = Some(open.clone());
+        self.client
+            .dispatch(yapfast_core::application::Action::OpenFolders(open));
+    }
+
+    /// copy, asks before a plugin's link opens, and puts a plugin's text on
+    /// the clipboard.
+    #[cfg(feature = "plugins")]
+    fn plugins_outbox(&mut self) -> Task<Message> {
+        let outbox = self.client.take_plugin_outbox();
+        if outbox.interface {
+            self.refresh_plugins();
+        }
+        if (outbox.page || outbox.interface)
+            && let Some(settings) = self.win.settings.get()
+        {
+            settings.plugins.forget();
+        }
+        let mut tasks = Vec::new();
+        // The marketplace arrived, or changed: its icons are asked for now.
+        if outbox.page {
+            tasks.push(self.ask());
+        }
+        if let Some((url, plugin)) = outbox.open {
+            self.leaving = Some(url);
+            self.leaving_from = Some(plugin);
+            tasks.push(iced::widget::operation::focus(crate::app::NOBODY));
+        }
+        if let Some(text) = outbox.copy {
+            tasks.push(iced::clipboard::write(text));
+        }
+        for ask in outbox.save {
+            tasks.push(save_for_plugin(ask));
+        }
+        for ask in outbox.open_file {
+            tasks.push(open_for_plugin(ask));
+        }
+        for name in outbox.open_settings {
+            if let Some(section) = crate::settings::Section::named(&name) {
+                tasks.push(self.open_settings(section));
+            }
+        }
+        for change in outbox.voice {
+            let root = self.client.root().to_owned();
+            let voice = &mut self.layout.voice;
+            if let Some(value) = change.input_volume {
+                voice.microphone_volume = Some(u16::from(value).min(200));
+                crate::layout::store(&root, "microphone_volume", value.min(200));
+            }
+            if let Some(value) = change.output_volume {
+                voice.speaker_volume = Some(u16::from(value).min(200));
+                crate::layout::store(&root, "speaker_volume", value.min(200));
+            }
+            voice.play_volumes();
+            if let Some(suppressor) = change.suppressor {
+                voice.noise_suppression = suppressor;
+                yapfast_core::noise::set(suppressor);
+                crate::layout::store(&root, "noise_suppression", suppressor);
+            }
+        }
         Task::batch(tasks)
     }
 
@@ -603,6 +804,7 @@ impl App {
         self.roster.members = members;
         self.roster.shown = Some(Instant::now());
         crate::members::make_activity_cards(self);
+        crate::members::report_shown(self);
     }
 
     /// Works out the rows' looks and heights for the current messages,
@@ -622,7 +824,7 @@ impl App {
             messages: &self.timeline.messages,
             marks,
             width: self.timeline.width,
-            edge: self.timeline.edge.height(),
+            edge: self.timeline.edge_height(),
             edge_changed,
             foot: self.timeline.edge.foot(),
         });
@@ -680,9 +882,23 @@ impl App {
                 Arc::ptr_eq(&old[before], &messages[index]) || old[before] == messages[index]
             })
         };
+        // The tones a code block shows are the plugins' answer read when the
+        // row's text was laid out, so a block coloured since is laid out again.
+        let state = self.client.state();
+        let colours = |block: &str| crate::code::spans(state, block);
+        // What plugins drew on a row is laid out with its text, so a row whose
+        // decorations changed since is laid out and measured again.
+        let decor = |item: &str| crate::code::decor(state, item);
+        let decor_same = |before: usize, index: usize| {
+            old_looks[before].body.decor == decor(&messages[index].item).0
+        };
         // Its text the same: its text's layout stays.
         let same_text = |index: usize| {
-            before(index).filter(|&before| timeline::same_text(&old[before], &messages[index]))
+            before(index).filter(|&before| {
+                timeline::same_text(&old[before], &messages[index])
+                    && code_same(&old_looks[before], &colours)
+                    && decor_same(before, index)
+            })
         };
         let (mention, ink, muted) = (
             rgb(self.theme.mention),
@@ -699,15 +915,25 @@ impl App {
             messages,
             marks,
             clock,
-            |index| old_at(index).map(|before| &old_looks[before]),
+            |index| {
+                old_at(index)
+                    .filter(|&before| decor_same(before, index))
+                    .map(|before| &old_looks[before])
+            },
             |index| {
                 if let Some(before) = same_text(index) {
                     return old_looks[before].body.clone();
                 }
                 let message = &messages[index];
-                Arc::new(timeline::body_of(message, mention, ink, muted, |spoiler| {
-                    revealed.contains(&format!("{}/{spoiler}", message.item))
-                }))
+                Arc::new(timeline::body_of(
+                    message,
+                    mention,
+                    ink,
+                    muted,
+                    |spoiler| revealed.contains(&format!("{}/{spoiler}", message.item)),
+                    colours,
+                    decor,
+                ))
             },
         );
         // A log's text column, which its rows' text wraps from.
@@ -1053,6 +1279,12 @@ impl App {
             for emoji in &message.emoji {
                 want(Some(&emoji.picture));
             }
+            // Pictures plugins set into the text, and emoji they swapped in.
+            if let Some(look) = look {
+                for url in look.body.body.pictures() {
+                    want(Some(url));
+                }
+            }
             if !look.is_some_and(|look| look.first) {
                 continue;
             }
@@ -1137,6 +1369,16 @@ impl App {
         for url in crate::reactions::pictures(self.client.state()) {
             want(Some(&url));
         }
+        #[cfg(feature = "plugins")]
+        if let Some(slots) = self.client.state().plugin_slots.as_deref() {
+            for url in crate::plugin_slots::cdn_pictures(slots) {
+                want(Some(&url));
+            }
+        }
+        #[cfg(feature = "plugins")]
+        for url in crate::settings::marketplace_pictures(self) {
+            want(Some(&url));
+        }
         let server_settings = self
             .server_screen
             .get()
@@ -1177,4 +1419,73 @@ impl App {
         self.client.want_pictures(urls);
         self.sync()
     }
+}
+
+/// Opens the system's open dialog for a plugin's `files.open`, titled with
+/// the plugin's name and the largest size it may pick, and copies the file
+/// into the plugin's holding folder off the window's thread. The plugin is
+/// told the file's name and never its folder.
+#[cfg(feature = "plugins")]
+fn open_for_plugin(ask: yapfast_core::application::plugins::OpenAsk) -> Task<Message> {
+    let title = ask.dialog_title();
+    let yapfast_core::application::plugins::OpenAsk {
+        plugin,
+        call,
+        extensions,
+        hold,
+        max_bytes,
+        ..
+    } = ask;
+    Task::perform(
+        async move {
+            let mut dialog = rfd::AsyncFileDialog::new().set_title(title);
+            if !extensions.is_empty() {
+                dialog = dialog.add_filter("Files", &extensions);
+            }
+            let Some(chosen) = dialog.pick_file().await else {
+                return Ok(None);
+            };
+            let picked = chosen.path().to_owned();
+            tokio::task::spawn_blocking(move || {
+                yapfast_core::application::plugins::hold_opened(&picked, &hold, max_bytes)
+            })
+            .await
+            .map_err(|error| error.to_string())?
+            .map(Some)
+        },
+        move |opened| Message::PluginOpened(plugin.clone(), call, opened),
+    )
+}
+
+/// Opens the system's save dialog for a plugin's `files.save`, titled with the
+/// plugin's name so the person sees whose file it is, and writes the bytes
+/// where they chose. The plugin is told the file name and never the folder.
+#[cfg(feature = "plugins")]
+fn save_for_plugin(ask: yapfast_core::application::plugins::SaveAsk) -> Task<Message> {
+    let yapfast_core::application::plugins::SaveAsk {
+        plugin,
+        call,
+        plugin_name,
+        name,
+        bytes,
+    } = ask;
+    Task::perform(
+        async move {
+            let chosen = rfd::AsyncFileDialog::new()
+                .set_title(format!("Save a file for {plugin_name}"))
+                .set_file_name(name)
+                .save_file()
+                .await;
+            let Some(chosen) = chosen else {
+                return Ok(None);
+            };
+            let path = chosen.path().to_owned();
+            std::fs::write(&path, &bytes[..])
+                .map_err(|error| format!("the file couldn't be written: {error}"))?;
+            Ok(path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned()))
+        },
+        move |saved| Message::PluginSaved(plugin.clone(), call, saved),
+    )
 }

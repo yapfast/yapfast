@@ -289,6 +289,7 @@ fn view<'a>(shown: &'a Shown, cx: Ctx<'a>) -> Element<'a, Message> {
             fit: Fit::Cover,
             radius: 18.0,
             covered: false,
+            words: None,
             ground: true,
         }),
         None => {
@@ -359,6 +360,7 @@ fn view<'a>(shown: &'a Shown, cx: Ctx<'a>) -> Element<'a, Message> {
             fit: Fit::Cover,
             radius: 0.0,
             covered: false,
+            words: None,
             ground: true,
         })),
         (None, Some(color)) => {

@@ -439,9 +439,14 @@ pub(super) fn command(
         }
         return None;
     }
-    if let Command::Discord(DiscordCommand::Inactive { since, show_idle }) = command {
+    if let Command::Discord(DiscordCommand::Inactive {
+        since,
+        show_idle,
+        idle_after_ms,
+    }) = command
+    {
         if let Ok(discord) = discord {
-            discord.set_inactive(since, show_idle);
+            discord.set_inactive(since, show_idle, idle_after_ms);
         }
         return None;
     }

@@ -33,6 +33,7 @@ pub(super) fn live_events(
             emoji,
             me: data["user_id"] == me,
             added,
+            user: data["user_id"].as_str().unwrap_or_default().to_owned(),
         })
     };
     // Discord sends an answer's id as a number, but takes either.
@@ -210,6 +211,7 @@ pub(super) fn live_events(
                         emoji: emoji.clone(),
                         me: *user == me,
                         added: true,
+                        user: user.as_str().unwrap_or_default().to_owned(),
                     })
                 })
                 .collect()

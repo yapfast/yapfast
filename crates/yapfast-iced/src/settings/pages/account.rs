@@ -64,26 +64,31 @@ impl<'a> Page<'a> {
             crate::pictures::Face::new(account.avatar.as_deref(), &account.name, 64.0)
                 .decoration(state.account_decoration.as_deref(), false),
         );
+        // Streamer mode covers who this is, as Discord's Hide Personal
+        // Information does.
         let card = form::card(
             theme,
-            row![
-                account.viewable_avatar(avatar),
-                column![
-                    text(account.name.as_str())
-                        .size(20)
-                        .font(BOLD)
-                        .color(theme.text)
-                        .wrapping(text::Wrapping::None),
-                    self.cx.status_line(
-                        &account.status,
-                        StatusInk::under_name(self.cx.look.theme, 1.0)
-                    )
+            self.cx.cover(
+                crate::privacy::Detail::Account,
+                row![
+                    account.viewable_avatar(avatar),
+                    column![
+                        text(account.name.as_str())
+                            .size(20)
+                            .font(BOLD)
+                            .color(theme.text)
+                            .wrapping(text::Wrapping::None),
+                        self.cx.status_line(
+                            &account.status,
+                            StatusInk::under_name(self.cx.look.theme, 1.0)
+                        )
+                    ]
+                    .spacing(2)
+                    .width(Length::Fill)
                 ]
-                .spacing(2)
-                .width(Length::Fill)
-            ]
-            .spacing(16)
-            .align_y(Alignment::Center),
+                .spacing(16)
+                .align_y(Alignment::Center),
+            ),
         );
         let mut parts = vec![form::title(theme, "My account"), card];
         if let Some(storage) = state.storage {

@@ -60,7 +60,7 @@ impl<'a> Page<'a> {
         let theme = self.cx.look.theme;
         let tab = settings.marketplace.tab;
         let body = match tab {
-            Tab::Installed => self.installed_tab(),
+            Tab::Installed => self.theme_installed_tab(),
             Tab::Create => self.create_tab(),
             Tab::Marketplace | Tab::AddFromUrl => settings
                 .marketplace
@@ -160,7 +160,7 @@ impl<'a> Page<'a> {
 
     /// Installed: the themes, the person's own, the applied one's settings,
     /// then Performance and Motion.
-    fn installed_tab(self) -> Element<'a, Message> {
+    fn theme_installed_tab(self) -> Element<'a, Message> {
         let themes = self.cx.themes;
         let mut parts: Vec<Element<'a, Message>> = Vec::new();
         if themes.installed.is_empty() && themes.custom.is_empty() && themes.refused.is_empty() {
@@ -1037,7 +1037,7 @@ pub fn trial_banner(cx: crate::ctx::Ctx<'_>) -> Option<Element<'_, Message>> {
 /// `words` cut to about two lines `width` wide at 13 px, at a word, with
 /// "…" where they go on: iced draws no ellipsis of its own, and a card's
 /// description stopped mid-sentence.
-fn two_lines(words: &str, width: f32) -> String {
+pub(super) fn two_lines(words: &str, width: f32) -> String {
     // About 7 px a character at 13 px, a little short so the "…" shows.
     let fits = ((width / 7.2).floor().max(8.0) as usize) * 2 - 4;
     if words.chars().count() <= fits {
@@ -1053,7 +1053,7 @@ fn two_lines(words: &str, width: f32) -> String {
 
 /// A theme's card or row: on the sidebar's ground, an accent ring while
 /// applied.
-fn card<'a>(
+pub(super) fn card<'a>(
     theme: &crate::theme::Theme,
     applied: bool,
     body: Element<'a, Message>,

@@ -248,6 +248,7 @@ pub fn follow_place(app: &mut App) {
             app.layout.collapsed.remove(server);
         }
         crate::layout::store(app.client.root(), "collapsed", &app.layout.collapsed);
+        app.report_folds();
     }
 }
 
@@ -622,6 +623,7 @@ fn toggle_row(app: &mut App, key: &str) -> Task<Message> {
                 app.layout.collapsed.remove(&server);
             }
             crate::layout::store(app.client.root(), "collapsed", &app.layout.collapsed);
+            app.report_folds();
         }
         _ => return Task::none(),
     }
