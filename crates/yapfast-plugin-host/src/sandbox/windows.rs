@@ -424,11 +424,17 @@ mod live {
         report
     }
 
-    /// Makes and deletes a file in `cache`, as the compile cache will.
+    /// Makes and deletes a file in `cache`, as the compile cache will. The
+    /// error names the step, since each needs a different right.
     fn cache_writable(cache: &Path) -> std::io::Result<()> {
+        let step = |what: &'static str| {
+            move |error: std::io::Error| {
+                std::io::Error::new(error.kind(), format!("{what}: {error}"))
+            }
+        };
         let probe = cache.join(format!(".write-check-{}", std::process::id()));
-        std::fs::write(&probe, b"ok")?;
-        std::fs::remove_file(&probe)
+        std::fs::write(&probe, b"ok").map_err(step("making a file"))?;
+        std::fs::remove_file(&probe).map_err(step("deleting it"))
     }
 
     /// A step of the sandbox the helper puts on its own token.

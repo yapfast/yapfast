@@ -799,7 +799,10 @@ fn summarize(reason: String) -> String {
 /// a folder beside it. A cache that can't be set up is no reason to refuse a
 /// plugin — it costs a cold compile per instance, about 22 ms instead of 2.8 ms
 /// — but it is the kind of slowness someone notices and never suspects, so it
-/// is worth a line in the log.
+/// is worth a line in the log. It costs memory too: five plugins compiled cold
+/// left the helper at 28.2 MiB of `RssAnon` against 10.5 read from the cache.
+/// The line names the step that failed, since each needs a different right on
+/// the folder.
 fn cache_config(directory: &Path) -> Option<PathBuf> {
     match write_cache_config(directory) {
         Ok(path) => Some(path),
@@ -814,16 +817,19 @@ fn cache_config(directory: &Path) -> Option<PathBuf> {
 }
 
 fn write_cache_config(directory: &Path) -> std::io::Result<PathBuf> {
-    std::fs::create_dir_all(directory)?;
+    let step = |what: &'static str| {
+        move |error: std::io::Error| std::io::Error::new(error.kind(), format!("{what}: {error}"))
+    };
+    std::fs::create_dir_all(directory).map_err(step("making the folder"))?;
     // wasmtime refuses a relative cache directory, and resolves nothing else.
-    let directory = std::fs::canonicalize(directory)?;
+    let directory = std::fs::canonicalize(directory).map_err(step("resolving the folder"))?;
     let entries = directory.join("wasmtime");
     let config = directory.join(CACHE_CONFIG);
     let toml = format!(
         "[cache]\ndirectory = {}\n",
         toml_string(&entries.to_string_lossy())
     );
-    std::fs::write(&config, toml)?;
+    std::fs::write(&config, toml).map_err(step("writing its config"))?;
     Ok(config)
 }
 
@@ -1023,6 +1029,18 @@ mod tests {
         assert!(text.starts_with("[cache]\ndirectory = \""), "{text}");
         assert!(text.contains("wasmtime\""), "{text}");
         std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_cache_that_cant_be_set_up_says_which_step_failed() {
+        let base = std::env::temp_dir().join(format!("yapfast-cache-step-{}", std::process::id()));
+        std::fs::write(&base, b"a file, not a folder").unwrap();
+        let error = write_cache_config(&base.join("cache")).unwrap_err();
+        std::fs::remove_file(&base).unwrap();
+        assert!(
+            error.to_string().starts_with("making the folder: "),
+            "{error}"
+        );
     }
 
     #[test]
