@@ -111,7 +111,9 @@ Yapfast acknowledges it on Discord within a second.
 Reads within that second go together: one channel as its own
 acknowledgement, several, as when a server is marked read from its menu, in
 one `POST /read-states/ack-bulk` of up to 100 channels, as the official
-client does.
+client does. Opening a link to a different server goes directly to the
+linked channel, without acknowledging unread posts in that server's
+previously selected forum.
 Before it does, Yapfast notes the channel's last read message, from READY's read
 state or the last acknowledgement since, and the "New" divider goes above the
 first message after it from someone else. Snowflakes order messages, so the
