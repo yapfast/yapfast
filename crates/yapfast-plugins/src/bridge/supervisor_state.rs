@@ -593,7 +593,9 @@ impl Bridge {
 
 #[cfg(test)]
 mod own_memory_tests {
-    use super::{own_memory, process_memory};
+    use super::own_memory;
+    #[cfg(target_os = "linux")]
+    use super::process_memory;
 
     #[test]
     #[cfg(target_os = "linux")]
