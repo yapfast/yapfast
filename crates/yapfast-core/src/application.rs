@@ -2787,7 +2787,16 @@ pub struct DiscordEmojiLists {
 }
 
 #[derive(Default)]
+struct DiscordComposers {
+    drafts: HashMap<String, String>,
+    replies: HashMap<String, Compose>,
+    files: HashMap<String, Vec<chat::Staged>>,
+}
+
+#[derive(Default)]
 pub struct Application {
+    /// Drafts and attachments of Discord accounts other than the active one.
+    discord_composers: HashMap<String, DiscordComposers>,
     pub state: AppState,
     feed_asks: activity_panel::FeedAsks,
     /// The lists from Matrix; `state` shows them with Discord's.
@@ -5248,6 +5257,13 @@ impl Application {
             Event::DiscordUnlinked => return self.forget_discord(),
             Event::DiscordSwitched => return self.switched_discord(),
             Event::DiscordAccounts { accounts, active } => {
+                self.discord_composers
+                    .retain(|id, _| accounts.iter().any(|account| account.id == *id));
+                if let Some(kept) = self.discord_composers.remove(&active) {
+                    self.state.drafts.extend(kept.drafts);
+                    self.state.compose.extend(kept.replies);
+                    self.state.staged.extend(kept.files);
+                }
                 self.state.discord_accounts = accounts;
                 self.state.discord_active = active;
                 // The list is what was stored, which may not have the connected
