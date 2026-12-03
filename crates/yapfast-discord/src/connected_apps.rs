@@ -193,7 +193,7 @@ pub fn authorizations(answer: &Value) -> Vec<Authorization> {
         .flatten()
         .filter_map(Authorization::parse)
         .collect();
-    list.sort_by(|a, b| b.authorized_ms.cmp(&a.authorized_ms));
+    list.sort_by_key(|item| std::cmp::Reverse(item.authorized_ms));
     list
 }
 
