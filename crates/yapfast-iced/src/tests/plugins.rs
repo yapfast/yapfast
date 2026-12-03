@@ -1518,6 +1518,10 @@ mod r21;
 #[path = "plugins_keys.rs"]
 mod keys;
 
+// A plugin's number field: its steppers and its range.
+#[path = "plugins_number.rs"]
+mod number;
+
 // The panes plugins move (`ui.open_beside`'s split, `ui.fold_panes`).
 #[path = "plugins_panes.rs"]
 mod panes;
