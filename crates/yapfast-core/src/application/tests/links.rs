@@ -178,6 +178,61 @@ fn an_unknown_invite_says_so() {
 
 #[test]
 #[cfg(feature = "discord")]
+fn server_discovery_loads_filters_paginates_and_opens_servers() {
+    let mut app = discord_server();
+    let effects = app.dispatch(Action::OpenDiscover);
+    assert_eq!(app.state.dm_screen, Some(DmScreen::Discover));
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        Effect::Backend(Command::Discord(DiscordCommand::DiscoverServers {
+            category: None,
+            query,
+            offset: 0,
+        })) if query.is_empty()
+    )));
+
+    app.apply(Event::DiscoverLoaded {
+        category: None,
+        query: String::new(),
+        offset: 0,
+        result: Ok(chat::DiscoveryPage {
+            total: 2,
+            guilds: vec![chat::DiscoverableServer {
+                id: "500".into(),
+                name: "Rust Hub".into(),
+                description: "Systems chat".into(),
+                vanity_url: Some("rusthub".into()),
+                members: 1200,
+                online: 300,
+                verified: true,
+                ..Default::default()
+            }],
+        }),
+    });
+    let discover = app.state.discover.as_ref().unwrap();
+    assert!(!discover.loading);
+    assert_eq!(discover.guilds.len(), 1);
+    assert_eq!(discover.total, 2);
+
+    // Clicking Join opens the vanity invite in browser.
+    assert!(matches!(
+        app.dispatch(Action::OpenDiscoveredServer("500".into())).as_slice(),
+        [Effect::OpenPage(url)] if url == "https://discord.gg/rusthub"
+    ));
+
+    // Switching category dispatches a filtered fetch.
+    assert!(matches!(
+        app.dispatch(Action::DiscoverCategory(1)).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::DiscoverServers {
+            category: Some(1),
+            offset: 0,
+            ..
+        }))]
+    ));
+}
+
+#[test]
+#[cfg(feature = "discord")]
 fn an_event_link_shows_the_event_and_marks_interest_on_the_click() {
     let event = |interested: bool, over: bool| chat::EventPreview {
         event: "11".into(),
