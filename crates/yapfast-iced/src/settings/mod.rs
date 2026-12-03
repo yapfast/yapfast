@@ -132,6 +132,7 @@ pub enum Section {
     Appearance,
     Themes,
     Games,
+    Overlay,
     Keybinds,
     /// The plugin system: the plugins installed, and running them.
     Plugins,
@@ -185,6 +186,7 @@ impl Section {
             Section::Appearance => "Appearance",
             Section::Themes => "Themes",
             Section::Games => "Game Activity",
+            Section::Overlay => "Game Overlay",
             Section::Keybinds => "Keybinds",
             Section::Plugins => "Plugins",
             Section::StreamerMode => "Streamer Mode",
@@ -205,6 +207,7 @@ impl Section {
             Section::Appearance => Icon::Palette,
             Section::Themes => Icon::Brush,
             Section::Games => Icon::Play,
+            Section::Overlay => Icon::Gamepad,
             Section::Keybinds => Icon::Keyboard,
             Section::Plugins => Icon::Plugins,
             Section::StreamerMode => Icon::EyeOff,
@@ -233,6 +236,7 @@ const GROUPS: [(&str, &[Section]); 3] = [
         &[
             Section::Discord,
             Section::Games,
+            Section::Overlay,
             Section::Themes,
             Section::Keybinds,
             Section::StreamerMode,
@@ -737,6 +741,7 @@ impl<'a> Page<'a> {
             Section::Appearance => self.appearance_page(),
             Section::Themes => self.themes_page(),
             Section::Games => self.games_page(),
+            Section::Overlay => self.overlay_page(),
             Section::Keybinds => self.keybinds_page(),
             Section::Plugins => self.plugins_page(),
             Section::StreamerMode => self.streamer_page(),
@@ -970,8 +975,15 @@ impl<'a> Page<'a> {
             }
             for &section in *sections {
                 // Discord's own sections, outside the preview.
-                let discord_only = matches!(section, Section::Discord | Section::Games);
+                let discord_only = matches!(
+                    section,
+                    Section::Discord | Section::Games | Section::Overlay
+                );
                 if discord_only && self.cx.state.preview {
+                    continue;
+                }
+                // Game Overlay is Windows' alone, as Discord's.
+                if section == Section::Overlay && !cfg!(windows) {
                     continue;
                 }
                 if !query.is_empty() && !section.title().to_lowercase().contains(&query) {

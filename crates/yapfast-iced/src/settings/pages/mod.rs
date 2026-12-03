@@ -51,6 +51,7 @@ pub(in crate::settings) use plugins::plugin_dialog;
 pub use plugins::{INSTALLED_SEARCH as PLUGIN_SEARCH, marketplace_pictures, searches_installed};
 #[cfg(feature = "plugins")]
 pub use plugins::{found_row, found_settings, reveal as reveal_setting};
+mod overlay;
 pub(super) mod sounds;
 
 /// The choices of Accessibility's animations, in the order they show.
@@ -83,6 +84,13 @@ pub enum Pref {
     Notifications(bool),
     NotificationText(bool),
     FlashTaskbar(bool),
+    /// Game Overlay: on, its corner, small avatars, when names and people
+    /// show (indices into their choices).
+    Overlay(bool),
+    OverlayCorner(usize),
+    OverlaySmall(bool),
+    OverlayNames(usize),
+    OverlayUsers(usize),
     SoundSet(usize),
     SoundVolume(u32, bool),
     AdjustEach(bool),
@@ -294,6 +302,29 @@ impl Settings {
             Pref::FlashTaskbar(on) => {
                 prefs.flash_taskbar = Some(on);
                 cx.keep("flash_taskbar", on);
+            }
+            Pref::Overlay(on) => {
+                prefs.overlay = Some(on);
+                cx.keep("overlay", on);
+            }
+            Pref::OverlayCorner(index) => {
+                let corner = crate::layout::OverlayCorner::ALL[index.min(3)];
+                prefs.overlay_corner = corner;
+                cx.keep("overlay_corner", corner);
+            }
+            Pref::OverlaySmall(on) => {
+                prefs.overlay_small = on;
+                cx.keep("overlay_small", on);
+            }
+            Pref::OverlayNames(index) => {
+                let show = crate::layout::OverlayShow::ALL[index.min(2)];
+                prefs.overlay_names = show;
+                cx.keep("overlay_names", show);
+            }
+            Pref::OverlayUsers(index) => {
+                let show = crate::layout::OverlayShow::ALL[index.min(1)];
+                prefs.overlay_users = show;
+                cx.keep("overlay_users", show);
             }
             Pref::SoundSet(index) => {
                 let set = SoundSet::ALL[index.min(SoundSet::ALL.len() - 1)];

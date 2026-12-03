@@ -416,6 +416,14 @@ pub struct Prefs {
     /// Programs and games never shown as the game played, while each is
     /// on: an executable or the name shown after Playing.
     pub blocked_games: Vec<BlockedGame>,
+    /// Game Overlay, on Windows: shown over a game during a call (on until
+    /// turned off), its corner, its avatars' size, and when it shows names
+    /// and people.
+    pub overlay: Option<bool>,
+    pub overlay_corner: OverlayCorner,
+    pub overlay_small: bool,
+    pub overlay_names: OverlayShow,
+    pub overlay_users: OverlayShow,
     /// About: looking for releases, nightlies among them, the release
     /// skipped, and the last told of in a notification.
     pub check_for_updates: bool,
@@ -442,6 +450,42 @@ pub fn active_blocked(blocked: &[BlockedGame]) -> Vec<String> {
         .filter(|game| game.on)
         .map(|game| game.name.clone())
         .collect()
+}
+
+/// The screen's corner Game Overlay shows in, as Discord's Overlay
+/// Position; Discord's default is the top left.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlayCorner {
+    #[default]
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+impl OverlayCorner {
+    pub const ALL: [Self; 4] = [
+        Self::TopLeft,
+        Self::TopRight,
+        Self::BottomLeft,
+        Self::BottomRight,
+    ];
+}
+
+/// When Game Overlay shows someone in the call, or their name: Discord's
+/// Always, Only while speaking and Never.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OverlayShow {
+    #[default]
+    Always,
+    Speaking,
+    Never,
+}
+
+impl OverlayShow {
+    pub const ALL: [Self; 3] = [Self::Always, Self::Speaking, Self::Never];
 }
 
 /// When GIFs, animated emoji and stickers play, as Messages' choice.

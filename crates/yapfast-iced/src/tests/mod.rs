@@ -424,6 +424,7 @@ mod link_dialogs;
 mod media;
 mod menus;
 mod navigation;
+mod overlay;
 mod people;
 mod pickers;
 #[cfg(feature = "plugins")]
