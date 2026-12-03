@@ -166,12 +166,7 @@ pub fn account(state: &AppState) -> Account {
     } else if !state.discord_online {
         Some(Presence::Offline)
     } else {
-        Some(match state.discord_presence.as_deref() {
-            Some("idle") => Presence::Idle,
-            Some("dnd") => Presence::DoNotDisturb,
-            Some("invisible") => Presence::Offline,
-            _ => Presence::Online,
-        })
+        Some(state.discord_presence.unwrap_or_default().indicator())
     };
     Account {
         name: name.to_owned(),

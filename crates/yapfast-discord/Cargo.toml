@@ -51,7 +51,7 @@ tokio = { workspace = true, features = ["macros", "signal", "io-util", "fs"] }
 # The voice gateway.
 tokio-tungstenite = { version = "0.26", default-features = false, features = ["connect", "__rustls-tls"] }
 tracing.workspace = true
-tracing-subscriber.workspace = true
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
 url.workspace = true
 # Links Yapfast's libwebrtc archive, whose libopus calls use.
 webrtc-sys = "=0.3.35"

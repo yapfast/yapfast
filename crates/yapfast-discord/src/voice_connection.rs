@@ -18,7 +18,7 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, tungstenite::Message};
 
 use crate::{
     dave::{Dave, Out},
-    rtp::{Codec, Transport},
+    rtp::{Codec, Transport, TransportMode},
     voice::VOICE_PRESENCE,
     websocket,
 };
@@ -381,15 +381,14 @@ impl Connection {
             let port = ready["port"]
                 .as_u64()
                 .context("the voice server sent no port")? as u16;
-            let modes: Vec<&str> = ready["modes"]
-                .as_array()
+            let modes = ready["modes"].as_array().into_iter().flatten();
+            let mode = TransportMode::PREFERRED
                 .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .collect();
-            let mode = Transport::MODES
-                .into_iter()
-                .find(|mode| modes.contains(mode))
+                .find(|mode| {
+                    modes
+                        .clone()
+                        .any(|offered| offered.as_str() == Some(mode.as_wire()))
+                })
                 .context("the voice server offers no encryption Yapfast knows")?;
             // Discord numbers the video SSRCs after the audio one.
             let stream = &ready["streams"][0];
@@ -410,7 +409,7 @@ impl Connection {
                 json!({
                     "protocol": "udp",
                     "codecs": codecs,
-                    "data": {"address": address.to_string(), "port": port, "mode": mode},
+                    "data": {"address": address.to_string(), "port": port, "mode": mode.as_wire()},
                 }),
             )
             .await?;
@@ -432,7 +431,12 @@ impl Connection {
                 .iter()
                 .filter_map(|byte| byte.as_u64().map(|byte| byte as u8))
                 .collect();
-            let transport = Transport::new(session["mode"].as_str().unwrap_or(mode), &key)?;
+            let mode = session["mode"]
+                .as_str()
+                .map(TransportMode::from_wire)
+                .transpose()?
+                .unwrap_or(mode);
+            let transport = Transport::new(mode, &key)?;
             let version = session["dave_protocol_version"].as_u64().unwrap_or(0) as u16;
             let codec = session["video_codec"].as_str().and_then(Codec::from_name);
             anyhow::Ok((interval, ssrc, video, rtx, udp, transport, version, codec))

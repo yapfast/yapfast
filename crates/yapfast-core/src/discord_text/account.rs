@@ -592,7 +592,7 @@ pub(super) fn command(
         match discord {
             Ok(discord) => {
                 let events = events.clone();
-                let change = discord.set_status(&status);
+                let change = discord.set_status(status.as_wire());
                 tokio::spawn(async move {
                     let result = change.await.map_err(|error| {
                         tracing::warn!(error = format!("{error:#}"), "could not set the status");
