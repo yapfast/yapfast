@@ -25,6 +25,10 @@ button, holds them alone.
 Typing with no field focused takes the text reported by the keyboard layout
 into the composer. A dead key waits for the next key to produce text.
 
+Files already accepted by Matrix's send queue leave the composer even if a
+later attachment or the message text fails, so a retry sends only what
+remains.
+
 Files go with the next message (`uploads.rs`) from the system's file
 dialog (the + where nothing else can start, or the + menu's "Upload a
 File", whose Create Thread shows greyed until threads come; its Create

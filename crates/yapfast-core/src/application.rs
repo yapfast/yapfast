@@ -5431,6 +5431,11 @@ impl Application {
                     return self.history_loaded(direction, history);
                 }
             }
+            Event::AttachmentsQueued { room, files } => {
+                if let Some(staged) = self.state.staged.get_mut(&room) {
+                    staged.retain(|file| !files.contains(&file.path));
+                }
+            }
             Event::SendResult { room, body, result } => {
                 if self.state.sending.as_ref() == Some(&room) {
                     self.state.sending = None;

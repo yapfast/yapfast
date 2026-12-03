@@ -529,15 +529,27 @@ impl Matrix {
                 // A Matrix message carries one file, so each goes on its own,
                 // then the text. Matrix has no spoiler for a file.
                 let mut result = Ok(());
+                let mut queued = 0;
                 for file in &files {
                     result = attach(session, open.as_ref(), &room, &file.path).await;
                     if result.is_err() {
                         break;
                     }
+                    queued += 1;
                 }
                 if result.is_ok() && (files.is_empty() || !body.trim().is_empty()) {
                     let reply = reply.as_deref().map(|item| (item, !options.quiet_reply));
                     result = send(session, open.as_ref(), &room, &body, reply).await;
+                }
+                if result.is_err() && queued > 0 {
+                    let _ = events.send(Event::AttachmentsQueued {
+                        room: room.clone(),
+                        files: files
+                            .into_iter()
+                            .take(queued)
+                            .map(|file| file.path)
+                            .collect(),
+                    });
                 }
                 let _ = events.send(Event::SendResult { room, body, result });
             }

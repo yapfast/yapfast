@@ -5273,6 +5273,11 @@ pub enum Event {
         body: String,
         result: Result<(), &'static str>,
     },
+    /// The Matrix queue accepted these files before the rest of the send failed.
+    AttachmentsQueued {
+        room: String,
+        files: Vec<PathBuf>,
+    },
     EditResult {
         room: String,
         item: String,
