@@ -56,6 +56,7 @@ mod server_settings;
 mod session;
 mod slash;
 mod stickers;
+mod storefront;
 mod threads;
 mod unreads;
 
@@ -479,12 +480,18 @@ pub enum ProfileTab {
 }
 
 /// A screen the top of the DM list opens in place of a conversation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DmScreen {
     /// The Discord friends list.
     Friends,
     /// Friend requests, message requests and spam.
     Requests,
+    /// Discord Nitro overview, perks and gift code redemption.
+    Nitro,
+    /// Discord Shop categories, browsing and Orbs purchases.
+    Shop,
+    /// Discord Quests catalog, progress and rewards.
+    Quests,
 }
 
 /// Somewhere the main area shows, which the title bar's back and forward
@@ -587,6 +594,12 @@ pub struct AppState {
     /// The codes of the gifts being redeemed, until Discord answers, so a
     /// dialog closed and opened again meanwhile shows the answer.
     pub redeeming_gifts: Vec<String>,
+    /// Changes when the active Discord session is cleared.
+    pub storefront_generation: u64,
+    /// What the Quests screen lists, loaded when it opens.
+    pub quests: crate::storefront::QuestsPage,
+    /// What the Shop screen lists, loaded when it opens.
+    pub shop: crate::storefront::ShopPage,
     /// The dialog that makes, changes or deletes a Discord channel or
     /// category, while it's open.
     pub channel_dialog: Option<ChannelDialog>,
@@ -2088,6 +2101,26 @@ pub enum Action {
     Befriend(String),
     /// Show a screen of the DM list in place of the conversation.
     OpenDmScreen(DmScreen),
+    /// Load the Quests screen's quests again, or the Shop's categories;
+    /// accept a quest that is on offer, by its id, or claim the reward of
+    /// a finished one.
+    RefreshQuests,
+    RefreshShop,
+    AcceptQuest(String),
+    ClaimQuest(String),
+    /// Play the video of an accepted quest of watching, by its id, at most
+    /// `width` by `height` pixels, in the window's viewer. Its controls are
+    /// [`Action::Video`]'s.
+    PlayQuestVideo {
+        id: String,
+        width: u32,
+        height: u32,
+    },
+    /// The quest's video playing is this many milliseconds in: Discord
+    /// counts the watching of it.
+    QuestVideoAt(u64),
+    /// Buy a Shop product with Orbs, by its SKU.
+    BuyProduct(String),
     /// Show Browse Channels for the Discord server navigated to in place
     /// of its conversation.
     BrowseChannels,
@@ -3760,6 +3793,15 @@ impl Application {
             }
             Action::Navigate(navigation) => self.navigate(navigation),
             Action::OpenDmScreen(screen) => self.open_dm_screen(screen),
+            Action::RefreshQuests => self.load_quests(),
+            Action::RefreshShop => self.load_shop(),
+            Action::AcceptQuest(id) => self.accept_quest(id),
+            Action::ClaimQuest(id) => self.claim_quest(id),
+            Action::PlayQuestVideo { id, width, height } => {
+                self.play_quest_video(id, width, height)
+            }
+            Action::QuestVideoAt(at_ms) => self.quest_video_at(at_ms),
+            Action::BuyProduct(sku) => self.buy_product(sku),
             Action::BrowseChannels => self.open_browse(),
             Action::BrowseFollow { room, follow } => self.browse_follow(room, follow),
             Action::OpenOnboarding {
@@ -4891,7 +4933,20 @@ impl Application {
             }
             Event::Picture { url, picture } => self.keep_picture(url, picture),
             Event::Video(video) => {
-                self.state.video = video.filter(|video| self.state.shows_room(&video.room));
+                // A quest's video belongs to the Quests screen, not to a
+                // conversation.
+                self.state.video = video.filter(|video| {
+                    if video.room == chat::QUEST_VIDEO_ROOM {
+                        self.state
+                            .quests
+                            .watching
+                            .as_ref()
+                            .is_some_and(|(id, _)| id == &video.item)
+                    } else {
+                        self.state.shows_room(&video.room)
+                    }
+                });
+                return self.quest_video_ended();
             }
             Event::VoiceMessage(playback) => {
                 self.state.voice_message =
@@ -5119,6 +5174,61 @@ impl Application {
                 interested,
                 result,
             } => return self.event_interest_set(event, interested, result),
+            Event::QuestsLoaded { generation, result } => {
+                if generation == self.state.storefront_generation {
+                    return self.quests_loaded(result);
+                }
+            }
+            Event::QuestAccepted {
+                generation,
+                id,
+                result,
+            } => {
+                if generation == self.state.storefront_generation {
+                    return self.quest_accepted(id, result);
+                }
+            }
+            Event::QuestProgress {
+                generation,
+                id,
+                result,
+            } => {
+                if generation == self.state.storefront_generation {
+                    return self.quest_progress(id, result);
+                }
+            }
+            Event::QuestCaptcha {
+                generation,
+                id,
+                page,
+            } => {
+                if generation == self.state.storefront_generation {
+                    return self.quest_captcha(id, page);
+                }
+            }
+            Event::QuestClaimed {
+                generation,
+                id,
+                result,
+            } => {
+                if generation == self.state.storefront_generation {
+                    return self.quest_claimed(id, result);
+                }
+            }
+            Event::ShopLoaded { generation, result } => {
+                if generation == self.state.storefront_generation {
+                    return self.shop_loaded(result);
+                }
+            }
+            Event::ProductBought {
+                generation,
+                sku,
+                result,
+            } => {
+                if generation == self.state.storefront_generation {
+                    return self.product_bought(sku, result);
+                }
+            }
             Event::GiftResolved { code, result } => return self.gift_resolved(code, result),
             Event::GiftRedeemed { code, result } => return self.gift_redeemed(code, result),
             Event::CallRegions(regions) => self.state.call_regions = Some(regions),

@@ -334,6 +334,14 @@
 // once and sends ENTITLEMENT_CREATE and GIFT_CODE_UPDATE, and GET
 // /_control/gift-redeems lists each redemption. Gift AbCdEfGhIjKlMnOp needs
 // a payment source.
+// Quests and the Shop answer as Discord's pages ask: GET /quests/@me lists
+// three quests (one to accept, one under way, one done), GET
+// /quests/@me/claimed one claimed, POST /quests/{id}/enroll accepts one and
+// GET /_control/quest-enrollments lists those accepted. GET
+// /collectibles-categories lists two categories of products with prices in
+// money and in Orbs, and GET /users/@me/virtual-currency/balance says
+// Alice has 550 Orbs. Their pictures are drawn at /quests/{id}/{name}.png
+// and /shop-assets/{name}.png.
 // A scheduled event in "Server"'s Lounge, which READY lists, resolves from
 // its link the same way: GET /guilds/{id}/scheduled-events/{id} shows it,
 // counting the interested only with ?with_user_count=true, GET
@@ -1076,7 +1084,7 @@ function picture(path: string, side = 128): Uint8Array {
   const hue = crc32(new TextEncoder().encode(path));
   const light = [(hue >>> 16) & 255, (hue >>> 8) & 255, hue & 255].map((c) => 96 + (c % 160));
   const dark = light.map((c) => c >> 1);
-  const [width, height] = /\/(banners|splashes)\//.test(path) ? [600, 240] : [side, side];
+  const [width, height] = /\/(banners|splashes)\/|\/(hero|bar)\.png$|\/shop-assets\/banner/.test(path) ? [600, 240] : [side, side];
   return png(width, height, (x, y) => [...(x / width + y / height < 1 ? light : dark), 255]);
 }
 
@@ -5230,6 +5238,64 @@ const giftRedeems: Record<string, unknown>[] = [];
 const GIFT_CODE = "2CG6SV9QtRxerJTgCYNDnU7M";
 /** A gift of Nitro that needs a payment source to redeem. */
 const PAID_GIFT_CODE = "AbCdEfGhIjKlMnOp";
+/** Each quest Alice accepted, oldest first, for GET /_control/quest-enrollments. */
+const questEnrollments: Record<string, unknown>[] = [];
+/** Each quest reward Alice claimed, oldest first, for GET /_control/quest-claims. */
+const questClaims: Record<string, unknown>[] = [];
+/** The quests' status for Alice by quest id, which accepting one changes. */
+const questStatus = new Map<string, Record<string, unknown> | null>([
+  ["9100000000000000001", null],
+  ["9100000000000000002", { user_id: "0", quest_id: "9100000000000000002", enrolled_at: "2026-11-19T10:00:00+00:00", completed_at: null, claimed_at: null, progress: { WATCH_VIDEO: { event_name: "WATCH_VIDEO", value: 20 } } }],
+  ["9100000000000000003", { user_id: "0", quest_id: "9100000000000000003", enrolled_at: "2026-11-18T10:00:00+00:00", completed_at: "2026-11-19T10:00:00+00:00", claimed_at: null, progress: {} }],
+]);
+const ORBS = 550;
+/** The Orbs Alice has spent in the Shop, and each purchase, oldest first,
+ *  for GET /_control/orb-purchases. */
+let orbsSpent = 0;
+const orbPurchases: Record<string, unknown>[] = [];
+/** What each Orbs product of the Shop costs, by SKU. */
+const ORB_PRICES = new Map<string, number>([
+  ["9200000000000000021", 1200],
+  ["9200000000000000022", 1800],
+  ["9200000000000000023", 300],
+]);
+function wireQuest(id: string, name: string, game: string, publisher: string, task: string, target: number, reward: Record<string, unknown>) {
+  return {
+    id,
+    config: {
+      id,
+      config_version: 2,
+      starts_at: "2026-11-01T00:00:00+00:00",
+      expires_at: "2099-12-01T00:00:00+00:00",
+      features: [],
+      application: { id: "1", name: game },
+      assets: {
+        hero: `quests/${id}/hero.png`, quest_bar_hero: `quests/${id}/bar.png`, hero_video: `quests/${id}/hero_720.mp4`,
+        game_tile: "PLACEHOLDER", game_tile_dark: `quests/${id}/tile.png`, game_tile_light: `quests/${id}/tile.png`,
+        logotype: "PLACEHOLDER", logotype_dark: `quests/${id}/logo.png`, logotype_light: `quests/${id}/logo.png`,
+      },
+      colors: { primary: "#E944D4", secondary: "#5318A7" },
+      messages: { quest_name: name, game_title: game, game_publisher: publisher },
+      task_config_v2: { join_operator: "or", tasks: { [task]: { type: task, target } } },
+      rewards_config: { assignment_method: 1, rewards: [reward], rewards_expire_at: null, platforms: [0] },
+      share_policy: "shareable_everywhere",
+      cta_config: { link: "https://example.com/play", button_label: "Play Now" },
+    },
+    user_status: questStatus.get(id) ?? null,
+    targeted_content: [],
+    preview: false,
+  };
+}
+const shopProduct = (sku: string, name: string, type: number, price: Record<string, unknown>, origin: string) => ({
+  sku_id: sku,
+  store_listing_id: sku,
+  type,
+  name,
+  summary: `${name}, in the Shop.`,
+  category_sku_id: "9200000000000000001",
+  items: [{ type, sku_id: sku, assets: { static_image_url: `${origin}/shop-assets/${sku}.png` } }],
+  prices: { "0": { country_prices: { country_code: "DE", prices: [price] } } },
+});
 const empty = () => new Response(null, { status: 204 });
 const notFound = (message = "404: Not Found", code = 0) => json({ message, code }, 404);
 
@@ -8174,6 +8240,105 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     return json(eventSubscription(body.response));
   }
 
+  // Quest Home: the quests on offer, those claimed, and accepting one.
+  if (method === "GET" && path === "/quests/@me") {
+    return json({
+      quests: [
+        wireQuest("9100000000000000001", "Kill the Aliens", "Cyberalien 2077", "Alien Studios", "PLAY_ON_DESKTOP", 900, { type: 4, sku_id: "1", asset: "reward.png", orb_quantity: 700, messages: { name: "700 Orbs", name_with_article: "700 Orbs" } }),
+        wireQuest("9100000000000000002", "Watch the trailer", "Starfall", "Nova Games", "WATCH_VIDEO", 60, { type: 3, sku_id: "2", asset: "reward.png", messages: { name: "Starfall Decoration", name_with_article: "a Starfall Decoration" } }),
+        wireQuest("9100000000000000003", "Stream the beta", "Cyberalien 2077", "Alien Studios", "STREAM_ON_DESKTOP", 1800, { type: 1, sku_id: "3", asset: "reward.png", messages: { name: "In-game skin code", name_with_article: "an in-game skin code" } }),
+      ],
+      excluded_quests: [],
+      quest_enrollment_blocked_until: null,
+    });
+  }
+  if (method === "GET" && path === "/quests/@me/claimed") {
+    return json({
+      quests: [{
+        id: "9100000000000000009",
+        config: {
+          id: "9100000000000000009",
+          starts_at: "2026-10-01T00:00:00+00:00",
+          expires_at: "2026-10-20T00:00:00+00:00",
+          features: [],
+          colors: { primary: "#44E9A0", secondary: "#18A753" },
+          assets: { hero: "hero.png", game_tile: "tile.png", logotype: "logo.png" },
+          messages: { quest_name: "Old adventure", game_title: "Starfall", game_publisher: "Nova Games" },
+          rewards: [{ type: 3, sku_id: "5", name: "Comet Decoration", name_with_article: "a Comet Decoration", asset: "reward.png", asset_video: null, orb_quantity: null }],
+        },
+        user_status: { user_id: ALICE, claimed_at: "2026-10-19T00:00:00+00:00" },
+      }],
+    });
+  }
+  if (method === "POST" && (m = path.match(/^\/quests\/(\d+)\/enroll$/))) {
+    const id = m[1]!;
+    if (!questStatus.has(id) || questStatus.get(id)) return json({ message: "Unknown Quest", code: 10000 }, 404);
+    const body: any = await req.json().catch(() => ({}));
+    const status = { user_id: ALICE, quest_id: id, enrolled_at: new Date().toISOString(), completed_at: null, claimed_at: null, progress: {} };
+    questStatus.set(id, status);
+    questEnrollments.push({ id, location: body.location ?? null });
+    return json(status);
+  }
+  // Claiming a finished quest's reward; one not finished is refused in the
+  // answer's errors, as Discord does.
+  if (method === "POST" && (m = path.match(/^\/quests\/(\d+)\/claim-reward$/))) {
+    const id = m[1]!;
+    const status = questStatus.get(id);
+    if (!status) return json({ message: "Unknown Quest", code: 10000 }, 404);
+    const body: any = await req.json().catch(() => ({}));
+    if (!status.completed_at || status.claimed_at) {
+      return json({ claimed_at: null, entitlements: [], errors: [{ code: "QUEST_NOT_COMPLETED", message: "This quest is not finished." }] });
+    }
+    status.claimed_at = new Date().toISOString();
+    questClaims.push({ id, location: body.location ?? null, platform: body.platform ?? null });
+    return json({ claimed_at: status.claimed_at, entitlements: [], errors: [] });
+  }
+  // The Shop: categories with products, and Alice's Orbs.
+  if (method === "GET" && path === "/collectibles-categories") {
+    const money = (amount: number) => ({ amount, currency: "eur", exponent: 2 });
+    return json([
+      {
+        sku_id: "9200000000000000001",
+        name: "Vice City",
+        summary: "A neon look.",
+        banner_text_color: "#FFFFFF",
+        hero_banner_asset: { static: `${origin}/shop-assets/banner-1.png`, animated: null },
+        logo_url: `${origin}/shop-assets/logo-1.png`,
+        is_orbs_exclusive: false,
+        products: [
+          shopProduct("9200000000000000011", "Palm Sunset", 0, money(899), origin),
+          shopProduct("9200000000000000012", "Neon Plate", 2, money(599), origin),
+          shopProduct("9200000000000000013", "Vice Bundle", 1000, money(2399), origin),
+        ],
+      },
+      {
+        sku_id: "9200000000000000002",
+        name: "Lo-fi vibes",
+        summary: "Cosy and quiet.",
+        hero_banner_asset: { static: `${origin}/shop-assets/banner-2.png`, animated: null },
+        is_orbs_exclusive: true,
+        products: [
+          shopProduct("9200000000000000021", "Cosy Cat", 0, { amount: 1200, currency: "discord_orb", exponent: 0 }, origin),
+          shopProduct("9200000000000000022", "Moon Oasis", 1, { amount: 1800, currency: "discord_orb", exponent: 0 }, origin),
+          shopProduct("9200000000000000023", "Tiny Star", 0, { amount: 300, currency: "discord_orb", exponent: 0 }, origin),
+        ],
+      },
+    ]);
+  }
+  if (method === "GET" && path === "/users/@me/virtual-currency/balance") return json({ balance: ORBS - orbsSpent });
+  // Buying an Orbs product with Orbs: refused without the Orbs for it, or
+  // for one that Orbs don't buy; nothing is charged in money.
+  if (method === "POST" && (m = path.match(/^\/virtual-currency\/skus\/(\d+)\/redeem$/))) {
+    const sku = m[1]!;
+    const body: any = await req.json().catch(() => ({}));
+    const cost = ORB_PRICES.get(sku);
+    if (cost === undefined) return json({ message: "Unknown SKU", code: 10000 }, 404);
+    if (ORBS - orbsSpent < cost) return json({ message: "Insufficient virtual currency balance", code: 100000 }, 400);
+    orbsSpent += cost;
+    orbPurchases.push({ sku, cost, checkout: typeof body.checkout_session_id === "string" });
+    return json([{ id: `${sku}01`, sku_id: sku, type: 1 }]);
+  }
+
   // Resolving a gift before redeeming it, and redeeming it. The gift is
   // Bob's Nitro; redeeming it a second time is refused, as on Discord. A
   // second gift needs a payment source, which only Discord's client sends.
@@ -9236,6 +9401,10 @@ const server = Bun.serve<SocketData>({
   async fetch(req, server) {
     const url = new URL(req.url);
     const path = url.pathname;
+    // Quest and Shop artwork served by the fake CDN.
+    if (req.method === "GET" && /^\/(quests\/\d+|shop-assets)\/[\w-]+\.png$/.test(path)) {
+      return new Response(picture(path), { headers: { "content-type": "image/png" } });
+    }
     const origin = url.origin;
     if (world && path.startsWith("/_control/") && !GENERIC_CONTROLS.has(path.slice("/_control/".length))) {
       return new Response("not in this environment\n", { status: 400 });
@@ -10166,6 +10335,15 @@ const server = Bun.serve<SocketData>({
     }
     if (req.method === "GET" && path === "/_control/event-interest") {
       return Response.json(eventInterest);
+    }
+    if (req.method === "GET" && path === "/_control/quest-enrollments") {
+      return Response.json(questEnrollments);
+    }
+    if (req.method === "GET" && path === "/_control/quest-claims") {
+      return Response.json(questClaims);
+    }
+    if (req.method === "GET" && path === "/_control/orb-purchases") {
+      return Response.json(orbPurchases);
     }
     if (req.method === "GET" && path === "/_control/gift-redeems") {
       return Response.json(giftRedeems);

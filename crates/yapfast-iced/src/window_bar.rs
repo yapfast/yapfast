@@ -1265,19 +1265,24 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
     } else {
         theme.secondary
     };
-    // The Friends page names the bar "Friends", as Discord's does.
-    let friends = workspace
-        && app.sidebar.header.server.is_none()
-        && crate::friends::dm_screen(app) == Some(DmScreen::Friends);
-    let place = if friends { "Friends".to_owned() } else { place };
+    // The Friends, Nitro, Shop and Quests pages name the bar after themselves.
+    let (place, icon) = if !workspace {
+        (place, Icon::Dm)
+    } else if app.sidebar.header.server.is_some() {
+        (place, Icon::Dm)
+    } else if let Some(screen) = crate::friends::dm_screen(app) {
+        match screen {
+            DmScreen::Friends => ("Friends".to_owned(), Icon::Users),
+            DmScreen::Requests => ("Direct Messages".to_owned(), Icon::Dm),
+            DmScreen::Nitro => ("Nitro".to_owned(), Icon::Gem),
+            DmScreen::Shop => ("Shop".to_owned(), Icon::Shop),
+            DmScreen::Quests => ("Quests".to_owned(), Icon::Trophy),
+        }
+    } else {
+        (place, Icon::Dm)
+    };
     let middle = row![
-        app.look()
-            .glyph(
-                if friends { Icon::Users } else { Icon::Dm },
-                16,
-                theme.secondary
-            )
-            .boxed(16.0),
+        app.look().glyph(icon, 16, theme.secondary).boxed(16.0),
         elide(place).size(12).font(BOLD).color(ink).shrink()
     ]
     .spacing(8)

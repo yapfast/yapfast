@@ -99,7 +99,8 @@ and empties as the rail goes elsewhere), or with "Search DMs with the
 quick switcher" on (`dm_search_switcher`, off by default) "Find or start a
 conversation", a button drawn as a field that opens the quick switcher, as
 Discord's does,
-Friends and Requests (rows 38 px tall, in the navigation greys), "Direct
+Friends, Requests, [Nitro, Shop and Quests](../discord/storefront.md)
+(38 px rows that open in the conversation area), "Direct
 Messages" and each DM with its person's
 presence, the voice channel they're in (a click goes to it, in its
 server) and what they're up to; a Discord DM's row, under the pointer or
