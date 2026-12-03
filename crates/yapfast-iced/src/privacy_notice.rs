@@ -45,7 +45,7 @@ const SLIDE: f32 = 16.0;
 const ICON: (u32, f32) = (20, 28.0);
 const CLOSE: (f32, u32) = (20.0, 14);
 /// The pill's side and glyph on the account card.
-const PILL: (f32, u32) = (26.0, 16);
+pub(crate) const PILL: (f32, u32) = (26.0, 16);
 
 /// The card saying streamer mode came on by itself.
 #[derive(Clone, Debug, PartialEq)]

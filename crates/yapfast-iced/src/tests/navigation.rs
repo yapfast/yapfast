@@ -983,6 +983,28 @@ fn a_narrow_account_card_cuts_the_name_and_keeps_the_carets() {
     );
 }
 
+/// A card narrower than the carets and the cog allow (a theme's narrow
+/// sidebar, a dragged one) gives up the carets, then the avatar's room,
+/// never the cog: Settings stays on the card at every width.
+#[test]
+fn a_narrower_account_card_keeps_settings() {
+    let (app, _folder) = preview();
+    // The card runs from 8 px in to 8 px short of the width. Its cog is
+    // the last 32 px, with the right margin (14 px, 4 under the narrowest)
+    // after it.
+    for (width, margin) in [(200.0_f32, 14.0_f32), (170.0, 4.0), (140.0, 4.0)] {
+        let cog = width - crate::account::INSET - margin - 16.0;
+        let mut ui = account_card_at(&app, width);
+        ui.point_at(iced::Point::new(cog, crate::account::HEIGHT / 2.0));
+        ui.simulate(iced_test::simulator::click());
+        assert!(
+            ui.into_messages()
+                .any(|message| matches!(message, Message::Settings(_))),
+            "the cog stays on a card {width} px across"
+        );
+    }
+}
+
 /// The preview's Friends server as a Discord one, with a voice channel
 /// beside Lounge for each kind Discord's server list leaves out: muted,
 /// the inactive channel, a Stage, one hidden from this account, and one

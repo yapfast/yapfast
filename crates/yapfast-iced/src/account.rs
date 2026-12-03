@@ -28,6 +28,16 @@ pub const HEIGHT: f32 = 57.0;
 pub const INSET: f32 = 8.0;
 /// The avatar on the card.
 const AVATAR: f32 = 40.0;
+/// The card's parts across: the avatar's column (its inset included) and
+/// that column when a theme leaves the avatar out, a button, a device's
+/// caret, the gap between parts and the right edge's inset.
+const FACE: f32 = 50.0;
+const FACE_HIDDEN: f32 = 14.0;
+const BUTTON: f32 = 32.0;
+const CARET: f32 = 20.0;
+const GAP: f32 = 5.0;
+const EDGE: f32 = 14.0;
+const EDGE_TIGHT: f32 = 4.0;
 
 /// What the card shows of the account.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -275,6 +285,120 @@ pub fn update(app: &mut App, event: Event) -> iced::Task<Message> {
 /// and the name is cut with "…" to what they leave.
 pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let theme = ctx.look.theme;
+    let ground = theme.token_colour("account", theme.panel);
+    // The card is laid out at the width it is given (`fit`), so Settings
+    // stays on it at every width a theme or a drag leaves.
+    let card: Element<'a, Message> =
+        iced::widget::responsive(move |size| card(ctx, size.width)).into();
+    let card: Element<'a, Message> = container(card).height(HEIGHT).into();
+    // A theme's glass account card floats as a pane of its own (see
+    // `app::view`): the glass is its ground and edge, as in Slint, so the
+    // card is bare and fills it.
+    if ctx
+        .themes
+        .glass(
+            &theme.id,
+            yapfast_core::themes::package::art::ArtSurface::Account,
+        )
+        .is_some()
+    {
+        return card;
+    }
+    container(
+        container(card)
+            .clip(true)
+            .style(move |_| rounded(ground, 8)),
+    )
+    .padding(Padding {
+        left: INSET,
+        right: INSET,
+        bottom: INSET,
+        top: 0.0,
+    })
+    .into()
+}
+
+/// What the card keeps at one width. The name is cut to what the buttons
+/// leave, but a narrow card (a theme's narrow sidebar, a dragged one: the
+/// sidebar goes down to 180) gives up, in this order: the streamer pill and
+/// the carets (the menus stay on the right click), the name's room, the
+/// margins, then the avatar. The mic, the headphones and Settings always stay.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Fit {
+    pill: bool,
+    carets: bool,
+    avatar: bool,
+    /// Less margin at the right end, given up before the avatar.
+    tight: bool,
+}
+
+impl Fit {
+    const ALL: Fit = Fit {
+        pill: true,
+        carets: true,
+        avatar: true,
+        tight: false,
+    };
+
+    fn face(self) -> f32 {
+        match (self.avatar, self.tight) {
+            (true, _) => FACE,
+            (false, false) => FACE_HIDDEN,
+            (false, true) => EDGE_TIGHT,
+        }
+    }
+
+    fn edge(self) -> f32 {
+        if self.tight { EDGE_TIGHT } else { EDGE }
+    }
+}
+
+/// The `Fit` for a card `width` across, with `pill` across when streamer
+/// mode is on, and Reconnect among the buttons while offline.
+fn fit(width: f32, avatar_hidden: bool, offline: bool, pill: Option<f32>) -> Fit {
+    let needs = |fit: Fit| {
+        let mut parts = vec![fit.face(), 0.0];
+        if let Some(pill) = pill.filter(|_| fit.pill) {
+            parts.push(pill);
+        }
+        // Two devices (each a button and, kept, its caret), Reconnect when
+        // offline, and Settings.
+        let devices = if fit.carets { BUTTON + CARET } else { BUTTON };
+        parts.extend([devices, devices]);
+        parts.extend(offline.then_some(BUTTON));
+        parts.push(BUTTON);
+        parts.iter().sum::<f32>() + GAP * (parts.len() - 1) as f32 + fit.edge()
+    };
+    let avatar = !avatar_hidden;
+    let full = Fit { avatar, ..Fit::ALL };
+    let no_pill = Fit {
+        pill: false,
+        ..full
+    };
+    let bare = Fit {
+        carets: false,
+        ..no_pill
+    };
+    let tight = Fit {
+        tight: true,
+        ..bare
+    };
+    let faceless = Fit {
+        avatar: false,
+        ..tight
+    };
+    // The name is cut to what is left, to nothing, before a step is given
+    // up, as Discord's card keeps its carets.
+    let tiers = [full, no_pill, bare, tight, faceless];
+    tiers
+        .into_iter()
+        .find(|fit| needs(*fit) <= width)
+        .unwrap_or(faceless)
+}
+
+/// The card's row, in `width`.
+fn card<'a>(ctx: crate::ctx::Ctx<'a>, width: f32) -> Element<'a, Message> {
+    let theme = ctx.look.theme;
     let account = ctx.account;
     let pointed = ctx.account_pointed;
     let state = ctx.state;
@@ -294,6 +418,16 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     // A theme may leave the account's own avatar out.
     let hide_avatar =
         crate::theme_chrome::hides(ctx, yapfast_core::themes::chrome::Hide::AccountAvatar);
+    let state = ctx.state;
+    let offline = !state.preview && !state.online;
+    let fit = fit(
+        width,
+        hide_avatar,
+        offline,
+        ctx.privacy.on.then_some(crate::privacy_notice::PILL.0),
+    );
+    let hide_avatar = hide_avatar || !fit.avatar;
+    let (face_width, edge) = (fit.face(), fit.edge());
     let face: Element<'a, Message> = if hide_avatar {
         iced::widget::Space::new().width(0).into()
     } else {
@@ -432,7 +566,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     };
     // Each device's toggle with the caret of its menu, at the toggle's
     // middle; the menu opens above it.
-    let caret = |label, popup| {
+    let caret = |label, popup| -> Element<'a, Message> {
         ctx.spot(
             ctx.look
                 .icon_button(
@@ -440,8 +574,9 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
                     label,
                     Message::Call(crate::call::Event::Open(popup)),
                 )
-                .size(20.0, 16),
+                .size(CARET, 16),
         )
+        .into()
     };
     let alert = |on: bool| if on { theme.danger } else { theme.text };
     // A muted or deafened device keeps a dark ground as Discord's does:
@@ -450,7 +585,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     // Discord draws between the toggle and its caret.
     let dimmed = |on: bool, pair: iced::widget::Row<'a, Message>| -> Element<'a, Message> {
         let dark = iced::Color::from_rgba8(0x1e, 0, 0, if on { 0.2 } else { 0.0 });
-        let seam = iced::Color::from_rgba8(0, 0, 0, if on { 0.15 } else { 0.0 });
+        let seam = iced::Color::from_rgba8(0, 0, 0, if on && fit.carets { 0.15 } else { 0.0 });
         stack![
             container(pair)
                 .height(32)
@@ -501,38 +636,39 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let controls = row![
         dimmed(
             account.shown_muted(join),
-            row![
-                ctx.popup_on_right_click(
-                    device(mic, mic_label, account.shown_muted(join), 20, Event::Mute),
-                    crate::call::Popup::Input
-                ),
-                caret("Input options", crate::call::Popup::Input),
-            ]
+            row![ctx.popup_on_right_click(
+                device(mic, mic_label, account.shown_muted(join), 20, Event::Mute),
+                crate::call::Popup::Input
+            ),]
+            .extend(
+                fit.carets
+                    .then(|| caret("Input options", crate::call::Popup::Input))
+            )
             .align_y(Alignment::Center),
         ),
         dimmed(
             account.shown_deafened(join),
-            row![
-                ctx.popup_on_right_click(
-                    device(
-                        ear,
-                        ear_label,
-                        account.shown_deafened(join),
-                        21,
-                        Event::Deafen
-                    ),
-                    crate::call::Popup::Output
+            row![ctx.popup_on_right_click(
+                device(
+                    ear,
+                    ear_label,
+                    account.shown_deafened(join),
+                    21,
+                    Event::Deafen
                 ),
-                caret("Output options", crate::call::Popup::Output),
-            ]
+                crate::call::Popup::Output
+            ),]
+            .extend(
+                fit.carets
+                    .then(|| caret("Output options", crate::call::Popup::Output))
+            )
             .align_y(Alignment::Center),
         ),
     ]
     .spacing(5)
     .align_y(Alignment::Center);
     // Offline, Reconnect before Settings.
-    let state = ctx.state;
-    let controls = if !state.preview && !state.online {
+    let controls = if offline {
         controls.push(tinted_button(
             ctx,
             Icon::Refresh,
@@ -568,26 +704,26 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
         }
         area.into()
     };
-    let face_width = if hide_avatar { 14.0 } else { 50.0 };
     let card = row![
         container(face)
             .width(face_width)
             .padding(Padding {
-                left: 8.0,
+                left: face_width.min(8.0),
                 ..Padding::ZERO
             })
             .align_y(Alignment::Center),
         container(names).padding([6, 0]).height(Length::Fill),
     ];
-    // Streamer mode's pill, while it's on (`privacy_notice`).
-    let card = match crate::privacy_notice::pill(ctx) {
+    // Streamer mode's pill, while it's on (`privacy_notice`) and the card
+    // has the room.
+    let card = match crate::privacy_notice::pill(ctx).filter(|_| fit.pill) {
         Some(pill) => card.push(pill),
         None => card,
     }
     .push(controls)
     .spacing(5)
     .padding(Padding {
-        right: 14.0,
+        right: edge,
         ..Padding::ZERO
     })
     .height(HEIGHT)
@@ -601,31 +737,7 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
                 .into(),
             None => card.into(),
         };
-    // A theme's glass account card floats as a pane of its own (see
-    // `app::view`): the glass is its ground and edge, as in Slint, so the
-    // card is bare and fills it.
-    if ctx
-        .themes
-        .glass(
-            &theme.id,
-            yapfast_core::themes::package::art::ArtSurface::Account,
-        )
-        .is_some()
-    {
-        return card;
-    }
-    container(
-        container(card)
-            .clip(true)
-            .style(move |_| rounded(ground, 8)),
-    )
-    .padding(Padding {
-        left: INSET,
-        right: INSET,
-        bottom: INSET,
-        top: 0.0,
-    })
-    .into()
+    card
 }
 
 /// The avatar in the green ring while the microphone carries voice, and,
@@ -694,4 +806,73 @@ fn tinted_button<'a>(
 ) -> Element<'a, Message> {
     let face = Pic::square(ctx.look.icon(icon, glyph, rgb(ink)), glyph as f32);
     ctx.look.face_button(face, 32.0, label, message).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The sidebar goes down to 180 px and the card is inset 8 px each side.
+    const NARROWEST: f32 = 180.0 - INSET * 2.0;
+
+    #[test]
+    fn a_card_as_wide_as_the_stock_sidebar_keeps_everything() {
+        assert_eq!(fit(304.0 - INSET * 2.0, false, false, Some(26.0)), Fit::ALL);
+        let plain = fit(304.0 - INSET * 2.0, false, false, None);
+        assert!(plain.carets && plain.avatar && !plain.tight);
+    }
+
+    #[test]
+    fn the_narrowest_stock_card_keeps_its_carets() {
+        // The stock rail (72 px) and the narrowest sidebar (180 px), the
+        // card 8 px in at both ends: the name is cut to nothing, the
+        // carets stay.
+        let fit = fit(180.0 + 72.0 - INSET * 2.0, false, false, None);
+        assert!(fit.carets && fit.avatar);
+    }
+
+    #[test]
+    fn a_narrow_card_gives_up_its_extras_in_order() {
+        let mut last = fit(1000.0, false, false, Some(26.0));
+        let mut seen = vec![last];
+        let mut width = 1000.0;
+        while width > 40.0 {
+            width -= 1.0;
+            let now = fit(width, false, false, Some(26.0));
+            // Nothing given up comes back as the card narrows.
+            assert!(!now.pill || last.pill);
+            assert!(!now.carets || last.carets);
+            assert!(!now.avatar || last.avatar);
+            if now != last {
+                seen.push(now);
+                last = now;
+            }
+        }
+        // The pill, the carets, the margin, then the avatar.
+        assert_eq!(seen.len(), 5, "{seen:?}");
+        assert!(!seen[1].pill && seen[1].carets);
+        assert!(!seen[2].carets && seen[2].avatar && !seen[2].tight);
+        assert!(seen[3].avatar && seen[3].tight);
+        assert!(!seen[4].avatar);
+    }
+
+    #[test]
+    fn the_buttons_fit_the_narrowest_sidebar() {
+        for (offline, pill, hidden) in [
+            (false, None, false),
+            (true, None, false),
+            (true, Some(26.0), false),
+            (true, Some(26.0), true),
+        ] {
+            let fit = fit(NARROWEST, hidden, offline, pill);
+            let devices = BUTTON * 3.0 + GAP * 2.0 + if offline { BUTTON + GAP } else { 0.0 };
+            let row = fit.face() + GAP + devices + fit.edge();
+            assert!(row <= NARROWEST, "offline {offline}: {row} > {NARROWEST}");
+        }
+    }
+
+    #[test]
+    fn a_theme_that_hides_the_avatar_stays_hidden() {
+        assert!(!fit(1000.0, true, false, None).avatar);
+    }
 }

@@ -221,8 +221,11 @@ offline), the name and status (the username under the
 pointer), with the account's nameplate filling the card (`PlateRow::account`:
 .4 strong, .6 and playing under the pointer, its palette from .1 to .4), and
 the mic, headphones and Settings. As Discord's, the buttons keep their
-carets at every width and the name and status are cut with "…" to what
-they leave. The avatar and the name open the
+carets and the name and status are cut with "…" to what they leave. A card
+too narrow for that (a theme's narrow sidebar, one dragged to its 180 px)
+gives up, once the name is gone, the streamer pill, then the carets (the
+right click still opens their menus), then its right margin, then the
+avatar, so Settings stays on it at every width (`account::fit`). The avatar and the name open the
 status's popover once Discord is linked. Right-click the account avatar
 in the dock or click the larger avatar in the popover to open it in the
 image viewer. Without a linked Discord account, clicking the dock avatar
