@@ -1088,6 +1088,8 @@ impl<'a> Page<'a> {
         let testing = settings.voice.testing;
         let voice = &self.cx.state.voice;
         let waiting = voice.active() && !crate::call::voice_ready(voice);
+        let has_audio = self.cx.state.preview
+            || (!voice.microphones.is_empty() && !voice.speakers.is_empty());
         let gate = settings.voice.gate.as_ref().filter(|_| testing);
         let (lit, unlit) = (theme.live, theme.button_default);
         let meter = crate::widgets::gauge(METER_EVERY, move |renderer, bounds| {
@@ -1134,8 +1136,7 @@ impl<'a> Page<'a> {
                 "Let's check"
             },
             Kind::Primary,
-            (testing || (!waiting && !voice.microphones.is_empty() && !voice.speakers.is_empty()))
-                .then(|| voice_message(Event::MicTest)),
+            (testing || (!waiting && has_audio)).then(|| voice_message(Event::MicTest)),
         )
         .small();
         let mut group = vec![
