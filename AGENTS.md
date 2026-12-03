@@ -5,7 +5,7 @@
   focused diffs, and Conventional Commits.
 - Follow the [Rust design principles](docs/code-style.md#rust-design-principles).
 - For [dependency changes](CONTRIBUTING.md#dependency-changes), run
-  `cargo audit` and `cargo machete`.
+  `cargo audit` and `cargo machete` as that section gives them.
 - Review the final diff. In the PR, link the GitHub or Discord issue, report
   checks and gaps, and attach before/after UI evidence or reproducible
   optimization measurements when applicable. See [Pull requests](CONTRIBUTING.md#pull-requests).

@@ -157,13 +157,15 @@ repository root and report their results, including any findings and how you
 addressed them:
 
 ```sh
-cargo audit
+cargo audit --ignore RUSTSEC-2026-0459
 cargo machete
 ```
 
-Run Cargo commands inside the Nix dev shell on Linux and natively on Windows.
-These local checks are required for dependency changes while the corresponding
-CI job is disabled.
+Neither tool comes with the Nix dev shell; install both with
+`cargo install --locked cargo-audit cargo-machete`. The ignored advisory is the
+SQLite one that CI's audit command also excludes. Run Cargo commands inside the
+Nix dev shell on Linux and natively on Windows. These local checks are required
+for dependency changes while the corresponding CI job is disabled.
 
 ## Memory and CPU
 
