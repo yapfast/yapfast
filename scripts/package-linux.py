@@ -25,10 +25,8 @@ from release_package import (
     update_checksums,
 )
 
-# The release's Cargo features, as nix/package.nix builds them, and the
-# flake's AppDir.
-FEATURES = ["--no-default-features", "--features", "desktop,discord"]
-APPDIR = ".#appdir"
+DISCORD_FEATURES = ["--no-default-features", "--features", "desktop,discord"]
+FULL_FEATURES = ["--no-default-features", "--features", "desktop,discord,matrix"]
 
 
 def nix_build(installable):
@@ -45,13 +43,18 @@ def nix_build(installable):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="default: target/dist/linux")
+    parser.add_argument(
+        "--full", action="store_true", help="include both Discord and Matrix (nightly build)"
+    )
     args = parser.parse_args()
     arch = platform.machine()
     if arch not in ("x86_64", "aarch64"):
         raise SystemExit(f"No Linux release target for {arch}")
     target = f"{arch}-unknown-linux-gnu"
+    features = FULL_FEATURES if args.full else DISCORD_FEATURES
+    appdir = ".#appdir-full" if args.full else ".#appdir"
     # The flake sees only files Git tracks; a new one must be added first.
-    parts = nix_build(APPDIR)
+    parts = nix_build(appdir)
     metadata = json.loads(
         subprocess.check_output(
             [
@@ -62,7 +65,7 @@ def main():
                 "1",
                 "--filter-platform",
                 target,
-                *FEATURES,
+                *features,
             ],
             cwd=ROOT,
             timeout=30,
@@ -76,13 +79,12 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     base = f"Yapfast-{version}"
     image = output / f"{base}-{arch}.AppImage"
-    source_path = output / f"{base}-source.zip"
+    flavour = "full" if args.full else "discord"
+    source_path = output / f"{base}{'-full' if args.full else ''}-source.zip"
     build = json.loads((parts / "build.json").read_text())
     with tempfile.TemporaryDirectory(prefix="yapfast-linux-package-") as temporary:
         temporary = Path(temporary)
         rtc = source_snapshot(metadata, base, temporary, source_path)
-        if rtc:
-            raise SystemExit("The AppImage holds no flavour with AGPL dependencies")
 
         appdir = temporary / "AppDir"
         shutil.copytree(parts / "AppDir", appdir, symlinks=True)
@@ -108,7 +110,12 @@ def main():
             f"The source code of this build of Yapfast {version} is published with it:\n\n"
             f"  https://github.com/yapfast/yapfast/releases/tag/v{version}\n"
             f"  {source_path.name}, SHA-256 in BUILD.json\n\n"
-            "and in the repository, https://github.com/yapfast/yapfast. The licenses folder\n"
+            + (
+                "The archive includes the exact source of the libraries this build includes under the AGPL.\n\n"
+                if rtc
+                else ""
+            )
+            + "The repository is at https://github.com/yapfast/yapfast. The licenses folder\n"
             "holds every dependency's own license and notices.\n",
             encoding="utf-8",
         )
@@ -119,10 +126,10 @@ def main():
         lock = json.loads((ROOT / "flake.lock").read_text())["nodes"]["nixpkgs"]["locked"]
         build = {
             "version": version,
-            "flavour": "discord",
+            "flavour": flavour,
             "target": target,
-            "cargo_features": " ".join(FEATURES),
-            "built_by": f"nix build {APPDIR}",
+            "cargo_features": " ".join(features),
+            "built_by": f"nix build {appdir}",
             "nixpkgs_revision": lock["rev"],
             "ui_framework": "iced 0.14, with the patches in vendor/iced_wgpu and "
             "vendor/iced_tiny_skia",
@@ -133,6 +140,8 @@ def main():
             "source_archive_sha256": digest(source_path),
             **build,
         }
+        if rtc:
+            build["homeserver_default"] = "https://matrix.org"
         (doc / "BUILD.json").write_text(json.dumps(build, indent=2) + "\n", encoding="utf-8")
 
         # Fixed owners and times, so the same AppDir packs to the same file.

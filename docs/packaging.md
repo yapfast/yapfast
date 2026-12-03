@@ -14,10 +14,12 @@ the aarch64 one an aarch64 Linux machine with Nix. Each build produces
 `SHA256SUMS.txt`. AppImageUpdate and managers such as Gear Lever use the
 runtime's architecture-specific update information,
 `gh-releases-zsync|yapfast|yapfast|latest|Yapfast-*-ARCH.AppImage.zsync`.
+By default, the AppImage includes Discord; pass `--full` to
+`scripts/build-appimage` to include both Discord and Matrix.
 The first build compiles every dependency in the Nix sandbox; packing takes
 about 10 seconds after that.
 
-Nix builds the binary, `nix/package.nix`'s Discord-only release build, and
+Nix builds the binary, `nix/package.nix`'s release build, and
 `nix/appimage.nix` puts it in an AppDir with the desktop file, the icons and
 the AppStream metainfo, `packaging/linux/io.github.yapfast.Yapfast.metainfo.xml`.
 It sets the binary's interpreter to `/lib64/ld-linux-x86-64.so.2` on x86_64 or
@@ -139,7 +141,8 @@ nightlies of one day in order, as a commit hash wouldn't, and gives a second
 run on one commit a tag of its own. `scripts/set-version` writes that version
 into `Cargo.toml` and `Cargo.lock` before building, so the app reports it and
 the packages and `SOURCE.txt` name it. Linux runners of each architecture run
-`scripts/build-appimage` for the x86_64 and aarch64 AppImages, start each
+`scripts/build-appimage --full` for x86_64 and aarch64 AppImages with both
+Discord and Matrix, start each
 with `--smoke-test`, and the x86_64 one runs `scripts/package-arch`. The
 Linux build has no cache: it compiles in the Nix sandbox, which can't reach
 one. Two more jobs run `scripts/build-windows` in the x64 and ARM64 Windows
@@ -148,10 +151,11 @@ shells, with cargo-xwin's MSVC files and the compiled Rust dependencies
 installer from the x64 ZIP with `scripts/package-windows.py
 --installer-from-zip`, installs it and starts the installed copy with
 `--smoke-test`; an ARM64 Windows runner starts the ARM64 ZIP's
-`yapfast.exe` the same way. The last job checks that every build zipped the
-same source snapshot (each zips it with the commit's time on every file, so
-they make the same file), and publishes the AppImages and their `.zsync`
-files, the Arch package, both Windows ZIPs, the installer, the source snapshot,
+`yapfast.exe` the same way. The last job checks that the Linux architectures
+and Windows architectures each zipped the same source snapshot (the Linux
+archive also includes the exact Matrix RTC source required by its AGPL
+dependencies), and publishes the AppImages and their `.zsync`
+files, the Arch package, both Windows ZIPs, the installer, both source snapshots,
 `SHA256SUMS.txt` and its signature by the nightly key ([Signing
 releases](#signing-releases)) as a prerelease on that commit. The release's
 notes list the commits since the previous nightly, or the latest release, each

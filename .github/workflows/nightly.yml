@@ -59,7 +59,7 @@ jobs:
       # scripts/package-linux.py gives cargo metadata.
       - name: Fetch the toolchain and crates
         run: nix develop path:./nix --command cargo fetch --locked
-      - run: scripts/build-appimage
+      - run: scripts/build-appimage --full
       # The AppImage's binary as an Arch package, in an Arch container.
       - run: scripts/package-arch
         if: matrix.arch == 'x86_64'
@@ -229,11 +229,12 @@ jobs:
           # The builds zip the commit's source; SOURCE.txt and each BUILD.json
           # name the one file the release carries.
           source="Yapfast-$VERSION-source.zip"
-          for build in linux-aarch64 windows-x64 windows-arm64; do
-            cmp "dist/linux-x86_64/$source" "dist/$build/$source"
-          done
+          cmp "dist/linux-x86_64/Yapfast-$VERSION-full-source.zip" \
+            "dist/linux-aarch64/Yapfast-$VERSION-full-source.zip"
+          cmp "dist/windows-x64/$source" "dist/windows-arm64/$source"
           mkdir release
-          cp "dist/linux-x86_64/$source" dist/linux-x86_64/*.pkg.tar.zst release/
+          cp "dist/linux-x86_64/Yapfast-$VERSION-full-source.zip" \
+            "dist/windows-x64/$source" dist/linux-x86_64/*.pkg.tar.zst release/
           for arch in x86_64 aarch64; do
             cp dist/linux-"$arch"/*.AppImage{,.zsync} release/
           done
@@ -267,6 +268,7 @@ jobs:
               echo
             fi
             echo "On Windows, the x64 Setup EXE installs just for you; the portable ZIPs are for x64 and ARM64 PCs. On Linux, pick the AppImage for x86_64 or aarch64."
+            echo "The Linux AppImages include both Discord and Matrix; Windows nightlies include Discord."
             echo "AppImage updaters take the AppImage to the latest stable release, not to newer nightlies."
             echo
             echo "On Arch Linux, install the .pkg.tar.zst with \`sudo pacman -U\` and its link."

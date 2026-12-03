@@ -31,8 +31,15 @@
           yapfast = build { inherit pkgs commit date; };
           # The AppImage holds the build with release identification enabled.
           release = build { inherit pkgs commit date; release = true; };
+          # Nightly Linux builds include both Discord and Matrix.
+          release-full = build {
+            inherit pkgs commit date;
+            release = true;
+            features = [ "desktop" "discord" "matrix" ];
+          };
           # The AppDir and runtime scripts/package-linux.py packs into the AppImage.
           appdir = import ./nix/appimage.nix { inherit pkgs; yapfast = release; };
+          appdir-full = import ./nix/appimage.nix { inherit pkgs; yapfast = release-full; };
           default = yapfast;
         });
     };

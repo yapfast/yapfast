@@ -342,7 +342,9 @@ test it on.
 <br>
 
 Want what's on `main` right now, without waiting for a release or building it
-yourself? Every now and then I put out a nightly build of the Discord-only app.
+yourself? Every now and then I put out a nightly build. The Linux AppImages
+and Arch package include both Discord and Matrix; Windows nightlies include
+Discord.
 They're on the [releases page](https://github.com/yapfast/yapfast/releases),
 marked **Pre-release**, newest first, each with a list of what changed:
 
