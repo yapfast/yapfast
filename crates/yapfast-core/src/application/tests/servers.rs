@@ -37,6 +37,37 @@ fn a_cross_server_link_does_not_read_the_servers_remembered_forum() {
 
 #[test]
 #[cfg(feature = "discord")]
+fn a_cross_server_link_still_offers_the_servers_onboarding() {
+    let mut app = connected();
+    app.state.discord_online = true;
+    let server = "discord:30";
+    let target = "discord:30:31";
+    app.state.servers.push(Arc::new(ChatServer {
+        id: server.into(),
+        channels: vec![target.into()],
+        discord: true,
+        onboarding_needed: true,
+        ..Default::default()
+    }));
+    let room = (*app.state.rooms[0]).clone();
+    app.state.rooms.push(Arc::new(ChatRoom {
+        id: target.into(),
+        direct: false,
+        network: Network::Discord,
+        ..room
+    }));
+    app.dispatch(Action::Open(target.into()));
+    assert_eq!(app.state.selected.as_deref(), Some(target));
+    assert_eq!(
+        app.state
+            .pending_server_onboarding()
+            .map(|known| known.id.as_str()),
+        Some(server)
+    );
+}
+
+#[test]
+#[cfg(feature = "discord")]
 fn discord_servers_say_what_this_account_may_do() {
     use chat::Permission;
     let app = discord_server();
