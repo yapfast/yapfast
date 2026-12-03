@@ -115,7 +115,7 @@ msgstr "12 Stunden"
 msgid "12 hr"
 msgstr "12 Std."
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
+#: crates/yapfast-iced/src/time_format.rs
 msgid "12-hour"
 msgstr "12-Stunden"
 
@@ -143,7 +143,7 @@ msgstr "2 Wochen"
 msgid "24 hours"
 msgstr "24 Stunden"
 
-#: crates/yapfast-iced/src/settings/pages/messages.rs
+#: crates/yapfast-iced/src/time_format.rs
 msgid "24-hour"
 msgstr "24-Stunden"
 
@@ -283,9 +283,17 @@ msgstr "Jedes Mal, wenn jemand dem Anruf beitritt oder ihn verlässt, wird ein n
 msgid "A nickname can be up to {} characters."
 msgstr "Ein Spitzname darf bis zu {} Zeichen lang sein."
 
+#: crates/yapfast-core/src/application/server_settings/mod.rs
+msgid "A role icon can't be animated."
+msgstr "Ein Rollensymbol darf nicht animiert sein."
+
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "A sound that's gone"
 msgstr "Ein Sound, der weg ist"
+
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "A theme's fade or dissolve when you change channel or server, at Full. Off, a channel shows at once."
+msgstr "Im vollen Modus kann das Design beim Wechsel von Kanal oder Server überblenden. Ist dies aus, erscheint der Kanal sofort."
 
 #: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced/src/settings/pages/about.rs
 msgid "About"
@@ -307,6 +315,10 @@ msgstr "Freundschaftsanfrage annehmen"
 msgid "Accept friend request"
 msgstr "Freundschaftsanfrage annehmen"
 
+#: crates/yapfast-iced/src/timeline/view.rs
+msgid "Accept Request"
+msgstr "Anfrage annehmen"
+
 #: crates/yapfast-iced/src/composer.rs
 msgid "Accept to reply. Ignoring removes it without telling them."
 msgstr "Nimm an, um zu antworten. Ignorieren entfernt sie, ohne dass die Person es erfährt."
@@ -322,6 +334,10 @@ msgstr "Konto"
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Acrylic (strong)"
 msgstr "Acryl (stark)"
+
+#: crates/yapfast-iced/src/accounts.rs
+msgid "Active account"
+msgstr "Aktives Konto"
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "ACTIVE INVITE LINKS"
@@ -363,6 +379,10 @@ msgstr "Tastenkombination hinzufügen"
 msgid "Add a role or member"
 msgstr "Rolle oder Mitglied hinzufügen"
 
+#: crates/yapfast-iced/src/accounts.rs
+msgid "Add an account"
+msgstr "Konto hinzufügen"
+
 #: crates/yapfast-iced/src/composer.rs crates/yapfast-iced/src/edit.rs
 msgid "Add an emoji"
 msgstr "Emoji hinzufügen"
@@ -374,6 +394,14 @@ msgstr "Optionale Nachricht hinzufügen ..."
 #: crates/yapfast-iced/src/switcher.rs
 msgid "Add another answer"
 msgstr "Weitere Antwort hinzufügen"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Add Bot"
+msgstr "Bot hinzugefügt"
+
+#: crates/yapfast-iced/src/search_filters.rs
+msgid "Add date"
+msgstr "Datum hinzufügen"
 
 #: crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/profile/look.rs
 msgid "Add Friend"
@@ -394,6 +422,10 @@ msgstr "Freunde zur DM hinzufügen"
 #: crates/yapfast-iced/src/header.rs
 msgid "Add friends to the group"
 msgstr "Freunde zur Gruppe hinzufügen"
+
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "Add from URL"
+msgstr "Per URL hinzufügen"
 
 #: crates/yapfast-iced/src/settings/pages/games.rs
 msgid "Add game"
@@ -418,6 +450,10 @@ msgstr "Pronomen hinzufügen"
 #: crates/yapfast-iced/src/menus.rs crates/yapfast-iced/src/message/hover_bar.rs
 msgid "Add reaction"
 msgstr "Reaktion hinzufügen"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Add Reactions"
+msgstr "Reaktionen hinzufügen"
 
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Add someone with their Discord username."
@@ -467,6 +503,14 @@ msgstr "Wird hinzugefügt ..."
 msgid "Adjust each sound"
 msgstr "Jeden Ton anpassen"
 
+#: crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "Adjust the size of the chat font."
+msgstr "Passt die Schriftgröße im Chat an."
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Administrator"
+msgstr "Administrator"
+
 #: crates/yapfast-iced/src/looks.rs
 msgid "ADMINS"
 msgstr "ADMINS"
@@ -478,6 +522,10 @@ msgstr "Erweitert"
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "ADVANCED PERMISSIONS"
 msgstr "ERWEITERTE BERECHTIGUNGEN"
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Advanced Permissions"
+msgstr "Erweiterte Berechtigungen"
 
 #: crates/yapfast-iced/src/settings/pages/discord.rs
 msgid "After 10 minutes without using Yapfast, as in Discord. Either way, your phone gets notifications while you're away."
@@ -535,6 +583,54 @@ msgstr "Jedem erlauben, diese Rolle zu @erwähnen"
 msgid "Allow DMs from other members in this server"
 msgstr "Direktnachrichten von anderen Mitgliedern dieses Servers erlauben"
 
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allow members to change this server's name, switch regions, view all invites, add apps to this server and create and update AutoMod rules."
+msgstr "Servernamen und Region ändern, alle Einladungen einsehen, Apps hinzufügen und AutoMod-Regeln verwalten."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allow members to create invite-only threads in these channels."
+msgstr "Threads erstellen, die nur per Einladung zugänglich sind."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allow members to create invite-only threads in this channel."
+msgstr "Threads erstellen, die nur per Einladung zugänglich sind."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allow members to create invite-only threads."
+msgstr "Threads erstellen, die nur per Einladung zugänglich sind."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allow members to create threads that everyone in a channel can view."
+msgstr "Threads erstellen, die alle im Kanal sehen können."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allow members to create threads that everyone in these channels can view."
+msgstr "Threads erstellen, die alle im Kanal sehen können."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allow members to create threads that everyone in this channel can view."
+msgstr "Threads erstellen, die alle im Kanal sehen können."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allow members to send messages and create posts in these channels."
+msgstr "Nachrichten in diesen Kanälen senden und Beiträge erstellen."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allow members to send messages in text channels and create posts in forum channels."
+msgstr "In Textkanälen schreiben und Beiträge in Forenkanälen erstellen."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allow members to send messages in threads and in posts on forum channels."
+msgstr "Nachrichten in Threads und Forenbeiträgen senden."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allow members to send messages in threads and posts under these channels."
+msgstr "Nachrichten in Threads und Beiträgen dieser Kanäle senden."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allow members to send messages in threads under this channel."
+msgstr "Nachrichten in Threads des Kanals senden."
+
 #: crates/yapfast-iced/src/switcher.rs
 msgid "Allow Multiple Answers"
 msgstr "Mehrere Antworten erlauben"
@@ -543,9 +639,489 @@ msgstr "Mehrere Antworten erlauben"
 msgid "Allow multiple windows"
 msgstr "Mehrere Fenster erlauben"
 
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allow requests to speak in Stage channels. Stage moderators manually approve or deny each request."
+msgstr "Auf einer Bühne Rederecht anfragen. Moderatoren nehmen jede Anfrage manuell an oder lehnen sie ab."
+
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "Allow users to join your activity in this server."
 msgstr "Erlaube Nutzern, deiner Aktivität auf diesem Server beizutreten."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows apps that members have added to their account to post messages in these channels. When disabled, the messages will be private."
+msgstr "Apps, die Mitglieder ihrem Konto hinzugefügt haben, dürfen Nachrichten veröffentlichen. Ohne dieses Recht bleiben die Nachrichten privat."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows apps that members have added to their account to post messages in this channel. When disabled, the messages will be private."
+msgstr "Apps, die Mitglieder ihrem Konto hinzugefügt haben, dürfen Nachrichten veröffentlichen. Ohne dieses Recht bleiben die Nachrichten privat."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows apps that members have added to their account to post messages. When disabled, the messages will be private."
+msgstr "Apps, die Mitglieder ihrem Konto hinzugefügt haben, dürfen Nachrichten veröffentlichen. Ohne dieses Recht bleiben die Nachrichten privat."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows links that members share to show embedded content in text channels."
+msgstr "Für geteilte Links Vorschauen in Textkanälen anzeigen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows links that members share to show embedded content in these channels."
+msgstr "Vorschauen für geteilte Links anzeigen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows links that members share to show embedded content in this channel."
+msgstr "Vorschauen für geteilte Links anzeigen."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to add custom emoji, stickers, and sounds in this server."
+msgstr "Eigene Emojis, Sticker und Sounds zum Server hinzufügen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to add new emoji reactions to a message in these channels. If this permission is disabled, members can still react using any existing reactions on a message."
+msgstr "Neue Emoji-Reaktionen hinzufügen. Vorhandene Reaktionen bleiben auch ohne diese Berechtigung nutzbar."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to add new emoji reactions to a message in this channel and send reactions in voice channels. If this permission is disabled, members can still react using any existing reactions on a message."
+msgstr "Neue Emoji-Reaktionen zu Nachrichten hinzufügen und Reaktionen im Sprachkanal senden. Vorhandene Nachrichtenreaktionen bleiben auch ohne diese Berechtigung nutzbar."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to add new emoji reactions to a message in this channel. If this permission is disabled, members can still react using any existing reactions on a message."
+msgstr "Neue Emoji-Reaktionen hinzufügen. Vorhandene Reaktionen bleiben auch ohne diese Berechtigung nutzbar."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to add new emoji reactions to a message. If this permission is disabled, members can still react using any existing reactions on a message."
+msgstr "Neue Emoji-Reaktionen hinzufügen. Vorhandene Reaktionen bleiben auch ohne diese Berechtigung nutzbar."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to be more easily heard in these voice channels. When activated, the volume of others without this permission will be automatically lowered. Priority Speaker is activated by using the Push to Talk (Priority) keybind."
+msgstr "Mit der Taste für Push-to-Talk mit Priorität deutlicher zu hören sein. Andere ohne dieses Recht werden automatisch leiser."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to be more easily heard in this voice channel. When activated, the volume of others without this permission will be automatically lowered. Priority Speaker is activated by using the Push to Talk (Priority) keybind."
+msgstr "Mit der Taste für Push-to-Talk mit Priorität deutlicher zu hören sein. Andere ohne dieses Recht werden automatisch leiser."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to be more easily heard in voice channels. When activated, the volume of others without this permission will be automatically lowered."
+msgstr "Deutlicher zu hören sein. Bei Aktivierung werden andere ohne dieses Recht automatisch leiser."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to change the nicknames of other members."
+msgstr "Spitznamen anderer Mitglieder ändern."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to change their own nickname, a custom name for just this server."
+msgstr "Den eigenen Spitznamen auf diesem Server ändern."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to change these channels’ name, description, and text / voice settings. They can also delete these channels."
+msgstr "Namen, Beschreibungen sowie Text- oder Spracheinstellungen dieser Kanäle ändern und die Kanäle löschen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to change these channels’ permissions."
+msgstr "Berechtigungen für diese Kanäle ändern."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to change this channel’s name, description, and text settings. They can also delete the channel."
+msgstr "Namen, Beschreibung und Texteinstellungen dieses Kanals ändern und ihn löschen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to change this channel’s name, description, and voice settings. They can also delete the channel."
+msgstr "Namen, Beschreibung und Spracheinstellungen dieses Kanals ändern und ihn löschen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to change this channel’s permissions."
+msgstr "Berechtigungen für diesen Kanal ändern."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to create and edit voice channel status."
+msgstr "Den Status eines Sprachkanals setzen und bearbeiten."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to create events in these channels."
+msgstr "Events erstellen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to create events in this channel."
+msgstr "Events erstellen."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to create events."
+msgstr "Events erstellen."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to create new roles and edit or delete roles lower than their highest role. Also allows members to change permissions of individual channels that they have access to."
+msgstr "Rollen erstellen und Rollen unterhalb der höchsten eigenen Rolle bearbeiten oder löschen. Berechtigungen zugänglicher Kanäle ändern."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to create polls in these channels."
+msgstr "Umfragen erstellen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to create polls in this channel."
+msgstr "Umfragen erstellen."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to create polls."
+msgstr "Umfragen erstellen."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to create, edit, or delete channels."
+msgstr "Kanäle erstellen, bearbeiten und löschen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to create, edit, or delete webhooks in these channels, which can post messages from other apps or sites."
+msgstr "Webhooks erstellen, bearbeiten und löschen, die Nachrichten aus Apps oder Websites in diesen Kanälen veröffentlichen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to create, edit, or delete webhooks in this channel, which can post messages from other apps or sites."
+msgstr "Webhooks erstellen, bearbeiten und löschen, die Nachrichten aus Apps oder Websites in diesem Kanal veröffentlichen."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to create, edit, or delete webhooks, which can post messages from other apps or sites into this server."
+msgstr "Webhooks erstellen, bearbeiten und löschen, die Nachrichten aus Apps oder Websites veröffentlichen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to deafen other members in these voice channels, which means they won’t be able to speak or hear others."
+msgstr "Ton und Mikrofon anderer Mitglieder deaktivieren, sodass sie weder hören noch sprechen können."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to deafen other members in this voice channel, which means they won’t be able to speak or hear others."
+msgstr "Ton und Mikrofon anderer Mitglieder deaktivieren, sodass sie weder hören noch sprechen können."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to deafen other members in voice channels, which means they won’t be able to speak or hear others."
+msgstr "Ton und Mikrofon anderer Mitglieder deaktivieren, sodass sie weder hören noch sprechen können."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to delete or remove embeds from messages by other members in these channels."
+msgstr "Nachrichten anderer Mitglieder löschen oder Einbettungen daraus entfernen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to delete or remove embeds from messages by other members in this channel."
+msgstr "Nachrichten anderer Mitglieder löschen oder Einbettungen daraus entfernen."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to delete or remove embeds from messages by other members."
+msgstr "Nachrichten anderer Mitglieder löschen oder Einbettungen daraus entfernen."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to disconnect or move other members between voice channels that the member with this permission has access to."
+msgstr "Andere Mitglieder trennen oder zwischen zugänglichen Sprachkanälen verschieben."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to disconnect other members from these channels. They will also be able to move somebody into other channels that they have this permission in."
+msgstr "Andere Mitglieder trennen oder in Kanäle verschieben, in denen du diese Berechtigung hast."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to disconnect other members from this channel. They will also be able to move somebody into other channels that they have this permission in."
+msgstr "Andere Mitglieder trennen oder in Kanäle verschieben, in denen du diese Berechtigung hast."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to edit and cancel events in these channels."
+msgstr "Events bearbeiten und absagen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to edit and cancel events in this channel."
+msgstr "Events bearbeiten und absagen."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to edit and cancel events."
+msgstr "Events bearbeiten und absagen."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to edit or remove custom emoji, stickers, and sounds in this server."
+msgstr "Eigene Emojis, Sticker und Sounds bearbeiten oder entfernen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to invite new people to this server via a direct invite link to these channels."
+msgstr "Neue Mitglieder über direkte Einladungslinks zu diesen Kanälen auf den Server einladen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to invite new people to this server via a direct invite link to this channel."
+msgstr "Neue Mitglieder über einen direkten Link zu diesem Kanal auf den Server einladen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to invite new people to this server via a direct invite link to this channel. The recipient will automatically join the voice channel if they have permission to connect."
+msgstr "Neue Mitglieder über einen direkten Link zu diesem Kanal auf den Server einladen. Haben sie das Recht zum Verbinden, treten sie dem Sprachkanal automatisch bei."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to invite new people to this server."
+msgstr "Neue Mitglieder auf den Server einladen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to join these voice channels and hear others."
+msgstr "Diesen Sprachkanälen beitreten und andere hören."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to join these voice channels and hear others. Disabling this and the View Channel permissions for @everyone will make these channels private."
+msgstr "Diesen Sprachkanälen beitreten und andere hören. Um die Kanäle privat zu machen, die Rechte zum Verbinden und Ansehen für @everyone deaktivieren."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to join this voice channel and hear others."
+msgstr "Diesem Sprachkanal beitreten und andere hören."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to join this voice channel and hear others. Disabling this and the View Channel permissions for @everyone will make this channel private."
+msgstr "Diesem Sprachkanal beitreten und andere hören. Um den Kanal privat zu machen, die Rechte zum Verbinden und Ansehen für @everyone deaktivieren."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to join voice channels and hear others."
+msgstr "Sprachkanälen beitreten und andere hören."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to mute other members in these voice channels for everyone."
+msgstr "Andere Mitglieder im Sprachkanal für alle stummschalten."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to mute other members in this voice channel for everyone."
+msgstr "Andere Mitglieder im Sprachkanal für alle stummschalten."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to mute other members in voice channels for everyone."
+msgstr "Andere Mitglieder im Sprachkanal für alle stummschalten."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to permanently ban and delete the message history of other members from this server."
+msgstr "Mitglieder dauerhaft bannen und ihren Nachrichtenverlauf auf dem Server löschen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to pin or unpin any message in these channels."
+msgstr "Beliebige Nachrichten anheften oder loslösen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to pin or unpin any message in this channel."
+msgstr "Beliebige Nachrichten anheften oder loslösen."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to pin or unpin any message."
+msgstr "Beliebige Nachrichten anheften oder loslösen."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to read previous messages sent in channels. If this permission is disabled, members only see messages sent when they are online. This does not fully apply to threads and forum posts."
+msgstr "Frühere Nachrichten lesen. Ohne dieses Recht sind nur Nachrichten sichtbar, die während der eigenen Onlinezeit gesendet wurden. Das gilt für Threads und Foren nur eingeschränkt."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to read previous messages sent in these channels. If this permission is disabled, members only see messages sent when they are online."
+msgstr "Frühere Nachrichten lesen. Ohne dieses Recht sind nur Nachrichten sichtbar, die während der eigenen Onlinezeit gesendet wurden."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to read previous messages sent in this channel. If this permission is disabled, members only see messages sent when they are online."
+msgstr "Frühere Nachrichten lesen. Ohne dieses Recht sind nur Nachrichten sichtbar, die während der eigenen Onlinezeit gesendet wurden."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to rename, delete, close, and turn on slow mode for threads and posts in these channels. They can also view private threads."
+msgstr "Threads und Beiträge umbenennen, löschen, schließen und den Langsammodus aktivieren. Auch private Threads ansehen."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to rename, delete, close, and turn on slow mode for threads and posts. They can also view private threads."
+msgstr "Threads und Beiträge umbenennen, löschen, schließen und den Langsammodus aktivieren. Auch private Threads ansehen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to rename, delete, close, and turn on slow mode for threads in this channel. They can also view private threads."
+msgstr "Threads umbenennen, löschen, schließen und den Langsammodus aktivieren. Auch private Threads ansehen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to send messages in these channels without being affected by slowmode."
+msgstr "Nachrichten ohne Wartezeit durch den Langsammodus senden."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to send messages in this channel without being affected by slowmode."
+msgstr "Nachrichten ohne Wartezeit durch den Langsammodus senden."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to send messages in this channel."
+msgstr "Nachrichten in diesem Kanal senden."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to send messages without being affected by slowmode."
+msgstr "Ohne Wartezeit durch den Langsammodus schreiben."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to send sounds from server soundboard in these voice channels."
+msgstr "Sounds vom Server-Soundboard abspielen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to send sounds from server soundboard in this voice channel."
+msgstr "Sounds vom Server-Soundboard abspielen."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to send sounds from server soundboard."
+msgstr "Sounds vom Server-Soundboard abspielen."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to send text-to-speech messages by starting a message with /tts. These messages can be heard by anyone focused on the channel."
+msgstr "Mit /tts vorgelesene Nachrichten senden. Sie sind für Personen hörbar, die den Kanal gerade geöffnet haben."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to send text-to-speech messages in these channels by starting a message with /tts. These messages can be heard by anyone focused on that channel."
+msgstr "Mit /tts vorgelesene Nachrichten senden. Sie sind für Personen hörbar, die den Kanal gerade geöffnet haben."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to send text-to-speech messages in this channel by starting a message with /tts. These messages can be heard by anyone focused on this channel."
+msgstr "Mit /tts vorgelesene Nachrichten senden. Sie sind für Personen hörbar, die den Kanal gerade geöffnet haben."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to send voice messages in these channels. Requires the \"Attach Files\" permission as well."
+msgstr "Sprachnachrichten senden. Dazu ist auch die Berechtigung zum Anhängen von Dateien nötig."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to send voice messages in this channel. Requires the \"Attach Files\" permission as well."
+msgstr "Sprachnachrichten senden. Dazu ist auch die Berechtigung zum Anhängen von Dateien nötig."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to send voice messages."
+msgstr "Sprachnachrichten senden."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to share their video, screen share, or stream a game in these voice channels."
+msgstr "Kamera oder Bildschirm teilen oder ein Spiel streamen."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to share their video, screen share, or stream a game in this server."
+msgstr "Kamera oder Bildschirm teilen oder ein Spiel streamen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to share their video, screen share, or stream a game in this voice channel."
+msgstr "Kamera oder Bildschirm teilen oder ein Spiel streamen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to speak in these voice channels by simply talking. If this permission is disabled, members are required to use Push-to-talk. Good for controlling background noise or noisy members."
+msgstr "Ohne Tastendruck sprechen. Ohne diese Berechtigung ist Push-to-Talk erforderlich, was Hintergrundgeräusche reduzieren kann."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to speak in this voice channel by simply talking. If this permission is disabled, members are required to use Push-to-talk. Good for controlling background noise or noisy members."
+msgstr "Ohne Tastendruck sprechen. Ohne diese Berechtigung ist Push-to-Talk erforderlich, was Hintergrundgeräusche reduzieren kann."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to speak in voice channels by simply talking. If this permission is disabled, members are required to use Push-to-talk. Good for controlling background noise or noisy members."
+msgstr "Ohne Tastendruck sprechen. Ohne diese Berechtigung ist Push-to-Talk erforderlich, was Hintergrundgeräusche reduzieren kann."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to talk in these voice channels. If this permission is disabled, members are default muted until somebody with the “Mute Members” permission un-mutes them."
+msgstr "Im Sprachkanal sprechen. Ohne dieses Recht bleibt das Mikrofon stumm, bis jemand mit dem Recht zum Stummschalten es freigibt."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to talk in this voice channel. If this permission is disabled, members are default muted until somebody with the “Mute Members” permission un-mutes them."
+msgstr "Im Sprachkanal sprechen. Ohne dieses Recht bleibt das Mikrofon stumm, bis jemand mit dem Recht zum Stummschalten es freigibt."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to talk in voice channels. If this permission is disabled, members are default muted until somebody with the “Mute Members” permission un-mutes them."
+msgstr "In Sprachkanälen sprechen. Ohne dieses Recht bleibt das Mikrofon stumm, bis jemand mit dem Recht zum Stummschalten es freigibt."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to upload files or media in text channels."
+msgstr "Dateien oder Medien in Textkanälen hochladen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to upload files or media in these channels."
+msgstr "Dateien und Medien hochladen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to upload files or media in this channel."
+msgstr "Dateien und Medien hochladen."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to use @everyone (everyone in the server) or @here (only online members in that channel). They can also @mention all roles, even if the role’s “Allow anyone to mention this role” permission is disabled."
+msgstr "Mit @everyone den ganzen Server, mit @here anwesende Mitglieder im Kanal und alle Rollen unabhängig von deren Einstellungen erwähnen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to use @everyone or @here (only online members) in these channels. They can also @mention all roles in these channels, even if the role’s “Allow anyone to mention this role” permission is disabled."
+msgstr "Mit @everyone alle, mit @here anwesende Mitglieder und alle Rollen unabhängig von deren Einstellungen erwähnen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to use @everyone or @here (only online members) in this channel. They can also @mention all roles in this channel, even if the role’s “Allow anyone to mention this role” permission is disabled."
+msgstr "Mit @everyone alle, mit @here anwesende Mitglieder und alle Rollen unabhängig von deren Einstellungen erwähnen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to use Activities in these channels."
+msgstr "Aktivitäten starten."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to use Activities in this channel."
+msgstr "Aktivitäten starten."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to use Activities."
+msgstr "Aktivitäten starten."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to use commands from applications in these channels, including slash commands and context menu commands."
+msgstr "App-Befehle verwenden, darunter Slash-Befehle und Kontextmenübefehle."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to use commands from applications in this channel, including slash commands and context menu commands."
+msgstr "App-Befehle verwenden, darunter Slash-Befehle und Kontextmenübefehle."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to use commands from applications, including slash commands and context menu commands."
+msgstr "App-Befehle verwenden, darunter Slash-Befehle und Kontextmenübefehle."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to use emoji from other servers in these channels, if they’re a Discord Nitro member."
+msgstr "Mit Discord Nitro Emojis anderer Server verwenden."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to use emoji from other servers in this channel, if they’re a Discord Nitro member."
+msgstr "Mit Discord Nitro Emojis anderer Server verwenden."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to use emoji from other servers, if they’re a Discord Nitro member."
+msgstr "Mit Discord Nitro Emojis anderer Server verwenden."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to use sounds from other servers, if they're a Discord Nitro member."
+msgstr "Mit Discord Nitro Sounds von anderen Servern abspielen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to use stickers from other servers in these channels, if they’re a Discord Nitro member."
+msgstr "Mit Discord Nitro Sticker anderer Server verwenden."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to use stickers from other servers in this channel, if they’re a Discord Nitro member."
+msgstr "Mit Discord Nitro Sticker anderer Server verwenden."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to use stickers from other servers, if they’re a Discord Nitro member."
+msgstr "Mit Discord Nitro Sticker anderer Server verwenden."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to view a record of who made which changes in this server."
+msgstr "Sehen, wer welche Änderungen auf dem Server vorgenommen hat."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to view channels by default (excluding private channels)."
+msgstr "Kanäle standardmäßig sehen. Private Kanäle benötigen gesonderten Zugriff."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Allows members to view Server Insights, which shows data on community growth, engagement, and more. This will allow them to see certain data about channel activity, even for channels they cannot access."
+msgstr "Wachstum und Aktivität der Community sowie bestimmte Daten zu nicht zugänglichen Kanälen sehen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to view these channels by default."
+msgstr "Diese Kanäle standardmäßig sehen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to view these channels by default. Disabling this for @everyone will make text channels private. Disabling this and the Connect permission for @everyone will make voice channels private."
+msgstr "Diese Kanäle standardmäßig sehen. Wird das Recht für @everyone deaktiviert, werden Textkanäle privat. Für private Sprachkanäle zusätzlich das Recht zum Verbinden deaktivieren."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to view this channel by default."
+msgstr "Diesen Kanal standardmäßig sehen."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to view this channel by default. Disabling this and the Connect permission for @everyone will make this channel private."
+msgstr "Diesen Kanal standardmäßig sehen. Um ihn privat zu machen, für @everyone sowohl das Ansehen als auch das Verbinden deaktivieren."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Allows members to view this channel by default. Disabling this for @everyone will make this channel private."
+msgstr "Diesen Kanal standardmäßig sehen. Wird das Recht für @everyone deaktiviert, wird der Kanal privat."
+
+#: crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "Always"
+msgstr "Immer"
+
+#: crates/yapfast-core/src/application/server_settings/mod.rs
+msgid "An animated icon unlocks at boost level 1."
+msgstr "Ein animiertes Symbol ist ab Boost-Stufe 1 verfügbar."
 
 #: crates/yapfast-iced/src/sidebar/voice.rs
 msgid "and {} more"
@@ -599,9 +1175,17 @@ msgstr "AppImages gibt es nur für Linux."
 msgid "Apply"
 msgstr "Anwenden"
 
+#: crates/yapfast-iced/src/search_filters.rs
+msgid "Apply Filters"
+msgstr "Filter anwenden"
+
 #: crates/yapfast-iced/src/menus.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Apps"
 msgstr "Apps"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Apps Permissions"
+msgstr "App-Berechtigungen"
 
 #: crates/yapfast-iced/src/server_settings/roles/mod.rs
 msgid "Are you sure you want to delete the {} role? This action cannot be undone."
@@ -635,6 +1219,10 @@ msgstr "Möchtest du {} wirklich verlassen? Ohne neue Einladung kannst du dieser
 msgid "Are you sure you want to leave {}? You won't be able to rejoin this server unless you are re-invited."
 msgstr "Möchtest du {} wirklich verlassen? Ohne neue Einladung kannst du diesem Server nicht wieder beitreten."
 
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Attach Files"
+msgstr "Dateien anhängen"
+
 #: crates/yapfast-iced/src/composer.rs crates/yapfast-iced/src/thread.rs crates/yapfast-iced/src/uploads.rs
 msgid "Attach files"
 msgstr "Dateien anhängen"
@@ -647,6 +1235,14 @@ msgstr "Audio"
 msgid "Audit Log"
 msgstr "Audit-Log"
 
+#: crates/yapfast-iced/src/time_format.rs
+msgid "Auto"
+msgstr "Automatisch"
+
+#: crates/yapfast-iced/src/settings/pages/language_time.rs
+msgid "Auto follows the clock your system's regional settings use."
+msgstr ""
+
 #: crates/yapfast-iced/src/call/details.rs crates/yapfast-iced/src/channel_settings.rs
 msgid "Automatic"
 msgstr "Automatisch"
@@ -658,6 +1254,10 @@ msgstr "Verschiebt Mitglieder automatisch in diesen Kanal und schaltet sie stumm
 #: crates/yapfast-iced/src/settings/pages/advanced.rs
 msgid "Automatically open Yapfast when your computer starts up"
 msgstr "Yapfast automatisch öffnen, wenn der Computer startet"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "AutoMod Block Message"
+msgstr "Nachricht durch AutoMod blockiert"
 
 #: crates/yapfast-iced/src/profile/editor/styles.rs
 msgid "Avatar & Decoration"
@@ -687,9 +1287,21 @@ msgstr "Zurück zur Anmeldung"
 msgid "Backup code"
 msgstr "Backup-Code"
 
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "Balanced"
+msgstr "Ausgewogen"
+
 #: crates/yapfast-iced/src/person_menu.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Ban"
 msgstr "Bannen"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Ban Member"
+msgstr "Mitglied gesperrt"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Ban Members"
+msgstr "Mitglieder bannen"
 
 #: crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "Ban Reason"
@@ -799,9 +1411,17 @@ msgstr "Kanäle durchsuchen"
 msgid "Browse channels"
 msgstr "Kanäle durchsuchen"
 
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "Browse the Marketplace"
+msgstr "Marktplatz durchsuchen"
+
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Browse themes"
 msgstr "Designs durchsuchen"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Bulk Delete Messages"
+msgstr "Nachrichten gesammelt gelöscht"
 
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "By making a category private, only select members and roles will be able to view this category. Linked channels in this category will automatically match to this setting."
@@ -814,6 +1434,10 @@ msgstr "Wenn du einen Kanal privat machst, können nur ausgewählte Mitglieder u
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "By making a channel private, only select members and roles will have access to view or connect to this channel."
 msgstr "Wenn du einen Kanal privat machst, können nur ausgewählte Mitglieder und Rollen ihn sehen oder ihm beitreten."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Bypass Slowmode"
+msgstr "Langsammodus umgehen"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Call tones and sounds for messages, voice and streams play on the speakers chosen for calls."
@@ -838,6 +1462,14 @@ msgstr "Abbrechen"
 #: crates/yapfast-iced/src/edit.rs
 msgid "cancel"
 msgstr "abbrechen"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Cancel AutoMod Rule"
+msgstr "AutoMod-Regel aufgehoben"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Cancel Event"
+msgstr "Event abgesagt"
 
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Cancel friend request"
@@ -887,6 +1519,10 @@ msgstr "Anzeigenamen-Stil ändern"
 msgid "Change friend nickname"
 msgstr "Spitznamen des Freundes ändern"
 
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Change Nickname"
+msgstr "Eigenen Spitznamen ändern"
+
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Change nickname"
 msgstr "Spitznamen ändern"
@@ -902,6 +1538,10 @@ msgstr "Deinen Spitznamen ändern"
 #: crates/yapfast-iced/src/person_menu.rs
 msgid "Change {}'s nickname"
 msgstr "Spitznamen von {} ändern"
+
+#: crates/yapfast-iced/src/call/popups/share.rs
+msgid "Changes apply immediately"
+msgstr "Änderungen werden sofort übernommen"
 
 #: crates/yapfast-iced/src/forward.rs crates/yapfast-iced/src/switcher.rs
 msgid "Channel"
@@ -983,6 +1623,10 @@ msgstr "Sucht alle 6 Stunden nach neuen Versionen."
 msgid "Choose"
 msgstr "Auswählen"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Choose a custom sound"
+msgstr "Eigenen Sound auswählen"
+
 #: crates/yapfast-iced/src/composer.rs
 msgid "Choose a DM or server channel to write a message."
 msgstr "Wähle eine DM oder einen Serverkanal, um eine Nachricht zu schreiben."
@@ -999,6 +1643,10 @@ msgstr "Wähle alles Zutreffende."
 msgid "Choose an entrance sound"
 msgstr "Wähle einen Beitrittssound"
 
+#: crates/yapfast-iced/src/settings/desktop_icons.rs
+msgid "Choose an icon"
+msgstr "Symbol auswählen"
+
 #: crates/yapfast-iced/src/bot_modal.rs
 msgid "Choose files"
 msgstr "Dateien auswählen"
@@ -1006,6 +1654,10 @@ msgstr "Dateien auswählen"
 #: crates/yapfast-iced/src/settings/font.rs
 msgid "Choose font files"
 msgstr "Schriftdateien auswählen"
+
+#: crates/yapfast-iced/src/settings/pages/games.rs
+msgid "Choose from detected games"
+msgstr "Aus erkannten Spielen wählen"
 
 #: crates/yapfast-iced/src/mfa.rs
 msgid "Choose how to confirm it's you."
@@ -1062,6 +1714,10 @@ msgstr "Status löschen"
 #: crates/yapfast-iced/src/picker/stickers.rs
 msgid "Click a sticker to send it."
 msgstr "Klicke auf einen Sticker, um ihn zu senden."
+
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "Click one to show it, or its pencil to edit it."
+msgstr "Klicke auf ein Design, um es anzuzeigen, oder auf den Stift, um es zu bearbeiten."
 
 #: crates/yapfast-iced/src/profile/body.rs crates/yapfast-iced/src/profile/editor/card.rs
 msgid "Click to add a note"
@@ -1131,6 +1787,10 @@ msgstr "Farbe"
 msgid "Colours and effects don't show in servers, and may look different across Discord."
 msgstr "Farben und Effekte werden auf Servern nicht angezeigt und können in Discord anders aussehen."
 
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "Colours, fonts, shapes and spacing only: no theme animation, effect or motion."
+msgstr "Nur Farben, Schriften, Formen und Abstände. Animationen und Effekte des Designs sind deaktiviert."
+
 #: crates/yapfast-iced/src/onboarding.rs
 msgid "Complete"
 msgstr "Abschließen"
@@ -1146,6 +1806,10 @@ msgstr "Auf dem Handy bestätigen"
 #: crates/yapfast-iced/src/mfa.rs
 msgid "Confirming..."
 msgstr "Wird bestätigt ..."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Connect"
+msgstr "Verbinden"
 
 #: crates/yapfast-iced/src/profile/full.rs
 msgid "Connect your accounts to share your in-game status and activity. You're in control of what you share."
@@ -1263,9 +1927,25 @@ msgstr "Das Board konnte nicht geladen werden."
 msgid "Couldn't load the wishlist."
 msgstr "Die Wunschliste konnte nicht geladen werden."
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Couldn't play the sound. {}"
+msgstr "Der Ton konnte nicht abgespielt werden. {}"
+
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Couldn't read the file: {}"
 msgstr "Die Datei konnte nicht gelesen werden: {}"
+
+#: crates/yapfast-iced/src/custom_sounds.rs
+msgid "Couldn't read the selected file. {}"
+msgstr "Die ausgewählte Datei konnte nicht gelesen werden. {}"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Couldn't remove the sound. {}"
+msgstr "Der Ton konnte nicht entfernt werden. {}"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Couldn't save the sound. {}"
+msgstr "Der Ton konnte nicht gespeichert werden. {}"
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Couldn't save the theme file: {}"
@@ -1295,11 +1975,15 @@ msgstr "Umfrage erstellen"
 msgid "Create an invite link anyone can use to join, or invite friends directly."
 msgstr "Erstelle einen Einladungslink, den jeder zum Beitreten nutzen kann, oder lade Freunde direkt ein."
 
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Create AutoMod Rule"
+msgstr "AutoMod-Regel erstellt"
+
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Create category"
 msgstr "Kategorie erstellen"
 
-#: crates/yapfast-iced/src/sidebar/channels.rs
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-iced/src/sidebar/channels.rs
 msgid "Create Channel"
 msgstr "Kanal erstellen"
 
@@ -1307,33 +1991,105 @@ msgstr "Kanal erstellen"
 msgid "Create channel"
 msgstr "Kanal erstellen"
 
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Create Channel Permissions"
+msgstr "Kanalberechtigungen erstellt"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Create Customization Question"
+msgstr "Anpassungsfrage erstellt"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Create Emoji"
+msgstr "Emoji erstellt"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Create Event"
+msgstr "Event erstellt"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Create Events"
+msgstr "Events erstellen"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Create Expressions"
+msgstr "Ausdrucksmittel erstellen"
+
 #: crates/yapfast-iced/src/header_popovers.rs
 msgid "Create Group DM"
 msgstr "Gruppen-DM erstellen"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Create Integration"
+msgstr "Integration erstellt"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Create Invite"
+msgstr "Einladungen erstellen"
+
+#: crates/yapfast-iced/src/sidebar/channels.rs
+msgid "Create invite"
+msgstr "Einladung erstellen"
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Create Invite Link"
 msgstr "Einladungslink erstellen"
 
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Create Onboarding"
+msgstr "Onboarding erstellt"
+
 #: crates/yapfast-iced/src/composer.rs
 msgid "Create Poll"
 msgstr "Umfrage erstellen"
 
-#: crates/yapfast-iced/src/server_settings/roles/list.rs
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Create Polls"
+msgstr "Umfragen erstellen"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Create Private Threads"
+msgstr "Private Threads erstellen"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Create Public Threads"
+msgstr "Öffentliche Threads erstellen"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-iced/src/server_settings/roles/list.rs
 msgid "Create Role"
 msgstr "Rolle erstellen"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Create Server Guide"
+msgstr "Server-Leitfaden erstellt"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Create Soundboard Sound"
+msgstr "Soundboard-Ton hinzugefügt"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Create Sticker"
+msgstr "Sticker erstellt"
 
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Create text channel"
 msgstr "Textkanal erstellen"
 
-#: crates/yapfast-iced/src/composer.rs crates/yapfast-iced/src/header_popovers.rs crates/yapfast-iced/src/menus.rs crates/yapfast-iced/src/message/hover_bar.rs crates/yapfast-iced/src/thread.rs
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-iced/src/composer.rs crates/yapfast-iced/src/header_popovers.rs crates/yapfast-iced/src/menus.rs crates/yapfast-iced/src/message/hover_bar.rs crates/yapfast-iced/src/thread.rs
 msgid "Create Thread"
 msgstr "Thread erstellen"
 
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Create voice channel"
 msgstr "Sprachkanal erstellen"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Create Voice Channel Status"
+msgstr "Sprachkanalstatus erstellt"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Create Webhook"
+msgstr "Webhook erstellt"
 
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "Create {}"
@@ -1415,6 +2171,10 @@ msgstr "DATUMSFORMAT"
 msgid "Date Posted"
 msgstr "Veröffentlichungsdatum"
 
+#: crates/yapfast-iced/src/search_popout.rs
+msgid "dates, author type, and more"
+msgstr "Datum, Autorentyp und mehr"
+
 #: crates/yapfast-iced/src/settings/pages/messages.rs
 msgid "Day/Month/Year"
 msgstr "Tag/Monat/Jahr"
@@ -1422,6 +2182,10 @@ msgstr "Tag/Monat/Jahr"
 #: crates/yapfast-iced/src/account.rs crates/yapfast-iced/src/call/stage/mod.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Deafen"
 msgstr "Taubschalten"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Deafen Members"
+msgstr "Ton und Mikrofon anderer Mitglieder deaktivieren"
 
 #: crates/yapfast-iced/src/call/popout.rs crates/yapfast-iced/src/call/stage/layout.rs
 msgid "Deafened"
@@ -1483,13 +2247,33 @@ msgstr "Kategorie löschen"
 msgid "Delete category"
 msgstr "Kategorie löschen"
 
-#: crates/yapfast-iced/src/channel_settings.rs
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-iced/src/channel_settings.rs
 msgid "Delete Channel"
 msgstr "Kanal löschen"
 
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Delete channel"
 msgstr "Kanal löschen"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Delete Channel Permissions"
+msgstr "Kanalberechtigungen gelöscht"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Delete Customization Question"
+msgstr "Anpassungsfrage gelöscht"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Delete Emoji"
+msgstr "Emoji gelöscht"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Delete Integration"
+msgstr "Integration gelöscht"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Delete Invite"
+msgstr "Einladung gelöscht"
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Delete it for good"
@@ -1503,17 +2287,29 @@ msgstr "Nachricht löschen"
 msgid "Delete message"
 msgstr "Nachricht löschen"
 
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Delete Messages"
+msgstr "Nachrichten gelöscht"
+
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "Delete Permission Settings"
 msgstr "Berechtigungseinstellungen löschen"
 
-#: crates/yapfast-iced/src/server_settings/roles/mod.rs
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-iced/src/server_settings/roles/mod.rs
 msgid "Delete Role"
 msgstr "Rolle löschen"
 
 #: crates/yapfast-iced/src/server_settings/mod.rs crates/yapfast-iced/src/server_settings/ownership.rs
 msgid "Delete Server"
 msgstr "Server löschen"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Delete Soundboard Sound"
+msgstr "Soundboard-Ton gelöscht"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Delete Sticker"
+msgstr "Sticker gelöscht"
 
 #: crates/yapfast-iced/src/person_menu.rs
 msgid "DELETE THEIR MESSAGES FROM"
@@ -1522,6 +2318,18 @@ msgstr "IHRE NACHRICHTEN LÖSCHEN AUS"
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Delete theme"
 msgstr "Design löschen"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Delete Thread"
+msgstr "Thread gelöscht"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Delete Voice Channel Status"
+msgstr "Sprachkanalstatus gelöscht"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Delete Webhook"
+msgstr "Webhook gelöscht"
 
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "Delete {}"
@@ -1566,6 +2374,10 @@ msgstr "Direktnachrichten"
 #: src/tray.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Disconnect"
 msgstr "Trennen"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Disconnect Member"
+msgstr "Mitglied getrennt"
 
 #: crates/yapfast-iced/src/settings/pages/messages.rs
 msgid "Discord and Matrix show"
@@ -1771,6 +2583,10 @@ msgstr "Effekt"
 msgid "Effect on"
 msgstr "Effekt an"
 
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Embed Links"
+msgstr "Links einbetten"
+
 #: crates/yapfast-iced/src/picker/kit.rs crates/yapfast-iced/src/server_settings/expressions.rs crates/yapfast-iced/src/server_settings/mod.rs crates/yapfast-iced/src/server_settings/roles/editor.rs
 msgid "Emoji"
 msgstr "Emoji"
@@ -1787,6 +2603,10 @@ msgstr "Einladungen aktivieren"
 msgid "Enable Quality of Service High Packet Priority"
 msgstr "Hohe Paketpriorität für Quality of Service aktivieren"
 
+#: crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "Enable Reduced Motion"
+msgstr "Bewegungen reduzieren"
+
 #: crates/yapfast-iced/src/settings/pages/advanced.rs
 msgid "Encode streams with the GPU"
 msgstr "Streams mit der GPU kodieren"
@@ -1794,6 +2614,10 @@ msgstr "Streams mit der GPU kodieren"
 #: crates/yapfast-iced/src/menus.rs crates/yapfast-iced/src/polls.rs
 msgid "End Poll Now"
 msgstr "Umfrage jetzt beenden"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "End Stage"
+msgstr "Bühne beendet"
 
 #: crates/yapfast-iced/src/polls.rs
 msgid "End the poll now? This will close it immediately and reveal the results."
@@ -1831,9 +2655,17 @@ msgstr "Schreib eine Nachricht, um die Unterhaltung zu beginnen!"
 msgid "Enter a message..."
 msgstr "Nachricht eingeben ..."
 
+#: crates/yapfast-iced/src/friends/mod.rs
+msgid "Enter a username"
+msgstr "Benutzernamen eingeben"
+
 #: crates/yapfast-iced/src/settings/pages/games.rs
 msgid "Enter an executable and a name of up to 128 characters, without line breaks."
 msgstr "Gib eine ausführbare Datei und einen Namen mit bis zu 128 Zeichen ohne Zeilenumbrüche ein."
+
+#: crates/yapfast-iced/src/settings/pages/games.rs
+msgid "Enter an executable or a name, without line breaks."
+msgstr "Gib eine ausführbare Datei oder einen Namen ohne Zeilenumbrüche ein."
 
 #: crates/yapfast-iced/src/mfa.rs
 msgid "Enter one of your 8-digit backup codes. Each works only once."
@@ -1887,6 +2719,10 @@ msgstr "Lautstärke der Ereignisse"
 msgid "Events"
 msgstr "Events"
 
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Events Permissions"
+msgstr "Eventberechtigungen"
+
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "EVERY COLOUR"
 msgstr "ALLE FARBEN"
@@ -1907,9 +2743,21 @@ msgstr "Alle auf diesem Server sehen ihn. Lass das Feld leer, um den Namen der P
 msgid "Everyone online here"
 msgstr "Alle, die hier online sind"
 
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "Everything an installed theme has: every animation, at the rate it asks for."
+msgstr "Alle Designeffekte sind aktiv. Animationen laufen mit der vorgesehenen Bildrate."
+
+#: crates/yapfast-iced/src/search_filters.rs
+msgid "ex. True"
+msgstr "Z. B. True"
+
 #: crates/yapfast-iced/src/settings/pages/games.rs
 msgid "Executable name or full path"
 msgstr "Name der ausführbaren Datei oder vollständiger Pfad"
+
+#: crates/yapfast-iced/src/settings/pages/games.rs
+msgid "Executable, full path or name shown after Playing"
+msgstr "Dateiname, vollständiger Pfad oder Name im Spielstatus"
 
 #: crates/yapfast-iced/src/thread.rs
 msgid "Exit"
@@ -1983,6 +2831,10 @@ msgstr "AUSDRUCK"
 msgid "Favorites"
 msgstr "Favoriten"
 
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Feature Item on Home"
+msgstr "Auf der Startseite hervorgehoben"
+
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Felt piano"
 msgstr "Filz-Klavier"
@@ -2019,6 +2871,10 @@ msgstr "Nachrichten von Servermitgliedern ohne Rollen filtern"
 msgid "Filter messages from server members you may not know."
 msgstr "Nachrichten von Servermitgliedern filtern, die du vielleicht nicht kennst."
 
+#: crates/yapfast-iced/src/search.rs crates/yapfast-iced/src/search_filters.rs
+msgid "Filters"
+msgstr "Filter"
+
 #: crates/yapfast-iced/src/sidebar/top.rs
 msgid "Find a conversation"
 msgstr "Unterhaltung suchen"
@@ -2038,6 +2894,14 @@ msgstr "Emoji suchen"
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "Find Invite"
 msgstr "Einladung finden"
+
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "Find one in the Marketplace, add one from its GitHub repository, or make your own in Create."
+msgstr "Finde ein Design im Marktplatz, füge es aus einem GitHub-Repository hinzu oder erstelle ein eigenes unter „Erstellen“."
+
+#: crates/yapfast-iced/src/sidebar/top.rs
+msgid "Find or start a conversation"
+msgstr "Unterhaltung finden oder starten"
 
 #: crates/yapfast-iced/src/picker/stickers.rs
 msgid "Find the perfect sticker"
@@ -2086,6 +2950,10 @@ msgstr "Dem Design folgen"
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/uploads.rs
 msgid "Following"
 msgstr "Gefolgt"
+
+#: crates/yapfast-iced/src/settings/font.rs
+msgid "FONT"
+msgstr "SCHRIFT"
 
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Font"
@@ -2231,6 +3099,18 @@ msgstr "Spielaktivität"
 msgid "Game activity"
 msgstr "Spielaktivität"
 
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "General Category Permissions"
+msgstr "Allgemeine Kategorieberechtigungen"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "General Channel Permissions"
+msgstr "Allgemeine Kanalberechtigungen"
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "General Server Permissions"
+msgstr "Allgemeine Serverberechtigungen"
+
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "Generate a new link"
 msgstr "Neuen Link erzeugen"
@@ -2259,6 +3139,14 @@ msgstr "Gg"
 msgid "GIFs"
 msgstr "GIFs"
 
+#: crates/yapfast-core/src/application/channel_settings/mod.rs
+msgid "Give it a name."
+msgstr "Gib einen Namen ein."
+
+#: crates/yapfast-core/src/application/server_settings/roles.rs
+msgid "Give the role a name."
+msgstr "Gib der Rolle einen Namen."
+
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Glass edges"
 msgstr "Glaskanten"
@@ -2286,6 +3174,10 @@ msgstr "Zum Server"
 #: crates/yapfast-iced/src/info_cards.rs
 msgid "Go to server"
 msgstr "Zum Server"
+
+#: crates/yapfast-iced/src/friends/mod.rs
+msgid "Go to Settings"
+msgstr "Einstellungen öffnen"
 
 #: crates/yapfast-iced/src/uploads.rs
 msgid "Got It"
@@ -2331,9 +3223,17 @@ msgstr "Probleme mit dem Mikrofon? Starte einen Test und sag etwas Lustiges, dan
 msgid "Headbang"
 msgstr "Headbang"
 
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "Heavy animations stay still, the rest run at up to 30 frames a second and pause while Yapfast isn't focused."
+msgstr "Aufwendige Animationen bleiben statisch. Die übrigen laufen mit bis zu 30 Bildern pro Sekunde und pausieren, wenn Yapfast nicht aktiv ist."
+
 #: crates/yapfast-iced/src/header.rs crates/yapfast-iced/src/window_bar.rs
 msgid "Help"
 msgstr "Hilfe"
+
+#: crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "here's a link "
+msgstr "hier ist ein Link "
 
 #: crates/yapfast-iced/src/members.rs
 msgid "Hide Activity Cards"
@@ -2427,6 +3327,10 @@ msgstr "Abwesend"
 msgid "Ignore"
 msgstr "Ignorieren"
 
+#: crates/yapfast-iced/src/timeline/view.rs
+msgid "Ignore Request"
+msgstr "Anfrage ignorieren"
+
 #: crates/yapfast-iced/src/message/mod.rs
 msgid "Ignored message."
 msgstr "Ignorierte Nachricht."
@@ -2438,6 +3342,10 @@ msgstr "Ignorierter Nutzer"
 #: crates/yapfast-iced/src/server_settings/expressions.rs
 msgid "IMAGE"
 msgstr "BILD"
+
+#: crates/yapfast-iced/src/settings/desktop_icons.rs
+msgid "Images"
+msgstr "Bilder"
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Import"
@@ -2491,6 +3399,10 @@ msgstr "Eingehender Anruf"
 msgid "Incoming call."
 msgstr "Eingehender Anruf."
 
+#: crates/yapfast-iced/src/search.rs
+msgid "Indexing"
+msgstr "Indizierung"
+
 #: crates/yapfast-iced/src/call/popups/device.rs
 msgid "Input"
 msgstr "Eingabe"
@@ -2518,6 +3430,14 @@ msgstr "EINGABEEMPFINDLICHKEIT IN DISCORD-ANRUFEN"
 #: crates/yapfast-iced/src/settings/pages/about.rs
 msgid "Install updates automatically"
 msgstr "Updates automatisch installieren"
+
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "INSTALLED"
+msgstr "INSTALLIERT"
+
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "Installed"
+msgstr "Installiert"
 
 #: src/update/install.rs
 msgid "Installers are for Windows."
@@ -2655,6 +3575,14 @@ msgstr "{0} beitreten, um den Stream von {1} anzusehen?"
 msgid "JOINED DISCORD"
 msgstr "DISCORD BEIGETRETEN"
 
+#: crates/yapfast-core/src/application/server_settings/members.rs
+msgid "Joined Discord (Newest first)"
+msgstr "Discord-Beitritt (neueste zuerst)"
+
+#: crates/yapfast-core/src/application/server_settings/members.rs
+msgid "Joined Discord (Oldest first)"
+msgstr "Discord-Beitritt (älteste zuerst)"
+
 #: crates/yapfast-iced/src/call/dock.rs
 msgid "Joining voice..."
 msgstr "Trete dem Sprachkanal bei..."
@@ -2691,6 +3619,10 @@ msgstr "gerade eben"
 msgid "just started"
 msgstr "gerade gestartet"
 
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "Keep"
+msgstr "Behalten"
+
 #: crates/yapfast-iced/src/channel_settings.rs crates/yapfast-iced/src/server_dialogs.rs
 msgid "Keep Current Permissions"
 msgstr "Aktuelle Berechtigungen beibehalten"
@@ -2711,6 +3643,18 @@ msgstr "Mit Tastenkombinationen schaltest du aus jeder App stumm, taub oder spri
 msgid "Kick"
 msgstr "Kicken"
 
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Kick Member"
+msgstr "Mitglied ausgeschlossen"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Kick Members"
+msgstr ""
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Kick will remove other members from this server. Kicked members will be able to rejoin if they have another invite. If the server enables Member Requirements, this permission enables the ability to approve or reject members who request to join."
+msgstr "Mitglieder entfernen, die mit einer neuen Einladung zurückkehren können. Bei aktivierten Mitgliedschaftsvoraussetzungen auch Beitrittsanfragen annehmen oder ablehnen."
+
 #: crates/yapfast-iced/src/person_menu.rs
 msgid "Kick {}"
 msgstr "{} kicken"
@@ -2719,9 +3663,17 @@ msgstr "{} kicken"
 msgid "Kick {}?"
 msgstr "{} kicken?"
 
-#: crates/yapfast-iced/src/settings/appearance.rs
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Kick, Approve, and Reject Members"
+msgstr "Mitglieder kicken, annehmen und ablehnen"
+
+#: crates/yapfast-iced/src/settings/pages/language_time.rs
 msgid "LANGUAGE"
 msgstr "SPRACHE"
+
+#: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced/src/settings/pages/language_time.rs
+msgid "Language & Time"
+msgstr "Sprache & Uhrzeit"
 
 #: crates/yapfast-iced/src/header_popovers.rs
 msgid "Last active {}"
@@ -2951,6 +3903,10 @@ msgstr "Lange Nachrichten und Code zeigen ihre ersten Zeilen, mit „Mehr anzeig
 msgid "Longer slowmode"
 msgstr "Längerer Langsammodus"
 
+#: crates/yapfast-iced/src/friends/mod.rs
+msgid "Looking for accounts you've blocked or ignored?"
+msgstr "Suchst du blockierte oder ignorierte Konten?"
+
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "Looking up the invite..."
 msgstr "Suche die Einladung..."
@@ -2975,6 +3931,10 @@ msgstr "Mainframe"
 msgid "Make a selection"
 msgstr "Triff eine Auswahl"
 
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "Make a theme of your own"
+msgstr "Erstelle dein eigenes Design"
+
 #: crates/yapfast-iced/src/profile/editor/card.rs
 msgid "Make unique profiles for each server"
 msgstr "Eigene Profile für jeden Server erstellen"
@@ -2983,13 +3943,65 @@ msgstr "Eigene Profile für jeden Server erstellen"
 msgid "Making a link..."
 msgstr "Link wird erstellt ..."
 
+#: crates/yapfast-iced/src/status.rs
+msgid "Manage Accounts"
+msgstr "Konten verwalten"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Manage Channel"
+msgstr "Kanal verwalten"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Manage Channels"
+msgstr "Kanäle verwalten"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Manage Events"
+msgstr "Events verwalten"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Manage Expressions"
+msgstr "Ausdrucksmittel verwalten"
+
 #: crates/yapfast-iced/src/server_settings/roles/editor.rs
 msgid "Manage Members ({})"
 msgstr "Mitglieder verwalten ({})"
 
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Manage Messages"
+msgstr "Nachrichten verwalten"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Manage Nicknames"
+msgstr "Spitznamen verwalten"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Manage Permissions"
+msgstr "Berechtigungen verwalten"
+
 #: crates/yapfast-iced/src/app/screens.rs
 msgid "Manage Privacy"
 msgstr "Privatsphäre verwalten"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Manage Roles"
+msgstr "Rollen verwalten"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Manage Server"
+msgstr "Server verwalten"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Manage Threads"
+msgstr "Threads verwalten"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Manage Threads and Posts"
+msgstr "Threads und Beiträge verwalten"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Manage Webhooks"
+msgstr "Webhooks verwalten"
 
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "Manual Verification"
@@ -3030,6 +4042,10 @@ msgstr "Als ungelesen markieren"
 #: crates/yapfast-iced/src/uploads.rs
 msgid "Mark {} as a spoiler"
 msgstr "{} als Spoiler markieren"
+
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "Marketplace"
+msgstr "Marktplatz"
 
 #: crates/yapfast-iced/src/signin.rs
 msgid "MATRIX ID"
@@ -3079,6 +4095,14 @@ msgstr "MITGLIED SEIT"
 msgid "Member Since"
 msgstr "Mitglied seit"
 
+#: crates/yapfast-core/src/application/server_settings/members.rs
+msgid "Member Since (Newest first)"
+msgstr "Serverbeitritt (neueste zuerst)"
+
+#: crates/yapfast-core/src/application/server_settings/members.rs
+msgid "Member Since (Oldest first)"
+msgstr "Serverbeitritt (älteste zuerst)"
+
 #: crates/yapfast-iced/src/profile/body.rs
 msgid "Member since {}"
 msgstr "Mitglied seit {}"
@@ -3119,9 +4143,21 @@ msgstr "Mitglieder verwenden die Farbe der höchsten Rolle, die sie in dieser Li
 msgid "Members will be restricted to sending one message and creating one thread per this interval, unless they have Bypass Slowmode, Manage Channel or Manage Messages permissions."
 msgstr "Mitglieder dürfen pro Intervall nur eine Nachricht senden und einen Thread erstellen, es sei denn, sie haben die Berechtigung „Langsammodus umgehen“, „Kanal verwalten“ oder „Nachrichten verwalten“."
 
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Members with this permission will have every permission and will also bypass all channel specific permissions or restrictions (for example, these members would get access to all private channels)."
+msgstr "Alle Berechtigungen erhalten und kanalspezifische Einschränkungen umgehen, einschließlich des Zugriffs auf private Kanäle."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Membership Permissions"
+msgstr "Mitgliedschaftsberechtigungen"
+
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Mention"
 msgstr "Erwähnen"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Mention @everyone, @here, and All Roles"
+msgstr "@everyone, @here und alle Rollen erwähnen"
 
 #: crates/yapfast-iced/src/settings/pages/messages.rs
 msgid "Mention people you reply to"
@@ -3130,6 +4166,10 @@ msgstr "Personen erwähnen, auf die du antwortest"
 #: crates/yapfast-iced/src/composer.rs
 msgid "Mention the person you reply to"
 msgstr "Die Person erwähnen, auf die du antwortest"
+
+#: crates/yapfast-iced/src/switcher.rs
+msgid "MENTIONS"
+msgstr "ERWÄHNUNGEN"
 
 #: crates/yapfast-iced/src/window_bar.rs
 msgid "Mentions"
@@ -3255,9 +4295,29 @@ msgstr "Mehr, als Yapfast standardmäßig sendet ({0} kbps). Braucht etwa {1} KB
 msgid "Most played: {}h"
 msgstr "Am meisten gespielt: {} Std."
 
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "MOTION"
+msgstr "ANIMATION"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Move Channel"
+msgstr "Kanal verschoben"
+
 #: crates/yapfast-iced/src/server_settings/roles/list.rs
 msgid "Move Down"
 msgstr "Nach unten"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Move Member"
+msgstr "Mitglied verschoben"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Move Members"
+msgstr "Mitglieder verschieben"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Move Role"
+msgstr "Rolle verschoben"
 
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Move to"
@@ -3302,6 +4362,10 @@ msgstr "Kanal stummschalten"
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Mute folder"
 msgstr "Ordner stummschalten"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Mute Members"
+msgstr "Mitglieder stummschalten"
 
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Mute server"
@@ -3379,6 +4443,14 @@ msgstr "Nie"
 msgid "never expires"
 msgstr "läuft nie ab"
 
+#: crates/yapfast-iced/src/settings/pages/games.rs
+msgid "Never show"
+msgstr "Nie anzeigen"
+
+#: crates/yapfast-iced/src/settings/pages/games.rs
+msgid "NEVER SHOW AS A GAME"
+msgstr "NIE ALS SPIEL ANZEIGEN"
+
 #: crates/yapfast-iced/src/forum.rs crates/yapfast-iced/src/timeline/view.rs crates/yapfast-iced-kit/src/form.rs
 msgid "NEW"
 msgstr "NEU"
@@ -3390,6 +4462,10 @@ msgstr "Neu"
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "New Category"
 msgstr "Neue Kategorie"
+
+#: crates/yapfast-iced/src/friends/mod.rs
+msgid "New Group DM"
+msgstr "Neuer Gruppenchat"
 
 #: crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "New Kalimba"
@@ -3483,6 +4559,10 @@ msgstr "Kein Emoji passt zu „{}“."
 msgid "No favorite GIFs match your search."
 msgstr "Keine favorisierten GIFs passen zu deiner Suche."
 
+#: crates/yapfast-iced/src/sidebar/rows.rs
+msgid "No Favorites yet. Right-click a Discord channel or DM to add one."
+msgstr "Noch keine Favoriten. Klicke mit der rechten Maustaste auf einen Discord-Kanal oder eine Direktnachricht, um sie hinzuzufügen."
+
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "No friend's name matches that."
 msgstr "Kein Freundesname passt dazu."
@@ -3494,6 +4574,10 @@ msgstr "Keine Freunde passen."
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "No friends yet"
 msgstr "Noch keine Freunde"
+
+#: crates/yapfast-iced/src/settings/pages/games.rs
+msgid "No game detected right now"
+msgstr "Derzeit wurde kein Spiel erkannt"
 
 #: crates/yapfast-iced/src/picker/gifs.rs
 msgid "No GIFs match your search."
@@ -3599,6 +4683,10 @@ msgstr "Keine Anfragen"
 msgid "No Results"
 msgstr "Keine Ergebnisse"
 
+#: crates/yapfast-iced/src/search_filters.rs
+msgid "No results"
+msgstr "Keine Ergebnisse"
+
 #: crates/yapfast-iced/src/forum.rs
 msgid "No results found"
 msgstr "Keine Ergebnisse gefunden"
@@ -3638,6 +4726,10 @@ msgstr "Keine Systemnachrichten"
 #: crates/yapfast-iced/src/settings/pages/advanced.rs
 msgid "No system tray is running, so closing the window quits Yapfast."
 msgstr "Es läuft kein Infobereich der Taskleiste, daher beendet das Schließen des Fensters Yapfast."
+
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "No themes yet"
+msgstr "Noch keine Designs"
 
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "No upcoming events"
@@ -4027,6 +5119,14 @@ msgstr "PERSONEN"
 msgid "People & body"
 msgstr "Menschen & Körper"
 
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "PEOPLE'S CONTENT"
+msgstr "INHALTE ANDERER PERSONEN"
+
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "PERFORMANCE"
+msgstr "LEISTUNG"
+
 #: crates/yapfast-iced/src/channel_settings.rs crates/yapfast-iced/src/server_settings/roles/editor.rs
 msgid "Permissions"
 msgstr "Berechtigungen"
@@ -4038,6 +5138,10 @@ msgstr "Berechtigungen nicht mit der Kategorie synchronisiert: "
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "Permissions synced with category: "
 msgstr "Berechtigungen mit der Kategorie synchronisiert: "
+
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "Pick a colour or a picture and Yapfast works out the rest, keeping text readable. Then shape it: message style, corners, fonts, glass. It's saved with your themes, and Export makes it a package you can share."
+msgstr "Wähle eine Farbe oder ein Bild. Yapfast erstellt daraus ein Design mit gut lesbarem Text. Passe dann Nachrichtenstil, Ecken, Schriften und Transparenz an. Das Design wird gespeichert und lässt sich als Paket exportieren."
 
 #: crates/yapfast-iced/src/picker/emoji.rs
 msgid "Pick an emoji for your message."
@@ -4067,9 +5171,17 @@ msgstr "Anheften"
 msgid "Pin channel to top"
 msgstr "Kanal oben anheften"
 
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Pin Message"
+msgstr "Nachricht anheften"
+
 #: crates/yapfast-iced/src/menus.rs
 msgid "Pin message"
 msgstr "Nachricht anheften"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Pin Messages"
+msgstr "Nachrichten anheften"
 
 #: crates/yapfast-iced/src/sidebar/channels.rs
 msgid "PINNED CHANNELS"
@@ -4090,6 +5202,10 @@ msgstr "angeheftete Nachrichten"
 #: crates/yapfast-iced/src/playback.rs crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Play"
 msgstr "Abspielen"
+
+#: crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "PLAY GIFS, EMOJI AND STICKERS"
+msgstr "GIFS, EMOJIS UND STICKER ABSPIELEN"
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Play profile effects"
@@ -4207,6 +5323,10 @@ msgstr "Zurück"
 msgid "PREVIOUS CHANNELS"
 msgstr "FRÜHERE KANÄLE"
 
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Priority Speaker"
+msgstr "Priorisierter Sprecher"
+
 #: crates/yapfast-iced/src/profile/name_style.rs
 msgid "Prism"
 msgstr "Prisma"
@@ -4226,6 +5346,10 @@ msgstr "Private Kategorie"
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "Private Channel"
 msgstr "Privater Kanal"
+
+#: crates/yapfast-iced/src/profile/body.rs
+msgid "Private Profile"
+msgstr "Privates Profil"
 
 #: crates/yapfast-iced/src/tag_card.rs
 msgid "Private Server"
@@ -4255,9 +5379,17 @@ msgstr "Fordere Mitglieder auf, auf Willkommensnachrichten mit einem Sticker zu 
 msgid "Pronouns can be up to {} characters."
 msgstr "Pronomen dürfen bis zu {} Zeichen lang sein."
 
+#: crates/yapfast-iced/src/header_popovers.rs
+msgid "Protip:"
+msgstr "Tipp"
+
 #: crates/yapfast-iced/src/unreads.rs
 msgid "Protip: "
 msgstr "Profitipp: "
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Prune Members"
+msgstr "Inaktive Mitglieder entfernt"
 
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Push to talk"
@@ -4314,6 +5446,10 @@ msgstr "Auf Beitrag reagieren"
 #: crates/yapfast-iced/src/reactions.rs
 msgid "Reactions"
 msgstr "Reaktionen"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Read Message History"
+msgstr "Nachrichtenverlauf lesen"
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Readable text"
@@ -4379,6 +5515,22 @@ msgstr "Wiederherstellen"
 msgid "Recovery key"
 msgstr "Wiederherstellungsschlüssel"
 
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "Reduce motion"
+msgstr "Bewegung reduzieren"
+
+#: crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "Reduce the amount and intensity of animations, hover effects, and other moving effects: themes' animations stay still, and GIFs, emoji and stickers stop playing."
+msgstr "Reduziert Animationen und Hover-Effekte. Animationen in Designs, GIFs, Emojis und Sticker bleiben stehen."
+
+#: crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "REDUCED MOTION"
+msgstr "BEWEGUNGEN REDUZIEREN"
+
+#: crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "Reduced motion follows whether your desktop turns its animations off."
+msgstr "Die Einstellung folgt der Animationsoption deines Desktops."
+
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Refresh devices"
 msgstr "Geräte aktualisieren"
@@ -4415,6 +5567,10 @@ msgstr "Hintergrund entfernen"
 msgid "Remove Banner"
 msgstr "Banner entfernen"
 
+#: crates/yapfast-iced/src/timeline/view.rs
+msgid "Remove Friend"
+msgstr "Freund entfernen"
+
 #: crates/yapfast-iced/src/person_menu.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Remove friend"
 msgstr "Freund entfernen"
@@ -4434,6 +5590,10 @@ msgstr "Nicht mehr im Vordergrund"
 #: crates/yapfast-iced/src/server_settings/profile.rs crates/yapfast-iced/src/server_settings/roles/editor.rs
 msgid "Remove Icon"
 msgstr "Icon entfernen"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Remove Item from Home"
+msgstr "Von der Startseite entfernt"
 
 #: crates/yapfast-iced/src/settings/keybinds.rs
 msgid "Remove Keybind"
@@ -4479,6 +5639,10 @@ msgstr "{} als Freund entfernen?"
 msgid "Render with the GPU"
 msgstr "Mit der GPU rendern"
 
+#: crates/yapfast-iced/src/settings/desktop_icons.rs
+msgid "Replace"
+msgstr "Ersetzen"
+
 #: crates/yapfast-iced/src/menus.rs crates/yapfast-iced/src/message/hover_bar.rs
 msgid "Reply"
 msgstr "Antworten"
@@ -4486,6 +5650,10 @@ msgstr "Antworten"
 #: crates/yapfast-iced/src/composer.rs
 msgid "Replying to {0}: {1}"
 msgstr "Antwort an {0}: {1}"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Request to Speak"
+msgstr "Rederecht anfragen"
 
 #: crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/sidebar/channels.rs
 msgid "Requests"
@@ -4555,6 +5723,10 @@ msgstr "Gespeicherte Sitzung erneut versuchen"
 msgid "Return to Yapfast"
 msgstr "Zurück zu Yapfast"
 
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "Revert"
+msgstr "Design zurücksetzen"
+
 #: crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "Revoke Ban"
 msgstr "Ban aufheben"
@@ -4574,6 +5746,10 @@ msgstr "ROLLENFARBE"
 #: crates/yapfast-iced/src/server_settings/roles/editor.rs
 msgid "ROLE ICON"
 msgstr "ROLLENICON"
+
+#: crates/yapfast-core/src/application/server_settings/mod.rs
+msgid "Role icons must be under 256 KB."
+msgstr "Rollensymbole müssen kleiner als 256 KB sein."
 
 #: crates/yapfast-iced/src/server_settings/roles/mod.rs
 msgid "Role is locked because it is a higher rank than your highest role."
@@ -4683,6 +5859,10 @@ msgstr "Die Bildschirmfreigabe nutzt den Video-Encoder der Grafikkarte, der kaum
 msgid "SCREENS"
 msgstr "BILDSCHIRME"
 
+#: crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "SCROLL SPEED"
+msgstr "SCROLLGESCHWINDIGKEIT"
+
 #: crates/yapfast-iced/src/bot_select.rs crates/yapfast-iced/src/forward.rs crates/yapfast-iced/src/friends/mod.rs crates/yapfast-iced/src/profile/editor/menus.rs crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "Search"
 msgstr "Suchen"
@@ -4698,6 +5878,10 @@ msgstr "Nach Benutzername oder ID suchen"
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "Search channels"
 msgstr "Kanäle durchsuchen"
+
+#: crates/yapfast-iced/src/settings/pages/messages.rs
+msgid "Search DMs with the quick switcher"
+msgstr "Direktchats über die Schnellauswahl suchen"
 
 #: crates/yapfast-iced/src/picker/gifs.rs
 msgid "Search Favorites"
@@ -4827,9 +6011,29 @@ msgstr "Eine Nachricht senden, wenn jemand diesen Server boostet."
 msgid "Send a random welcome message when someone joins this server."
 msgstr "Eine zufällige Willkommensnachricht senden, wenn jemand diesem Server beitritt."
 
+#: crates/yapfast-iced/src/friends/mod.rs
+msgid "Send Friend Request"
+msgstr "Freundschaftsanfrage senden"
+
 #: crates/yapfast-iced/src/server_settings/profile.rs
 msgid "Send helpful tips for server setup."
 msgstr "Hilfreiche Tipps zur Servereinrichtung senden."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Send Messages"
+msgstr "Nachrichten senden"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Send Messages and Create Posts"
+msgstr "Nachrichten senden und Beiträge erstellen"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Send Messages in Threads"
+msgstr "In Threads schreiben"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Send Messages in Threads and Posts"
+msgstr "In Threads und Beiträgen schreiben"
 
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send request"
@@ -4838,6 +6042,18 @@ msgstr "Anfrage senden"
 #: crates/yapfast-iced/src/friends/mod.rs
 msgid "Send someone a friend request on Discord with their username."
 msgstr "Sende jemandem auf Discord mit dem Benutzernamen eine Freundschaftsanfrage."
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Send Text-to-Speech Messages"
+msgstr "Text-zu-Sprache-Nachrichten senden"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Send TTS Messages"
+msgstr ""
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Send Voice Messages"
+msgstr "Sprachnachrichten senden"
 
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Sending"
@@ -4963,9 +6179,17 @@ msgstr "Benutzerdefinierten Status festlegen"
 msgid "Set how loud each one is, as a share of the volume above. 0% turns a sound off."
 msgstr "Lege fest, wie laut jeder ist, als Anteil der obigen Lautstärke. 0 % schaltet einen Sound aus."
 
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Set Voice Channel Status"
+msgstr "Sprachkanalstatus setzen"
+
 #: crates/yapfast-iced/src/account.rs
 msgid "Settings"
 msgstr "Einstellungen"
+
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "Settings of the theme that's applied. They're kept if you switch away and come back."
+msgstr "Die Einstellungen des aktiven Designs bleiben beim Wechsel erhalten."
 
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "Share my activity"
@@ -5111,6 +6335,10 @@ msgstr "Server-Tags anzeigen"
 msgid "Show Styles"
 msgstr "Stile anzeigen"
 
+#: crates/yapfast-iced/src/settings/desktop_icons.rs
+msgid "Show the application icon in the notification area. Turn this off to choose a separate tray icon."
+msgstr "Zeigt das App-Symbol im Infobereich. Deaktiviere dies, um ein separates Symbol zu wählen."
+
 #: crates/yapfast-iced/src/signin.rs
 msgid "Show the code"
 msgstr "Den Code anzeigen"
@@ -5199,6 +6427,10 @@ msgstr "Einfarbig"
 msgid "Solve the captcha in your browser"
 msgstr "Löse das Captcha in deinem Browser"
 
+#: crates/yapfast-iced/src/settings/pages/games.rs
+msgid "Some programs Yapfast takes for games aren't. Name one by its executable, a file name or a full path, or by the name shown after Playing, and it isn't shown as the game you play."
+msgstr "Um ein fälschlich als Spiel erkanntes Programm auszublenden, gib seinen Dateinamen, vollständigen Pfad oder Namen im Spielstatus ein."
+
 #: crates/yapfast-iced/src/call/dm.rs
 msgid "someone"
 msgstr "jemand"
@@ -5275,6 +6507,10 @@ msgstr "SOUNDBOARD-LAUTSTÄRKE"
 msgid "Soundboard volume"
 msgstr "Soundboard-Lautstärke"
 
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "SOUNDS"
+msgstr "TÖNE"
+
 #: crates/yapfast-iced/src/settings/mod.rs crates/yapfast-iced/src/settings/pages/sounds.rs
 msgid "Sounds"
 msgstr "Sounds"
@@ -5286,6 +6522,10 @@ msgstr "Quelle"
 #: crates/yapfast-iced/src/friends/requests.rs
 msgid "SPAM — {}"
 msgstr "SPAM: {}"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Speak"
+msgstr "Sprechen"
 
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Speaker volume"
@@ -5319,6 +6559,10 @@ msgstr "SPOILER"
 msgid "Stable"
 msgstr "Stabil"
 
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Stage Channel Permissions"
+msgstr "Bühnenkanalberechtigungen"
+
 #: crates/yapfast-iced/src/onboarding.rs
 msgid "Start"
 msgstr "Starten"
@@ -5338,6 +6582,10 @@ msgstr "Anruf starten"
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "START FROM"
 msgstr "STARTEN AB"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Start Stage"
+msgstr "Bühne gestartet"
 
 #: crates/yapfast-iced/src/header.rs
 msgid "Start Video Call"
@@ -5499,6 +6747,10 @@ msgstr "Überrasch mich"
 msgid "Switch"
 msgstr "Wechseln"
 
+#: crates/yapfast-iced/src/status.rs
+msgid "Switch Accounts"
+msgstr "Konto wechseln"
+
 #: crates/yapfast-iced/src/call/dm.rs
 msgid "Switch channel"
 msgstr "Kanal wechseln"
@@ -5531,9 +6783,17 @@ msgstr "Berechtigungen synchronisieren"
 msgid "Sync permissions?"
 msgstr "Berechtigungen synchronisieren?"
 
+#: crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "Sync with computer setting"
+msgstr "Systemeinstellung übernehmen"
+
 #: crates/yapfast-iced/src/call/popups/device.rs
 msgid "System default"
 msgstr "Systemstandard"
+
+#: crates/yapfast-iced/src/settings/pages/language_time.rs
+msgid "System language"
+msgstr "Systemsprache"
 
 #: crates/yapfast-iced/src/server_settings/profile.rs
 msgid "SYSTEM MESSAGES CHANNEL"
@@ -5591,9 +6851,21 @@ msgstr "Text"
 msgid "Text after Playing (up to 128 characters)"
 msgstr "Text nach „Spielt“ (bis zu 128 Zeichen)"
 
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Text Channel Permissions"
+msgstr "Textkanalberechtigungen"
+
 #: crates/yapfast-iced/src/sidebar/rows.rs
 msgid "TEXT CHANNELS"
 msgstr "TEXTKANÄLE"
+
+#: crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "TEXT READABILITY"
+msgstr "LESBARKEIT"
+
+#: crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "Text size in chat"
+msgstr "Textgröße im Chat"
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "The accounts people link, such as Steam or GitHub, on the card as on the full profile."
@@ -5626,6 +6898,10 @@ msgstr "Das Bannerbild oben auf einer Profilkarte und seine Farbe. Aus, behält 
 #: crates/yapfast-iced/src/call/details.rs
 msgid "The bitrate follows what Discord estimates your connection carries. Fast motion at a low bitrate looks blocky to viewers."
 msgstr "Die Bitrate folgt dem, was Discord für deine Verbindung schätzt. Schnelle Bewegung bei niedriger Bitrate sieht für Zuschauer blockig aus."
+
+#: crates/yapfast-iced/src/settings/pages/messages.rs
+msgid "The box at the top of the DM list opens the quick switcher, as Discord's \"Find or start a conversation\" does, instead of filtering the list."
+msgstr "Das Feld über der Direktchatliste öffnet wie „Unterhaltung suchen oder beginnen“ in Discord die Schnellauswahl."
 
 #: crates/yapfast-iced/src/call/stage/mod.rs
 msgid "The call stays connected while you browse other conversations."
@@ -5731,6 +7007,10 @@ msgstr "Die Prüfsummen des Releases sind zu groß, um richtig zu sein."
 msgid "The release's sums aren't text."
 msgstr "Die Prüfsummen des Releases sind kein Text."
 
+#: crates/yapfast-iced/src/custom_sounds.rs
+msgid "The selected file {}."
+msgstr "Die ausgewählte Datei konnte nicht verarbeitet werden: {}."
+
 #: crates/yapfast-iced/src/tag_card.rs
 msgid "The server has limited who can see this profile."
 msgstr "Der Server hat eingeschränkt, wer dieses Profil sehen kann."
@@ -5775,9 +7055,25 @@ msgstr "DESIGN"
 msgid "Theme & Banner"
 msgstr "Design & Banner"
 
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "THEME OPTIONS"
+msgstr "DESIGNOPTIONEN"
+
 #: crates/yapfast-iced/src/settings/mod.rs
 msgid "Themes"
 msgstr "Designs"
+
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "Themes restyle Yapfast: its colours, fonts, shapes, art and sounds. A theme is data, never code, and you see what one changes before it's installed."
+msgstr "Designs ändern Farben, Schriften, Formen, Gestaltung und Töne von Yapfast. Vor der Installation siehst du die Änderungen. Designs enthalten nur Daten."
+
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "THEMES THAT COULDN'T BE OPENED"
+msgstr "DESIGNS, DIE NICHT GEÖFFNET WERDEN KONNTEN"
+
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "Themes' animations, text effects and hover motion stay still, whatever Performance is set to, and GIFs, emoji and stickers stop playing. Accessibility has it too."
+msgstr "Deaktiviert Designanimationen, Texteffekte, Bewegungen beim Zeigen sowie animierte GIFs, Emojis und Sticker in jedem Leistungsmodus. Die Einstellung ist auch unter Barrierefreiheit verfügbar."
 
 #: crates/yapfast-iced/src/browse_channels.rs
 msgid "There are no channels to browse."
@@ -5823,6 +7119,10 @@ msgstr "Sie werden über deine Antwort benachrichtigt. Ändere das für eine Ant
 msgid "They play when pointed at, as in Discord. Off, they hold still."
 msgstr "Sie spielen ab, wenn man darauf zeigt, wie in Discord. Aus bleiben sie still stehen."
 
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "They stay installed, but Yapfast won't use files it can't check."
+msgstr "Die Designs bleiben installiert. Yapfast verwendet nur überprüfte Dateien."
+
 #: crates/yapfast-iced/src/server_dialogs.rs
 msgid "They'll land in {}."
 msgstr "Sie landen in {}."
@@ -5854,6 +7154,10 @@ msgstr "Dieses Formular hat einen Teil, den Yapfast noch nicht ausfüllen kann. 
 #: crates/yapfast-iced/src/header_popovers.rs
 msgid "This group has no room for more."
 msgstr "In dieser Gruppe ist kein Platz für weitere Personen."
+
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "This is a dangerous permission to grant."
+msgstr "Diese Berechtigung zu erteilen ist gefährlich."
 
 #: crates/yapfast-iced/src/server_settings/moderation.rs
 msgid "This is Awkward"
@@ -5927,9 +7231,17 @@ msgstr "Diese Rolle wird automatisch von einer Integration verwaltet."
 msgid "This role is automatically managed by Discord for Server Boosting. It cannot be manually assigned to members or deleted."
 msgstr "Diese Rolle wird von Discord automatisch für Server-Boosts verwaltet. Sie kann nicht manuell Mitgliedern zugewiesen oder gelöscht werden."
 
+#: crates/yapfast-core/src/application/server_settings/expressions.rs
+msgid "This server does not have any open emoji slots!"
+msgstr "Auf diesem Server sind keine Emoji-Slots frei."
+
 #: crates/yapfast-iced/src/sidebar/boosts.rs
 msgid "This server has every boost perk."
 msgstr "Dieser Server hat alle Boost-Vorteile."
+
+#: crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "This setting has been automatically disabled because of your Reduced Motion setting."
+msgstr "Diese Einstellung wurde automatisch deaktiviert, weil Bewegungen reduziert werden."
 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "This theme doesn't set a window look, so yours shows."
@@ -5971,6 +7283,10 @@ msgstr "THREADNAME (OPTIONAL)"
 msgid "Threads"
 msgstr "Threads"
 
+#: crates/yapfast-iced/src/settings/pages/language_time.rs
+msgid "TIME FORMAT"
+msgstr ""
+
 #: crates/yapfast-iced/src/person_menu.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Time out"
 msgstr "Timeout geben"
@@ -5987,9 +7303,17 @@ msgstr "Zeit, mit deinem Geschmack zu beeindrucken...teile einen Einladungslink 
 msgid "Timed out for {}"
 msgstr "Im Timeout für {}"
 
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Timeout Members"
+msgstr "Mitgliedern eine Auszeit geben"
+
 #: crates/yapfast-iced/src/forum.rs
 msgid "Title"
 msgstr "Titel"
+
+#: crates/yapfast-core/src/application/server_settings/safety.rs
+msgid "To change this setting, first enable 2FA on your account."
+msgstr "Aktiviere zuerst die Zwei-Faktor-Authentifizierung, um diese Einstellung zu ändern."
 
 #: crates/yapfast-iced/src/status.rs
 msgid "Today"
@@ -6023,6 +7347,10 @@ msgstr "Besitz übertragen"
 msgid "Transferring..."
 msgstr "Wird übertragen ..."
 
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "Transitions between channels"
+msgstr "Übergänge zwischen Kanälen"
+
 #: crates/yapfast-core/src/emoji.rs
 msgid "Travel & places"
 msgstr "Reisen & Orte"
@@ -6046,6 +7374,10 @@ msgstr "Kamera ausschalten"
 #: crates/yapfast-iced/src/call/dock.rs
 msgid "Turn off noise suppression"
 msgstr "Rauschunterdrückung ausschalten"
+
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "Turn off theme"
+msgstr "Design deaktivieren"
 
 #: crates/yapfast-iced/src/call/dock.rs crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Turn on camera"
@@ -6083,6 +7415,10 @@ msgstr "Gib den Namen eines Freundes ein"
 msgid "Type your answer"
 msgstr "Gib deine Antwort ein"
 
+#: crates/yapfast-iced/src/search_filters.rs
+msgid "Unable to add filter"
+msgstr "Filter kann nicht hinzugefügt werden"
+
 #: crates/yapfast-iced/src/tag_card.rs
 msgid "Unable to load server profile"
 msgstr "Serverprofil konnte nicht geladen werden"
@@ -6090,6 +7426,10 @@ msgstr "Serverprofil konnte nicht geladen werden"
 #: crates/yapfast-iced/src/server_settings/soundboard.rs
 msgid "Unavailable"
 msgstr "Nicht verfügbar"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Unban Member"
+msgstr "Sperre aufgehoben"
 
 #: crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/settings/pages/discord.rs
 msgid "Unblock"
@@ -6179,6 +7519,10 @@ msgstr "Nicht mehr anheften"
 msgid "Unpin channel"
 msgstr "Kanal nicht mehr anheften"
 
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Unpin Message"
+msgstr "Nachricht losgelöst"
+
 #: crates/yapfast-iced/src/menus.rs
 msgid "Unpin message"
 msgstr "Nachricht nicht mehr anheften"
@@ -6215,13 +7559,93 @@ msgstr "Aktualisieren"
 msgid "Update and restart"
 msgstr "Aktualisieren und neu starten"
 
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Update AutoMod Rule"
+msgstr "AutoMod-Regel geändert"
+
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "Update available · {}"
 msgstr "Update verfügbar · {}"
 
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Update Channel"
+msgstr "Kanal geändert"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Update Channel Permissions"
+msgstr "Kanalberechtigungen geändert"
+
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "Update checks are turned off."
 msgstr "Die Suche nach Updates ist ausgeschaltet."
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Update Command Permissions"
+msgstr "Befehlsberechtigungen geändert"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Update Customization Question"
+msgstr "Anpassungsfrage geändert"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Update Emoji"
+msgstr "Emoji geändert"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Update Event"
+msgstr "Event geändert"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Update Integration"
+msgstr "Integration geändert"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Update Invite"
+msgstr "Einladung geändert"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Update Member"
+msgstr "Mitglied geändert"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Update Member Roles"
+msgstr "Mitgliedsrollen geändert"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Update Onboarding"
+msgstr "Onboarding geändert"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Update Role"
+msgstr "Rolle geändert"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Update Server"
+msgstr "Server geändert"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Update Server Guide"
+msgstr "Server-Leitfaden geändert"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Update Soundboard Sound"
+msgstr "Soundboard-Ton geändert"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Update Stage"
+msgstr "Bühne geändert"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Update Sticker"
+msgstr "Sticker geändert"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Update Thread"
+msgstr "Thread geändert"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "Update Webhook"
+msgstr "Webhook geändert"
 
 #: crates/yapfast-iced/src/settings/updates.rs
 msgid "UPDATES"
@@ -6303,6 +7727,14 @@ msgstr "Einen Passkey oder Sicherheitsschlüssel verwenden"
 msgid "Use a token"
 msgstr "Token verwenden"
 
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Use Activities"
+msgstr "Aktivitäten verwenden"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Use Application Commands"
+msgstr "App-Befehle verwenden"
+
 #: crates/yapfast-iced/src/place_menus.rs
 msgid "Use category default"
 msgstr "Kategorie-Standard verwenden"
@@ -6310,6 +7742,22 @@ msgstr "Kategorie-Standard verwenden"
 #: crates/yapfast-iced/src/server_settings/roles/editor.rs
 msgid "Use Emoji"
 msgstr "Emojis verwenden"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Use External Apps"
+msgstr "Externe Apps verwenden"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Use External Emoji"
+msgstr "Externe Emojis verwenden"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Use External Sounds"
+msgstr "Externe Sounds verwenden"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Use External Stickers"
+msgstr "Externe Sticker verwenden"
 
 #: crates/yapfast-iced/src/channel_settings.rs
 msgid "Use permissions to customize who can do what in this category."
@@ -6327,9 +7775,21 @@ msgstr "Nutze Rollen, um deine Servermitglieder zu gruppieren und Berechtigungen
 msgid "Use server default"
 msgstr "Server-Standard verwenden"
 
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Use Soundboard"
+msgstr "Soundboard verwenden"
+
+#: crates/yapfast-iced/src/settings/desktop_icons.rs
+msgid "Use the application icon in the tray"
+msgstr "App-Symbol im Infobereich verwenden"
+
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Use the system title bar"
 msgstr "Die Titelleiste des Systems verwenden"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Use Voice Activity"
+msgstr "Sprachaktivierung verwenden"
 
 #: crates/yapfast-iced/src/mfa.rs
 msgid "Use your authenticator app"
@@ -6367,6 +7827,10 @@ msgstr "Benutzername"
 msgid "Users will need to confirm they are of over legal age to view the content in this channel. Age-restricted channels are exempt from the explicit content filter."
 msgstr "Benutzer müssen bestätigen, dass sie volljährig sind, um die Inhalte in diesem Kanal zu sehen. Altersbeschränkte Kanäle sind vom Filter für explizite Inhalte ausgenommen."
 
+#: crates/yapfast-iced/src/header_popovers.rs
+msgid "Users with the \"Pin Messages\" permission can pin a message from its context menu."
+msgstr "Mit der Berechtigung zum Anheften können Mitglieder Nachrichten über das Kontextmenü anheften."
+
 #: crates/yapfast-iced/src/server_settings/people.rs
 msgid "USES"
 msgstr "NUTZUNGEN"
@@ -6395,6 +7859,10 @@ msgstr "Verifiziere dieses Gerät, um Nachrichten zu senden"
 msgid "Verify with something else"
 msgstr "Mit etwas anderem verifizieren"
 
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Video"
+msgstr "Video"
+
 #: crates/yapfast-iced/src/browse_channels.rs crates/yapfast-iced/src/server_settings/roles/list.rs
 msgid "View"
 msgstr "Ansehen"
@@ -6410,6 +7878,18 @@ msgstr "Alle ungelesenen ansehen ›"
 #: crates/yapfast-iced/src/forum.rs
 msgid "VIEW AS"
 msgstr "ANZEIGEN ALS"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "View Audit Log"
+msgstr "Audit-Log ansehen"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "View Channel"
+msgstr "Kanal ansehen"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "View Channels"
+msgstr "Kanäle ansehen"
 
 #: crates/yapfast-iced/src/window_bar.rs
 msgid "View Friend Requests"
@@ -6439,6 +7919,14 @@ msgstr "Release ansehen"
 msgid "View Server Icon"
 msgstr "Server-Symbol ansehen"
 
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "View Server Insights"
+msgstr "Serverstatistiken ansehen"
+
+#: crates/yapfast-core/src/application/server_settings/audit_log.rs
+msgid "View Server Subscription Insights"
+msgstr ""
+
 #: crates/yapfast-iced/src/menus.rs
 msgid "View Thread"
 msgstr "Thread ansehen"
@@ -6462,6 +7950,14 @@ msgstr "Sprache & Video"
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Voice activity"
 msgstr "Sprachaktivität"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs
+msgid "Voice Channel Chat Permissions"
+msgstr "Chatberechtigungen des Sprachkanals"
+
+#: crates/yapfast-core/src/application/channel_settings/permissions.rs crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "Voice Channel Permissions"
+msgstr "Sprachkanalberechtigungen"
 
 #: crates/yapfast-iced/src/sidebar/rows.rs
 msgid "VOICE CHANNELS"
@@ -6502,6 +7998,10 @@ msgstr "Stimmen"
 #: crates/yapfast-iced/src/call/stage/mod.rs
 msgid "Waiting for {}'s picture..."
 msgstr "Warte auf das Bild von {}..."
+
+#: crates/yapfast-iced/src/search.rs
+msgid "Want to filter out search results from bots?"
+msgstr "Möchtest du Suchergebnisse von Bots ausblenden?"
 
 #: crates/yapfast-iced/src/friends/requests.rs
 msgid "Wants to message you"
@@ -6571,6 +8071,10 @@ msgstr "Willkommen in #{}!"
 msgid "We’ve paused this preview to save your resources."
 msgstr "Wir haben diese Vorschau pausiert, um deine Ressourcen zu schonen."
 
+#: crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "what happened to all the beans"
+msgstr "wo sind all die Bohnen hin"
+
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "What people in the server are playing, above its member list. Off, only the Activity heading stays, and its eye shows them again."
 msgstr "Was Leute auf dem Server spielen, über der Mitgliederliste. Aus, bleibt nur die Überschrift Aktivität, und ihr Auge zeigt sie wieder an."
@@ -6591,6 +8095,10 @@ msgstr "NEUES IN {}"
 msgid "When a friend starts an activity — like playing a game or hanging out on voice — we'll show it here!"
 msgstr "Wenn ein Freund eine Aktivität startet, etwa ein Spiel spielt oder im Sprachkanal abhängt, zeigen wir es dir hier!"
 
+#: crates/yapfast-core/src/application/server_settings/permissions.rs
+msgid "When you put a user in timeout they will not be able to send messages in chat, reply within threads, react to messages, or speak in voice or Stage channels."
+msgstr "Mitglieder in einer Auszeit können keine Nachrichten, Thread-Antworten oder Reaktionen senden und in Sprach- oder Bühnenkanälen nicht sprechen."
+
 #: crates/yapfast-iced/src/window_bar.rs
 msgid "Whenever someone mentions you it will be saved here for 7 days."
 msgstr "Immer wenn dich jemand erwähnt, wird es hier 7 Tage lang gespeichert."
@@ -6598,6 +8106,10 @@ msgstr "Immer wenn dich jemand erwähnt, wird es hier 7 Tage lang gespeichert."
 #: crates/yapfast-iced/src/switcher.rs
 msgid "Where would you like to go?"
 msgstr "Wohin möchtest du?"
+
+#: crates/yapfast-iced/src/settings/pages/accessibility.rs
+msgid "While Yapfast is focused"
+msgstr "Wenn Yapfast im Fokus ist"
 
 #: crates/yapfast-iced/src/call/popups/share.rs
 msgid "WINDOWS"
@@ -6731,6 +8243,10 @@ msgstr "Gestern um {time} Uhr"
 msgid "You can add comments before uploading."
 msgstr "Du kannst Kommentare hinzufügen, bevor du hochlädst."
 
+#: crates/yapfast-iced/src/friends/mod.rs
+msgid "You can add friends with their Discord username."
+msgstr "Du kannst Freunde mit ihrem Discord-Benutzernamen hinzufügen."
+
 #: crates/yapfast-iced/src/header_popovers.rs
 msgid "You can add {n} more friend."
 msgid_plural "You can add {n} more friends."
@@ -6776,6 +8292,10 @@ msgstr "Du hast keine gemeinsamen Freunde"
 #: crates/yapfast-iced/src/profile/full.rs
 msgid "You don't have any servers in common"
 msgstr "Du hast keine gemeinsamen Server"
+
+#: crates/yapfast-iced/src/search_filters.rs
+msgid "You have reached the maximum length for a search query."
+msgstr "Die Suchanfrage hat die maximale Länge erreicht."
 
 #: crates/yapfast-iced/src/settings/keybinds.rs
 msgid "You haven't added any custom keybinds yet."
@@ -6916,6 +8436,10 @@ msgstr "Dein System verwischt, was hinter dem Fenster liegt, so stark wie seine 
 #: crates/yapfast-iced/src/settings/appearance.rs
 msgid "Your system doesn't support blur behind windows, so this is tint only."
 msgstr "Dein System unterstützt keine Unschärfe hinter Fenstern, daher ist das nur eine Tönung."
+
+#: crates/yapfast-iced/src/settings/theme_page.rs
+msgid "YOUR THEMES"
+msgstr "DEINE DESIGNS"
 
 #: crates/yapfast-iced/src/profile/full.rs
 msgid "Your Widgets"
