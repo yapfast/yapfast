@@ -1,16 +1,17 @@
 //! Links the Windows executable's icon and version information with the
 //! available resource compiler. Tells the program which build it is.
 
-use std::{env, fs, path::PathBuf, process::Command};
+use std::{env, fs, io, path::PathBuf, process::Command};
 
-fn main() {
+fn main() -> io::Result<()> {
     println!("cargo:rerun-if-changed=build.rs");
     build_info();
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         println!("cargo:rerun-if-changed=packaging/windows/yapfast.rc");
         println!("cargo:rerun-if-changed=assets/icons/app/yapfast.ico");
-        windows_resources();
+        windows_resources()?;
     }
+    Ok(())
 }
 
 // Nix packaging supplies the commit and its date because its sandbox has no Git.
@@ -81,8 +82,11 @@ fn git(arguments: &[&str]) -> Option<String> {
     String::from_utf8(output.stdout).ok()
 }
 
-fn windows_resources() {
-    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+fn windows_resources() -> io::Result<()> {
+    let out = PathBuf::from(
+        env::var_os("OUT_DIR")
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Cargo did not set OUT_DIR"))?,
+    );
     let resources = out.join("yapfast.res");
     let script = out.join("yapfast.rc");
     let version = concat!(
@@ -96,7 +100,12 @@ fn windows_resources() {
     let source = include_str!("packaging/windows/yapfast.rc")
         .replace("@VERSION_NUMBERS@", version)
         .replace("@VERSION_STRING@", env!("CARGO_PKG_VERSION"));
-    fs::write(&script, source).expect("could not write the Windows resource script");
+    fs::write(&script, source).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("could not write {}: {error}", script.display()),
+        )
+    })?;
     let status = match Command::new("llvm-rc")
         .current_dir("packaging/windows")
         .args(["-no-preprocess", "-FO"])
@@ -105,25 +114,37 @@ fn windows_resources() {
         .status()
     {
         Ok(status) => status,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let rc = find_windows_rc().unwrap_or_else(|| {
-                panic!("could not find llvm-rc or the Windows SDK's rc.exe; install LLVM for Windows and add its bin directory to PATH")
-            });
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let rc = find_windows_rc().ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "could not find llvm-rc or the Windows SDK's rc.exe",
+                )
+            })?;
             Command::new(rc)
                 .current_dir("packaging/windows")
                 .args(["/fo"])
                 .arg(&resources)
                 .arg(&script)
                 .status()
-                .unwrap_or_else(|error| panic!("could not run the Windows SDK's rc.exe: {error}"))
+                .map_err(|error| {
+                    io::Error::new(error.kind(), format!("could not run rc.exe: {error}"))
+                })?
         }
-        Err(error) => panic!("could not run llvm-rc: {error}"),
+        Err(error) => {
+            return Err(io::Error::new(
+                error.kind(),
+                format!("could not run llvm-rc: {error}"),
+            ));
+        }
     };
-    assert!(
-        status.success(),
-        "resource compiler could not compile yapfast.rc"
-    );
+    if !status.success() {
+        return Err(io::Error::other(format!(
+            "resource compiler could not compile yapfast.rc ({status})"
+        )));
+    }
     println!("cargo:rustc-link-arg-bins={}", resources.display());
+    Ok(())
 }
 
 fn find_windows_rc() -> Option<PathBuf> {
