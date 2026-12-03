@@ -107,7 +107,7 @@ impl Settings {
                 let (task, handle) = Task::perform(
                     async move {
                         let picked = rfd::AsyncFileDialog::new()
-                            .set_title("Choose a custom sound")
+                            .set_title(tr("Choose a custom sound"))
                             .add_filter("Audio", &SOUND_EXTENSIONS)
                             .pick_file()
                             .await?;
@@ -135,8 +135,9 @@ impl Settings {
                 files.picking = None;
                 if let Some(result) = result {
                     match result.and_then(|samples| {
-                        custom_sounds::save(cx.client.root(), slot, &samples)
-                            .map_err(|error| format!("Couldn't save the sound. {error}"))?;
+                        custom_sounds::save(cx.client.root(), slot, &samples).map_err(|error| {
+                            yapfast_core::i18n::fill(tr("Couldn't save the sound. {}"), &[&error])
+                        })?;
                         Ok(samples)
                     }) {
                         Ok(samples) => {
@@ -160,7 +161,10 @@ impl Settings {
                     files.error = None;
                 }
                 Err(error) => {
-                    files.error = Some((slot, format!("Couldn't remove the sound. {error}")));
+                    files.error = Some((
+                        slot,
+                        yapfast_core::i18n::fill(tr("Couldn't remove the sound. {}"), &[&error]),
+                    ));
                 }
             },
         }
@@ -199,7 +203,12 @@ fn preview(cx: &Cx<'_>, files: &mut Editor, slot: SoundSlot) {
     };
     match Ringer::preview(tone, cx.state().voice.speaker.as_deref()) {
         Ok(preview) => files.ring_preview = Some(preview),
-        Err(error) => files.error = Some((slot, format!("Couldn't play the sound. {error}"))),
+        Err(error) => {
+            files.error = Some((
+                slot,
+                yapfast_core::i18n::fill(tr("Couldn't play the sound. {}"), &[&error]),
+            ));
+        }
     }
 }
 

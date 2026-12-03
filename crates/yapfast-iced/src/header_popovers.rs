@@ -657,11 +657,11 @@ impl<'a> View<'a> {
         };
         let tip = container(
             column![
-                text("Protip:")
+                text(tr("Protip:"))
                     .size(14)
                     .font(BOLD)
                     .color(crate::style::hex(0x5eb479)),
-                text("Users with the \"Pin Messages\" permission can pin a message from its context menu.")
+                text(tr("Users with the \"Pin Messages\" permission can pin a message from its context menu."))
                     .size(14)
                     .color(theme.text)
                     .center(),

@@ -185,7 +185,7 @@ pub fn open_detected_games_menu(app: &mut App, at: iced::Point) -> iced::Task<Me
     let rows = if names.is_empty() {
         vec![MenuRow {
             disabled: true,
-            ..MenuRow::plain(MenuAct::BlockGame, "No game detected right now")
+            ..MenuRow::plain(MenuAct::BlockGame, tr("No game detected right now"))
         }]
     } else {
         names
@@ -320,10 +320,10 @@ impl<'a> Page<'a> {
             );
         }
         parts.push(form::buttons(buttons));
-        parts.push(form::heading(theme, "NEVER SHOW AS A GAME"));
+        parts.push(form::heading(theme, tr("NEVER SHOW AS A GAME")));
         parts.push(form::note(
             theme,
-            "Some programs Yapfast takes for games aren't. Name one by its executable, a file name or a full path, or by the name shown after Playing, and it isn't shown as the game you play.",
+            tr("Some programs Yapfast takes for games aren't. Name one by its executable, a file name or a full path, or by the name shown after Playing, and it isn't shown as the game you play."),
         ));
         for (index, entry) in self.cx.layout.prefs.blocked_games.iter().enumerate() {
             // On, it's hidden; off, it's allowed to show as a game again,
@@ -367,7 +367,7 @@ impl<'a> Page<'a> {
             form::field(
                 theme,
                 "settings-game-blocked",
-                "Executable, full path or name shown after Playing",
+                tr("Executable, full path or name shown after Playing"),
                 &draft.blocked,
             )
             .on_input(|text| game_message(GameEvent::Blocked(text)))
@@ -376,7 +376,7 @@ impl<'a> Page<'a> {
         if draft.blocked_invalid {
             parts.push(form::note(
                 theme,
-                "Enter an executable or a name, without line breaks.",
+                tr("Enter an executable or a name, without line breaks."),
             ));
         }
         // The games found among the running programs are only found while the
@@ -385,14 +385,14 @@ impl<'a> Page<'a> {
         parts.push(form::buttons(vec![
             action(
                 theme,
-                "Choose from detected games",
+                tr("Choose from detected games"),
                 Kind::Plain,
                 scanning.then(|| game_message(GameEvent::Detected)),
             )
             .into(),
             action(
                 theme,
-                "Never show",
+                tr("Never show"),
                 Kind::Plain,
                 (!draft.blocked.trim().is_empty()).then(|| game_message(GameEvent::Block)),
             )

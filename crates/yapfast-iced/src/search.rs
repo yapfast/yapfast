@@ -794,7 +794,7 @@ pub fn view<'a>(searching: &'a Searching, cx: Ctx<'a>) -> Option<Element<'a, Mes
     .align_y(Alignment::Center);
     if search.indexing_older && !search.loading {
         // Discord links its help on indexing; this says what it says.
-        let indexing = elide("Indexing").size(13).color(theme.link);
+        let indexing = elide(tr("Indexing")).size(13).color(theme.link);
         title = title.push(
             iced::widget::tooltip(
                 indexing,
@@ -819,7 +819,7 @@ pub fn view<'a>(searching: &'a Searching, cx: Ctx<'a>) -> Option<Element<'a, Mes
     let filters = controls::action(
         theme,
         if set == 0 {
-            "Filters".to_owned()
+            tr("Filters").to_owned()
         } else {
             format!("Filters ({set})")
         },
@@ -872,7 +872,7 @@ pub fn view<'a>(searching: &'a Searching, cx: Ctx<'a>) -> Option<Element<'a, Mes
         list = list.push(
             container(
                 column![
-                    text("Want to filter out search results from bots?")
+                    text(tr("Want to filter out search results from bots?"))
                         .size(14)
                         .color(theme.text),
                     link(

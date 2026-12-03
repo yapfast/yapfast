@@ -381,7 +381,10 @@ impl<'a> View<'a> {
         .on_input(|typed| local(Event::Type(typed)))
         .on_submit(local(Event::Enter));
         let sort = form::dropdown(
-            MEMBER_SORTS.iter().map(|name| (*name).to_owned()).collect(),
+            MEMBER_SORTS
+                .iter()
+                .map(|name| tr(name).to_owned())
+                .collect(),
             Some(usize::from(page.sort.max(1) - 1)),
             screen.open == Some(Drop::MembersSort),
             message(Settings::Drop(Drop::MembersSort)),

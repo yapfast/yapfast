@@ -377,7 +377,7 @@ fn private_bar<'a>(ctx: crate::ctx::Ctx<'a>, inks: &Inks) -> Element<'a, Message
     container(
         row![
             ctx.look.glyph(Icon::Lock, 14, Color::WHITE),
-            text("Private Profile")
+            text(tr("Private Profile"))
                 .size(14)
                 .font(BOLD)
                 .color(Color::WHITE)

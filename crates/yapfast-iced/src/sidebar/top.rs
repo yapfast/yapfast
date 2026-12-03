@@ -43,7 +43,7 @@ impl<'a> super::View<'a> {
             None if self.cx.layout.dm_search_switcher => {
                 let (ground, hint) = (theme.field, theme.muted);
                 button(
-                    text("Find or start a conversation")
+                    text(tr("Find or start a conversation"))
                         .size(13)
                         .color(hint)
                         .wrapping(text::Wrapping::None),

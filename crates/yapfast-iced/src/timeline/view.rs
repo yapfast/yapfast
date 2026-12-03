@@ -840,14 +840,15 @@ fn direct_welcome<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
                 }
                 Relation::Incoming => {
                     actions = actions
-                        .push(primary("Accept Request", relate(Relate::Befriend)))
-                        .push(secondary("Ignore Request", relate(Relate::Ignore)));
+                        .push(primary(tr("Accept Request"), relate(Relate::Befriend)))
+                        .push(secondary(tr("Ignore Request"), relate(Relate::Ignore)));
                 }
                 Relation::Outgoing => {
                     actions = actions.push(primary("Friend Request Sent", None));
                 }
                 Relation::Friend => {
-                    actions = actions.push(secondary("Remove Friend", relate(Relate::Unfriend)));
+                    actions =
+                        actions.push(secondary(tr("Remove Friend"), relate(Relate::Unfriend)));
                 }
                 Relation::Bot | Relation::Me => {}
             }

@@ -144,7 +144,7 @@ impl<'a> Page<'a> {
         let entries = custom_font::entries();
         let note = self.s.font_note.clone().unwrap_or_else(custom_font::note);
         let mut parts: Vec<Element<'a, Message>> = vec![
-            form::heading(theme, "FONT"),
+            form::heading(theme, tr("FONT")),
             form::note(
                 theme,
                 tr(

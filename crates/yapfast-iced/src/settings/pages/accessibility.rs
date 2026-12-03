@@ -6,6 +6,7 @@ use iced::{
     Element,
     widget::{column, row, text},
 };
+use yapfast_core::i18n::tr;
 
 use super::{ANIMATES, Pref, pref};
 use crate::settings::Page;
@@ -26,12 +27,12 @@ impl<'a> Page<'a> {
         let preview = column![
             text("Preview").size(14).font(MEDIUM).color(theme.muted),
             self.sample(vec![
-                text("what happened to all the beans")
+                text(tr("what happened to all the beans"))
                     .size(size)
                     .color(theme.text)
                     .into(),
                 row![
-                    text("here's a link ").size(size).color(theme.text),
+                    text(tr("here's a link ")).size(size).color(theme.text),
                     text("https://discord.com/accessibility")
                         .size(size)
                         .color(theme.link),
@@ -50,7 +51,7 @@ impl<'a> Page<'a> {
             .map(|&size| (u32::from(size - least), format!("{size}px")))
             .collect();
         let text_size = slider(
-            "Text size in chat",
+            tr("Text size in chat"),
             u32::from(px - least),
             u32::from(most - least),
             move |value| pref(Pref::TextPx(least.saturating_add(value as u8))),
@@ -71,10 +72,10 @@ impl<'a> Page<'a> {
             .position(|kind| *kind == layout.animate())
             .unwrap_or(0);
         let mut plays = vec![
-            form::heading(theme, "PLAY GIFS, EMOJI AND STICKERS"),
+            form::heading(theme, tr("PLAY GIFS, EMOJI AND STICKERS")),
             choices(
                 theme,
-                &["While Yapfast is focused", "Always", "Never"],
+                &[tr("While Yapfast is focused"), tr("Always"), "Never"],
                 animate,
                 |index| pref(Pref::Animate(index)),
             ),
@@ -82,20 +83,20 @@ impl<'a> Page<'a> {
         if layout.animate_stilled && reduced {
             plays.push(form::note(
                 theme,
-                "This setting has been automatically disabled because of your Reduced Motion setting.",
+                tr("This setting has been automatically disabled because of your Reduced Motion setting."),
             ));
         }
         form::page([
             form::title(theme, "Accessibility"),
             preview.into(),
             form::group([
-                form::heading(theme, "TEXT READABILITY"),
+                form::heading(theme, tr("TEXT READABILITY")),
                 text_size,
-                form::note(theme, "Adjust the size of the chat font."),
+                form::note(theme, tr("Adjust the size of the chat font.")),
             ]),
             form::rule(theme),
             form::group([
-                form::heading(theme, "SCROLL SPEED"),
+                form::heading(theme, tr("SCROLL SPEED")),
                 choices(
                     theme,
                     &["50%", "100%", "150%", "200%", "300%"],
@@ -105,22 +106,22 @@ impl<'a> Page<'a> {
             ]),
             form::rule(theme),
             form::group([
-                form::heading(theme, "REDUCED MOTION"),
+                form::heading(theme, tr("REDUCED MOTION")),
                 switch(
-                    "Enable Reduced Motion",
+                    tr("Enable Reduced Motion"),
                     reduced,
                     Some(pref(Pref::ReducedMotion(!reduced))),
                 )
                 .description(
-                    "Reduce the amount and intensity of animations, hover effects, and other moving effects: themes' animations stay still, and GIFs, emoji and stickers stop playing.",
+                    tr("Reduce the amount and intensity of animations, hover effects, and other moving effects: themes' animations stay still, and GIFs, emoji and stickers stop playing."),
                 )
                 .view(self.cx.look),
                 switch(
-                    "Sync with computer setting",
+                    tr("Sync with computer setting"),
                     sync,
                     Some(pref(Pref::SyncReducedMotion(!sync))),
                 )
-                .description("Reduced motion follows whether your desktop turns its animations off.")
+                .description(tr("Reduced motion follows whether your desktop turns its animations off."))
                 .view(self.cx.look),
             ]),
             form::group(plays),

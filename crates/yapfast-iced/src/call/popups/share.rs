@@ -732,7 +732,7 @@ pub(super) fn side_list<'a>(
             if share.switching {
                 rows = rows.push(
                     container(
-                        text("Changes apply immediately")
+                        text(tr("Changes apply immediately"))
                             .size(12)
                             .color(theme.secondary),
                     )

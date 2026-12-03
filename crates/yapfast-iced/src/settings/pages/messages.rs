@@ -107,8 +107,8 @@ impl<'a> Page<'a> {
                 Pref::ReactionDigits,
             ),
             self.flip(
-                "Search DMs with the quick switcher",
-                "The box at the top of the DM list opens the quick switcher, as Discord's \"Find or start a conversation\" does, instead of filtering the list.",
+                tr("Search DMs with the quick switcher"),
+                tr("The box at the top of the DM list opens the quick switcher, as Discord's \"Find or start a conversation\" does, instead of filtering the list."),
                 self.cx.layout.dm_search_switcher,
                 Pref::DmSearchSwitcher,
             ),

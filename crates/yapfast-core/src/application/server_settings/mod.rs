@@ -736,7 +736,7 @@ impl Application {
         let gif = picked.mime == "image/gif";
         settings.error = match (&mut settings.page, kind) {
             (Some(Page::Profile(_)), ServerPicture::Icon) if gif && !animated_icon => {
-                Some("An animated icon unlocks at boost level 1.".to_owned())
+                Some(crate::i18n::tr("An animated icon unlocks at boost level 1.").to_owned())
             }
             (Some(Page::Profile(page)), ServerPicture::Icon) => {
                 page.icon = PictureEdit::New(picked);
@@ -760,12 +760,12 @@ impl Application {
                 None
             }
             (Some(Page::Roles(_)), ServerPicture::RoleIcon) if gif => {
-                Some("A role icon can't be animated.".to_owned())
+                Some(crate::i18n::tr("A role icon can't be animated.").to_owned())
             }
             (Some(Page::Roles(_)), ServerPicture::RoleIcon)
                 if picked.data.len() > ROLE_ICON_LIMIT =>
             {
-                Some("Role icons must be under 256 KB.".to_owned())
+                Some(crate::i18n::tr("Role icons must be under 256 KB.").to_owned())
             }
             (Some(Page::Roles(page)), ServerPicture::RoleIcon) => {
                 if let Some(draft) = &mut page.open {

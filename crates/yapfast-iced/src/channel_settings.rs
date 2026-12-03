@@ -598,7 +598,7 @@ impl<'a> View<'a> {
         let mut list = column![];
         for (heading, bits) in channel_groups(core.kind) {
             list = list.push(
-                container(form::heading(theme, heading.to_uppercase())).padding(Padding {
+                container(form::heading(theme, tr(heading).to_uppercase())).padding(Padding {
                     top: 12.0,
                     ..Padding::ZERO
                 }),
@@ -610,8 +610,8 @@ impl<'a> View<'a> {
                 list = list.push(
                     container(form::tri_line(
                         self.cx.look,
-                        title,
-                        description,
+                        tr(title),
+                        tr(description),
                         tri(Overwrites::state(&shown, bit)),
                         rules.locked(bit).then_some(tr(NOT_HELD)),
                         on,

@@ -307,7 +307,7 @@ impl RolesPage {
         let draft = self.open.as_ref()?;
         let name = draft.name.trim().chars().count();
         if name == 0 {
-            Some("Give the role a name.".to_owned())
+            Some(crate::i18n::tr("Give the role a name.").to_owned())
         } else if name > ROLE_NAME_LIMIT {
             Some(format!(
                 "Role names can be up to {ROLE_NAME_LIMIT} characters."

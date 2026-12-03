@@ -488,8 +488,8 @@ impl<'a> View<'a> {
                 .filter(|info| page.original.community || !info.community)
                 .filter(|info| {
                     query.is_empty()
-                        || info.title.to_lowercase().contains(&query)
-                        || info.description.to_lowercase().contains(&query)
+                        || tr(info.title).to_lowercase().contains(&query)
+                        || tr(info.description).to_lowercase().contains(&query)
                 })
                 .collect();
             if shown.is_empty() {
@@ -497,11 +497,13 @@ impl<'a> View<'a> {
             }
             any = true;
             rows = rows.push(
-                container(form::heading(theme, group.heading.to_uppercase())).padding(Padding {
-                    top: 16.0,
-                    bottom: 8.0,
-                    ..Padding::ZERO
-                }),
+                container(form::heading(theme, tr(group.heading).to_uppercase())).padding(
+                    Padding {
+                        top: 16.0,
+                        bottom: 8.0,
+                        ..Padding::ZERO
+                    },
+                ),
             );
             for info in shown {
                 let bit = 1u64 << info.bit;
@@ -516,15 +518,15 @@ impl<'a> View<'a> {
                     None => "",
                 };
                 let switch = form::switch(
-                    info.title,
+                    tr(info.title),
                     on,
                     (editable && why.is_empty()).then(|| input(RoleInput::Permission(bit))),
                 )
-                .description(info.description)
+                .description(tr(info.description))
                 .locked(if locked { notice } else { why });
                 let mut entry = column![switch.view(self.cx.look)].spacing(4);
                 if let Some(warning) = info.warning {
-                    entry = entry.push(text(warning).size(14).font(BOLD).color(theme.text));
+                    entry = entry.push(text(tr(warning)).size(14).font(BOLD).color(theme.text));
                 }
                 entry = entry.push(form::rule(theme));
                 rows = rows.push(container(entry).padding(Padding {

@@ -763,9 +763,9 @@ fn favorite_rows(
         }
     }
     if rows.is_empty() {
-        rows.push(SideRow::Empty(
+        rows.push(SideRow::Empty(tr(
             "No Favorites yet. Right-click a Discord channel or DM to add one.",
-        ));
+        )));
     }
     rows
 }

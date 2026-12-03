@@ -468,7 +468,7 @@ impl<'a> View<'a> {
     fn switch_row(self, open: bool) -> Element<'a, Message> {
         mouse_area(self.cx.look.menu_item_sized(
             Item {
-                label: "Switch Accounts".into(),
+                label: tr("Switch Accounts").into(),
                 icon: Some(Icon::UserCircle),
                 danger: false,
                 slot: false,
@@ -511,7 +511,7 @@ impl<'a> View<'a> {
             .push(
                 button(
                     container(
-                        text("Manage Accounts")
+                        text(tr("Manage Accounts"))
                             .size(14)
                             .font(BOLD)
                             .color(theme.text)

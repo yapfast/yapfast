@@ -356,7 +356,7 @@ impl<'a> View<'a> {
         for (index, place) in places.iter().enumerate() {
             if self.s.mentions_at == Some(index) {
                 list = list.push(
-                    container(text("MENTIONS").size(12).font(BOLD).color(theme.muted))
+                    container(text(tr("MENTIONS")).size(12).font(BOLD).color(theme.muted))
                         .height(PITCH)
                         .align_y(Alignment::End)
                         .padding(Padding::ZERO.bottom(8)),

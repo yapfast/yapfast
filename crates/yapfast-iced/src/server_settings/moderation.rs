@@ -489,7 +489,7 @@ impl<'a> View<'a> {
         .enabled(!fetching)
         .view(self.cx.look);
         let actions: Vec<String> = std::iter::once(tr("All Actions").to_owned())
-            .chain(AUDIT_ACTIONS.iter().map(|(_, name)| (*name).to_owned()))
+            .chain(AUDIT_ACTIONS.iter().map(|(_, name)| tr(name).to_owned()))
             .collect();
         let chosen = page
             .action
