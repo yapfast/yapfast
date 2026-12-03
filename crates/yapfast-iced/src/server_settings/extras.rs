@@ -1,8 +1,6 @@
 //! Integrations (webhooks & bots), AutoMod, Welcome Screen, and Server Template
 //! pages in Discord Server Settings.
 
-use std::fmt::Write as _;
-
 use iced::{
     Alignment, Element, Length,
     widget::{Space, column, container, row, text},
@@ -285,13 +283,17 @@ impl<'a> View<'a> {
         } else {
             for rule in &page.rules {
                 let surface = theme.raised;
-                let mut summary = trigger_label(rule.trigger_type).to_owned();
-                if !rule.keywords.is_empty() {
-                    summary.push_str(" · ");
-                    summary.push_str(&rule.keywords.join(", "));
+                let summary = if !rule.keywords.is_empty() {
+                    format!(
+                        "{} · {}",
+                        trigger_label(rule.trigger_type),
+                        rule.keywords.join(", ")
+                    )
                 } else if let Some(limit) = rule.mention_limit {
-                    let _ = write!(summary, " · limit {limit}");
-                }
+                    format!("{} · limit {limit}", trigger_label(rule.trigger_type))
+                } else {
+                    trigger_label(rule.trigger_type).to_owned()
+                };
                 let toggle = form::switch(
                     &rule.name,
                     rule.enabled,
