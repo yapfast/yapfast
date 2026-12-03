@@ -1833,6 +1833,43 @@ impl Discord {
         message::parse(&value).ok_or_else(|| anyhow!("could not understand Discord's answer"))
     }
 
+    /// Uploads and sends a voice message (Ogg Opus) in `channel`.
+    pub async fn send_voice_message(
+        &self,
+        guild: &str,
+        channel: &str,
+        ogg: Vec<u8>,
+        duration_secs: f32,
+        waveform: &[u8],
+        options: crate::api::Sending<'_>,
+    ) -> Result<Message> {
+        use base64::Engine as _;
+        let uploads = self
+            .upload(channel, vec![("voice-message.ogg".to_owned(), ogg)])
+            .await?;
+        let Some(upload) = uploads.first() else {
+            anyhow::bail!("could not upload the voice message");
+        };
+        let waveform_b64 = base64::engine::general_purpose::STANDARD.encode(waveform);
+        let sent = self
+            .api
+            .send_voice_message(
+                server(guild),
+                channel,
+                upload,
+                duration_secs,
+                &waveform_b64,
+                options,
+            )
+            .await;
+        if sent.is_err() {
+            self.discard(&uploads).await;
+        }
+        let value = sent?;
+        self.write_names().learn_message(server(guild), &value);
+        message::parse(&value).ok_or_else(|| anyhow!("could not understand Discord's answer"))
+    }
+
     /// Uploads files for a message in `channel`, given as their names and
     /// contents, all at once as Discord's client does; if one fails, the
     /// others are thrown away.

@@ -1094,6 +1094,82 @@ pub(super) fn command(
         });
         return None;
     }
+    if let Command::Discord(DiscordCommand::StartVoiceRecording { room, device }) = command {
+        if let Err(error) = crate::voice_recorder::start(room, device, events.clone()) {
+            tracing::warn!(error = format!("{error:#}"), "could not start voice recording");
+            let _ = events.send(Event::VoiceRecordingEnded(Err(format!(
+                "Could not start recording: {error}"
+            ))));
+        }
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::CancelVoiceRecording) = command {
+        tokio::task::spawn_blocking(crate::voice_recorder::cancel);
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::SendVoiceRecording {
+        room,
+        reply_to,
+        reply_ping,
+    }) = command
+    {
+        let discord = match discord {
+            Ok(discord) => discord.clone(),
+            Err(why) => {
+                tokio::task::spawn_blocking(crate::voice_recorder::cancel);
+                let _ = events.send(Event::VoiceRecordingEnded(Err(why.into())));
+                return None;
+            }
+        };
+        let events = events.clone();
+        tokio::spawn(async move {
+            let parsed = discord::parse_room(&room)
+                .map(|(guild, channel)| (guild.to_owned(), channel.to_owned()));
+            let room_for_finish = room.clone();
+            let recorded = tokio::task::spawn_blocking(move || {
+                crate::voice_recorder::finish(&room_for_finish)
+            })
+            .await
+            .map_err(|_| "Voice recording failed.".to_owned())
+            .and_then(|res| res.map_err(|error| format!("Could not finish recording: {error}")));
+            let result = match (parsed, recorded) {
+                (Some((guild, channel)), Ok(recorded)) => {
+                    let nonce = yapfast_discord::message::nonce();
+                    let reply_id = reply_to
+                        .as_deref()
+                        .and_then(|item| item.strip_prefix("d:"));
+                    let options = yapfast_discord::api::Sending {
+                        nonce: &nonce,
+                        reply: reply_id,
+                        ping_reply: reply_ping,
+                        silent: false,
+                    };
+                    discord
+                        .send_voice_message(
+                            &guild,
+                            &channel,
+                            recorded.ogg,
+                            recorded.duration_secs,
+                            &recorded.waveform,
+                            options,
+                        )
+                        .await
+                        .map(|_| ())
+                        .map_err(|error| {
+                            tracing::warn!(
+                                error = format!("{error:#}"),
+                                "could not send voice message"
+                            );
+                            format!("Could not send voice message: {error}")
+                        })
+                }
+                (None, _) => Err(NOT_DISCORD.to_owned()),
+                (_, Err(error)) => Err(error),
+            };
+            let _ = events.send(Event::VoiceRecordingEnded(result));
+        });
+        return None;
+    }
     if let Command::Discord(DiscordCommand::CreateInvite {
         room,
         max_age,

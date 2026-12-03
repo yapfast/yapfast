@@ -1079,11 +1079,22 @@ impl Application {
             self.state.search = None;
         }
         self.state.add_people = None;
+        let mut effects = self.close_threads();
+        if self
+            .state
+            .voice_recording
+            .as_ref()
+            .is_some_and(|recording| !recording.sending)
+        {
+            self.state.voice_recording = None;
+            effects.push(Effect::Backend(Command::Discord(
+                DiscordCommand::CancelVoiceRecording,
+            )));
+        }
         self.state.topic = None;
         self.searched.clear();
         // The list of threads goes, as the popout does in Discord's client,
         // and so does a new thread's form.
-        let mut effects = self.close_threads();
         effects.extend(self.close_forum());
         self.state.new_thread = None;
         if self.state.preview {

@@ -633,6 +633,36 @@ impl Api {
             .await
     }
 
+    /// Sends a Discord voice message (`IS_VOICE_MESSAGE` flag `1 << 13`) with
+    /// its uploaded Ogg Opus attachment, duration in seconds, and base64 waveform.
+    pub async fn send_voice_message(
+        &self,
+        guild: Option<&str>,
+        channel: &str,
+        upload: &Upload,
+        duration_secs: f32,
+        waveform_b64: &str,
+        options: Sending<'_>,
+    ) -> Result<Value> {
+        let mut body = message_body("", options.nonce);
+        let mut flags = 1u64 << 13; // IS_VOICE_MESSAGE
+        if options.silent {
+            flags |= SUPPRESS_NOTIFICATIONS;
+        }
+        body["flags"] = flags.into();
+        body["attachments"] = json!([{
+            "id": "0",
+            "filename": upload.filename,
+            "uploaded_filename": upload.uploaded_filename,
+            "duration_secs": duration_secs,
+            "waveform": waveform_b64,
+        }]);
+        reply_to(&mut body, guild, channel, &options);
+        let path = format!("/channels/{channel}/messages");
+        self.json(with_json(self.request(Method::POST, &path), &body))
+            .await
+    }
+
     /// Posts a poll, a message with nothing else.
     pub async fn send_poll(&self, channel: &str, poll: &NewPoll, nonce: &str) -> Result<Value> {
         let mut body = message_body("", nonce);

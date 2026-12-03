@@ -837,6 +837,7 @@ impl Application {
         state.profile_editor = None;
         state.forwarding = None;
         state.add_people = None;
+        state.voice_recording = None;
         state.switch_voice = None;
         state.reactions = None;
         state.interaction_modal = None;

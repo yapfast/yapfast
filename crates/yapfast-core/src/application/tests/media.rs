@@ -448,3 +448,50 @@ fn a_closed_avatar_viewer_releases_its_picture_and_ignores_late_downloads() {
     app.apply(result());
     assert!(!app.state.pictures.contains_key(&url));
 }
+
+#[test]
+#[cfg(feature = "discord")]
+fn voice_recording_starts_tracks_progress_cancels_and_sends() {
+    let mut app = connected();
+    app.state.discord_online = true;
+    app.state.preview = false;
+    let mut room = (*app.state.rooms[0]).clone();
+    room.id = "discord:10:11".into();
+    room.network = crate::network::Network::Discord;
+    room.can_attach = true;
+    app.state.rooms = vec![Arc::new(room)];
+    app.state.selected = Some("discord:10:11".into());
+    let room = "discord:10:11".to_owned();
+
+    assert!(matches!(
+        app.dispatch(Action::StartVoiceRecording).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::StartVoiceRecording { room: r, .. }))]
+            if *r == room
+    ));
+    assert!(app.state.voice_recording.is_some());
+
+    app.apply(Event::VoiceRecordingProgress {
+        room: room.clone(),
+        duration_ms: 1400,
+        levels: vec![10, 120, 200],
+    });
+    let rec = app.state.voice_recording.as_ref().unwrap();
+    assert_eq!(rec.duration_ms, 1400);
+    assert_eq!(rec.levels, vec![10, 120, 200]);
+
+    assert!(matches!(
+        app.dispatch(Action::CancelVoiceRecording).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::CancelVoiceRecording))]
+    ));
+    assert!(app.state.voice_recording.is_none());
+
+    app.dispatch(Action::StartVoiceRecording);
+    assert!(matches!(
+        app.dispatch(Action::SendVoiceRecording).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::SendVoiceRecording { room: r, .. }))]
+            if *r == room
+    ));
+    assert!(app.state.voice_recording.as_ref().unwrap().sending);
+    app.apply(Event::VoiceRecordingEnded(Ok(())));
+    assert!(app.state.voice_recording.is_none());
+}

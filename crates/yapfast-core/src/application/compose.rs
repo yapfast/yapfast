@@ -22,6 +22,75 @@ impl Application {
         }
     }
 
+    /// Starts recording a Discord voice message in the open room.
+    pub(super) fn start_voice_recording(&mut self) -> Vec<Effect> {
+        if self.state.preview || !self.state.discord_online || self.state.voice_recording.is_some()
+        {
+            return vec![];
+        }
+        let Some(room) = self.state.selected_room().filter(|room| {
+            room.network == crate::network::Network::Discord
+                && room.has_text()
+                && !room.locked
+                && !room.read_only
+                && !room.request
+                && room.can_attach
+        }) else {
+            return vec![];
+        };
+        let room_id = room.id.clone();
+        self.state.voice_recording = Some(VoiceRecording {
+            room: room_id.clone(),
+            ..VoiceRecording::default()
+        });
+        vec![Effect::Backend(Command::Discord(
+            DiscordCommand::StartVoiceRecording {
+                room: room_id,
+                device: self.state.voice.microphone.clone(),
+            },
+        ))]
+    }
+
+    /// Cancels and discards the active voice message recording.
+    pub(super) fn cancel_voice_recording(&mut self) -> Vec<Effect> {
+        let Some(recording) = self.state.voice_recording.take() else {
+            return vec![];
+        };
+        if recording.sending {
+            self.state.voice_recording = Some(recording);
+            return vec![];
+        }
+        vec![Effect::Backend(Command::Discord(
+            DiscordCommand::CancelVoiceRecording,
+        ))]
+    }
+
+    /// Stops recording and uploads/sends the recorded voice message.
+    pub(super) fn send_voice_recording(&mut self) -> Vec<Effect> {
+        let Some(recording) = self
+            .state
+            .voice_recording
+            .as_mut()
+            .filter(|recording| !recording.sending)
+        else {
+            return vec![];
+        };
+        let room = recording.room.clone();
+        recording.sending = true;
+        recording.error = None;
+        let (reply_to, reply_ping) = match self.state.compose.remove(&room) {
+            Some(Compose::Reply { item, ping, .. }) => (Some(item), ping),
+            _ => (None, true),
+        };
+        vec![Effect::Backend(Command::Discord(
+            DiscordCommand::SendVoiceRecording {
+                room,
+                reply_to,
+                reply_ping,
+            },
+        ))]
+    }
+
     pub(super) fn mention_query(&mut self, query: Option<(char, String)>) -> Vec<Effect> {
         self.state.mention_query.clone_from(&query);
         // Discord servers list only some members; ask for the rest by name.
