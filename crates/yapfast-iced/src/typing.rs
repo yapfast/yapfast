@@ -41,7 +41,7 @@ use crate::{
 type Renderer = iced::Renderer;
 
 /// The strip's height over the composer, Discord's 24 px.
-pub const STRIP: f32 = 24.0;
+pub const STRIP: f32 = 16.0;
 /// Where the dots, or a hint, start in the strip: Discord's 24 px from the
 /// chat's edge, under the avatars; the strip starts at the composer's
 /// gutter.
