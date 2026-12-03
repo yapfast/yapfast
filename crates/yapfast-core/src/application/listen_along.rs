@@ -155,11 +155,23 @@ impl AppState {
     fn people_with_spotify(&self) -> impl Iterator<Item = (PartyMember, &chat::Activity)> {
         let own = self.discord_user.as_deref().map(|id| {
             let profile = self.account_profile.as_deref();
+            let given =
+                |text: Option<&str>| text.filter(|text| !text.is_empty()).map(str::to_owned);
+            // As the account's card at the foot of the sidebar names and
+            // pictures it, the profile's only where the card has nothing
+            // yet. Never the user id: a number is no name, and the face
+            // shows its "?" until a name comes.
+            let name = given(self.account_name.as_deref())
+                .or_else(|| given(profile.map(|profile| profile.name.as_str())))
+                .or_else(|| given(self.account_username.as_deref()))
+                .unwrap_or_default();
+            let avatar = given(self.account_avatar.as_deref())
+                .or_else(|| profile.and_then(|profile| profile.avatar.clone()));
             (
                 PartyMember {
                     id: id.to_owned(),
-                    name: profile.map_or_else(|| id.to_owned(), |profile| profile.name.clone()),
-                    avatar: profile.and_then(|profile| profile.avatar.clone()),
+                    name,
+                    avatar,
                 },
                 &self.discord_activities,
             )
