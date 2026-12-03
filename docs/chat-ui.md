@@ -356,9 +356,8 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   keeps them all still. An animated custom emoji plays in message text,
   in its reaction and the Reactions window, in the quick reactions over a
   message and in its menu, in the emoji picker's grid and on its card; in a
-  status, a bio, a
-  topic, a search's results, the picker's rail and foot and the `:`
-  suggestions it shows its first frame. Only those in view play, and an
+  status, a bio, a topic, a search's results, the picker's rail and foot and
+  the `:` suggestions it shows its first frame. Only those in view play, and an
   emoji shown many times at one size is decoded once.
 - Who reacted, as in Discord's client: half a second on a reaction shows a
   tooltip, ":tada: reacted by Ann, Bo, Cy, and 2 others", naming the first
