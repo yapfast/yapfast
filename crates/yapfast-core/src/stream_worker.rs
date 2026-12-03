@@ -57,6 +57,15 @@ const FRAME_LINES: &str = "YAPFAST_FRAME_LINES";
 /// The largest preview of the shared screen the UI shows.
 pub const PREVIEW_WIDTH: u32 = 1280;
 pub const PREVIEW_HEIGHT: u32 = 720;
+/// The most frames a second a share is made at: what `voice.go_live` takes
+/// (the encoders take as many), above Yapfast's own menu's 15, 30 and 60.
+pub const MOST_FPS: u32 = 120;
+
+/// The frame rate a share runs at for the one asked: 1 to [`MOST_FPS`].
+fn share_fps(asked: u32) -> u32 {
+    asked.clamp(1, MOST_FPS)
+}
+
 /// The largest picture shown of someone else's stream; larger ones are
 /// scaled down to it.
 pub const WATCH_WIDTH: u32 = 1920;
@@ -499,7 +508,7 @@ fn serve(mut input: Box<dyn BufRead + Send>, report: &mut dyn FnMut(Report)) {
             gpu_effort,
             enhanced_preview,
         } => {
-            let fps = fps.clamp(1, 60);
+            let fps = share_fps(fps);
             let sink = Sink {
                 writer: Writer::open(&frames)?,
                 controls: received,
@@ -2038,6 +2047,18 @@ impl Drop for Worker {
 mod tests {
     use super::*;
     use crate::voice::Resolution;
+
+    /// A plugin's share at 90 or 120 frames a second runs at that rate, not
+    /// at the 60 Yapfast's menu stops at; what the encoder can't take is
+    /// brought into 1 to 120.
+    #[test]
+    fn a_share_keeps_the_frame_rate_asked_up_to_the_encoders_most() {
+        for fps in [1, 15, 30, 60, 90, 120] {
+            assert_eq!(share_fps(fps), fps);
+        }
+        assert_eq!(share_fps(0), 1);
+        assert_eq!(share_fps(144), MOST_FPS);
+    }
 
     #[test]
     fn shows_mobile_streams_upright_when_the_phone_turns() {
