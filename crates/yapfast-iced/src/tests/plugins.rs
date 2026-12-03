@@ -1495,6 +1495,10 @@ fn the_switcher_shows_a_plugins_order_and_says_so() {
 #[path = "plugins_more.rs"]
 mod more;
 
+// A voice row with a plugin's badge, in a narrow sidebar.
+#[path = "plugins_voice_row.rs"]
+mod voice_row;
+
 // Round 19's window tests, in a file of their own.
 #[path = "plugins_r19.rs"]
 mod r19;

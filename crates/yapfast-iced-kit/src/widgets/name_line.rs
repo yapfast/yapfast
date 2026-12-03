@@ -30,6 +30,7 @@ pub struct NameLine<'a, M> {
     after: Element<'a, M>,
     spacing: f32,
     keep: f32,
+    whole: bool,
 }
 
 /// `name`, then `after` (a row of the line's tags and badges) beside it.
@@ -42,6 +43,7 @@ pub fn name_line<'a, M>(
         after: after.into(),
         spacing: 0.0,
         keep: 0.0,
+        whole: false,
     }
 }
 
@@ -59,6 +61,14 @@ impl<'a, M> NameLine<'a, M> {
         self
     }
 
+    /// Cuts what follows the name between its parts, not through one: the
+    /// parts (the row's children) that end inside the line show whole, the
+    /// ones after them drop.
+    pub fn whole(mut self) -> Self {
+        self.whole = true;
+        self
+    }
+
     fn children_ref(&self) -> [&Element<'a, M>; 2] {
         [&self.name, &self.after]
     }
@@ -67,32 +77,56 @@ impl<'a, M> NameLine<'a, M> {
         [&mut self.name, &mut self.after]
     }
 
-    /// Where what follows the name shows: the line's bounds from its start.
-    fn shown_after(layout: Layout<'_>) -> Option<Rectangle> {
+    /// Where what follows the name shows: the line's bounds from its start,
+    /// or only as far as the last whole part that fits.
+    fn shown_after(&self, layout: Layout<'_>) -> Option<Rectangle> {
         let line = layout.bounds();
-        let after = layout.children().nth(1)?.bounds();
+        let after = layout.children().nth(1)?;
+        let bounds = after.bounds();
         let right = line.x + line.width;
-        (after.x + after.width > right + 0.5).then(|| Rectangle {
-            width: (right - after.x).max(0.0),
-            ..after
+        if bounds.x + bounds.width <= right + 0.5 {
+            return None;
+        }
+        let end = if self.whole {
+            whole_end(
+                bounds.x,
+                after.children().map(|part| {
+                    let part = part.bounds();
+                    part.x + part.width
+                }),
+                right,
+            )
+        } else {
+            right
+        };
+        Some(Rectangle {
+            width: (end - bounds.x).max(0.0),
+            ..bounds
         })
     }
 
     /// The pointer as what follows the name sees it: none over its cut part.
-    fn after_cursor(layout: Layout<'_>, cursor: mouse::Cursor) -> mouse::Cursor {
-        match Self::shown_after(layout) {
+    fn after_cursor(&self, layout: Layout<'_>, cursor: mouse::Cursor) -> mouse::Cursor {
+        match self.shown_after(layout) {
             Some(shown) if cursor.position_over(shown).is_none() => mouse::Cursor::Unavailable,
             _ => cursor,
         }
     }
 }
 
+/// Where the shown part of what follows the name ends: the end of the last
+/// part that ends by `right`, else where it starts.
+fn whole_end(start: f32, ends: impl Iterator<Item = f32>, right: f32) -> f32 {
+    ends.filter(|end| *end <= right + 0.5).fold(start, f32::max)
+}
+
 /// Where the name ends: its whole width when it fits beside `after`, else
 /// what the row leaves it, never under `keep` (or the whole name, when
-/// that is shorter).
+/// that is shorter), and never past the row's end: what sits after the row
+/// there keeps its room.
 fn name_room(room: f32, whole: f32, after: f32, gap: f32, keep: f32) -> f32 {
     let kept = whole.min(keep);
-    whole.min(room - gap - after).max(kept)
+    whole.min(room - gap - after).max(kept).min(room.max(0.0))
 }
 
 impl<M> Widget<M, Theme, Renderer> for NameLine<'_, M> {
@@ -176,7 +210,7 @@ impl<M> Widget<M, Theme, Renderer> for NameLine<'_, M> {
         shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
     ) {
-        let after_cursor = Self::after_cursor(layout, cursor);
+        let after_cursor = self.after_cursor(layout, cursor);
         for (((child, state), child_layout), cursor) in self
             .children_mut()
             .into_iter()
@@ -205,7 +239,7 @@ impl<M> Widget<M, Theme, Renderer> for NameLine<'_, M> {
         viewport: &Rectangle,
         renderer: &Renderer,
     ) -> mouse::Interaction {
-        let after_cursor = Self::after_cursor(layout, cursor);
+        let after_cursor = self.after_cursor(layout, cursor);
         self.children_ref()
             .into_iter()
             .zip(&tree.children)
@@ -244,8 +278,8 @@ impl<M> Widget<M, Theme, Renderer> for NameLine<'_, M> {
             cursor,
             viewport,
         );
-        let after_cursor = Self::after_cursor(layout, cursor);
-        match Self::shown_after(layout) {
+        let after_cursor = self.after_cursor(layout, cursor);
+        match self.shown_after(layout) {
             None => self.after.as_widget().draw(
                 &tree.children[1],
                 renderer,
@@ -256,6 +290,7 @@ impl<M> Widget<M, Theme, Renderer> for NameLine<'_, M> {
                 viewport,
             ),
             // Cut at the line's end, marks above or below it kept.
+            Some(shown) if shown.width <= 0.0 => {}
             Some(shown) => {
                 let across = Rectangle {
                     y: viewport.y,
@@ -318,7 +353,7 @@ mod tests {
     };
     use iced_test::{Simulator, selector::Candidate};
 
-    use super::{name_line, name_room};
+    use super::{name_line, name_room, whole_end};
     use crate::{elide::elide, testing::Message};
 
     const NAME: &str = "micechanthelongestnamehere";
@@ -373,5 +408,24 @@ mod tests {
         assert_eq!(name_room(170.0, 30.0, 0.0, 0.0, KEEP), 30.0);
         assert_eq!(name_room(170.0, 200.0, 300.0, 4.0, KEEP), KEEP);
         assert_eq!(name_room(170.0, 200.0, 60.0, 4.0, KEEP), 106.0);
+    }
+
+    #[test]
+    fn what_follows_is_cut_between_its_parts() {
+        // Parts ending at 20, 50 and 90 in a line ending at 60: the first
+        // two show, the third drops.
+        assert_eq!(whole_end(10.0, [20.0, 50.0, 90.0].into_iter(), 60.0), 50.0);
+        // The first one is cut already: none shows.
+        assert_eq!(whole_end(10.0, [70.0, 90.0].into_iter(), 60.0), 10.0);
+        // One ending at the line's end shows.
+        assert_eq!(whole_end(10.0, [60.0].into_iter(), 60.0), 60.0);
+    }
+
+    #[test]
+    fn the_name_never_runs_past_a_row_narrower_than_what_it_keeps() {
+        // A row with 30 px left: its marks after it keep their room.
+        assert_eq!(name_room(30.0, 200.0, 300.0, 4.0, KEEP), 30.0);
+        assert_eq!(name_room(0.0, 200.0, 300.0, 4.0, KEEP), 0.0);
+        assert_eq!(name_room(30.0, 20.0, 300.0, 4.0, KEEP), 20.0);
     }
 }
