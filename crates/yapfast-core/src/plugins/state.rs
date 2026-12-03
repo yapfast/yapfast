@@ -100,6 +100,10 @@ pub enum WebPictureState {
 pub struct WebPictures {
     kept: BTreeMap<(String, String), WebPictureState>,
     order: std::collections::VecDeque<(String, String)>,
+    /// When each failed picture failed, and how many times it has: a failure
+    /// (the network not up yet, a slow lookup) is asked again after a wait,
+    /// not shown as a placeholder for the whole run.
+    failures: BTreeMap<(String, String), (std::time::Instant, u32)>,
     /// Counts arrivals, so the window knows to read them again.
     pub changes: u64,
 }
@@ -107,6 +111,11 @@ pub struct WebPictures {
 impl WebPictures {
     /// How many are kept: each is at most 512 px a side, a megabyte.
     pub const KEPT: usize = 48;
+
+    /// How long a failed picture waits before it is asked for again, doubled
+    /// by each failure, and how many times it is asked again at most.
+    pub const RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
+    pub const RETRIES: u32 = 4;
 
     pub fn get(&self, plugin: &str, url: &str) -> Option<&WebPictureState> {
         self.kept.get(&(plugin.to_owned(), url.to_owned()))
@@ -122,11 +131,39 @@ impl WebPictures {
         true
     }
 
+    /// Whether a failed picture is due to be asked for again at `now`.
+    pub fn retry_due(&self, plugin: &str, url: &str, now: std::time::Instant) -> bool {
+        let key = (plugin.to_owned(), url.to_owned());
+        matches!(self.kept.get(&key), Some(WebPictureState::Failed))
+            && self.failures.get(&key).is_some_and(|(at, failed)| {
+                *failed <= Self::RETRIES
+                    && now.saturating_duration_since(*at) >= Self::RETRY_AFTER * (1 << (failed - 1))
+            })
+    }
+
+    /// Asks for a failed picture again: it is loading once more. False when
+    /// it isn't failed.
+    pub fn retry(&mut self, plugin: &str, url: &str) -> bool {
+        let key = (plugin.to_owned(), url.to_owned());
+        if !matches!(self.kept.get(&key), Some(WebPictureState::Failed)) {
+            return false;
+        }
+        self.kept.insert(key, WebPictureState::Loading);
+        true
+    }
+
     /// One arrived, or failed.
     pub fn arrived(&mut self, plugin: &str, url: &str, state: WebPictureState) {
         let key = (plugin.to_owned(), url.to_owned());
         if !self.kept.contains_key(&key) {
             return;
+        }
+        if state == WebPictureState::Failed {
+            let failed = self.failures.get(&key).map_or(0, |(_, failed)| *failed);
+            self.failures
+                .insert(key.clone(), (std::time::Instant::now(), failed + 1));
+        } else {
+            self.failures.remove(&key);
         }
         self.kept.insert(key, state);
         self.changes = self.changes.wrapping_add(1);
@@ -136,6 +173,7 @@ impl WebPictures {
     pub fn forget(&mut self, plugin: &str) {
         self.kept.retain(|(owner, _), _| owner != plugin);
         self.order.retain(|(owner, _)| owner != plugin);
+        self.failures.retain(|(owner, _), _| owner != plugin);
         self.changes = self.changes.wrapping_add(1);
     }
 
@@ -143,6 +181,7 @@ impl WebPictures {
         while self.order.len() >= Self::KEPT {
             if let Some(old) = self.order.pop_front() {
                 self.kept.remove(&old);
+                self.failures.remove(&old);
             }
         }
         self.order.push_back(key.clone());
@@ -321,7 +360,7 @@ impl PluginState {
     /// asked for yet.
     pub fn want_pictures(&mut self, wanted: &[(String, String)]) {
         for (plugin, url) in wanted {
-            if !self.web_pictures.ask(plugin, url) {
+            if !self.web_pictures.ask(plugin, url) && !self.web_pictures.retry(plugin, url) {
                 continue;
             }
             let asked = PluginId::parse(plugin)
@@ -1267,5 +1306,75 @@ impl PluginState {
     /// Stops the helper, if it is running. Called when the application exits.
     pub fn shutdown(&mut self) {
         self.bridge.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod web_picture_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    const PLUGIN: &str = "io.example.player";
+    const COVER: &str = "https://i.scdn.co/image/ab67616d0000b273abc";
+
+    /// A cover that failed to come (the network not up yet at launch, a slow
+    /// lookup) is asked for again after a wait instead of staying a
+    /// placeholder for the whole run, a few times and then no more.
+    #[test]
+    fn a_failed_picture_is_asked_for_again_after_a_wait() {
+        let mut pictures = WebPictures::default();
+        assert!(pictures.ask(PLUGIN, COVER));
+        assert!(!pictures.ask(PLUGIN, COVER), "asked once while it loads");
+        pictures.arrived(PLUGIN, COVER, WebPictureState::Failed);
+        let failed = Instant::now();
+        assert!(!pictures.retry_due(PLUGIN, COVER, failed), "not at once");
+        assert!(
+            !pictures.retry(PLUGIN, "https://i.scdn.co/other"),
+            "only a failed one"
+        );
+
+        let mut attempts = 1;
+        let mut failed = failed;
+        loop {
+            // Each failure doubles the wait.
+            let wait = WebPictures::RETRY_AFTER * (1 << (attempts - 1));
+            assert!(!pictures.retry_due(PLUGIN, COVER, failed + wait - Duration::from_secs(1)));
+            if !pictures.retry_due(PLUGIN, COVER, failed + wait + Duration::from_secs(1)) {
+                break;
+            }
+            assert!(pictures.retry(PLUGIN, COVER));
+            assert_eq!(pictures.get(PLUGIN, COVER), Some(&WebPictureState::Loading));
+            pictures.arrived(PLUGIN, COVER, WebPictureState::Failed);
+            failed = Instant::now();
+            attempts += 1;
+        }
+        assert_eq!(
+            attempts,
+            1 + WebPictures::RETRIES,
+            "the first ask and its retries"
+        );
+        assert!(!pictures.retry_due(PLUGIN, COVER, failed + Duration::from_secs(3600)));
+    }
+
+    /// One that comes after a failure is the picture, with no more retries.
+    #[test]
+    fn a_picture_that_comes_after_a_failure_stays() {
+        let mut pictures = WebPictures::default();
+        pictures.ask(PLUGIN, COVER);
+        pictures.arrived(PLUGIN, COVER, WebPictureState::Failed);
+        assert!(pictures.retry(PLUGIN, COVER));
+        let picture = std::sync::Arc::new(yapfast_plugins::web_picture::WebPicture {
+            width: 1,
+            height: 1,
+            rgba: vec![0; 4],
+        });
+        pictures.arrived(PLUGIN, COVER, WebPictureState::Ready(picture));
+        assert!(matches!(
+            pictures.get(PLUGIN, COVER),
+            Some(WebPictureState::Ready(_))
+        ));
+        assert!(!pictures.retry_due(PLUGIN, COVER, Instant::now() + Duration::from_secs(3600)));
+        pictures.forget(PLUGIN);
+        assert!(pictures.get(PLUGIN, COVER).is_none());
     }
 }

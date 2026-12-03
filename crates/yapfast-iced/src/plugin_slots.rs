@@ -138,6 +138,14 @@ impl Kept {
                 Some(WebPictureState::Loading) => {}
                 Some(WebPictureState::Failed) => {
                     self.images.entry(at).or_insert(None);
+                    // A failure may have been the network not being up yet:
+                    // it is asked for again after a wait, a few times.
+                    if plugins
+                        .web_pictures
+                        .retry_due(&plugin.id, url, std::time::Instant::now())
+                    {
+                        wanted.push((plugin.id.clone(), url.to_owned()));
+                    }
                 }
                 Some(WebPictureState::Ready(picture)) => {
                     if !matches!(self.images.get(&at), Some(Some(_))) {
