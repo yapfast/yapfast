@@ -1545,6 +1545,77 @@ fn keep_members(app: &mut App, count: usize) {
     app.show_roster(false);
 }
 
+/// The member texts the window builds.
+fn members_built(app: &App) -> Vec<String> {
+    let mut ui = Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+    let mut built = Vec::new();
+    let _ = ui.find(|candidate: iced_test::selector::Candidate<'_>| {
+        if let iced_test::selector::Candidate::Text { content, .. } = candidate
+            && content.starts_with("Member ")
+        {
+            built.push(content.to_owned());
+        }
+        None::<()>
+    });
+    built
+}
+
+#[test]
+fn a_member_list_left_far_down_shows_a_shorter_one_whole() {
+    let (mut app, _folder) = super::preview();
+    // Far down a big server's list, then a conversation with few members
+    // (a group DM): the list that fits never reports where it is.
+    crowd(&mut app, 150);
+    app.roster.scroll = crate::sync::Scroll {
+        offset: 4000.0,
+        height: 600.0,
+    };
+    assert!(!members_built(&app).iter().any(|name| name == "Member 0"));
+    keep_members(&mut app, 4);
+    let kept: Vec<String> = app
+        .roster
+        .lines
+        .iter()
+        .filter_map(|line| match line {
+            crate::looks::MemberLine::Member(look) => Some(look.name.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(!kept.is_empty());
+    let shown = names_shown(&app);
+    for name in &kept {
+        assert!(shown.contains(name), "{name} shows ({shown:?})");
+    }
+    crowd(&mut app, 1);
+    app.roster.scroll = crate::sync::Scroll {
+        offset: 4000.0,
+        height: 600.0,
+    };
+    assert!(
+        members_built(&app).iter().any(|name| name == "Member 0"),
+        "the short list's rows are built"
+    );
+}
+
+#[test]
+fn a_member_grid_left_far_down_shows_a_shorter_one_whole() {
+    let (mut app, _folder) = super::themed(
+        serde_json::json!({
+            "layout": { "members_style": "grid", "grid": { "columns": 3, "size": 50 } }
+        }),
+        &[],
+    );
+    crowd(&mut app, 150);
+    app.roster.scroll = crate::sync::Scroll {
+        offset: 4000.0,
+        height: 600.0,
+    };
+    keep_members(&mut app, 3);
+    crowd(&mut app, 1);
+    assert!(names_shown(&app).iter().any(|name| name == "Member 0"));
+    assert!(members_built(&app).iter().any(|name| name == "Member 0"));
+}
+
 #[test]
 fn a_collapsed_strip_that_fits_shows_every_face_however_it_was_left() {
     let (mut app, _folder) = super::themed(

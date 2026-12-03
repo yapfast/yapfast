@@ -368,17 +368,26 @@ pub fn lines_shown(app: &App) -> Vec<&MemberLine> {
             .filter(|room| *room > 0.0)
             .unwrap_or_else(|| width(&app.layout, &app.theme) - 1.0);
         let grid = Grid::at(&app.theme, package, room);
+        let heights: Vec<(f32, usize)> = grid_lines(lines, grid.columns)
+            .iter()
+            .map(|line| match line {
+                GridLine::Heading(..) => (grid.heading_height, 1),
+                GridLine::Members(members) => (grid.tile_height, members.len()),
+            })
+            .collect();
+        let total = TOP
+            + heights
+                .iter()
+                .map(|(height, _)| height + grid.gap)
+                .sum::<f32>();
+        let scroll = app.roster.scroll.within(total);
         // Each grid line's first member line, to give back the lines it
         // holds.
         let mut shown = Vec::new();
         let mut top = TOP;
         let mut at = 0;
-        for line in grid_lines(lines, grid.columns) {
-            let (height, count) = match &line {
-                GridLine::Heading(..) => (grid.heading_height, 1),
-                GridLine::Members(members) => (grid.tile_height, members.len()),
-            };
-            if grid_line_in_view(top, height, &app.roster.scroll) {
+        for (height, count) in heights {
+            if grid_line_in_view(top, height, &scroll) {
                 shown.extend(&lines[at..at + count]);
             }
             top += height + grid.gap;
@@ -387,7 +396,7 @@ pub fn lines_shown(app: &App) -> Vec<&MemberLine> {
         return shown;
     }
     let tops = Tops::of(&app.theme, app.themes.member_rows(&app.theme.id), lines);
-    let (first, last) = tops.in_view(&app.roster.scroll);
+    let (first, last) = tops.in_view(&app.roster.scroll.within(tops.end() + 10.0));
     let retiring = app
         .roster
         .motion
@@ -1202,8 +1211,10 @@ impl<'a> View<'a> {
         let themed_rows = self.cx.themes.member_rows(&self.cx.look.theme.id);
         let row_height = row_height(self.cx.look.theme);
         let tops = Tops::of(self.cx.look.theme, themed_rows, &self.s.lines);
-        let (first, last) = tops.in_view(&self.s.scroll);
         let total = tops.end() + 10.0 + themed_rows.map_or(0.0, |rows| rows.reserve);
+        // As the scrollable holds its offset to a shorter list (another
+        // conversation's), before it reports it.
+        let (first, last) = tops.in_view(&self.s.scroll.within(total));
         // As Slint: a theme's art after the last row, its own height and
         // 8 px more, scrolling with the list.
         let foot_height = themed_rows
@@ -1774,7 +1785,7 @@ impl<'a> View<'a> {
                 foot.size.map_or(48.0, |(_, height)| height) + 8.0
             });
         let total = total + foot_height;
-        let viewport = self.s.scroll;
+        let viewport = self.s.scroll.within(total);
         let mut rows = Rows::new(total);
         let mut top = TOP;
         for line in visual {
