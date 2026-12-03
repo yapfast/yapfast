@@ -110,6 +110,7 @@ unsafe extern "C" {
         fps: c_uint,
         kbps: c_uint,
         high_quality: c_uint,
+        hdr10: c_uint,
         report: *mut std::ffi::c_char,
         report_size: usize,
     ) -> *mut Raw;
@@ -160,6 +161,7 @@ pub struct Encoder {
     width: u32,
     height: u32,
     fps: u32,
+    hdr10: bool,
     /// The frame as I420, for [`Self::encode`]: a full-size luma plane, then
     /// two quarter-size chroma planes. Empty until it's first needed: the
     /// screen and the camera arrive as I420.
@@ -196,14 +198,52 @@ impl Encoder {
         effort: Effort,
         hardware: Option<Effort>,
     ) -> Result<Self> {
+        Self::open(codec, width, height, fps, kbps, effort, hardware, false)
+    }
+
+    /// Opens an AV1 or H265 hardware encoder for limited-range BT.2020 PQ
+    /// frames in P010 format.
+    pub fn new_hdr10(
+        codec: Codec,
+        width: u32,
+        height: u32,
+        fps: u32,
+        kbps: u32,
+        effort: Effort,
+    ) -> Result<Self> {
+        if !matches!(codec, Codec::Av1 | Codec::H265) {
+            bail!("{codec:?} cannot encode HDR10");
+        }
+        if width > 8192 || height > 8192 || !(1..=60).contains(&fps) {
+            bail!("unsupported HDR10 size or frame rate: {width}x{height} at {fps} fps");
+        }
+        Self::open(codec, width, height, fps, kbps, effort, Some(effort), true)
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "stream format and encoder settings"
+    )]
+    fn open(
+        codec: Codec,
+        width: u32,
+        height: u32,
+        fps: u32,
+        kbps: u32,
+        effort: Effort,
+        hardware: Option<Effort>,
+        hdr10: bool,
+    ) -> Result<Self> {
         if width == 0 || height == 0 || !width.is_multiple_of(2) || !height.is_multiple_of(2) {
             bail!("{codec:?} frames need an even size, not {width}x{height}");
         }
-        let opened =
-            match hardware.and_then(|gpu| open_hardware(codec, width, height, fps, kbps, gpu)) {
-                Some(opened) => opened,
-                None => open_software(codec, width, height, fps, kbps, effort)?,
-            };
+        let opened = match hardware
+            .and_then(|gpu| open_hardware(codec, width, height, fps, kbps, gpu, hdr10))
+        {
+            Some(opened) => opened,
+            None if hdr10 => bail!("no GPU encoder opened for {codec:?} HDR10"),
+            None => open_software(codec, width, height, fps, kbps, effort)?,
+        };
         let (raw, encode, drain, set_bitrate, free, engine) = opened;
         let pixels = (width * height) as usize;
         Ok(Self {
@@ -219,6 +259,7 @@ impl Encoder {
             width,
             height,
             fps,
+            hdr10,
             planes: Vec::new(),
             // Starts lean; a keyframe of noise is the most the pool can grow to.
             out: Arc::new(Pool::new(pixels * 2 + 4096)),
@@ -251,6 +292,10 @@ impl Encoder {
 
     pub fn codec(&self) -> Codec {
         self.codec
+    }
+
+    pub(crate) fn hdr10(&self) -> bool {
+        self.hdr10
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -302,6 +347,40 @@ impl Encoder {
             self.encode_planes([(y, width), (u, width / 2), (v, width / 2)], pts, keyframe);
         self.planes = planes;
         self.collect(encoded?)
+    }
+
+    /// Encodes P010 with byte strides. Each little-endian word contains
+    /// the sample in its high ten bits, and the chroma plane interleaves U and V.
+    pub fn encode_hdr10(
+        &mut self,
+        y: &[u8],
+        uv: &[u8],
+        strides: [u32; 2],
+        pts: u64,
+        keyframe: bool,
+    ) -> Result<Option<Frame>> {
+        if !self.hdr10 {
+            bail!("P010 requires an HDR10 encoder");
+        }
+        let row_bytes = self.width as usize * 2;
+        for ((plane, stride), rows) in [y, uv]
+            .into_iter()
+            .zip(strides)
+            .zip([self.height, self.height / 2])
+        {
+            if stride > c_int::MAX as u32
+                || (stride as usize) < row_bytes
+                || (stride as usize)
+                    .checked_mul(rows as usize - 1)
+                    .and_then(|offset| offset.checked_add(row_bytes))
+                    .is_none_or(|length| plane.len() < length)
+            {
+                bail!("P010 plane is smaller than the encoder's frame");
+            }
+        }
+        let encoded =
+            self.encode_once([(y, strides[0]), (uv, strides[1]), (&[], 0)], pts, keyframe)?;
+        self.collect(encoded)
     }
 
     /// Encodes an I420 picture of the encoder's size, like [`Self::encode`].
@@ -357,6 +436,9 @@ impl Encoder {
         pts: u64,
         keyframe: bool,
     ) -> Result<Option<(usize, bool)>> {
+        if self.hdr10 {
+            bail!("the HDR10 encoder requires P010");
+        }
         match self.encode_once(planes, pts, keyframe) {
             Err(error) if self.hardware() && self.codec == Codec::H264 => {
                 tracing::warn!(engine = self.engine, %error, "the GPU's encoder failed; encoding with x264");
@@ -493,6 +575,7 @@ fn open_hardware(
     fps: u32,
     kbps: u32,
     effort: Effort,
+    hdr10: bool,
 ) -> Option<Opened> {
     let number = match codec {
         Codec::H264 => 0,
@@ -511,6 +594,7 @@ fn open_hardware(
             fps,
             kbps,
             c_uint::from(effort == Effort::High),
+            c_uint::from(hdr10),
             report.as_mut_ptr().cast(),
             report.len(),
         )
@@ -535,7 +619,7 @@ fn open_hardware(
 }
 
 #[cfg(not(hwenc))]
-fn open_hardware(_: Codec, _: u32, _: u32, _: u32, _: u32, _: Effort) -> Option<Opened> {
+fn open_hardware(_: Codec, _: u32, _: u32, _: u32, _: u32, _: Effort, _: bool) -> Option<Opened> {
     None
 }
 
@@ -893,6 +977,46 @@ mod tests {
             "the encoder allocated {} buffers over 30 frames",
             encoder.created()
         );
+    }
+
+    #[test]
+    fn encodes_p010_with_hdr10_signaling() {
+        const WIDTH: u32 = 320;
+        const HEIGHT: u32 = 192;
+        let y = (512u16 << 6)
+            .to_le_bytes()
+            .repeat((WIDTH * HEIGHT) as usize);
+        let uv = (512u16 << 6)
+            .to_le_bytes()
+            .repeat((WIDTH * HEIGHT / 2) as usize);
+        for codec in [Codec::H265, Codec::Av1] {
+            let Ok(mut encoder) =
+                Encoder::new_hdr10(codec, WIDTH, HEIGHT, 30, 2_000, Effort::Light)
+            else {
+                eprintln!("no GPU encoder for {codec:?} HDR10");
+                continue;
+            };
+            assert!(
+                encoder
+                    .encode_hdr10(&y[..1], &uv, [WIDTH * 2; 2], 0, true)
+                    .is_err()
+            );
+            let frame = (0..4)
+                .find_map(|i| {
+                    encoder
+                        .encode_hdr10(&y, &uv, [WIDTH * 2; 2], i * 3_000, i == 0)
+                        .unwrap()
+                })
+                .expect("hardware encoder emitted no HDR10 frame");
+            assert!(frame.keyframe);
+            let mut decoder = Decoder::new(codec).unwrap();
+            let picture = decoder.decode(frame.data.as_ref()).unwrap().unwrap();
+            assert!(
+                picture.is_hdr10(),
+                "{codec:?} encoder omitted HDR10 signaling"
+            );
+            eprintln!("encoded HDR10 with {}", encoder.engine());
+        }
     }
 
     /// A frame crosses to the sending thread, so the buffer it owns has to.

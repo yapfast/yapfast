@@ -391,6 +391,10 @@ writes into the frames file's header (`Frames::want`): the picture is scaled
 before it's made RGBA, which costs less than the window scaling RGBA each
 time it draws. While the stream isn't on screen the worker still decodes each
 frame, which the ones after it need, but doesn't make it a picture.
+The viewer accepts 10-bit 4:2:0 AV1 and H265. When the bitstream signals
+BT.2020 non-constant luminance with PQ or HLG, it tone maps the picture
+to SDR for the in-app view, using a fixed highlight curve.
+
 When a mobile sender signals its orientation in RTP, the viewer keeps the
 last signaled orientation for that video source and applies it before display.
 The upright dimensions determine how the picture fits in the shared frame.
@@ -419,6 +423,21 @@ Yapfast's stream at 1080p with its sound, without the call's.
 The fake server (`testing/fake_discord.ts`) checks what a stream sends, without
 DAVE, and streams its recordings to viewers; its header lists the controls
 that add a viewer or change a stream's codec.
+
+## HDR10 on Windows
+
+On Windows, **Settings → Advanced → HDR10 for Go Live** applies to new
+streams. With Windows HDR enabled on the selected source's display and GPU
+encoding enabled in Yapfast, Windows Graphics Capture supplies FP16 scRGB.
+The worker fits the frame to the stream size and converts it to limited-range
+BT.2020 PQ P010 for a capable NVENC or AMF AV1 or H265 encoder. It also makes
+an SDR picture for the preview and for codecs or encoders that need it. The
+Stream tab labels the active codec HDR10 while the sender uses that format.
+
+For incoming 10-bit PQ streams, the same setting opens a separate window
+on an active HDR display. It presents 10-bit BT.2020 PQ RGB through a DXGI
+swap chain. The in-app view stays SDR and closing the HDR window leaves
+watching in Yapfast. SDR and HLG streams use the in-app view.
 
 ## Choosing the H264 encoder
 

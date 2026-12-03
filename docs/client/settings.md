@@ -120,7 +120,10 @@ recording. Each change is kept at once in
   Visual Density, Color & Contrast, Always underline links, its separate
   GIF, emoji and sticker switches and Minimum notification duration aren't
   there; its Display Name Styles is Appearance's Show name styles.
-- Notifications, Sounds and Advanced. Sounds has the sound set (which
+- Notifications, Sounds and Advanced. On Windows, **HDR10 for Go Live**
+  in Advanced enables HDR capture and opens a separate HDR viewer for new
+  HDR10 streams on compatible displays. [HDR10 in Go Live](../discord/go-live.md#hdr10-on-windows).
+  Sounds has the sound set (which
   plays a sound when chosen), Event volume, each sound's own volume with
   its play button, and Custom sound set, off until turned on. With it on,
   the incoming and outgoing DM call tones and each sound get a menu:

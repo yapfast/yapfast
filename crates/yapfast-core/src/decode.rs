@@ -9,6 +9,9 @@ use anyhow::{Result, bail};
 use livekit::webrtc::native::yuv_helper;
 use yapfast_discord::rtp::Codec;
 
+#[path = "stream_hdr.rs"]
+pub(crate) mod hdr;
+
 #[repr(C)]
 struct Raw {
     _private: [u8; 0],
@@ -24,6 +27,9 @@ struct RawPicture {
     y_stride: c_int,
     u_stride: c_int,
     v_stride: c_int,
+    depth: c_int,
+    transfer: c_int,
+    full_range: c_int,
 }
 
 unsafe extern "C" {
@@ -88,6 +94,9 @@ pub struct Picture<'a> {
     u: &'a [u8],
     v: &'a [u8],
     strides: [u32; 3],
+    depth: u32,
+    transfer: c_int,
+    full_range: bool,
 }
 
 impl Decoder {
@@ -166,6 +175,9 @@ impl Decoder {
             y_stride: 0,
             u_stride: 0,
             v_stride: 0,
+            depth: 8,
+            transfer: 0,
+            full_range: 0,
         };
         // SAFETY: the frame outlives the call; the picture points into the
         // decoder, which `Picture` borrows.
@@ -200,6 +212,9 @@ impl Decoder {
                         raw.u_stride as u32,
                         raw.v_stride as u32,
                     ],
+                    depth: raw.depth as u32,
+                    transfer: raw.transfer,
+                    full_range: raw.full_range != 0,
                 }))
             }
         }
@@ -207,8 +222,26 @@ impl Decoder {
 }
 
 impl Picture<'_> {
+    /// Whether this picture carries a 10-bit BT.2020 PQ signal.
+    pub fn is_hdr10(&self) -> bool {
+        self.depth == 10 && self.transfer == hdr::PQ
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn to_hdr10_rgb(
+        &self,
+        pixels: &mut Vec<u32>,
+        size: (u32, u32),
+        turn: crate::picture::Turn,
+    ) {
+        hdr::to_hdr10_rgb(self, pixels, size, turn);
+    }
+
     /// The picture's planes, as a feed's sink takes them.
-    pub fn i420(&self) -> crate::picture::I420<'_> {
+    pub fn i420<'a>(&'a self, sdr: &'a mut Vec<u8>) -> crate::picture::I420<'a> {
+        if self.transfer != 0 || self.depth == 10 {
+            return hdr::to_sdr(self, sdr);
+        }
         crate::picture::I420 {
             width: self.width,
             height: self.height,
@@ -221,14 +254,16 @@ impl Picture<'_> {
 
     /// Writes the picture as RGBA, `width * 4` bytes a row.
     pub fn to_rgba(&self, out: &mut [u8]) {
+        let mut sdr = Vec::new();
+        let picture = self.i420(&mut sdr);
         // libyuv's ABGR is R, G, B, A in memory.
         yuv_helper::i420_to_abgr(
-            self.y,
-            self.strides[0],
-            self.u,
-            self.strides[1],
-            self.v,
-            self.strides[2],
+            picture.y,
+            picture.strides[0],
+            picture.u,
+            picture.strides[1],
+            picture.v,
+            picture.strides[2],
             out,
             self.width * 4,
             self.width as i32,
@@ -334,6 +369,33 @@ mod tests {
                 Codec::H265,
                 first_unit(&fixture("stream-h265.h265"), 35 << 1),
             );
+        }
+    }
+
+    #[test]
+    fn tone_maps_hdr_streams() {
+        let check = |codec, name, transfer, height| {
+            let mut decoder = Decoder::new(codec).unwrap();
+            let bytes = fixture(name);
+            let picture = decoder.decode(&bytes).unwrap().unwrap();
+            assert_eq!((picture.width, picture.height), (32, height));
+            assert_eq!(picture.depth, 10);
+            assert_eq!(picture.transfer, transfer);
+            let mut rgba = vec![0; (32 * height * 4) as usize];
+            picture.to_rgba(&mut rgba);
+            let pixel = |x: usize| &rgba[x * 4..x * 4 + 4];
+            assert!(pixel(0)[0] < 15);
+            assert!(pixel(20)[0] > 60);
+            assert!(pixel(31)[0] > pixel(20)[0]);
+            for pixel in rgba.as_chunks::<4>().0 {
+                assert!(pixel[0].abs_diff(pixel[1]) <= 2);
+                assert!(pixel[0].abs_diff(pixel[2]) <= 2);
+                assert_eq!(pixel[3], 255);
+            }
+        };
+        check(Codec::Av1, "stream-pq-av1.obu", 1, 16);
+        if cfg!(hevcdec) {
+            check(Codec::H265, "stream-hlg-h265.h265", 2, 32);
         }
     }
 }
