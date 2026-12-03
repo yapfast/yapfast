@@ -5257,6 +5257,8 @@ impl Application {
             Event::DiscordUnlinked => return self.forget_discord(),
             Event::DiscordSwitched => return self.switched_discord(),
             Event::DiscordAccounts { accounts, active } => {
+                // An account no longer linked takes its drafts with it; the
+                // active one's come back.
                 self.discord_composers
                     .retain(|id, _| accounts.iter().any(|account| account.id == *id));
                 if let Some(kept) = self.discord_composers.remove(&active) {

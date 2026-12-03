@@ -875,15 +875,12 @@ impl Application {
         state.pending_camera = None;
         // As in Discord's client, the switch goes Home, to the friends list,
         // with no way back to the account before's places. What was being
-        // written in its rooms goes too, so none of it is sent as this one.
-        let discord_room = |room: &str| Network::of(room) == Network::Discord;
-        state.drafts.retain(|room, _| !discord_room(room));
-        state.compose.retain(|room, _| !discord_room(room));
-        state.staged.retain(|room, _| !discord_room(room));
+        // written in its rooms waits above for that account, so none of it
+        // is sent as this one; an edit under way goes.
         if state
             .edit
             .as_ref()
-            .is_some_and(|edit| discord_room(&edit.room))
+            .is_some_and(|edit| Network::of(&edit.room) == Network::Discord)
         {
             state.edit = None;
         }
