@@ -510,12 +510,19 @@ pub fn canary(store: &Path) -> Result<(), (std::io::Error, PathBuf)> {
 /// isolation drops the datagram, so only the listener can say whether it left.
 /// The tests run it in a process of its own, because a sandbox can't be taken
 /// off the test runner again.
+///
+/// `WASM`, a module inside `STORE`, is compiled last the way `run` compiles
+/// one, through the compile cache in `CACHE`, and `compile=` says `ok` or why
+/// not: the sandbox must not cost a plugin its start.
 pub fn check(arguments: Vec<String>) -> i32 {
-    let (store, cache, outside, send_to) = match arguments.as_slice() {
-        [store, cache, outside] => (store, cache, outside, "127.0.0.1:9"),
-        [store, cache, outside, send_to] => (store, cache, outside, send_to.as_str()),
+    let (store, cache, outside, send_to, wasm) = match arguments.as_slice() {
+        [store, cache, outside] => (store, cache, outside, "127.0.0.1:9", None),
+        [store, cache, outside, send_to] => (store, cache, outside, send_to.as_str(), None),
+        [store, cache, outside, send_to, wasm] => {
+            (store, cache, outside, send_to.as_str(), Some(wasm))
+        }
         _ => {
-            eprintln!("usage: yapfast-plugins sandbox-check STORE CACHE OUTSIDE [SEND_TO]");
+            eprintln!("usage: yapfast-plugins sandbox-check STORE CACHE OUTSIDE [SEND_TO [WASM]]");
             return 2;
         }
     };
@@ -574,7 +581,36 @@ pub fn check(arguments: Vec<String>) -> i32 {
     println!("sent={sent}");
     println!("exec={exec}");
     println!("thread={thread}");
+    if let Some(wasm) = wasm {
+        println!(
+            "compile={}",
+            compile_probe(Path::new(cache), Path::new(wasm))
+        );
+    }
     0
+}
+
+/// Compiles `wasm` as `run` would, through the cache under `cache`.
+fn compile_probe(cache: &Path, wasm: &Path) -> String {
+    use crate::backend::{Backend, LoadSpec};
+    let (outbox, _inbox) = std::sync::mpsc::channel();
+    let backend = match crate::runtime::ExtismBackend::new(cache, outbox) {
+        Ok(backend) => backend,
+        Err(error) => return format!("{error:#}"),
+    };
+    let spec = LoadSpec {
+        plugin: yapfast_plugin_api::PluginId::parse("com.example.sandbox-check")
+            .expect("a valid plugin id"),
+        wasm: wasm.to_path_buf(),
+        memory_pages: 256,
+        wasi: false,
+        state: None,
+        hooks: false,
+    };
+    match backend.load(spec) {
+        Ok(()) => "ok".to_owned(),
+        Err(fault) => fault.reason,
+    }
 }
 
 #[cfg(all(test, target_os = "linux"))]

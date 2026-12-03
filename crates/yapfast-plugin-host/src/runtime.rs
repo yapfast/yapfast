@@ -183,19 +183,34 @@ impl ExtismBackend {
         manifest.memory.max_var_bytes = Some(0);
         // Never `allowed_paths`: a guest gets no view of the disk, with WASI or
         // without it. The only files it reads are the ones the parent hands it.
-        let mut builder = PluginBuilder::new(manifest)
-            .with_wasi(spec.wasi)
-            .with_functions(host::functions(channel));
-        builder = match &self.cache {
-            Some(config) => builder.with_cache_config(config.clone()),
-            None => builder.with_cache_disabled(),
+        let build = |cache: Option<&PathBuf>| {
+            let mut builder = PluginBuilder::new(manifest.clone())
+                .with_wasi(spec.wasi)
+                .with_functions(host::functions(channel.clone()));
+            builder = match cache {
+                Some(config) => builder.with_cache_config(config.clone()),
+                None => builder.with_cache_disabled(),
+            };
+            // Memories that count themselves, for the plugin's page.
+            #[cfg(any(target_os = "linux", windows))]
+            {
+                builder = builder.with_wasmtime_config(memory::config());
+            }
+            builder.compile()
         };
-        // Memories that count themselves, for the plugin's page.
-        #[cfg(any(target_os = "linux", windows))]
-        {
-            builder = builder.with_wasmtime_config(memory::config());
-        }
-        builder.compile().map_err(|error| Fault {
+        let compiled = match build(self.cache.as_ref()) {
+            // A cache is only ever a speed-up: whatever it failed on, the
+            // module is compiled again without it before anything is refused.
+            Err(error) if self.cache.is_some() => {
+                tracing::warn!(
+                    plugin = %spec.plugin,
+                    "compiling through the cache failed, so it is compiled without: {error:#}"
+                );
+                build(None)
+            }
+            other => other,
+        };
+        compiled.map_err(|error| Fault {
             kind: FaultKind::BadModule,
             reason: format!("`{}` didn't compile: {error:#}", spec.plugin),
         })
@@ -827,6 +842,12 @@ fn write_cache_config(directory: &Path) -> std::io::Result<PathBuf> {
     // on a folder it may write, and the cache was off for every tester.
     let directory = std::path::absolute(directory).map_err(step("resolving the folder"))?;
     let entries = directory.join("wasmtime");
+    // wasmtime's cache canonicalizes this folder itself when it compiles, and
+    // fails the compile when it can't: in a Windows AppContainer it can't
+    // (test 10 suspended every plugin that way). Doing the same here first
+    // turns that into a cache that is off, with a line saying why.
+    std::fs::create_dir_all(&entries).map_err(step("making the entries folder"))?;
+    std::fs::canonicalize(&entries).map_err(step("resolving the entries folder"))?;
     let config = directory.join(CACHE_CONFIG);
     let toml = format!(
         "[cache]\ndirectory = {}\n",
