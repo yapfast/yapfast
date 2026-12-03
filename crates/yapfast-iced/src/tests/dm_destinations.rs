@@ -2,14 +2,10 @@
 //! the DM navigation rows alongside Friends and Requests, each with its own
 //! tabs; the Quests accepted and claimed here, the Shop searched.
 
-use iced::{
-    Settings,
-    keyboard::{Key, key},
-    widget::Id,
-};
+use iced::{Settings, widget::Id};
 use iced_test::Simulator;
 use yapfast_core::{
-    application::{Action, DmScreen},
+    application::{Action, DmScreen, Navigation},
     storefront::{
         Category, Product, Quest, QuestReward, QuestRewardKind, QuestStatus, QuestsPage, ShopPage,
     },
