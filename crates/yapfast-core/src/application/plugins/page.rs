@@ -68,7 +68,27 @@ pub struct PageState {
     /// starts when the one before was installed, and a plugin whose update
     /// needs the person's review, or fails, ends the rest.
     pub updating: Vec<String>,
+    /// When the registry the page holds was read: an update goes by what the
+    /// registry says now, not by a copy read when the page opened.
+    pub read_at: Option<std::time::Instant>,
+    /// The registry is being read again, on an update's or a return to the
+    /// page, while the list goes on showing the copy it has.
+    pub refreshing: bool,
+    /// The updates pressed while it is read again, started when it lands.
+    pub after_refresh: Vec<Then>,
 }
+
+/// An update waiting on a fresh read of the registry.
+pub enum Then {
+    One(String),
+    All,
+    Many(Vec<String>),
+}
+
+/// A registry copy older than this is read again before an update goes by it.
+const CATALOG_FRESH: std::time::Duration = std::time::Duration::from_secs(60);
+/// A page the person comes back to reads the registry again past this age.
+const CATALOG_REVISIT: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 /// A fetched plugin and the review it waits to show.
 pub struct Ready {
@@ -222,9 +242,9 @@ impl Application {
             Request::Close => self.plugins_catalog_close(),
             Request::LoadCatalog => self.plugins_catalog_ask(true),
             Request::Install { plugin } => self.plugins_install_listed(&plugin),
-            Request::Update { plugin } => self.plugins_update(&plugin),
-            Request::UpdateAll => self.plugins_update_all(),
-            Request::UpdateMany { plugins } => self.plugins_update_these(Some(&plugins)),
+            Request::Update { plugin } => self.plugins_update_fresh(Then::One(plugin)),
+            Request::UpdateAll => self.plugins_update_fresh(Then::All),
+            Request::UpdateMany { plugins } => self.plugins_update_fresh(Then::Many(plugins)),
             Request::InstallMany { plugins, turn_on } => self.plugins_bulk_start(&plugins, turn_on),
             Request::EndBulk => self.plugins_bulk_end(),
             Request::SkipReview(skip) => {
@@ -838,14 +858,16 @@ impl Application {
         &mut self,
         source: String,
         result: Result<Box<Registry>, String>,
-    ) {
+    ) -> Vec<AppEffect> {
+        let refreshed = std::mem::take(&mut self.plugin_page.refreshing);
+        let waiting = std::mem::take(&mut self.plugin_page.after_refresh);
         // The page may have closed while the registry was being read. Holding
         // the answer then would keep the catalog, its entries and its icons
         // alive with no page to show them, which is exactly what closing it is
         // for.
         if !self.plugin_page.open {
             tracing::debug!(%source, "the marketplace arrived after its page closed, so it wasn't kept");
-            return;
+            return Vec::new();
         }
         match result {
             Ok(registry) => {
@@ -864,12 +886,93 @@ impl Application {
                 }
                 self.plugin_page.catalog = Catalog::Ready(Arc::clone(&registry.listings));
                 self.plugin_page.registry = Some(Arc::from(registry));
+                self.plugin_page.read_at = Some(std::time::Instant::now());
+            }
+            // Read again and it failed: the list keeps the copy it has, and an
+            // update goes by that, as it would have without the second read.
+            Err(error) if refreshed && self.plugin_page.registry.is_some() => {
+                self.state.notice = Some(format!(
+                    "The marketplace couldn't be read again ({error}), so this is the copy \
+                     read earlier."
+                ));
             }
             Err(error) => {
                 self.plugin_page.catalog = Catalog::Failed(error);
                 self.plugin_page.registry = None;
             }
         }
+        let mut effects = Vec::new();
+        for then in waiting {
+            if let Then::One(plugin) = &then {
+                self.plugin_page.progress.remove(plugin);
+            }
+            effects.extend(self.plugins_update_then(then));
+        }
+        effects
+    }
+
+    /// Reads the registry again in the background. Whether it was asked: it is
+    /// not when there is no plugin system, and it is already when one is
+    /// being read.
+    fn plugins_catalog_refresh(&mut self) -> bool {
+        if self.plugin_page.refreshing {
+            return true;
+        }
+        let Some(plugins) = self.state.plugins.as_mut() else {
+            return false;
+        };
+        self.plugin_page.refreshing = true;
+        plugins.catalog(marketplace::registry());
+        true
+    }
+
+    /// An update, or Update all: by what the registry says now. A copy read a
+    /// minute ago or more is read again first (once, for any number of
+    /// updates pressed meanwhile), and the update starts when it lands.
+    fn plugins_update_fresh(&mut self, then: Then) -> Vec<AppEffect> {
+        let stale = self.plugin_page.open
+            && self.plugin_page.registry.is_some()
+            && self
+                .plugin_page
+                .read_at
+                .is_some_and(|at| at.elapsed() > CATALOG_FRESH);
+        if stale && self.plugins_catalog_refresh() {
+            // The row says so while the registry is read.
+            if let Then::One(plugin) = &then {
+                self.plugin_page
+                    .progress
+                    .insert(plugin.clone(), Progress::Fetching);
+            }
+            self.plugin_page.after_refresh.push(then);
+            return vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)];
+        }
+        self.plugins_update_then(then)
+    }
+
+    fn plugins_update_then(&mut self, then: Then) -> Vec<AppEffect> {
+        match then {
+            Then::One(plugin) => self.plugins_update(&plugin),
+            Then::All => self.plugins_update_all(),
+            Then::Many(plugins) => self.plugins_update_these(Some(&plugins)),
+        }
+    }
+
+    /// The window came back to the front with the page open: a registry copy
+    /// read some minutes ago is read again, so the list and the updates it
+    /// offers are what the registry holds now.
+    pub(in crate::application) fn plugins_catalog_revisit(&mut self) -> Vec<AppEffect> {
+        let old = self
+            .plugin_page
+            .read_at
+            .is_some_and(|at| at.elapsed() > CATALOG_REVISIT);
+        if self.plugin_page.open
+            && self.plugin_page.registry.is_some()
+            && old
+            && self.plugins_catalog_refresh()
+        {
+            return vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)];
+        }
+        Vec::new()
     }
 
     /// Writes the commits a registry re-pinned unchanged modules to into the
@@ -941,6 +1044,9 @@ impl Application {
         self.plugin_page.updating.clear();
         self.plugin_page.asked = false;
         self.plugin_page.open = false;
+        self.plugin_page.read_at = None;
+        self.plugin_page.refreshing = false;
+        self.plugin_page.after_refresh.clear();
         let forgot = self.forget_plugin_icons();
         if held || forgot {
             vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
@@ -2090,5 +2196,146 @@ mod tests {
         bytes.extend_from_slice(&[127, 0, 0]);
         bytes.extend_from_slice(&[127, 0, 0]);
         bytes
+    }
+    /// The registry as it stood when `rev` was the newest commit of `fetched`.
+    fn registry_at(
+        fetched: &installing::Fetched,
+        rev: &str,
+    ) -> crate::plugins::marketplace::Catalog {
+        let id = fetched.id.to_string();
+        let written = serde_json::json!({
+            "api": 1, "id": id, "name": "Alpha", "version": "1.0.0",
+            "repo": "https://codeberg.org/ada/sample", "path": "",
+            "rev": rev,
+            "sha256": crate::plugins::store::sha256(fetched.module.as_deref().unwrap_or_default()),
+            "source": "https://codeberg.org/ada/sample", "license": "MIT",
+            "permissions": { "capabilities": ["storage"], "network": [] }
+        });
+        crate::plugins::marketplace::Catalog::read(
+            "https://codeberg.org/yapfast/plugin-registry",
+            &"a".repeat(40),
+            &serde_json::json!({ "api": 1, "plugins": [id], "delisted": [] }).to_string(),
+            &[(format!("plugins/{id}.json"), written.to_string())],
+            &[],
+        )
+        .expect("a registry")
+    }
+
+    /// The commits an update has asked for, as the addresses it fetches name them.
+    fn asked_revs(app: &Application) -> Vec<String> {
+        app.plugin_page
+            .asks
+            .keys()
+            .filter_map(|url| url.split('@').nth(1))
+            .map(|rest| rest.chars().take(1).collect())
+            .collect()
+    }
+
+    /// An update goes by what the registry says now: the copy read when the page
+    /// opened is read again first once it is a minute old, and the update is for
+    /// the commit the new copy pins; a copy just read is used as it is.
+    #[test]
+    fn an_update_reads_a_stale_registry_again_first() {
+        let fetched = fetched_plugin("org.example.alpha", "Alpha", &["storage"]);
+        let (mut app, _directory) = marketplace_with(&[(&fetched, "Alpha", &["storage"])]);
+        let old = std::time::Duration::from_secs(120);
+
+        // Read just now: no second read, the update starts from this copy.
+        app.plugin_page.read_at = Some(std::time::Instant::now());
+        app.plugins_page_request(Request::Update {
+            plugin: "org.example.alpha".into(),
+        });
+        assert!(!app.plugin_page.refreshing, "a fresh copy is used as it is");
+        assert_eq!(asked_revs(&app), ["a"], "it asked for the commit it lists");
+        app.plugin_page.asks.clear();
+        app.plugin_page.progress.clear();
+
+        // Two minutes old, and a newer commit published since.
+        app.plugin_page.read_at = std::time::Instant::now().checked_sub(old);
+        app.plugins_page_request(Request::Update {
+            plugin: "org.example.alpha".into(),
+        });
+        assert!(app.plugin_page.refreshing, "the registry is read again");
+        assert!(
+            app.plugin_page.asks.is_empty(),
+            "and nothing is fetched before it lands"
+        );
+        assert_eq!(
+            app.plugins_page().progress.get("org.example.alpha"),
+            Some(&Progress::Fetching),
+            "the row says it is on its way"
+        );
+        // Update all pressed meanwhile waits on the same read.
+        app.plugins_page_request(Request::UpdateAll);
+        assert_eq!(app.plugin_page.after_refresh.len(), 2);
+
+        let newer = registry_at(&fetched, &"b".repeat(40));
+        let _ = app.plugins_catalog_read(
+            "https://codeberg.org/yapfast/plugin-registry".into(),
+            Ok(Box::new(newer)),
+        );
+        assert!(!app.plugin_page.refreshing);
+        assert!(app.plugin_page.after_refresh.is_empty());
+        assert_eq!(
+            asked_revs(&app),
+            ["b"],
+            "the update is for the newer commit"
+        );
+        assert!(
+            app.plugin_page.read_at.is_some_and(|at| at.elapsed() < old),
+            "the new copy is a fresh one"
+        );
+    }
+
+    /// A second read that fails leaves the copy the page has, and the update
+    /// goes by it with a word, rather than hanging.
+    #[test]
+    fn a_failed_second_read_updates_from_the_copy_held() {
+        let fetched = fetched_plugin("org.example.alpha", "Alpha", &["storage"]);
+        let (mut app, _directory) = marketplace_with(&[(&fetched, "Alpha", &["storage"])]);
+        app.plugin_page.read_at =
+            std::time::Instant::now().checked_sub(std::time::Duration::from_secs(120));
+        app.plugins_page_request(Request::Update {
+            plugin: "org.example.alpha".into(),
+        });
+        assert!(app.plugin_page.refreshing);
+        let _ = app.plugins_catalog_read(
+            "https://codeberg.org/yapfast/plugin-registry".into(),
+            Err("no route".into()),
+        );
+        assert!(
+            matches!(app.plugin_page.catalog, Catalog::Ready(_)),
+            "the list stays"
+        );
+        assert_eq!(asked_revs(&app), ["a"]);
+        assert!(
+            app.state
+                .notice
+                .as_deref()
+                .is_some_and(|note| note.contains("read earlier"))
+        );
+    }
+
+    /// The window coming back to the front reads a copy of the registry some
+    /// minutes old again, and leaves a younger one.
+    #[test]
+    fn coming_back_to_the_page_reads_an_old_registry_again() {
+        let fetched = fetched_plugin("org.example.alpha", "Alpha", &["storage"]);
+        let (mut app, _directory) = marketplace_with(&[(&fetched, "Alpha", &["storage"])]);
+        app.plugin_page.read_at =
+            std::time::Instant::now().checked_sub(std::time::Duration::from_secs(60));
+        assert!(
+            app.plugins_catalog_revisit().is_empty(),
+            "a minute is young"
+        );
+        assert!(!app.plugin_page.refreshing);
+        app.plugin_page.read_at =
+            std::time::Instant::now().checked_sub(std::time::Duration::from_secs(6 * 60));
+        assert!(!app.plugins_catalog_revisit().is_empty());
+        assert!(app.plugin_page.refreshing);
+        assert!(
+            matches!(app.plugin_page.catalog, Catalog::Ready(_)),
+            "the list keeps its copy while it is read"
+        );
     }
 }
