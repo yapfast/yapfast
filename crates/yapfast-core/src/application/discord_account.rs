@@ -828,6 +828,7 @@ impl Application {
         state.new_dm = None;
         state.invite = None;
         state.join = None;
+        state.discover = None;
         state.oauth = None;
         state.scheduled_event = None;
         state.gift = None;

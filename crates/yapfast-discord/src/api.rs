@@ -19,6 +19,28 @@ const API: &str = "https://discord.com/api/v9";
 /// The web client's page, which carries its build number.
 const WEB_APP: &str = "https://discord.com/app";
 const UNAUTHORIZED: &str = "Discord rejected the login. Link Discord again.";
+/// A public server returned by Discord's Server Discovery endpoints.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiscoverableGuild {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub icon: Option<String>,
+    pub splash: Option<String>,
+    pub members: u64,
+    pub online: u64,
+    pub vanity_url: Option<String>,
+    pub verified: bool,
+    pub partnered: bool,
+}
+
+/// One page of Server Discovery results.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiscoveryPage {
+    pub guilds: Vec<DiscoverableGuild>,
+    pub total: u64,
+}
+
 /// How a message goes, besides what it says.
 #[derive(Clone, Copy, Debug)]
 pub struct Sending<'a> {
@@ -1074,6 +1096,86 @@ impl Api {
             .as_str()
             .map(str::to_owned)
             .context("Discord didn't open the DM.")
+    }
+
+    /// Fetches public discoverable servers, optionally filtered by `category`
+    /// and/or `query`.
+    pub async fn discoverable_guilds(
+        &self,
+        category: Option<u32>,
+        query: &str,
+        limit: u32,
+        offset: u32,
+    ) -> Result<DiscoveryPage> {
+        let trimmed = query.trim();
+        let mut path = if trimmed.is_empty() {
+            format!("/discoverable-guilds?limit={limit}&offset={offset}")
+        } else {
+            format!(
+                "/discoverable-guilds/search?query={}&limit={limit}&offset={offset}",
+                encode(trimmed)
+            )
+        };
+        if let Some(cat) = category.filter(|&cat| cat > 0) {
+            use std::fmt::Write as _;
+            let _ = write!(path, "&categories={cat}");
+        }
+        let body = self.json(self.request(Method::GET, &path)).await?;
+        let total = body["total"].as_u64().unwrap_or(0);
+        let cdn = crate::ready::cdn();
+        let guilds = body["guilds"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|guild| {
+                let id = guild["id"].as_str()?.to_owned();
+                let name = guild["name"].as_str()?.to_owned();
+                let description = guild["description"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                let icon = guild["icon"]
+                    .as_str()
+                    .filter(|hash| !hash.is_empty())
+                    .map(|hash| format!("{cdn}/icons/{id}/{hash}.png?size=128"));
+                let splash = guild["discovery_splash"]
+                    .as_str()
+                    .or_else(|| guild["splash"].as_str())
+                    .or_else(|| guild["banner"].as_str())
+                    .filter(|hash| !hash.is_empty())
+                    .map(|hash| {
+                        let folder = if guild["discovery_splash"].as_str().is_some() {
+                            "discovery-splashes"
+                        } else if guild["splash"].as_str().is_some() {
+                            "splashes"
+                        } else {
+                            "banners"
+                        };
+                        format!("{cdn}/{folder}/{id}/{hash}.png?size=512")
+                    });
+                let features = guild["features"].as_array();
+                let has = |flag: &str| {
+                    features.is_some_and(|list| list.iter().any(|v| v.as_str() == Some(flag)))
+                };
+                Some(DiscoverableGuild {
+                    id,
+                    name,
+                    description,
+                    icon,
+                    splash,
+                    members: guild["approximate_member_count"].as_u64().unwrap_or(0),
+                    online: guild["approximate_presence_count"].as_u64().unwrap_or(0),
+                    vanity_url: guild["vanity_url_code"]
+                        .as_str()
+                        .filter(|code| !code.is_empty())
+                        .map(str::to_owned),
+                    verified: has("VERIFIED"),
+                    partnered: has("PARTNERED"),
+                })
+            })
+            .collect();
+        Ok(DiscoveryPage { guilds, total })
     }
 
     /// Makes a group DM with `recipients`, as adding friends to a one-to-one

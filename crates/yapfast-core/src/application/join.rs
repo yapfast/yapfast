@@ -25,6 +25,116 @@ pub struct JoinDialog {
 }
 
 impl Application {
+    pub(super) fn open_discover(&mut self) -> Vec<Effect> {
+        if !self.state.discord_online && !self.state.preview {
+            return vec![];
+        }
+        let mut effects = Vec::new();
+        if self.state.navigation != Navigation::DirectMessages {
+            effects.extend(self.navigate(Navigation::DirectMessages));
+        }
+        effects.extend(self.open_dm_screen(DmScreen::Discover));
+        if self.state.discover.is_none() {
+            self.state.discover = Some(DiscoverState::default());
+        }
+        effects.extend(self.discover_search(false));
+        effects
+    }
+
+    pub(super) fn discover_category(&mut self, category: u32) -> Vec<Effect> {
+        if let Some(discover) = &mut self.state.discover {
+            if discover.category == category && !discover.guilds.is_empty() && !discover.loading {
+                return vec![];
+            }
+            discover.category = category;
+            discover.error = None;
+        }
+        self.discover_search(false)
+    }
+
+    pub(super) fn discover_search(&mut self, more: bool) -> Vec<Effect> {
+        let Some(discover) = self.state.discover.as_mut() else {
+            return vec![];
+        };
+        if more && (discover.loading || (discover.guilds.len() as u64) >= discover.total) {
+            return vec![];
+        }
+        let offset = if more {
+            discover.guilds.len() as u32
+        } else {
+            discover.guilds.clear();
+            discover.total = 0;
+            0
+        };
+        discover.loading = true;
+        discover.error = None;
+        let category = (discover.category > 0).then_some(discover.category);
+        let query = discover.query.trim().to_owned();
+        if self.state.preview {
+            discover.loading = false;
+            return vec![];
+        }
+        vec![Effect::Backend(Command::Discord(
+            DiscordCommand::DiscoverServers {
+                category,
+                query,
+                offset,
+            },
+        ))]
+    }
+
+    pub(super) fn discover_loaded(
+        &mut self,
+        category: Option<u32>,
+        query: String,
+        offset: u32,
+        result: Result<chat::DiscoveryPage, String>,
+    ) {
+        let Some(discover) = self.state.discover.as_mut() else {
+            return;
+        };
+        if (discover.category > 0).then_some(discover.category) != category
+            || discover.query.trim() != query.trim()
+        {
+            return;
+        }
+        discover.loading = false;
+        match result {
+            Ok(page) => {
+                discover.total = page.total;
+                if offset == 0 {
+                    discover.guilds = page.guilds;
+                } else {
+                    for guild in page.guilds {
+                        if !discover.guilds.iter().any(|known| known.id == guild.id) {
+                            discover.guilds.push(guild);
+                        }
+                    }
+                }
+                discover.error = None;
+            }
+            Err(error) => discover.error = Some(error),
+        }
+    }
+
+    pub(super) fn open_discovered_server(&mut self, guild_id: String) -> Vec<Effect> {
+        let server_id = discord::server_id(&guild_id);
+        if self.state.servers.iter().any(|server| server.id == server_id) {
+            return self.navigate(Navigation::Server(server_id));
+        }
+        let vanity = self
+            .state
+            .discover
+            .as_ref()
+            .and_then(|discover| discover.guilds.iter().find(|guild| guild.id == guild_id))
+            .and_then(|guild| guild.vanity_url.clone());
+        let url = match vanity {
+            Some(code) => format!("https://discord.gg/{code}"),
+            None => format!("https://discord.com/servers/{guild_id}"),
+        };
+        vec![Effect::OpenPage(url)]
+    }
+
     /// Opens Join a Server, empty; nothing without a linked Discord account.
     pub(super) fn open_join(&mut self) -> Vec<Effect> {
         if self.state.discord_online || self.state.preview {
