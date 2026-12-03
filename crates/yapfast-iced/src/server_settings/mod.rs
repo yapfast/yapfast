@@ -13,6 +13,7 @@
 //! controls are in its module.
 
 mod expressions;
+mod extras;
 mod moderation;
 mod ownership;
 pub(crate) mod people;
@@ -29,8 +30,8 @@ use iced::{
 use yapfast_core::{
     application::{
         Action, AppState, AuditInput, BanInput, EmojiInput, InviteInput, MemberInput,
-        OwnershipInput, RoleInput, ServerSettings, SettingsChoice, SettingsPage, SettingsText,
-        SettingsToggle, SoundInput, StickerInput,
+        OwnershipInput, RoleInput, ServerExtraInput, ServerSettings, SettingsChoice, SettingsPage,
+        SettingsText, SettingsToggle, SoundInput, StickerInput,
     },
     chat::{ServerPicture, SettingsSection},
 };
@@ -61,6 +62,9 @@ pub enum Drop {
     InviteAge,
     InviteUses,
     PauseHours,
+    WebhookChannel,
+    AutoModTrigger,
+    WelcomeChannel,
 }
 
 /// The settings' own state while they're open.
@@ -116,6 +120,8 @@ pub enum Event {
     PickSound,
     ExpressionLocal(expressions::Event),
     Ownership(OwnershipInput),
+    Extra(ServerExtraInput),
+    Copy(String),
 }
 
 fn message(event: Event) -> Message {
@@ -270,6 +276,11 @@ impl Screen {
             Event::PickSound => return pick_sound(),
             Event::ExpressionLocal(event) => return self.expressions_local(event, cx),
             Event::Ownership(input) => Action::Ownership(input),
+            Event::Extra(input) => {
+                self.open = None;
+                Action::ServerExtra(input)
+            }
+            Event::Copy(text) => return iced::clipboard::write(text),
         };
         cx.dispatch(action);
         Task::none()
@@ -386,6 +397,14 @@ impl<'a> View<'a> {
                 SettingsPage::Emoji(page) => (self.emoji_page(core, page, screen), true),
                 SettingsPage::Stickers(page) => (self.stickers_page(core, page), false),
                 SettingsPage::Soundboard(page) => (self.soundboard_page(core, page), false),
+                SettingsPage::Integrations(page) => {
+                    (self.integrations_page(core, page, screen), false)
+                }
+                SettingsPage::AutoMod(page) => (self.automod_page(page, screen), false),
+                SettingsPage::WelcomeScreen(page) => {
+                    (self.welcome_screen_page(core, page, screen), false)
+                }
+                SettingsPage::Template(page) => (self.template_page(page), false),
             };
             fill = fills;
             page = page.push(view);
@@ -471,9 +490,13 @@ impl<'a> View<'a> {
                 SettingsSection::Members | SettingsSection::Roles | SettingsSection::Invites => {
                     "PEOPLE"
                 }
-                SettingsSection::Safety | SettingsSection::AuditLog | SettingsSection::Bans => {
-                    "MODERATION"
-                }
+                SettingsSection::Integrations => "APPS",
+                SettingsSection::Safety
+                | SettingsSection::AutoMod
+                | SettingsSection::AuditLog
+                | SettingsSection::Bans => "MODERATION",
+                SettingsSection::WelcomeScreen => "COMMUNITY",
+                SettingsSection::Template => "SERVER TEMPLATE",
                 _ => "",
             };
             if heading != group {
@@ -530,12 +553,16 @@ fn section_look(section: SettingsSection) -> (&'static str, Icon) {
         SettingsSection::Members => ("Members", Icon::Users),
         SettingsSection::Roles => ("Roles", Icon::Shield),
         SettingsSection::Invites => ("Invites", Icon::Chain),
+        SettingsSection::Integrations => ("Integrations", Icon::Settings),
         SettingsSection::Safety => ("Safety Setup", Icon::Lock),
+        SettingsSection::AutoMod => ("AutoMod", Icon::Shield),
         SettingsSection::AuditLog => ("Audit Log", Icon::History),
         SettingsSection::Bans => ("Bans", Icon::Gavel),
         SettingsSection::Emoji => ("Emoji", Icon::Smile),
         SettingsSection::Stickers => ("Stickers", Icon::StickyNote),
         SettingsSection::Soundboard => ("Soundboard", Icon::Soundboard),
+        SettingsSection::WelcomeScreen => ("Welcome Screen", Icon::Community),
+        SettingsSection::Template => ("Server Template", Icon::Copy),
     }
 }
 

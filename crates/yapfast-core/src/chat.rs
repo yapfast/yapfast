@@ -695,6 +695,8 @@ pub enum Permission {
     /// Administrator, which Discord's client asks before showing its
     /// Server Boosts row.
     Administrator,
+    /// Managing a server's webhooks, which opens Integrations in Server Settings.
+    ManageWebhooks,
 }
 
 /// Which messages notify, in a Discord server or channel.
@@ -3806,6 +3808,12 @@ pub enum DiscordCommand {
     ServerSoundFile {
         path: PathBuf,
     },
+    /// What Integrations, AutoMod, Welcome Screen, or Server Template in Server
+    /// Settings asks of Discord; [`Event::ServerSettingsExtraDone`] follows.
+    ServerSettingsExtra {
+        server: String,
+        action: Box<ServerSettingsExtraAction>,
+    },
 }
 
 /// What Emoji asks of Discord. Each is followed by the server's emoji
@@ -3994,9 +4002,13 @@ pub enum SettingsSection {
     Members,
     Roles,
     Invites,
+    Integrations,
     Safety,
+    AutoMod,
     AuditLog,
     Bans,
+    WelcomeScreen,
+    Template,
 }
 
 /// A picture of a Discord server's.
@@ -4050,6 +4062,127 @@ pub enum ServerSettingsPage {
         sounds: Vec<ServerSound>,
         settings: GuildSettings,
     },
+    Integrations {
+        webhooks: Vec<ServerWebhook>,
+        integrations: Vec<ServerIntegration>,
+    },
+    AutoMod(Vec<ServerAutoModRule>),
+    WelcomeScreen(ServerWelcomeScreen),
+    Template(Option<ServerTemplate>),
+}
+
+/// A webhook listed in Server Settings > Integrations.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerWebhook {
+    pub id: String,
+    /// 1 incoming, 2 channel follower, 3 application.
+    pub kind: u8,
+    pub channel_id: Option<String>,
+    pub name: String,
+    pub token: Option<String>,
+}
+
+/// A connected bot or integration listed in Server Settings > Integrations.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerIntegration {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub enabled: bool,
+    pub account_name: Option<String>,
+}
+
+/// An AutoMod rule listed in Server Settings > AutoMod.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerAutoModRule {
+    pub id: String,
+    pub name: String,
+    pub enabled: bool,
+    /// 1 keyword, 3 spam, 4 keyword preset, 5 mention spam, 6 member profile.
+    pub trigger_type: u8,
+    pub keywords: Vec<String>,
+    pub presets: Vec<u8>,
+    pub mention_limit: Option<u8>,
+    pub actions: Vec<u8>,
+}
+
+/// A server template listed in Server Settings > Server Template.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerTemplate {
+    pub code: String,
+    pub name: String,
+    pub description: String,
+    pub usage_count: u64,
+    pub creator_name: String,
+    pub is_dirty: bool,
+}
+
+/// A channel entry in Server Settings > Welcome Screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerWelcomeChannel {
+    pub channel_id: String,
+    pub description: String,
+    pub emoji_name: Option<String>,
+}
+
+/// A Community server's welcome screen.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServerWelcomeScreen {
+    pub enabled: bool,
+    pub community: bool,
+    pub description: String,
+    pub channels: Vec<ServerWelcomeChannel>,
+}
+
+/// Mutations for Integrations, AutoMod, Welcome Screen, and Server Template.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServerSettingsExtraAction {
+    CreateWebhook {
+        channel_id: String,
+        name: String,
+    },
+    DeleteWebhook {
+        id: String,
+    },
+    CreateAutoModRule {
+        name: String,
+        trigger_type: u8,
+        keywords: Vec<String>,
+        mention_limit: Option<u8>,
+    },
+    ToggleAutoModRule {
+        id: String,
+        enabled: bool,
+    },
+    DeleteAutoModRule {
+        id: String,
+    },
+    SaveWelcomeScreen {
+        enabled: bool,
+        description: String,
+        channels: Vec<ServerWelcomeChannel>,
+    },
+    CreateTemplate {
+        name: String,
+        description: String,
+    },
+    SyncTemplate {
+        code: String,
+    },
+    DeleteTemplate {
+        code: String,
+    },
+}
+
+/// Result of a [`ServerSettingsExtraAction`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServerSettingsExtraOutcome {
+    WebhookCreated(ServerWebhook),
+    WebhookDeleted(String),
+    AutoModSaved(ServerAutoModRule),
+    AutoModDeleted(String),
+    WelcomeSaved(ServerWelcomeScreen),
+    TemplateChanged(Option<ServerTemplate>),
 }
 
 /// A page of a Discord server's audit log, as Discord sends it: its
@@ -4978,6 +5111,11 @@ pub enum Event {
     ServerSettingsSaved {
         server: String,
         result: Result<ServerSettingsPage, String>,
+    },
+    /// Outcome of [`DiscordCommand::ServerSettingsExtra`].
+    ServerSettingsExtraDone {
+        server: String,
+        result: Result<ServerSettingsExtraOutcome, String>,
     },
     /// A role was made or changed elsewhere, or by this account, as
     /// GUILD_ROLE_CREATE and GUILD_ROLE_UPDATE give it, for an open Roles

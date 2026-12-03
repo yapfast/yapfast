@@ -19,6 +19,7 @@ mod bans;
 mod boost;
 mod engagement;
 mod expressions;
+mod extras;
 mod invites;
 mod members;
 mod ownership;
@@ -38,6 +39,9 @@ pub use audit_log::{
 pub use bans::{BANS_BATCH, BANS_PER_PAGE, BanInput, BansPage};
 pub use boost::BoostPage;
 pub use engagement::{AFK_TIMEOUTS, BOOSTED, EngagementPage, SETUP_TIPS, WELCOME, WELCOME_STICKER};
+pub use extras::{
+    AutoModPage, IntegrationsPage, ServerExtraInput, TemplatePage, WelcomeScreenPage,
+};
 pub use expressions::{
     EMOJI_NAME_LIMIT, EmojiInput, EmojiPage, EmojiUpload, ExpressionRules, LEVEL_BOOSTS,
     STICKER_DESCRIPTION_LIMIT, STICKER_NAME_LIMIT, StickerCard, StickerDraft, StickerInput,
@@ -90,8 +94,12 @@ pub enum Page {
     Roles(Box<RolesPage>),
     Invites(Box<InvitesPage>),
     Safety(SafetyPage),
+    AutoMod(Box<AutoModPage>),
     AuditLog(Box<AuditLogPage>),
     Bans(Box<BansPage>),
+    Integrations(Box<IntegrationsPage>),
+    WelcomeScreen(Box<WelcomeScreenPage>),
+    Template(Box<TemplatePage>),
 }
 
 /// A switch of a settings page: one of Engagement's system messages, by
@@ -141,9 +149,13 @@ impl ServerSettings {
             | Page::Soundboard(_)
             | Page::Members(_)
             | Page::Invites(_)
+            | Page::Integrations(_)
             | Page::Safety(_)
+            | Page::AutoMod(_)
             | Page::AuditLog(_)
-            | Page::Bans(_) => None,
+            | Page::Bans(_)
+            | Page::WelcomeScreen(_)
+            | Page::Template(_) => None,
         }
     }
 
@@ -156,9 +168,13 @@ impl ServerSettings {
                 | SettingsSection::Soundboard
                 | SettingsSection::Members
                 | SettingsSection::Invites
+                | SettingsSection::Integrations
                 | SettingsSection::Safety
+                | SettingsSection::AutoMod
                 | SettingsSection::AuditLog
                 | SettingsSection::Bans
+                | SettingsSection::WelcomeScreen
+                | SettingsSection::Template
         )
     }
 
@@ -174,9 +190,13 @@ impl ServerSettings {
             | Page::Soundboard(_)
             | Page::Members(_)
             | Page::Invites(_)
+            | Page::Integrations(_)
             | Page::Safety(_)
+            | Page::AutoMod(_)
             | Page::AuditLog(_)
-            | Page::Bans(_) => None,
+            | Page::Bans(_)
+            | Page::WelcomeScreen(_)
+            | Page::Template(_) => None,
         }
     }
 
@@ -230,15 +250,25 @@ impl Application {
         if self.may(server, Permission::ManageServer) {
             sections.push(SettingsSection::Invites);
         }
+        // Discord's Apps.
+        if self.may(server, Permission::ManageWebhooks)
+            || self.may(server, Permission::ManageServer)
+        {
+            sections.push(SettingsSection::Integrations);
+        }
         // Discord's Moderation.
         if self.may(server, Permission::ManageServer) {
-            sections.push(SettingsSection::Safety);
+            sections.extend([SettingsSection::Safety, SettingsSection::AutoMod]);
         }
         if self.may(server, Permission::ViewAuditLog) {
             sections.push(SettingsSection::AuditLog);
         }
         if self.may(server, Permission::Ban) || self.may(server, Permission::ViewAuditLog) {
             sections.push(SettingsSection::Bans);
+        }
+        // Discord's Community & Server Template.
+        if self.may(server, Permission::ManageServer) {
+            sections.extend([SettingsSection::WelcomeScreen, SettingsSection::Template]);
         }
         sections
     }
@@ -874,9 +904,13 @@ impl Application {
                 | Page::Soundboard(_)
                 | Page::Members(_)
                 | Page::Invites(_)
+                | Page::Integrations(_)
                 | Page::Safety(_)
+                | Page::AutoMod(_)
                 | Page::AuditLog(_)
-                | Page::Bans(_),
+                | Page::Bans(_)
+                | Page::WelcomeScreen(_)
+                | Page::Template(_),
             )
             | None => {}
         }
@@ -963,8 +997,12 @@ impl Application {
                 | Page::Soundboard(_)
                 | Page::Members(_)
                 | Page::Roles(_)
+                | Page::Integrations(_)
+                | Page::AutoMod(_)
                 | Page::AuditLog(_)
-                | Page::Bans(_),
+                | Page::Bans(_)
+                | Page::WelcomeScreen(_)
+                | Page::Template(_),
             )
             | None => {}
         }
@@ -1064,6 +1102,22 @@ impl Page {
             }
             (SettingsSection::Bans, ServerSettingsPage::Bans(bans)) => {
                 Self::Bans(Box::new(BansPage::new(bans)))
+            }
+            (
+                SettingsSection::Integrations,
+                ServerSettingsPage::Integrations {
+                    webhooks,
+                    integrations,
+                },
+            ) => Self::Integrations(Box::new(IntegrationsPage::new(webhooks, integrations))),
+            (SettingsSection::AutoMod, ServerSettingsPage::AutoMod(rules)) => {
+                Self::AutoMod(Box::new(AutoModPage::new(rules)))
+            }
+            (SettingsSection::WelcomeScreen, ServerSettingsPage::WelcomeScreen(screen)) => {
+                Self::WelcomeScreen(Box::new(WelcomeScreenPage::new(screen)))
+            }
+            (SettingsSection::Template, ServerSettingsPage::Template(template)) => {
+                Self::Template(Box::new(TemplatePage::new(template)))
             }
             _ => return None,
         })

@@ -97,18 +97,19 @@ pub use rooms::{MUTE_TIMES, MenuChoice, network_id, network_link};
 pub use scheduled_event::EventDialog;
 pub use server_settings::{
     ADD_MEMBERS_LIMIT, AFK_TIMEOUTS, AUDIT_ACTIONS, AUDIT_PAGE, AddMembers, AuditInput, AuditKind,
-    AuditLine, AuditLogPage, AuditRow, AuditSpan, AuditWords, BANS_BATCH, BANS_PER_PAGE, BOOSTED,
-    BanInput, BansPage, BoostPage, DEFAULT_ROLE_COLOR, DESCRIPTION_LIMIT, DeleteAsk,
-    EMOJI_NAME_LIMIT, EmojiInput, EmojiPage, EmojiUpload, EngagementPage, ExpressionRules,
-    FILTER_ALL, HIGHEST_VERIFICATION, InviteInput, InvitesPage, LEVEL_BOOSTS, MEMBER_PAGE_SIZES,
-    MEMBER_SORTS, MEMBERS_CHUNK, MemberInput, MembersPage, MfaRule, Ownership, OwnershipInput,
-    PAUSE_HOURS, Page as SettingsPage, PermissionGroup, PermissionInfo, PermissionLock,
-    ProfilePage, ROLE_COLORS, ROLE_NAME_LIMIT, ROLE_PERMISSIONS, RoleConfirm, RoleDraft, RoleInput,
-    RoleLock, RoleRules, RoleTab, RolesPage, SETUP_TIPS, SOUND_NAME_LIMIT, SOUNDBOARD_SLOTS,
-    STICKER_DESCRIPTION_LIMIT, STICKER_NAME_LIMIT, SafetyChoice, SafetyPage, SecurityDraft,
-    ServerSettings, SettingsChoice, SettingsText, SettingsToggle, SoundDraft, SoundInput,
-    SoundboardPage, StickerCard, StickerDraft, StickerInput, StickersPage, TransferAsk, WELCOME,
-    WELCOME_STICKER, emoji_name,
+    AuditLine, AuditLogPage, AuditRow, AuditSpan, AuditWords, AutoModPage, BANS_BATCH,
+    BANS_PER_PAGE, BOOSTED, BanInput, BansPage, BoostPage, DEFAULT_ROLE_COLOR, DESCRIPTION_LIMIT,
+    DeleteAsk, EMOJI_NAME_LIMIT, EmojiInput, EmojiPage, EmojiUpload, EngagementPage,
+    ExpressionRules, FILTER_ALL, HIGHEST_VERIFICATION, IntegrationsPage, InviteInput, InvitesPage,
+    LEVEL_BOOSTS, MEMBER_PAGE_SIZES, MEMBER_SORTS, MEMBERS_CHUNK, MemberInput, MembersPage,
+    MfaRule, Ownership, OwnershipInput, PAUSE_HOURS, Page as SettingsPage, PermissionGroup,
+    PermissionInfo, PermissionLock, ProfilePage, ROLE_COLORS, ROLE_NAME_LIMIT, ROLE_PERMISSIONS,
+    RoleConfirm, RoleDraft, RoleInput, RoleLock, RoleRules, RoleTab, RolesPage, SETUP_TIPS,
+    SOUND_NAME_LIMIT, SOUNDBOARD_SLOTS, STICKER_DESCRIPTION_LIMIT, STICKER_NAME_LIMIT,
+    SafetyChoice, SafetyPage, SecurityDraft, ServerExtraInput, ServerSettings, SettingsChoice,
+    SettingsText, SettingsToggle, SoundDraft, SoundInput, SoundboardPage, StickerCard,
+    StickerDraft, StickerInput, StickersPage, TemplatePage, TransferAsk, WELCOME, WELCOME_STICKER,
+    WelcomeScreenPage, emoji_name,
 };
 pub use slash::{CommandDraft, CommandRow, OptionDraft};
 pub use stickers::{
@@ -2493,6 +2494,8 @@ pub enum Action {
     Stickers(StickerInput),
     /// Something done on Soundboard in a server's settings.
     Soundboard(SoundInput),
+    /// Something done on Integrations, AutoMod, Welcome Screen, or Server Template.
+    ServerExtra(ServerExtraInput),
     /// Something done on Members in a server's settings.
     Members(MemberInput),
     /// Something done in Delete Server's or Transfer Ownership's dialog.
@@ -3063,8 +3066,12 @@ fn pictures_on_screen<'a>(
                     | server_settings::Page::Roles(_)
                     | server_settings::Page::Invites(_)
                     | server_settings::Page::Safety(_)
+                    | server_settings::Page::AutoMod(_)
                     | server_settings::Page::AuditLog(_)
-                    | server_settings::Page::Bans(_),
+                    | server_settings::Page::Bans(_)
+                    | server_settings::Page::Integrations(_)
+                    | server_settings::Page::WelcomeScreen(_)
+                    | server_settings::Page::Template(_),
                 )
                 | None => (None, None),
             };
@@ -4363,6 +4370,7 @@ impl Application {
             Action::Emoji(input) => self.emoji_input(input),
             Action::Stickers(input) => self.sticker_input(input),
             Action::Soundboard(input) => self.soundboard_input(input),
+            Action::ServerExtra(input) => self.server_extra_input(input),
             Action::Members(input) => self.member_input(input),
             Action::Ownership(input) => self.ownership_input(input),
             Action::Invites(input) => self.invite_input(input),
@@ -5158,6 +5166,9 @@ impl Application {
             }
             Event::ServerSettingsSaved { server, result } => {
                 self.server_settings_saved(server, result);
+            }
+            Event::ServerSettingsExtraDone { server, result } => {
+                self.server_settings_extra_done(server, result);
             }
             Event::ServerRoleChanged { server, role } => {
                 self.server_role_changed(server, Some(*role), None);

@@ -513,6 +513,193 @@ pub fn parse_roles(roles: &Value) -> Vec<Role> {
     roles
 }
 
+/// A server webhook, as Integrations shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Webhook {
+    pub id: String,
+    /// 1 incoming, 2 channel follower, 3 application.
+    pub kind: u8,
+    pub channel_id: Option<String>,
+    pub name: String,
+    pub token: Option<String>,
+}
+
+/// Parses `GET /guilds/{id}/webhooks` or a single created webhook.
+pub fn parse_webhook(value: &Value) -> Option<Webhook> {
+    Some(Webhook {
+        id: value["id"].as_str()?.to_owned(),
+        kind: value["type"].as_u64().unwrap_or(1) as u8,
+        channel_id: value["channel_id"].as_str().map(str::to_owned),
+        name: value["name"].as_str().unwrap_or("Webhook").to_owned(),
+        token: value["token"].as_str().map(str::to_owned),
+    })
+}
+
+pub fn parse_webhooks(value: &Value) -> Vec<Webhook> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(parse_webhook)
+        .collect()
+}
+
+/// A server integration (bot or connected service), as Integrations shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Integration {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub enabled: bool,
+    pub account_name: Option<String>,
+}
+
+pub fn parse_integrations(value: &Value) -> Vec<Integration> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            Some(Integration {
+                id: item["id"].as_str()?.to_owned(),
+                name: item["application"]["name"]
+                    .as_str()
+                    .or_else(|| item["name"].as_str())
+                    .unwrap_or("Integration")
+                    .to_owned(),
+                kind: item["type"].as_str().unwrap_or("discord").to_owned(),
+                enabled: item["enabled"].as_bool().unwrap_or(true),
+                account_name: item["account"]["name"].as_str().map(str::to_owned),
+            })
+        })
+        .collect()
+}
+
+/// An AutoMod rule, as AutoMod shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AutoModRule {
+    pub id: String,
+    pub name: String,
+    pub enabled: bool,
+    /// 1 keyword, 3 spam, 4 keyword preset, 5 mention spam, 6 member profile.
+    pub trigger_type: u8,
+    pub keywords: Vec<String>,
+    /// 1 profanity, 2 sexual content, 3 slurs.
+    pub presets: Vec<u8>,
+    pub mention_limit: Option<u8>,
+    /// Action types (1 block message, 2 send alert, 3 timeout, 4 block interaction).
+    pub actions: Vec<u8>,
+}
+
+pub fn parse_automod_rule(value: &Value) -> Option<AutoModRule> {
+    let meta = &value["trigger_metadata"];
+    Some(AutoModRule {
+        id: value["id"].as_str()?.to_owned(),
+        name: value["name"].as_str().unwrap_or("Rule").to_owned(),
+        enabled: value["enabled"].as_bool().unwrap_or(false),
+        trigger_type: value["trigger_type"].as_u64().unwrap_or(1) as u8,
+        keywords: meta["keyword_filter"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| Some(v.as_str()?.to_owned()))
+            .collect(),
+        presets: meta["presets"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| Some(v.as_u64()? as u8))
+            .collect(),
+        mention_limit: meta["mention_total_limit"].as_u64().map(|n| n as u8),
+        actions: value["actions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|a| Some(a["type"].as_u64()? as u8))
+            .collect(),
+    })
+}
+
+pub fn parse_automod_rules(value: &Value) -> Vec<AutoModRule> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(parse_automod_rule)
+        .collect()
+}
+
+/// A server template, as Server Template shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuildTemplate {
+    pub code: String,
+    pub name: String,
+    pub description: String,
+    pub usage_count: u64,
+    pub creator_name: String,
+    pub is_dirty: bool,
+}
+
+pub fn parse_template(value: &Value) -> Option<GuildTemplate> {
+    let creator = &value["creator"];
+    let creator_name = creator["global_name"]
+        .as_str()
+        .or_else(|| creator["username"].as_str())
+        .unwrap_or_default()
+        .to_owned();
+    Some(GuildTemplate {
+        code: value["code"].as_str()?.to_owned(),
+        name: value["name"].as_str().unwrap_or_default().to_owned(),
+        description: value["description"].as_str().unwrap_or_default().to_owned(),
+        usage_count: value["usage_count"].as_u64().unwrap_or(0),
+        creator_name,
+        is_dirty: value["is_dirty"].as_bool().unwrap_or(false),
+    })
+}
+
+pub fn parse_templates(value: &Value) -> Vec<GuildTemplate> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(parse_template)
+        .collect()
+}
+
+/// A welcome screen channel entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WelcomeChannel {
+    pub channel_id: String,
+    pub description: String,
+    pub emoji_name: Option<String>,
+}
+
+/// A Community server's welcome screen.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WelcomeScreen {
+    pub description: String,
+    pub channels: Vec<WelcomeChannel>,
+}
+
+pub fn parse_welcome_screen(value: &Value) -> WelcomeScreen {
+    let channels = value["welcome_channels"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            Some(WelcomeChannel {
+                channel_id: item["channel_id"].as_str()?.to_owned(),
+                description: item["description"].as_str().unwrap_or_default().to_owned(),
+                emoji_name: item["emoji_name"].as_str().map(str::to_owned),
+            })
+        })
+        .collect();
+    WelcomeScreen {
+        description: value["description"].as_str().unwrap_or_default().to_owned(),
+        channels,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

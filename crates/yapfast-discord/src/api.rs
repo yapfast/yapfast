@@ -2287,6 +2287,105 @@ impl Api {
         .await
     }
 
+    /// Lists a server's webhooks (`GET /guilds/{id}/webhooks`).
+    pub async fn guild_webhooks(&self, guild: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/webhooks");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Creates an incoming webhook in a channel (`POST /channels/{id}/webhooks`).
+    pub async fn create_webhook(&self, channel: &str, name: &str) -> Result<Value> {
+        let path = format!("/channels/{channel}/webhooks");
+        self.json(with_json(
+            self.request(Method::POST, &path),
+            &json!({ "name": name }),
+        ))
+        .await
+    }
+
+    /// Deletes a webhook (`DELETE /webhooks/{id}`).
+    pub async fn delete_webhook(&self, webhook: &str) -> Result<()> {
+        let path = format!("/webhooks/{webhook}");
+        self.empty(self.request(Method::DELETE, &path)).await
+    }
+
+    /// Lists a server's integrations (`GET /guilds/{id}/integrations`).
+    pub async fn guild_integrations(&self, guild: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/integrations");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Lists a server's AutoMod rules (`GET /guilds/{id}/auto-moderation/rules`).
+    pub async fn automod_rules(&self, guild: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/auto-moderation/rules");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Creates an AutoMod rule (`POST /guilds/{id}/auto-moderation/rules`).
+    pub async fn create_automod_rule(&self, guild: &str, body: &Value) -> Result<Value> {
+        let path = format!("/guilds/{guild}/auto-moderation/rules");
+        self.json(with_json(self.request(Method::POST, &path), body))
+            .await
+    }
+
+    /// Updates an AutoMod rule (`PATCH /guilds/{id}/auto-moderation/rules/{rule}`).
+    pub async fn modify_automod_rule(
+        &self,
+        guild: &str,
+        rule: &str,
+        body: &Value,
+    ) -> Result<Value> {
+        let path = format!("/guilds/{guild}/auto-moderation/rules/{rule}");
+        self.json(with_json(self.request(Method::PATCH, &path), body))
+            .await
+    }
+
+    /// Deletes an AutoMod rule (`DELETE /guilds/{id}/auto-moderation/rules/{rule}`).
+    pub async fn delete_automod_rule(&self, guild: &str, rule: &str) -> Result<()> {
+        let path = format!("/guilds/{guild}/auto-moderation/rules/{rule}");
+        self.empty(self.request(Method::DELETE, &path)).await
+    }
+
+    /// Lists a server's templates (`GET /guilds/{id}/templates`).
+    pub async fn guild_templates(&self, guild: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/templates");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Creates a server template (`POST /guilds/{id}/templates`).
+    pub async fn create_guild_template(&self, guild: &str, body: &Value) -> Result<Value> {
+        let path = format!("/guilds/{guild}/templates");
+        self.json(with_json(self.request(Method::POST, &path), body))
+            .await
+    }
+
+    /// Syncs a server template to the server's current state (`PUT /guilds/{id}/templates/{code}`).
+    pub async fn sync_guild_template(&self, guild: &str, code: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/templates/{code}");
+        self.json(self.request(Method::PUT, &path)).await
+    }
+
+    /// Deletes a server template (`DELETE /guilds/{id}/templates/{code}`).
+    pub async fn delete_guild_template(&self, guild: &str, code: &str) -> Result<()> {
+        let path = format!("/guilds/{guild}/templates/{code}");
+        self.json(self.request(Method::DELETE, &path))
+            .await
+            .map(drop)
+    }
+
+    /// Fetches a Community server's welcome screen (`GET /guilds/{id}/welcome-screen`).
+    pub async fn welcome_screen(&self, guild: &str) -> Result<Value> {
+        let path = format!("/guilds/{guild}/welcome-screen");
+        self.json(self.request(Method::GET, &path)).await
+    }
+
+    /// Updates a Community server's welcome screen (`PATCH /guilds/{id}/welcome-screen`).
+    pub async fn modify_welcome_screen(&self, guild: &str, body: &Value) -> Result<Value> {
+        let path = format!("/guilds/{guild}/welcome-screen");
+        self.json(with_json(self.request(Method::PATCH, &path), body))
+            .await
+    }
+
     /// Changes the region of an active private call.
     pub async fn set_call_region(&self, channel: &str, region: &str) -> Result<()> {
         let path = format!("/channels/{channel}/call");
