@@ -612,6 +612,7 @@ pub struct Voice {
     /// Encoding a shared screen on the GPU; on unless turned off.
     pub gpu_encoding: Option<bool>,
     /// HDR10 capture and presentation on Windows.
+    #[cfg(windows)]
     #[serde(default)]
     pub stream_hdr10: bool,
     /// Shows the local stream preview at the outgoing resolution.
