@@ -30,7 +30,7 @@ mod host;
 pub(crate) mod kept;
 pub(crate) mod memory;
 mod module;
-mod settle;
+pub(crate) mod settle;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

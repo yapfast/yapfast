@@ -72,6 +72,9 @@ impl Options {
 
 /// Runs the helper until the parent goes away.
 pub fn run(options: Options) -> anyhow::Result<()> {
+    // Before any thread allocates: see `tune_allocator`.
+    crate::runtime::settle::tune_allocator();
+
     // First, before a pipe, a subscriber or the runtime starts a thread: a
     // switch left in the environment would let a guest write into the frame
     // stream, and the parent's cleared environment is no help to a helper
