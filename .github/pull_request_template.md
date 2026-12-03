@@ -21,6 +21,10 @@ against fake Discord. Remove unused sections below. -->
 Include tests or workloads, inputs, commands, hardware/OS, profile, and run
 count. Report heap or file costs for caches, retained data, or bundled files. -->
 
+| metric | before | after | delta |
+| ------ | ------ | ----- | ----- |
+| | | | |
+
 ## Dependencies
 
 <!-- Dependency changes require cargo audit and cargo machete results. For new
