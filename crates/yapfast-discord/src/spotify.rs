@@ -41,6 +41,22 @@ const DEALER: &str = "wss://dealer.spotify.com";
 const CONNECTION: &str = "hm://pusher/v1/connections/";
 /// What the cover's address starts with; the activity keeps the rest.
 const IMAGE: &str = "https://i.scdn.co/image/";
+
+/// A cover's image id from the address Spotify's player gives it. Spotify
+/// serves one picture from `i.scdn.co` and from its `*.spotifycdn.com` hosts
+/// (`image-cdn-ak`, `image-cdn-fa`...), and its answers name either; Discord's
+/// client shares the id (`spotify:<id>`) whichever host it came from, and the
+/// picture is always asked of [`IMAGE`], the one host a plugin's cover lists.
+fn cover_id(url: &str) -> Option<&str> {
+    let rest = url.strip_prefix("https://")?;
+    let (host, path) = rest.split_once('/')?;
+    let host = host.to_ascii_lowercase();
+    if host != "i.scdn.co" && !host.ends_with(".spotifycdn.com") {
+        return None;
+    }
+    let id = path.strip_prefix("image/")?.split(['?', '#']).next()?;
+    (!id.is_empty() && id.bytes().all(|byte| byte.is_ascii_alphanumeric())).then_some(id)
+}
 /// Discord's "connection revoked" refusal.
 const REVOKED: u64 = 40012;
 
@@ -838,11 +854,7 @@ impl Player {
         self.ends_in = Some(Duration::from_millis(duration.saturating_sub(position)));
 
         let mut assets = json!({});
-        if let Some(cover) = album["images"][0]["url"]
-            .as_str()
-            .and_then(|url| url.strip_prefix(IMAGE))
-            .filter(|cover| !cover.is_empty())
-        {
+        if let Some(cover) = album["images"][0]["url"].as_str().and_then(cover_id) {
             assets["large_image"] = json!(format!("spotify:{cover}"));
         }
         if !single {
@@ -1311,7 +1323,9 @@ pub(crate) fn now_of(state: &Value, _now_ms: u64) -> Value {
         .and_then(|images| images.first())
         .and_then(|image| image["url"].as_str())
     {
-        now["album_art"] = json!(art);
+        // The one host a plugin's cover is asked of, whichever one Spotify named.
+        now["album_art"] =
+            json!(cover_id(art).map_or_else(|| art.to_owned(), |id| format!("{IMAGE}{id}")));
     }
     if let Some(fields) = now.as_object_mut() {
         fields.retain(|_, value| !value.is_null());
@@ -1420,6 +1434,38 @@ mod control_tests {
         assert_eq!(shared["album_art"], "https://i.scdn.co/image/ab67");
         assert_eq!(now_of_activity(None, 0), json!({"playing": false}));
     }
+
+    /// Spotify names a cover on `i.scdn.co` or on one of its `spotifycdn.com`
+    /// hosts; a plugin's player asks for the picture of `i.scdn.co` only, so
+    /// every song shows its cover whichever host the answer named.
+    #[test]
+    fn a_cover_is_one_picture_whichever_spotify_host_names_it() {
+        for url in [
+            "https://i.scdn.co/image/ab67616d0000b273abc",
+            "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273abc",
+            "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273abc?size=big",
+        ] {
+            let state = json!({"is_playing": true, "progress_ms": 1000,
+                "item": {"name": "Song", "uri": "spotify:track:1", "duration_ms": 3000,
+                    "album": {"name": "Album", "images": [{"url": url}]}}});
+            assert_eq!(
+                now_of(&state, 0)["album_art"],
+                "https://i.scdn.co/image/ab67616d0000b273abc",
+                "{url}"
+            );
+        }
+        // Not Spotify's: left as it was, for the plugin's own host check.
+        let elsewhere =
+            json!({"item": {"album": {"images": [{"url": "https://evil.example/image/x"}]}}});
+        assert_eq!(
+            now_of(&elsewhere, 0)["album_art"],
+            "https://evil.example/image/x"
+        );
+        assert_eq!(cover_id("https://i.scdn.co/image/"), None);
+        assert_eq!(cover_id("https://i.scdn.co.evil.example/image/x"), None);
+        assert_eq!(cover_id("http://i.scdn.co/image/x"), None);
+        assert_eq!(cover_id("https://i.scdn.co/other/x"), None);
+    }
 }
 
 #[cfg(test)]
@@ -1453,6 +1499,25 @@ mod tests {
                 "artists": [{"id": "a1", "name": "One;"}, {"id": "a2", "name": "Two"}, {"id": null, "name": "Local"}],
             },
         })
+    }
+
+    /// A cover Spotify names on its `spotifycdn.com` host is shared as the
+    /// client shares it, `spotify:<image id>`, and reaches a plugin's player
+    /// as the `i.scdn.co` picture that id is.
+    #[test]
+    fn a_cover_on_a_spotifycdn_host_is_shared_and_reaches_plugins() {
+        let mut state = song();
+        state["item"]["album"]["images"] =
+            json!([{"url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273abc"}]);
+        let shared = Player::default().apply("7", &state, 100_000).unwrap();
+        assert_eq!(
+            shared["assets"]["large_image"],
+            "spotify:ab67616d0000b273abc"
+        );
+        assert_eq!(
+            now_of_activity(Some(&shared), 100_000)["album_art"],
+            "https://i.scdn.co/image/ab67616d0000b273abc"
+        );
     }
 
     /// Word for word what Discord's client's `getActivity` puts together,

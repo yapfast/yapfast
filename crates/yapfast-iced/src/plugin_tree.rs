@@ -39,7 +39,8 @@ pub enum Act {
     /// A button or a link was chosen, or a toggle, a select or a slider
     /// settled on a value: `value` says which.
     Set { id: String, value: String },
-    /// A text cell took a keystroke, which its owner keeps until it submits.
+    /// A text cell took a keystroke, which its owner keeps until it submits;
+    /// a number's steppers and its Enter too, as what the field now holds.
     Edit { id: String, value: String },
     /// Something only the window keeps changed: a tab chosen, a section
     /// folded, a drop-down opened (`key` names which, `value` its state).
@@ -2252,10 +2253,13 @@ fn number<'a, M: Clone + 'a>(
         1.0
     };
     let now = value.trim().parse::<f64>().ok();
+    // What the steppers and Enter make is what the field holds from then
+    // on, as typing is (`Act::Edit`): a `Set` keeps no text for the field to
+    // show, so the number stayed as it was until the plugin drew again.
     let stepped = |by: f64| {
         let next = clamp(now.unwrap_or(0.0) + by);
         cell.enabled.then(|| {
-            message(Act::Set {
+            message(Act::Edit {
                 id: id.clone(),
                 value: trim(next),
             })
@@ -2278,7 +2282,7 @@ fn number<'a, M: Clone + 'a>(
         }
     };
     let submitted = now.map(|number| {
-        message(Act::Set {
+        message(Act::Edit {
             id: id.clone(),
             value: trim(clamp(number)),
         })

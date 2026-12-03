@@ -5282,7 +5282,17 @@ impl Application {
             Action::WindowFocused(focused) => {
                 #[cfg(feature = "plugins")]
                 self.plugins_focus(focused);
-                self.window_focused(focused)
+                #[cfg(feature = "plugins")]
+                let revisited = if focused {
+                    self.plugins_catalog_revisit()
+                } else {
+                    Vec::new()
+                };
+                #[cfg(not(feature = "plugins"))]
+                let revisited = Vec::new();
+                let mut effects = self.window_focused(focused);
+                effects.extend(revisited);
+                effects
             }
             Action::ActivityCardsHidden(hidden) => self.set_activity_cards_hidden(hidden),
             Action::SkipCallPrompt(skip) => {

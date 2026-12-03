@@ -149,6 +149,16 @@ carries an address of `plugin-icon://<id>`, the picture store asks for it like a
 other picture, and the application decodes it from the catalog's own bytes at that
 moment.
 
+**A copy that has aged.** An update goes by the commit the registry pins now, not
+the one it pinned when the page opened. *Update* and *Update all* read the
+registry again first when the copy is a minute old or more (once, whatever the
+number of updates pressed meanwhile; the list keeps showing the old copy until
+the new one lands, and if the second read fails the update goes by the old copy
+and says so). A window that comes back to the front with the page open reads a
+copy five minutes old or more again. The registry is a git repository fetched by
+the helper, so there is no web cache in front of it to get around; the entry's
+pin and hash checks are the same ones, against the newer entry.
+
 **Installing.** *Install* on a row fetches the entry's pinned commit through the
 same helper a URL install uses, then compares what came back with the entry: the
 commit and the hash of the module. A repository that changed under its pin is

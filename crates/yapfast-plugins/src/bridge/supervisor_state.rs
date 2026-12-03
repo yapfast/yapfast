@@ -10,18 +10,35 @@ impl Drop for Supervisor {
     }
 }
 
-/// How much memory a process has resident, in bytes.
+/// How much memory a process holds of its own, in bytes: its private
+/// anonymous pages, resident (`RssAnon`) or swapped out (`VmSwap`).
+///
+/// That is the figure `docs/measurements` reports for the helper. `VmRSS` also
+/// counts the pages of the helper's own program and libraries that are mapped
+/// in, 9 to 15 MiB, which the system can drop and read again at any time.
 ///
 /// Linux reports it in `/proc/<pid>/status`; elsewhere this doesn't read it,
 /// and the page says the helper is running without a number.
-pub(super) fn resident_memory(pid: u32) -> Option<u64> {
+pub(super) fn process_memory(pid: u32) -> Option<u64> {
     if !cfg!(target_os = "linux") {
         return None;
     }
     let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
-    let line = status.lines().find(|line| line.starts_with("VmRSS:"))?;
-    let kilobytes: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
-    Some(kilobytes * 1024)
+    own_memory(&status)
+}
+
+/// [`process_memory`] from a `/proc/<pid>/status`: `RssAnon` plus `VmSwap`,
+/// with a kernel that has no swap line counting none.
+fn own_memory(status: &str) -> Option<u64> {
+    let kilobytes = |key: &str| {
+        status
+            .lines()
+            .find_map(|line| line.strip_prefix(key))
+            .and_then(|rest| rest.split_whitespace().next()?.parse::<u64>().ok())
+    };
+    let anonymous = kilobytes("RssAnon:")?;
+    let swapped = kilobytes("VmSwap:").unwrap_or(0);
+    Some((anonymous + swapped) * 1024)
 }
 
 /// Milliseconds since the Unix epoch, which is what a topic event carries.
@@ -571,5 +588,29 @@ impl Bridge {
         let shared = Arc::clone(&self.shared);
         let commands = self.supervisor()?.commands.clone();
         Some(Answerer { commands, shared })
+    }
+}
+
+#[cfg(test)]
+mod own_memory_tests {
+    use super::{own_memory, process_memory};
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_live_process_has_its_memory_read() {
+        let bytes = process_memory(std::process::id()).expect("this process's status");
+        assert!(bytes > 0);
+    }
+
+    #[test]
+    fn the_helpers_memory_is_its_anonymous_pages_and_its_swap() {
+        let status = "Name:\tyapfast-plugins\nVmRSS:\t   21504 kB\nRssAnon:\t   10752 kB\nRssFile:\t   10752 kB\nVmSwap:\t     256 kB\n";
+        assert_eq!(own_memory(status), Some((10752 + 256) * 1024));
+    }
+
+    #[test]
+    fn a_status_without_swap_counts_none() {
+        assert_eq!(own_memory("RssAnon:\t 2048 kB\n"), Some(2048 * 1024));
+        assert_eq!(own_memory("VmRSS:\t 2048 kB\n"), None);
     }
 }

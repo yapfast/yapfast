@@ -170,7 +170,48 @@ it differently: Linux reads `RssAnon` from `/proc/<pid>/status`, and Windows
 owns. `RssAnon` counts resident pages only, while Windows' private usage also
 counts private pages the system has paged out, so a Windows record reads a
 little above the private working set Task Manager shows. Compare plugin records
-only with records from the same OS.
+only with records from the same OS. Settings > Plugins shows the same figure
+for the running helper on Linux, `RssAnon` plus `VmSwap`.
+
+### Ported plugins, from the compile cache and just compiled
+
+The helper alone, driven over its pipe as the parent drives it, with the first
+1 to 30 Rust ports of the ports repository (Message Logger, Spotify Controls,
+Call Timer, Keyboard Sounds, Show Badges In Chat, then the rest by name; 370 to
+700 KiB modules) activated one after another and every host call answered.
+`RssAnon` in MiB, the mean of three runs, release build, Linux on 12 threads.
+"Just compiled" is a fresh compile cache, as after an install or an update of
+a plugin; "from the cache" is every later start.
+
+| Plugins | Just compiled, before | after | From the cache, before | after |
+| --- | --- | --- | --- | --- |
+| 1 | 50.1 | 18.3 | 5.2 | 3.7 |
+| 5 | 69.8 | 28.2 | 20.9 | 10.5 |
+| 10 | 81.4 | 35.5 | 28.6 | 18.3 |
+| 30 | 120.8 | 69.6 | 64.4 | 51.1 |
+
+Before is `feat/plugins` at 942902b88; `VmRSS`, which the page showed then,
+adds about 16 MiB just compiled and 10.6 from the cache, mostly the helper's
+own code. After is three changes. The helper trims glibc's free pages when
+its last compile, instantiation or drop ends (`runtime/settle.rs`): Cranelift's
+compile threads had left about 45 MiB free in their arenas with one plugin. It fixes glibc's mmap
+threshold at 128 KiB, so blocks of a module's size are mapped and unmapped
+instead of left as holes the trim can't reach. And modules carry no
+`.eh_frame` on Linux, which only a native debugger reads.
+
+What stays, per plugin from the cache: 0.96 MiB of machine code, 0.38 MiB of
+the compiled module's tables and data, and about 0.33 MiB for its instance,
+mostly linear memory as the guest touched it.
+Each plugin also keeps a thread, wasmtime's cache worker, because Extism gives
+each plugin a wasmtime `Engine` of its own: 38 threads with 30 plugins. A
+shared `Engine` would need a change to Extism, whose call deadline bumps the
+`Engine`'s epoch and would stop every plugin on it. Compiling on one thread
+instead of wasmtime's pool halves the just-compiled figure for five plugins
+(15.0) but took the activations from 0.8 s to 2.6 s for five and 4.6 s to
+15.2 s for thirty, so the pool stays. Leaving the address map out
+(`generate_address_map`) saves another 4.4 MiB for thirty and takes the wasm
+offsets out of a trap's backtrace, which a stripped port needs to be traced at
+all, so it stays in.
 
 ### A hook's JSON
 

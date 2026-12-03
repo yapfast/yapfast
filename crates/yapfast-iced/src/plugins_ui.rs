@@ -418,11 +418,17 @@ pub struct Looks {
     pub stock: crate::theme::Theme,
     /// `None` while no enabled plugin sets a colour, or none could be kept.
     pub dressed: Option<crate::theme::Theme>,
+    /// The theme the window was last given to draw with, as it was given:
+    /// the window then touches the copy it draws with (a resize's glass,
+    /// reduced motion, a running accent), so that copy is not what a later
+    /// call is told apart from.
+    pub put: Option<crate::theme::Theme>,
 }
 
 impl Looks {
     pub fn new(stock: crate::theme::Theme) -> Self {
         Self {
+            put: Some(stock.clone()),
             stock,
             dressed: None,
         }

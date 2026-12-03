@@ -1198,6 +1198,18 @@ impl App {
             .see_through
             .with_theme(self.themes.window(&theme.id));
         let theme = theme.see_through(see.clear());
+        // The same theme again changes nothing. It is told from the one put
+        // last, not from the one drawn with, which the window has touched
+        // since (settle's reduced motion and refreshed metrics, the accent's
+        // steps): put after every message, that laid every row out again.
+        #[cfg(feature = "plugins")]
+        {
+            if self.looks.put.as_ref() == Some(&theme) {
+                return;
+            }
+            self.looks.put = Some(theme.clone());
+        }
+        #[cfg(not(feature = "plugins"))]
         if theme == self.theme {
             return;
         }

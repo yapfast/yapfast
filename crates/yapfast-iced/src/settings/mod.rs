@@ -829,9 +829,10 @@ impl<'a> Page<'a> {
         // The bar a pick mode puts at the page's foot stays as the list
         // scrolls under it.
         #[cfg(feature = "plugins")]
-        let content: Element<'a, Message> = match self.plugin_select_bar() {
-            Some(bar) => iced::widget::stack![content, bar].into(),
-            None => content.into(),
+        let content: Element<'a, Message> = {
+            let mut layers = vec![content.into()];
+            layers.extend(self.plugin_select_bar());
+            iced::widget::Stack::with_children(layers).into()
         };
         // As Slint: the sections lie on the sidebar's paint unless the
         // settings are glass.
@@ -882,9 +883,9 @@ impl<'a> Page<'a> {
                 crate::app::settings(Event::Marketplace(theme_marketplace::Event::CancelReview)),
             ));
         }
-        if layers.len() == 1 {
-            return layers.pop().expect("one layer");
-        }
+        // Always a stack, even of one: the page's place (its scroll offset)
+        // lives in the widget tree, and a dialog opening or closing must not
+        // change the shape that holds it.
         iced::widget::Stack::with_children(layers).into()
     }
 

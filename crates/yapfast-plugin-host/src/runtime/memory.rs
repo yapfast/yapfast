@@ -99,6 +99,13 @@ pub fn config() -> wasmtime::Config {
     // wasmtime maps a module's data copy-on-write only into memories it made
     // itself; with these it copies the data in instead.
     config.memory_init_cow(false);
+    // `.eh_frame` is for a native debugger or profiler walking through guest
+    // frames; wasmtime's own traps and backtraces don't read it. It is a tenth
+    // on top of the code (153 KiB for Message Logger's 1.5 MiB), held for as
+    // long as the module is: 30 plugins read from the compile cache held
+    // 51.0 MiB of `RssAnon` without it against 54.2. Windows requires it.
+    #[cfg(target_os = "linux")]
+    config.native_unwind_info(false);
     config
 }
 

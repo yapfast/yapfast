@@ -43,7 +43,7 @@ impl Bridge {
         }
         match self.shared.helper_pid() {
             Some(pid) => HelperState::Running {
-                memory: resident_memory(pid),
+                memory: process_memory(pid),
             },
             None => HelperState::Stopped,
         }
