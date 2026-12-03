@@ -394,6 +394,8 @@ pub enum PluginEvent {
     /// Advanced's switch for installing what asks for nothing risky without a
     /// review.
     SetSkipReview(bool),
+    /// Advanced's switch for turning a plugin on once it is installed.
+    SetTurnOnInstalled(bool),
     /// Opens the system picker for a plugin's `.wasm` file.
     ChooseWasm,
     /// Opens the system picker for a local plugin repository.
@@ -776,6 +778,9 @@ impl Settings {
                     cx.plugin_request(if open { Request::Open } else { Request::Close });
                     if open {
                         cx.plugin_request(Request::SkipReview(cx.layout.plugin_skip_review));
+                        cx.plugin_request(Request::TurnOnInstalled(
+                            cx.layout.plugin_turn_on_installed,
+                        ));
                     } else {
                         self.plugins.leave_picking();
                     }
@@ -1041,6 +1046,11 @@ impl Settings {
                         });
                     }
                     self.plugins.leave_picking();
+                }
+                PluginEvent::SetTurnOnInstalled(on) => {
+                    cx.layout.plugin_turn_on_installed = on;
+                    cx.keep("plugin_turn_on_installed", on);
+                    cx.plugin_request(Request::TurnOnInstalled(on));
                 }
                 PluginEvent::SetSkipReview(on) => {
                     cx.layout.plugin_skip_review = on;
@@ -2442,20 +2452,36 @@ impl<'a> Page<'a> {
             section(
                 theme,
                 "INSTALLING",
-                [form::switch(
-                    "Skip the review for plugins that ask for nothing risky",
-                    self.cx.layout.plugin_skip_review,
-                    Some(plugin_message(PluginEvent::SetSkipReview(
-                        !self.cx.layout.plugin_skip_review,
-                    ))),
-                )
-                .description(
-                    "A marketplace plugin that can't read your messages, send, reach the \
+                [
+                    form::switch(
+                        "Skip the review for plugins that ask for nothing risky",
+                        self.cx.layout.plugin_skip_review,
+                        Some(plugin_message(PluginEvent::SetSkipReview(
+                            !self.cx.layout.plugin_skip_review,
+                        ))),
+                    )
+                    .description(
+                        "A marketplace plugin that can't read your messages, send, reach the \
                      network, touch your files or ask for a powerful permission installs on \
                      the click, with a note that it did. Anything else is still reviewed \
                      first, and so is every update that asks for more.",
-                )
-                .view(look)],
+                    )
+                    .view(look),
+                    form::switch(
+                        "Turn plugins on when installed",
+                        self.cx.layout.plugin_turn_on_installed,
+                        Some(plugin_message(PluginEvent::SetTurnOnInstalled(
+                            !self.cx.layout.plugin_turn_on_installed,
+                        ))),
+                    )
+                    .description(
+                        "A plugin installed from the marketplace or a web address starts \
+                         running as soon as it is installed. The review comes first as \
+                         always, and each permission still asks the first time it is used. \
+                         An update never turns a plugin on.",
+                    )
+                    .view(look),
+                ],
             ),
             section(
                 theme,

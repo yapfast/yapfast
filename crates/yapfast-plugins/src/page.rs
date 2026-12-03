@@ -616,6 +616,10 @@ pub enum Request {
     /// without its review (Advanced). Sent when the page opens and when the
     /// switch moves; a review that shows anything risky is never skipped.
     SkipReview(bool),
+    /// Whether a plugin installed from the marketplace or a URL turns on once
+    /// it is written (Advanced). Sent when the page opens and when the switch
+    /// moves; the review still comes first, and an update never turns on.
+    TurnOnInstalled(bool),
     /// Update these installed plugins, as Update all does for every one.
     UpdateMany {
         plugins: Vec<String>,
@@ -1611,7 +1615,10 @@ impl Source for Fixture {
                 });
             }
             Request::Cancel => self.view.find = Find::Idle,
-            Request::Write | Request::EndBulk | Request::SkipReview(_) => {}
+            Request::Write
+            | Request::EndBulk
+            | Request::SkipReview(_)
+            | Request::TurnOnInstalled(_) => {}
             Request::InstallMany { plugins, turn_on } => {
                 for id in plugins {
                     let Some(listing) = self.listings.iter().find(|listing| listing.id == id)

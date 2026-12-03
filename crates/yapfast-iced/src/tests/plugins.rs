@@ -1518,6 +1518,10 @@ mod r21;
 #[path = "plugins_keys.rs"]
 mod keys;
 
+// A plugin's number field: its steppers and its range.
+#[path = "plugins_number.rs"]
+mod number;
+
 // The panes plugins move (`ui.open_beside`'s split, `ui.fold_panes`).
 #[path = "plugins_panes.rs"]
 mod panes;
@@ -2428,6 +2432,197 @@ fn installing_keeps_the_tab_and_the_place() {
     );
     assert!(app.client.app.plugins_page().plugin(PLUGIN).is_some());
     assert!(present(&app, "30 plugins"));
+}
+
+/// Settings' page as a window keeps it between frames: the scrollable's
+/// place lives in the widget tree, so a test that wants to know where the
+/// page is carries the tree's cache from one view to the next, as iced does.
+struct Frames {
+    cache: iced_runtime::user_interface::Cache,
+    renderer: iced::Renderer,
+}
+
+impl Frames {
+    fn new() -> Self {
+        use iced::advanced::renderer::Headless;
+        let renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+            iced::Font::DEFAULT,
+            iced::Pixels(16.0),
+            None,
+        ))
+        .expect("a headless renderer");
+        Frames {
+            cache: iced_runtime::user_interface::Cache::default(),
+            renderer,
+        }
+    }
+
+    /// Draws the app's view on the kept tree, runs `act` on it, and keeps the
+    /// tree for the next one.
+    fn show<T>(
+        &mut self,
+        app: &App,
+        act: impl FnOnce(
+            &mut iced_runtime::UserInterface<'_, crate::app::Message, iced::Theme, iced::Renderer>,
+            &iced::Renderer,
+        ) -> T,
+    ) -> T {
+        let cache = std::mem::take(&mut self.cache);
+        let mut ui = iced_runtime::UserInterface::build(
+            app.view(),
+            app.shell.frame,
+            cache,
+            &mut self.renderer,
+        );
+        let mut messages = Vec::new();
+        let _ = ui.update(
+            &[iced::Event::Window(iced::window::Event::RedrawRequested(
+                std::time::Instant::now(),
+            ))],
+            iced::mouse::Cursor::Unavailable,
+            &mut self.renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut messages,
+        );
+        let out = act(&mut ui, &self.renderer);
+        self.cache = ui.into_cache();
+        out
+    }
+
+    /// Scrolls Settings' page to `y` pixels from its top.
+    fn scroll_page(&mut self, app: &App, y: f32) {
+        self.show(app, |ui, renderer| {
+            let mut op = iced::advanced::widget::operation::scrollable::scroll_to::<()>(
+                iced::widget::Id::new(crate::settings::PAGE),
+                iced::widget::scrollable::AbsoluteOffset {
+                    x: None,
+                    y: Some(y),
+                },
+            );
+            ui.operate(renderer, &mut op);
+        });
+    }
+
+    /// How far Settings' page is scrolled from its top.
+    fn page_offset(&mut self, app: &App) -> f32 {
+        struct Offset(f32);
+        impl iced::advanced::widget::Operation for Offset {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+            fn scrollable(
+                &mut self,
+                id: Option<&iced::widget::Id>,
+                _bounds: iced::Rectangle,
+                _content_bounds: iced::Rectangle,
+                translation: iced::Vector,
+                _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+            ) {
+                if id == Some(&iced::widget::Id::new(crate::settings::PAGE)) {
+                    self.0 = translation.y;
+                }
+            }
+        }
+        self.show(app, |ui, renderer| {
+            let mut op = Offset(-1.0);
+            ui.operate(renderer, &mut op);
+            op.0
+        })
+    }
+}
+
+/// The marketplace stays where it was scrolled to as a plugin is installed.
+#[test]
+fn installing_keeps_the_marketplace_scrolled() {
+    use crate::settings::{Event, PluginEvent};
+    use yapfast_core::plugins::page::Progress;
+
+    let (mut app, _data) = super::preview();
+    let source = folder_plugin();
+    let fetched = yapfast_core::plugins::installing::from_folder(source.path()).expect("a plugin");
+    let mut review = fetched.review();
+    review.id = "org.example.sample-20".into();
+    let _ = app.update(crate::app::settings(Event::Open(
+        crate::settings::Section::Plugins,
+    )));
+    let _ = app.update(crate::app::settings(Event::Plugin(PluginEvent::Tab(
+        crate::settings::PluginTab::Marketplace,
+    ))));
+    marketplace_of(&mut app, 30);
+    let mut frames = Frames::new();
+    frames.scroll_page(&app, 700.0);
+    let before = frames.page_offset(&app);
+    assert!(before > 600.0, "the page scrolled: {before}");
+    // The review opens over the page.
+    app.client.app.plugin_page.find = yapfast_core::plugins::page::Find::Review(Box::new(review));
+    if let Some(settings) = app.win.settings.get() {
+        settings.plugins.forget();
+    }
+    assert_eq!(frames.page_offset(&app), before, "reviewing");
+    app.client.app.plugin_page.fetched = Some(fetched);
+    app.client
+        .app
+        .plugin_page
+        .progress
+        .insert("org.example.sample-20".into(), Progress::Waiting);
+    assert_eq!(frames.page_offset(&app), before, "waiting");
+    let go = |app: &mut App, event| app.update(crate::app::settings(Event::Plugin(event)));
+    let _ = go(&mut app, PluginEvent::Confirm);
+    assert_eq!(frames.page_offset(&app), before, "installing");
+    let _ = go(&mut app, PluginEvent::Write);
+    assert_eq!(frames.page_offset(&app), before, "installed");
+    // The bar at the foot of a selection comes and goes the same way.
+    let _ = go(&mut app, PluginEvent::Select(true));
+    let _ = go(&mut app, PluginEvent::Pick("org.example.sample-21".into()));
+    assert_eq!(frames.page_offset(&app), before, "a selection's bar");
+    let _ = go(&mut app, PluginEvent::Select(false));
+    assert_eq!(frames.page_offset(&app), before, "the selection done");
+}
+
+/// Advanced's "Turn plugins on when installed": the review is said yes to as
+/// always, and the plugin is on afterwards with the switch on, off without it.
+#[test]
+fn a_plugin_installed_turns_on_only_when_the_switch_says_so() {
+    use crate::settings::{Event, PluginEvent};
+    use yapfast_core::plugins::page::Progress;
+
+    for on in [false, true] {
+        let (mut app, data) = super::preview();
+        assert!(!app.layout.plugin_turn_on_installed, "off until turned on");
+        let source = folder_plugin();
+        let fetched =
+            yapfast_core::plugins::installing::from_folder(source.path()).expect("a plugin");
+        let mut review = fetched.review();
+        review.id = "org.example.sample-3".into();
+        reviewing(&mut app, review);
+        let go = |app: &mut App, event| app.update(crate::app::settings(Event::Plugin(event)));
+        let _ = go(&mut app, PluginEvent::SetTurnOnInstalled(on));
+        assert_eq!(app.client.app.plugin_page.turn_on_installed, on);
+        crate::layout::flush(data.path());
+        assert_eq!(
+            super::start(&data, true).layout.plugin_turn_on_installed,
+            on,
+            "kept for the next start"
+        );
+        app.client.app.plugin_page.fetched = Some(fetched);
+        app.client
+            .app
+            .plugin_page
+            .progress
+            .insert("org.example.sample-3".into(), Progress::Waiting);
+        assert!(
+            app.client.app.plugins_page().plugin(PLUGIN).is_none(),
+            "nothing is installed before the review is said yes to"
+        );
+        let _ = go(&mut app, PluginEvent::Confirm);
+        let _ = go(&mut app, PluginEvent::Write);
+        let page = app.client.app.plugins_page();
+        let installed = page.plugin(PLUGIN).expect("installed");
+        assert_eq!(installed.enabled, on, "switch {on}: turned on afterwards");
+    }
 }
 
 /// Pick mode: Select shows a box on each plugin that can be ticked, a click

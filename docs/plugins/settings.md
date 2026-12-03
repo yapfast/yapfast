@@ -69,7 +69,11 @@ It has four tabs at the top:
   for no powerful permission, no host and nothing that reads or sends messages,
   reads or saves files or shares what is yours (`Review::risky`; it can keep its
   own data, change the look, play sounds, notify) installs on the click. Updates,
-  and everything from a URL, are always reviewed. These controls don't appear below the other tabs.
+  and everything from a URL, are always reviewed. **Turn plugins on when
+  installed** (off; `plugin_turn_on_installed`): a plugin installed from the
+  marketplace or a URL starts running once it is written, after the review it
+  always shows (a dangerous permission still needs its tick, and each permission
+  still asks the first time it is used); an update never turns a plugin on. These controls don't appear below the other tabs.
 
 Install, from either the marketplace or a URL, first shows the review, a
 dialog over Settings (the Themes marketplace's review is one too): the

@@ -130,6 +130,10 @@ pub struct Layout {
     /// A marketplace plugin that asks for nothing risky installs without its
     /// review (Settings → Plugins → Advanced); reviewed first until turned on.
     pub plugin_skip_review: bool,
+    /// A plugin installed from the marketplace or a URL turns on once it is
+    /// written, after the review it always shows (Settings → Plugins →
+    /// Advanced); left off until turned on.
+    pub plugin_turn_on_installed: bool,
     /// How many plugins' rows a menu shows before the rest fold under More
     /// from plugins (`menus::PLUGIN_ROWS` when nothing's chosen, 0 for all),
     /// and the rows pinned to show whatever the count, by plugin and words
