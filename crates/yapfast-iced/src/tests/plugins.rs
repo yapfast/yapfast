@@ -2582,6 +2582,49 @@ fn installing_keeps_the_marketplace_scrolled() {
     assert_eq!(frames.page_offset(&app), before, "the selection done");
 }
 
+/// Advanced's "Turn plugins on when installed": the review is said yes to as
+/// always, and the plugin is on afterwards with the switch on, off without it.
+#[test]
+fn a_plugin_installed_turns_on_only_when_the_switch_says_so() {
+    use crate::settings::{Event, PluginEvent};
+    use yapfast_core::plugins::page::Progress;
+
+    for on in [false, true] {
+        let (mut app, data) = super::preview();
+        assert!(!app.layout.plugin_turn_on_installed, "off until turned on");
+        let source = folder_plugin();
+        let fetched =
+            yapfast_core::plugins::installing::from_folder(source.path()).expect("a plugin");
+        let mut review = fetched.review();
+        review.id = "org.example.sample-3".into();
+        reviewing(&mut app, review);
+        let go = |app: &mut App, event| app.update(crate::app::settings(Event::Plugin(event)));
+        let _ = go(&mut app, PluginEvent::SetTurnOnInstalled(on));
+        assert_eq!(app.client.app.plugin_page.turn_on_installed, on);
+        crate::layout::flush(data.path());
+        assert_eq!(
+            super::start(&data, true).layout.plugin_turn_on_installed,
+            on,
+            "kept for the next start"
+        );
+        app.client.app.plugin_page.fetched = Some(fetched);
+        app.client
+            .app
+            .plugin_page
+            .progress
+            .insert("org.example.sample-3".into(), Progress::Waiting);
+        assert!(
+            app.client.app.plugins_page().plugin(PLUGIN).is_none(),
+            "nothing is installed before the review is said yes to"
+        );
+        let _ = go(&mut app, PluginEvent::Confirm);
+        let _ = go(&mut app, PluginEvent::Write);
+        let page = app.client.app.plugins_page();
+        let installed = page.plugin(PLUGIN).expect("installed");
+        assert_eq!(installed.enabled, on, "switch {on}: turned on afterwards");
+    }
+}
+
 /// Pick mode: Select shows a box on each plugin that can be ticked, a click
 /// with Shift held ticks the range, Select all shown ticks what the search and
 /// tags leave, and the bar at the foot counts them and opens the review of

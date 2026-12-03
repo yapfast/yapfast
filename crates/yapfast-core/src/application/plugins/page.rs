@@ -49,6 +49,9 @@ pub struct PageState {
     /// A marketplace plugin that asks for nothing risky installs without a
     /// review (Advanced's switch).
     pub skip_review: bool,
+    /// A plugin installed from the marketplace or a URL turns on once it is
+    /// written (Advanced's switch); an update never does.
+    pub turn_on_installed: bool,
     /// The review that is open was said yes to, and is written by
     /// [`Request::Write`].
     pub confirmed: bool,
@@ -228,6 +231,10 @@ impl Application {
                 self.plugin_page.skip_review = skip;
                 Vec::new()
             }
+            Request::TurnOnInstalled(on) => {
+                self.plugin_page.turn_on_installed = on;
+                Vec::new()
+            }
             Request::Find { url } => {
                 self.plugins_find(url, None);
                 vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
@@ -254,9 +261,10 @@ impl Application {
                 if !std::mem::take(&mut self.plugin_page.confirmed) {
                     return Vec::new();
                 }
-                self.plugins_install();
+                let mut effects = self.plugins_install();
                 self.plugins_promote_review();
-                vec![AppEffect::Plugin(crate::application::plugins::Effect::Page)]
+                effects.push(AppEffect::Plugin(crate::application::plugins::Effect::Page));
+                effects
             }
             Request::Cancel => {
                 self.plugin_page.updating.clear();
@@ -717,6 +725,12 @@ impl Application {
         if let Some(run) = self.plugin_page.bulk.as_mut() {
             run.state(id, BulkState::Installing);
         }
+        // A plugin new to this computer, as an update replaces one already here.
+        let new_here = !self
+            .plugins_page()
+            .installed
+            .iter()
+            .any(|installed| installed.id == id);
         let Some(plugins) = self.state.plugins.as_mut() else {
             let why = self.plugins_unavailable("it can't be installed");
             self.plugin_page
@@ -737,7 +751,7 @@ impl Application {
                         run.state(id, BulkState::Installed);
                         run.turn_on
                     }
-                    _ => false,
+                    _ => self.plugin_page.turn_on_installed && new_here,
                 };
                 if turn_on && let Ok(plugin) = PluginId::parse(id) {
                     effects.extend(self.dispatch(AppAction::Plugin(PluginAction::SetEnabled {
@@ -1081,17 +1095,18 @@ impl Application {
     /// Writes what the review showed into the store, which is what Install
     /// means. The page then lists it, and nothing is running until it is
     /// enabled.
-    fn plugins_install(&mut self) {
+    fn plugins_install(&mut self) -> Vec<AppEffect> {
         let Some(fetched) = self.plugin_page.fetched.clone() else {
-            return;
+            return Vec::new();
         };
         let id = fetched.review().id;
-        // Nothing turns on from a single install: its row offers the switch.
+        // Turns on afterwards only when Advanced's switch says so: otherwise
+        // its row offers the switch.
         let mut effects = Vec::new();
         if self.plugins_install_fetched(&fetched, &id, &mut effects) {
             self.plugin_page.find = Find::Idle;
             self.plugin_page.fetched = None;
-            return;
+            return effects;
         }
         let why = match self.plugin_page.progress.get(&id) {
             Some(Progress::Failed(why)) => why.clone(),
@@ -1101,6 +1116,7 @@ impl Application {
             url: fetched.source,
             error: FetchError::Unreachable(why),
         };
+        effects
     }
 
     /// A selection's installs: those already installed or no longer listed
