@@ -73,6 +73,29 @@ The call's views and what they do are in `call/`.
   its tile goes (they leave, the stream or the share ends), and with the
   call. With every tile out the stage says All Participants Are Popped
   Out. A pop-out's frames are made at its size.
+- Game Overlay, on Windows, as Discord's voice widget over a game
+  (`call/overlay.rs`): while in a call, playing a game (as Game Activity
+  detects it) with Yapfast's window not in front, the people in the call
+  show in a corner of the screen, each by their avatar, ringed green while
+  they speak, then their name with a red muted or deafened mark on a dark
+  chip. It doesn't touch the game: it's a window of its own, 320 by 480,
+  see-through (its theme, `overlay::theme`, gives it a clear ground), kept
+  over every other window, which the pointer passes through and which
+  never takes the focus and isn't in the taskbar or Alt+Tab
+  (`Desktop::float_overlay`: `WS_EX_NOACTIVATE`, `WS_EX_TOOLWINDOW`,
+  `WS_EX_LAYERED` and `WS_EX_TRANSPARENT` with its layer set opaque, which
+  winit's own passthrough doesn't set, so nothing drawn would show; shown
+  with `SW_SHOWNOACTIVATE`). So it shows over games in a window or
+  borderless, not in exclusive full screen, where Discord draws into the
+  game itself. It's made hidden as the call starts, put in its corner of
+  the screen it opened on once that screen's size is known, then shown,
+  and it closes with the call or when the setting goes off; while there's
+  no game, or Yapfast is in front, it draws nothing. Settings → Game
+  Overlay has Discord's choices: the switch (on until turned off), the
+  corner (top left first), Large or Small avatars (32 or 24 px), Display
+  Names (Always, Only while speaking, Never) and Display Users (Always,
+  Only while speaking), kept in `layout.json` (`overlay`,
+  `overlay_corner`, `overlay_small`, `overlay_names`, `overlay_users`).
 - Participants whose speaking permission Discord denies show a red blocked
   microphone. The local microphone control shows the restriction in both
   the account panel and the call stage.
