@@ -203,7 +203,7 @@ Right-clicking a DM offers, besides Profile and copying, these:
 - Group DM owner actions: in a group DM owned by this account, right-clicking
   another member offers **Remove From Group** (`DELETE
   /channels/{id}/recipients/{user}`) and **Transfer Ownership** (`PATCH
-  /channels/{id}` with `owner_id`), each with a confirmation dialog. On
+  /channels/{id}` with `owner`), each with a confirmation dialog. On
   `CHANNEL_UPDATE`, Yapfast preserves the known recipient list rather than
   replacing it from the update payload, because Discord builds `recipients`
   from the acting user's view and omits whoever triggered the edit or

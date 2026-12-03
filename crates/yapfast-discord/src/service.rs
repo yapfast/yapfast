@@ -1818,7 +1818,7 @@ impl Discord {
     /// Transfers ownership of a group DM to `owner`.
     pub async fn transfer_group_ownership(&self, channel: &str, owner: &str) -> Result<()> {
         self.api
-            .edit_channel(channel, &serde_json::json!({ "owner_id": owner }))
+            .edit_channel(channel, &serde_json::json!({ "owner": owner }))
             .await
     }
 

@@ -7648,11 +7648,11 @@ async function api(req: Request, path: string, origin: string): Promise<Response
     const id = m[1]!;
     const channel = privates.get(id)!;
     const body: any = await req.json().catch(() => ({}));
-    if ("owner_id" in body) {
+    if ("owner" in body) {
       if ((channel.owner ?? channel.recipients[0]?.id) !== ALICE) {
         return json({ message: "Missing Permissions", code: 50013 }, 403);
       }
-      const next = String(body.owner_id);
+      const next = String(body.owner);
       if (!channel.recipients.some((user) => user.id === next)) {
         return json({ message: "Invalid Form Body", code: 50035 }, 400);
       }
