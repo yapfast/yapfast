@@ -205,6 +205,72 @@ pub fn discord_link(link: &str) -> Option<String> {
     yapfast_discord::link::parse_written(link).map(|(_, link)| link)
 }
 
+/// Unique Discord invite codes found in `body` (at most 5, in order), skipping
+/// code blocks, inline code spans, and angle-bracket-suppressed links (`<...>`).
+pub fn invite_codes(body: &str) -> Vec<String> {
+    #[cfg(not(feature = "discord"))]
+    {
+        let _ = body;
+        Vec::new()
+    }
+    #[cfg(feature = "discord")]
+    {
+        if !body.contains("discord.gg") && !body.contains("/invite/") {
+            return Vec::new();
+        }
+        let mut codes = Vec::new();
+        let bytes = body.as_bytes();
+        let mut i = 0;
+        let mut in_fence = false;
+        let mut in_code = false;
+        while i < bytes.len() && codes.len() < 5 {
+            if bytes[i..].starts_with(b"```") {
+                in_fence = !in_fence;
+                i += 3;
+                continue;
+            }
+            if !in_fence && bytes[i] == b'`' {
+                in_code = !in_code;
+                i += 1;
+                continue;
+            }
+            if in_fence || in_code {
+                i += 1;
+                continue;
+            }
+            if bytes[i].is_ascii_whitespace() {
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            let raw = &body[start..i];
+            // `<https://discord.gg/abc>` suppresses embeds in Discord.
+            if raw.starts_with('<') && raw.ends_with('>') {
+                continue;
+            }
+            // Extract URL from Markdown `[label](url)` if present.
+            let candidate = raw
+                .find("](")
+                .map(|at| &raw[at + 2..])
+                .unwrap_or(raw)
+                .trim_matches(|c: char| matches!(c, '(' | ')' | '[' | ']' | '{' | '}' | ',' | '.' | ';' | '!' | '?' | '\'' | '"'));
+            if candidate.starts_with('<') && candidate.ends_with('>') {
+                continue;
+            }
+            if let Some((DiscordRoute::Invite { code }, _)) =
+                yapfast_discord::link::parse_written(candidate)
+                && !codes.contains(&code)
+            {
+                codes.push(code);
+            }
+        }
+        codes
+    }
+}
+
 /// The Discord server a server id names, as [`server_id`] makes it.
 pub fn parse_server(id: &str) -> Option<&str> {
     id.strip_prefix(PREFIX).filter(|guild| !guild.contains(':'))
