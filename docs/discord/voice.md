@@ -206,25 +206,6 @@ It's underlined with a pointer while hovered, and takes the keyboard's focus
 as the dock's buttons do, underlined while focused, Enter or Space following
 it. The status and the signal icon open the connection details instead.
 
-## Who's in the call
-
-The dock lists who else is in the call under its status, so they can be seen
-from anywhere in the app: up to eight rows, each with the person's picture
-(ringed while they speak), their name (bold while they speak) and their mic
-and headphone marks (red when the server set them), faint while their
-connection is gone, then "and N more". A click opens their profile and a
-right click their voice menu, as from their tile. This account isn't listed,
-and alone in the call there is no list.
-
-The list is Yapfast's own, always shown. Discord's voice panel has only an
-opt-in row of faces (from its client's code): "Show Voice Users" in the menu
-on the panel's channel line turns it on, saved in the synced setting
-`debug.rtcPanelShowVoiceStates`, off by default. That row is one line of
-24 px avatars without names, each with a speaking ring, one status icon and
-a tooltip with the name and status; it fits as many as the width allows,
-with a "Show All Users" button for the rest, and leaves out the current user
-as Yapfast does.
-
 ## Connection details
 
 As in Discord's voice panel, the dock's status has a signal icon graded by
