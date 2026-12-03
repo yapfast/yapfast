@@ -2383,6 +2383,7 @@ pub enum Action {
     /// captcha Discord asked for again; or close it.
     OpenJoinServer,
     FindInvite(String),
+    EditInvite(String),
     OpenInviteLink(String),
     JoinServer,
     OpenJoinCaptcha,
@@ -4256,6 +4257,7 @@ impl Application {
             Action::InviteToServer { user, server } => self.invite_to_server(user, server),
             Action::OpenJoinServer => self.open_join(),
             Action::FindInvite(typed) => self.find_invite(typed),
+            Action::EditInvite(typed) => self.edit_invite(&typed),
             Action::OpenInviteLink(code) => self.open_invite_link(code),
             Action::JoinServer => self.join_server(),
             Action::OpenJoinCaptcha => self.open_join_captcha(),
