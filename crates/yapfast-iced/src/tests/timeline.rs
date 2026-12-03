@@ -2256,3 +2256,27 @@ fn a_nitro_avatar_plays_while_any_message_of_its_group_is_pointed_at() {
     )));
     assert!(!wanted(&app) && !plays(&app), "still again once it's left");
 }
+
+/// A grouped message's hover bar floats over its own line: it steps aside
+/// while a drag selects, so that line can be selected and seen, and comes
+/// back when the button is let go.
+#[test]
+fn the_hover_bar_goes_while_a_drag_selects() {
+    let (mut app, _folder) = preview();
+    let index = app.timeline.messages.len() - 1;
+    let item: std::sync::Arc<str> = app.timeline.messages[index].item.as_str().into();
+    let bar =
+        |app: &crate::app::App| crate::message::hover_bar::hover_bar(app.ctx(), index).is_some();
+    assert!(bar(&app), "the bar shows");
+    let mark = crate::piece::Mark {
+        row: index,
+        part: crate::piece::FIRST_PART,
+        line: 0,
+        index: 0,
+    };
+    let _ = app.update(Message::Select(crate::piece::Select::Start(mark, item)));
+    assert!(app.timeline.selecting);
+    assert!(!bar(&app), "gone while the drag selects");
+    let _ = app.update(Message::SelectEnd);
+    assert!(bar(&app), "back once it's let go");
+}
