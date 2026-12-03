@@ -1266,9 +1266,7 @@ pub fn window_bar(app: &App) -> Option<Element<'_, Message>> {
         theme.secondary
     };
     // The Friends, Nitro, Shop and Quests pages name the bar after themselves.
-    let (place, icon) = if !workspace {
-        (place, Icon::Dm)
-    } else if app.sidebar.header.server.is_some() {
+    let (place, icon) = if !workspace || app.sidebar.header.server.is_some() {
         (place, Icon::Dm)
     } else if let Some(screen) = crate::friends::dm_screen(app) {
         match screen {
