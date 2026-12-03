@@ -93,7 +93,7 @@ impl Settings {
 fn tile<'a>(kind: &str, side: f32) -> Element<'a, Message> {
     let name = service_name(kind);
     let initials: String = name
-        .split(|c: char| c == ' ' || c == '.')
+        .split([' ', '.'])
         .filter_map(|word| word.chars().next())
         .take(2)
         .collect();

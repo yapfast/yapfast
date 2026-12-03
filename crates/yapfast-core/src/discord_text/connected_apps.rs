@@ -26,7 +26,7 @@ pub(super) fn command(
             | DiscordCommand::LinkAccount { .. }
             | DiscordCommand::Deauthorize { .. },
             discord,
-        ) => discord.map(Discord::clone),
+        ) => discord.cloned(),
         _ => return Some(Command::Discord(command)),
     };
     match command {
