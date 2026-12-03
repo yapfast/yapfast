@@ -21,7 +21,7 @@ impl<'a> Page<'a> {
     pub(in crate::settings) fn messages_page(self) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
         let prefs = &self.cx.layout.prefs;
-        let twelve = prefs.twelve_hour_clock;
+        let twelve = prefs.twelve_hour_clock();
         let preview = self.sample(vec![
             text(tr("Thinking co-op after nine, if people are up for it."))
                 .size(message_size(prefs))
@@ -44,9 +44,6 @@ impl<'a> Page<'a> {
             preview,
             form::group([
                 form::heading(theme, tr("CLOCK")),
-                choices(theme, &[tr("24-hour"), tr("12-hour")], usize::from(twelve), |index| {
-                    pref(Pref::TwelveHour(index == 1))
-                }),
                 switch(
                     tr("Show seconds"),
                     prefs.clock_seconds,

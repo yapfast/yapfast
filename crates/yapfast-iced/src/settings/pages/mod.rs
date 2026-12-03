@@ -1,6 +1,6 @@
 //! Settings' pages of switches and choices: My account, Messages,
-//! Accessibility, Notifications, Sounds, Advanced, About, Discord and Game
-//! Activity; and what their preferences do when changed.
+//! Accessibility, Notifications, Sounds, Language & Time, Advanced, About,
+//! Discord and Game Activity; and what their preferences do when changed.
 
 use iced::{
     Alignment, Element, Length,
@@ -20,6 +20,7 @@ use crate::{
     fonts::BOLD,
     form::switch,
     layout::Animate,
+    time_format::TimeFormat,
 };
 
 mod about;
@@ -32,6 +33,7 @@ mod advanced;
 mod discord;
 mod games;
 pub use games::{block_game, open_detected_games_menu};
+mod language_time;
 mod messages;
 mod notifications;
 pub(super) mod sounds;
@@ -43,9 +45,10 @@ const ANIMATES: [Animate; 3] = [Animate::Focused, Animate::Always, Animate::Neve
 /// the slider was let go, when it's kept).
 #[derive(Clone, Debug)]
 pub enum Pref {
-    /// A language, by its place among those Appearance offers.
+    /// A language, by its place in Language & Time's list: 0 follows the
+    /// system's, the rest are those offered.
     Language(usize),
-    TwelveHour(bool),
+    TimeFormat(TimeFormat),
     Seconds(bool),
     DateFormat(usize),
     /// Accessibility's text size in chat, in pixels, as it's dragged; and
@@ -179,20 +182,25 @@ impl Settings {
         let prefs = &mut cx.layout.prefs;
         match pref {
             Pref::Language(place) => {
-                let Some(language) = Language::offered().get(place).copied() else {
-                    return;
+                let chosen = match place.checked_sub(1) {
+                    None => None,
+                    Some(place) => match Language::offered().get(place) {
+                        Some(language) => Some(language.code()),
+                        None => return,
+                    },
                 };
                 self.open = None;
-                prefs.interface_language = Some(language.code().to_owned());
+                prefs.interface_language = chosen.map(str::to_owned);
                 // Every text, and the order and words of dates and times.
                 prefs.apply_language();
-                cx.keep("interface_language", language.code());
+                cx.keep("interface_language", chosen);
                 cx.request(Request::Changed(Shown::Language));
             }
-            Pref::TwelveHour(on) => {
-                prefs.twelve_hour_clock = on;
+            Pref::TimeFormat(format) => {
+                self.open = None;
+                prefs.time_format = Some(format);
                 prefs.apply_clock();
-                cx.keep("twelve_hour_clock", on);
+                cx.keep("time_format", format);
                 cx.request(Request::Changed(Shown::Clock));
             }
             Pref::Seconds(on) => {
@@ -525,7 +533,7 @@ impl<'a> Page<'a> {
         let theme = self.cx.look.theme;
         let prefs = &self.cx.layout.prefs;
         let size = message_size(prefs);
-        let twelve = prefs.twelve_hour_clock;
+        let twelve = prefs.twelve_hour_clock();
         let clock = format!(
             "{}{}{}",
             if twelve { "9:41" } else { "21:41" },

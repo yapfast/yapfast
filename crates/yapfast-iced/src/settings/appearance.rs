@@ -12,7 +12,7 @@ use iced::{
 };
 use yapfast_core::{
     application::Action,
-    i18n::{self, Language},
+    i18n,
     i18n::{tr, tr_ctx},
     theme::{self as palette, Custom},
     themes::Performance,
@@ -1021,21 +1021,6 @@ impl<'a> Page<'a> {
         let mut head = vec![form::title(theme, tr("Appearance"))];
         head.extend(self.theme_note());
         head.extend([
-            form::group([
-                form::heading(theme, tr("LANGUAGE")),
-                form::dropdown(
-                    Language::offered()
-                        .into_iter()
-                        .map(|language| language.name().to_owned())
-                        .collect(),
-                    Some(prefs.language_place()),
-                    self.s.open == Some(Drop::Language),
-                    crate::app::settings(SettingsEvent::Drop(Drop::Language)),
-                    |place| crate::app::settings(SettingsEvent::Pref(Pref::Language(place))),
-                )
-                .width(240.0)
-                .view(self.cx.look),
-            ]),
             form::group([
                 form::beside(form::heading(theme, tr("THEME")), actions),
                 filter_bar,

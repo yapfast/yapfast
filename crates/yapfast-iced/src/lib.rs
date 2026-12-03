@@ -133,6 +133,7 @@ mod theme_remote;
 mod theme_transition;
 mod themes;
 mod thread;
+mod time_format;
 use yapfast_iced_kit::tile;
 mod timeline;
 mod typing;

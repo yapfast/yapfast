@@ -762,7 +762,7 @@ pub fn composer_look(ctx: crate::ctx::Ctx<'_>) -> Look {
                 tr("You're timed out in this server until {}."),
                 &[&crate::place_menus::until(
                     until / 1000,
-                    ctx.layout.prefs.twelve_hour_clock,
+                    ctx.layout.prefs.twelve_hour_clock(),
                 )],
             )
         });
