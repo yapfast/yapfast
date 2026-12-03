@@ -74,7 +74,8 @@ fn push_to_talk_sounds_activate_and_deactivate_only_while_unmuted_in_ptt_call() 
     // Silence output so tests don't play audio on the host.
     app.layout.voice.sound_volume = Some(0);
     // Unmute the call.
-    app.client.dispatch(Action::Voice(voice::Command::Mute(false)));
+    app.client
+        .dispatch(Action::Voice(voice::Command::Mute(false)));
     let _ = app.sync();
     assert!(!app.client.state().voice.muted);
 
@@ -91,7 +92,8 @@ fn push_to_talk_sounds_activate_and_deactivate_only_while_unmuted_in_ptt_call() 
     assert!(!app.call.ptt_sounded);
 
     // While muted, pressing PTT does not activate.
-    app.client.dispatch(Action::Voice(voice::Command::Mute(true)));
+    app.client
+        .dispatch(Action::Voice(voice::Command::Mute(true)));
     let _ = app.sync();
     let _ = app.update(crate::app::Message::PushToTalk(true));
     assert!(!app.call.ptt_sounded);
