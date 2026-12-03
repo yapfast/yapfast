@@ -4023,10 +4023,14 @@ impl Application {
                 vec![Effect::Backend(Command::RefreshTrust)]
             }
             Action::RetrySync => {
-                if self.state.busy || self.state.preview || self.state.account.is_none() {
+                if self.state.busy || self.state.preview {
                     vec![]
-                } else {
+                } else if self.state.discord_linked && !self.state.discord_online {
+                    vec![Effect::Backend(Command::Discord(DiscordCommand::Reconnect))]
+                } else if self.state.account.is_some() {
                     vec![Effect::Backend(Command::RetrySync)]
+                } else {
+                    vec![]
                 }
             }
             Action::Logout => self.logout(),

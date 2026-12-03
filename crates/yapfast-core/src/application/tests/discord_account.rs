@@ -172,6 +172,19 @@ fn switches_between_linked_discord_accounts() {
 
 #[test]
 #[cfg(feature = "discord")]
+fn reconnects_the_linked_discord_account_without_a_matrix_session() {
+    let mut app = Application::default();
+    app.state.discord_linked = true;
+    assert!(matches!(
+        app.dispatch(Action::RetrySync).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::Reconnect))]
+    ));
+    app.state.discord_online = true;
+    assert!(app.dispatch(Action::RetrySync).is_empty());
+}
+
+#[test]
+#[cfg(feature = "discord")]
 fn a_login_linked_before_accounts_were_several_gets_its_name_from_the_connection() {
     use yapfast_discord::service::{Account, Snapshot, Status};
     let mut app = connected();
