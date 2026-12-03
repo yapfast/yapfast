@@ -645,10 +645,11 @@ impl<'a> Page<'a> {
         let surface = yapfast_core::themes::package::art::ArtSurface::Settings;
         let decorated =
             self.cx.themes.decorates(&theme.id, surface) || theme.package_paint("panel").is_some();
+        // Settings rise over the window: solid while it's see-through.
         let panel = if decorated {
             iced::Color::TRANSPARENT
         } else {
-            theme.panel
+            theme.risen(theme.panel)
         };
         // Inside the card's 1 px edge, as the sheet's parts (see
         // `sheet::backdrop`).
@@ -663,9 +664,11 @@ impl<'a> Page<'a> {
         // settings are glass.
         let glass = self.cx.themes.glass(&theme.id, surface).is_some();
         let chat: iced::Background = if !decorated {
-            theme.chat.into()
+            theme.risen(theme.chat).into()
         } else if glass {
             iced::Color::TRANSPARENT.into()
+        } else if theme.clear > 0.0 {
+            theme.risen(theme.sidebar).into()
         } else {
             theme.surface_paint("sidebar")
         };
@@ -730,11 +733,15 @@ impl<'a> Page<'a> {
             let (muted, ink) = (theme.muted, theme.text);
             names = names.push(
                 button(
-                    row![
-                        text(tr("Edit Profile")).size(13),
-                        self.cx.look.glyph(Icon::Pencil, 12, theme.muted)
-                    ]
-                    .spacing(4)
+                    container(
+                        row![
+                            text(tr("Edit Profile")).size(13),
+                            self.cx.look.glyph(Icon::Pencil, 12, theme.muted)
+                        ]
+                        .spacing(4)
+                        .align_y(Alignment::Center),
+                    )
+                    .height(Length::Fill)
                     .align_y(Alignment::Center),
                 )
                 .padding(0)

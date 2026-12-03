@@ -212,6 +212,18 @@ pub trait Desktop: Send + Sync {
     fn activate(&self, _window: &dyn iced::window::Window, _token: &str) {}
     /// Follows files dragged over a new Wayland window.
     fn decorate(&self, _window: &dyn iced::window::Window, _tell: Tell) {}
+    /// Asks the desktop to blur what's behind the see-through `window`, with
+    /// Windows' material `backdrop`, or with none to stop; `fresh` is a
+    /// window just made. Whether the desktop blurs it, as far as it says;
+    /// none where it can't say.
+    fn blur_behind(
+        &self,
+        _window: &dyn iced::window::Window,
+        _backdrop: Option<crate::see_through::Backdrop>,
+        _fresh: bool,
+    ) -> Option<bool> {
+        Some(false)
+    }
     /// Updates the notification count on the window's taskbar icon on Windows.
     #[cfg(windows)]
     fn taskbar_unread(&self, _window: &dyn iced::window::Window, _unread: u8) {}
@@ -302,6 +314,12 @@ pub trait Desktop: Send + Sync {
     fn reduced_motion(&self) -> Option<bool> {
         None
     }
+    /// Whether the desktop asks for light or dark, as it is and then each
+    /// time it changes, where winit can't tell: on Linux. None leaves the
+    /// mode at dark there.
+    fn color_schemes(&self) -> Option<ColorSchemes> {
+        None
+    }
     /// Gives back memory freed with the window.
     fn release_memory(&self) {}
     fn updates(&self) -> Option<&dyn Updates> {
@@ -337,6 +355,9 @@ pub trait Desktop: Send + Sync {
 
 /// See [`Desktop::paste_reader`].
 pub type PasteReader = Box<dyn FnOnce() -> Option<Vec<PathBuf>> + Send>;
+
+/// See [`Desktop::color_schemes`].
+pub type ColorSchemes = iced::futures::stream::BoxStream<'static, yapfast_core::themes::Mode>;
 
 /// Hears a toggling keybind's press, from any thread.
 pub type Toggled = Arc<dyn Fn(Action) + Send + Sync>;

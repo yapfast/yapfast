@@ -555,6 +555,16 @@ impl Application {
             });
         }
         self.state.discord_linked = true;
+        // Set the initial destination before the room index can select a DM.
+        if self.state.discord_user.is_none()
+            && snapshot.user_id.is_some()
+            && self.state.navigation == Navigation::DirectMessages
+            && self.state.selected.is_none()
+            && self.state.dm_screen.is_none()
+            && self.pending_open.is_none()
+        {
+            self.state.dm_screen = Some(DmScreen::Friends);
+        }
         if self.state.discord_user != snapshot.user_id {
             self.forget_activity_links();
         }
@@ -603,6 +613,19 @@ impl Application {
             self.state.favorites_visible = snapshot.favorites.shown();
             self.state.favorites_muted = snapshot.favorites.muted;
             self.state.list_changes = self.state.list_changes.wrapping_add(1);
+        }
+        if changed(|a, b| Arc::ptr_eq(&a.privacy, &b.privacy))
+            && let Some(dialog) = self.state.server_privacy.as_mut()
+            && !dialog.saving
+            && let Some(guild) = discord::parse_server(&dialog.server)
+        {
+            let p = snapshot.privacy.for_server(guild);
+            dialog.privacy = chat::ServerPrivacy {
+                direct_messages: p.direct_messages,
+                message_requests: p.message_requests,
+                activity_status: p.activity_status,
+                activity_joining: p.activity_joining,
+            };
         }
         self.state.discord_ignored = snapshot.ignored.clone();
         self.state.discord_names = Some(snapshot.names.clone());
@@ -864,6 +887,7 @@ impl Application {
         }
         self.state.discord_linked = false;
         self.state.discord_online = false;
+        self.state.call_regions = None;
         self.state.discord_user = None;
         self.state.discord_friends = Arc::default();
         self.state.discord_blocked.clear();
@@ -877,9 +901,13 @@ impl Application {
             self.state.discord_names = None;
         }
         self.state.person_dialog = None;
+        self.state.server_privacy = None;
         self.state.server_settings = None;
         self.state.channel_settings = None;
         self.state.browse = None;
+        self.state.onboarding = None;
+        self.pending_onboarding = None;
+        self.dismissed_onboarding.clear();
         self.state.mfa.clear();
         self.state.friends.clear();
         self.state.friend_requests.clear();

@@ -320,6 +320,28 @@ pub fn voice_spots(state: &AppState) -> HashMap<&str, (&str, &str, &str)> {
     spots
 }
 
+/// Where one person is in a voice channel of the account's servers, as
+/// [`voice_spots`] has them, without making the whole map: a profile asks
+/// it as it draws.
+pub fn voice_spot<'a>(state: &'a AppState, person: &str) -> Option<(&'a str, &'a str, &'a str)> {
+    let mut rooms = state
+        .rooms
+        .iter()
+        .filter(|room| room.voice && room.people.iter().any(|listed| listed.id == person))
+        .peekable();
+    rooms.peek()?;
+    let rooms: Vec<&ChatRoom> = rooms.map(|room| &**room).collect();
+    let mut spot = None;
+    for server in &state.servers {
+        for channel in &server.channels {
+            if let Some(room) = rooms.iter().find(|room| room.id == *channel) {
+                spot = Some((room.id.as_str(), room.name.as_str(), server.name.as_str()));
+            }
+        }
+    }
+    spot
+}
+
 impl<'a> crate::ctx::Ctx<'a> {
     /// What someone is up to on one line: the activity's icon (the game
     /// controller in the online green) and a bullet, a custom emoji's
@@ -429,9 +451,9 @@ impl<'a> crate::ctx::Ctx<'a> {
         let color = if ink.fixed {
             ink.color
         } else {
-            content.map_or(own, |content| {
+            self.look.theme.legible_name(content.map_or(own, |content| {
                 themed_name_colour(&content.names, ink.key, own, self.look.theme)
-            })
+            }))
         };
         let shown = shown_name(&name, style.and_then(NameLook::font)).into_owned();
         let stock = style_font(style.and_then(NameLook::font), ink.weight);

@@ -201,7 +201,7 @@ fn place_menu(
         rows.push(MenuRow {
             icon: Some(Icon::Image),
             separated: true,
-            ..MenuRow::plain(MenuAct::ViewServerIcon, "View Server Icon")
+            ..MenuRow::plain(MenuAct::ViewServerIcon, tr("View Server Icon"))
         });
     }
     if folder && !header {
@@ -221,10 +221,16 @@ fn place_menu(
 /// The header's bell: the open channel's mute and levels, under the
 /// button.
 pub fn open_bell(app: &mut App, at: Point) -> Task<Message> {
-    let core = &app.client.app;
-    let Some(room) = core.state.selected.clone() else {
+    let Some(room) = app.client.app.state.selected.clone() else {
         return Task::none();
     };
+    open_bell_for(app, room, at)
+}
+
+/// A channel's mute and levels at `at`, as the header's bell and the
+/// inbox's Notification Settings open them.
+pub fn open_bell_for(app: &mut App, room: String, at: Point) -> Task<Message> {
+    let core = &app.client.app;
     let Some(settings) = core.notifications(&room) else {
         return Task::none();
     };
@@ -292,6 +298,10 @@ pub fn open_events_menu(app: &mut App, server: &str, at: Point) -> Task<Message>
 
 /// A place's menu row was chosen.
 pub fn choose_place(app: &mut App, place: String, choice: MenuChoice) -> Task<Message> {
+    // The header's server's boosts, which its dialog shows.
+    if choice == MenuChoice::ServerBoost {
+        return crate::sidebar::update(app, crate::sidebar::Event::Boosts(true));
+    }
     let action = match choice {
         MenuChoice::AddFavorite | MenuChoice::RemoveFavorite => Action::FavoriteChannel {
             room: place,
@@ -309,6 +319,7 @@ pub fn choose_place(app: &mut App, place: String, choice: MenuChoice) -> Task<Me
         MenuChoice::CloseDm => Action::CloseDm(place),
         MenuChoice::LeaveGroup => Action::AskLeaveGroup(place),
         MenuChoice::EditServerProfile => Action::EditServerProfile(place),
+        MenuChoice::ServerPrivacy => Action::OpenServerPrivacy(place),
         MenuChoice::ServerSettings => Action::OpenServerSettings(place),
         MenuChoice::EditChannel => Action::OpenChannelSettings(place),
         MenuChoice::Invite => Action::OpenInvite(place),
@@ -642,14 +653,14 @@ fn folder_levels(
         check: Check::Box(everyone),
         ..MenuRow::plain(
             MenuAct::Notify(NotificationChange::SuppressEveryone(!everyone)),
-            "Suppress @everyone and @here",
+            tr("Suppress @everyone and @here"),
         )
     });
     rows.push(MenuRow {
         check: Check::Box(roles),
         ..MenuRow::plain(
             MenuAct::Notify(NotificationChange::SuppressRoles(!roles)),
-            "Suppress all role @mentions",
+            tr("Suppress all role @mentions"),
         )
     });
     rows
@@ -689,7 +700,7 @@ fn folder_rows(
                     let own = known.own;
                     if own.muted {
                         own.muted_until.map_or_else(
-                            || "Muted".to_owned(),
+                            || tr("Muted").to_owned(),
                             |until| muted_until(until / 1000, twelve),
                         )
                     } else {
@@ -724,14 +735,14 @@ fn folder_rows(
                 .into(),
             ),
             submenu: servers,
-            ..MenuRow::plain(MenuAct::Event, "Servers")
+            ..MenuRow::plain(MenuAct::Event, tr("Servers"))
         });
     }
     if !crate::sidebar::tree::folders_shown(app).is_empty() {
         rows.push(MenuRow {
             icon: Some(Icon::ChevronUp),
             separated: rows.is_empty(),
-            ..MenuRow::plain(MenuAct::CloseFolders, "Close all folders")
+            ..MenuRow::plain(MenuAct::CloseFolders, tr("Close all folders"))
         });
     }
     rows
@@ -756,7 +767,7 @@ fn server_choices(
                 .map(|until| muted_until(until / 1000, twelve).into()),
             ..MenuRow::plain(
                 MenuAct::NotifyServer(NotificationChange::Mute(Muting::Off)),
-                "Unmute server",
+                tr("Unmute server"),
             )
         }]
     } else {
@@ -791,14 +802,14 @@ fn server_choices(
             MenuAct::NotifyServer(NotificationChange::SuppressEveryone(
                 !known.suppress_everyone,
             )),
-            "Suppress @everyone and @here",
+            tr("Suppress @everyone and @here"),
         )
     });
     rows.push(MenuRow {
         check: Check::Box(known.suppress_roles),
         ..MenuRow::plain(
             MenuAct::NotifyServer(NotificationChange::SuppressRoles(!known.suppress_roles)),
-            "Suppress all role @mentions",
+            tr("Suppress all role @mentions"),
         )
     });
     rows.into_iter()
@@ -875,6 +886,7 @@ pub fn group_of(choice: MenuChoice) -> u8 {
         | MenuChoice::MuteServer
         | MenuChoice::UnmuteServer
         | MenuChoice::ServerNotifications
+        | MenuChoice::ServerPrivacy
         | MenuChoice::MuteFolder
         | MenuChoice::UnmuteFolder
         | MenuChoice::FolderNotifications
@@ -913,6 +925,8 @@ pub fn group_of(choice: MenuChoice) -> u8 {
         MenuChoice::DeleteChannel | MenuChoice::LeaveServer | MenuChoice::LeaveGroup => 7,
         // A group of its own, as in Discord's menus.
         MenuChoice::AddFavorite | MenuChoice::RemoveFavorite => 11,
+        // Above the rest, as in Discord's server dropdown.
+        MenuChoice::ServerBoost => 12,
         _ => 0,
     }
 }
@@ -936,6 +950,7 @@ pub fn icon(choice: MenuChoice) -> Icon {
         C::LeaveGroup | C::LeaveServer | C::LeaveThread => Icon::LogOut,
         C::Apps => Icon::Slash,
         C::ServerSettings => Icon::Settings,
+        C::ServerBoost => Icon::Gem,
         C::Unfriend => Icon::UserMinus,
         C::Ignore | C::Unignore | C::HideMuted | C::RemoveFromChannelList | C::UnfollowCategory => {
             Icon::EyeOff
@@ -953,7 +968,7 @@ pub fn icon(choice: MenuChoice) -> Icon {
         C::CopyId => Icon::Id,
         C::Mention => Icon::AtSign,
         C::ServerNickname | C::EditChannel | C::EditServerProfile => Icon::Pencil,
-        C::Roles => Icon::Shield,
+        C::Roles | C::ServerPrivacy => Icon::Shield,
         C::Timeout | C::RemoveTimeout => Icon::Clock,
         C::Kick => Icon::UserX,
         C::Ban => Icon::Gavel,
@@ -1023,6 +1038,7 @@ pub fn label(choice: MenuChoice) -> &'static str {
         MenuChoice::ServerNotifications | MenuChoice::FolderNotifications => {
             tr("Notification settings")
         }
+        MenuChoice::ServerPrivacy => tr("Privacy settings"),
         MenuChoice::MuteFolder => tr("Mute folder"),
         MenuChoice::UnmuteFolder => tr("Unmute folder"),
         MenuChoice::ShowAllChannels => tr("Show all channels"),
@@ -1045,5 +1061,6 @@ pub fn label(choice: MenuChoice) -> &'static str {
         MenuChoice::LeaveThread => tr("Leave thread"),
         MenuChoice::EditServerProfile => tr("Edit server profile"),
         MenuChoice::ServerSettings => tr("Server settings"),
+        MenuChoice::ServerBoost => tr("Server Boost"),
     }
 }

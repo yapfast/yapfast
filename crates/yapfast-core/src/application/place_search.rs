@@ -151,6 +151,14 @@ fn frecency_by(weight: fn(i64) -> u32, uses: &PlaceUses, now: u64) -> u32 {
 /// `used`'s emoji as Discord's client ranks them, the most used lately first,
 /// and as many as it keeps.
 pub(super) fn rank_emojis(used: Vec<(String, PlaceUses)>, now: u64) -> Vec<String> {
+    let mut ranked = rank_used(used, now);
+    ranked.truncate(FREQUENT_EMOJIS);
+    ranked
+}
+
+/// `used`, the most used lately first, by Discord's client's weights for
+/// emoji and stickers alike, those not used lately left out.
+pub(super) fn rank_used(used: Vec<(String, PlaceUses)>, now: u64) -> Vec<String> {
     let mut ranked: Vec<(String, u32)> = used
         .into_iter()
         .map(|(name, uses)| {
@@ -160,7 +168,6 @@ pub(super) fn rank_emojis(used: Vec<(String, PlaceUses)>, now: u64) -> Vec<Strin
         .filter(|(_, frecency)| *frecency > 0)
         .collect();
     ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    ranked.truncate(FREQUENT_EMOJIS);
     ranked.into_iter().map(|(name, _)| name).collect()
 }
 

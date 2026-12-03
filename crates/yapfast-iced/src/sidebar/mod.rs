@@ -21,6 +21,7 @@ use crate::{
     widgets::Rows,
 };
 
+pub(crate) mod boosts;
 mod channels;
 mod dms;
 mod rows;
@@ -65,6 +66,9 @@ pub struct Sidebar {
     pub tree_ring: bool,
     pub tree_press: Option<Point>,
     pub tree_seen: Option<(Navigation, Option<String>)>,
+    /// The header's server's boosts dialog is open, from its Server Boosts
+    /// row or its dropdown's Server Boost.
+    pub boosts_open: bool,
 }
 
 /// The sidebar beside the rail.
@@ -110,6 +114,7 @@ impl Sidebar {
             tree_ring: false,
             tree_press: None,
             tree_seen: None,
+            boosts_open: false,
         }
     }
 }
@@ -171,11 +176,7 @@ impl Sidebar {
             } else {
                 0.0
             }
-            + if head.events.is_some() {
-                EVENTS_ROW
-            } else {
-                0.0
-            }
+            + links(head)
     }
 }
 
@@ -247,8 +248,20 @@ const BOOST_PINK: Color = Color {
     b: 0xfa as f32 / 255.0,
     a: 1.0,
 };
-/// The events row.
-const EVENTS_ROW: f32 = 58.0;
+/// The Events and Server Boosts rows: 8 px over and under them, 38 px
+/// apart as channel rows are, then the line under them.
+const LINKS_PAD: f32 = 8.0;
+const LINKS_GAP: f32 = 6.0;
+
+/// How tall a server's Events and Server Boosts rows are, with the line
+/// under them: none where neither shows.
+fn links(head: &SideHeader) -> f32 {
+    let rows = usize::from(head.events.is_some()) + usize::from(head.boosts_row);
+    if rows == 0 {
+        return 0.0;
+    }
+    2.0 * LINKS_PAD + rows as f32 * (ROW + LINKS_GAP) + 1.0
+}
 /// A busy voice channel's card beside its row: its width, how far from
 /// the row, and the people it names before "and N more".
 const VOICE_CARD_WIDTH: f32 = 232.0;
@@ -290,8 +303,11 @@ pub enum Event {
     Invite,
     /// A channel row's Create invite, by its room id.
     InviteTo(String),
-    /// The events row: the server's scheduled events, under it.
+    /// The Events row: the server's scheduled events, under it.
     Events,
+    /// The Server Boosts row, or Server Boost in the header's dropdown:
+    /// its dialog opens, or closes.
+    Boosts(bool),
     /// A right click on a row, by its room id, where the pointer is.
     Menu(String, Point),
     /// Wave, in an empty DM, by its person.
@@ -452,12 +468,17 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             let Some(server) = app.sidebar.header.server.clone() else {
                 return Task::none();
             };
-            let top = app.sidebar.top_height() - EVENTS_ROW;
+            // Under the Events row, the first of the rows.
+            let top = app.sidebar.top_height() - links(&app.sidebar.header) + LINKS_PAD + ROW;
             let package = app.themes.package_layout(&app.theme.id);
             let left = crate::conversation::sidebar_left(package, app.themes.chrome(&app.theme.id))
                 + app.themes.glass_gap(&app.theme.id);
-            let at = Point::new(left + INSET, top + EVENTS_ROW - INSET);
+            let at = Point::new(left + INSET, top + 4.0);
             return crate::place_menus::open_events_menu(app, &server, at);
+        }
+        Event::Boosts(open) => {
+            app.sidebar.boosts_open = open && app.sidebar.header.server.is_some();
+            return Task::none();
         }
         Event::Menu(id, at) => {
             app.sidebar.voice_card_off = true;
@@ -712,15 +733,10 @@ impl<'a> View<'a> {
         {
             top = top.push(self.boost_goal(boosts));
         }
-        if let Some(events) = self
-            .s
-            .header
-            .events
-            .filter(|_| self.s.header.server.is_some())
-        {
-            top = top.push(self.events_row(events));
+        if self.s.header.server.is_some() && links(&self.s.header) > 0.0 {
+            top = top.push(self.guild_links());
         }
-        let corner = self.cx.look.theme.radius(12.0);
+        let corner = corner(self.cx.look.theme);
         container(column![top, list])
             .width(width(self.cx.layout, self.cx.look.theme))
             .height(list_height)
@@ -729,5 +745,16 @@ impl<'a> View<'a> {
             // Slint's `Look.radius`.
             .style(move |_| rounded(ground, corners([corner, 0.0, 0.0, 0.0])))
             .into()
+    }
+}
+
+/// The sidebar's top-left corner: the theme's radius, or square while the
+/// window is see-through, as no ground lies under the corner then for the
+/// rounding to show against, and the desktop would show through it whole.
+pub fn corner(theme: &crate::theme::Theme) -> f32 {
+    if theme.clear > 0.0 {
+        0.0
+    } else {
+        theme.radius(12.0)
     }
 }

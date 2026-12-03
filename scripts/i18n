@@ -2,7 +2,7 @@
 """Yapfast's translations: finds the interface's texts, keeps each language's
 `.po` file in step with them, and checks the files.
 
-  scripts/i18n extract        write translations/yapfast-ui.pot from the code
+  scripts/i18n extract        write assets/translations/yapfast-ui.pot from the code
   scripts/i18n update [LANG]  add new texts to each language's file (or LANG's),
                               drop the ones the code no longer has
   scripts/i18n check          what is translated, and what is wrong in it
@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TRANSLATIONS = ROOT / "translations"
+TRANSLATIONS = ROOT / "assets" / "translations"
 POT = TRANSLATIONS / "yapfast-ui.pot"
 DOMAIN = "yapfast-ui"
 CONTEXT_SEPARATOR = "\x04"

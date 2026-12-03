@@ -837,6 +837,42 @@ fn a_room_opened_during_the_member_lists_pause_shows_its_own_members() {
         state.members = Some(Ok(Arc::new(vec![zed])));
     });
     assert_eq!(member_names(&app), ["Zed"], "the new room's, at once");
+    assert!(
+        app.roster.motion.is_none(),
+        "no departures from the previous room"
+    );
+}
+
+#[test]
+fn roster_motion_keeps_visible_departures_until_the_fade_finishes() {
+    use crate::looks::MemberLine;
+    let (mut app, _folder) = preview();
+    app.show_roster(false);
+    let name = |line: &MemberLine| match line {
+        MemberLine::Member(look) => look.name.clone(),
+        MemberLine::Heading { text, .. } => text.clone(),
+    };
+    let riley = app
+        .roster
+        .lines
+        .iter()
+        .position(|line| name(line) == "Riley")
+        .expect("Riley listed");
+    let under = app.roster.lines.get(riley + 1).map(name);
+    change(&mut app, |state| {
+        let members = state.members.iter_mut().flatten().next().expect("members");
+        Arc::make_mut(members).retain(|member| member.name != "Riley");
+    });
+    let _ = app.update(Message::Members(crate::members::Event::Due));
+    assert!(!member_names(&app).iter().any(|name| name == "Riley"));
+    let motion = app.roster.motion.as_ref().expect("departing row");
+    // Riley's row keeps its place over the line that was under it, which
+    // stays a row lower until the fade ends instead of moving up under it.
+    assert_eq!(motion.held_places(), [(riley, "Riley")]);
+    assert_eq!(app.roster.lines.get(riley).map(name), under);
+    let started = motion.started;
+    let _ = app.update(Message::Members(crate::members::Event::MotionDone(started)));
+    assert!(app.roster.motion.is_none(), "the departing row is released");
 }
 
 #[test]
@@ -1034,10 +1070,13 @@ fn active_now_is_made_only_while_the_friends_screen_has_room_for_it() {
         let size = iced::Size::new(width, app.shell.frame.height);
         let _ = app.update(Message::Shell(crate::shell::Event::Resized(size)));
     };
-    width(&mut app, 1500.0);
+    width(&mut app, 1201.0);
     dm_screen(&mut app, DmScreen::Friends);
-    assert!(!app.active_now.is_empty(), "wide, Ann's card is made");
-    width(&mut app, 1100.0);
+    assert!(
+        !app.active_now.is_empty(),
+        "wider than 1200 px, Ann's card is made"
+    );
+    width(&mut app, 1200.0);
     assert!(app.active_now.is_empty(), "too narrow to show, none is");
     assert!(!crate::active_now::active_now_minutes(&app));
     width(&mut app, 1500.0);
@@ -1543,7 +1582,7 @@ fn a_theme_cuts_peoples_names_only_once_let() {
     let face = |name: &str| {
         std::fs::read(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../yapfast-iced-kit/fonts")
+                .join("../../assets/fonts/display-names")
                 .join(name),
         )
         .expect("a face")
@@ -1747,6 +1786,30 @@ fn someone_in_voice_wears_their_server_tag() {
     let _ = app.sync();
     assert!(shows(&app, "Riley"), "Riley under Party");
     assert!(shows(&app, "GUYS"), "with her server tag");
+}
+
+/// A status of emoji alone shows big, on a profile's bubble and in the
+/// account popover; words, or emoji among words, keep their size.
+#[test]
+fn a_status_of_emoji_alone_is_big() {
+    use crate::looks::Status;
+    let alone = |words: &str, emoji: Option<&str>| {
+        crate::profile::body::emoji_alone(&Status {
+            words: words.into(),
+            emoji: emoji.map(str::to_owned),
+            ..Status::default()
+        })
+    };
+    assert!(alone("🍵", None));
+    assert!(alone("🍵 ✨", None));
+    assert!(alone("", Some("https://cdn.discordapp.com/emojis/1.png")));
+    assert!(!alone("tea 🍵", None));
+    assert!(!alone("brb", None));
+    assert!(!alone(
+        "brb",
+        Some("https://cdn.discordapp.com/emojis/1.png")
+    ));
+    assert!(!alone("", None));
 }
 
 #[test]

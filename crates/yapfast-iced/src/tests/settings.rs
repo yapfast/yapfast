@@ -408,7 +408,7 @@ fn an_installed_theme_applies_and_turns_off_from_themes() {
     std::fs::create_dir_all(source.join("sounds")).unwrap();
     std::fs::write(
         source.join("sounds/tick.wav"),
-        include_bytes!("../../../../themes/template/sounds/tick.wav"),
+        include_bytes!("../../../../assets/themes/template/sounds/tick.wav"),
     )
     .unwrap();
     std::fs::write(
@@ -853,7 +853,7 @@ fn the_guided_creator_previews_undoes_exports_and_keeps_its_recipe() {
         generation,
         true,
         Ok(
-            include_bytes!("../../../../crates/yapfast-iced-kit/fonts/DisplayName-Medieval.otf")
+            include_bytes!("../../../../assets/fonts/display-names/DisplayName-Medieval.otf")
                 .to_vec(),
         ),
     ))));
@@ -866,9 +866,10 @@ fn the_guided_creator_previews_undoes_exports_and_keeps_its_recipe() {
         .map(|font| font.file.clone())
         .expect("the imported font");
 
-    let picture =
-        PictureArrival::prepare(include_bytes!("../../../../themes/template/preview.png"))
-            .expect("the example picture");
+    let picture = PictureArrival::prepare(include_bytes!(
+        "../../../../assets/themes/template/preview.png"
+    ))
+    .expect("the example picture");
     let _ = app.update(theme(ThemeEvent::Creator(CreatorEvent::PictureReady(
         generation,
         Ok(picture),
@@ -1058,7 +1059,7 @@ fn creator_assets_follow_undo_start_over_and_async_generations() {
     assert_ne!(generation, current);
     let suggested = Suggested::read(
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../themes/template/preview.png"),
+            .join("../../assets/themes/template/preview.png"),
     )
     .expect("suggested picture thumbnail");
     let _ = app.update(theme(ThemeEvent::Creator(CreatorEvent::Suggestions(
@@ -1068,8 +1069,10 @@ fn creator_assets_follow_undo_start_over_and_async_generations() {
     let _ = app.update(theme(ThemeEvent::Creator(CreatorEvent::Step(Step::Start))));
     assert!(shows(&app, "OR FROM A PICTURE"));
 
-    let old_picture =
-        PictureArrival::prepare(include_bytes!("../../../../themes/template/preview.png")).unwrap();
+    let old_picture = PictureArrival::prepare(include_bytes!(
+        "../../../../assets/themes/template/preview.png"
+    ))
+    .unwrap();
     let _ = app.update(theme(ThemeEvent::Creator(CreatorEvent::PictureReady(
         generation,
         Ok(old_picture),
@@ -1078,7 +1081,7 @@ fn creator_assets_follow_undo_start_over_and_async_generations() {
         generation,
         false,
         Ok(
-            include_bytes!("../../../../crates/yapfast-iced-kit/fonts/DisplayName-Medieval.otf")
+            include_bytes!("../../../../assets/fonts/display-names/DisplayName-Medieval.otf")
                 .to_vec(),
         ),
     ))));
@@ -1091,8 +1094,10 @@ fn creator_assets_follow_undo_start_over_and_async_generations() {
             .exists()
     );
 
-    let picture =
-        PictureArrival::prepare(include_bytes!("../../../../themes/template/preview.png")).unwrap();
+    let picture = PictureArrival::prepare(include_bytes!(
+        "../../../../assets/themes/template/preview.png"
+    ))
+    .unwrap();
     let _ = app.update(theme(ThemeEvent::Creator(CreatorEvent::PictureReady(
         current,
         Ok(picture),
@@ -1101,7 +1106,7 @@ fn creator_assets_follow_undo_start_over_and_async_generations() {
         current,
         false,
         Ok(
-            include_bytes!("../../../../crates/yapfast-iced-kit/fonts/DisplayName-Medieval.otf")
+            include_bytes!("../../../../assets/fonts/display-names/DisplayName-Medieval.otf")
                 .to_vec(),
         ),
     ))));
@@ -2491,8 +2496,7 @@ fn a_theme_review_shows_the_whole_window_in_the_stock_look() {
 }
 
 /// Under the desktop's title bar, Appearance turns Discord's bar off and
-/// on again, and the content takes its room; Yapfast's own bar has no such
-/// switch.
+/// on again, and the content takes its room.
 #[test]
 fn discords_bar_under_the_desktops_can_be_turned_off() {
     let (mut app, folder) = preview();
@@ -2515,6 +2519,36 @@ fn discords_bar_under_the_desktops_can_be_turned_off() {
     });
     assert!(app.shell.bar_under_frame);
     assert_eq!(app.window.height, frame.height - crate::window_bar::HEIGHT);
+}
+
+/// In Yapfast's own title bar, Appearance turns Discord's parts off: a
+/// slim bar keeps the window's buttons, and the channel's header takes the
+/// Inbox and Help, whose inbox opens under it.
+#[test]
+fn discords_bar_in_yapfasts_own_can_be_turned_off() {
+    let (mut app, folder) = preview();
     app.shell.own_title_bar = true;
+    open(&mut app, Section::Appearance);
+    crate::window_bar::fit_window(&mut app);
+    let frame = app.shell.frame;
+    assert_eq!(app.window.height, frame.height - crate::window_bar::HEIGHT);
     assert!(!shows(&app, "Show Discord's bar under it"));
+    interact(&mut app, |ui| {
+        ui.click("Show Discord's bar in it").expect("the switch");
+    });
+    assert_eq!(stored(&folder)["discord_bar"], false);
+    assert_eq!(
+        app.window.height,
+        frame.height - crate::window_bar::SLIM,
+        "the slim bar keeps the window's buttons"
+    );
+    assert!(!crate::window_bar::discord_parts(&app));
+    let _ = app.update(crate::app::settings(crate::settings::Event::Close));
+    assert_eq!(crate::window_bar::header_tools(&app), Some(false));
+    let _ = app.update(Message::Bar(crate::window_bar::Event::Inbox));
+    assert!(
+        crate::window_bar::inbox_shown(&app),
+        "opened from the header"
+    );
+    assert_eq!(crate::window_bar::header_tools(&app), Some(true));
 }

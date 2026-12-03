@@ -58,8 +58,8 @@ is tinted marigold with an edge. The first row holds the history's edge:
 "Earlier messages" (loading, or failed with a retry), the conversation's
 start, or Discord's welcome at a server channel's start. Until a
 conversation's first messages come, rows the shape of messages hold its
-place, still (`timeline::view::messages_skeleton`), as they do in the
-thread beside the channel. A short history is held down over the composer
+place in the main timeline and the thread beside it. The skeleton fades
+out as the history appears. A short history is held down over the composer
 using the row heights from the current layout. A view within the 8 px padding below the
 last message follows the bottom as messages arrive; scrolling above that
 keeps the earlier messages in place. While the "New" divider is
@@ -211,7 +211,9 @@ slash command, where one may write, is written in the composer
   picker is open. The bar reaches over the row above; the pointer on it
   stays on its message. It stays while what it opened is open, its menu,
   its picker or the question whether to delete it, wherever the pointer
-  goes (`hover_bar::kept`).
+  goes (`hover_bar::kept`), and so does the row's look under the pointer:
+  its tint, a follow-up's time beside it and a bubble's or mention's
+  lit tint (`hover_bar::lit`).
 - A message's reaction chips (`message/reaction_chips.rs`) are 30 px
   tall and wrap onto as
   many lines as its width asks; after the last one, Discord's add
@@ -240,10 +242,17 @@ slash command, where one may write, is written in the composer
   composer lands on the newest, lit with its hover bar and a 3 px
   marigold edge down its left (`Lanes::keyed`); the arrows, Page
   Up and Down, Home and End step; Enter (or the Menu key, or Shift+F10)
-  opens its menu, + reacts, R replies, E edits, P pins or unpins,
-  Delete or Backspace deletes, C copies,
-  F forwards, Alt+Enter marks it unread, and Escape goes back to the
-  composer. A press anywhere but on the list takes the keys from the
+  opens its menu, A or + reacts, R replies, E edits, P pins or unpins,
+  Delete or Backspace deletes, C copies, L copies its link,
+  F forwards, T opens or starts its thread, U or Alt+Enter marks it
+  unread, and Escape goes back to the composer. The message's menu shows
+  these keys at its rows' ends (`MenuRow::shortcut`, drawn muted by the
+  kit's `context_item_keyed`, as Slack's message menu shows its keys), and
+  `menus::menu_key` chooses the row whose key is pressed while no submenu
+  has the keys. With Number keys for quick reactions on (Settings →
+  Messages, `reaction_digits`, off by default), 1 to 4 add its quick
+  reactions, numbered in their corners; where the layout types something else on the digits (Czech's
+  ě, š, č, ř), the keys in their place do (`App::pressed_physical`). A press anywhere but on the list takes the keys from the
   messages too (`follow_press`, before each update, against the list's
   place as it last said it; while stepping, the window's press spot sends
   a message with each press, so one that sends nothing else is heard).

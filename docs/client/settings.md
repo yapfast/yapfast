@@ -40,7 +40,9 @@ recording. Each change is kept at once in
   keeps it; the slider follows a drag and what it's left at is sent), the entrance sound for every server or one (Choose, with
   Nitro, opens the sounds Discord has as the call's soundboard does,
   `soundboard::sound_board`, a click choosing one), the room's echo and, on Windows,
-  Windows' own effects; the input mode, and either the gate's sensitivity
+  Windows' own effects (the processing ones hidden while the microphone
+  goes raw), and the voice modules (raw, stereo, bitrate and boost; see
+  [Voice modules](../discord/voice.md#voice-modules)); the input mode, and either the gate's sensitivity
   over the microphone's level as the gate hears it (read as it's drawn,
   twenty times a second, only while it shows) or push to talk's keybind and release delay. Where no global key works
   (the root crate's `keybinds` says why), the window's own key events
@@ -68,16 +70,17 @@ recording. Each change is kept at once in
   the page's as one list, started again as they change; a toggle's press
   comes as a message and mutes, deafens or switches the input mode as
   its button does. [Keybinds](../keybinds.md) has the rest.
-  Default Keybinds follows, as Discord's list (`shortcuts::GROUPS`, its
-  words and order, keeping those the app has): the shortcut-list key on
+  Default Keybinds follows, as Discord's list (the groups in
+  `assets/keybinds/default.json`, its words and order, keeping those the
+  app has): the shortcut-list key on
   its own, then Messages, Navigation, Chat, Voice and Video, and
   Miscellaneous. Each group is a rounded card with divided rows, labels on
   the left and individual keycaps on the right; alternative chords stack
   vertically. Colours follow the selected theme.
   Ctrl+/ opens this page from the workspace, where Discord opens a dialog
-  with the same list. These shortcuts run
-  through `shortcuts.rs`, only in the focused window, including when a
-  text field captures the key (but Ctrl+E a field took stays the
+  with the same list. These shortcuts run through `shortcuts.rs`, which
+  matches that file's bindings, only in the focused window, including when
+  a text field captures the key (but Ctrl+E a field took stays the
   field's, which opens the picker for it); chat actions wait while a dialog takes keys,
   and all built-ins rest while recording.
 - Messages: a message as the clock and text size show it; the clock and
@@ -166,9 +169,13 @@ recording. Each change is kept at once in
   that isn't a font is left out with the reason under the list, and Reset to
   default goes back to DM Sans. The paths are kept as `ui_font_files` in
   `layout.json` and loaded at startup; the rows are measured again as the
-  text size's change does. Application icon shows the colours of the
-  built-in themes as preview tiles, with Yap selected by default. The tray
-  uses the application icon's selection by default. Turning off “Use the
+  text size's change does. Font smoothing offers None, Grayscale
+  (the default) and Subpixel. Changes take effect after restarting Yapfast.
+  Subpixel uses horizontal RGB rendering in software and on GPUs that
+  support dual-source blending. Unsupported GPUs use Grayscale. Application
+  icon shows the colours of the built-in themes as preview tiles, with Yap
+  selected by default. The tray uses the application icon's selection by
+  default. Turning off “Use the
   application icon in the tray” reveals the tray's own choices. A previously
   saved different preset or separate custom image starts with the switch
   off. The tray keeps its separate choice while the switch is on.
@@ -183,7 +190,8 @@ recording. Each change is kept at once in
   The theme's Draw text glow switch turns off the soft edge a theme puts
   round text, which is drawing rather than data: the shadow, the outline
   and the ink stay. Then the system title bar's switch, where Yapfast can
-  draw its own, and the profile switches, which the core is told of. The
+  draw its own, the see-through window (see
+  [The window and the desktop](window.md)), and the profile switches, which the core is told of. The
   last, "Show connections on profile cards" (off by default), is the
   window's alone: the floating card lists the connections the profile
   already carries. The member list's own section has Show activity cards,

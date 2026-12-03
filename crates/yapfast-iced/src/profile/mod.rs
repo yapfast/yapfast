@@ -13,7 +13,7 @@ pub(crate) mod activity;
 pub mod body;
 mod cosmetic;
 pub mod editor;
-mod full;
+pub(crate) mod full;
 pub mod look;
 pub mod name_style;
 
@@ -94,6 +94,10 @@ pub enum Event {
     /// The full profile, on a tab or the first: from the card, or from the
     /// DM's panel.
     Enlarge(Option<Tab>, bool),
+    /// The full profile's Mutual Friends search changed.
+    FriendSearch(String),
+    /// A mutual tab scrolled: its offset and the height it shows.
+    TabScrolled(f32, f32),
     Close,
     Befriend(String),
     /// What a one-to-one DM's opening does about its person, by their id.
@@ -201,6 +205,11 @@ pub struct Profiles {
     pub field: String,
     pub note: String,
     note_of: String,
+    /// What the full profile's Mutual Friends tab is searched for.
+    pub friend_search: String,
+    /// How far a mutual tab is scrolled and how tall it shows: only the
+    /// rows there ask for their pictures.
+    pub tab_scroll: (f32, f32),
     pub pointed: bool,
     pub panel_pointed: bool,
     pub bubble: bool,
@@ -254,6 +263,9 @@ impl Profiles {
             return;
         }
         self.told = Some(told);
+        // Another tab, or another person's, starts with its first rows: a
+        // list short enough to fit is never told it scrolled.
+        self.tab_scroll = (0.0, 0.0);
         let tab = match tab {
             Tab::Activity => ProfileTab::Activity,
             Tab::Board => ProfileTab::Board,
@@ -299,6 +311,8 @@ impl Profiles {
             Event::Enlarge(tab, panel) => {
                 self.save_note(cx);
                 self.tab = tab;
+                self.friend_search.clear();
+                self.tab_scroll = (0.0, 0.0);
                 if panel {
                     let Some(room) = cx.state().selected.clone() else {
                         return Task::none();
@@ -407,6 +421,19 @@ impl Profiles {
                 return self.point_effect(true, pointed, cx.state());
             }
             Event::EffectTick(generation) => return self.effect_tick(generation, cx.state()),
+            Event::FriendSearch(words) => {
+                // The list it leaves starts at its top, and one short
+                // enough to fit is never told it scrolled.
+                self.friend_search = words;
+                self.tab_scroll = (0.0, 0.0);
+                cx.request(Request::Ask);
+                return Task::none();
+            }
+            Event::TabScrolled(offset, height) => {
+                self.tab_scroll = (offset, height);
+                cx.request(Request::Ask);
+                return Task::none();
+            }
             Event::Bubble(pointed) => {
                 self.bubble = pointed;
                 return Task::none();
@@ -605,6 +632,24 @@ pub(crate) fn live_of(state: &yapfast_core::application::AppState, id: &str) -> 
             activity: room.activity.clone(),
             activities: room.activities.clone(),
         })
+}
+
+/// The rows of a list that show at `(offset, height)`, and ten either side:
+/// the first and how many. Rows are `short` to `tall` px each, so the first
+/// counts by the tallest and the last by the shortest. Before it has
+/// scrolled, the first screenful.
+pub(crate) fn rows_shown((offset, height): (f32, f32), short: f32, tall: f32) -> (usize, usize) {
+    let height = if height > 0.0 { height } else { 900.0 };
+    let offset = offset.max(0.0);
+    let first = ((offset / tall).floor() as usize).saturating_sub(10);
+    let last = ((offset + height) / short).ceil() as usize + 10;
+    (first, last.saturating_sub(first))
+}
+
+/// Whether a mutual friend shows under the Mutual Friends search, already
+/// trimmed and in lower case: all of them without one.
+pub(crate) fn friend_found(search: &str, name: &str) -> bool {
+    search.is_empty() || name.to_lowercase().contains(search)
 }
 
 /// The card's frame: its ground (a theme's gradient, or plain), corners and
@@ -943,19 +988,31 @@ pub fn profile_pictures(ctx: crate::ctx::Ctx<'_>) -> Vec<String> {
             continue;
         }
         match profile_tab(ctx, &shown.look) {
+            // Only the rows on screen, and a few either side: a long list
+            // asked for every picture as it opened, and lagged.
             Tab::Friends => {
+                // The rows the search leaves, as the tab lists them.
+                let (first, count) = rows_shown(ctx.profiles.tab_scroll, 40.0, 40.0);
+                let search = ctx.profiles.friend_search.trim().to_lowercase();
                 urls.extend(
                     profile
                         .friends
                         .iter()
+                        .filter(|friend| friend_found(&search, &friend.name))
+                        .skip(first)
+                        .take(count)
                         .filter_map(|friend| friend.avatar.clone()),
                 );
             }
             Tab::Servers => {
+                // A server with a nickname there takes a taller row.
+                let (first, count) = rows_shown(ctx.profiles.tab_scroll, 40.0, 46.0);
                 urls.extend(
                     profile
                         .servers
                         .iter()
+                        .skip(first)
+                        .take(count)
                         .filter_map(|server| server.icon.clone()),
                 );
             }

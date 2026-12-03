@@ -224,6 +224,9 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
         .height(Length::Fill)
         .into();
     }
+    if let Some(screen) = crate::onboarding::view(app.ctx()) {
+        return screen;
+    }
     if let Some(screen) = crate::browse_channels::view(app.ctx()) {
         return screen;
     }
@@ -302,7 +305,7 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
     if members_left && let Some(members) = members.take() {
         body = body.push(members);
     }
-    body = body.push(chat);
+    body = body.push(see_through_ground(app, chat));
     if let Some(search) = crate::search::view(&app.searching, app.ctx()) {
         let search = crate::theme_art::surface(
             search,
@@ -359,9 +362,29 @@ pub fn conversation(app: &App) -> Element<'_, Message> {
         yapfast_core::themes::package::art::ArtSurface::Header,
     ))
     .height(crate::header::HEIGHT);
+    let header = see_through_ground(app, header);
     column![header, line, body.height(Length::Fill)]
         .width(Length::Fill)
         .height(Length::Fill)
+        .into()
+}
+
+/// See-through, the window has no ground of its own (`window_style`), so
+/// the conversation and its header lay the chat's under them; the panes
+/// beside them have their own. Solid, the window's ground is the chat's.
+fn see_through_ground<'a>(
+    app: &App,
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    if app.theme.clear <= 0.0 {
+        return content.into();
+    }
+    let ground = app.theme.surface_paint("chat");
+    iced::widget::container(content)
+        .style(move |_| iced::widget::container::Style {
+            background: Some(ground),
+            ..Default::default()
+        })
         .into()
 }
 

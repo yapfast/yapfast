@@ -275,7 +275,7 @@ pub(crate) fn soundboard_slider<'a>(
             .clamp(0.0, 100.0) as u32
     });
     let release = event(value, true);
-    controls::slider("Soundboard volume", value, 100, move |value| {
+    controls::slider(tr("Soundboard volume"), value, 100, move |value| {
         event(value, false)
     })
     .mark(false)

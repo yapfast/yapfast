@@ -2,7 +2,7 @@
 //! writes in them.
 //!
 //! Every text is its English wording; a translation is looked up by that
-//! wording in `translations/<locale>/LC_MESSAGES/yapfast-ui.po` (see
+//! wording in `assets/translations/<locale>/LC_MESSAGES/yapfast-ui.po` (see
 //! `docs/i18n.md`). A text with no translation reads in English.
 
 use std::{
@@ -120,7 +120,7 @@ impl Plural {
 /// A language Discord offers, and what Yapfast knows of it.
 #[derive(Debug)]
 pub struct Locale {
-    /// Discord's code for it, such as `pt-BR`; the folder in `translations/` too.
+    /// Discord's code for it, such as `pt-BR`; the folder in `assets/translations/` too.
     pub code: &'static str,
     /// The language's name in itself, for the settings page.
     pub native: &'static str,
@@ -135,7 +135,7 @@ pub struct Locale {
 }
 
 /// A language of [`LOCALES`]. With `translated` at the end, its translations
-/// are read from `translations/<code>/LC_MESSAGES/yapfast-ui.po`, which must
+/// are read from `assets/translations/<code>/LC_MESSAGES/yapfast-ui.po`, which must
 /// exist; without it, the language reads in English until someone writes them.
 macro_rules! locale {
     ($code:literal, $native:literal, $english:literal, $plural:ident, $dates:ident) => {
@@ -149,7 +149,7 @@ macro_rules! locale {
             $plural,
             $dates,
             include_str!(concat!(
-                "../../../translations/",
+                "../../../assets/translations/",
                 $code,
                 "/LC_MESSAGES/yapfast-ui.po"
             ))

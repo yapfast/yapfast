@@ -115,6 +115,10 @@ pub struct Open {
     /// conversation.
     pub members: bool,
     pub aside: bool,
+    /// The Inbox and Help in the conversation's header, while Discord's
+    /// bar leaves them out, and whether the inbox is open
+    /// (`window_bar::header_tools`).
+    pub header_tools: Option<bool>,
 }
 
 /// What a screen asks of the root, after its update: the whole list of
@@ -136,8 +140,11 @@ pub enum Request {
     ThemeApplied,
     /// The window's title bar: the system's, or Yapfast's own.
     TitleBar(bool),
-    /// Discord's bar under the system's title bar, or none.
+    /// Discord's bar, or its parts in Yapfast's own title bar, or none.
     DiscordBar(bool),
+    /// See-through changed: the window is made again or the desktop asked
+    /// again for its blur.
+    SeeThrough,
     /// A look at the releases, telling of a newer one if `true`.
     LookForUpdates(bool),
     /// The pictures in view are asked for, as a list scrolls.

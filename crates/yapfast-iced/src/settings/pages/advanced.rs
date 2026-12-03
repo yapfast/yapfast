@@ -119,7 +119,7 @@ impl<'a> Page<'a> {
         let network = &self.cx.layout.network;
         let net = |change: Net| pref(Pref::Network(change));
         let mut parts = vec![
-            form::heading(theme, "NETWORK"),
+            form::heading(theme, tr("NETWORK")),
             form::note(
                 theme,
                 "For places where Discord or its calls are blocked. These change how Yapfast talks to Discord in ways Discord's own app doesn't, so leave them off unless you need them.",

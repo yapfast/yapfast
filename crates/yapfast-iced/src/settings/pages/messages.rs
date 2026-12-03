@@ -98,10 +98,16 @@ impl<'a> Page<'a> {
                 Pref::StripTracking,
             ),
             self.flip(
-                "Peek at channels",
-                "Hold Alt over a channel or DM in the list to see its newest messages without opening it or marking it read.",
+                tr("Peek at channels"),
+                tr("Hold Alt over a channel or DM in the list to see its newest messages without opening it or marking it read."),
                 self.cx.layout.peek_channels,
                 Pref::PeekChannels,
+            ),
+            self.flip(
+                tr("Number keys for quick reactions"),
+                tr("With a message's menu open, 1 to 4 add the four reactions at its top, each numbered in its corner."),
+                self.cx.layout.reaction_digits,
+                Pref::ReactionDigits,
             ),
             self.flip(
                 "Search DMs with the quick switcher",
