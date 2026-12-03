@@ -822,7 +822,10 @@ fn write_cache_config(directory: &Path) -> std::io::Result<PathBuf> {
     };
     std::fs::create_dir_all(directory).map_err(step("making the folder"))?;
     // wasmtime refuses a relative cache directory, and resolves nothing else.
-    let directory = std::fs::canonicalize(directory).map_err(step("resolving the folder"))?;
+    // `absolute`, not `canonicalize`: on Windows canonicalize asks for the
+    // folder's final path, which an AppContainer is refused (os error 5) even
+    // on a folder it may write, and the cache was off for every tester.
+    let directory = std::path::absolute(directory).map_err(step("resolving the folder"))?;
     let entries = directory.join("wasmtime");
     let config = directory.join(CACHE_CONFIG);
     let toml = format!(
