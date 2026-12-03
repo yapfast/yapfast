@@ -346,7 +346,12 @@ pub fn command(
             item, index, path, ..
         } => channel.save(discord, done, &item, index, path),
         Command::CopyAttachment { item, index, .. } => channel.copy(discord, done, &item, index),
-        Command::ViewImage { item, index, .. } => channel.view_image(discord, done, item, index),
+        Command::ViewImage {
+            request,
+            item,
+            index,
+            ..
+        } => channel.view_image(discord, done, request, item, index),
         Command::Earlier(room) if !channel.earlier(discord, done) => {
             let _ = events.send(Event::HistoryLoaded {
                 room,
@@ -520,6 +525,7 @@ pub fn finished(
         }
         (
             Done::Image {
+                request,
                 item,
                 index,
                 picture,
@@ -528,6 +534,7 @@ pub fn finished(
             _,
         ) => {
             let _ = events.send(Event::Image {
+                request,
                 room,
                 item,
                 index,

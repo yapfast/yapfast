@@ -210,6 +210,7 @@ fn discord_threads_show_beside_their_channel() {
         [Effect::Backend(Command::ViewImage { room, .. })] if room == "discord:10:30"
     ));
     app.apply(Event::Image {
+        request: 1,
         room: "discord:10:30".into(),
         item: "d:5".into(),
         index: 0,

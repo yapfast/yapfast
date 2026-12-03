@@ -445,11 +445,50 @@ struct ForwardSent {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Viewer {
     pub item: String,
+    request: u64,
+    attachments: Vec<ViewedAttachment>,
     /// The attachment shown, by its place in the message.
     pub index: usize,
     /// Images at viewing size by attachment: `None` while one downloads,
     /// else the image or why it can't show.
     pub pictures: HashMap<usize, Option<Result<Arc<Picture>, &'static str>>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct ViewedAttachment {
+    name: String,
+    size: Option<u64>,
+    image: bool,
+    url: Option<String>,
+}
+
+impl Viewer {
+    /// Indexes and cached pictures are valid only for the same attachment list.
+    pub fn showing(&self, message: &ChatMessage) -> bool {
+        message.attachments.len() == self.attachments.len()
+            && message
+                .attachments
+                .iter()
+                .zip(&self.attachments)
+                .all(|(file, kept)| {
+                    file.name == kept.name
+                        && file.size == kept.size
+                        && file.image == kept.image
+                        && attachment_address(file) == kept.url.as_deref()
+                })
+    }
+}
+
+fn attachment_address(file: &chat::Attachment) -> Option<&str> {
+    let url = file.url.as_deref()?;
+    // The signature on a Discord attachment can change without changing the file.
+    if url.starts_with("https://cdn.discordapp.com/attachments/")
+        || url.starts_with("https://media.discordapp.net/attachments/")
+    {
+        Some(url.split_once('?').map_or(url, |(path, _)| path))
+    } else {
+        Some(url)
+    }
 }
 
 /// A person's profile card: beside the member list, or large over the window.
@@ -2811,6 +2850,7 @@ pub struct Application {
     /// The profile cards' own large pictures in `AppState::pictures`: their
     /// effects', frames' and moving banners'.
     effect_pictures: Vec<String>,
+    viewer_request: u64,
     /// Forwards sent, until each conversation they went to answers.
     forwards: Vec<ForwardSent>,
     /// The selected room's timeline with the blocked messages
@@ -4875,6 +4915,7 @@ impl Application {
                 return self.show_lists();
             }
             Event::Image {
+                request,
                 room,
                 item,
                 index,
@@ -4885,6 +4926,7 @@ impl Application {
                 if self.state.room_of(&item) == Some(&room)
                     && let Some(viewer) = &mut self.state.viewer
                     && viewer.item == item
+                    && viewer.request == request
                 {
                     viewer.pictures.insert(index, Some(picture));
                 }

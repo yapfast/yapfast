@@ -661,8 +661,13 @@ impl Matrix {
                 let result = save_attachment(client, open.as_ref(), &room, &item, &path).await;
                 let _ = events.send(Event::Saved { room, name, result });
             }
-            Command::ViewImage { room, item, index } => {
-                view_image(client, open, room, item, index, events).await;
+            Command::ViewImage {
+                request,
+                room,
+                item,
+                index,
+            } => {
+                view_image(client, open, request, room, item, index, events).await;
             }
             Command::SaveDraft { room, body } => {
                 if let Ok(id) = OwnedRoomId::try_from(room)
@@ -1655,6 +1660,7 @@ fn image_source(item: &EventTimelineItem) -> Option<MediaSource> {
 async fn view_image(
     client: &Client,
     open: &mut Option<OpenRoom>,
+    request: u64,
     room: String,
     item: String,
     index: usize,
@@ -1672,6 +1678,7 @@ async fn view_image(
     };
     let (Some(open), Some(source)) = (open.as_mut(), source) else {
         let _ = events.send(Event::Image {
+            request,
             room,
             item,
             index,
@@ -1697,6 +1704,7 @@ async fn view_image(
                 ),
             };
         let _ = events.send(Event::Image {
+            request,
             room,
             item,
             index,

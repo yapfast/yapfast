@@ -141,6 +141,7 @@ pub enum Done {
         picture: Option<Arc<Picture>>,
     },
     Image {
+        request: u64,
         room: String,
         item: String,
         index: usize,
