@@ -83,6 +83,7 @@ fn orbs_product(sku: &str, name: &str, cost: u64) -> Product {
 /// Discord's answers, as the core holds them once they have come.
 fn stocked(app: &mut App) {
     change(app, |state| {
+        state.discord_online = true;
         state.quests = QuestsPage {
             offered: vec![
                 quest("q1", "Zenith Arena", QuestStatus::Available),
