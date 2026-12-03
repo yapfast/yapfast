@@ -388,7 +388,11 @@ fn animated_custom_emoji_reactions_keep_animated_url_without_appearing_in_text()
     let emojis = super::render::custom_emoji(&msg);
     assert_eq!(emojis.len(), 1);
     assert!(emojis[0].animated);
-    assert!(emojis[0].picture.contains("/emojis/7.gif"), "{}", emojis[0].picture);
+    assert!(
+        emojis[0].picture.contains("/emojis/7.gif"),
+        "{}",
+        emojis[0].picture
+    );
 
     // Live reactions also preserve the animated flag.
     open.loaded(Load::Latest, shown(vec![message("6", None)]));
