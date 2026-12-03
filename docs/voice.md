@@ -65,6 +65,8 @@ deafens it (and so mutes it), and as it ends it undeafens it and puts its
 mute back as it was. The call undeafened while it plays, or joined
 undeafened, ends it, as Discord's does; the change ends it, not the state,
 since a deafening asked for shows only once the backend says so.
+Connecting to a call stops playback and disables the test until the
+connection is ready.
 
 ## Cameras
 
