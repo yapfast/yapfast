@@ -547,6 +547,8 @@ impl Application {
             .filter(|_| Network::of(&forwarding.room) == Network::Discord);
         let silent = silent_note.is_some();
         let added = silent_note.unwrap_or(&note).trim();
+        self.forward_request = self.forward_request.wrapping_add(1);
+        let request = self.forward_request;
         let mut effects = vec![];
         for target in &forwarding.chosen {
             let slowed = self
@@ -559,6 +561,7 @@ impl Application {
                 self.forward_sample(&forwarding, target, note);
             } else {
                 effects.push(Effect::Backend(Command::Forward {
+                    request,
                     room: forwarding.room.clone(),
                     item: forwarding.item.clone(),
                     target: target.clone(),
@@ -576,6 +579,7 @@ impl Application {
             self.state.notice = Some("Message forwarded.".into());
         } else {
             self.forwards.push(ForwardSent {
+                request,
                 waiting: forwarding.chosen.clone(),
                 failed: vec![],
                 notes_unsent: vec![],
@@ -638,11 +642,16 @@ impl Application {
 
     /// Notes a forward's result in one conversation. Once each of them has
     /// answered, the dialog opens again for those it failed in, with why.
-    pub(super) fn forwarded(&mut self, room: String, result: Result<(), ForwardFailure>) {
+    pub(super) fn forwarded(
+        &mut self,
+        request: u64,
+        room: String,
+        result: Result<(), ForwardFailure>,
+    ) {
         let Some(at) = self
             .forwards
             .iter()
-            .position(|sent| sent.waiting.contains(&room))
+            .position(|sent| sent.request == request && sent.waiting.contains(&room))
         else {
             return;
         };

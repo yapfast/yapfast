@@ -1254,7 +1254,9 @@ may send in, but not forums, whose posts start with a title, nor Matrix
 rooms. Once each conversation answers, Yapfast says "Message forwarded.",
 or opens the dialog again with those it failed in chosen, the message
 added kept, and Discord's reason, so Send retries them. If the forward went
-but the message added didn't, a notice says where.
+but the message added didn't, a notice says where. Each send tracks its
+own results even when multiple forwards to the same destination are in
+flight.
 
 The dialog lists places in the order Discord's client does. Before a
 search, it lists those chosen, the latest first, as they were when the

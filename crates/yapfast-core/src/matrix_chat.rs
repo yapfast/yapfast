@@ -548,6 +548,7 @@ impl Matrix {
                 let _ = events.send(Event::EditResult { room, item, result });
             }
             Command::Forward {
+                request,
                 room,
                 item,
                 target,
@@ -556,6 +557,7 @@ impl Matrix {
             } => {
                 let result = forward(session, open.as_ref(), &room, &item, &target, note).await;
                 let _ = events.send(Event::Forwarded {
+                    request,
                     room: target,
                     result,
                 });
@@ -3236,6 +3238,7 @@ mod tests {
             // room, where both decrypt. The deleted message can't be forwarded.
             commands
                 .send(Command::Forward {
+                    request: 1,
                     room: room.clone(),
                     item: original.item.clone(),
                     target: other.to_string(),
@@ -3259,6 +3262,7 @@ mod tests {
             for item in [&reply, &sent.item] {
                 commands
                     .send(Command::Forward {
+                        request: 2,
                         room: room.clone(),
                         item: item.clone(),
                         target: other.to_string(),
@@ -3267,7 +3271,7 @@ mod tests {
                     })
                     .unwrap();
                 receive(&mut events, |event| match event {
-                    Event::Forwarded { room, result } if room == other.as_str() => {
+                    Event::Forwarded { room, result, .. } if room == other.as_str() => {
                         assert_eq!(result, Ok(()));
                         Some(())
                     }

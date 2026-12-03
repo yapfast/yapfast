@@ -160,13 +160,22 @@ pub fn command(
         | Command::Around { room, .. }
         | Command::Present(room) => room.clone(),
         Command::Forward {
+            request,
             room,
             item,
             target,
             note,
             silent,
         } => {
-            forward(discord, room, item, target, note, *silent, events);
+            forward(
+                discord,
+                *request,
+                (room, item),
+                target,
+                note,
+                *silent,
+                events,
+            );
             return;
         }
         _ => return,
@@ -909,8 +918,8 @@ fn send_poll(
 
 fn forward(
     discord: Result<&Discord, &str>,
-    room: &str,
-    item: &str,
+    request: u64,
+    (room, item): (&str, &str),
     target: &str,
     note: &Option<String>,
     silent: bool,
@@ -918,6 +927,7 @@ fn forward(
 ) {
     let fail = |why: String| {
         let _ = events.send(Event::Forwarded {
+            request,
             room: target.to_owned(),
             result: Err(ForwardFailure::Forward(why)),
         });
@@ -973,7 +983,11 @@ fn forward(
                     ForwardFailure::Note(error.to_string())
                 });
         }
-        let _ = events.send(Event::Forwarded { room, result });
+        let _ = events.send(Event::Forwarded {
+            request,
+            room,
+            result,
+        });
     });
 }
 
