@@ -71,7 +71,7 @@ pub use forum::{ForumInfo, ForumPost, ForumPosts, ForumView};
 pub use gifs::{AskedPicture, GifPicker, GifPicture, GifView};
 pub use gift::GiftDialog;
 pub use interactions::{InteractionModal, Interactions, ModalField, SelectChoice, SelectMenu};
-pub use join::JoinDialog;
+pub use join::{CreateServerDialog, JoinDialog, SERVER_NAME_LIMIT};
 pub use link_prompts::{EventPrompt, GiftPrompt, OAuthPrompt, permission_names};
 pub use members::{BAN_HISTORY, RoleChoice, TIMEOUT_TIMES};
 #[cfg(all(feature = "discord", any(test, feature = "test-fixtures")))]
@@ -576,6 +576,7 @@ pub struct AppState {
     pub invite: Option<InviteDialog>,
     /// Join a Server, while it's open.
     pub join: Option<JoinDialog>,
+    pub create_server: Option<CreateServerDialog>,
     /// The application a clicked authorization link opened, while its
     /// dialog is open.
     pub oauth: Option<OAuthDialog>,
@@ -1108,6 +1109,7 @@ impl AppState {
             || self.person_dialog.is_some()
             || self.invite.is_some()
             || self.join.is_some()
+            || self.create_server.is_some()
             || self.oauth.is_some()
             || self.scheduled_event.is_some()
             || self.gift.is_some()
@@ -2382,6 +2384,12 @@ pub enum Action {
     /// the invite it shows, or open the server for a member; open the
     /// captcha Discord asked for again; or close it.
     OpenJoinServer,
+    /// Open Create a Server, edit its name/icon, create it, or close it.
+    OpenCreateServer,
+    CreateServerName(String),
+    CreateServerIcon(Option<PathBuf>),
+    CreateServer,
+    CloseCreateServer,
     FindInvite(String),
     OpenInviteLink(String),
     JoinServer,
@@ -4255,6 +4263,14 @@ impl Application {
             }
             Action::InviteToServer { user, server } => self.invite_to_server(user, server),
             Action::OpenJoinServer => self.open_join(),
+            Action::OpenCreateServer => self.open_create_server(),
+            Action::CreateServerName(name) => self.create_server_name(name),
+            Action::CreateServerIcon(path) => self.create_server_icon(path),
+            Action::CreateServer => self.create_server(),
+            Action::CloseCreateServer => {
+                self.state.create_server = None;
+                vec![]
+            }
             Action::FindInvite(typed) => self.find_invite(typed),
             Action::OpenInviteLink(code) => self.open_invite_link(code),
             Action::JoinServer => self.join_server(),
@@ -5094,6 +5110,8 @@ impl Application {
                 }
             }
             Event::GroupChanged(result) => self.group_changed(result),
+            Event::ServerCreateIconRead(result) => self.server_create_icon_read(result),
+            Event::ServerCreated(result) => return self.server_created(result),
             Event::InviteMade { room, result } => {
                 let made = result.is_ok();
                 self.invite_made(room.clone(), result);

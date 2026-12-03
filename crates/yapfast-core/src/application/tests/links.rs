@@ -178,6 +178,51 @@ fn an_unknown_invite_says_so() {
 
 #[test]
 #[cfg(feature = "discord")]
+fn creating_a_server_validates_name_reads_icon_and_dispatches_create() {
+    let mut app = discord_server();
+    app.state.account_name = Some("Alice".into());
+    app.dispatch(Action::OpenCreateServer);
+    let dialog = app.state.create_server.as_ref().unwrap();
+    assert_eq!(dialog.name, "Alice's server");
+    assert!(app.state.join.is_none());
+
+    // Name shorter than 2 chars shows an inline error.
+    app.dispatch(Action::CreateServerName("a".into()));
+    assert!(app.dispatch(Action::CreateServer).is_empty());
+    assert!(app.state.create_server.as_ref().unwrap().error.is_some());
+
+    // Picking an icon reads it off-thread; CreateServer dispatches once ready.
+    app.dispatch(Action::CreateServerName("My New Guild".into()));
+    let icon_path = std::path::PathBuf::from("icon.png");
+    assert!(matches!(
+        app.dispatch(Action::CreateServerIcon(Some(icon_path.clone()))).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::ReadServerCreateIcon(p)))]
+            if *p == icon_path
+    ));
+    assert!(app.state.create_server.as_ref().unwrap().reading_icon);
+    let picked = chat::PickedPicture {
+        mime: "image/png",
+        data: vec![1, 2, 3].into(),
+        preview: Arc::new(chat::Picture {
+            width: 1,
+            height: 1,
+            rgba: chat::Pixels::new(1, 1, vec![0; 4]),
+            animation: None,
+        }),
+    };
+    app.apply(Event::ServerCreateIconRead(Ok(picked)));
+    assert!(matches!(
+        app.dispatch(Action::CreateServer).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::CreateServer { name, icon: Some(_) }))]
+            if name == "My New Guild"
+    ));
+    assert!(app.state.create_server.as_ref().unwrap().creating);
+    app.apply(Event::ServerCreated(Ok("999".into())));
+    assert!(app.state.create_server.is_none());
+}
+
+#[test]
+#[cfg(feature = "discord")]
 fn an_event_link_shows_the_event_and_marks_interest_on_the_click() {
     let event = |interested: bool, over: bool| chat::EventPreview {
         event: "11".into(),

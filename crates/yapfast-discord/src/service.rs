@@ -1796,6 +1796,11 @@ impl Discord {
         })
     }
 
+    /// Creates a new Discord server and returns its guild id.
+    pub async fn create_server(&self, name: &str, icon: Option<&str>) -> Result<String> {
+        self.api.create_guild(name, icon).await
+    }
+
     /// Makes a group DM with `users`; returns its channel id. The DM list
     /// has it once Discord's CHANNEL_CREATE arrives.
     pub async fn create_group(&self, users: &[String]) -> Result<String> {

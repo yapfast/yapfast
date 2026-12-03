@@ -36,6 +36,7 @@ const NARROW: f32 = 440.0;
 const LINK: f32 = 44.0;
 /// The fields' ids.
 const JOIN_FIELD: &str = "join-invite";
+const CREATE_SERVER_FIELD: &str = "create-server-name";
 const CHANNEL_FIELD: &str = "channel-name";
 
 /// The choices for a new invite link, as Discord's dialog words them, in
@@ -59,6 +60,8 @@ pub struct Dialogs {
     leave_shown: bool,
     /// Whether the server privacy dialog showed at the last sync.
     privacy_shown: bool,
+    /// Whether Create a Server showed at the last sync.
+    create_shown: bool,
 }
 
 struct InviteChoice {
@@ -85,6 +88,14 @@ pub enum Event {
     Confirm,
     OpenCaptcha,
     CloseJoin,
+    /// Switch between Join a Server and Create a Server, edit fields, or submit.
+    SwitchToCreate,
+    SwitchToJoin,
+    CreateServerName(String),
+    PickServerIcon,
+    CreateServerIcon(Option<std::path::PathBuf>),
+    CreateServer,
+    CloseCreate,
     ChannelName(String),
     ChannelVoice(bool),
     SaveChannel,
@@ -107,6 +118,7 @@ fn message(event: Event) -> Message {
 pub fn is_open(state: &AppState) -> bool {
     state.invite.is_some()
         || state.join.is_some()
+        || state.create_server.is_some()
         || state.channel_dialog.is_some()
         || state.leave.is_some()
         || state.server_privacy.is_some()
@@ -179,6 +191,10 @@ impl Dialogs {
             focus = Some(NOBODY);
         }
         local.privacy_shown = state.server_privacy.is_some();
+        if state.create_server.is_some() && !local.create_shown {
+            focus = Some(CREATE_SERVER_FIELD);
+        }
+        local.create_shown = state.create_server.is_some();
         match focus {
             Some(id) => operation::focus(Id::new(id)),
             None => Task::none(),
@@ -243,6 +259,28 @@ impl Dialogs {
             }
             Event::OpenCaptcha => Action::OpenJoinCaptcha,
             Event::CloseJoin => Action::CloseJoin,
+            Event::SwitchToCreate => Action::OpenCreateServer,
+            Event::SwitchToJoin => Action::OpenJoinServer,
+            Event::CreateServerName(name) => Action::CreateServerName(name),
+            Event::PickServerIcon => {
+                return Task::perform(
+                    async {
+                        rfd::AsyncFileDialog::new()
+                            .set_title("Upload Server Icon")
+                            .add_filter("Pictures", &["png", "jpg", "jpeg", "gif", "webp"][..])
+                            .pick_file()
+                            .await
+                            .map(|file| file.path().to_owned())
+                    },
+                    |path| match path {
+                        Some(path) => message(Event::CreateServerIcon(Some(path))),
+                        None => Message::Nothing,
+                    },
+                );
+            }
+            Event::CreateServerIcon(path) => Action::CreateServerIcon(path),
+            Event::CreateServer => Action::CreateServer,
+            Event::CloseCreate => Action::CloseCreateServer,
             Event::ChannelName(name) => {
                 if let Some(draft) = &mut local.channel {
                     draft.name = name;
@@ -306,6 +344,8 @@ impl Dialogs {
             (Event::CloseLeave, Some(Event::Leave))
         } else if state.channel_dialog.is_some() {
             (Event::CloseChannel, Some(Event::SaveChannel))
+        } else if state.create_server.is_some() {
+            (Event::CloseCreate, None)
         } else if state.join.is_some() {
             (Event::CloseJoin, None)
         } else if state.invite.is_some() {
@@ -349,6 +389,9 @@ impl<'a> View<'a> {
         }
         if state.channel_dialog.is_some() {
             return self.channel_dialog_view();
+        }
+        if state.create_server.is_some() {
+            return self.create_server_view();
         }
         if state.join.is_some() {
             return self.join_server_view();
@@ -557,6 +600,17 @@ impl<'a> View<'a> {
                 .into(),
             );
         }
+        if !join.from_link && self.cx.state.discord_online && !self.cx.state.preview {
+            row_.push(
+                action(
+                    theme,
+                    "Create a Server",
+                    Kind::Plain,
+                    (!busy).then(|| message(Event::SwitchToCreate)),
+                )
+                .into(),
+            );
+        }
         if !confirm.is_empty() {
             row_.push(
                 action(
@@ -574,6 +628,117 @@ impl<'a> View<'a> {
             body,
             NARROW,
             message(Event::CloseJoin),
+        ))
+    }
+
+    /// Create a Server: optional circular icon preview with Upload/Remove,
+    /// server name field, and Create button.
+    fn create_server_view(self) -> Option<Element<'a, Message>> {
+        let dialog = self.cx.state.create_server.as_ref()?;
+        let theme = self.cx.look.theme;
+        let busy = dialog.creating || dialog.reading_icon;
+        let icon: Element<'a, Message> = match dialog
+            .icon
+            .as_ref()
+            .and_then(|picked| self.cx.fit(&picked.preview, 72, 72, true))
+        {
+            Some(handle) => crate::widgets::Pic::new(handle, iced::Size::new(72.0, 72.0))
+                .radius(36.0)
+                .into(),
+            None => container(
+                text(crate::pictures::initials(&dialog.name))
+                    .size(22)
+                    .font(crate::fonts::SEMIBOLD)
+                    .color(theme.text),
+            )
+            .width(72)
+            .height(72)
+            .center_x(72)
+            .center_y(72)
+            .style(move |_| rounded(theme.raised, 36))
+            .into(),
+        };
+        let mut icon_actions = row![action(
+            theme,
+            "Upload Icon",
+            Kind::Plain,
+            (!busy).then(|| message(Event::PickServerIcon)),
+        )]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        if dialog.icon.is_some() {
+            icon_actions = icon_actions.push(action(
+                theme,
+                "Remove",
+                Kind::Danger,
+                (!busy).then(|| message(Event::CreateServerIcon(None))),
+            ));
+        }
+        let icon_row = row![icon, icon_actions]
+            .spacing(14)
+            .align_y(Alignment::Center);
+        let can_create = !busy && dialog.name.trim().chars().count() >= 2;
+        let name_field = form::field(
+            theme,
+            CREATE_SERVER_FIELD,
+            "Server name",
+            &dialog.name,
+        )
+        .padding([8.0, 10.0])
+        .on_input(|name| message(Event::CreateServerName(name)));
+        let name_field = if can_create {
+            name_field.on_submit(message(Event::CreateServer))
+        } else {
+            name_field
+        };
+        let mut body = vec![
+            self.cx
+                .look
+                .dialog_head("Create a Server".to_owned(), message(Event::CloseCreate)),
+            form::note(
+                theme,
+                "Give your new server a personality with a name and an icon.",
+            ),
+            icon_row.into(),
+            form::heading(theme, "SERVER NAME"),
+            name_field.into(),
+        ];
+        if dialog.reading_icon {
+            body.push(form::note(theme, "Reading picture..."));
+        } else if dialog.creating {
+            body.push(form::note(theme, "Creating server..."));
+        }
+        if let Some(error) = &dialog.error {
+            body.push(form::note_in(error.as_str(), theme.danger));
+        }
+        body.push(buttons([
+            action(
+                theme,
+                "Join a Server",
+                Kind::Ghost,
+                (!busy).then(|| message(Event::SwitchToJoin)),
+            )
+            .into(),
+            action(
+                theme,
+                "Cancel",
+                Kind::Ghost,
+                (!dialog.creating).then(|| message(Event::CloseCreate)),
+            )
+            .into(),
+            action(
+                theme,
+                if dialog.creating { "Creating..." } else { "Create" },
+                Kind::Primary,
+                can_create.then(|| message(Event::CreateServer)),
+            )
+            .into(),
+        ]));
+        Some(crate::theme_art::framed_dialog(
+            self.cx,
+            body,
+            NARROW,
+            message(Event::CloseCreate),
         ))
     }
 
