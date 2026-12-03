@@ -66,6 +66,10 @@ pub enum MenuChoice {
     Ban,
     /// Give the server to them, from Members in its settings.
     TransferOwnership,
+    /// Remove a member from the open Discord group DM (owner only).
+    RemoveFromGroup,
+    /// Transfer ownership of the open Discord group DM to another member.
+    TransferGroupOwnership,
     // A member's in a voice channel, as its menu there offers them.
     /// Mute someone for this account alone, as a box to tick.
     LocalMute,

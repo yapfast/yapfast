@@ -68,11 +68,34 @@ impl Application {
         };
         #[cfg(not(feature = "discord"))]
         let mut choices = self.state.person_choices(user);
+        if self.can_manage_group_member(user) {
+            choices.push(MenuChoice::RemoveFromGroup);
+            choices.push(MenuChoice::TransferGroupOwnership);
+        }
         self.offer_invite(user, &mut choices);
         if let Some(room) = self.state.selected.as_deref() {
             self.offer_apps(room, user, &mut choices);
         }
         choices
+    }
+
+    /// Whether this account owns the open Discord group DM and may remove or
+    /// transfer ownership to `user`.
+    pub(super) fn can_manage_group_member(&self, user: &str) -> bool {
+        if !self.state.discord_online
+            || self.state.preview
+            || user.starts_with('@')
+            || self.state.discord_user.as_deref() == Some(user)
+            || self.state.person(user).is_none()
+        {
+            return false;
+        }
+        self.state.selected_room().is_some_and(|room| {
+            room.direct
+                && room.person.is_none()
+                && room.capabilities.group_dms
+                && self.server_owner(&room.id).as_deref() == self.state.discord_user.as_deref()
+        })
     }
 
     /// Someone's menu in a voice channel, from a right click on them in its

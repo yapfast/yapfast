@@ -1099,6 +1099,12 @@ impl Api {
             .await
     }
 
+    /// Removes `user` from a group DM (owner only).
+    pub async fn remove_recipient(&self, channel: &str, user: &str) -> Result<()> {
+        let path = format!("/channels/{channel}/recipients/{user}");
+        self.empty(self.request(Method::DELETE, &path)).await
+    }
+
     /// Pins a message to its channel's pinned messages, or unpins it.
     pub async fn pin(&self, channel: &str, message: &str, pinned: bool) -> Result<()> {
         let path = format!("/channels/{channel}/messages/pins/{message}");

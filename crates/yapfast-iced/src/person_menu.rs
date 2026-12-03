@@ -242,6 +242,8 @@ pub fn choose_person(
         MenuChoice::TransferOwnership => {
             Some(Action::Ownership(OwnershipInput::Transfer(user.clone())))
         }
+        MenuChoice::RemoveFromGroup => Some(ask(PersonAsk::RemoveFromGroup)),
+        MenuChoice::TransferGroupOwnership => Some(ask(PersonAsk::TransferGroupOwnership)),
         MenuChoice::RemoveTimeout => place.map(|place| Action::ChangeMember {
             place,
             user: user.clone(),
@@ -530,6 +532,22 @@ fn prompt(state: &AppState, dialog: &yapfast_core::application::PersonDialog) ->
             "Block",
             true,
         ),
+        PersonAsk::RemoveFromGroup => (
+            format!("Remove {name} from group?"),
+            format!("Are you sure you want to remove {name} from this group?"),
+            "",
+            "Remove",
+            true,
+        ),
+        PersonAsk::TransferGroupOwnership => (
+            "Transfer group ownership?".to_owned(),
+            format!(
+                "Are you sure you want to transfer ownership of this group to {name}? You will no longer be able to remove members or transfer ownership."
+            ),
+            "",
+            "Transfer Ownership",
+            true,
+        ),
         PersonAsk::ServerNickname if me => (
             "Change your nickname".to_owned(),
             "Everyone in this server sees it. Leave it empty to go by your name.".to_owned(),
@@ -642,6 +660,8 @@ pub(crate) fn danger(choice: MenuChoice) -> bool {
             | MenuChoice::LeaveServer
             | MenuChoice::LeaveGroup
             | MenuChoice::TransferOwnership
+            | MenuChoice::RemoveFromGroup
+            | MenuChoice::TransferGroupOwnership
             | MenuChoice::RemoveFavorite
     )
 }
@@ -677,6 +697,8 @@ pub(crate) fn acts(choice: MenuChoice) -> bool {
             | MenuChoice::Ban
             | MenuChoice::RemoveTimeout
             | MenuChoice::TransferOwnership
+            | MenuChoice::RemoveFromGroup
+            | MenuChoice::TransferGroupOwnership
             | MenuChoice::Mention
             | MenuChoice::CopyLink
             | MenuChoice::CopyId

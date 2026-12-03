@@ -258,6 +258,10 @@ pub enum PersonAsk {
     Nickname,
     Unfriend,
     Block,
+    /// Remove a member from the open Discord group DM (owner only).
+    RemoveFromGroup,
+    /// Transfer ownership of the open Discord group DM to another member.
+    TransferGroupOwnership,
     // A server member's, with [`Action::AskMember`].
     /// Their nickname in the server, this account's own included.
     ServerNickname,
