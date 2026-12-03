@@ -29,7 +29,11 @@ impl Application {
         if !self.state.discord_online && !self.state.preview {
             return vec![];
         }
-        let mut effects = self.open_dm_screen(DmScreen::Discover);
+        let mut effects = Vec::new();
+        if self.state.navigation != Navigation::DirectMessages {
+            effects.extend(self.navigate(Navigation::DirectMessages));
+        }
+        effects.extend(self.open_dm_screen(DmScreen::Discover));
         if self.state.discover.is_none() {
             self.state.discover = Some(DiscoverState::default());
         }
