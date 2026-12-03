@@ -21,8 +21,9 @@ straight to a pull request.
   commits or files they can skim.
 - Change `Cargo.lock` or CI only when required. Explain why in the PR.
 - Use [Conventional Commits](https://www.conventionalcommits.org/) for commit
-  subjects and PR titles, e.g. `fix(emoji): clear stale pixels in CPU rendering`.
-  Use the present tense. Explain what changed and why in the commit body.
+  subjects and PR titles, in the present tense, saying what changes for the
+  user: `feat(discord): join and leave threads from their menu`. The body says
+  what it does and why.
 
 ## Build and test
 
