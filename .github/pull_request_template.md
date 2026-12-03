@@ -2,7 +2,7 @@
 
 ## Why
 
-<!-- Problem, expected behavior, and issue links. Use `Resolves #123` for
+<!-- Problem, expected behavior, and issue links. Use `Fixes #123` for
 completed issues or `Refs #123` for partial work. Link Discord threads or messages. -->
 
 ## Review notes
