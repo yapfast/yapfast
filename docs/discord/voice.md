@@ -874,7 +874,11 @@ keybinds are recorded, kept and heard in other apps is in
 [Keybinds](../keybinds.md). Pressing and releasing a push-to-talk key while
 unmuted in a call plays short activation and deactivation sounds
 (`Sound::PttActivate` and `Sound::PttDeactivate`), which Settings → Sounds
-can adjust, mute or replace like the other call sounds.
+can adjust, mute or replace like the other call sounds. As Discord's
+`ptt_start` and `ptt_stop`, they follow the key, not the microphone: the
+release sound plays as the key comes up, before the release delay ends. The
+window plays them (`call::push_to_talk`), listening to the core's changes
+only during a push-to-talk call.
 
 `crates/yapfast-core/src/push_to_talk.rs` keeps the mode, whether push to talk
 or push to mute is held, and the delay in atomics. The microphone reads them
