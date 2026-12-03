@@ -30,6 +30,7 @@ mod host;
 pub(crate) mod kept;
 pub(crate) mod memory;
 mod module;
+mod settle;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -96,6 +97,9 @@ pub struct ExtismBackend {
     /// What each plugin's instances hold in linear memory, read without the
     /// plugin's own lock: the watchdog reads it while a call holds that.
     memories: std::sync::Mutex<HashMap<PluginId, Arc<memory::Counter>>>,
+    /// Compiles, instantiations and drops in flight: when the last ends, the
+    /// allocator gives back what they freed ([`settle`]).
+    settle: settle::Settle,
 }
 
 /// The triggers of every live instance, shared with the tokens handed out.
@@ -159,6 +163,7 @@ impl ExtismBackend {
             live: LiveMap::default(),
             waits: std::sync::Mutex::new(None),
             memories: std::sync::Mutex::new(HashMap::new()),
+            settle: settle::Settle::default(),
         })
     }
 
@@ -211,6 +216,7 @@ impl Backend for ExtismBackend {
             // not cost.
             return Ok(());
         }
+        let _job = self.settle.job();
         let shape = module::check_file(&spec.wasm, spec.wasi)?;
         let waits = self
             .waits
@@ -254,6 +260,7 @@ impl Backend for ExtismBackend {
     }
 
     fn unload(&self, plugin: &PluginId) {
+        let _job = self.settle.job();
         // Dropping the entry drops the instance, its store and its linear
         // memory, and then the compiled module.
         self.loaded
@@ -270,6 +277,7 @@ impl Backend for ExtismBackend {
     }
 
     fn activate(&self, plugin: &PluginId) -> Result<Option<String>, Fault> {
+        let _job = self.settle.job();
         let live = self.live.clone();
         let slot = self.slot(plugin).ok_or_else(|| not_loaded(plugin))?;
         let mut guard = slot
@@ -298,6 +306,7 @@ impl Backend for ExtismBackend {
         let answer = loaded.call::<DeactivatePayload>("yf_deactivate", &[]);
         // Whatever it answered, the instance goes: the guest was told, and a
         // deactivated instance holds memory the budget wants back.
+        let _job = self.settle.job();
         loaded.instance = None;
         let payload = answer?;
         let state = payload
@@ -362,6 +371,7 @@ impl Backend for ExtismBackend {
     }
 
     fn evict(&self, plugin: &PluginId) {
+        let _job = self.settle.job();
         if let Some(slot) = self.slot(plugin) {
             slot.lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
