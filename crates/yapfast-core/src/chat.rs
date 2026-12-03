@@ -272,6 +272,80 @@ pub struct CustomStatus {
     pub expires_at_ms: Option<u64>,
 }
 
+/// What [`DiscordCommand::ListenAlong`] needs to start: the host, their
+/// Spotify party, their song and when it started, from their activity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListenAlongStart {
+    pub user: String,
+    pub party: String,
+    pub track: String,
+    pub start_ms: Option<u64>,
+}
+
+/// Where listening along stands, as [`Event::ListenAlong`] tells it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ListenAlongStatus {
+    #[default]
+    Off,
+    /// The first play is on its way.
+    Starting { host: String },
+    Following {
+        host: String,
+        party: String,
+        track: String,
+    },
+    /// It ended, or a start didn't pass Discord's checks, and why.
+    Stopped { host: String, why: ListenAlongEnd },
+}
+
+impl ListenAlongStatus {
+    /// The host while starting or following.
+    pub fn host(&self) -> Option<&str> {
+        match self {
+            ListenAlongStatus::Starting { host } | ListenAlongStatus::Following { host, .. } => {
+                Some(host)
+            }
+            ListenAlongStatus::Off | ListenAlongStatus::Stopped { .. } => None,
+        }
+    }
+
+    /// The party followed, while following.
+    pub fn party(&self) -> Option<&str> {
+        match self {
+            ListenAlongStatus::Following { party, .. } => Some(party),
+            _ => None,
+        }
+    }
+}
+
+/// Why listening along ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ListenAlongEnd {
+    /// The person stopped it.
+    Asked,
+    /// The host's Spotify went quiet for five minutes.
+    HostStopped,
+    /// This player paused, lost its device, or played something else, for
+    /// five seconds.
+    Paused,
+    /// No active Spotify device ("Spotify is not detected").
+    NoDevice,
+    /// Discord's Premium check failed: its "Sorry pal" dialog shows.
+    NotPremium,
+}
+
+/// This account's own Spotify, as Discord's SpotifyStore knows it, for the
+/// cards' Spotify buttons.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SpotifyPlayer {
+    /// Some Spotify is linked (`hasConnectedAccount`).
+    pub linked: bool,
+    /// It has an active device; without one, "Spotify is not detected".
+    pub device: bool,
+    /// The song it plays now, by id.
+    pub track: Option<String>,
+}
+
 /// The game the Discord account shows it plays.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Playing {
@@ -3695,6 +3769,19 @@ pub enum DiscordCommand {
         session: String,
         application: String,
     },
+    /// Start listening along to someone's Spotify, or stop with none;
+    /// [`Event::ListenAlong`] follows as it goes.
+    ListenAlong(Option<Box<ListenAlongStart>>),
+    /// Discord's Play on Spotify: a song by its id (and kind) plays here
+    /// from its start, in its album when `context` names it.
+    PlayOnSpotify {
+        track: String,
+        kind: String,
+        context: Option<String>,
+    },
+    /// Whether this account talks in a call on this client, which Discord's
+    /// Spotify auto-pause times.
+    Transmitting(bool),
     /// This account's profile for its editor: in a Discord server, by its
     /// server id, or its main profile; [`Event::OwnProfile`] follows.
     OwnProfile {
@@ -4734,6 +4821,14 @@ pub enum Event {
         application: String,
         result: Result<Vec<Option<String>>, String>,
     },
+    /// Where listening along to someone's Spotify stands, as it changes.
+    ListenAlong(ListenAlongStatus),
+    /// Discord's Premium check refused a Listen Along: its dialog shows.
+    SpotifyNotPremium,
+    /// This account's own Spotify changed: linked, its device, its song.
+    SpotifyPlayer(SpotifyPlayer),
+    /// Discord's auto-pause paused Spotify while this account talked.
+    SpotifyAutoPaused,
     /// The profile Yapfast kept of someone [`DiscordCommand::Profile`] asked
     /// for, to show until [`Event::Profile`] comes.
     KeptProfile {

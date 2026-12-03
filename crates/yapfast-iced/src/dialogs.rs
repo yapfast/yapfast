@@ -25,6 +25,8 @@ pub enum Event {
     CancelDelete,
     /// The question before a masked link: visit it, or go back.
     Leave(bool),
+    /// Discord's "Sorry pal" dialog: Upgrade Spotify, or Cancel.
+    SpotifyPremium(bool),
 }
 
 /// What each answer does.
@@ -39,6 +41,10 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             Task::batch([app.sync(), crate::composer::refocus(app)])
         }
         Event::Leave(visit) => leave(app, visit),
+        Event::SpotifyPremium(upgrade) => {
+            app.client.dispatch(Action::CloseSpotifyPremium { upgrade });
+            app.sync()
+        }
     }
 }
 
@@ -179,6 +185,55 @@ pub fn leaving_view<'a>(link: Option<&'a str>, cx: Ctx<'a>) -> Option<Element<'a
         body.into(),
         CONFIRM_WIDTH,
         Message::Dialog(Event::Leave(false)),
+    ))
+}
+
+/// Discord's dialog when its Premium check refuses a Listen Along (its
+/// web bundle, module 990726): "Record Scratch" in emphasis, "Sorry pal,
+/// …", Cancel and Upgrade Spotify, which opens Spotify's Premium page.
+/// Escape and a click outside cancel; Enter upgrades.
+pub fn spotify_premium_view(cx: Ctx<'_>) -> Option<Element<'_, Message>> {
+    if !cx.state.spotify_not_premium {
+        return None;
+    }
+    let theme = cx.look.theme;
+    use yapfast_core::application::listen_along::{NOT_PREMIUM, NOT_PREMIUM_TITLE};
+    let body = column![
+        text(NOT_PREMIUM_TITLE)
+            .size(theme.title_size(20.0))
+            .font(iced::Font {
+                style: iced::font::Style::Italic,
+                ..theme.font("headings", BOLD)
+            })
+            .color(theme.text),
+        text(NOT_PREMIUM)
+            .size(theme.type_size("body", 15.0))
+            .color(theme.secondary)
+            .wrapping(text::Wrapping::WordOrGlyph),
+        row![
+            Space::new().width(Length::Fill),
+            action(
+                theme,
+                "Cancel",
+                Kind::Ghost,
+                Some(Message::Dialog(Event::SpotifyPremium(false)))
+            ),
+            action(
+                theme,
+                "Upgrade Spotify",
+                Kind::Primary,
+                Some(Message::Dialog(Event::SpotifyPremium(true)))
+            ),
+        ]
+        .spacing(crate::form::TIGHT),
+    ]
+    .spacing(crate::form::GAP)
+    .padding(crate::form::GAP);
+    Some(dialog(
+        theme,
+        body.into(),
+        CONFIRM_WIDTH,
+        Message::Dialog(Event::SpotifyPremium(false)),
     ))
 }
 

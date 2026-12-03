@@ -132,6 +132,14 @@ pub struct ActivityLook {
     /// asks of the core, shared with the message the view makes of it. None
     /// on the account's own, as Discord's card shows none there.
     pub buttons: Vec<(String, Arc<ActivityButtonPress>)>,
+    /// Someone else's Spotify song others may listen along to: whose, for
+    /// the card's Play on Spotify and Listen Along, as Discord's card has
+    /// them (`sync_id`, a `spotify:` party and the SYNC flag).
+    pub spotify_sync: Option<String>,
+    /// A Spotify song's id (`sync_id`) and party, which Discord's card
+    /// compares with this account's own.
+    pub spotify_track: Option<String>,
+    pub spotify_party: Option<String>,
 }
 
 impl Look {
@@ -417,6 +425,19 @@ pub fn activity_look(activity: &Activity, user: Option<&str>) -> Option<Activity
         small,
         url: text(&activity.url).filter(|_| activity.kind == Kind::Streaming),
         link: text(&activity.link),
+        spotify_sync: user
+            .filter(|_| spotify && activity.sync && activity.sync_id.is_some())
+            .map(str::to_owned),
+        spotify_track: activity
+            .sync_id
+            .as_deref()
+            .filter(|_| spotify)
+            .map(str::to_owned),
+        spotify_party: activity
+            .party_id
+            .as_deref()
+            .filter(|_| spotify)
+            .map(str::to_owned),
         buttons: match (user, activity.buttons.as_deref()) {
             (Some(user), Some(rich)) => rich
                 .list

@@ -251,6 +251,10 @@ pub enum Icon {
     Keyboard,
     Headphones,
     HeadphoneOff,
+    /// Spotify's mark, on a card's Play on Spotify.
+    Spotify,
+    /// A person with a play badge: Discord's Listen Along.
+    UserPlay,
     Settings,
     Community,
     Verified,
@@ -546,6 +550,8 @@ impl Icon {
             Icon::Keyboard => icon!("keyboard.svg"),
             Icon::Headphones => icon!("headphones.svg"),
             Icon::HeadphoneOff => icon!("headphone-off.svg"),
+            Icon::Spotify => icon!("spotify.svg"),
+            Icon::UserPlay => icon!("user-play.svg"),
             Icon::Settings => icon!("settings.svg"),
             Icon::Community => icon!("community.svg"),
             Icon::Verified => icon!("verified.svg"),

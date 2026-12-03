@@ -296,6 +296,8 @@ mod forwarding;
 mod kept_pictures;
 #[cfg(feature = "discord")]
 mod links;
+#[cfg(feature = "discord")]
+mod listen_along;
 mod media;
 mod mentions;
 mod menus;

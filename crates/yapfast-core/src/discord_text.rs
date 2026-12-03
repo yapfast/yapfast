@@ -27,10 +27,11 @@ use crate::{
     chat::{
         Attachment, Beside, ButtonStyle, Card, CardButton, CardRow, ChatMember, ChatMessage,
         Command, Contact, CustomEmoji, Delivery, Direction, DiscordCommand, Embed, EmbedField,
-        Event, History, MAX_PREVIEW_DOWNLOAD_BYTES, MentionGroup, Notification, OutgoingFile,
-        Picture, Placement, Poll, PollAnswer, Profile, ProfileBadge, ProfileBadgeLevel,
-        ProfileConnection, ProfileFriend, ProfileRole, ProfileServer, Reaction, Reply, Role,
-        SearchHit, ThreadLink, Topic, Video, VideoCommand, VoicePlayback,
+        Event, History, ListenAlongEnd, ListenAlongStatus, MAX_PREVIEW_DOWNLOAD_BYTES,
+        MentionGroup, Notification, OutgoingFile, Picture, Placement, Poll, PollAnswer, Profile,
+        ProfileBadge, ProfileBadgeLevel, ProfileConnection, ProfileFriend, ProfileRole,
+        ProfileServer, Reaction, Reply, Role, SearchHit, SpotifyPlayer, ThreadLink, Topic, Video,
+        VideoCommand, VoicePlayback,
     },
     discord::{self, KEPT_CHANNELS, KEPT_MESSAGES},
     mention::{Mentioned, Target},
@@ -172,6 +173,14 @@ pub(crate) enum Wake {
     Save,
     Video(crate::playback::Wake),
     VoiceMessage(Option<crate::voice_message::Report>),
+    /// Where listening along stands changed; none once the session's gone.
+    ListenAlong(Option<yapfast_discord::listen_along::Status>),
+    /// Discord's Premium check refused another start; none once gone.
+    NotPremium(Option<u64>),
+    /// This account's own Spotify changed; none once gone.
+    SpotifyOwn(Option<yapfast_discord::spotify::Own>),
+    /// Discord's auto-pause paused Spotify again; none once gone.
+    AutoPaused(Option<u64>),
 }
 
 /// The linked Discord account in the chat actor: its connection and the open
@@ -180,6 +189,13 @@ pub(crate) struct Chat {
     discord: Discord,
     // Each becomes None once the connection is gone.
     states: Option<watch::Receiver<Arc<Snapshot>>>,
+    /// Where listening along to someone's Spotify stands.
+    listen_along: Option<watch::Receiver<yapfast_discord::listen_along::Status>>,
+    /// Discord's Premium check's refusals, this account's own Spotify, and
+    /// the auto-pauses, each as it changes.
+    not_premium: Option<watch::Receiver<u64>>,
+    spotify_own: Option<watch::Receiver<yapfast_discord::spotify::Own>>,
+    auto_paused: Option<watch::Receiver<u64>>,
     live: Option<broadcast::Receiver<Live>>,
     online: bool,
     channels: Channels,
@@ -226,6 +242,10 @@ impl Chat {
         let (done, finished) = tokio::sync::mpsc::unbounded_channel();
         Ok(Some(Self {
             states: Some(discord.snapshots()),
+            listen_along: Some(discord.listen_along_status()),
+            not_premium: Some(discord.listen_along_not_premium()),
+            spotify_own: Some(discord.spotify_own()),
+            auto_paused: Some(discord.spotify_auto_paused()),
             live: Some(discord.live()),
             discord,
             online: false,
@@ -508,6 +528,10 @@ impl Chat {
             _ = self.saving.tick() => Wake::Save,
             wake = next_video(&mut self.video) => Wake::Video(wake),
             report = next_voice_message(&mut self.voice_message) => Wake::VoiceMessage(report),
+            status = next_listen_along(&mut self.listen_along) => Wake::ListenAlong(status),
+            count = next_change(&mut self.not_premium) => Wake::NotPremium(count),
+            own = next_change(&mut self.spotify_own) => Wake::SpotifyOwn(own),
+            count = next_change(&mut self.auto_paused) => Wake::AutoPaused(count),
         }
     }
 
@@ -578,8 +602,75 @@ impl Chat {
                     }
                 }
             }
+            Wake::ListenAlong(Some(status)) => {
+                let _ = events.send(Event::ListenAlong(listen_along_status(status)));
+            }
+            Wake::ListenAlong(None) => {}
+            Wake::NotPremium(Some(_)) => {
+                let _ = events.send(Event::SpotifyNotPremium);
+            }
+            Wake::SpotifyOwn(Some(own)) => {
+                let _ = events.send(Event::SpotifyPlayer(SpotifyPlayer {
+                    linked: own.linked,
+                    device: own.device.is_some(),
+                    track: own.playing.map(|(track, _)| track),
+                }));
+            }
+            Wake::AutoPaused(Some(_)) => {
+                let _ = events.send(Event::SpotifyAutoPaused);
+            }
+            Wake::NotPremium(None) | Wake::SpotifyOwn(None) | Wake::AutoPaused(None) => {}
             Wake::Snapshot(None) | Wake::Live(None) => {}
         }
+    }
+}
+
+async fn next_listen_along(
+    status: &mut Option<watch::Receiver<yapfast_discord::listen_along::Status>>,
+) -> Option<yapfast_discord::listen_along::Status> {
+    let Some(receiver) = status else {
+        return std::future::pending().await;
+    };
+    if receiver.changed().await.is_err() {
+        *status = None;
+        return None;
+    }
+    Some(receiver.borrow_and_update().clone())
+}
+
+/// A watch's next value, or never without one; none once its sender went.
+async fn next_change<T: Clone>(receiver: &mut Option<watch::Receiver<T>>) -> Option<T> {
+    let Some(watching) = receiver else {
+        return std::future::pending().await;
+    };
+    if watching.changed().await.is_err() {
+        *receiver = None;
+        return None;
+    }
+    Some(watching.borrow_and_update().clone())
+}
+
+/// The session's word on listening along, in the application's.
+fn listen_along_status(status: yapfast_discord::listen_along::Status) -> ListenAlongStatus {
+    use yapfast_discord::listen_along::{Status, Stopped};
+    match status {
+        Status::Off => ListenAlongStatus::Off,
+        Status::Starting { host } => ListenAlongStatus::Starting { host },
+        Status::Following(following) => ListenAlongStatus::Following {
+            host: following.host,
+            party: following.party,
+            track: following.track,
+        },
+        Status::Stopped { host, why } => ListenAlongStatus::Stopped {
+            host,
+            why: match why {
+                Stopped::Asked => ListenAlongEnd::Asked,
+                Stopped::HostStopped => ListenAlongEnd::HostStopped,
+                Stopped::Paused => ListenAlongEnd::Paused,
+                Stopped::NoDevice => ListenAlongEnd::NoDevice,
+                Stopped::NotPremium => ListenAlongEnd::NotPremium,
+            },
+        },
     }
 }
 

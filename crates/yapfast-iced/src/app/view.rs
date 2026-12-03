@@ -39,6 +39,9 @@ impl App {
         // across the foot of both.
         let rail = self.theme.rail;
         let mut foot = column![];
+        if let Some(party) = crate::listen_along::panel(self.ctx()) {
+            foot = foot.push(party);
+        }
         if let Some(dock) = crate::call::dock::view(self.ctx()) {
             foot = foot.push(dock);
         }
@@ -595,6 +598,11 @@ impl App {
         {
             layers = layers.push(self.popup(L(Layer::HeaderPopover), popover));
         }
+        // Discord's Spotify auto-pause notice, in the corner under the
+        // dialogs.
+        if let Some(card) = crate::listen_along::auto_paused_card(self.ctx()) {
+            layers = layers.push(card);
+        }
         if let Some(modal) = crate::bot_modal::view(&self.modal, self.ctx()) {
             layers = layers.push(modal);
         }
@@ -631,6 +639,9 @@ impl App {
         }
         if let Some(leaving) = crate::dialogs::leaving_view(self.leaving.as_deref(), self.ctx()) {
             layers = layers.push(self.popup(L(Layer::Leaving), leaving));
+        }
+        if let Some(premium) = crate::dialogs::spotify_premium_view(self.ctx()) {
+            layers = layers.push(self.popup(L(Layer::SpotifyPremium), premium));
         }
         if let Some(drop) = crate::uploads::drop_view(self.ctx()) {
             layers = layers.push(drop);
