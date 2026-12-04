@@ -227,6 +227,9 @@ pub trait Desktop: Send + Sync {
     /// Updates the notification count on the window's taskbar icon on Windows.
     #[cfg(windows)]
     fn taskbar_unread(&self, _window: &dyn iced::window::Window, _unread: u8) {}
+    /// Updates the app's notification count on a Linux panel or dock.
+    #[cfg(target_os = "linux")]
+    fn launcher_unread(&self, _unread: i64) {}
     /// Asks where the pointer is over `window`, whose physical pixels are
     /// `scale` of its logical ones; none where the platform says itself
     /// (Wayland) or won't.

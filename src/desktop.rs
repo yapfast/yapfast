@@ -36,6 +36,8 @@ pub struct Shell {
     updates: Arc<Mutex<Updating>>,
     /// Where pasted pictures are saved, until Yapfast closes.
     pasted: Arc<Mutex<Option<tempfile::TempDir>>>,
+    #[cfg(target_os = "linux")]
+    taskbar: Mutex<Option<crate::taskbar::Badge>>,
 }
 
 /// What the last look at the releases found, and an update under way. The
@@ -68,6 +70,8 @@ impl Shell {
             tell: OnceLock::new(),
             updates: Arc::default(),
             pasted: Arc::default(),
+            #[cfg(target_os = "linux")]
+            taskbar: Mutex::default(),
         })
     }
 
@@ -75,6 +79,10 @@ impl Shell {
     /// process ends, so release what the next start needs here.
     pub fn closed(&self) {
         drop(self.pasted.lock().map(|mut folder| folder.take()));
+        #[cfg(target_os = "linux")]
+        if let Ok(mut taskbar) = self.taskbar.lock() {
+            drop(taskbar.take());
+        }
         // On Windows the replacement starts before this process exits.
         #[cfg(windows)]
         drop(std::mem::take(
@@ -235,6 +243,17 @@ impl yapfast_iced::Desktop for Shell {
     fn taskbar_unread(&self, window: &dyn yapfast_iced::Window, unread: u8) {
         if let Some(hwnd) = win32(window) {
             crate::icon::set_taskbar(hwnd, unread);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn launcher_unread(&self, unread: i64) {
+        if !self.preview
+            && let Ok(mut taskbar) = self.taskbar.lock()
+        {
+            taskbar
+                .get_or_insert_with(crate::taskbar::Badge::start)
+                .show(unread);
         }
     }
 
