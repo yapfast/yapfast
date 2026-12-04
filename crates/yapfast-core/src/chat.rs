@@ -3078,12 +3078,6 @@ pub struct CommandRun {
 /// Commands only the linked Discord account carries out.
 #[derive(Clone)]
 pub enum DiscordCommand {
-    /// Acknowledge the thread only if its newest message is the one shown.
-    MarkThreadRead {
-        room: String,
-        newest: u64,
-        sync: bool,
-    },
     /// Fetches the Activity panel's feed; [`Event::ActivityFeed`] follows,
     /// and [`Event::ActivityFeedDue`] when it's time to ask again.
     ActivityFeed,

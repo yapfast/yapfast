@@ -27,15 +27,7 @@ fn a_side_thread_only_acknowledges_its_visible_newest_message() {
         items: vec!["d:10".into(), "d:11".into()],
         at_end,
     };
-    let marks = |effect: &Effect| {
-        matches!(
-            effect,
-            Effect::Backend(Command::Discord(DiscordCommand::MarkThreadRead {
-                newest: 11,
-                ..
-            }))
-        )
-    };
+    let marks = |effect: &Effect| matches!(effect, Effect::Backend(Command::MarkRead { room: marked, .. }) if marked == room);
     assert!(!app.dispatch(report(false)).iter().any(marks));
     assert!(!app.mark_aside_read().iter().any(marks));
     assert!(app.dispatch(report(true)).iter().any(marks));
@@ -48,6 +40,13 @@ fn a_side_thread_only_acknowledges_its_visible_newest_message() {
         ]),
     });
     assert!(app.mark_aside_read().is_empty());
+    // The newest message gone, the one before it is the bottom, and reads
+    // what the gateway knows as newest.
+    app.apply(Event::Timeline {
+        room: room.into(),
+        messages: timeline(vec![message("d:10", false), message("d:11", false)]),
+    });
+    assert!(app.dispatch(report(true)).iter().any(marks));
 }
 
 #[test]

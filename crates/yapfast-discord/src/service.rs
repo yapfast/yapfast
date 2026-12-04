@@ -815,7 +815,6 @@ enum Request {
         guild: String,
         channel: String,
         sync: bool,
-        newest: Option<u64>,
     },
     MarkUnread {
         channel: String,
@@ -1213,16 +1212,6 @@ impl Discord {
             guild: guild.into(),
             channel: channel.into(),
             sync,
-            newest: None,
-        });
-    }
-
-    pub fn mark_read_if_latest(&self, guild: &str, channel: &str, newest: u64, sync: bool) {
-        let _ = self.requests.send(Request::MarkRead {
-            guild: guild.into(),
-            channel: channel.into(),
-            sync,
-            newest: Some(newest),
         });
     }
 

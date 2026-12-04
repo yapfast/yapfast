@@ -276,16 +276,10 @@ impl Application {
         {
             return vec![];
         }
-        let Some(newest) = visible.strip_prefix("d:").and_then(|id| id.parse().ok()) else {
-            return vec![];
-        };
-        vec![Effect::Backend(Command::Discord(
-            DiscordCommand::MarkThreadRead {
-                room: room.id.clone(),
-                newest,
-                sync: self.state.sync_discord_reads,
-            },
-        ))]
+        vec![Effect::Backend(Command::MarkRead {
+            room: room.id.clone(),
+            sync: self.state.sync_discord_reads,
+        })]
     }
 
     /// Sends what the thread beside's composer holds.

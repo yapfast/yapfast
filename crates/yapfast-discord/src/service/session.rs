@@ -501,11 +501,8 @@ impl Session<'_> {
                 guild,
                 channel,
                 sync,
-                newest,
             } => {
-                if newest.is_none_or(|newest| self.tracker.unreads.latest_is(&channel, newest))
-                    && let Some(message) = self.tracker.unreads.mark_read(&guild, &channel)
-                {
+                if let Some(message) = self.tracker.unreads.mark_read(&guild, &channel) {
                     self.publisher.changed();
                     if sync {
                         self.acks.read(channel, message);
