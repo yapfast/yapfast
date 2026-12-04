@@ -52,6 +52,9 @@ pub struct Channels {
     pub(super) previews: SharedPreviews,
     /// Who is typing in each channel, by user id, with their name and until when.
     pub(super) typing: HashMap<String, HashMap<String, (String, Instant)>>,
+    /// Earliest scheduled check. An extension can leave it earlier than the
+    /// next expiry, so a wake checks current deadlines before publishing.
+    pub(super) typing_deadline: Option<Instant>,
     /// Where this account last told Discord it's typing, and when.
     pub(super) typed: Option<(String, Instant)>,
     /// Counts member searches, so one typed over before it went is dropped.
@@ -61,7 +64,31 @@ pub struct Channels {
 /// How long a member search waits for more typing before it goes to Discord.
 pub(super) const SEARCH_PAUSE: Duration = Duration::from_millis(300);
 
+fn publish_typing(room: &str, mut names: Vec<String>, events: &UnboundedSender<Event>) {
+    names.sort();
+    let _ = events.send(Event::Typing {
+        room: room.to_owned(),
+        names,
+    });
+}
+
 impl Channels {
+    pub(super) fn started_typing(
+        &mut self,
+        room: &str,
+        user: &str,
+        name: &str,
+        until: Instant,
+        events: &UnboundedSender<Event>,
+    ) {
+        self.typing
+            .entry(room.to_owned())
+            .or_default()
+            .insert(user.to_owned(), (name.to_owned(), until));
+        self.typing_deadline = Some(self.typing_deadline.map_or(until, |next| next.min(until)));
+        self.typing_changed(room, events);
+    }
+
     /// Forgets who stopped typing in `room`, and says who still is.
     pub(super) fn typing_changed(&mut self, room: &str, events: &UnboundedSender<Event>) {
         let now = Instant::now();
@@ -69,15 +96,34 @@ impl Channels {
         if let Some(typing) = self.typing.get_mut(room) {
             typing.retain(|_, (_, until)| *until > now);
             names = typing.values().map(|(name, _)| name.clone()).collect();
-            names.sort();
             if typing.is_empty() {
                 self.typing.remove(room);
             }
         }
-        let _ = events.send(Event::Typing {
-            room: room.to_owned(),
-            names,
+        if self.typing.is_empty() {
+            self.typing_deadline = None;
+        }
+        publish_typing(room, names, events);
+    }
+
+    pub(super) fn expire_typing(&mut self, now: Instant, events: &UnboundedSender<Event>) {
+        self.typing.retain(|room, typing| {
+            let previous = typing.len();
+            typing.retain(|_, (_, until)| *until > now);
+            if typing.len() != previous {
+                publish_typing(
+                    room,
+                    typing.values().map(|(name, _)| name.clone()).collect(),
+                    events,
+                );
+            }
+            !typing.is_empty()
         });
+        self.typing_deadline = self
+            .typing
+            .values()
+            .flat_map(|typing| typing.values().map(|(_, until)| *until))
+            .min();
     }
 
     pub(super) fn close(&mut self) {

@@ -1020,6 +1020,105 @@ fn friends_added_to_a_group_fill_it_to_ten() {
 
 #[test]
 #[cfg(feature = "discord")]
+fn group_dm_owner_can_remove_members_and_transfer_ownership() {
+    use yapfast_discord::service::Conversation;
+    let member = |id: &str, name: &str| chat::ChatMember {
+        bot: false,
+        id: id.into(),
+        name: name.into(),
+        username: None,
+        role: chat::Role::Member,
+        avatar: None,
+        decoration: None,
+        nameplate: None,
+        style: None,
+        group: None,
+        presence: None,
+        color: None,
+        activity: None,
+        activities: Default::default(),
+        roles: Default::default(),
+        timed_out_until: None,
+        tag: None,
+        group_icon: None,
+        role_icon: None,
+        boosting_since: None,
+        color_end: None,
+    };
+    let mut app = discord_dms(vec![Conversation {
+        id: "32".into(),
+        name: "My Crew".into(),
+        group: true,
+        people: 3,
+        owner: Some("1".into()),
+        ..Default::default()
+    }]);
+    let group = "discord:@me:32".to_owned();
+    app.dispatch(Action::SelectRoom(group.clone()));
+    app.apply(Event::Members {
+        room: group.clone(),
+        members: Ok(vec![member("1", "Me"), member("2", "Bob")]),
+    });
+
+    // As owner, Bob's menu includes RemoveFromGroup and TransferGroupOwnership,
+    // while my own menu does not.
+    let choices = app.person_choices("2");
+    assert!(choices.contains(&MenuChoice::RemoveFromGroup));
+    assert!(choices.contains(&MenuChoice::TransferGroupOwnership));
+    let own_choices = app.person_choices("1");
+    assert!(!own_choices.contains(&MenuChoice::RemoveFromGroup));
+    assert!(!own_choices.contains(&MenuChoice::TransferGroupOwnership));
+
+    // Someone not in the group, such as one who wrote and left, has neither.
+    assert!(
+        !app.person_choices("3")
+            .contains(&MenuChoice::RemoveFromGroup)
+    );
+    assert!(
+        !app.person_choices("3")
+            .contains(&MenuChoice::TransferGroupOwnership)
+    );
+
+    // Remove From Group asks nothing first, as in Discord's client, and its
+    // failure shows as a notice.
+    assert!(matches!(
+        app.dispatch(Action::RemoveFromGroup("2".into())).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::RemoveFromGroup { room, user }))]
+            if *room == group && user == "2"
+    ));
+    assert!(app.state.person_dialog.is_none());
+    app.apply(Event::PersonSaved(Err(
+        "Could not remove them from the group: 403".into(),
+    )));
+    assert_eq!(
+        app.state.notice.as_deref(),
+        Some("Could not remove them from the group: 403")
+    );
+    assert!(app.dispatch(Action::RemoveFromGroup("3".into())).is_empty());
+
+    // Make Group Owner asks first, then dispatches the backend command.
+    app.dispatch(Action::AskPerson {
+        user: "2".into(),
+        ask: PersonAsk::TransferGroupOwnership,
+        location: "ContextMenu",
+    });
+    assert!(matches!(
+        app.dispatch(Action::AnswerPerson(String::new())).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::TransferGroupOwnership { room, user }))]
+            if *room == group && user == "2"
+    ));
+    app.apply(Event::PersonSaved(Ok(())));
+    assert!(app.state.person_dialog.is_none());
+
+    // In a group owned by someone else, those choices are hidden.
+    app.dispatch(Action::SelectRoom("discord:@me:31".into()));
+    let other_choices = app.person_choices("2");
+    assert!(!other_choices.contains(&MenuChoice::RemoveFromGroup));
+    assert!(!other_choices.contains(&MenuChoice::TransferGroupOwnership));
+}
+
+#[test]
+#[cfg(feature = "discord")]
 fn a_dm_search_closes_in_another_dm() {
     let mut app = discord_dms(vec![]);
     app.dispatch(Action::SelectRoom("discord:@me:30".into()));

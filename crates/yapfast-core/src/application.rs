@@ -17,6 +17,8 @@ use crate::{
     voice::{self, JoinSound, Phase},
 };
 
+const CAPTCHA_NOTICE: &str = "Discord asked for a captcha. Complete it in your browser.";
+
 mod activity_panel;
 mod arrange;
 mod aside;
@@ -241,7 +243,8 @@ pub struct PersonDialog {
     pub text: Option<String>,
     pub saving: bool,
     pub error: Option<String>,
-    /// The Discord server, by its server id, for a member's dialog.
+    /// The Discord server, by its server id, for a member's dialog; the
+    /// group DM, by its room id, for making someone its owner.
     pub server: Option<String>,
     /// Which of a timeout's [`TIMEOUT_TIMES`], or of a ban's
     /// [`BAN_HISTORY`], is chosen.
@@ -258,6 +261,8 @@ pub enum PersonAsk {
     Nickname,
     Unfriend,
     Block,
+    /// Make another member of the open Discord group DM its owner.
+    TransferGroupOwnership,
     // A server member's, with [`Action::AskMember`].
     /// Their nickname in the server, this account's own included.
     ServerNickname,
@@ -433,6 +438,7 @@ pub struct PlacesUsed {
 
 /// A forward sent, until each conversation it went to answers.
 struct ForwardSent {
+    request: u64,
     forwarding: Forwarding,
     waiting: Vec<String>,
     /// Where it wasn't forwarded, and why.
@@ -445,11 +451,50 @@ struct ForwardSent {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Viewer {
     pub item: String,
+    request: u64,
+    attachments: Vec<ViewedAttachment>,
     /// The attachment shown, by its place in the message.
     pub index: usize,
     /// Images at viewing size by attachment: `None` while one downloads,
     /// else the image or why it can't show.
     pub pictures: HashMap<usize, Option<Result<Arc<Picture>, &'static str>>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct ViewedAttachment {
+    name: String,
+    size: Option<u64>,
+    image: bool,
+    url: Option<String>,
+}
+
+impl Viewer {
+    /// Indexes and cached pictures are valid only for the same attachment list.
+    pub fn showing(&self, message: &ChatMessage) -> bool {
+        message.attachments.len() == self.attachments.len()
+            && message
+                .attachments
+                .iter()
+                .zip(&self.attachments)
+                .all(|(file, kept)| {
+                    file.name == kept.name
+                        && file.size == kept.size
+                        && file.image == kept.image
+                        && attachment_address(file) == kept.url.as_deref()
+                })
+    }
+}
+
+fn attachment_address(file: &chat::Attachment) -> Option<&str> {
+    let url = file.url.as_deref()?;
+    // The signature on a Discord attachment can change without changing the file.
+    if url.starts_with("https://cdn.discordapp.com/attachments/")
+        || url.starts_with("https://media.discordapp.net/attachments/")
+    {
+        Some(url.split_once('?').map_or(url, |(path, _)| path))
+    } else {
+        Some(url)
+    }
 }
 
 /// A person's profile card: beside the member list, or large over the window.
@@ -2388,6 +2433,7 @@ pub enum Action {
     /// captcha Discord asked for again; or close it.
     OpenJoinServer,
     FindInvite(String),
+    EditInvite(String),
     OpenInviteLink(String),
     JoinServer,
     OpenJoinCaptcha,
@@ -2533,6 +2579,9 @@ pub enum Action {
         location: &'static str,
     },
     AnswerPerson(String),
+    /// Take someone out of the open Discord group DM this account owns, at
+    /// once, as Discord's Remove From Group does.
+    RemoveFromGroup(String),
     /// Save this account's note on a Discord user, as the full profile's
     /// note field does; empty removes it.
     SaveNote {
@@ -2792,7 +2841,16 @@ pub struct DiscordEmojiLists {
 }
 
 #[derive(Default)]
+struct DiscordComposers {
+    drafts: HashMap<String, String>,
+    replies: HashMap<String, Compose>,
+    files: HashMap<String, Vec<chat::Staged>>,
+}
+
+#[derive(Default)]
 pub struct Application {
+    /// Drafts and attachments of Discord accounts other than the active one.
+    discord_composers: HashMap<String, DiscordComposers>,
     pub state: AppState,
     feed_asks: activity_panel::FeedAsks,
     /// The lists from Matrix; `state` shows them with Discord's.
@@ -2816,8 +2874,10 @@ pub struct Application {
     /// The profile cards' own large pictures in `AppState::pictures`: their
     /// effects', frames' and moving banners'.
     effect_pictures: Vec<String>,
+    viewer_request: u64,
     /// Forwards sent, until each conversation they went to answers.
     forwards: Vec<ForwardSent>,
+    forward_request: u64,
     /// The selected room's timeline with the blocked messages
     /// [`AppState::hide_blocked`] left out, to show them again.
     /// Kept with the timeline shown from it, so it's used only while that
@@ -2863,6 +2923,8 @@ pub struct Application {
     first_message: Option<String>,
     /// The items in or near the thread beside's view, as last reported.
     aside_visible: Vec<String>,
+    /// The newest side-thread message confirmed visible by the viewport.
+    aside_latest_visible: Option<String>,
     /// The thread beside's timeline as its pictures were last asked for.
     pictured_aside: Arc<Vec<Arc<ChatMessage>>>,
     /// [`AppState::list_changes`], the navigation and the selected room
@@ -3738,15 +3800,17 @@ impl Application {
                 .as_ref()
                 .is_some_and(|aside| aside.room == room) =>
             {
-                if self.aside_visible == items {
-                    return vec![];
+                self.aside_latest_visible = if at_end { items.last().cloned() } else { None };
+                let mut effects = self.mark_aside_read();
+                if self.aside_visible != items {
+                    self.aside_visible.clone_from(&items);
+                    effects.push(Effect::Backend(Command::VisibleMessages {
+                        room,
+                        items,
+                        at_end,
+                    }));
                 }
-                self.aside_visible.clone_from(&items);
-                vec![Effect::Backend(Command::VisibleMessages {
-                    room,
-                    items,
-                    at_end,
-                })]
+                effects
             }
             Action::VisibleMessages {
                 room,
@@ -4029,11 +4093,18 @@ impl Application {
                 vec![Effect::Backend(Command::RefreshTrust)]
             }
             Action::RetrySync => {
-                if self.state.busy || self.state.preview || self.state.account.is_none() {
-                    vec![]
-                } else {
-                    vec![Effect::Backend(Command::RetrySync)]
+                if self.state.busy || self.state.preview {
+                    return vec![];
                 }
+                // Each account that is offline tries again.
+                let mut effects = vec![];
+                if self.state.discord_linked && !self.state.discord_online {
+                    effects.push(Effect::Backend(Command::Discord(DiscordCommand::Reconnect)));
+                }
+                if self.state.account.is_some() {
+                    effects.push(Effect::Backend(Command::RetrySync));
+                }
+                effects
             }
             Action::Logout => self.logout(),
             Action::Preview => self.start_preview(),
@@ -4262,6 +4333,7 @@ impl Application {
             Action::InviteToServer { user, server } => self.invite_to_server(user, server),
             Action::OpenJoinServer => self.open_join(),
             Action::FindInvite(typed) => self.find_invite(typed),
+            Action::EditInvite(typed) => self.edit_invite(&typed),
             Action::OpenInviteLink(code) => self.open_invite_link(code),
             Action::JoinServer => self.join_server(),
             Action::OpenJoinCaptcha => self.open_join_captcha(),
@@ -4397,6 +4469,7 @@ impl Application {
                 location,
             } => self.ask_person(user, ask, location),
             Action::AnswerPerson(text) => self.answer_person(text),
+            Action::RemoveFromGroup(user) => self.remove_from_group(user),
             Action::ClosePersonDialog => {
                 self.state.person_dialog = None;
                 vec![]
@@ -4900,6 +4973,7 @@ impl Application {
                 return self.show_lists();
             }
             Event::Image {
+                request,
                 room,
                 item,
                 index,
@@ -4910,6 +4984,7 @@ impl Application {
                 if self.state.room_of(&item) == Some(&room)
                     && let Some(viewer) = &mut self.state.viewer
                     && viewer.item == item
+                    && viewer.request == request
                 {
                     viewer.pictures.insert(index, Some(picture));
                 }
@@ -5125,6 +5200,15 @@ impl Application {
             Event::InviteSent { result, .. } => self.invite_sent(result),
             Event::InviteResolved { code, result } => return self.invite_resolved(code, result),
             Event::JoinCaptcha { code, page } => return self.join_captcha(code, page),
+            Event::Captcha(Some(page)) => {
+                self.state.notice = Some(CAPTCHA_NOTICE.into());
+                return vec![Effect::OpenPage(page)];
+            }
+            Event::Captcha(None) => {
+                if self.state.notice.as_deref() == Some(CAPTCHA_NOTICE) {
+                    self.state.notice = None;
+                }
+            }
             Event::ServerJoined { code, result } => return self.server_joined(code, result),
             Event::OnboardingLoaded { server, result } => self.onboarding_loaded(server, result),
             Event::OnboardingSubmitted { server, result } => {
@@ -5269,6 +5353,15 @@ impl Application {
             Event::DiscordUnlinked => return self.forget_discord(),
             Event::DiscordSwitched => return self.switched_discord(),
             Event::DiscordAccounts { accounts, active } => {
+                // An account no longer linked takes its drafts with it; the
+                // active one's come back.
+                self.discord_composers
+                    .retain(|id, _| accounts.iter().any(|account| account.id == *id));
+                if let Some(kept) = self.discord_composers.remove(&active) {
+                    self.state.drafts.extend(kept.drafts);
+                    self.state.compose.extend(kept.replies);
+                    self.state.staged.extend(kept.files);
+                }
                 self.state.discord_accounts = accounts;
                 self.state.discord_active = active;
                 // The list is what was stored, which may not have the connected
@@ -5330,6 +5423,10 @@ impl Application {
                             dialog.error = Some(error);
                         }
                     }
+                } else if let Err(error) = result {
+                    // Remove From Group asks nothing first, so has no dialog
+                    // to show its failure in.
+                    self.state.notice = Some(error);
                 }
             }
             Event::CustomStatusSet(Ok(())) => {
@@ -5494,7 +5591,11 @@ impl Application {
                     Err(error) => self.state.notice = Some(error),
                 }
             }
-            Event::Forwarded { room, result } => self.forwarded(room, result),
+            Event::Forwarded {
+                request,
+                room,
+                result,
+            } => self.forwarded(request, room, result),
             Event::PollPosted { room, result } => self.poll_posted(room, result),
             Event::Draft { room, body } => {
                 // Text typed since opening the room wins over the saved draft.
@@ -5802,7 +5903,10 @@ impl Application {
         });
         let usable = |key: &String| match key.rsplit_once(':') {
             Some((_, id)) => by_id.get(id).is_some_and(|emoji| emoji.usable),
-            None => emojis::get(key).is_some_and(|emoji| crate::emoji::offered(emoji, |_| true)),
+            None => {
+                crate::emoji::regional_indicator(key).is_some()
+                    || emojis::get(key).is_some_and(|emoji| crate::emoji::offered(emoji, |_| true))
+            }
         };
         let mut frequent: Vec<String> = Vec::with_capacity(count);
         for key in synced

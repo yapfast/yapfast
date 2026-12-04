@@ -160,13 +160,22 @@ pub fn command(
         | Command::Around { room, .. }
         | Command::Present(room) => room.clone(),
         Command::Forward {
+            request,
             room,
             item,
             target,
             note,
             silent,
         } => {
-            forward(discord, room, item, target, note, *silent, events);
+            forward(
+                discord,
+                *request,
+                (room, item),
+                target,
+                note,
+                *silent,
+                events,
+            );
             return;
         }
         _ => return,
@@ -346,7 +355,12 @@ pub fn command(
             item, index, path, ..
         } => channel.save(discord, done, &item, index, path),
         Command::CopyAttachment { item, index, .. } => channel.copy(discord, done, &item, index),
-        Command::ViewImage { item, index, .. } => channel.view_image(discord, done, item, index),
+        Command::ViewImage {
+            request,
+            item,
+            index,
+            ..
+        } => channel.view_image(discord, done, request, item, index),
         Command::Earlier(room) if !channel.earlier(discord, done) => {
             let _ = events.send(Event::HistoryLoaded {
                 room,
@@ -477,10 +491,6 @@ pub fn finished(
         | Done::Saved { room, .. }
         | Done::Copied { room, .. }
         | Done::Failed { room, .. } => room.clone(),
-        Done::Typing { room } => {
-            channels.typing_changed(room, events);
-            return;
-        }
         // The application keeps a list that came; otherwise this says why there's none.
         Done::MembersLate { room } => {
             if channels.is_open(room) {
@@ -520,6 +530,7 @@ pub fn finished(
         }
         (
             Done::Image {
+                request,
                 item,
                 index,
                 picture,
@@ -528,6 +539,7 @@ pub fn finished(
             _,
         ) => {
             let _ = events.send(Event::Image {
+                request,
                 room,
                 item,
                 index,
@@ -639,7 +651,7 @@ pub fn finished(
             let _ = events.send(Event::RoomError { room, message });
         }
         // Handled above.
-        (Done::Typing { .. } | Done::MembersLate { .. }, Some(_)) => {}
+        (Done::MembersLate { .. }, Some(_)) => {}
     }
     // A page is said to have come once it's published, so the timeline has
     // it, but a window before it: until then the timeline stays as it was.
@@ -753,6 +765,10 @@ pub fn live(
         let _ = events.send(Event::DiscordEmojis(account::emojis(emojis.clone())));
         return;
     }
+    if let Ok(Live::Captcha(page)) = &event {
+        let _ = events.send(Event::Captcha(page.clone()));
+        return;
+    }
     if let Ok(Live::Notify { guild, message }) = &event {
         let _ = events.send(Event::Notify(notification(
             discord,
@@ -776,17 +792,7 @@ pub fn live(
             guild.as_deref().unwrap_or(yapfast_discord::ready::PRIVATE),
             channel,
         );
-        channels
-            .typing
-            .entry(room.clone())
-            .or_default()
-            .insert(user.clone(), (name.clone(), Instant::now() + TYPING));
-        channels.typing_changed(&room, events);
-        let done = done.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(TYPING).await;
-            let _ = done.send(Done::Typing { room });
-        });
+        channels.started_typing(&room, user, name, Instant::now() + TYPING, events);
         return;
     }
     // A message ends its author's typing.
@@ -934,8 +940,8 @@ fn send_poll(
 
 fn forward(
     discord: Result<&Discord, &str>,
-    room: &str,
-    item: &str,
+    request: u64,
+    (room, item): (&str, &str),
     target: &str,
     note: &Option<String>,
     silent: bool,
@@ -943,6 +949,7 @@ fn forward(
 ) {
     let fail = |why: String| {
         let _ = events.send(Event::Forwarded {
+            request,
             room: target.to_owned(),
             result: Err(ForwardFailure::Forward(why)),
         });
@@ -998,7 +1005,11 @@ fn forward(
                     ForwardFailure::Note(error.to_string())
                 });
         }
-        let _ = events.send(Event::Forwarded { room, result });
+        let _ = events.send(Event::Forwarded {
+            request,
+            room,
+            result,
+        });
     });
 }
 
