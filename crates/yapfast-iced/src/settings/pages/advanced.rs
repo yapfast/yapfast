@@ -80,13 +80,20 @@ impl<'a> Page<'a> {
             ),
         ]);
         parts.extend(self.restart_row());
-        parts.extend([
-            self.flip(
+        parts.push(self.flip(
                 "Encode streams with the GPU",
                 "Screen sharing uses the graphics card's video encoder, which takes almost no processor time and looks better at low bitrates. Off, or without one, Yapfast encodes on the processor.",
                 self.cx.layout.voice.gpu_encoding.unwrap_or(true),
                 Pref::GpuEncoding,
-            ),
+        ));
+        #[cfg(windows)]
+        parts.push(self.flip(
+            "HDR10 for Go Live",
+            "Share in HDR10 with a compatible display and GPU encoder, and open watched HDR10 streams in a separate HDR window. Applies to new streams.",
+            self.cx.layout.voice.stream_hdr10,
+            Pref::StreamHdr10,
+        ));
+        parts.extend([
             self.flip(
                 "Enhanced live preview quality",
                 "Show your own preview at the stream's resolution and frame rate. Uses more resources and applies to the next stream.",

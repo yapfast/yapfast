@@ -624,6 +624,7 @@ struct Sink {
 struct Video {
     sender: StreamSender,
     encoder: Encoder,
+    hdr_source: bool,
     /// Other applications' sound, while sharing a screen.
     sound: Option<stream_audio::Capture>,
     /// When the stream last reported how it goes out, and the bytes it had
@@ -642,7 +643,11 @@ impl Video {
         let (width, height) = self.encoder.size();
         StreamStats {
             engine: self.encoder.engine().to_owned(),
-            codec: self.encoder.codec().name().to_owned(),
+            codec: if self.encoder.hdr10() {
+                format!("{} HDR10", self.encoder.codec().name())
+            } else {
+                self.encoder.codec().name().to_owned()
+            },
             captured: captured.map_or_else(String::new, |(what, width, height)| {
                 format!("{width}×{height} {what}")
             }),
@@ -667,6 +672,7 @@ fn log_encoder(encoder: &Encoder) {
     tracing::info!(
         engine = encoder.engine(),
         codec = ?encoder.codec(),
+        hdr10 = encoder.hdr10(),
         width,
         height,
         "encoding the stream"
@@ -695,7 +701,12 @@ impl Sink {
     /// Shows a local preview while the window takes frames and sends the
     /// original frame to Discord once the stream has a server.
     fn frame(&mut self, picture: &I420Buffer) -> Result<()> {
+        self.frame_with_hdr(picture, None)
+    }
+
+    fn frame_with_hdr(&mut self, picture: &I420Buffer, p010: Option<&[u8]>) -> Result<()> {
         let (width, height) = (picture.width(), picture.height());
+        let hdr_source = p010.is_some();
         if self.local_preview_due(Instant::now()) {
             // At the size the window draws it: at most 720p, or the
             // stream's own size for the enhanced preview.
@@ -729,7 +740,7 @@ impl Sink {
             self.preview_due = Some(Instant::now() + THUMBNAIL_EVERY);
         }
         if let Some(server) = self.server.take() {
-            let (offers, encoder) = self.offers(width, height)?;
+            let (offers, encoder) = self.offers(width, height, hdr_source)?;
             let sender = StreamSender::start(server, width, height, self.fps, offers)?;
             let sound = if self.sound != StreamAudio::Off {
                 stream_audio::Capture::start(sender.sound(), self.sound)
@@ -744,6 +755,7 @@ impl Sink {
             self.video = Some(Video {
                 sender,
                 encoder,
+                hdr_source,
                 sound,
                 measured: (Instant::now(), 0),
             });
@@ -754,12 +766,14 @@ impl Sink {
         // Discord's choice of codec changes as viewers come and go.
         let codec = video.sender.codec().unwrap_or(video.encoder.codec());
         let resized = video.encoder.size() != (width, height);
-        if resized || codec != video.encoder.codec() {
-            let opened = self.encoder(codec, width, height);
+        if resized || codec != video.encoder.codec() || hdr_source != video.hdr_source {
+            let opened = self.open(codec, width, height, hdr_source);
             let video = self.video.as_mut().expect("checked above");
             match opened {
                 Ok(encoder) => {
+                    log_encoder(&encoder);
                     video.encoder = encoder;
+                    video.hdr_source = hdr_source;
                     if resized {
                         video.sender.resize(width, height);
                     }
@@ -796,7 +810,16 @@ impl Sink {
         let pts = self.started.elapsed().as_micros() as u64 * encode::CLOCK / 1_000_000;
         let keyframe = video.sender.take_keyframe_request();
         let codec = video.encoder.codec();
-        match video.encoder.encode_i420(picture, pts, keyframe) {
+        let encoded = match p010 {
+            Some(p010) if video.encoder.hdr10() => {
+                let (y, uv) = p010.split_at(width as usize * height as usize * 2);
+                video
+                    .encoder
+                    .encode_hdr10(y, uv, [width * 2; 2], pts, keyframe)
+            }
+            _ => video.encoder.encode_i420(picture, pts, keyframe),
+        };
+        match encoded {
             Ok(Some(frame)) => video.sender.send(stream_connection::Frame {
                 data: frame.data,
                 codec,
@@ -820,45 +843,60 @@ impl Sink {
     }
 
     /// The codecs to offer Discord, most wanted first, and an encoder for
-    /// the first: AV1, then H265, where the GPU's encoder for each opens,
-    /// then H264. Discord streams the first every viewer decodes. Each is
-    /// opened to see that it opens, and only the first kept.
-    fn offers(&self, width: u32, height: u32) -> Result<(Vec<Codec>, Encoder)> {
+    /// the first. HDR10 encoders come first for an HDR source, with AV1
+    /// before H265 within each format. H264 is the final fallback.
+    fn offers(&self, width: u32, height: u32, hdr_source: bool) -> Result<(Vec<Codec>, Encoder)> {
         let mut offers = vec![];
         let mut first = None;
+        let mut hdr_offers = vec![];
         for codec in GPU_CODECS
             .iter()
             .copied()
             .filter(|_| self.hardware.is_some())
         {
-            if let Ok(encoder) = self.open(codec, width, height) {
-                offers.push(codec);
-                first.get_or_insert(encoder);
+            if let Ok(encoder) = self.open(codec, width, height, hdr_source) {
+                if encoder.hdr10() {
+                    hdr_offers.push(codec);
+                    if first.as_ref().is_none_or(|first: &Encoder| !first.hdr10()) {
+                        first = Some(encoder);
+                    }
+                } else {
+                    offers.push(codec);
+                    first.get_or_insert(encoder);
+                }
             }
         }
         offers.push(stream_connection::SEND_CODEC);
         let encoder = match first {
             Some(encoder) => encoder,
-            None => self.open(stream_connection::SEND_CODEC, width, height)?,
+            None => self.open(stream_connection::SEND_CODEC, width, height, false)?,
         };
         log_encoder(&encoder);
-        Ok((offers, encoder))
-    }
-
-    /// An encoder for the stream in `codec`, as [`Self::open`] opens it.
-    fn encoder(&self, codec: Codec, width: u32, height: u32) -> Result<Encoder> {
-        let encoder = self.open(codec, width, height)?;
-        log_encoder(&encoder);
-        Ok(encoder)
+        hdr_offers.extend(offers);
+        Ok((hdr_offers, encoder))
     }
 
     /// An encoder in `codec`, at the stream's target, or what a stream of
     /// `height` lines starts at before it has one.
-    fn open(&self, codec: Codec, width: u32, height: u32) -> Result<Encoder> {
+    fn open(&self, codec: Codec, width: u32, height: u32, hdr_source: bool) -> Result<Encoder> {
         let target = self.video.as_ref().map_or_else(
             || congestion::start(stream_connection::max_bitrate(height).into()),
             |video| video.sender.target(),
         );
+        if hdr_source
+            && let Some(effort) = self.hardware
+            && matches!(codec, Codec::Av1 | Codec::H265)
+            && let Ok(encoder) = Encoder::new_hdr10(
+                codec,
+                width,
+                height,
+                self.fps,
+                (target / 1000) as u32,
+                effort,
+            )
+        {
+            return Ok(encoder);
+        }
         Encoder::new(
             codec,
             width,
@@ -1013,6 +1051,9 @@ fn watch(
     // A frame that doesn't fit scales through this, a picture of the size
     // shown; one that does goes straight into the shared frame.
     let (mut scratch, mut turned) = (vec![], vec![]);
+    let mut sdr = Vec::new();
+    #[cfg(windows)]
+    let mut hdr = crate::stream_hdr_windows::Viewer::new();
     let mut shown = false;
     let mut failures = 0u64;
     // Since when nothing has shown the pictures, and whether the decoder
@@ -1057,13 +1098,17 @@ fn watch(
         if let Link::Ended(reason) = receiver.link() {
             bail!("Lost the stream: {reason}");
         }
+        #[cfg(windows)]
+        let hdr_visible = hdr.poll();
+        #[cfg(not(windows))]
+        let hdr_visible = false;
         let Some(frame) = receiver.next(Duration::from_millis(100)) else {
             continue;
         };
         // Once nothing has shown the stream for a while, its frames aren't
         // decoded either. When the window takes its last picture again, the
         // decoder starts again at a keyframe, which it asks for.
-        if shown && writer.unseen() {
+        if shown && writer.unseen() && !hdr_visible {
             let since = *unseen_since.get_or_insert_with(Instant::now);
             if !resting && since.elapsed() >= REST_AFTER {
                 tracing::info!("nothing shows the stream; decoding stops until something does");
@@ -1115,6 +1160,12 @@ fn watch(
                 continue;
             }
         };
+        let turn = Turn {
+            turns: frame.orientation.turns,
+            flip: frame.orientation.flip,
+        };
+        #[cfg(windows)]
+        hdr.show(&picture, turn, (max_width, max_height));
         // Decoded all the same until the decoder rests, since the frames
         // after it build on it, but not made into a picture nothing shows.
         if shown && writer.unseen() {
@@ -1129,11 +1180,8 @@ fn watch(
         };
         let (width, height) = show_stream_picture(
             &mut writer,
-            picture.i420(),
-            Turn {
-                turns: frame.orientation.turns,
-                flip: frame.orientation.flip,
-            },
+            picture.i420(&mut sdr),
+            turn,
             most,
             &mut scratch,
             &mut turned,
@@ -1326,6 +1374,8 @@ struct Capture {
     capturer: Option<livekit::webrtc::desktop_capturer::DesktopCapturer>,
     /// A camera's, which sends its frames from its own thread.
     _camera: Option<crate::camera::Camera>,
+    #[cfg(windows)]
+    hdr: Option<(crate::stream_hdr_windows::Capture, Arc<Mutex<Sink>>)>,
     captured: Arc<Mutex<Captured>>,
 }
 
@@ -1341,6 +1391,36 @@ impl Capture {
     ) -> Result<Self> {
         if let Source::Camera(id) = &source {
             return Self::camera(id, sink, max_width, max_height);
+        }
+        #[cfg(windows)]
+        if crate::stream_hdr_windows::enabled()
+            && sink
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .hardware
+                .is_some()
+        {
+            let default_screen = (source == Source::Screen)
+                .then(|| {
+                    use livekit::webrtc::desktop_capturer::DesktopCaptureSourceType;
+                    sources(DesktopCaptureSourceType::Screen)
+                        .first()
+                        .map(|source| Source::Display(source.id()))
+                })
+                .flatten();
+            let hdr_source = default_screen.as_ref().unwrap_or(&source);
+            match crate::stream_hdr_windows::Capture::open(hdr_source, (max_width, max_height)) {
+                Ok(Some(capture)) => {
+                    return Ok(Self {
+                        capturer: None,
+                        _camera: None,
+                        hdr: Some((capture, sink.clone())),
+                        captured: Arc::new(Mutex::new(Captured::default())),
+                    });
+                }
+                Ok(None) => {}
+                Err(error) => tracing::info!(%error, "using SDR capture"),
+            }
         }
         use livekit::webrtc::desktop_capturer::{
             CaptureError, DesktopCaptureSourceType, DesktopCapturer, DesktopCapturerOptions,
@@ -1407,6 +1487,8 @@ impl Capture {
         Ok(Self {
             capturer: Some(capturer),
             _camera: None,
+            #[cfg(windows)]
+            hdr: None,
             captured,
         })
     }
@@ -1454,6 +1536,8 @@ impl Capture {
         Ok(Self {
             capturer: None,
             _camera: Some(camera),
+            #[cfg(windows)]
+            hdr: None,
             captured,
         })
     }
@@ -1461,6 +1545,20 @@ impl Capture {
     /// Asks a screen's or window's capturer for a frame; a camera sends its
     /// own.
     fn capture_frame(&mut self) {
+        #[cfg(windows)]
+        if let Some((capture, sink)) = &mut self.hdr {
+            let taken = capture.frame(|sdr, p010, source| {
+                let mut sink = sink.lock().unwrap_or_else(|p| p.into_inner());
+                sink.captured = Some(source);
+                sink.frame_with_hdr(sdr, Some(p010))
+            });
+            let mut seen = self.captured.lock().unwrap_or_else(|p| p.into_inner());
+            match taken {
+                Ok(Some(size)) => seen.size = Some(size),
+                Ok(None) => {}
+                Err(error) => seen.failed = Some(format!("{error:#}")),
+            }
+        }
         if let Some(capturer) = &mut self.capturer {
             capturer.capture_frame();
         }
@@ -1630,6 +1728,14 @@ mod base64_pixels {
 /// choice, on until the UI says.
 static HARDWARE: AtomicBool = AtomicBool::new(true);
 static ENHANCED_PREVIEW: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static HDR10: AtomicBool = AtomicBool::new(false);
+
+/// Enables HDR10 capture and the HDR viewer for new stream workers.
+#[cfg(windows)]
+pub fn set_hdr10(on: bool) {
+    HDR10.store(on, Ordering::Relaxed);
+}
 
 pub fn set_enhanced_preview(on: bool) {
     ENHANCED_PREVIEW.store(on, Ordering::Relaxed);
@@ -1815,6 +1921,10 @@ impl Worker {
             .stderr(crate::logging::for_worker());
         if crate::picture::wakes_for_frames() {
             command.env(FRAME_LINES, "1");
+        }
+        #[cfg(windows)]
+        if HDR10.load(Ordering::Relaxed) && matches!(job, Job::Share { .. } | Job::Watch { .. }) {
+            command.env("YAPFAST_HDR10", "1");
         }
         let mut child = command
             .spawn()
@@ -2212,7 +2322,7 @@ mod tests {
             lost: None,
             captured: None,
         };
-        let (offers, encoder) = sink.offers(320, 180).unwrap();
+        let (offers, encoder) = sink.offers(320, 180, false).unwrap();
         eprintln!("offering {offers:?}, encoding with {}", encoder.engine());
         assert_eq!(offers.last(), Some(&Codec::H264));
         let mut order = [Codec::Av1, Codec::H265, Codec::H264].iter();
@@ -2221,8 +2331,12 @@ mod tests {
             "in order"
         );
         assert_eq!(encoder.codec(), offers[0]);
+        let (offers, encoder) = sink.offers(320, 192, true).unwrap();
+        assert_eq!(offers.last(), Some(&Codec::H264));
+        assert_eq!(encoder.codec(), offers[0]);
+        assert!(!sink.open(Codec::H264, 320, 192, true).unwrap().hdr10());
         sink.hardware = None;
-        let (offers, encoder) = sink.offers(320, 180).unwrap();
+        let (offers, encoder) = sink.offers(320, 180, true).unwrap();
         assert_eq!((offers, encoder.engine()), (vec![Codec::H264], "x264"));
     }
 

@@ -259,6 +259,7 @@ fn decode(frames: &Receiver<VideoFrame>, feeds: &Mutex<HashMap<u64, Feed>>) {
     // Each camera's decoder, the feed it writes, and the sink writing it.
     type Sink = Box<dyn FnMut(&I420<'_>, Turn) + Send>;
     let mut decoders: HashMap<u64, (Decoder, Feed, Sink)> = HashMap::new();
+    let mut sdr = Vec::new();
     let mut pruned = Instant::now();
     loop {
         match frames.recv_timeout(PRUNE) {
@@ -304,7 +305,7 @@ fn decode(frames: &Receiver<VideoFrame>, feeds: &Mutex<HashMap<u64, Feed>>) {
                     flip: frame.orientation.flip,
                 };
                 match decoder.decode(&frame.data) {
-                    Ok(Some(picture)) => sink(&picture.i420(), turn),
+                    Ok(Some(picture)) => sink(&picture.i420(&mut sdr), turn),
                     Ok(None) => {}
                     Err(error) => {
                         tracing::debug!(%error, "dropped a camera's decoder");

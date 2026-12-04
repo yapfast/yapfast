@@ -71,6 +71,8 @@ pub enum Pref {
     EachSound(usize, u32, bool),
     GpuRendering(bool),
     GpuEncoding(bool),
+    #[cfg(windows)]
+    StreamHdr10(bool),
     EnhancedLivePreview(bool),
     CloseToTray(bool),
     MultipleWindows(bool),
@@ -322,6 +324,12 @@ impl Settings {
                 cx.layout.voice.gpu_encoding = Some(on);
                 yapfast_core::stream_worker::set_hardware_encoding(on);
                 cx.keep("gpu_encoding", on);
+            }
+            #[cfg(windows)]
+            Pref::StreamHdr10(on) => {
+                cx.layout.voice.stream_hdr10 = on;
+                yapfast_core::stream_worker::set_hdr10(on);
+                cx.keep("stream_hdr10", on);
             }
             Pref::EnhancedLivePreview(on) => {
                 cx.layout.voice.enhanced_live_preview = on;

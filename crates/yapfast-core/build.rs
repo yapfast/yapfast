@@ -14,6 +14,8 @@ fn main() {
         "clip.c",
         "decode.c",
         "av1.c",
+        "stream_picture.h",
+        "hdr_windows.cc",
         "video.c",
         "picture.c",
         "camera.cc",
@@ -44,7 +46,7 @@ fn main() {
             .include(&include)
             .include(third_party.join("abseil-cpp"))
             .include(third_party.join("libyuv/include"))
-            .std("c++20")
+            .std("c++17")
             .flag("-Wno-deprecated-declarations")
             // libwebrtc's headers mark some pointers and not others.
             .flag("-Wno-nullability-completeness")
@@ -67,6 +69,18 @@ fn main() {
     println!("cargo::rustc-check-cfg=cfg(hevcdec)");
     if std::env::var_os("CARGO_FEATURE_DISCORD").is_none() {
         return;
+    }
+    if target_os == "windows" {
+        let mut hdr = cc::Build::new();
+        hdr.cpp(true)
+            .std("c++20")
+            .define("UNICODE", None)
+            .file("native/hdr_windows.cc");
+        use_clang_cl(&mut hdr);
+        hdr.compile("yapfast_hdr_windows");
+        for library in ["d3d11", "dxgi", "user32", "runtimeobject"] {
+            println!("cargo:rustc-link-lib=dylib={library}");
+        }
     }
     // FFmpeg's hardware encoders and HEVC decoder, where ffmpeg-src builds
     // them: hwenc.c, hevc.c and video_hevc.c see only their headers, with

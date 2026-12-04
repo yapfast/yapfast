@@ -85,6 +85,8 @@ pub mod sounds;
 pub mod spoiler;
 #[cfg(feature = "discord")]
 pub mod stream_audio;
+#[cfg(all(windows, feature = "discord"))]
+mod stream_hdr_windows;
 #[cfg(feature = "discord")]
 pub mod stream_worker;
 pub mod theme;
