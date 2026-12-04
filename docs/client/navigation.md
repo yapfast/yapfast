@@ -261,6 +261,11 @@ A key that doesn't read loses
 only itself, and a file that isn't a layout is kept aside as
 `layout.json.unread` rather than overwritten.
 
+A link, a mention or any other way into a conversation in another server
+or the DMs shows that conversation at once, as Discord's client goes
+straight to a link's channel: the channel last open there doesn't show
+on the way, so a forum there isn't read.
+
 Browse Channels (`browse_channels.rs`),
 from the top of a Community server's list, takes the conversation's place:
 a search of the channels' names, then each category's heading with its

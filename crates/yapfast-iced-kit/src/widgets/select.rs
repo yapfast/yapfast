@@ -200,7 +200,7 @@ impl State {
 /// The word at `at`: the first one ending at or after it when that one
 /// has begun, else the stretch from the word before to the word after.
 /// Words that touch, as in a CJK run, each get their own.
-fn word_at(text: &str, at: usize) -> Range<usize> {
+pub(crate) fn word_at(text: &str, at: usize) -> Range<usize> {
     let mut words = text
         .unicode_word_indices()
         .map(|(start, word)| start..start + word.len());

@@ -2462,6 +2462,7 @@ pub enum Command {
     /// as a message of its own, if any. On Discord, `silent` notifies
     /// nobody of either, as `@silent` does.
     Forward {
+        request: u64,
         room: String,
         item: String,
         target: String,
@@ -2551,6 +2552,7 @@ pub enum Command {
     /// Download an image attachment at viewing size; it arrives as
     /// [`Event::Image`].
     ViewImage {
+        request: u64,
         room: String,
         item: String,
         index: usize,
@@ -3356,6 +3358,18 @@ pub enum DiscordCommand {
         room: Option<String>,
         users: Vec<String>,
     },
+    /// Remove a member from a Discord group DM owned by this account;
+    /// [`Event::PersonSaved`] follows.
+    RemoveFromGroup {
+        room: String,
+        user: String,
+    },
+    /// Transfer ownership of a Discord group DM to another member;
+    /// [`Event::PersonSaved`] follows.
+    TransferGroupOwnership {
+        room: String,
+        user: String,
+    },
     /// Mute a Discord DM or group DM, or unmute it.
     Mute {
         room: String,
@@ -3626,6 +3640,8 @@ pub enum DiscordCommand {
     /// of the one running: after linking another, which becomes the active
     /// one. [`Event::DiscordAccounts`] follows.
     Start,
+    /// Retry a disconnected gateway without resetting its limits.
+    Reconnect,
     /// Make the linked Discord account with this id the active one and
     /// connect it in place of the one running; [`Event::DiscordSwitched`]
     /// and [`Event::DiscordAccounts`] follow, or [`Event::Error`] when it
@@ -4750,6 +4766,7 @@ pub enum Event {
     VoiceMessage(Option<VoicePlayback>),
     /// An image [`Command::ViewImage`] asked for, or why it can't show.
     Image {
+        request: u64,
         room: String,
         item: String,
         index: usize,
@@ -5164,6 +5181,9 @@ pub enum Event {
         code: String,
         page: String,
     },
+    /// Discord asked for a captcha on an API action: `Some(page)` opens the
+    /// challenge in the browser, and `None` clears the waiting notice.
+    Captcha(Option<String>),
     /// The server [`DiscordCommand::JoinServer`] joined by the invite with
     /// this code, or why it didn't.
     ServerJoined {
@@ -5296,6 +5316,7 @@ pub enum Event {
     /// A message was forwarded to `room`, with the message added to it, or
     /// what fell short.
     Forwarded {
+        request: u64,
         room: String,
         result: Result<(), ForwardFailure>,
     },
@@ -6366,6 +6387,7 @@ mod tests {
             files: vec![],
         };
         let forward = |room: &String, target: &String| Command::Forward {
+            request: 1,
             room: room.clone(),
             item: "1".into(),
             target: target.clone(),
