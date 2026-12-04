@@ -495,11 +495,27 @@ impl App {
             (None, None) => true,
             _ => false,
         };
-        // A new room shows at once, even during a pause: the pending
-        // timer's show then finds nothing changed.
-        if switched {
+        // A new room or page shows immediately, even during a pause.
+        let page_switched = std::mem::take(&mut self.roster.page_switched);
+        if switched && !page_switched {
+            self.roster.page_index = 0;
+            self.roster.has_next = false;
+        }
+        if page_switched {
+            self.roster.lines.clear();
+            self.roster.motion = None;
+        }
+        if switched || page_switched {
+            self.roster.clear_page();
             self.show_roster(false);
-            return Task::none();
+            return if switched && !page_switched {
+                crate::members::snap_roster(self, false)
+            } else {
+                Task::none()
+            };
+        }
+        if members.is_none() {
+            self.roster.clear_page();
         }
         // What this account shares changed (a new song): its own row
         // shows it at once, the others' looks kept.

@@ -3084,6 +3084,12 @@ pub struct CommandRun {
 /// Commands only the linked Discord account carries out.
 #[derive(Clone)]
 pub enum DiscordCommand {
+    MoreMembers {
+        prefetch: bool,
+        room: String,
+        page: usize,
+        backwards: bool,
+    },
     /// Fetches the Activity panel's feed; [`Event::ActivityFeed`] follows,
     /// and [`Event::ActivityFeedDue`] when it's time to ask again.
     ActivityFeed,
@@ -5385,6 +5391,18 @@ pub enum Event {
         room: String,
         direction: Direction,
         history: History,
+    },
+    /// Another page of the open room's member list was requested.
+    MemberPageLoading {
+        room: String,
+        page: usize,
+        deadline: std::time::Instant,
+    },
+    RosterMembers {
+        room: String,
+        page: usize,
+        has_next: bool,
+        members: Vec<ChatMember>,
     },
     /// The open room's joined members, by role and then name.
     Members {

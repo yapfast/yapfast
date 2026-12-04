@@ -1498,6 +1498,97 @@ fn crowd(app: &mut App, count: usize) {
     app.show_roster(false);
 }
 
+#[test]
+fn scrolling_near_the_end_of_the_discord_roster_requests_more_members() {
+    use yapfast_core::chat::{Command, DiscordCommand};
+
+    let (mut app, _folder) = preview();
+    let room = discord::room_id("10", "20");
+    change(&mut app, |state| {
+        let mut channel = (*state.rooms[0]).clone();
+        channel.id.clone_from(&room);
+        state.rooms.push(Arc::new(channel));
+        state.selected = Some(room.clone());
+    });
+    crowd(&mut app, 95);
+    let shown = app.roster.members.as_ref().unwrap().len();
+    let (width, height) = (app.window.width, app.window.height);
+    let scroll = |app: &mut App, y| {
+        interact(app, |ui| {
+            ui.point_at(Point::new(width - 100.0, height / 2.0));
+            ui.simulate(crate::widgets::swipe(y));
+        });
+    };
+    let asked = |command: &Command| {
+        matches!(
+            command,
+            Command::Discord(DiscordCommand::MoreMembers { .. })
+        )
+    };
+
+    app.client.sent.clear();
+    scroll(&mut app, -80.0);
+    assert!(!app.client.sent.iter().any(asked));
+    scroll(&mut app, -20_000.0);
+    assert!(app.client.sent.iter().any(|command| {
+        matches!(command, Command::Discord(DiscordCommand::MoreMembers {
+            room: selected, page: 0, ..
+        }) if selected == &room)
+    }));
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    let _ = crate::members::page_loading(&mut app, &room, 0, deadline);
+    assert!(
+        !app.roster.page_skeleton,
+        "quick pages do not flash a placeholder"
+    );
+    let _ = app.update(Message::Members(crate::members::Event::PageSkeleton(
+        deadline,
+    )));
+    assert!(app.roster.page_skeleton);
+
+    let event = |event| Message::Events(Arc::new(std::sync::Mutex::new(vec![event])));
+    let mut members = app.roster.members.as_deref().unwrap().clone();
+    members[0].id = "new-page-member".into();
+    let _ = app.update(event(yapfast_core::chat::Event::RosterMembers {
+        room: room.clone(),
+        page: 1,
+        has_next: false,
+        members,
+    }));
+    assert!(!app.roster.page_skeleton);
+    assert_eq!(app.roster.page_index, 1);
+    assert_eq!(app.roster.scroll.offset, 0.0);
+    assert_eq!(app.roster.members.as_ref().unwrap().len(), shown);
+
+    app.client.sent.clear();
+    scroll(&mut app, 80.0);
+    assert!(app.client.sent.iter().any(|command| matches!(
+        command,
+        Command::Discord(DiscordCommand::MoreMembers {
+            page: 1,
+            backwards: true,
+            ..
+        })
+    )));
+
+    let members = app.roster.members.as_deref().unwrap().clone();
+    let _ = app.update(event(yapfast_core::chat::Event::RosterMembers {
+        room,
+        page: 0,
+        has_next: true,
+        members,
+    }));
+    app.client.sent.clear();
+    // The simulator does not execute widget operations. Report the offset
+    // that the backward turn's snap-to-end operation would produce.
+    scroll(&mut app, -20_000.0);
+    assert!(
+        !app.client.sent.iter().any(asked),
+        "a backward snap must not turn forward"
+    );
+}
+
 /// The names of the member lines whose pictures are asked for.
 fn names_shown(app: &App) -> Vec<String> {
     crate::members::lines_shown(app)

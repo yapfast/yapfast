@@ -836,15 +836,40 @@ pub fn live(
         return;
     };
     match event {
+        Ok(Live::MemberPageLoading {
+            channel: id,
+            page,
+            deadline,
+        }) => {
+            if id == channel.channel || id == channel.members_of {
+                let _ = events.send(Event::MemberPageLoading {
+                    room: channel.room.clone(),
+                    page,
+                    deadline,
+                });
+            }
+        }
         Ok(Live::Members {
             channel: id,
             members,
+            page,
         }) => {
             if id == channel.channel || id == channel.members_of {
-                let _ = events.send(Event::Members {
-                    room: channel.room.clone(),
-                    members: Ok(members.into_iter().map(chat_member).collect()),
-                });
+                let room = channel.room.clone();
+                let members = members.into_iter().map(chat_member).collect();
+                let event = match page {
+                    Some((page, has_next)) => Event::RosterMembers {
+                        room,
+                        page,
+                        has_next,
+                        members,
+                    },
+                    None => Event::Members {
+                        room,
+                        members: Ok(members),
+                    },
+                };
+                let _ = events.send(event);
             }
             // The list taught Names its members' roles and nicknames, which
             // the messages show: their authors' colours follow.

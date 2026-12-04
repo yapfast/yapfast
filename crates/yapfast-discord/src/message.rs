@@ -1327,6 +1327,8 @@ type SavedTag = (String, Option<String>, Arc<str>, Option<Arc<str>>);
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct SavedNames {
     users: Vec<(String, String)>,
+    #[serde(default)]
+    roster_only: Vec<String>,
     nicknames: Vec<(String, String, String)>,
     members: Vec<(String, String)>,
     avatars: Vec<(String, String)>,
@@ -1376,7 +1378,11 @@ impl serde::Serialize for SavingNames<'_> {
             }
         }
         let names = self.0;
-        let mut saved = serializer.serialize_struct("SavedNames", 15)?;
+        let mut saved = serializer.serialize_struct("SavedNames", 16)?;
+        saved.serialize_field(
+            "roster_only",
+            &List(|| names.roster_only.iter().map(|user| Text(*user))),
+        )?;
         saved.serialize_field(
             "users",
             &List(|| names.users.iter().map(|(user, name)| (Text(*user), name))),
@@ -1532,6 +1538,8 @@ impl serde::Serialize for Text {
 pub struct Names {
     /// Display names by user id.
     users: HashMap<Id, String>,
+    /// People learned only while their roster page was displayed.
+    roster_only: HashSet<Id>,
     /// Usernames by user id, such as `ann` for Ann.
     usernames: HashMap<Id, String>,
     /// The bots and apps among them, which nobody invites to a server.
@@ -1588,8 +1596,8 @@ pub struct Names {
 }
 
 /// People whose names are kept, at most. Yapfast shows the authors of the
-/// channels it keeps, 41 of up to 200 messages each, and 40 member lists of
-/// 100 rows; every message Discord sends from any server teaches it one
+/// channels it keeps, 41 of up to 200 messages each, and the current roster
+/// page; every message Discord sends from any server teaches it one
 /// more. One person in one server, with two roles, takes about 260 bytes.
 const KEPT_PEOPLE: usize = 20_000;
 
@@ -1629,6 +1637,11 @@ impl Names {
         };
         let mut names = Self {
             users: by_user(saved.users),
+            roster_only: saved
+                .roster_only
+                .iter()
+                .filter_map(|user| id(user))
+                .collect(),
             nicknames: keyed(saved.nicknames),
             members: saved
                 .members
@@ -1742,7 +1755,39 @@ impl Names {
         let quarter = times.len() / 4;
         let (_, &mut until, _) = times.select_nth_unstable(quarter);
         self.seen.retain(|_, at| *at.get_mut() > until);
+        self.prune_unseen();
+    }
+
+    pub(crate) fn learn_roster_member(&mut self, guild: &str, member: &Value) {
+        let user = member["user"]["id"].as_str().and_then(id);
+        let roster_only =
+            user.filter(|user| !self.seen.contains_key(user) || self.roster_only.contains(user));
+        self.learn_member(guild, member);
+        self.roster_only.extend(roster_only);
+    }
+
+    pub(crate) fn forget_roster_except<'a>(&mut self, users: impl Iterator<Item = &'a str>) {
+        if self.roster_only.is_empty() {
+            return;
+        }
+        let keep: HashSet<_> = users.filter_map(id).collect();
+        let before = self.roster_only.len();
+        let seen = &mut self.seen;
+        self.roster_only.retain(|user| {
+            if keep.contains(user) {
+                return true;
+            }
+            seen.remove(user);
+            false
+        });
+        if self.roster_only.len() != before {
+            self.prune_unseen();
+        }
+    }
+
+    fn prune_unseen(&mut self) {
         let seen = &self.seen;
+        self.roster_only.retain(|user| seen.contains_key(user));
         self.users.retain(|user, _| seen.contains_key(user));
         self.usernames.retain(|user, _| seen.contains_key(user));
         self.bots.retain(|user| seen.contains_key(user));
@@ -1779,6 +1824,7 @@ impl Names {
         let Some(id) = user["id"].as_str().and_then(id) else {
             return;
         };
+        self.roster_only.remove(&id);
         let known = self.saw(id);
         let mut learned = false;
         if let Some(name) = ready::display_name(user) {
@@ -1852,6 +1898,7 @@ impl Names {
         let (Some(user), Some(guild)) = (user, id(guild)) else {
             return;
         };
+        self.roster_only.remove(&user);
         self.saw(user);
         let key = (guild, user);
         let nick = member["nick"].as_str().map(str::to_owned);

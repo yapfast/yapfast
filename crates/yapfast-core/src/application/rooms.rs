@@ -1048,7 +1048,6 @@ impl Application {
         {
             let shown = self.shown.remove(index);
             self.state.messages = shown.messages;
-            self.state.members = shown.members;
             self.state.room_ready = true;
             // Its commands' rows as they are now, not as they were.
             self.show_sent_commands();

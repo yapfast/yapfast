@@ -24,11 +24,16 @@ use crate::{
     ready::PRIVATE,
 };
 
-/// Member lists kept for channels shown again.
-const LISTS: usize = 40;
 /// How long a member list Discord sent stands without asking again. A list
 /// Discord still sends stays current however old.
 const LIST_FRESH: Duration = Duration::from_secs(10 * 60);
+const PAGE_WAIT: Duration = Duration::from_secs(8);
+
+struct PageRequest {
+    page: usize,
+    deadline: std::time::Instant,
+    turn: bool,
+}
 
 pub(super) struct MemberLists {
     live: broadcast::Sender<Live>,
@@ -44,13 +49,16 @@ pub(super) struct MemberLists {
     listing: Option<(String, String)>,
     /// The group DM on screen, whose members Yapfast lists itself.
     group: Option<String>,
-    /// Member lists of channels shown lately, newest last, to show again at
-    /// once while Discord sends them afresh.
-    kept: Vec<MemberList>,
+    /// A single page kept for startup or reconnection.
+    kept: Option<MemberList>,
     /// The member list of the channel on screen, while connected.
     shown: Option<MemberList>,
-    /// The readers each server's subscription lists, while connected.
+    /// One adjacent page of the same list, retained for a quick reversal.
+    neighbor: Option<MemberList>,
+    /// The readers whose lists are subscribed.
     subscribed: HashMap<String, String>,
+    /// The deadline for extending the list on screen, in case no page arrives.
+    page_request: Option<PageRequest>,
     /// When the list on screen goes stale, unless Discord still sends it.
     stale: Pin<Box<Sleep>>,
     /// This account's presence as it last told Discord, which its row
@@ -60,7 +68,7 @@ pub(super) struct MemberLists {
 
 impl MemberLists {
     pub(super) fn new(
-        kept: Vec<MemberList>,
+        mut kept: Vec<MemberList>,
         live: broadcast::Sender<Live>,
         names: Arc<RwLock<Names>>,
         own: Presence,
@@ -73,9 +81,11 @@ impl MemberLists {
             on_screen: None,
             listing: None,
             group: None,
-            kept,
+            kept: kept.pop(),
             shown: None,
+            neighbor: None,
             subscribed: HashMap::new(),
+            page_request: None,
             stale: Box::pin(tokio::time::sleep(LIST_FRESH)),
             own,
         }
@@ -111,11 +121,12 @@ impl MemberLists {
         for guild in &self.viewing {
             let mut channel = None;
             if let Some(list) = self.shown.as_ref().filter(|list| list.guild() == guild) {
+                let pages = list.page();
                 self.subscribed
                     .insert(guild.clone(), list.readers().to_owned());
-                channel = Some(list.channel().to_owned());
+                channel = Some((list.channel(), pages, None));
             }
-            gateway.subscribe(guild, channel.as_deref()).await?;
+            gateway.subscribe(guild, channel).await?;
         }
         if let Some(guild) = self.on_screen.clone() {
             self.ask(gateway, &guild).await?;
@@ -124,14 +135,18 @@ impl MemberLists {
         Ok(())
     }
 
-    /// Drops what only a session had. The list on screen is kept with the
-    /// others, so the next session, or the saved account while offline,
-    /// shows it again at once.
+    /// Drops session subscriptions and keeps the displayed page for reconnect.
     pub(super) fn disconnected(&mut self) {
+        self.neighbor = None;
         if let Some(list) = self.shown.take() {
+            self.names
+                .write()
+                .unwrap_or_else(|err| err.into_inner())
+                .forget_roster_except(list.users());
             self.keep(list);
         }
         self.subscribed.clear();
+        self.page_request = None;
         self.asked.clear();
     }
 
@@ -192,6 +207,8 @@ impl MemberLists {
         if guild == PRIVATE {
             self.group = channel;
             self.on_screen = None;
+            self.listing = None;
+            self.release_roster();
             self.publish_group(tracker);
             return Ok(false);
         }
@@ -201,6 +218,8 @@ impl MemberLists {
         // When its busy voice channels' calls started, which their rows show.
         self.ask(gateway, &guild).await?;
         let Some(channel) = channel else {
+            self.listing = None;
+            self.release_roster();
             if new {
                 gateway.subscribe(&guild, None).await?;
             }
@@ -212,11 +231,20 @@ impl MemberLists {
             // Channels with the same readers share a list.
             Some(list) if list.guild() == guild && list.readers() == readers => {
                 list.show_for(&channel);
+                if let Some(neighbor) = &mut self.neighbor {
+                    neighbor.show_for(&channel);
+                }
             }
             _ => {
+                self.page_request = None;
+                self.neighbor = None;
                 let list = self.take(&guild, &channel, &readers);
                 if let Some(previous) = self.shown.replace(list) {
-                    self.keep(previous);
+                    self.subscribed.remove(previous.guild());
+                    self.names
+                        .write()
+                        .unwrap_or_else(|err| err.into_inner())
+                        .forget_roster_except(std::iter::empty());
                 }
             }
         }
@@ -229,6 +257,24 @@ impl MemberLists {
             gateway.subscribe(&guild, None).await?;
         }
         sent.map(|()| true)
+    }
+
+    /// Releases the roster before showing a view without a server list.
+    fn release_roster(&mut self) {
+        let shown = self.shown.take();
+        self.neighbor = None;
+        if let Some(list) = &shown {
+            self.subscribed.remove(list.guild());
+        }
+        self.page_request = None;
+        let kept = self.kept.take();
+        if shown.is_some() || kept.is_some() {
+            self.names
+                .write()
+                .unwrap_or_else(|err| err.into_inner())
+                .forget_roster_except(std::iter::empty());
+            cache::keep_lists(Vec::new());
+        }
     }
 
     /// Whether the list on screen is one Discord doesn't send, so it goes
@@ -266,12 +312,102 @@ impl MemberLists {
             self.stale.as_mut().reset(at.into());
             return Ok(());
         }
+        let pages = list.page();
+        gateway
+            .subscribe(
+                list.guild(),
+                Some((
+                    list.channel(),
+                    pages,
+                    self.neighbor.as_ref().map(MemberList::page),
+                )),
+            )
+            .await?;
         self.subscribed
             .insert(list.guild().to_owned(), list.readers().to_owned());
-        gateway.subscribe(list.guild(), Some(list.channel())).await
+        Ok(())
     }
 
-    /// Takes in a member list update, for the list on screen or one kept;
+    /// Extends the subscription when the window scrolls near the last loaded rows.
+    pub(super) async fn more(
+        &mut self,
+        gateway: &mut Gateway,
+        target: (&str, &str),
+        page: usize,
+        backwards: bool,
+        prefetch: bool,
+    ) -> Result<bool> {
+        let (guild, channel) = target;
+        let Some(list) = self.shown.as_ref().filter(|list| {
+            self.group.is_none()
+                && self.on_screen.as_deref() == Some(guild)
+                && list.guild() == guild
+                && list.channel() == channel
+        }) else {
+            return Ok(false);
+        };
+        let Some(next) = list.next_page(page, backwards) else {
+            return Ok(false);
+        };
+        if let Some(request) = &mut self.page_request
+            && std::time::Instant::now() < request.deadline
+        {
+            if !prefetch && !request.turn && request.page == next {
+                request.turn = true;
+                let _ = self.live.send(Live::MemberPageLoading {
+                    channel: channel.to_owned(),
+                    page,
+                    deadline: request.deadline,
+                });
+            }
+            if prefetch || request.turn || request.page == next {
+                return Ok(false);
+            }
+        }
+        if self
+            .neighbor
+            .as_ref()
+            .is_some_and(|cached| cached.page() == next)
+        {
+            if prefetch {
+                return Ok(false);
+            }
+            std::mem::swap(&mut self.shown, &mut self.neighbor);
+            self.page_request = None;
+            return Ok(true);
+        }
+        self.neighbor = None;
+        self.names
+            .write()
+            .unwrap_or_else(|err| err.into_inner())
+            .forget_roster_except(list.users());
+        // Discord can acknowledge an unchanged range without rows. Drop the
+        // old subscription before re-requesting an already subscribed range.
+        if next == 0 || self.page_request.is_some() {
+            gateway.clear_member_ranges(guild).await?;
+        }
+        gateway
+            .subscribe(guild, Some((channel, next, Some(page))))
+            .await?;
+        self.subscribed
+            .insert(guild.to_owned(), list.readers().to_owned());
+        let deadline = std::time::Instant::now() + PAGE_WAIT;
+        self.page_request = Some(PageRequest {
+            page: next,
+            deadline,
+            turn: !prefetch,
+        });
+        if !prefetch {
+            let _ = self.live.send(Live::MemberPageLoading {
+                channel: channel.to_owned(),
+                page,
+                deadline,
+            });
+        }
+        Ok(false)
+    }
+
+    /// Takes in a member list update for the list on screen;
     /// returns whether the count on screen changed.
     pub(super) fn update(&mut self, tracker: &Tracker, data: &Value) -> bool {
         let mut names = self
@@ -279,18 +415,28 @@ impl MemberLists {
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let (mut changed, mut counted) = (false, false);
-        if let Some(list) = self.shown.as_mut() {
-            let count = list.count();
-            changed = list.apply(data, &mut names);
-            counted = list.count() != count;
+        let old_count = self.shown.as_ref().and_then(MemberList::count);
+        if let Some(request) = &self.page_request
+            && let Some(list) = &self.shown
+            && let Some(received) = list.received_page(request.page, data)
+        {
+            self.neighbor = if request.turn {
+                self.shown.replace(received)
+            } else {
+                Some(received)
+            };
+            self.page_request = None;
         }
-        // Or a list kept from before, which Discord still sends.
-        if !changed {
-            for kept in &mut self.kept {
-                if kept.apply(data, &mut names) {
-                    break;
-                }
-            }
+        if let Some(neighbor) = &mut self.neighbor {
+            neighbor.apply(data, &mut names);
+        }
+        if let Some(list) = &mut self.shown {
+            changed = list.apply(data, &mut names);
+            counted = list.count() != old_count;
+        }
+        if changed && let Some(list) = &self.shown {
+            let adjacent = self.neighbor.iter().flat_map(MemberList::users);
+            names.forget_roster_except(list.users().chain(adjacent));
         }
         drop(names);
         // A list Discord just sent is saved for the next start.
@@ -302,6 +448,8 @@ impl MemberLists {
                 self.kept
                     .iter()
                     .chain(self.shown.as_ref())
+                    .chain(self.neighbor.as_ref())
+                    .filter(|list| list.page() == 0)
                     .cloned()
                     .collect(),
             );
@@ -314,6 +462,9 @@ impl MemberLists {
 
     /// Takes in a presence for the list on screen.
     pub(super) fn presence(&mut self, tracker: &Tracker, data: &Value) {
+        if let Some(neighbor) = &mut self.neighbor {
+            neighbor.presence(data);
+        }
         if self.shown.as_mut().is_some_and(|list| list.presence(data)) {
             self.publish(tracker);
         }
@@ -388,11 +539,12 @@ impl MemberLists {
             let _ = self.live.send(Live::Members {
                 channel: channel.clone(),
                 members,
+                page: None,
             });
         }
     }
 
-    fn publish(&self, tracker: &Tracker) {
+    pub(super) fn publish(&self, tracker: &Tracker) {
         let Some(list) = &self.shown else {
             return;
         };
@@ -410,6 +562,7 @@ impl MemberLists {
         let _ = self.live.send(Live::Members {
             channel: list.channel().to_owned(),
             members,
+            page: Some((list.page(), list.has_next())),
         });
     }
 
@@ -448,6 +601,7 @@ impl MemberLists {
         let _ = self.live.send(Live::Members {
             channel: channel.to_owned(),
             members,
+            page: Some((list.page(), list.has_next())),
         });
         if let Some(count) = list.count() {
             snapshots.send_modify(|snapshot| {
@@ -462,30 +616,27 @@ impl MemberLists {
         if !list.synced() {
             return;
         }
-        self.kept
-            .retain(|kept| kept.guild() != list.guild() || kept.readers() != list.readers());
-        self.kept.push(list);
-        if self.kept.len() > LISTS {
-            self.kept.remove(0);
-        }
-        cache::keep_lists(self.kept.clone());
+        self.kept = Some(list);
+        cache::keep_lists(
+            self.kept
+                .iter()
+                .filter(|list| list.page() == 0)
+                .cloned()
+                .collect(),
+        );
     }
 
     /// The member list kept for channels with these readers, shown for
     /// `channel`, or an empty one.
     fn take(&mut self, guild: &str, channel: &str, readers: &str) -> MemberList {
-        match self
-            .kept
-            .iter()
-            .position(|list| list.guild() == guild && list.readers() == readers)
+        if let Some(mut list) = self.kept.take()
+            && list.guild() == guild
+            && list.readers() == readers
         {
-            Some(index) => {
-                let mut list = self.kept.remove(index);
-                list.show_for(channel);
-                list
-            }
-            None => MemberList::new(guild.to_owned(), channel.to_owned(), readers.to_owned()),
+            list.show_for(channel);
+            return list;
         }
+        MemberList::new(guild.to_owned(), channel.to_owned(), readers.to_owned())
     }
 }
 
@@ -564,9 +715,11 @@ mod tests {
         let mut sync = sync("everyone");
         sync["ops"][0]["items"][1]["member"]["presence"] = json!({"status": "online"});
         lists.update(&tracker, &sync);
-        let mut presence = || match shown.try_recv() {
-            Ok(Live::Members { members, .. }) => members[0].presence,
-            _ => panic!("no member list"),
+        let mut presence = || loop {
+            match shown.try_recv().expect("no member list") {
+                Live::Members { members, .. } => break members[0].presence,
+                _ => continue,
+            }
         };
         assert_eq!(presence(), Presence::Offline);
         lists.own_presence(&tracker, Presence::Idle);

@@ -51,6 +51,16 @@ pub struct Roster {
     /// the pause to end.
     pub shown: Option<std::time::Instant>,
     pub waiting: bool,
+    /// When the page request expires.
+    pub(crate) page: Option<std::time::Instant>,
+    pub(crate) page_skeleton: bool,
+    pub(crate) page_index: usize,
+    pub(crate) page_switched: bool,
+    pub(crate) has_next: bool,
+    page_backwards: bool,
+    /// A backward page turn snaps to the new foot. That report is not a scroll down.
+    snap_main_pending: bool,
+    snap_strip_pending: bool,
     /// The Activity panel's cards, and whether it's opened past its first
     /// three.
     pub activity_cards: Vec<ActivityCard>,
@@ -451,6 +461,14 @@ impl Roster {
             own_activities: std::sync::Arc::from([]),
             shown: None,
             waiting: false,
+            page: None,
+            page_skeleton: false,
+            page_index: 0,
+            page_switched: false,
+            has_next: false,
+            page_backwards: false,
+            snap_main_pending: false,
+            snap_strip_pending: false,
             activity_cards: Vec::new(),
             activity_open: false,
             activity_for: (std::sync::Arc::from([]), None),
@@ -719,6 +737,11 @@ pub enum Event {
     /// The strip's size as laid out, which a strip whose faces all fit
     /// never says by scrolling.
     StripSized(iced::Size),
+    BrowsePage {
+        backwards: bool,
+    },
+    PageSkeleton(std::time::Instant),
+    PageExpired(std::time::Instant),
     /// The pointer came onto or left a member's row, by their id.
     Point(String, bool),
     /// A member's line was clicked, by their id.
@@ -776,16 +799,189 @@ pub fn activity_height(app: &App) -> f32 {
         .activity_height(app.client.state(), crate::header::members_shown(app))
 }
 
+pub(crate) fn page_loading(
+    app: &mut App,
+    room: &str,
+    page: usize,
+    deadline: std::time::Instant,
+) -> Task<Message> {
+    if app.roster.room.as_deref() != Some(room)
+        || app.client.state().selected.as_deref() != Some(room)
+        || app.roster.page_index != page
+        || app.roster.members.is_none()
+    {
+        return Task::none();
+    }
+    app.roster.page = Some(deadline);
+    Task::batch([
+        crate::after(
+            std::time::Duration::from_millis(150),
+            Message::Members(Event::PageSkeleton(deadline)),
+        ),
+        crate::after(
+            deadline.saturating_duration_since(std::time::Instant::now()),
+            Message::Members(Event::PageExpired(deadline)),
+        ),
+    ])
+}
+
+impl Roster {
+    pub(crate) fn clear_page(&mut self) {
+        self.page = None;
+        self.page_skeleton = false;
+    }
+}
+
+const ROSTER_SCROLL: &str = "roster-scroll";
+const ROSTER_STRIP: &str = "roster-strip";
+
+pub(crate) fn page_position(
+    app: &mut App,
+    room: &str,
+    page: usize,
+    has_next: bool,
+) -> Option<Task<Message>> {
+    if app.client.state().selected.as_deref() != Some(room) {
+        return None;
+    }
+    app.roster.has_next = has_next;
+    if app.roster.page_index == page {
+        return None;
+    }
+    let backwards = page < app.roster.page_index;
+    app.roster.page_index = page;
+    app.roster.page_switched = true;
+    app.roster.clear_page();
+    Some(snap_roster(app, backwards))
+}
+
+pub(crate) fn snap_roster(app: &mut App, backwards: bool) -> Task<Message> {
+    let offset = if backwards {
+        iced::widget::scrollable::RelativeOffset::END
+    } else {
+        iced::widget::scrollable::RelativeOffset::START
+    };
+    app.roster.snap_main_pending = backwards;
+    app.roster.snap_strip_pending = backwards;
+    if !backwards {
+        app.roster.scroll.offset = 0.0;
+        app.roster.strip.offset = 0.0;
+    }
+    Task::batch(
+        [ROSTER_SCROLL, ROSTER_STRIP].map(|id| iced::widget::operation::snap_to(id, offset)),
+    )
+}
+
+fn ask_more(app: &mut App, viewport: Viewport, scroll: Scroll, previous: f32) {
+    let backwards = app.roster.page_index > 0 && scroll.offset == 0.0 && previous > 0.0;
+    let remaining = viewport.content_bounds().height - scroll.offset - scroll.height;
+    let down = scroll.offset > previous;
+    if backwards || (down && remaining <= 1.0) {
+        request_page(app, backwards, false);
+    } else if down && app.roster.has_next && remaining <= scroll.height {
+        request_page(app, false, true);
+    }
+}
+
+fn request_page(app: &mut App, backwards: bool, prefetch: bool) {
+    if app.roster.page.is_none()
+        && app.roster.room == app.client.state().selected
+        && app.roster.members.is_some()
+    {
+        if !prefetch {
+            app.roster.page_backwards = backwards;
+        }
+        app.client.dispatch(Action::MoreMembers {
+            prefetch,
+            page: app.roster.page_index,
+            backwards,
+        });
+    }
+}
+
+fn paint_skeleton(
+    renderer: &mut iced::Renderer,
+    bounds: Rectangle,
+    ink: Color,
+    compact: bool,
+    opacity: f32,
+) {
+    use crate::widgets::motion::rounded_quad;
+    use iced::advanced::Renderer as _;
+    renderer.with_layer(bounds, |renderer| {
+        for row in 0..((bounds.height / 44.0).floor() as usize).min(6) {
+            let x = bounds.x
+                + if compact {
+                    (bounds.width - 32.0) / 2.0
+                } else {
+                    16.0
+                };
+            let y = bounds.y + row as f32 * 44.0 + 6.0;
+            rounded_quad(
+                renderer,
+                Rectangle {
+                    x,
+                    y,
+                    width: 32.0,
+                    height: 32.0,
+                },
+                16.0,
+                ink,
+                opacity,
+            );
+            if !compact {
+                let width = (72.0 + (row % 3) as f32 * 22.0).min((bounds.width - 74.0).max(0.0));
+                rounded_quad(
+                    renderer,
+                    Rectangle {
+                        x: x + 42.0,
+                        y: y + 10.0,
+                        width,
+                        height: 12.0,
+                    },
+                    6.0,
+                    ink,
+                    opacity,
+                );
+            }
+        }
+    });
+}
+
 /// What's done in the member list and its Activity panel.
 pub fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
         Event::Scrolled(viewport) => {
+            let previous = app.roster.scroll.offset;
             app.roster.scroll = Scroll::of(viewport);
+            if !std::mem::take(&mut app.roster.snap_main_pending) {
+                ask_more(app, viewport, app.roster.scroll, previous);
+            }
             app.ask()
         }
         Event::StripScrolled(viewport) => {
+            let previous = app.roster.strip.offset;
             app.roster.strip = Scroll::of(viewport);
+            if !std::mem::take(&mut app.roster.snap_strip_pending) {
+                ask_more(app, viewport, app.roster.strip, previous);
+            }
             app.ask()
+        }
+        Event::BrowsePage { backwards } => {
+            request_page(app, backwards, false);
+            Task::none()
+        }
+        Event::PageSkeleton(deadline) => {
+            if app.roster.page == Some(deadline) {
+                app.roster.page_skeleton = true;
+            }
+            Task::none()
+        }
+        Event::PageExpired(deadline) => {
+            if app.roster.page == Some(deadline) {
+                app.roster.clear_page();
+            }
+            Task::none()
         }
         Event::StripSized(size) => {
             app.roster.strip.height = size.height;
@@ -1467,6 +1663,8 @@ impl<'a> View<'a> {
         let (ground, edge) = (self.cx.look.theme.chat, self.cx.look.theme.outline_chat);
         let list = crate::widgets::Settle::new(
             scroll_view(rows)
+                .id(ROSTER_SCROLL)
+                .on_wheel_at_top(self.wheel_at_top())
                 .on_scroll(|viewport| Message::Members(Event::Scrolled(viewport)))
                 .height(Length::Fill)
                 .style(scrollbar(self.cx.look.theme)),
@@ -1500,7 +1698,11 @@ impl<'a> View<'a> {
         if themed_rows.is_none_or(|rows| rows.activity) {
             contents = contents.push(self.activity_panel());
         }
-        contents = contents.push(note).push(self.loading_list(list));
+        contents = contents
+            .push(note)
+            .push(self.page_placeholder(true, false))
+            .push(self.loading_list(list))
+            .push(self.next_page_button(false));
         if let Some(footer) = self.footer_art() {
             contents = contents.push(footer);
         }
@@ -1593,6 +1795,8 @@ impl<'a> View<'a> {
         }
         let list = crate::widgets::Settle::new(
             scroll_view(faces)
+                .id(ROSTER_STRIP)
+                .on_wheel_at_top(self.wheel_at_top())
                 .on_scroll(|viewport| Message::Members(Event::StripScrolled(viewport)))
                 .height(Length::Fill)
                 .style(scrollbar(theme)),
@@ -1604,10 +1808,15 @@ impl<'a> View<'a> {
         // Its size, for the faces in view while they all fit.
         let list =
             iced::widget::sensor(list).on_resize(|size| Message::Members(Event::StripSized(size)));
-        let panel = container(list)
-            .width(56)
-            .height(Length::Fill)
-            .style(move |_| fill(theme.chat));
+        let panel = container(
+            column![]
+                .push(self.page_placeholder(true, true))
+                .push(list)
+                .push(self.next_page_button(true)),
+        )
+        .width(56)
+        .height(Length::Fill)
+        .style(move |_| fill(theme.chat));
         mouse_area(panel)
             .on_enter(Message::Members(Event::Collapsed(true)))
             .into()
@@ -1628,47 +1837,62 @@ impl<'a> View<'a> {
             )
     }
 
+    fn wheel_at_top(self) -> Option<fn() -> Message> {
+        (self.s.page_index > 0 && self.s.page.is_none())
+            .then_some(|| Message::Members(Event::BrowsePage { backwards: true }))
+    }
+
+    fn page_placeholder(self, backwards: bool, compact: bool) -> Option<Element<'a, Message>> {
+        if backwards != self.s.page_backwards || !self.s.page_skeleton {
+            return None;
+        }
+        let ink = self.cx.look.theme.shimmer;
+        let placeholder = crate::widgets::motion::pulsing_skeleton(
+            !self.cx.layout.reduced_motion(),
+            move |renderer, bounds, opacity| {
+                paint_skeleton(renderer, bounds, ink, compact, opacity);
+            },
+        );
+        Some(
+            container(placeholder)
+                .height(if backwards { 44 } else { 132 })
+                .into(),
+        )
+    }
+
+    fn next_page_button(self, compact: bool) -> Option<Element<'a, Message>> {
+        if !self.s.has_next {
+            return None;
+        }
+        if let Some(placeholder) = self.page_placeholder(false, compact) {
+            return Some(placeholder);
+        }
+        let theme = self.cx.look.theme;
+        let title = "Next page";
+        let label = if compact { "↓" } else { title };
+        let button = iced::widget::button(
+            text(label)
+                .size(theme.type_size("body", 13.0))
+                .color(theme.muted),
+        )
+        .width(Length::Fill)
+        .on_press_maybe(
+            self.s
+                .page
+                .is_none()
+                .then_some(Message::Members(Event::BrowsePage { backwards: false })),
+        )
+        .style(lit_style(None, theme.wash(0.06), 4.0));
+        Some(tooltip(button, controls::tip(theme, title), tooltip::Position::Top).into())
+    }
+
     fn loading_list(self, list: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
         use crate::widgets::motion;
         let theme = self.cx.look.theme;
         let ready = self.cx.state.members.is_some();
         let enabled = self.fades();
-        let placeholder = move |renderer: &mut iced::Renderer, bounds: Rectangle, opacity| {
-            use iced::advanced::Renderer as _;
-            renderer.with_layer(bounds, |renderer| {
-                for index in 0..6 {
-                    let x = bounds.x + 16.0;
-                    let y = bounds.y + index as f32 * 44.0;
-                    motion::rounded_quad(
-                        renderer,
-                        Rectangle {
-                            x,
-                            y,
-                            width: 32.0,
-                            height: 32.0,
-                        },
-                        16.0,
-                        theme.raised,
-                        opacity,
-                    );
-                    let width =
-                        (72.0 + (index % 3) as f32 * 22.0).min((bounds.width - 74.0).max(0.0));
-                    if width > 0.0 {
-                        motion::rounded_quad(
-                            renderer,
-                            Rectangle {
-                                x: x + 42.0,
-                                y: y + 10.0,
-                                width,
-                                height: 12.0,
-                            },
-                            6.0,
-                            theme.raised,
-                            opacity,
-                        );
-                    }
-                }
-            });
+        let placeholder = move |renderer: &mut iced::Renderer, bounds, opacity| {
+            paint_skeleton(renderer, bounds, theme.raised, false, opacity);
         };
         let list = if ready {
             list.into()
@@ -1713,7 +1937,11 @@ impl<'a> View<'a> {
         if themed.is_none_or(|rows| rows.activity) {
             contents = contents.push(self.activity_panel());
         }
-        contents = contents.push(note).push(self.loading_list(list));
+        contents = contents
+            .push(note)
+            .push(self.page_placeholder(true, false))
+            .push(self.loading_list(list))
+            .push(self.next_page_button(false));
         if let Some(footer) = self.footer_art() {
             contents = contents.push(footer);
         }
@@ -1863,6 +2091,8 @@ impl<'a> View<'a> {
 
         crate::widgets::Settle::new(
             scroll_view(rows)
+                .id(ROSTER_SCROLL)
+                .on_wheel_at_top(self.wheel_at_top())
                 .on_scroll(|viewport| Message::Members(Event::Scrolled(viewport)))
                 .height(Length::Fill)
                 .style(scrollbar(theme)),
