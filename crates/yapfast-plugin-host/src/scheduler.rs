@@ -91,7 +91,10 @@ const DECORATE_BUDGET: Duration = Duration::from_millis(16);
 /// is how long one stuck instance blocks the lane it is in. A quarter of a
 /// second is enough to send, draw or answer through a host call, and short
 /// enough that a hung plugin is noticed while the person still remembers
-/// clicking.
+/// clicking. Like every budget here it is the guest's own time: a host call
+/// that holds it waiting for Yapfast's answer moves the deadline later
+/// (`answers::Clock`), so a click that starts something slow, such as a share,
+/// never faults the plugin for Yapfast's lateness.
 const INPUT_BUDGET: Duration = Duration::from_millis(250);
 
 /// How long one plugin's `yf_identity` may run. The answer is kept and used by
@@ -452,6 +455,9 @@ fn watch<B: Backend + 'static>(shared: Arc<Shared<B>>) {
             let Some(deadline) = running.deadline else {
                 continue;
             };
+            // The guest's own time: what a host call held it for moves the
+            // deadline later, and one holding it now keeps it ahead.
+            let deadline = running.clock.due(deadline, now);
             // A deadline that fired isn't over: the runtime drops a cancel aimed
             // at a call it isn't holding, so the entry stays overdue until the
             // worker's call comes back and takes it away.
@@ -2051,6 +2057,7 @@ impl<B: Backend + 'static> Shared<B> {
         // a call queued behind another's backend lock hasn't started, and
         // charging it for the wait would fault a plugin that never ran.
         let plugins: Vec<_> = slots.iter().map(|&slot| self.id(slot)).collect();
+        let clock = Arc::new(crate::backend::answers::Clock::default());
         // Registered before the backend is asked for, so a worker waiting its
         // turn is visible to the watchdog and the other worker gets a look in.
         let serial = {
@@ -2062,6 +2069,7 @@ impl<B: Backend + 'static> Shared<B> {
                 deadline: None,
                 fired: false,
                 triggers: Triggers::none(),
+                clock: clock.clone(),
             });
             serial
         };
@@ -2083,9 +2091,11 @@ impl<B: Backend + 'static> Shared<B> {
         self.watch.notify_all();
         let started = thread_cpu();
         // The host calls the guest makes may wait for their answers up to this
-        // deadline, and no further.
-        let value =
-            crate::backend::answers::within(Instant::now() + budget, || call(&self.backend));
+        // deadline, and no further; the time they hold it is kept on the clock
+        // and isn't the guest's.
+        let value = crate::backend::answers::within(Instant::now() + budget, Some(clock), || {
+            call(&self.backend)
+        });
         self.charge(slots, thread_cpu().saturating_sub(started));
         let mut state = lock(&self.state);
         match state.running.iter().position(|r| r.serial == serial) {
@@ -2186,6 +2196,16 @@ impl<B: Backend + 'static> Shared<B> {
         let Some(running) = state.running.iter_mut().find(|r| r.serial == serial) else {
             return;
         };
+        // Looked at again: a host call may have held the guest since the
+        // watchdog found it overdue, and a held guest isn't the one being late.
+        let now = Instant::now();
+        if running.clock.is_held()
+            || running
+                .deadline
+                .is_none_or(|deadline| running.clock.due(deadline, now) > now)
+        {
+            return;
+        }
         running.fired = true;
         for trigger in running.triggers.as_slice() {
             trigger();
@@ -2601,6 +2621,9 @@ struct Running {
     /// Taken from the runtime when the call started, and fired by the
     /// watchdog when the deadline passes.
     triggers: Triggers,
+    /// How long the host calls the guest waited on held it, which moves the
+    /// deadline later: a guest is charged for its own time, never Yapfast's.
+    clock: Arc<crate::backend::answers::Clock>,
 }
 
 /// What fires a call's deadline: one trigger for most work, one per plugin for

@@ -289,10 +289,18 @@ impl HookRun {
 /// and only answers `pending` when it hasn't come by then. The pipe's reader
 /// hands an answer to a waiting call here before the scheduler would queue
 /// it, so the wait holds no lock the reader needs.
+///
+/// The time a guest spends held in such a wait is Yapfast's, not the guest's:
+/// the call's [`Clock`] stops while it lasts, and the watchdog moves the
+/// call's deadline later by it. A wait can't end exactly where it was told to:
+/// a thread waiting on Windows wakes on the system's timer tick, up to 15.6 ms
+/// late, so a wait that gave up 3 ms before the deadline left the guest back
+/// in its own code after it, and the watchdog cancelled a plugin that had done
+/// nothing but wait for Yapfast ("yf_input: timeout").
 pub mod answers {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
-    use std::sync::{LazyLock, Mutex, MutexGuard, mpsc};
+    use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, mpsc};
     use std::time::{Duration, Instant};
 
     use yapfast_plugin_api::PluginId;
@@ -314,6 +322,80 @@ pub mod answers {
 
     thread_local! {
         static DEADLINE: Cell<Option<Instant>> = const { Cell::new(None) };
+        static CLOCK: RefCell<Option<Arc<Clock>>> = const { RefCell::new(None) };
+    }
+
+    /// How long one guest call has been held by the host calls it waited on,
+    /// shared by the worker running it and the watchdog timing it.
+    ///
+    /// The deadline the watchdog holds is the guest's own time: a guest that is
+    /// held isn't running, a cancel couldn't reach it before the wait ends
+    /// anyway, and what the wait costs is Yapfast's lateness. Waits stay
+    /// bounded where they were, by [`SYNC_WAIT`] and the call's deadline as it
+    /// was set, so a call takes at most twice its budget in all.
+    #[derive(Debug, Default)]
+    pub struct Clock {
+        held: Mutex<Held>,
+    }
+
+    #[derive(Debug, Default)]
+    struct Held {
+        /// When the wait going on now started.
+        since: Option<Instant>,
+        /// The waits that ended.
+        total: Duration,
+    }
+
+    impl Clock {
+        fn held(&self) -> MutexGuard<'_, Held> {
+            self.held.lock().unwrap_or_else(PoisonError::into_inner)
+        }
+
+        /// `deadline` moved later by the time the guest was held, counting a
+        /// wait still going on as if it ended `now`. While one goes on, that is
+        /// always after `now`: a wait starts before the deadline.
+        pub fn due(&self, deadline: Instant, now: Instant) -> Instant {
+            let held = self.held();
+            let going = held
+                .since
+                .map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
+            deadline + held.total + going
+        }
+
+        /// Whether a host call holds the guest now.
+        pub fn is_held(&self) -> bool {
+            self.held().since.is_some()
+        }
+
+        fn stop(&self) {
+            self.held().since = Some(Instant::now());
+        }
+
+        fn restart(&self) {
+            let mut held = self.held();
+            if let Some(since) = held.since.take() {
+                held.total += since.elapsed();
+            }
+        }
+    }
+
+    /// Runs `wait` as time the host holds the guest, on the clock of the guest
+    /// call this thread runs, if it has one.
+    pub fn holding<T>(wait: impl FnOnce() -> T) -> T {
+        let clock = CLOCK.with(|clock| clock.borrow().clone());
+        let Some(clock) = clock else {
+            return wait();
+        };
+        /// Starts the clock again however the wait ends.
+        struct Restart(Arc<Clock>);
+        impl Drop for Restart {
+            fn drop(&mut self) {
+                self.0.restart();
+            }
+        }
+        clock.stop();
+        let _restart = Restart(clock);
+        wait()
     }
 
     fn waiting() -> MutexGuard<'static, Waiting> {
@@ -323,11 +405,13 @@ pub mod answers {
     }
 
     /// Runs a guest call with its deadline known to the host calls it makes on
-    /// this thread.
-    pub fn within<T>(deadline: Instant, call: impl FnOnce() -> T) -> T {
+    /// this thread, and their waits kept on `clock`.
+    pub fn within<T>(deadline: Instant, clock: Option<Arc<Clock>>, call: impl FnOnce() -> T) -> T {
         let before = DEADLINE.replace(Some(deadline));
+        let clock_before = CLOCK.with(|kept| kept.replace(clock));
         let value = call();
         DEADLINE.set(before);
+        CLOCK.with(|kept| kept.replace(clock_before));
         value
     }
 
@@ -361,19 +445,23 @@ pub mod answers {
         /// The answer, if it came within `wait`. Otherwise `on_late` runs while
         /// no answer can be handed over, and the call is left to the
         /// scheduler's way: the answer, when it comes, goes in a batch.
+        ///
+        /// The guest's clock stops for all of it ([`holding`]).
         pub fn wait(self, wait: Duration, on_late: impl FnOnce()) -> Option<HostReturn> {
-            if let Ok(answer) = self.answer.recv_timeout(wait) {
-                return Some(answer);
-            }
-            let mut waiting = waiting();
-            if waiting.remove(&self.key).is_none() {
-                // Handed over between the timeout and the lock: it is in the
-                // channel now.
-                drop(waiting);
-                return self.answer.try_recv().ok();
-            }
-            on_late();
-            None
+            holding(|| {
+                if let Ok(answer) = self.answer.recv_timeout(wait) {
+                    return Some(answer);
+                }
+                let mut waiting = waiting();
+                if waiting.remove(&self.key).is_none() {
+                    // Handed over between the timeout and the lock: it is in
+                    // the channel now.
+                    drop(waiting);
+                    return self.answer.try_recv().ok();
+                }
+                on_late();
+                None
+            })
         }
 
         /// The call never went out.

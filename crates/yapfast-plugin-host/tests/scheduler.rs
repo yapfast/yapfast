@@ -243,6 +243,114 @@ fn a_call_that_runs_late_is_cancelled_and_faulted() {
     harness.finish();
 }
 
+/// Limitless Screenshare on test12, Windows: Go live faulted it with
+/// "yf_input: timeout". Its input waited on `voice.go_live`, Yapfast answered
+/// late, and the wait woke on Windows' timer tick after the input's 250 ms
+/// deadline; the watchdog cancelled a guest that had only waited.
+///
+/// Here the host call holds the input for 300 ms, past its deadline, as that
+/// late wake did. The time is Yapfast's, so nothing is cancelled or faulted,
+/// and the next event reaches the same instance.
+#[test]
+fn a_guest_held_past_its_deadline_by_a_host_call_is_not_faulted() {
+    let harness = Harness::new(config(1));
+    let a = plugin("a");
+    harness.load(&a, 256);
+    harness.live(&a, 101);
+    harness.held_by_host(Duration::from_millis(300));
+
+    harness.send(Message::Input {
+        id: 0,
+        plugin: a.clone(),
+        input: yapfast_plugin_api::message::InputEvent::Widget {
+            slot: "dialog".to_owned(),
+            id: "golive".to_owned(),
+            value: String::new(),
+            subject: String::new(),
+        },
+    });
+    harness.wait_log("invoke:com.example.a:yf_input");
+    harness.held_by_host(Duration::ZERO);
+    // Queued behind the input in the plugin's own mailbox, so its answer
+    // comes once the input is done.
+    harness.send(Message::Event {
+        id: 2,
+        plugin: a.clone(),
+        events: Events::new(&[event("after")], &[]),
+    });
+    harness.wait_for_reply(2);
+    let reports = harness.reports();
+    assert!(
+        !reports
+            .iter()
+            .any(|report| matches!(report, FromHelper::Fault { .. })),
+        "a guest held by Yapfast is not faulted for it: {reports:?}"
+    );
+    assert!(
+        !harness.saw_log("cancel:com.example.a"),
+        "nor cancelled: {:?}",
+        harness.log()
+    );
+    assert_eq!(
+        harness
+            .log()
+            .iter()
+            .filter(|call| call.starts_with("activate:"))
+            .count(),
+        1,
+        "the event ran on the same instance: {:?}",
+        harness.log()
+    );
+    harness.finish();
+}
+
+/// What a guest does after a host call answered is its own time again: one
+/// held for a moment and then running three times its hook's 25 ms is still
+/// cancelled and faulted.
+#[test]
+fn a_guest_late_after_a_host_call_answered_is_still_faulted() {
+    let harness = Harness::new(config(1));
+    let a = plugin("a");
+    harness.load(&a, 256);
+    harness.held_by_host(Duration::from_millis(10));
+    harness.sleep(Duration::from_millis(80));
+
+    harness.send(Message::Hook {
+        id: 7,
+        chain: vec![a.clone()],
+        request: HookRequest {
+            hook: HookKind::TypingPreSend,
+            subject: HookSubject::Draft(Draft {
+                room: "room-1".into(),
+                body: "hi".into(),
+                reply_to: None,
+                attachments: Vec::new(),
+                reply_ping: None,
+            }),
+        },
+    });
+    let reports = harness.wait_until(|reports| {
+        reports
+            .iter()
+            .any(|report| matches!(report, FromHelper::HookDone { .. }))
+    });
+    assert!(
+        reports.iter().any(|report| matches!(
+            report,
+            FromHelper::Fault {
+                fault: Fault {
+                    kind: FaultKind::Deadline,
+                    ..
+                },
+                ..
+            }
+        )),
+        "the guest's own lateness is a fault: {reports:?}"
+    );
+    harness.wait_log("cancel:com.example.a");
+    harness.finish();
+}
+
 /// One fire isn't enough to stop a guest.
 ///
 /// The deadline is stamped before the worker has the backend, and the runtime
@@ -1683,6 +1791,11 @@ impl Harness {
         *lock(&self.fake.sleep) = duration;
     }
 
+    /// Has every call wait `duration` on a host call first.
+    fn held_by_host(&self, duration: Duration) {
+        *lock(&self.fake.held) = duration;
+    }
+
     /// What `plugin` answers every hook with.
     fn hook_answer(&self, plugin: &PluginId, outcome: HookOutcome) {
         lock(&self.fake.hook_outcomes).push((plugin.clone(), outcome));
@@ -1851,6 +1964,9 @@ struct FakeLog {
     traps: Mutex<Option<String>>,
     /// How long each call takes, to run past a deadline.
     sleep: Mutex<Duration>,
+    /// How long each call is held by a host call it waits on, before its own
+    /// `sleep`: what a guest's `yf_call` does while Yapfast is slow to answer.
+    held: Mutex<Duration>,
     /// Where the runtime would report a guest's waits; the scheduler installs
     /// it, and a test writes through it the way a guest's host call does.
     waits: Mutex<Option<Waits>>,
@@ -1874,6 +1990,10 @@ impl FakeLog {
             thread,
             call: call.clone(),
         });
+        let held = *lock(&self.held);
+        if !held.is_zero() {
+            yapfast_plugin_host::backend::answers::holding(|| thread::sleep(held));
+        }
         let sleep = *lock(&self.sleep);
         if !sleep.is_zero() {
             thread::sleep(sleep);

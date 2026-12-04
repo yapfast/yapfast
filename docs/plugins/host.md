@@ -112,7 +112,9 @@ quarter of a second each, and a command was once reported as 250 ms here when
 the parent had given it two seconds: a command that is still running after it
 has missed its deadline is better reported than left to run. Instantiation and
 activation get two seconds because they are slow on a cold cache and a slow
-start isn't a plugin misbehaving.
+start isn't a plugin misbehaving. Every deadline is the plugin's own time: while a host
+call it made waits for Yapfast's answer, its clock stops, and the deadline moves
+later by that wait, so Yapfast being slow to answer never faults a plugin.
 
 The parent's questions that only dress what is on screen (a message's
 decoration, a member badge, how someone looks, a code block's colours) have a

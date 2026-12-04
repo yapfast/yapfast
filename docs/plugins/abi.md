@@ -1225,7 +1225,11 @@ hook as anywhere else. The wait is at most 250 ms and never past the deadline of
 the export it is in, less 3 ms for the guest to use the answer (a
 `message_pre_send` hook has 25 ms), and an answer that hasn't come by then makes
 the call `pending` after all, finished the way below. A plugin should still handle
-`pending` from such a call, which means Yapfast was busy.
+`pending` from such a call, which means Yapfast was busy. The time a guest spends
+waiting is Yapfast's, not its own: the deadline of the export it is in moves
+later by it, so a late answer never faults a plugin (a wait can't end to the
+millisecond: on Windows a waiting thread wakes on the 15.6 ms timer tick). What
+the guest does with the answer is its own time again.
 
 The calls that wait on the network, a person or another plugin, or that answer
 more than once, are `pending` at once and never hold the guest's thread:

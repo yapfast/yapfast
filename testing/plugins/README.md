@@ -1,6 +1,6 @@
 # Plugin fixtures
 
-Eleven behaviours the plugin system has to get right, each a WebAssembly module
+Twelve behaviours the plugin system has to get right, each a WebAssembly module
 written as text (`.wat`), with the compiled module beside it. The helper loads
 the `.wasm`, not the text: a loader that accepted `(module …)` would also accept
 anything else wasmtime can parse, and the magic check that refuses a text module
@@ -23,6 +23,7 @@ measure what the memory budgets buy.
 | `filter.wat` | Answers `yf_hook` with a draft of its own | `HookDone` carrying that draft, which the send then goes out with |
 | `spin_hook.wat` | Never leaves `yf_hook` | `Fault` of kind `Deadline`, the chain answering without it |
 | `settings_hook.wat` | Reads its setting `signature` with `yf_call` inside `yf_hook` and answers a draft whose body is the value | a `Call` for `settings.get`, and once it is answered, `HookDone` with that value: the guest waited for the answer rather than being told `pending` |
+| `late_input.wat` | Calls `yf_call` with a `voice.go_live` from `yf_input`, then works 10 ms with the answer | A `Call` the test answers 600 ms later, past the input's 250 ms, and no fault: the wait is Yapfast's time, not the guest's |
 | `stdout.wat` | Asks for WASI and writes "hello" to its stdout on every event | Every later frame still reads, and the helper goes on serving |
 
 Every fixture exports all six of the ABI's functions (`yf_activate`,

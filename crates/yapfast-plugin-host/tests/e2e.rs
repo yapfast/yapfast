@@ -789,6 +789,71 @@ fn a_hung_hook_is_cancelled_and_the_chain_answers_without_it() {
     });
 }
 
+/// Limitless Screenshare on test12, Windows: every Go live faulted the plugin
+/// with "yf_input: timeout". Its input handler calls `voice.go_live`, which
+/// the guest waits for; Yapfast answered late (a person answering the screen
+/// question, a busy window), so the wait ran to 3 ms before the input's 250 ms
+/// deadline, and a Windows timer wakes a waiting thread on its 15.6 ms tick:
+/// the guest was back in its own code after the deadline, the watchdog
+/// cancelled it, and the plugin was faulted for the host's lateness.
+///
+/// The fixture does 10 ms of its own work once the wait gives up, which is the
+/// same lateness on any system. The parent answers only after 600 ms. The time
+/// the guest spends held by a host call isn't its own, so nothing faults, and
+/// the instance takes the next input.
+#[test]
+fn a_late_host_answer_never_faults_the_input_waiting_for_it() {
+    // Unstretched: the 250 ms an input gets is what this is about.
+    let mut helper = Helper::start_with_slack("late-input", 1);
+    let late = plugin("late-input");
+    helper.activate(&late, "late_input.wat", PAGES);
+    helper.wait_for(BUDGET, "Activated", |message| {
+        matches!(message, FromHelper::Activated { .. })
+    });
+    let input = || yapfast_plugin_api::message::InputEvent::Widget {
+        slot: "dialog".into(),
+        id: "golive".into(),
+        value: String::new(),
+        subject: String::new(),
+    };
+    for _ in 0..2 {
+        let id = helper.next_id();
+        helper.send(
+            FrameKind::Request,
+            id,
+            &ToHelper::Input {
+                plugin: late.clone(),
+                input: input(),
+            },
+        );
+        let (frame, message) = helper.wait_for_frame(BUDGET, "voice.go_live", |message| {
+            matches!(message, FromHelper::Call { .. })
+        });
+        let FromHelper::Call { call, request, .. } = message else {
+            unreachable!("waited for a call");
+        };
+        assert_eq!(request.method, "voice.go_live");
+        // Yapfast answers well past the input's deadline. A fault in the
+        // meantime fails the wait below.
+        let answered = Instant::now() + Duration::from_millis(600);
+        helper.quiet_until(answered);
+        helper.send(
+            FrameKind::Reply,
+            frame,
+            &ToHelper::Return {
+                plugin: late.clone(),
+                call,
+                answer: HostReturn::Ok(json!(true)),
+            },
+        );
+    }
+    // The late answers reach the same instance in a batch, and it still runs.
+    helper.event(&late, an_event());
+    helper.wait_for(BUDGET, "EventDone", |message| {
+        matches!(message, FromHelper::EventDone { .. })
+    });
+}
+
 /// What JSON costs a hook round trip, for plan §10.2: the exchange through the
 /// pipe, the scheduler and Extism, against encoding and decoding the same two
 /// messages. MessagePack is only worth adding if JSON is over a fifth of it.
@@ -977,6 +1042,12 @@ impl Helper {
     /// A cache shared between tests would let one test's compile hide a module
     /// the next one cannot compile.
     fn start(name: &str) -> Helper {
+        Helper::start_with_slack(name, 4)
+    }
+
+    /// [`Helper::start`] with the budgets stretched by `slack` (1 is as Yapfast
+    /// runs them), for a test about the budgets themselves.
+    fn start_with_slack(name: &str, slack: u32) -> Helper {
         let cache = std::env::temp_dir().join(format!("yapfast-plugins-e2e/{name}"));
         let _ = std::fs::remove_dir_all(&cache);
         std::fs::create_dir_all(&cache).expect("a cache directory for the helper");
@@ -987,7 +1058,7 @@ impl Helper {
             // A plugin's own budgets (250 ms for an input) are wall clock; on
             // a machine compiling beside the tests a first call misses them.
             // Four times them still ends a hung call well inside BUDGET.
-            .env("YAPFAST_PLUGINS_TEST_SLACK", "4")
+            .env("YAPFAST_PLUGINS_TEST_SLACK", slack.to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             // The helper's own lines go to stderr; inheriting them puts them in
@@ -1156,6 +1227,34 @@ impl Helper {
                 );
             }
             self.seen.push(message);
+        }
+    }
+
+    /// Reads what the helper says until `until`, failing on a fault.
+    fn quiet_until(&mut self, until: Instant) {
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return;
+            }
+            match self.frames.recv_timeout(left) {
+                Ok(frame) => {
+                    let Ok(message) = serde_json::from_slice::<FromHelper>(&frame.payload) else {
+                        continue;
+                    };
+                    if let FromHelper::Fault { plugin, fault } = &message {
+                        panic!(
+                            "`{plugin}` faulted: {:?} ({}); the helper said {:?}",
+                            fault.kind, fault.reason, self.seen
+                        );
+                    }
+                    self.seen.push(message);
+                }
+                Err(RecvTimeoutError::Timeout) => return,
+                Err(RecvTimeoutError::Disconnected) => {
+                    panic!("the helper closed its pipe; it had said {:?}", self.seen)
+                }
+            }
         }
     }
 
