@@ -58,6 +58,8 @@ pub enum Heard {
         token: Option<String>,
         link: Option<String>,
     },
+    /// The system finished changing the default handler for Discord links.
+    DiscordLinksChanged,
     /// The look at the releases, or the update, went a step further.
     Updates,
     /// Files dragged over the window, where winit doesn't follow them.

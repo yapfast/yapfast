@@ -12,11 +12,15 @@ fn main() {
         Ok("macos") => {
             if env::var_os("CARGO_FEATURE_DESKTOP").is_some() {
                 println!("cargo:rerun-if-changed=src/tray/status-item-macos.m");
+                println!("cargo:rerun-if-changed=src/desktop-macos.m");
                 cc::Build::new()
                     .file("src/tray/status-item-macos.m")
+                    .file("src/desktop-macos.m")
                     .flag("-fobjc-arc")
-                    .compile("yapfast_status_item");
+                    .compile("yapfast_macos_desktop");
                 println!("cargo:rustc-link-lib=framework=AppKit");
+                println!("cargo:rustc-link-lib=framework=CoreGraphics");
+                println!("cargo:rustc-link-lib=framework=CoreFoundation");
             }
             // Pull Objective-C categories out of the static WebRTC archive
             // when linking the app, including its codec factory extensions.

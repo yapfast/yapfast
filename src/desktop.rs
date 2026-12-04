@@ -160,6 +160,10 @@ impl yapfast_iced::Desktop for Shell {
 
     fn start(&self, tell: Tell) {
         let _ = self.tell.set(tell.clone());
+        #[cfg(target_os = "macos")]
+        if !self.preview {
+            crate::protocol::macos::listen(tell.clone());
+        }
         self.instance
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -359,6 +363,10 @@ impl yapfast_iced::Desktop for Shell {
     }
 
     fn discord_links(&self, root: &Path) -> Option<bool> {
+        #[cfg(target_os = "macos")]
+        if !crate::protocol::macos::available() {
+            return None;
+        }
         (crate::protocol::SUPPORTED && !self.preview)
             .then(|| crate::protocol::discord_enabled(root))
     }

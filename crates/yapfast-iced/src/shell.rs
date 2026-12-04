@@ -517,6 +517,9 @@ impl App {
                 Task::batch([self.open_window(), self.open_pending_link()])
             }
             Heard::Updates => crate::updates::updates_heard(self),
+            Heard::DiscordLinksChanged => {
+                self.settings_event(crate::settings::Event::PlatformChanged)
+            }
             Heard::Drag(drag) => self.dragged(drag),
         }
     }

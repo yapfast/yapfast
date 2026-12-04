@@ -99,6 +99,12 @@ registry and starts no process.
   `x-scheme-handler/yapfast`. gio and xdg-open follow a default to an entry
   that doesn't declare the scheme, so the claim works, and without a Discord
   app installed the desktop doesn't fall back to Yapfast for Discord's links.
+- **macOS**: the packaged `Yapfast.app` declares `discord:` to Launch
+  Services. The switch requests a change to the default handler, which
+  macOS may ask you to confirm. Turning it off restores the previous app if
+  it is still installed, or selects another installed handler if available.
+  URLs handed to Yapfast by macOS open through the same route as command-line
+  links, including when Yapfast starts from the link.
 
 ## Starting at sign-in
 
@@ -122,6 +128,10 @@ the entry is off (as Discord keeps `START_MINIMIZED`), taken from the entry
 each time Settings reads one that's on, so one Task Manager turned off comes
 back as it was. The Windows installer's "Start Yapfast
 automatically when Windows starts" writes the same value, and uninstalling removes it.
+
+On macOS the switch writes Yapfast's plist in `~/Library/LaunchAgents` for
+the next sign-in. The entry opens the app bundle and passes the saved
+`--data-dir` and minimized option. Turning the switch off removes the plist.
 
 `--background` restores the saved session and goes to the tray without
 showing the window, or shows it when there's no session to restore, since
