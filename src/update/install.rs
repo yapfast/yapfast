@@ -1280,7 +1280,6 @@ mod tests {
     #[cfg(unix)]
     async fn appimage_download(runtime: &BackgroundRuntime) {
         use std::os::unix::fs::PermissionsExt;
-        let new: &Path = &part;
         if !cfg!(target_arch = "x86_64") {
             return;
         }
