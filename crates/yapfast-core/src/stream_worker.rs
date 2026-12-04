@@ -356,6 +356,8 @@ pub enum Report {
     Ready,
     /// Audio could not be captured; video continues without it.
     AudioError(String),
+    /// Whether the stream is using x264 because GPU H264 was unavailable.
+    GpuEncodingFallback { active: bool },
     /// Frames are flowing, at this size after scaling.
     Sharing { width: u32, height: u32 },
     /// Sharing: the video reaches the stream server. Watching: the first
@@ -624,6 +626,7 @@ struct Sink {
 struct Video {
     sender: StreamSender,
     encoder: Encoder,
+    cpu_fallback: bool,
     /// Other applications' sound, while sharing a screen.
     sound: Option<stream_audio::Capture>,
     /// When the stream last reported how it goes out, and the bytes it had
@@ -744,6 +747,7 @@ impl Sink {
             self.video = Some(Video {
                 sender,
                 encoder,
+                cpu_fallback: self.video.as_ref().is_some_and(|video| video.cpu_fallback),
                 sound,
                 measured: (Instant::now(), 0),
             });
@@ -752,7 +756,9 @@ impl Sink {
             return Ok(());
         };
         // Discord's choice of codec changes as viewers come and go.
-        let codec = video.sender.codec().unwrap_or(video.encoder.codec());
+        let Some(codec) = video.sender.codec() else {
+            return Ok(());
+        };
         let resized = video.encoder.size() != (width, height);
         if resized || codec != video.encoder.codec() {
             let opened = self.encoder(codec, width, height);
@@ -809,6 +815,7 @@ impl Sink {
             Err(error) if codec != stream_connection::SEND_CODEC => {
                 tracing::warn!(
                     error = format!("{error:#}"),
+                    engine = video.encoder.engine(),
                     ?codec,
                     "the GPU's encoder failed"
                 );
@@ -914,6 +921,15 @@ impl Sink {
                 }
             }
             _ => self.lost = None,
+        }
+        if let Some(video) = self.video.as_mut() {
+            let cpu_fallback = self.hardware.is_some() && video.encoder.engine() == "x264";
+            if cpu_fallback != video.cpu_fallback {
+                video.cpu_fallback = cpu_fallback;
+                report(Report::GpuEncodingFallback {
+                    active: cpu_fallback,
+                });
+            }
         }
         if let Some(thumbnail) = self.thumbnail.take() {
             report(Report::Preview { thumbnail });

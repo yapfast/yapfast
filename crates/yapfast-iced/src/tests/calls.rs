@@ -659,6 +659,7 @@ fn an_application_chosen_for_the_audio_is_found_again_or_everything_is_shared() 
     super::change(&mut app, |state| {
         state.voice.sharing = Some(voice::Sharing {
             phase: voice::SharePhase::Live,
+            gpu_encoding_fallback: false,
             frames: std::sync::Arc::new(yapfast_core::frames::Frames::create(16, 16).unwrap()),
             viewers: vec![],
         });
@@ -1213,6 +1214,7 @@ fn the_corner_pictures_grip_over_its_stop_button_resizes() {
     super::change(&mut app, |state| {
         state.voice.sharing = Some(voice::Sharing {
             phase: voice::SharePhase::Live,
+            gpu_encoding_fallback: false,
             frames: std::sync::Arc::new(yapfast_core::frames::Frames::create(16, 16).unwrap()),
             viewers: vec![],
         });
@@ -1408,6 +1410,7 @@ fn stream_audio_can_change_while_sharing_without_picking_a_new_source() {
     super::change(&mut app, |state| {
         state.voice.sharing = Some(voice::Sharing {
             phase: voice::SharePhase::Live,
+            gpu_encoding_fallback: false,
             frames: std::sync::Arc::new(yapfast_core::frames::Frames::create(16, 16).unwrap()),
             viewers: vec![],
         });
@@ -1669,6 +1672,7 @@ fn the_own_stream_preview_follows_its_tile_and_the_corner() {
     super::change(&mut app, |state| {
         state.voice.sharing = Some(voice::Sharing {
             phase: voice::SharePhase::Live,
+            gpu_encoding_fallback: false,
             frames: Arc::new(Frames::create(16, 16).unwrap()),
             viewers: vec![],
         });
