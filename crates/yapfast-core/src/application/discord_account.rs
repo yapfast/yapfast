@@ -975,20 +975,21 @@ impl Application {
     }
 }
 
-/// Validates a Discord unique username: 2 to 32 characters, lowercase ASCII
-/// letters, digits, underscores or periods, without consecutive periods.
+/// Checks a Discord username as Discord's client does before asking whether
+/// it's free, in its order and words: letters, numbers, underscores and
+/// periods only, no two periods together, 2 to 32 characters.
 fn validate_discord_username(username: &str) -> Result<(), &'static str> {
-    if username.len() < 2 || username.len() > 32 {
-        return Err("Username must be between 2 and 32 characters.");
-    }
     if !username
         .bytes()
-        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.')
+        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.')
     {
-        return Err("Use only letters, numbers, underscores or periods.");
+        return Err("Please only use numbers, letters, underscores _ , or periods.");
     }
     if username.contains("..") {
-        return Err("Username can't contain consecutive periods.");
+        return Err("Username cannot contain repeating dots.");
+    }
+    if username.len() < 2 || username.len() > 32 {
+        return Err("This must be 2\u{2013}32 characters.");
     }
     Ok(())
 }
