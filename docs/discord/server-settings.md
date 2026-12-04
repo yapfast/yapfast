@@ -38,16 +38,10 @@ permission:
 - [Safety Setup](#safety-setup), with Manage Server, under Moderation: the
   verification level, whether moderators need two-factor authentication,
   and the sensitive content filter.
-- AutoMod, with Manage Server, under Moderation: listing (`GET
-  /guilds/{id}/auto-moderation/rules`), creating (`POST`), toggling
-  enabled/disabled (`PATCH`), and deleting (`DELETE`) AutoMod rules.
 - [Audit Log](#audit-log), with View Audit Log, under Moderation: who did
   what in the server.
 - [Bans](#bans), with Ban Members or View Audit Log, under Moderation: the
   server's bans, and revoking one, which takes Ban Members.
-- Welcome Screen, with Manage Server, under Community: reading (`GET
-  /guilds/{id}/welcome-screen`) and saving (`PATCH`) the Community welcome
-  screen toggle, description, and up to 5 recommended channels.
 - Server Template, with Manage Server, under Server Template: reading
   (`GET /guilds/{id}/templates`), creating (`POST`), syncing (`PUT`),
   copying the `https://discord.new/{code}` link, and deleting (`DELETE`)
@@ -57,6 +51,9 @@ permission:
 
 A heading with no page under it doesn't show, so someone who may only
 manage roles sees People alone.
+
+Discord's other pages, such as Server Tag, AutoMod and Welcome Screen, are
+left out on purpose; the plan is kept outside the repository.
 
 Only the open page's settings are held, from when it opens to when it
 closes: opening a page asks Discord for it, and leaving it drops it. Each

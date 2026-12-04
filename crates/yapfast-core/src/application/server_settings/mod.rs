@@ -39,9 +39,7 @@ pub use audit_log::{
 pub use bans::{BANS_BATCH, BANS_PER_PAGE, BanInput, BansPage};
 pub use boost::BoostPage;
 pub use engagement::{AFK_TIMEOUTS, BOOSTED, EngagementPage, SETUP_TIPS, WELCOME, WELCOME_STICKER};
-pub use extras::{
-    AutoModPage, IntegrationsPage, ServerExtraInput, TemplatePage, WelcomeScreenPage,
-};
+pub use extras::{IntegrationsPage, ServerExtraInput, TemplatePage};
 pub use expressions::{
     EMOJI_NAME_LIMIT, EmojiInput, EmojiPage, EmojiUpload, ExpressionRules, LEVEL_BOOSTS,
     STICKER_DESCRIPTION_LIMIT, STICKER_NAME_LIMIT, StickerCard, StickerDraft, StickerInput,
@@ -94,11 +92,9 @@ pub enum Page {
     Roles(Box<RolesPage>),
     Invites(Box<InvitesPage>),
     Safety(SafetyPage),
-    AutoMod(Box<AutoModPage>),
     AuditLog(Box<AuditLogPage>),
     Bans(Box<BansPage>),
     Integrations(Box<IntegrationsPage>),
-    WelcomeScreen(Box<WelcomeScreenPage>),
     Template(Box<TemplatePage>),
 }
 
@@ -151,10 +147,8 @@ impl ServerSettings {
             | Page::Invites(_)
             | Page::Integrations(_)
             | Page::Safety(_)
-            | Page::AutoMod(_)
             | Page::AuditLog(_)
             | Page::Bans(_)
-            | Page::WelcomeScreen(_)
             | Page::Template(_) => None,
         }
     }
@@ -170,10 +164,8 @@ impl ServerSettings {
                 | SettingsSection::Invites
                 | SettingsSection::Integrations
                 | SettingsSection::Safety
-                | SettingsSection::AutoMod
                 | SettingsSection::AuditLog
                 | SettingsSection::Bans
-                | SettingsSection::WelcomeScreen
                 | SettingsSection::Template
         )
     }
@@ -192,10 +184,8 @@ impl ServerSettings {
             | Page::Invites(_)
             | Page::Integrations(_)
             | Page::Safety(_)
-            | Page::AutoMod(_)
             | Page::AuditLog(_)
             | Page::Bans(_)
-            | Page::WelcomeScreen(_)
             | Page::Template(_) => None,
         }
     }
@@ -258,7 +248,7 @@ impl Application {
         }
         // Discord's Moderation.
         if self.may(server, Permission::ManageServer) {
-            sections.extend([SettingsSection::Safety, SettingsSection::AutoMod]);
+            sections.push(SettingsSection::Safety);
         }
         if self.may(server, Permission::ViewAuditLog) {
             sections.push(SettingsSection::AuditLog);
@@ -266,9 +256,9 @@ impl Application {
         if self.may(server, Permission::Ban) || self.may(server, Permission::ViewAuditLog) {
             sections.push(SettingsSection::Bans);
         }
-        // Discord's Community & Server Template.
+        // Discord's Server Template.
         if self.may(server, Permission::ManageServer) {
-            sections.extend([SettingsSection::WelcomeScreen, SettingsSection::Template]);
+            sections.push(SettingsSection::Template);
         }
         sections
     }
@@ -906,11 +896,9 @@ impl Application {
                 | Page::Invites(_)
                 | Page::Integrations(_)
                 | Page::Safety(_)
-                | Page::AutoMod(_)
-                | Page::AuditLog(_)
+                    | Page::AuditLog(_)
                 | Page::Bans(_)
-                | Page::WelcomeScreen(_)
-                | Page::Template(_),
+                    | Page::Template(_),
             )
             | None => {}
         }
@@ -998,11 +986,9 @@ impl Application {
                 | Page::Members(_)
                 | Page::Roles(_)
                 | Page::Integrations(_)
-                | Page::AutoMod(_)
-                | Page::AuditLog(_)
+                    | Page::AuditLog(_)
                 | Page::Bans(_)
-                | Page::WelcomeScreen(_)
-                | Page::Template(_),
+                    | Page::Template(_),
             )
             | None => {}
         }
@@ -1110,12 +1096,6 @@ impl Page {
                     integrations,
                 },
             ) => Self::Integrations(Box::new(IntegrationsPage::new(webhooks, integrations))),
-            (SettingsSection::AutoMod, ServerSettingsPage::AutoMod(rules)) => {
-                Self::AutoMod(Box::new(AutoModPage::new(rules)))
-            }
-            (SettingsSection::WelcomeScreen, ServerSettingsPage::WelcomeScreen(screen)) => {
-                Self::WelcomeScreen(Box::new(WelcomeScreenPage::new(screen)))
-            }
             (SettingsSection::Template, ServerSettingsPage::Template(template)) => {
                 Self::Template(Box::new(TemplatePage::new(template)))
             }

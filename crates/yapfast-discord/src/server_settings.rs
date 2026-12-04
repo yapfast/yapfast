@@ -575,60 +575,6 @@ pub fn parse_integrations(value: &Value) -> Vec<Integration> {
         .collect()
 }
 
-/// An AutoMod rule, as AutoMod shows it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AutoModRule {
-    pub id: String,
-    pub name: String,
-    pub enabled: bool,
-    /// 1 keyword, 3 spam, 4 keyword preset, 5 mention spam, 6 member profile.
-    pub trigger_type: u8,
-    pub keywords: Vec<String>,
-    /// 1 profanity, 2 sexual content, 3 slurs.
-    pub presets: Vec<u8>,
-    pub mention_limit: Option<u8>,
-    /// Action types (1 block message, 2 send alert, 3 timeout, 4 block interaction).
-    pub actions: Vec<u8>,
-}
-
-pub fn parse_automod_rule(value: &Value) -> Option<AutoModRule> {
-    let meta = &value["trigger_metadata"];
-    Some(AutoModRule {
-        id: value["id"].as_str()?.to_owned(),
-        name: value["name"].as_str().unwrap_or("Rule").to_owned(),
-        enabled: value["enabled"].as_bool().unwrap_or(false),
-        trigger_type: value["trigger_type"].as_u64().unwrap_or(1) as u8,
-        keywords: meta["keyword_filter"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|v| Some(v.as_str()?.to_owned()))
-            .collect(),
-        presets: meta["presets"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|v| Some(v.as_u64()? as u8))
-            .collect(),
-        mention_limit: meta["mention_total_limit"].as_u64().map(|n| n as u8),
-        actions: value["actions"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|a| Some(a["type"].as_u64()? as u8))
-            .collect(),
-    })
-}
-
-pub fn parse_automod_rules(value: &Value) -> Vec<AutoModRule> {
-    value
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(parse_automod_rule)
-        .collect()
-}
-
 /// A server template, as Server Template shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GuildTemplate {
@@ -664,40 +610,6 @@ pub fn parse_templates(value: &Value) -> Vec<GuildTemplate> {
         .flatten()
         .filter_map(parse_template)
         .collect()
-}
-
-/// A welcome screen channel entry.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WelcomeChannel {
-    pub channel_id: String,
-    pub description: String,
-    pub emoji_name: Option<String>,
-}
-
-/// A Community server's welcome screen.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct WelcomeScreen {
-    pub description: String,
-    pub channels: Vec<WelcomeChannel>,
-}
-
-pub fn parse_welcome_screen(value: &Value) -> WelcomeScreen {
-    let channels = value["welcome_channels"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|item| {
-            Some(WelcomeChannel {
-                channel_id: item["channel_id"].as_str()?.to_owned(),
-                description: item["description"].as_str().unwrap_or_default().to_owned(),
-                emoji_name: item["emoji_name"].as_str().map(str::to_owned),
-            })
-        })
-        .collect();
-    WelcomeScreen {
-        description: value["description"].as_str().unwrap_or_default().to_owned(),
-        channels,
-    }
 }
 
 #[cfg(test)]

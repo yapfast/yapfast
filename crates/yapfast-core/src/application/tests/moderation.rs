@@ -91,8 +91,6 @@ fn moderation_lists_safety_setup_with_manage_server_the_log_with_its_permission_
             SettingsSection::Invites,
             SettingsSection::Integrations,
             SettingsSection::Safety,
-            SettingsSection::AutoMod,
-            SettingsSection::WelcomeScreen,
             SettingsSection::Template
         ]
     );

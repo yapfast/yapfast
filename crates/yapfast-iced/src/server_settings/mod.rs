@@ -63,8 +63,6 @@ pub enum Drop {
     InviteUses,
     PauseHours,
     WebhookChannel,
-    AutoModTrigger,
-    WelcomeChannel,
 }
 
 /// The settings' own state while they're open.
@@ -400,10 +398,6 @@ impl<'a> View<'a> {
                 SettingsPage::Integrations(page) => {
                     (self.integrations_page(core, page, screen), false)
                 }
-                SettingsPage::AutoMod(page) => (self.automod_page(page, screen), false),
-                SettingsPage::WelcomeScreen(page) => {
-                    (self.welcome_screen_page(core, page, screen), false)
-                }
                 SettingsPage::Template(page) => (self.template_page(page), false),
             };
             fill = fills;
@@ -491,11 +485,9 @@ impl<'a> View<'a> {
                     "PEOPLE"
                 }
                 SettingsSection::Integrations => "APPS",
-                SettingsSection::Safety
-                | SettingsSection::AutoMod
-                | SettingsSection::AuditLog
-                | SettingsSection::Bans => "MODERATION",
-                SettingsSection::WelcomeScreen => "COMMUNITY",
+                SettingsSection::Safety | SettingsSection::AuditLog | SettingsSection::Bans => {
+                    "MODERATION"
+                }
                 SettingsSection::Template => "SERVER TEMPLATE",
                 _ => "",
             };
@@ -555,13 +547,11 @@ fn section_look(section: SettingsSection) -> (&'static str, Icon) {
         SettingsSection::Invites => ("Invites", Icon::Chain),
         SettingsSection::Integrations => ("Integrations", Icon::Settings),
         SettingsSection::Safety => ("Safety Setup", Icon::Lock),
-        SettingsSection::AutoMod => ("AutoMod", Icon::Shield),
         SettingsSection::AuditLog => ("Audit Log", Icon::History),
         SettingsSection::Bans => ("Bans", Icon::Gavel),
         SettingsSection::Emoji => ("Emoji", Icon::Smile),
         SettingsSection::Stickers => ("Stickers", Icon::StickyNote),
         SettingsSection::Soundboard => ("Soundboard", Icon::Soundboard),
-        SettingsSection::WelcomeScreen => ("Welcome Screen", Icon::Community),
         SettingsSection::Template => ("Server Template", Icon::Copy),
     }
 }

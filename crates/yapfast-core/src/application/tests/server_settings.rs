@@ -120,8 +120,6 @@ fn server_settings_open_only_with_a_page_she_may_change() {
             SettingsSection::Invites,
             SettingsSection::Integrations,
             SettingsSection::Safety,
-            SettingsSection::AutoMod,
-            SettingsSection::WelcomeScreen,
             SettingsSection::Template
         ]
     );
@@ -915,8 +913,7 @@ fn manage_members_lists_adds_and_removes_members() {
 #[test]
 fn remaining_server_settings_pages_load_and_dispatch_changes() {
     use crate::chat::{
-        ServerAutoModRule, ServerSettingsExtraAction, ServerSettingsExtraOutcome, ServerTemplate,
-        ServerWebhook, ServerWelcomeChannel, ServerWelcomeScreen,
+        ServerSettingsExtraAction, ServerSettingsExtraOutcome, ServerTemplate, ServerWebhook,
     };
 
     let mut app = managing();
@@ -986,112 +983,6 @@ fn remaining_server_settings_pages_load_and_dispatch_changes() {
     };
     assert_eq!(page.webhooks.len(), 1);
     assert!(page.new_name.is_empty());
-
-    // Switch to AutoMod and create + toggle a rule.
-    app.dispatch(Action::ServerSettingsSection(SettingsSection::AutoMod));
-    app.apply(Event::ServerSettingsLoaded {
-        server: "discord:10".into(),
-        section: SettingsSection::AutoMod,
-        result: Ok(ServerSettingsPage::AutoMod(vec![])),
-    });
-    app.dispatch(Action::ServerExtra(ServerExtraInput::AutoModName(
-        "Block links".into(),
-    )));
-    app.dispatch(Action::ServerExtra(ServerExtraInput::AutoModKeywords(
-        "scam, phishing".into(),
-    )));
-    let effects = app.dispatch(Action::ServerExtra(ServerExtraInput::CreateAutoModRule));
-    assert!(matches!(
-        effects.as_slice(),
-        [Effect::Backend(Command::Discord(
-            DiscordCommand::ServerSettingsExtra { action, .. }
-        ))] if matches!(
-            action.as_ref(),
-            ServerSettingsExtraAction::CreateAutoModRule { name, trigger_type: 1, keywords, .. }
-                if name == "Block links" && keywords == &["scam", "phishing"]
-        )
-    ));
-    app.apply(Event::ServerSettingsExtraDone {
-        server: "discord:10".into(),
-        result: Ok(ServerSettingsExtraOutcome::AutoModSaved(
-            ServerAutoModRule {
-                id: "rule1".into(),
-                name: "Block links".into(),
-                enabled: true,
-                trigger_type: 1,
-                keywords: vec!["scam".into(), "phishing".into()],
-                presets: vec![],
-                mention_limit: None,
-                actions: vec![1],
-            },
-        )),
-    });
-    let effects = app.dispatch(Action::ServerExtra(ServerExtraInput::ToggleAutoModRule {
-        id: "rule1".into(),
-        enabled: false,
-    }));
-    assert!(matches!(
-        effects.as_slice(),
-        [Effect::Backend(Command::Discord(
-            DiscordCommand::ServerSettingsExtra { action, .. }
-        ))] if matches!(
-            action.as_ref(),
-            ServerSettingsExtraAction::ToggleAutoModRule { id, enabled: false } if id == "rule1"
-        )
-    ));
-    app.apply(Event::ServerSettingsExtraDone {
-        server: "discord:10".into(),
-        result: Ok(ServerSettingsExtraOutcome::AutoModDeleted("rule1".into())),
-    });
-
-    // Switch to Welcome Screen and save channels.
-    app.dispatch(Action::ServerSettingsSection(
-        SettingsSection::WelcomeScreen,
-    ));
-    app.apply(Event::ServerSettingsLoaded {
-        server: "discord:10".into(),
-        section: SettingsSection::WelcomeScreen,
-        result: Ok(ServerSettingsPage::WelcomeScreen(ServerWelcomeScreen {
-            enabled: false,
-            community: true,
-            description: String::new(),
-            channels: vec![],
-        })),
-    });
-    app.dispatch(Action::ServerExtra(ServerExtraInput::WelcomeToggle(true)));
-    app.dispatch(Action::ServerExtra(ServerExtraInput::WelcomeDescription(
-        "Welcome!".into(),
-    )));
-    app.dispatch(Action::ServerExtra(
-        ServerExtraInput::WelcomeAddDescription("Start here".into()),
-    ));
-    app.dispatch(Action::ServerExtra(ServerExtraInput::WelcomePushChannel));
-    let effects = app.dispatch(Action::ServerExtra(ServerExtraInput::WelcomeSave));
-    assert!(matches!(
-        effects.as_slice(),
-        [Effect::Backend(Command::Discord(
-            DiscordCommand::ServerSettingsExtra { action, .. }
-        ))] if matches!(
-            action.as_ref(),
-            ServerSettingsExtraAction::SaveWelcomeScreen { enabled: true, description, channels }
-                if description == "Welcome!" && channels.len() == 1
-        )
-    ));
-    app.apply(Event::ServerSettingsExtraDone {
-        server: "discord:10".into(),
-        result: Ok(ServerSettingsExtraOutcome::WelcomeSaved(
-            ServerWelcomeScreen {
-                enabled: true,
-                community: true,
-                description: "Welcome!".into(),
-                channels: vec![ServerWelcomeChannel {
-                    channel_id: "100".into(),
-                    description: "Start here".into(),
-                    emoji_name: None,
-                }],
-            },
-        )),
-    });
 
     // Switch to Server Template and create + sync + delete.
     app.dispatch(Action::ServerSettingsSection(SettingsSection::Template));

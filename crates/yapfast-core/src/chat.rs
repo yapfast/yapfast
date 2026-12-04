@@ -3824,8 +3824,8 @@ pub enum DiscordCommand {
     ServerSoundFile {
         path: PathBuf,
     },
-    /// What Integrations, AutoMod, Welcome Screen, or Server Template in Server
-    /// Settings asks of Discord; [`Event::ServerSettingsExtraDone`] follows.
+    /// What Integrations or Server Template in Server Settings asks of
+    /// Discord; [`Event::ServerSettingsExtraDone`] follows.
     ServerSettingsExtra {
         server: String,
         action: Box<ServerSettingsExtraAction>,
@@ -4020,10 +4020,8 @@ pub enum SettingsSection {
     Invites,
     Integrations,
     Safety,
-    AutoMod,
     AuditLog,
     Bans,
-    WelcomeScreen,
     Template,
 }
 
@@ -4082,8 +4080,6 @@ pub enum ServerSettingsPage {
         webhooks: Vec<ServerWebhook>,
         integrations: Vec<ServerIntegration>,
     },
-    AutoMod(Vec<ServerAutoModRule>),
-    WelcomeScreen(ServerWelcomeScreen),
     Template(Option<ServerTemplate>),
 }
 
@@ -4108,20 +4104,6 @@ pub struct ServerIntegration {
     pub account_name: Option<String>,
 }
 
-/// An AutoMod rule listed in Server Settings > AutoMod.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ServerAutoModRule {
-    pub id: String,
-    pub name: String,
-    pub enabled: bool,
-    /// 1 keyword, 3 spam, 4 keyword preset, 5 mention spam, 6 member profile.
-    pub trigger_type: u8,
-    pub keywords: Vec<String>,
-    pub presets: Vec<u8>,
-    pub mention_limit: Option<u8>,
-    pub actions: Vec<u8>,
-}
-
 /// A server template listed in Server Settings > Server Template.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServerTemplate {
@@ -4133,24 +4115,7 @@ pub struct ServerTemplate {
     pub is_dirty: bool,
 }
 
-/// A channel entry in Server Settings > Welcome Screen.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ServerWelcomeChannel {
-    pub channel_id: String,
-    pub description: String,
-    pub emoji_name: Option<String>,
-}
-
-/// A Community server's welcome screen.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ServerWelcomeScreen {
-    pub enabled: bool,
-    pub community: bool,
-    pub description: String,
-    pub channels: Vec<ServerWelcomeChannel>,
-}
-
-/// Mutations for Integrations, AutoMod, Welcome Screen, and Server Template.
+/// What Integrations and Server Template change.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ServerSettingsExtraAction {
     CreateWebhook {
@@ -4159,24 +4124,6 @@ pub enum ServerSettingsExtraAction {
     },
     DeleteWebhook {
         id: String,
-    },
-    CreateAutoModRule {
-        name: String,
-        trigger_type: u8,
-        keywords: Vec<String>,
-        mention_limit: Option<u8>,
-    },
-    ToggleAutoModRule {
-        id: String,
-        enabled: bool,
-    },
-    DeleteAutoModRule {
-        id: String,
-    },
-    SaveWelcomeScreen {
-        enabled: bool,
-        description: String,
-        channels: Vec<ServerWelcomeChannel>,
     },
     CreateTemplate {
         name: String,
@@ -4195,9 +4142,6 @@ pub enum ServerSettingsExtraAction {
 pub enum ServerSettingsExtraOutcome {
     WebhookCreated(ServerWebhook),
     WebhookDeleted(String),
-    AutoModSaved(ServerAutoModRule),
-    AutoModDeleted(String),
-    WelcomeSaved(ServerWelcomeScreen),
     TemplateChanged(Option<ServerTemplate>),
 }
 

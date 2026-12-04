@@ -17,10 +17,9 @@ use super::{
     *,
 };
 use crate::chat::{
-    Ban, BansAction, GuildSettings, MfaMethod, RoleMember, ServerAutoModRule, ServerIntegration,
-    ServerPicture, ServerProfile, ServerSettingsChange, ServerSettingsExtraAction,
-    ServerSettingsExtraOutcome, ServerSettingsPage, ServerTemplate, ServerWebhook,
-    ServerWelcomeChannel, ServerWelcomeScreen, SettingsSection,
+    Ban, BansAction, GuildSettings, MfaMethod, RoleMember, ServerIntegration, ServerPicture,
+    ServerProfile, ServerSettingsChange, ServerSettingsExtraAction, ServerSettingsExtraOutcome,
+    ServerSettingsPage, ServerTemplate, ServerWebhook, SettingsSection,
 };
 
 /// A server icon as Discord's client crops it, and its preview at the
@@ -205,36 +204,6 @@ pub(super) fn command(
                                 .collect(),
                         })
                     }
-                    SettingsSection::AutoMod => discord
-                        .automod_rules(&guild)
-                        .await
-                        .map(|rules| ServerSettingsPage::AutoMod(rules.into_iter().map(automod_rule).collect())),
-                    SettingsSection::WelcomeScreen => match discord.guild_settings(&guild).await {
-                        Ok(settings) => {
-                            let community = settings.has("COMMUNITY");
-                            let enabled = settings.has("WELCOME_SCREEN_ENABLED");
-                            let screen = if community {
-                                discord.welcome_screen(&guild).await.unwrap_or_default()
-                            } else {
-                                Default::default()
-                            };
-                            Ok(ServerSettingsPage::WelcomeScreen(ServerWelcomeScreen {
-                                enabled,
-                                community,
-                                description: screen.description,
-                                channels: screen
-                                    .channels
-                                    .into_iter()
-                                    .map(|c| ServerWelcomeChannel {
-                                        channel_id: c.channel_id,
-                                        description: c.description,
-                                        emoji_name: c.emoji_name,
-                                    })
-                                    .collect(),
-                            }))
-                        }
-                        Err(error) => Err(error),
-                    },
                     SettingsSection::Template => discord.guild_templates(&guild).await.map(|list| {
                         ServerSettingsPage::Template(list.into_iter().next().map(template))
                     }),
@@ -563,77 +532,6 @@ async fn extra(
             .delete_webhook(&id)
             .await
             .map(|()| ServerSettingsExtraOutcome::WebhookDeleted(id)),
-        ServerSettingsExtraAction::CreateAutoModRule {
-            name,
-            trigger_type,
-            keywords,
-            mention_limit,
-        } => {
-            let trigger_metadata = match trigger_type {
-                1 => serde_json::json!({ "keyword_filter": keywords }),
-                4 => serde_json::json!({ "presets": [1, 2, 3] }),
-                5 => serde_json::json!({ "mention_total_limit": mention_limit.unwrap_or(5) }),
-                _ => serde_json::json!({}),
-            };
-            let body = serde_json::json!({
-                "name": name,
-                "event_type": 1,
-                "trigger_type": trigger_type,
-                "trigger_metadata": trigger_metadata,
-                "actions": [{ "type": 1 }],
-                "enabled": true,
-            });
-            discord
-                .create_automod_rule(guild, &body)
-                .await
-                .map(|rule| ServerSettingsExtraOutcome::AutoModSaved(automod_rule(rule)))
-        }
-        ServerSettingsExtraAction::ToggleAutoModRule { id, enabled } => discord
-            .toggle_automod_rule(guild, &id, enabled)
-            .await
-            .map(|rule| ServerSettingsExtraOutcome::AutoModSaved(automod_rule(rule))),
-        ServerSettingsExtraAction::DeleteAutoModRule { id } => discord
-            .delete_automod_rule(guild, &id)
-            .await
-            .map(|()| ServerSettingsExtraOutcome::AutoModDeleted(id)),
-        ServerSettingsExtraAction::SaveWelcomeScreen {
-            enabled,
-            description,
-            channels,
-        } => {
-            let welcome_channels: Vec<Value> = channels
-                .into_iter()
-                .map(|c| {
-                    serde_json::json!({
-                        "channel_id": c.channel_id,
-                        "description": c.description,
-                        "emoji_id": Value::Null,
-                        "emoji_name": c.emoji_name,
-                    })
-                })
-                .collect();
-            let body = serde_json::json!({
-                "enabled": enabled,
-                "description": (!description.is_empty()).then_some(description),
-                "welcome_channels": welcome_channels,
-            });
-            discord.save_welcome_screen(guild, &body).await.map(|saved| {
-                ServerSettingsExtraOutcome::WelcomeSaved(ServerWelcomeScreen {
-                    enabled,
-                    community: true,
-                    description: saved.description,
-                    channels: saved
-                        .channels
-                        .into_iter()
-                        .map(|c| ServerWelcomeChannel {
-                            channel_id: c.channel_id,
-                            description: c.description,
-                            emoji_name: c.emoji_name,
-                        })
-                        .collect(),
-                })
-            })
-        }
         ServerSettingsExtraAction::CreateTemplate { name, description } => discord
             .create_guild_template(guild, &name, &description)
             .await
@@ -674,19 +572,6 @@ fn integration(value: yapfast_discord::server_settings::Integration) -> ServerIn
         kind: value.kind,
         enabled: value.enabled,
         account_name: value.account_name,
-    }
-}
-
-fn automod_rule(value: yapfast_discord::server_settings::AutoModRule) -> ServerAutoModRule {
-    ServerAutoModRule {
-        id: value.id,
-        name: value.name,
-        enabled: value.enabled,
-        trigger_type: value.trigger_type,
-        keywords: value.keywords,
-        presets: value.presets,
-        mention_limit: value.mention_limit,
-        actions: value.actions,
     }
 }
 

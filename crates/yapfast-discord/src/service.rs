@@ -2598,39 +2598,6 @@ impl Discord {
         Ok(server_settings::parse_integrations(&value))
     }
 
-    pub async fn automod_rules(&self, guild: &str) -> Result<Vec<server_settings::AutoModRule>> {
-        let value = self.api.automod_rules(guild).await?;
-        Ok(server_settings::parse_automod_rules(&value))
-    }
-
-    pub async fn create_automod_rule(
-        &self,
-        guild: &str,
-        body: &Value,
-    ) -> Result<server_settings::AutoModRule> {
-        let value = self.api.create_automod_rule(guild, body).await?;
-        server_settings::parse_automod_rule(&value)
-            .ok_or_else(|| anyhow!("Discord returned an AutoMod rule without an id"))
-    }
-
-    pub async fn toggle_automod_rule(
-        &self,
-        guild: &str,
-        rule: &str,
-        enabled: bool,
-    ) -> Result<server_settings::AutoModRule> {
-        let value = self
-            .api
-            .modify_automod_rule(guild, rule, &serde_json::json!({ "enabled": enabled }))
-            .await?;
-        server_settings::parse_automod_rule(&value)
-            .ok_or_else(|| anyhow!("Discord returned an AutoMod rule without an id"))
-    }
-
-    pub async fn delete_automod_rule(&self, guild: &str, rule: &str) -> Result<()> {
-        self.api.delete_automod_rule(guild, rule).await
-    }
-
     pub async fn guild_templates(
         &self,
         guild: &str,
@@ -2666,20 +2633,6 @@ impl Discord {
 
     pub async fn delete_guild_template(&self, guild: &str, code: &str) -> Result<()> {
         self.api.delete_guild_template(guild, code).await
-    }
-
-    pub async fn welcome_screen(&self, guild: &str) -> Result<server_settings::WelcomeScreen> {
-        let value = self.api.welcome_screen(guild).await?;
-        Ok(server_settings::parse_welcome_screen(&value))
-    }
-
-    pub async fn save_welcome_screen(
-        &self,
-        guild: &str,
-        body: &Value,
-    ) -> Result<server_settings::WelcomeScreen> {
-        let value = self.api.modify_welcome_screen(guild, body).await?;
-        Ok(server_settings::parse_welcome_screen(&value))
     }
 
     /// What Roles shows: the server's roles in full and how many members
