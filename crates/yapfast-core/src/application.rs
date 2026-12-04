@@ -2912,6 +2912,8 @@ pub struct Application {
     first_message: Option<String>,
     /// The items in or near the thread beside's view, as last reported.
     aside_visible: Vec<String>,
+    /// The newest side-thread message confirmed visible by the viewport.
+    aside_latest_visible: Option<String>,
     /// The thread beside's timeline as its pictures were last asked for.
     pictured_aside: Arc<Vec<Arc<ChatMessage>>>,
     /// [`AppState::list_changes`], the navigation and the selected room
@@ -3786,15 +3788,17 @@ impl Application {
                 .as_ref()
                 .is_some_and(|aside| aside.room == room) =>
             {
-                if self.aside_visible == items {
-                    return vec![];
+                self.aside_latest_visible = if at_end { items.last().cloned() } else { None };
+                let mut effects = self.mark_aside_read();
+                if self.aside_visible != items {
+                    self.aside_visible.clone_from(&items);
+                    effects.push(Effect::Backend(Command::VisibleMessages {
+                        room,
+                        items,
+                        at_end,
+                    }));
                 }
-                self.aside_visible.clone_from(&items);
-                vec![Effect::Backend(Command::VisibleMessages {
-                    room,
-                    items,
-                    at_end,
-                })]
+                effects
             }
             Action::VisibleMessages {
                 room,

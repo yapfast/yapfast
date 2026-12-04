@@ -560,7 +560,9 @@ and Windows, so Yapfast asks the X server, or Windows, while files hover. Its
 button shows it in place of the channel, and closing it, or opening another
 channel, brings the member list back. A thread the account isn't in is read
 with `GET /channels/{id}` and listed while it shows, so it reads and marks read
-like any other; writing in it joins it, as Discord does.
+like any other; writing in it joins it, as Discord does. The side panel
+acknowledges the thread only while its newest message shows in the focused
+window, as Discord's client acknowledges a channel only at its bottom.
 
 A thread's menu offers Join thread, or Leave thread for one the account is in,
 after Mark as read, as Discord's client does (its `thread-context` menu). So
