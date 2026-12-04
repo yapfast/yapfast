@@ -1005,6 +1005,49 @@ fn a_narrower_account_card_keeps_settings() {
     }
 }
 
+/// A theme that leaves the account's avatar out must not leave the card with
+/// nothing to open the status popover by: the name column stays at every
+/// width, as the avatar's does where the theme keeps it.
+#[test]
+fn a_card_without_an_avatar_still_opens_the_status_popover_at_every_width() {
+    let opens_somewhere = |app: &App, width: f32| {
+        // A press along the card's middle, every 2 px from the card's start.
+        (8..width as u32 - 8).step_by(2).any(|x| {
+            let mut ui = account_card_at(app, width);
+            ui.point_at(iced::Point::new(x as f32, crate::account::HEIGHT / 2.0));
+            ui.simulate(iced_test::simulator::click());
+            ui.into_messages()
+                .any(|message| matches!(message, Message::Status(crate::status::Event::Toggle)))
+        })
+    };
+    let (mut hidden, _folder) = super::themed(
+        serde_json::json!({ "chrome": { "hide": ["account-avatar"] } }),
+        &[],
+    );
+    let (mut shown, _other) = preview();
+    for app in [&mut hidden, &mut shown] {
+        change(app, |state| state.discord_linked = true);
+    }
+    assert!(
+        crate::theme_chrome::hides(
+            hidden.ctx(),
+            yapfast_core::themes::chrome::Hide::AccountAvatar
+        ),
+        "the theme leaves the avatar out"
+    );
+    // From the narrowest sidebar (180 px, its card 16 px less) up.
+    for width in [180.0, 200.0, 230.0, 252.0, 300.0, 376.0, 500.0] {
+        assert!(
+            opens_somewhere(&hidden, width),
+            "nothing on a card {width} px across opens the popover, avatar left out"
+        );
+        assert!(
+            opens_somewhere(&shown, width),
+            "nothing on a card {width} px across opens the popover"
+        );
+    }
+}
+
 /// The preview's Friends server as a Discord one, with a voice channel
 /// beside Lounge for each kind Discord's server list leaves out: muted,
 /// the inactive channel, a Stage, one hidden from this account, and one

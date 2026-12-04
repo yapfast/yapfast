@@ -40,9 +40,14 @@ const CARET: f32 = 20.0;
 const GAP: f32 = 5.0;
 const EDGE: f32 = 14.0;
 const EDGE_TIGHT: f32 = 4.0;
-/// The least room the name column is worth: its 6 px padding each side and
-/// three letters.
+/// The least room the name column is worth while the avatar is on the card:
+/// the 6 px of padding the column has at its left and at its right, and 36 px
+/// of text, about four letters of the 15 px bold name (or three and its "...").
 const NAME: f32 = 48.0;
+/// What the name column keeps while there is no avatar: then it is the only
+/// part of the card that opens the status popover. Its padding and a letter
+/// with its cut mark ("W..."), as the card showed it before the avatar came first.
+const NAME_LEAST: f32 = 30.0;
 
 /// What the card shows of the account.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -336,7 +341,8 @@ struct Fit {
     avatar: bool,
     /// Less margin at the right end, given up before the avatar.
     tight: bool,
-    /// The name and status column, while it has room for a few letters.
+    /// The name and status column, while it has room for a few letters, and
+    /// always when the avatar is not on the card.
     name: bool,
 }
 
@@ -368,6 +374,8 @@ impl Fit {
 fn fit(width: f32, avatar_hidden: bool, offline: bool, pill: Option<f32>) -> Fit {
     let needs = |fit: Fit| {
         let mut parts = vec![fit.face()];
+        // With no avatar the name column has room kept, to open the popover by.
+        parts.extend((!fit.avatar).then_some(NAME_LEAST));
         if let Some(pill) = pill.filter(|_| fit.pill) {
             parts.push(pill);
         }
@@ -405,9 +413,12 @@ fn fit(width: f32, avatar_hidden: bool, offline: bool, pill: Option<f32>) -> Fit
         .find(|fit| needs(*fit) <= width)
         .unwrap_or(faceless);
     // The name, with what is left over: a column of one or two letters
-    // says nothing, so it goes, before the avatar does.
+    // says nothing, so it goes, before the avatar does. Without the avatar
+    // (a theme's, or given up above) the name column is the only thing on
+    // the card that opens the status popover, so it stays at any width, as
+    // Discord's one button over the avatar and the name does.
     Fit {
-        name: width - needs(fit) - GAP >= NAME,
+        name: !fit.avatar || width - needs(fit) - GAP >= NAME,
         ..fit
     }
 }
@@ -843,7 +854,8 @@ mod tests {
 
     #[test]
     fn a_card_as_wide_as_the_stock_sidebar_keeps_everything() {
-        // With the pill the name has no room worth showing, as before.
+        // The pill takes the room the name would have: the name is gone, the
+        // avatar and the carets stay.
         let pilled = fit(304.0 - INSET * 2.0, false, false, Some(26.0));
         assert!(pilled.pill && pilled.carets && pilled.avatar && !pilled.name);
         let plain = fit(304.0 - INSET * 2.0, false, false, None);
@@ -910,6 +922,23 @@ mod tests {
         // name, the avatar.
         let narrow = fit(180.0 - INSET * 2.0, false, false, None);
         assert!(!narrow.name && narrow.avatar);
+    }
+
+    #[test]
+    fn the_name_stays_wherever_the_avatar_is_not_on_the_card() {
+        // Without the avatar the name column is what opens the status
+        // popover: it stays at every width, a theme's hiding or the fit's.
+        for hidden in [false, true] {
+            for pill in [None, Some(26.0)] {
+                let mut width = 1000.0;
+                while width > 40.0 {
+                    width -= 1.0;
+                    let now = fit(width, hidden, false, pill);
+                    assert!(now.avatar || now.name, "{width} {hidden} {pill:?}: {now:?}");
+                    assert!(!hidden || !now.avatar, "{width}: {now:?}");
+                }
+            }
+        }
     }
 
     #[test]
