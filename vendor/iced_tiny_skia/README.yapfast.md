@@ -319,5 +319,11 @@ change spans several places):
     this is a workaround. The count is the process's, so frames of more
     than one window share it.
 
+46. `layer.rs` and `engine.rs`: paragraphs use the same padded layout
+    rectangle for clipping and damage, intersected with the widget's clip.
+    Colour bitmap glyphs can extend past their advances and line boxes.
+    The layer retains the padded rectangle so it can clear those pixels
+    when the paragraph moves or is removed.
+
 Unmarked lines are iced's. Updating iced means taking the new
 iced_tiny_skia and carrying each marked change over.

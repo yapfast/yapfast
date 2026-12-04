@@ -178,9 +178,15 @@ fn position(text: &str, at: usize) -> Position {
 }
 
 impl Draft {
-    /// The text, without any preedit.
+    /// The text, with an input method's preedit in it while it composes.
     pub fn text(&self) -> String {
         whole(&self.0.borrow().editor)
+    }
+
+    /// Whether an input method is composing: its preedit is in the text,
+    /// not typed yet.
+    pub fn composing(&self) -> bool {
+        self.0.borrow().preedit.is_some()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -214,10 +220,11 @@ impl Draft {
     }
 
     /// Replaces the text, as picking a mention or an emoji does, with the
-    /// caret at `caret`: one undo step.
+    /// caret at `caret`: one undo step. A preedit goes with the old text.
     pub fn replace(&self, text: &str, caret: usize) {
         let mut inner = self.0.borrow_mut();
         inner.remember(Kind::Other);
+        inner.preedit = None;
         inner.editor = Editor::with_text(text);
         let at = position(text, caret);
         inner.editor.move_to(Cursor {

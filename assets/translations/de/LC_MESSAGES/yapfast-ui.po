@@ -1135,7 +1135,7 @@ msgstr "Farben und Effekte werden auf Servern nicht angezeigt und können in Dis
 msgid "Complete"
 msgstr "Abschließen"
 
-#: crates/yapfast-iced/src/mfa.rs
+#: crates/yapfast-iced/src/mfa.rs crates/yapfast-iced/src/person_menu.rs
 msgid "Confirm"
 msgstr "Bestätigen"
 
@@ -2975,6 +2975,10 @@ msgstr "Mainframe"
 msgid "Make a selection"
 msgstr "Triff eine Auswahl"
 
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Make Group Owner"
+msgstr "Zum Gruppenbesitzer machen"
+
 #: crates/yapfast-iced/src/profile/editor/card.rs
 msgid "Make unique profiles for each server"
 msgstr "Eigene Profile für jeden Server erstellen"
@@ -4263,6 +4267,14 @@ msgstr "Profitipp: "
 msgid "Push to talk"
 msgstr "Push-to-Talk"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Push to talk activate"
+msgstr "Push-to-Talk aktiviert"
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Push to talk deactivate"
+msgstr "Push-to-Talk deaktiviert"
+
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Push to talk is on, but no keybind is set, so your microphone sends nothing."
 msgstr "Push-to-Talk ist an, aber es ist keine Tastenkombination festgelegt, daher sendet dein Mikrofon nichts."
@@ -4426,6 +4438,10 @@ msgstr "Aus der Kanalliste entfernen"
 #: crates/yapfast-iced/src/call/popups/soundboard.rs crates/yapfast-iced/src/message/attachments.rs crates/yapfast-iced/src/picker/gifs.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Remove from Favorites"
 msgstr "Aus Favoriten entfernen"
+
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Remove From Group"
+msgstr "Aus der Gruppe entfernen"
 
 #: crates/yapfast-iced/src/call/popout.rs
 msgid "Remove From Top"
@@ -6015,9 +6031,17 @@ msgstr "Um {} zu lang"
 msgid "Toon"
 msgstr "Toon"
 
+#: crates/yapfast-iced/src/person_menu.rs
+msgid "Transfer Group Ownership"
+msgstr "Gruppenbesitz übertragen"
+
 #: crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/server_settings/ownership.rs
 msgid "Transfer Ownership"
 msgstr "Besitz übertragen"
+
+#: crates/yapfast-iced/src/person_menu.rs
+msgid "Transfer ownership of this group to {}?"
+msgstr "Den Besitz dieser Gruppe an {} übertragen?"
 
 #: crates/yapfast-iced/src/server_settings/ownership.rs
 msgid "Transferring..."

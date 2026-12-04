@@ -34,7 +34,7 @@ pub(super) const SOUND_SETS: [&str; 6] = [
 ];
 
 /// Each of Yapfast's sounds, in `Sound::ALL`'s order.
-pub(super) const SOUND_NAMES: [&str; 12] = [
+pub(super) const SOUND_NAMES: [&str; 14] = [
     later("Someone joins the call"),
     later("Someone leaves the call"),
     later("Muting"),
@@ -47,6 +47,8 @@ pub(super) const SOUND_NAMES: [&str; 12] = [
     later("Someone stops watching a stream"),
     later("Someone starts streaming"),
     later("Someone stops streaming"),
+    later("Push to talk activate"),
+    later("Push to talk deactivate"),
 ];
 
 #[derive(Default)]

@@ -95,6 +95,8 @@ pub struct Call {
     /// The call was connected as the window last looked: it unmutes or
     /// deafens on joining once.
     pub ready: bool,
+    /// Push-to-talk activated its sound and has not yet played deactivation.
+    pub ptt_sounded: bool,
     /// The microphone's level while the input menu shows it, read as
     /// its meter is drawn.
     pub meter: Option<InputMeter>,
@@ -601,6 +603,13 @@ pub fn call_sync(app: &mut App) -> Task<Message> {
     {
         app.call.region_picker = None;
     }
+    if !voice.active()
+        || voice.muted
+        || voice.deafened
+        || app.layout.voice.input_mode != crate::layout::InputMode::PushToTalk
+    {
+        app.call.ptt_sounded = false;
+    }
     if !voice.active() {
         app.call.full = false;
         if matches!(
@@ -617,6 +626,25 @@ pub fn call_sync(app: &mut App) -> Task<Message> {
     ring(app);
     crate::call::stage::place_videos(app);
     closed
+}
+
+/// Plays the push-to-talk activate or deactivate sound on key transitions
+/// while in a call in push-to-talk mode.
+pub fn push_to_talk(app: &mut App, held: bool) {
+    let voice = &app.client.state().voice;
+    let active = voice.active()
+        && app.layout.voice.input_mode == crate::layout::InputMode::PushToTalk
+        && !voice.muted
+        && !voice.deafened
+        && !yapfast_core::push_to_talk::muting();
+    if held {
+        if active && !app.call.ptt_sounded {
+            app.call.ptt_sounded = true;
+            play(app, Sound::PttActivate);
+        }
+    } else if std::mem::take(&mut app.call.ptt_sounded) && voice.active() {
+        play(app, Sound::PttDeactivate);
+    }
 }
 
 /// One of Yapfast's sounds, as loud as Voice's settings say, unless a
