@@ -433,6 +433,7 @@ pub struct PlacesUsed {
 
 /// A forward sent, until each conversation it went to answers.
 struct ForwardSent {
+    request: u64,
     forwarding: Forwarding,
     waiting: Vec<String>,
     /// Where it wasn't forwarded, and why.
@@ -2822,6 +2823,7 @@ pub struct Application {
     effect_pictures: Vec<String>,
     /// Forwards sent, until each conversation they went to answers.
     forwards: Vec<ForwardSent>,
+    forward_request: u64,
     /// The selected room's timeline with the blocked messages
     /// [`AppState::hide_blocked`] left out, to show them again.
     /// Kept with the timeline shown from it, so it's used only while that
@@ -5491,7 +5493,11 @@ impl Application {
                     Err(error) => self.state.notice = Some(error),
                 }
             }
-            Event::Forwarded { room, result } => self.forwarded(room, result),
+            Event::Forwarded {
+                request,
+                room,
+                result,
+            } => self.forwarded(request, room, result),
             Event::PollPosted { room, result } => self.poll_posted(room, result),
             Event::Draft { room, body } => {
                 // Text typed since opening the room wins over the saved draft.

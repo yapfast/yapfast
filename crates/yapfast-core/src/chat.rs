@@ -2462,6 +2462,7 @@ pub enum Command {
     /// as a message of its own, if any. On Discord, `silent` notifies
     /// nobody of either, as `@silent` does.
     Forward {
+        request: u64,
         room: String,
         item: String,
         target: String,
@@ -5296,6 +5297,7 @@ pub enum Event {
     /// A message was forwarded to `room`, with the message added to it, or
     /// what fell short.
     Forwarded {
+        request: u64,
         room: String,
         result: Result<(), ForwardFailure>,
     },
@@ -6366,6 +6368,7 @@ mod tests {
             files: vec![],
         };
         let forward = |room: &String, target: &String| Command::Forward {
+            request: 1,
             room: room.clone(),
             item: "1".into(),
             target: target.clone(),
