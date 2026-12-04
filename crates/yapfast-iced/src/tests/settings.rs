@@ -113,6 +113,21 @@ fn custom_sounds_show_call_tones_and_keep_files_when_turned_off() {
     assert!(shows(&reopened, "Uploaded file"));
 }
 
+/// Voice & video's switch for the dock's list of who's in the call is
+/// off until turned on, and kept.
+#[test]
+fn the_dock_people_switch_is_off_until_turned_on_and_kept() {
+    let (mut app, folder) = preview();
+    assert!(!app.layout.dock_people, "off by default");
+    open(&mut app, Section::Voice);
+    interact(&mut app, |ui| {
+        ui.click("Show who's in the call under Voice Connected")
+            .expect("the switch");
+    });
+    assert!(app.layout.dock_people, "on at once");
+    assert_eq!(stored(&folder)["dock_people"], true, "and kept");
+}
+
 /// The text glow switch stops a theme's soft edge, and is kept.
 #[test]
 fn the_text_glow_switch_stops_the_soft_edge_and_is_kept() {
@@ -2316,6 +2331,43 @@ fn testing(app: &App) -> bool {
         .settings
         .get()
         .is_some_and(|settings| settings.voice.testing && settings.voice.gate.is_some())
+}
+
+#[test]
+fn a_call_still_joining_isnt_deafened_by_the_mic_test_as_discords_isnt() {
+    use yapfast_core::voice::Phase;
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::Voice);
+    // Discord's MicTest deafens only a connected call
+    // (RTCConnectionStore.isConnected), and ends once it connects
+    // undeafened.
+    for deafened in [false, true] {
+        change(&mut app, |state| {
+            state.voice.phase = Phase::Joining;
+            state.voice.deafened = deafened;
+        });
+        assert!(!shows(
+            &app,
+            "You'll be muted and deafened in your call while you test."
+        ));
+        let _ = app.update(crate::app::settings(Event::Voice(VoiceEvent::MicTest)));
+        assert!(testing(&app), "it plays back while the call joins");
+        assert_eq!(app.client.state().voice.deafened, deafened, "untouched");
+        change(&mut app, |state| state.voice.phase = Phase::Connected);
+        assert_eq!(
+            testing(&app),
+            deafened,
+            "joined undeafened, it ends; deafened, it plays on"
+        );
+        if deafened {
+            let _ = app.update(crate::app::settings(Event::Voice(VoiceEvent::MicTest)));
+            assert!(!testing(&app));
+        }
+        change(&mut app, |state| {
+            state.voice.phase = Phase::Disconnected;
+            state.voice.deafened = false;
+        });
+    }
 }
 
 #[test]
