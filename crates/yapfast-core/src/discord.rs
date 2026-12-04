@@ -205,8 +205,21 @@ pub fn discord_link(link: &str) -> Option<String> {
     yapfast_discord::link::parse_written(link).map(|(_, link)| link)
 }
 
-/// Unique Discord invite codes found in `body` (at most 5, in order), skipping
-/// code blocks, inline code spans, and angle-bracket-suppressed links (`<...>`).
+/// How many coded links Discord's client takes from one message.
+#[cfg(feature = "discord")]
+const CODED_LINKS: usize = 10;
+
+/// The hosts a link may be written without `http://` for, at a word's
+/// start, as Discord's client reads them: its invite, template and web
+/// hosts.
+#[cfg(feature = "discord")]
+const BARE_HOSTS: [&str; 4] = ["discord.gg", "discord.new", "discord.com", "discordapp.com"];
+
+/// The invite codes linked in `body`, each once and in order, as Discord's
+/// client finds them for its invite cards: code blocks and spans left out,
+/// a link ending at a space or one of `"()[]<>` and losing trailing
+/// punctuation, `discord.gg/...` taken without its `https://`, and a link
+/// in `<...>` still taken. At most 10, as the client takes.
 pub fn invite_codes(body: &str) -> Vec<String> {
     #[cfg(not(feature = "discord"))]
     {
@@ -215,60 +228,110 @@ pub fn invite_codes(body: &str) -> Vec<String> {
     }
     #[cfg(feature = "discord")]
     {
-        if !body.contains("discord.gg") && !body.contains("/invite/") {
+        if !body
+            .as_bytes()
+            .windows(7)
+            .any(|word| word.eq_ignore_ascii_case(b"discord"))
+        {
             return Vec::new();
         }
-        let mut codes = Vec::new();
-        let bytes = body.as_bytes();
-        let mut i = 0;
-        let mut in_fence = false;
-        let mut in_code = false;
-        while i < bytes.len() && codes.len() < 5 {
-            if bytes[i..].starts_with(b"```") {
-                in_fence = !in_fence;
-                i += 3;
+        let text = without_code(body);
+        let mut codes: Vec<String> = Vec::new();
+        let mut at = 0;
+        while at < text.len() && codes.len() < CODED_LINKS {
+            let rest = &text[at..];
+            let schemed = ["http://", "https://"].iter().any(|scheme| {
+                rest.get(..scheme.len())
+                    .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+            });
+            // Unblanked text sits on the same characters as `body`'s.
+            let bare = !schemed
+                && BARE_HOSTS.iter().any(|host| rest.starts_with(host))
+                && body[..at]
+                    .chars()
+                    .next_back()
+                    .is_none_or(char::is_whitespace);
+            if !schemed && !bare {
+                at += rest.chars().next().map_or(1, char::len_utf8);
                 continue;
             }
-            if !in_fence && bytes[i] == b'`' {
-                in_code = !in_code;
-                i += 1;
-                continue;
-            }
-            if in_fence || in_code {
-                i += 1;
-                continue;
-            }
-            if bytes[i].is_ascii_whitespace() {
-                i += 1;
-                continue;
-            }
-            let start = i;
-            while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
-                i += 1;
-            }
-            let raw = &body[start..i];
-            // `<https://discord.gg/abc>` suppresses embeds in Discord.
-            if raw.starts_with('<') && raw.ends_with('>') {
-                continue;
-            }
-            // Extract URL from Markdown `[label](url)` if present.
-            let candidate = raw
-                .find("](")
-                .map(|at| &raw[at + 2..])
-                .unwrap_or(raw)
-                .trim_matches(|c: char| matches!(c, '(' | ')' | '[' | ']' | '{' | '}' | ',' | '.' | ';' | '!' | '?' | '\'' | '"'));
-            if candidate.starts_with('<') && candidate.ends_with('>') {
-                continue;
-            }
+            let end = rest
+                .find(|c: char| {
+                    c.is_whitespace() || matches!(c, '"' | '(' | ')' | '[' | ']' | '<' | '>')
+                })
+                .unwrap_or(rest.len());
+            let link =
+                rest[..end].trim_end_matches(['.', ',', ';', ':', '?', '\'', '*', '_', '~', '|']);
+            let link = if bare {
+                format!("http://{link}")
+            } else {
+                link.to_owned()
+            };
             if let Some((DiscordRoute::Invite { code }, _)) =
-                yapfast_discord::link::parse_written(candidate)
+                yapfast_discord::link::parse_written(&link)
                 && !codes.contains(&code)
             {
                 codes.push(code);
             }
+            at += end.max(1);
         }
         codes
     }
+}
+
+/// `body` with its code blanked to spaces, as Discord's client blanks it
+/// before looking for links: a block in three or more backticks, to the
+/// next three or the end, and a span in one or two.
+#[cfg(feature = "discord")]
+fn without_code(body: &str) -> String {
+    let mut text = body.as_bytes().to_vec();
+    let ticks = |at: usize| {
+        body.as_bytes()[at..]
+            .iter()
+            .take_while(|&&b| b == b'`')
+            .count()
+    };
+    let mut at = 0;
+    while at < text.len() {
+        if text[at] != b'`' {
+            at += 1;
+            continue;
+        }
+        let opening = ticks(at);
+        let end = if opening >= 3 {
+            let mut look = at + opening;
+            loop {
+                if look >= text.len() {
+                    break Some(text.len());
+                }
+                let run = ticks(look);
+                if run >= 3 {
+                    break Some(look + run);
+                }
+                look += run.max(1);
+            }
+        } else {
+            // The span's ticks, its text without a tick, then as many
+            // ticks again and no more.
+            let inside = at + opening;
+            let text_end = inside
+                + body.as_bytes()[inside..]
+                    .iter()
+                    .take_while(|&&b| b != b'`')
+                    .count();
+            (text_end > inside && text_end < text.len() && ticks(text_end) == opening)
+                .then_some(text_end + opening)
+        };
+        match end {
+            Some(end) => {
+                text[at..end].fill(b' ');
+                at = end;
+            }
+            None => at += 1,
+        }
+    }
+    // Only whole characters became spaces, between backticks.
+    String::from_utf8(text).unwrap_or_default()
 }
 
 /// The Discord server a server id names, as [`server_id`] makes it.

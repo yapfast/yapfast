@@ -278,7 +278,11 @@ pub fn body_of(
         .as_ref()
         .map(|reply| reply.body.split_whitespace().collect::<Vec<_>>().join(" "))
         .unwrap_or_default();
-    let invites = if message.notice.is_none() && message.formatted {
+    // Discord's messages' invites: a Matrix message's are left to its link.
+    let invites = if message.notice.is_none()
+        && message.formatted
+        && yapfast_core::discord::sender_user(&message.sender).is_some()
+    {
         yapfast_core::discord::invite_codes(&message.body)
     } else {
         Vec::new()
