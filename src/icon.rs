@@ -128,7 +128,7 @@ impl Artwork {
         }
     }
 
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     pub fn window(&self, size: u32) -> Option<Rgba> {
         let svg = include_str!("../assets/icons/app/icon.svg");
         match self {
@@ -179,6 +179,35 @@ impl Artwork {
                 );
         }
         rasterize(svg.as_bytes(), size)
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Rgba {
+    pub fn png(&self) -> image::ImageResult<Vec<u8>> {
+        use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
+
+        let mut png = Vec::new();
+        PngEncoder::new(&mut png).write_image(
+            &self.pixels,
+            self.width,
+            self.height,
+            ExtendedColorType::Rgba8,
+        )?;
+        Ok(png)
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn set_application(artwork: &Artwork) {
+    unsafe extern "C" {
+        fn yapfast_set_application_icon(png: *const u8, len: usize);
+    }
+    if let Some(icon) = artwork.window(256)
+        && let Ok(png) = icon.png()
+    {
+        // SAFETY: AppKit copies the PNG during this call on the event loop.
+        unsafe { yapfast_set_application_icon(png.as_ptr(), png.len()) };
     }
 }
 

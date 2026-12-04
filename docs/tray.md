@@ -15,7 +15,12 @@ with the saved settings.
 On macOS, the menu bar status item shows the number of unread mentions and
 DMs beside its icon. The count disappears when those messages are read and
 shows `99+` from 100 onward. Open Yapfast in the status item's menu brings
-the window back.
+the window back. The Appearance icon choices update the Dock icon and the
+menu bar status item while Yapfast runs.
+
+The packaged macOS app sends alerts to Notification Center. macOS asks for
+permission on the first eligible alert. Clicking an alert opens its
+conversation when Yapfast is using the data folder that posted it.
 
 Settings → Appearance uses the application icon's choice in the tray by
 default. Turn off “Use the application icon in the tray” to choose a

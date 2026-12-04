@@ -60,6 +60,8 @@ pub enum Heard {
     },
     /// The system finished changing the default handler for Discord links.
     DiscordLinksChanged,
+    /// A desktop accessibility setting changed.
+    SystemMotion(bool),
     /// The look at the releases, or the update, went a step further.
     Updates,
     /// Files dragged over the window, where winit doesn't follow them.
@@ -265,6 +267,8 @@ pub trait Desktop: Send + Sync {
     fn window_icon(&self, _root: &Path, _choice: &IconChoice) -> Option<(Vec<u8>, u32, u32)> {
         None
     }
+    /// Sets a process-wide application icon where the desktop uses one.
+    fn set_application_icon(&self, _root: &Path, _choice: &IconChoice) {}
     /// Windows has separate native icons for the title bar and taskbar.
     fn set_window_icon(
         &self,

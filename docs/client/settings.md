@@ -115,8 +115,9 @@ recording. Each change is kept at once in
   off by default, where Discord's is on), which follows what the desktop
   asks for (the root crate's `motion.rs`: the portal's
   `enable-animations`, or KDE's animation speed at 0, on Linux, "Show
-  animations in Windows" there), read as the window opens and each time
-  it takes the focus; turning it off keeps what the desktop said, and
+  animations in Windows" on Windows, and Reduce Motion on macOS), read as
+  the window opens and takes focus. On macOS, changes also apply as soon
+  as the system posts them. Turning sync off keeps what the desktop said, and
   choosing reduced motion stops it. Last, when GIFs, emoji and stickers
   play: while Yapfast is focused, always or never (`animate`). Discord's
   Visual Density, Color & Contrast, Always underline links, its separate

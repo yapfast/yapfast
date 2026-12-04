@@ -2137,9 +2137,9 @@ fn reduced_motion_stills_animations_and_can_follow_the_desktop() {
         ui.click("Sync with computer setting").expect("the switch");
     });
     assert!(app.layout.sync_reduced_motion);
-    let _ = app.update(Message::Shell(crate::shell::Event::SystemMotion(Some(
-        true,
-    ))));
+    let _ = app.update(Message::Shell(crate::shell::Event::Heard(
+        crate::desktop::Heard::SystemMotion(true),
+    )));
     assert!(app.layout.reduced_motion());
     assert_eq!(app.layout.animate(), Animate::Never);
     // Unsynced, the choice is what the desktop last said.

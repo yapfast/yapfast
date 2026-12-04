@@ -161,6 +161,8 @@ impl yapfast_iced::Desktop for Shell {
     fn start(&self, tell: Tell) {
         let _ = self.tell.set(tell.clone());
         #[cfg(target_os = "macos")]
+        crate::motion::watch(tell.clone());
+        #[cfg(target_os = "macos")]
         if !self.preview {
             crate::protocol::macos::listen(tell.clone());
         }
@@ -202,6 +204,10 @@ impl yapfast_iced::Desktop for Shell {
     }
 
     fn notifier(&self, root: &Path, tell: Tell) -> Option<Box<dyn yapfast_iced::Notifier>> {
+        #[cfg(target_os = "macos")]
+        if self.preview {
+            return None;
+        }
         let notifier =
             crate::notify::Notifier::start(Arc::new(move |room| tell(Heard::Opened(room))), root);
         Some(Box::new(Notifier(notifier)))
@@ -325,10 +331,15 @@ impl yapfast_iced::Desktop for Shell {
     }
 
     fn supports_desktop_icons(&self) -> bool {
-        cfg!(any(windows, target_os = "linux"))
+        cfg!(any(windows, target_os = "linux", target_os = "macos"))
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    fn set_application_icon(&self, root: &Path, choice: &IconChoice) {
+        crate::icon::set_application(&Artwork::load(root, IconTarget::Application, choice));
+    }
+
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     fn icon_preview(
         &self,
         root: &Path,

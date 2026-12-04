@@ -2,8 +2,6 @@
 
 use std::{ffi::c_void, ptr::NonNull};
 
-use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
-
 use super::{Artwork, Choice, Chosen, Shown};
 
 unsafe extern "C" {
@@ -43,18 +41,8 @@ impl Tray {
     }
 
     pub fn set_icon(&self, artwork: &Artwork) {
-        let Some(icon) = artwork.tray(36, false) else {
-            return;
-        };
-        let mut png = Vec::new();
-        if PngEncoder::new(&mut png)
-            .write_image(
-                &icon.pixels,
-                icon.width,
-                icon.height,
-                ExtendedColorType::Rgba8,
-            )
-            .is_ok()
+        if let Some(icon) = artwork.tray(36, false)
+            && let Ok(png) = icon.png()
         {
             // SAFETY: The item belongs to this main-thread tray. AppKit
             // copies the bytes before returning, while png is still live.
