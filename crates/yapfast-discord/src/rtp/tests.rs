@@ -252,21 +252,26 @@ fn puts_packets_back_in_order_and_asks_for_lost_ones() {
     assert_eq!(sequences(reorder.ready(at(20)).0), [0, 1]);
     assert_eq!(reorder.insert(held(0), at(30)), Arrival::Late);
 
-    // 2 and 3 never come: asked for three times, then given up on.
+    // 2 and 3 never come: asked for ten times, 100 ms apart as libwebrtc
+    // asks, held a round trip past the last ask, then given up on.
     reorder.insert(held(4), at(100));
-    assert_eq!(reorder.to_ask(at(100)), [2, 3]);
-    assert_eq!(reorder.to_ask(at(180)), [2, 3]);
-    assert_eq!(reorder.to_ask(at(260)), [2, 3]);
-    assert!(reorder.to_ask(at(340)).is_empty());
-    assert_eq!(reorder.ready(at(399)), (vec![], 0));
-    let (ready, skipped) = reorder.ready(at(400));
+    for ask in 0..10 {
+        assert_eq!(reorder.to_ask(at(100 + ask * 100)), [2, 3], "ask {ask}");
+        assert!(
+            reorder.to_ask(at(150 + ask * 100)).is_empty(),
+            "not again so soon"
+        );
+    }
+    assert!(reorder.to_ask(at(1100)).is_empty(), "asked ten times");
+    assert_eq!(reorder.ready(at(1199)), (vec![], 0));
+    let (ready, skipped) = reorder.ready(at(1200));
     assert_eq!((sequences(ready), skipped), (vec![4], 2));
     // 3 was given up on, and comes anyway: it arrived, so the report says
     // the path lost one rather than two.
-    assert_eq!(reorder.insert(held(3), at(410)), Arrival::Recovered);
+    assert_eq!(reorder.insert(held(3), at(1210)), Arrival::Recovered);
     assert_eq!(reorder.counts(), Some((65536 + 4, 1)), "one wrap, one lost");
     // And once it has come, another copy of it isn't a second packet.
-    assert_eq!(reorder.insert(held(3), at(420)), Arrival::Late);
+    assert_eq!(reorder.insert(held(3), at(1220)), Arrival::Late);
     assert_eq!(reorder.counts(), Some((65536 + 4, 1)));
 }
 
@@ -276,7 +281,7 @@ fn counts_a_packet_that_came_late_as_arrived() {
     // delivery point went on without 12, so a count read from it called 12
     // lost, and a streamer reads that as its own uplink losing it.
     let now = std::time::Instant::now();
-    let later = now + std::time::Duration::from_millis(400);
+    let later = now + GIVE_UP;
     let held = |sequence: u16| Held {
         payload_type: VP8,
         marker: false,
@@ -304,13 +309,13 @@ fn counts_a_packet_that_came_late_as_arrived() {
 #[test]
 fn remembers_the_arrivals_near_the_highest() {
     let mut arrived = Arrived::default();
-    assert!(arrived.note(1000));
-    assert!(!arrived.note(1000), "a duplicate");
-    assert!(arrived.note(999), "out of order, and new");
+    assert!(arrived.note(3000));
+    assert!(!arrived.note(3000), "a duplicate");
+    assert!(arrived.note(2999), "out of order, and new");
     assert_eq!(arrived.count, 2);
     // Older than what's remembered: it can't be told from a packet counted
     // when it first came, so it isn't counted again.
-    assert!(!arrived.note(1000 - ARRIVED));
+    assert!(!arrived.note(3000 - ARRIVED));
     assert_eq!(arrived.count, 2);
     // A window that moves keeps what it holds, across a word's worth of it.
     let mut arrived = Arrived::default();

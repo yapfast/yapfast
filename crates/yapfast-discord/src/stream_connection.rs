@@ -40,6 +40,13 @@ const LOG_EVERY: Duration = Duration::from_secs(5);
 const RESENDS: usize = 128;
 /// The most video SSRCs a watched stream puts frames together for.
 const MAX_SSRCS: usize = 4;
+/// Whole frames waiting for the decoder. A missing packet holds the frames
+/// after it for up to [`rtp::GIVE_UP`], and once it comes they all go to the
+/// decoder at once: 66 at 60 fps, 132 at 120. Only past that many is the
+/// decoder behind, and then the frames after wait for a keyframe. They're
+/// encoded frames, a few kilobytes each, and wait only while the decoder
+/// catches up.
+const DECODE_QUEUE: usize = 144;
 /// A frame's packets past the first `BURST` go out paced, at
 /// [`pacing_rate`]: a 1080p keyframe sent at once can overflow buffers on
 /// the way, and fills the uplink's queue.
@@ -384,7 +391,7 @@ impl StreamReceiver {
         let shared = Shared::new((0, 0));
         *lock(&shared.offers) = decodes;
         // Frames waiting to be decoded; more means decoding can't keep up.
-        let (frames, receiver) = channel::sync_channel(4);
+        let (frames, receiver) = channel::sync_channel(DECODE_QUEUE);
         // Opus frames waiting to be played: 320 ms.
         let (sounds, heard) = channel::sync_channel(16);
         let (stop, stopped) = oneshot::channel();
@@ -1285,6 +1292,10 @@ async fn receive_stream(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "stream_loss_tests.rs"]
+mod loss_tests;
 
 #[cfg(test)]
 mod tests {
