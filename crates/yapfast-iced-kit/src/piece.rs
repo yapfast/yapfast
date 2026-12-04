@@ -51,8 +51,8 @@ pub struct Mark {
 /// have moved.
 #[derive(Clone, Debug)]
 pub enum Select {
-    /// A press on text: a new selection starts here.
-    Start(Mark, Arc<str>),
+    /// A press on text starts a selection at a point or over a range.
+    Start(Mark, Mark, Arc<str>),
     /// The pointer, dragging, is over this place.
     To(Mark, Arc<str>),
 }
@@ -415,6 +415,7 @@ struct State {
     /// The last place reported while dragging, so moving within a glyph
     /// reports nothing.
     reported: Option<Mark>,
+    last_click: Option<mouse::Click>,
     hovered: bool,
     moving_hovered: bool,
     started: Option<std::time::Instant>,
@@ -447,6 +448,7 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
             paragraph: Paragraph::default(),
             light: Paragraph::default(),
             reported: None,
+            last_click: None,
             hovered: false,
             moving_hovered: false,
             started: None,
@@ -468,6 +470,9 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
             .read()
             .expect("font system")
             .version();
+        if state.stamp != self.stamp {
+            state.last_click = None;
+        }
         // A scramble left over from an effect now off (Readable text, an
         // unfocused window that rests), or from another author's text in a
         // reused slot, is dropped: the plain text shows.
@@ -570,11 +575,13 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
         let bounds = layout.bounds();
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                state.reported = None;
                 if let Some(at) = cursor.position_over(bounds)
                     && viewport.contains(at)
                 {
                     // A press on a link follows it.
                     if let Some(link) = self.link_at(&state.paragraph, at - bounds.position()) {
+                        state.last_click = None;
                         // Where the pointer is in the window, for a card to open beside.
                         let window = cursor.land().position().unwrap_or(at);
                         if let Some(spot) = self.spot {
@@ -602,9 +609,34 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                         return;
                     };
                     let mark = self.mark(&state.paragraph, at, bounds);
+                    let click = mouse::Click::new(at, mouse::Button::Left, state.last_click);
+                    state.last_click = Some(click);
+                    let line = state
+                        .paragraph
+                        .buffer()
+                        .lines
+                        .get(mark.line)
+                        .map_or("", |line| line.text());
+                    let range = match click.kind() {
+                        mouse::click::Kind::Single => mark.index..mark.index,
+                        mouse::click::Kind::Double => {
+                            crate::widgets::select::word_at(line, mark.index)
+                        }
+                        mouse::click::Kind::Triple => 0..line.len(),
+                    };
+                    let from = Mark {
+                        index: range.start,
+                        ..mark
+                    };
+                    let to = Mark {
+                        index: range.end,
+                        ..mark
+                    };
                     state.reported = Some(mark);
-                    shell.publish((self.on_select)(Select::Start(mark, item)));
+                    shell.publish((self.on_select)(Select::Start(from, to, item)));
                     shell.capture_event();
+                } else {
+                    state.last_click = None;
                 }
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => {
