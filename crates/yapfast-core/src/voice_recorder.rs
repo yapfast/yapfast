@@ -56,11 +56,7 @@ static ACTIVE: Mutex<Option<Session>> = Mutex::new(None);
 
 /// Starts recording from `device` (or the default microphone) for `room`.
 /// Any previous recording is cancelled first.
-pub fn start(
-    room: String,
-    device: Option<String>,
-    events: UnboundedSender<Event>,
-) -> Result<()> {
+pub fn start(room: String, device: Option<String>, events: UnboundedSender<Event>) -> Result<()> {
     cancel();
     let stop = Arc::new(AtomicBool::new(false));
     let cancelled = Arc::new(AtomicBool::new(false));
@@ -70,7 +66,24 @@ pub fn start(
 
     let handle = std::thread::Builder::new()
         .name("yapfast-voice-record".into())
-        .spawn(move || record_loop(room_for_thread, device, stop_flag, cancel_flag, events))
+        .spawn(move || {
+            let recorded = record_loop(
+                room_for_thread,
+                device,
+                stop_flag,
+                cancel_flag,
+                events.clone(),
+            );
+            // A microphone that doesn't open or stops reading ends the
+            // recording on screen at once, rather than at Send.
+            if let Err(error) = &recorded {
+                tracing::warn!(error = format!("{error:#}"), "voice recording failed");
+                let _ = events.send(Event::VoiceRecordingEnded(Err(format!(
+                    "Could not record: {error}"
+                ))));
+            }
+            recorded
+        })
         .context("could not start the voice recording thread")?;
 
     let mut guard = ACTIVE
@@ -164,10 +177,7 @@ fn record_loop(
             if stop.load(Ordering::Relaxed) {
                 break;
             }
-            let _ = events.send(Event::VoiceRecordingEnded(Err(format!(
-                "Could not read from microphone: {error}"
-            ))));
-            return Err(error);
+            return Err(error.context("could not read from the microphone"));
         }
         let encoded = encoder.encode_float(&pcm, &mut opus_buf)?;
         writer.push_packet(&opus_buf[..encoded]);
