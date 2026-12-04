@@ -142,8 +142,10 @@ the tab lets go of them all the same way (the window going, with
 `Action::UnloadEmojiPictures`, as no settle follows), and opening it starts
 `Action::CacheEmojiPictures`.
 
-Over the composer is a 24 px strip of the chat's own ground (`typing.rs`),
-laid out as Discord's in a text channel: the list ends above it, so
+Over the composer is a 16 px strip of the chat's own ground (`typing.rs`),
+laid out as Discord's in a text channel, whose 24 px strip fills the 24 px
+between the last message and the box; here the list's 8 px tail is part
+of those 24 px. The list ends above the strip, so
 nothing in it ever lies over a message, and it is there whether anyone
 types or not, so nothing moves as its line comes and goes. On its left is
 who else is typing, or why this account can't send when it can't. The

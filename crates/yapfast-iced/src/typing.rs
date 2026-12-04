@@ -40,7 +40,10 @@ use crate::{
 
 type Renderer = iced::Renderer;
 
-/// The strip's height over the composer, Discord's 24 px.
+/// The strip's height over the composer. Discord's is 24 px, laid over
+/// the end of its list's 40 px spacer, with the composer raised 16 px into
+/// that spacer: 24 px from the last message to the box. The list's own
+/// tail (`timeline::TAIL`) is 8 px of that here, so the strip is the rest.
 pub const STRIP: f32 = 16.0;
 /// Where the dots, or a hint, start in the strip: Discord's 24 px from the
 /// chat's edge, under the avatars; the strip starts at the composer's
