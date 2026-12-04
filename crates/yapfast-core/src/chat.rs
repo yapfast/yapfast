@@ -3714,7 +3714,10 @@ pub enum DiscordCommand {
     },
     /// Change this account's Discord username with its current password;
     /// [`Event::UsernameChanged`] follows.
-    ChangeUsername { username: String, password: String },
+    ChangeUsername {
+        username: String,
+        password: String,
+    },
     /// Confirm a request Discord held back for two-factor authentication,
     /// by its prompt's id, with a code, password or backup code;
     /// [`Event::MfaFinished`] follows, and the request goes again.

@@ -758,7 +758,9 @@ fn changing_username_validates_dispatches_and_updates_account_state() {
     ));
 
     // Error stops saving and surfaces the message.
-    app.apply(Event::UsernameChanged(Err("Password does not match.".into())));
+    app.apply(Event::UsernameChanged(Err(
+        "Password does not match.".into()
+    )));
     assert!(!app.state.username_saving);
     assert_eq!(
         app.state.username_error.as_deref(),

@@ -2467,7 +2467,10 @@ pub enum Action {
     UndoProfileEdits,
     SaveProfile,
     /// Change this account's Discord username, confirmed with its current password.
-    ChangeUsername { username: String, password: String },
+    ChangeUsername {
+        username: String,
+        password: String,
+    },
     /// Clear any error shown from a previous username change attempt.
     ClearUsernameError,
     UnlockNitro,
