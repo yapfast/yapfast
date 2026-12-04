@@ -243,7 +243,8 @@ pub struct PersonDialog {
     pub text: Option<String>,
     pub saving: bool,
     pub error: Option<String>,
-    /// The Discord server, by its server id, for a member's dialog.
+    /// The Discord server, by its server id, for a member's dialog; the
+    /// group DM, by its room id, for making someone its owner.
     pub server: Option<String>,
     /// Which of a timeout's [`TIMEOUT_TIMES`], or of a ban's
     /// [`BAN_HISTORY`], is chosen.
@@ -260,6 +261,8 @@ pub enum PersonAsk {
     Nickname,
     Unfriend,
     Block,
+    /// Make another member of the open Discord group DM its owner.
+    TransferGroupOwnership,
     // A server member's, with [`Action::AskMember`].
     /// Their nickname in the server, this account's own included.
     ServerNickname,
@@ -2571,6 +2574,9 @@ pub enum Action {
         location: &'static str,
     },
     AnswerPerson(String),
+    /// Take someone out of the open Discord group DM this account owns, at
+    /// once, as Discord's Remove From Group does.
+    RemoveFromGroup(String),
     /// Save this account's note on a Discord user, as the full profile's
     /// note field does; empty removes it.
     SaveNote {
@@ -4457,6 +4463,7 @@ impl Application {
                 location,
             } => self.ask_person(user, ask, location),
             Action::AnswerPerson(text) => self.answer_person(text),
+            Action::RemoveFromGroup(user) => self.remove_from_group(user),
             Action::ClosePersonDialog => {
                 self.state.person_dialog = None;
                 vec![]
@@ -5395,6 +5402,10 @@ impl Application {
                             dialog.error = Some(error);
                         }
                     }
+                } else if let Err(error) = result {
+                    // Remove From Group asks nothing first, so has no dialog
+                    // to show its failure in.
+                    self.state.notice = Some(error);
                 }
             }
             Event::CustomStatusSet(Ok(())) => {

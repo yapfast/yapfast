@@ -1824,6 +1824,18 @@ impl Discord {
         Ok(())
     }
 
+    /// Removes `user` from a group DM owned by this account.
+    pub async fn remove_from_group(&self, channel: &str, user: &str) -> Result<()> {
+        self.api.remove_recipient(channel, user).await
+    }
+
+    /// Transfers ownership of a group DM to `owner`.
+    pub async fn transfer_group_ownership(&self, channel: &str, owner: &str) -> Result<()> {
+        self.api
+            .edit_channel(channel, &serde_json::json!({ "owner": owner }))
+            .await
+    }
+
     /// Sends a message, or a reply in the same channel as `options` says,
     /// with files given as their names and contents.
     pub async fn send(

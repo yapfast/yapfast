@@ -68,11 +68,39 @@ impl Application {
         };
         #[cfg(not(feature = "discord"))]
         let mut choices = self.state.person_choices(user);
+        if self.can_manage_group_member(user) {
+            choices.push(MenuChoice::RemoveFromGroup);
+            choices.push(MenuChoice::TransferGroupOwnership);
+        }
         self.offer_invite(user, &mut choices);
         if let Some(room) = self.state.selected.as_deref() {
             self.offer_apps(room, user, &mut choices);
         }
         choices
+    }
+
+    /// Whether this account owns the open Discord group DM and may remove
+    /// `user` from it or make them its owner: someone else still in it, as
+    /// its member list has them. Discord's client offers both only to the
+    /// group's recipients, not to someone who wrote in it and has left.
+    pub(super) fn can_manage_group_member(&self, user: &str) -> bool {
+        let Some(me) = self.state.discord_user.as_deref() else {
+            return false;
+        };
+        if !self.state.discord_online || self.state.preview || user.starts_with('@') || me == user {
+            return false;
+        }
+        let in_group = matches!(
+            &self.state.members,
+            Some(Ok(members)) if members.iter().any(|member| member.id == user)
+        );
+        in_group
+            && self.state.selected_room().is_some_and(|room| {
+                room.direct
+                    && room.person.is_none()
+                    && room.capabilities.group_dms
+                    && self.server_owner(&room.id).as_deref() == Some(me)
+            })
     }
 
     /// Someone's menu in a voice channel, from a right click on them in its

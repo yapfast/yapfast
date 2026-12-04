@@ -3358,6 +3358,18 @@ pub enum DiscordCommand {
         room: Option<String>,
         users: Vec<String>,
     },
+    /// Remove a member from a Discord group DM owned by this account;
+    /// [`Event::PersonSaved`] follows.
+    RemoveFromGroup {
+        room: String,
+        user: String,
+    },
+    /// Transfer ownership of a Discord group DM to another member;
+    /// [`Event::PersonSaved`] follows.
+    TransferGroupOwnership {
+        room: String,
+        user: String,
+    },
     /// Mute a Discord DM or group DM, or unmute it.
     Mute {
         room: String,

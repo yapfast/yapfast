@@ -200,6 +200,15 @@ Right-clicking a DM offers, besides Profile and copying, these:
   /channels/{id}` with `silent` true or false, which Discord's client always
   sends; Discord posts no "left the group" message with true. CHANNEL_DELETE
   takes the group out of the list.
+- Group DM owner actions: in a group DM owned by this account, right-clicking
+  another member still in it offers, above Apps, **Remove From Group**
+  (`DELETE /channels/{id}/recipients/{user}`), which acts at once as
+  Discord's client does, and **Make Group Owner** (`PATCH /channels/{id}`
+  with `owner`), which asks first in a Transfer Group Ownership dialog. On
+  `CHANNEL_UPDATE`, Yapfast keeps the known recipient list rather than
+  replacing it from the update payload, as Discord's client does, because
+  Discord builds `recipients` from the acting user's view and omits whoever
+  triggered the edit or ownership transfer.
 
 - [Invite to server](servers.md#invite-to-server) sends them an invite to one of this
   account's servers, chosen in its submenu.
