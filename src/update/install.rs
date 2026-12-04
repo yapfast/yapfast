@@ -862,10 +862,10 @@ mod tests {
             let prepared = install_mac_app(&zip, &bundle, &Progress::default());
             assert_eq!(bundle.join("old").is_file(), exit != 0);
             if exit == 0 {
-                assert_eq!(
-                    prepared.unwrap(),
-                    Prepared::Replaced(bundle.join("Contents/MacOS/yapfast"))
-                );
+                let Prepared::Replaced(program) = prepared.unwrap() else {
+                    panic!("Expected a replaced application bundle");
+                };
+                assert_eq!(program, bundle.join("Contents/MacOS/yapfast"));
             } else {
                 assert!(prepared.unwrap_err().contains("start-up check"));
             }
