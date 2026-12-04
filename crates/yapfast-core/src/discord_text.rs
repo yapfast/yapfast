@@ -259,6 +259,10 @@ impl Chat {
                 self.pictures.cancel(&urls);
                 return;
             }
+            Command::Discord(DiscordCommand::Reconnect) => {
+                self.discord.reconnect();
+                return;
+            }
             Command::Discord(DiscordCommand::PrefetchPictures(urls)) => {
                 self.pictures.prefetch(&self.discord, urls);
                 return;

@@ -4077,11 +4077,18 @@ impl Application {
                 vec![Effect::Backend(Command::RefreshTrust)]
             }
             Action::RetrySync => {
-                if self.state.busy || self.state.preview || self.state.account.is_none() {
-                    vec![]
-                } else {
-                    vec![Effect::Backend(Command::RetrySync)]
+                if self.state.busy || self.state.preview {
+                    return vec![];
                 }
+                // Each account that is offline tries again.
+                let mut effects = vec![];
+                if self.state.discord_linked && !self.state.discord_online {
+                    effects.push(Effect::Backend(Command::Discord(DiscordCommand::Reconnect)));
+                }
+                if self.state.account.is_some() {
+                    effects.push(Effect::Backend(Command::RetrySync));
+                }
+                effects
             }
             Action::Logout => self.logout(),
             Action::Preview => self.start_preview(),

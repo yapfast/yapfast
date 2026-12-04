@@ -746,6 +746,7 @@ struct ServerListWrite {
 }
 
 enum Request {
+    Reconnect,
     FileServer {
         server: String,
         source_folder: bool,
@@ -1140,6 +1141,12 @@ impl Discord {
 
     pub fn snapshots(&self) -> watch::Receiver<Arc<Snapshot>> {
         self.snapshots.clone()
+    }
+
+    pub fn reconnect(&self) {
+        if matches!(&self.snapshots.borrow().status, Status::Offline(_)) {
+            let _ = self.requests.send(Request::Reconnect);
+        }
     }
 
     /// Message events for every channel, from now on.

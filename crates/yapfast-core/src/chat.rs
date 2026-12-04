@@ -3628,6 +3628,8 @@ pub enum DiscordCommand {
     /// of the one running: after linking another, which becomes the active
     /// one. [`Event::DiscordAccounts`] follows.
     Start,
+    /// Retry a disconnected gateway without resetting its limits.
+    Reconnect,
     /// Make the linked Discord account with this id the active one and
     /// connect it in place of the one running; [`Event::DiscordSwitched`]
     /// and [`Event::DiscordAccounts`] follow, or [`Event::Error`] when it
