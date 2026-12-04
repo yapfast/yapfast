@@ -6,10 +6,9 @@
 use super::*;
 use crate::chat::{InvitePreview, JoinedServer};
 
-/// Maximum number of inline invite previews kept in memory at once.
-const MAX_INLINE_INVITES: usize = 64;
-
-/// State of an inline invite card cached for message links.
+/// An invite linked in a message, for its card under the message. Kept for
+/// the session, as Discord's client keeps the invites it looked up: a list
+/// that let go of some would look them up again with each new message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InlineInvite {
     Loading,
@@ -93,9 +92,6 @@ impl Application {
         {
             return vec![];
         }
-        if self.state.inline_invites.len() >= MAX_INLINE_INVITES {
-            self.state.inline_invites.clear();
-        }
         self.state
             .inline_invites
             .insert(code.clone(), InlineInvite::Loading);
@@ -136,9 +132,6 @@ impl Application {
                 Err(_) => InlineInvite::Invalid,
             };
         } else if let Ok(preview) = &result {
-            if self.state.inline_invites.len() >= MAX_INLINE_INVITES {
-                self.state.inline_invites.clear();
-            }
             self.state
                 .inline_invites
                 .insert(code.clone(), InlineInvite::Valid(preview.clone()));

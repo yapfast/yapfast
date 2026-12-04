@@ -397,20 +397,7 @@ impl App {
             let messages = self.client.state().messages.clone();
             let old = std::mem::replace(&mut self.timeline.messages, messages);
             self.measure(&old, edge_changed);
-            if self.layout.prefs.link_previews.unwrap_or(true) {
-                let codes: Vec<String> = self
-                    .timeline
-                    .looks
-                    .iter()
-                    .flat_map(|look| look.body.invites.iter())
-                    .filter(|code| !self.client.state().inline_invites.contains_key(*code))
-                    .cloned()
-                    .collect();
-                for code in codes {
-                    self.client
-                        .dispatch(yapfast_core::application::Action::ResolveInlineInvite(code));
-                }
-            }
+            self.resolve_invites();
             tasks.push(crate::timeline::scroll::keep_reading(self, reading));
             if self.timeline.at_end && self.timeline.from_end > 0.0 {
                 tasks.push(crate::timeline::scroll::go_to_end(self));
@@ -1064,6 +1051,14 @@ impl App {
             if let Some(used) = &message.used {
                 want(used.avatar.as_deref());
             }
+            // The servers' icons on the row's invite cards.
+            for code in look.iter().flat_map(|look| &look.body.invites) {
+                if let Some(yapfast_core::application::InlineInvite::Valid(preview)) =
+                    state.inline_invites.get(code)
+                {
+                    want(preview.icon.as_deref());
+                }
+            }
             for emoji in &message.emoji {
                 want(Some(&emoji.picture));
             }
@@ -1162,18 +1157,6 @@ impl App {
         for url in crate::server_dialogs::pictures(self.client.state())
             .into_iter()
             .chain(crate::link_dialogs::pictures(self.client.state()))
-            .chain(
-                self.client
-                    .state()
-                    .inline_invites
-                    .values()
-                    .filter_map(|invite| match invite {
-                        yapfast_core::application::InlineInvite::Valid(preview) => {
-                            preview.icon.clone()
-                        }
-                        _ => None,
-                    }),
-            )
         {
             want(Some(&url));
         }
@@ -1185,6 +1168,30 @@ impl App {
             want(Some(&url));
         }
         urls
+    }
+
+    /// Looks up the invites the timeline's and the thread's rows link to
+    /// that the core hasn't, for their cards; none while link previews
+    /// are off.
+    pub fn resolve_invites(&mut self) {
+        if !self.layout.prefs.link_previews.unwrap_or(true) {
+            return;
+        }
+        let state = self.client.state();
+        let aside = self.aside.iter().flat_map(|aside| &aside.looks);
+        let codes: Vec<String> = self
+            .timeline
+            .looks
+            .iter()
+            .chain(aside)
+            .flat_map(|look| &look.body.invites)
+            .filter(|code| !state.inline_invites.contains_key(*code))
+            .cloned()
+            .collect();
+        for code in codes {
+            self.client
+                .dispatch(yapfast_core::application::Action::ResolveInlineInvite(code));
+        }
     }
 
     /// Asks for missing pictures in one batch 50 ms from now.
