@@ -33,11 +33,16 @@ const AVATAR: f32 = 40.0;
 /// caret, the gap between parts and the right edge's inset.
 const FACE: f32 = 50.0;
 const FACE_HIDDEN: f32 = 14.0;
+/// The avatar's column under the narrowest margins: its inset and the avatar.
+const FACE_TIGHT: f32 = 48.0;
 const BUTTON: f32 = 32.0;
 const CARET: f32 = 20.0;
 const GAP: f32 = 5.0;
 const EDGE: f32 = 14.0;
 const EDGE_TIGHT: f32 = 4.0;
+/// The least room the name column is worth: its 6 px padding each side and
+/// three letters.
+const NAME: f32 = 48.0;
 
 /// What the card shows of the account.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -320,9 +325,10 @@ pub fn view<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
 
 /// What the card keeps at one width. The name is cut to what the buttons
 /// leave, but a narrow card (a theme's narrow sidebar, a dragged one: the
-/// sidebar goes down to 180) gives up, in this order: the streamer pill and
-/// the carets (the menus stay on the right click), the name's room, the
-/// margins, then the avatar. The mic, the headphones and Settings always stay.
+/// sidebar goes down to 180) gives up, in this order: the name column, when
+/// it would show under three letters; the streamer pill; the carets (the
+/// menus stay on the right click); the right margin; and, last of all, the
+/// avatar. The mic, the headphones and Settings always stay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Fit {
     pill: bool,
@@ -330,6 +336,8 @@ struct Fit {
     avatar: bool,
     /// Less margin at the right end, given up before the avatar.
     tight: bool,
+    /// The name and status column, while it has room for a few letters.
+    name: bool,
 }
 
 impl Fit {
@@ -338,11 +346,13 @@ impl Fit {
         carets: true,
         avatar: true,
         tight: false,
+        name: true,
     };
 
     fn face(self) -> f32 {
         match (self.avatar, self.tight) {
-            (true, _) => FACE,
+            (true, false) => FACE,
+            (true, true) => FACE_TIGHT,
             (false, false) => FACE_HIDDEN,
             (false, true) => EDGE_TIGHT,
         }
@@ -357,7 +367,7 @@ impl Fit {
 /// mode is on, and Reconnect among the buttons while offline.
 fn fit(width: f32, avatar_hidden: bool, offline: bool, pill: Option<f32>) -> Fit {
     let needs = |fit: Fit| {
-        let mut parts = vec![fit.face(), 0.0];
+        let mut parts = vec![fit.face()];
         if let Some(pill) = pill.filter(|_| fit.pill) {
             parts.push(pill);
         }
@@ -387,13 +397,19 @@ fn fit(width: f32, avatar_hidden: bool, offline: bool, pill: Option<f32>) -> Fit
         avatar: false,
         ..tight
     };
-    // The name is cut to what is left, to nothing, before a step is given
-    // up, as Discord's card keeps its carets.
+    // The name is cut to what is left, and goes under `NAME`, before a step
+    // is given up, as Discord's card keeps its carets; the avatar goes last.
     let tiers = [full, no_pill, bare, tight, faceless];
-    tiers
+    let fit = tiers
         .into_iter()
         .find(|fit| needs(*fit) <= width)
-        .unwrap_or(faceless)
+        .unwrap_or(faceless);
+    // The name, with what is left over: a column of one or two letters
+    // says nothing, so it goes, before the avatar does.
+    Fit {
+        name: width - needs(fit) - GAP >= NAME,
+        ..fit
+    }
 }
 
 /// The card's row, in `width`.
@@ -704,16 +720,26 @@ fn card<'a>(ctx: crate::ctx::Ctx<'a>, width: f32) -> Element<'a, Message> {
         }
         area.into()
     };
+    // Without the name column the avatar's takes the room, so the
+    // buttons stay at the right end and no gap goes to an empty column.
     let card = row![
         container(face)
-            .width(face_width)
+            .width(if fit.name {
+                Length::Fixed(face_width)
+            } else {
+                Length::Fill
+            })
             .padding(Padding {
                 left: face_width.min(8.0),
                 ..Padding::ZERO
             })
-            .align_y(Alignment::Center),
-        container(names).padding([6, 0]).height(Length::Fill),
+            .align_y(Alignment::Center)
     ];
+    let card = if fit.name {
+        card.push(container(names).padding([6, 0]).height(Length::Fill))
+    } else {
+        card
+    };
     // Streamer mode's pill, while it's on (`privacy_notice`) and the card
     // has the room.
     let card = match crate::privacy_notice::pill(ctx).filter(|_| fit.pill) {
@@ -817,9 +843,11 @@ mod tests {
 
     #[test]
     fn a_card_as_wide_as_the_stock_sidebar_keeps_everything() {
-        assert_eq!(fit(304.0 - INSET * 2.0, false, false, Some(26.0)), Fit::ALL);
+        // With the pill the name has no room worth showing, as before.
+        let pilled = fit(304.0 - INSET * 2.0, false, false, Some(26.0));
+        assert!(pilled.pill && pilled.carets && pilled.avatar && !pilled.name);
         let plain = fit(304.0 - INSET * 2.0, false, false, None);
-        assert!(plain.carets && plain.avatar && !plain.tight);
+        assert!(plain.carets && plain.avatar && plain.name && !plain.tight);
     }
 
     #[test]
@@ -833,12 +861,20 @@ mod tests {
 
     #[test]
     fn a_narrow_card_gives_up_its_extras_in_order() {
-        let mut last = fit(1000.0, false, false, Some(26.0));
+        let mut last = Fit {
+            name: true,
+            ..fit(1000.0, false, false, Some(26.0))
+        };
         let mut seen = vec![last];
         let mut width = 1000.0;
         while width > 40.0 {
             width -= 1.0;
-            let now = fit(width, false, false, Some(26.0));
+            // The name comes and goes with the room left over; the steps
+            // are the rest.
+            let now = Fit {
+                name: true,
+                ..fit(width, false, false, Some(26.0))
+            };
             // Nothing given up comes back as the card narrows.
             assert!(!now.pill || last.pill);
             assert!(!now.carets || last.carets);
@@ -854,6 +890,26 @@ mod tests {
         assert!(!seen[2].carets && seen[2].avatar && !seen[2].tight);
         assert!(seen[3].avatar && seen[3].tight);
         assert!(!seen[4].avatar);
+    }
+
+    #[test]
+    fn a_name_of_under_three_letters_goes_before_the_avatar() {
+        // At every width where the avatar is still on the card, the name
+        // column either has room for a few letters or is gone.
+        let mut width = 1000.0;
+        while width > 40.0 {
+            width -= 1.0;
+            let now = fit(width, false, false, None);
+            if now.avatar {
+                let used = if now.carets { 52.0 } else { 32.0 };
+                let row = now.face() + used * 2.0 + BUTTON + GAP * 3.0 + now.edge();
+                assert!(!now.name || width - row - GAP >= NAME, "{width}: {now:?}");
+            }
+        }
+        // The narrowest sidebar's card, with the stock rail beside it: no
+        // name, the avatar.
+        let narrow = fit(180.0 - INSET * 2.0, false, false, None);
+        assert!(!narrow.name && narrow.avatar);
     }
 
     #[test]
