@@ -657,12 +657,9 @@ impl Application {
     }
 
     pub(super) fn message_from_profile(&mut self, user: String, text: String) -> Vec<Effect> {
-        if text.trim().is_empty()
-            || !self
-                .state
-                .person_choices(&user)
-                .contains(&MenuChoice::Message)
-        {
+        let me = self.state.discord_user.as_deref() == Some(user.as_str())
+            || self.state.account.as_deref() == Some(user.as_str());
+        if text.trim().is_empty() || me || !self.state.can_message(&user) {
             return vec![];
         }
         self.state.profile = None;

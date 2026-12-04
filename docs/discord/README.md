@@ -195,7 +195,10 @@ The relay knows hCaptcha's five hosts (`js`, `newassets`, `api`, `imgs` and
 `accounts`), sends along only the headers that say what the browser wants, and
 gives the origin as hCaptcha's frames'. If Discord rejects the ticket with code 20042, Yapfast asks you to
 start again with a new QR code. [Joining by invite](servers.md#joining-by-invite)
-shows Discord's captchas the same way.
+shows Discord's captchas the same way. Other Discord API requests (such as
+friend requests, opening DMs, or sending messages) also open the challenge page
+in the browser through `Api::with_captcha`, show a notice until the challenge
+ends, and retry the request with the solution headers.
 
 Store the Discord token in the OS credential store, next to the Matrix session.
 The token gives full control of the account, so it never goes into Matrix, not

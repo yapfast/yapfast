@@ -17,6 +17,8 @@ use crate::{
     voice::{self, JoinSound, Phase},
 };
 
+const CAPTCHA_NOTICE: &str = "Discord asked for a captcha. Complete it in your browser.";
+
 mod activity_panel;
 mod arrange;
 mod aside;
@@ -5159,6 +5161,15 @@ impl Application {
             Event::InviteSent { result, .. } => self.invite_sent(result),
             Event::InviteResolved { code, result } => return self.invite_resolved(code, result),
             Event::JoinCaptcha { code, page } => return self.join_captcha(code, page),
+            Event::Captcha(Some(page)) => {
+                self.state.notice = Some(CAPTCHA_NOTICE.into());
+                return vec![Effect::OpenPage(page)];
+            }
+            Event::Captcha(None) => {
+                if self.state.notice.as_deref() == Some(CAPTCHA_NOTICE) {
+                    self.state.notice = None;
+                }
+            }
             Event::ServerJoined { code, result } => return self.server_joined(code, result),
             Event::OnboardingLoaded { server, result } => self.onboarding_loaded(server, result),
             Event::OnboardingSubmitted { server, result } => {

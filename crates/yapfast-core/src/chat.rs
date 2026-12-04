@@ -5167,6 +5167,9 @@ pub enum Event {
         code: String,
         page: String,
     },
+    /// Discord asked for a captcha on an API action: `Some(page)` opens the
+    /// challenge in the browser, and `None` clears the waiting notice.
+    Captcha(Option<String>),
     /// The server [`DiscordCommand::JoinServer`] joined by the invite with
     /// this code, or why it didn't.
     ServerJoined {
