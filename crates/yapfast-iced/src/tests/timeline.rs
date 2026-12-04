@@ -707,6 +707,141 @@ fn new_messages_leave_the_earlier_ones_being_read_where_they_are() {
 }
 
 #[test]
+fn a_report_made_before_a_move_ran_does_not_take_the_view_back() {
+    let (mut app, _folder) = preview();
+    long_history(&mut app, 80);
+    scroll_up(&mut app, 900.0);
+    let read = at_top(&app);
+    let (bounds, was) = (app.timeline.place.get(), app.timeline.from_end);
+    // Three messages come: the view is asked to move up from the end by
+    // their height, and the list hasn't run that move yet.
+    let new = numbered(&app, 80, 83);
+    change(&mut app, |state| {
+        let mut messages = (*state.messages).clone();
+        messages.extend(new);
+        state.messages = Arc::new(messages);
+    });
+    let asked = app.timeline.from_end;
+    assert!(asked > was, "the view is to move up by the new rows");
+    // The list's report from before it ran the move says where it was.
+    let _ = app.timeline_reported(was, bounds);
+    assert_eq!(
+        app.timeline.from_end, asked,
+        "it is not where the view goes"
+    );
+    assert_eq!(at_top(&app), read, "the view is still on what is read");
+    // Three more come: the move asked is the new rows' height, not that
+    // and the distance the stale report had taken the view back by.
+    let new = numbered(&app, 83, 86);
+    change(&mut app, |state| {
+        let mut messages = (*state.messages).clone();
+        messages.extend(new);
+        state.messages = Arc::new(messages);
+    });
+    assert!(
+        (app.timeline.from_end - (asked + (asked - was))).abs() < 1.0,
+        "three rows more are three rows' height more: {} from {asked} and {was}",
+        app.timeline.from_end
+    );
+    assert_eq!(at_top(&app), read, "and the view stays on it");
+    // The list ran both moves: its answers say where it is, and with no
+    // move left its own reports are the truth again.
+    let end = app.timeline.from_end;
+    crate::timeline::scroll::moved(&mut app, asked);
+    assert_eq!(app.timeline.from_end, end, "one move is still to come");
+    crate::timeline::scroll::moved(&mut app, end);
+    assert_eq!(app.timeline.from_end, end);
+    let _ = app.timeline_reported(end + 200.0, bounds);
+    assert_eq!(app.timeline.from_end, end + 200.0, "a wheel's move counts");
+    assert!(!app.timeline.at_end);
+}
+
+/// The newest message gets an animated attachment; returns its picture.
+fn animate_the_newest(app: &mut crate::app::App) -> Arc<yapfast_core::chat::Picture> {
+    use yapfast_core::chat::{Attachment, Placement};
+    let party = super::animated_emoji();
+    let shown = party.clone();
+    change(app, |state| {
+        let mut messages = (*state.messages).clone();
+        let newest = messages.len() - 1;
+        Arc::make_mut(&mut messages[newest]).attachments = vec![Attachment {
+            name: "moves.gif".into(),
+            size: None,
+            image: true,
+            dimensions: Some((64, 64)),
+            preview: Some(shown),
+            preview_failed: false,
+            placement: Placement::Message,
+            gif: None,
+            spoiler: false,
+            video: false,
+            audio: false,
+            url: None,
+            description: None,
+        }];
+        state.messages = Arc::new(messages);
+    });
+    app.layout.prefs.animate = crate::layout::Animate::Always;
+    party
+}
+
+/// The frame `picture`'s player is at after the window is drawn, if it has one.
+fn frame_of(app: &crate::app::App, picture: &Arc<yapfast_core::chat::Picture>) -> Option<usize> {
+    super::redraw(app);
+    let at = Arc::as_ptr(picture) as usize;
+    let key = app
+        .win
+        .pictures
+        .players
+        .keys()
+        .into_iter()
+        .find(|key| key.0 == at)?;
+    app.win.pictures.players.index(&key)
+}
+
+#[test]
+fn a_gif_being_read_keeps_playing_while_messages_come_and_a_stale_report_is_heard() {
+    let (mut app, _folder) = preview();
+    long_history(&mut app, 80);
+    // A little up from the end: reading, with the newest message still
+    // in the rows built.
+    scroll_up(&mut app, 60.0);
+    assert!(!app.timeline.at_end, "reading");
+    let party = animate_the_newest(&mut app);
+    let mut before = None;
+    for _ in 0..200 {
+        before = frame_of(&app, &party).filter(|&frame| frame >= 2);
+        if before.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let before = before.expect("the picture plays");
+    let (bounds, was) = (app.timeline.place.get(), app.timeline.from_end);
+    // Far more messages come than a view holds, so that where the view is
+    // taken to be matters; the list's report from before the move that
+    // keeps the view on what's read ran is heard in between.
+    let new = numbered(&app, 80, 160);
+    change(&mut app, |state| {
+        let mut messages = (*state.messages).clone();
+        messages.extend(new);
+        state.messages = Arc::new(messages);
+    });
+    let _ = app.timeline_reported(was, bounds);
+    // The row it plays in is among the rows built, as it was.
+    let (first, last) = app.timeline.in_view(crate::sync::MARGIN);
+    assert!(
+        (first..last).contains(&79),
+        "the view is taken to be on rows {first} to {last}, not where it is read"
+    );
+    let after = frame_of(&app, &party).expect("its row is still built, and it plays on");
+    assert!(
+        after >= before,
+        "it went on from frame {before}, not from the start: frame {after}"
+    );
+}
+
+#[test]
 fn a_view_in_the_room_under_the_last_message_follows_new_ones() {
     let (mut app, _folder) = preview();
     long_history(&mut app, 80);

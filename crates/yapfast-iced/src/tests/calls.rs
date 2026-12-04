@@ -69,6 +69,37 @@ fn undeafening_leaves_the_mute_as_it_was() {
 }
 
 #[test]
+fn push_to_talk_sounds_activate_and_deactivate_only_while_unmuted_in_ptt_call() {
+    let (mut app, _folder, _room) = in_call();
+    // Silence output so tests don't play audio on the host.
+    app.layout.voice.sound_volume = Some(0);
+    // Unmute the call.
+    app.client
+        .dispatch(Action::Voice(voice::Command::Mute(false)));
+    let _ = app.sync();
+    assert!(!app.client.state().voice.muted);
+
+    // Voice activity mode: pressing PTT does not trigger PTT sound state.
+    app.layout.voice.input_mode = crate::layout::InputMode::VoiceActivity;
+    let _ = app.update(crate::app::Message::PushToTalk(true));
+    assert!(!app.call.ptt_sounded);
+
+    // Push-to-talk mode: pressing activates, releasing deactivates.
+    app.layout.voice.input_mode = crate::layout::InputMode::PushToTalk;
+    let _ = app.update(crate::app::Message::PushToTalk(true));
+    assert!(app.call.ptt_sounded);
+    let _ = app.update(crate::app::Message::PushToTalk(false));
+    assert!(!app.call.ptt_sounded);
+
+    // While muted, pressing PTT does not activate.
+    app.client
+        .dispatch(Action::Voice(voice::Command::Mute(true)));
+    let _ = app.sync();
+    let _ = app.update(crate::app::Message::PushToTalk(true));
+    assert!(!app.call.ptt_sounded);
+}
+
+#[test]
 fn the_docks_noise_toggle_turns_back_on_the_kind_last_used() {
     let (mut app, folder) = preview();
     let stored = || {
