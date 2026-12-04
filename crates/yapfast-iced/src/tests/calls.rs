@@ -1089,7 +1089,8 @@ fn a_camera_without_a_frame_yet_shows_their_picture_and_name() {
 }
 
 /// Discord's picture in picture: its grip resizes it horizontally only,
-/// between 200 and 960 px, and settles on the nearest 40 px when let go.
+/// from 200 px up to the window's room, and settles on the nearest 40 px
+/// when let go.
 #[test]
 fn the_corner_pictures_grip_resizes_it_and_the_width_is_kept() {
     use crate::app::Message;
