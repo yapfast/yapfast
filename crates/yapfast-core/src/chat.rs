@@ -668,6 +668,8 @@ pub enum Permission {
     ManageMessages,
     /// Post polls, besides sending messages.
     SendPolls,
+    /// Send voice messages, besides sending messages.
+    SendVoiceMessages,
     /// Manage threads and forum posts, and give posts a forum's moderated
     /// tags.
     ManageThreads,
@@ -3360,6 +3362,19 @@ pub enum DiscordCommand {
         room: Option<String>,
         users: Vec<String>,
     },
+    /// Start recording a Discord voice message from `device` (or default mic).
+    StartVoiceRecording {
+        room: String,
+        device: Option<String>,
+    },
+    /// Cancel and discard the active voice message recording.
+    CancelVoiceRecording,
+    /// Stop the active recording for `room`, upload, and send as a voice message.
+    SendVoiceRecording {
+        room: String,
+        reply_to: Option<String>,
+        reply_ping: bool,
+    },
     /// Remove a member from a Discord group DM owned by this account;
     /// [`Event::PersonSaved`] follows.
     RemoveFromGroup {
@@ -4985,6 +5000,14 @@ pub enum Event {
     /// The group [`DiscordCommand::AddToGroup`] made or added to, by room id,
     /// or why it couldn't.
     GroupChanged(Result<String, String>),
+    /// Live elapsed time and recent amplitude bars while recording a voice message.
+    VoiceRecordingProgress {
+        room: String,
+        duration_ms: u64,
+        levels: Vec<u8>,
+    },
+    /// Voice recording finished sending, or failed to start/record/send.
+    VoiceRecordingEnded(Result<(), String>),
     CallRegions(Result<Vec<VoiceRegion>, String>),
     /// A Discord channel's settings [`DiscordCommand::ChannelSettings`]
     /// asked for, by its room id, or why they didn't come.

@@ -372,6 +372,17 @@ impl Search {
     }
 }
 
+/// Active Discord voice message recording in the composer.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct VoiceRecording {
+    pub room: String,
+    pub duration_ms: u64,
+    /// Recent live amplitude bars (`0..=255`).
+    pub levels: Vec<u8>,
+    pub sending: bool,
+    pub error: Option<String>,
+}
+
 /// Adding friends to a DM, while the picker is open: to a one-to-one DM
 /// it makes a new group, with the other person too.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -941,6 +952,8 @@ pub struct AppState {
     pub video: Option<chat::Video>,
     /// The voice message playing, or paused, in the selected room.
     pub voice_message: Option<chat::VoicePlayback>,
+    /// Active voice message being recorded in the composer.
+    pub voice_recording: Option<VoiceRecording>,
     /// How fast and loud voice messages play, until Yapfast closes.
     pub voice_tuning: chat::VoiceTuning,
     /// The profile card that's open, shared as [`Self::panel_profile`] is.
@@ -2035,6 +2048,10 @@ pub enum Action {
     Video(chat::VideoCommand),
     /// Play an item's voice message, or pause it while it plays.
     ToggleVoiceMessage(String),
+    /// Start, cancel, or send a recorded Discord voice message in the open room.
+    StartVoiceRecording,
+    CancelVoiceRecording,
+    SendVoiceRecording,
     /// Play voice messages at the next speed: 1, 1.5, then 2 times as fast.
     CycleVoiceMessageSpeed,
     /// Play voice messages this loud, from 0 to 1 as the slider stands,
@@ -4006,6 +4023,9 @@ impl Application {
                 vec![Effect::Backend(Command::Video(command))]
             }
             Action::ToggleVoiceMessage(item) => self.toggle_voice_message(item),
+            Action::StartVoiceRecording => self.start_voice_recording(),
+            Action::CancelVoiceRecording => self.cancel_voice_recording(),
+            Action::SendVoiceRecording => self.send_voice_recording(),
             Action::MoveVoiceMessage(item, fraction) => self.move_voice_message(item, fraction),
             Action::CycleVoiceMessageSpeed => {
                 let speed = &mut self.state.voice_tuning.speed;
@@ -5174,6 +5194,26 @@ impl Application {
                 }
             }
             Event::GroupChanged(result) => self.group_changed(result),
+            Event::VoiceRecordingProgress {
+                room,
+                duration_ms,
+                levels,
+            } => {
+                if let Some(recording) = &mut self.state.voice_recording
+                    && recording.room == room
+                    && !recording.sending
+                {
+                    recording.duration_ms = duration_ms;
+                    recording.levels = levels;
+                }
+            }
+            Event::VoiceRecordingEnded(result) => match result {
+                Ok(()) => self.state.voice_recording = None,
+                Err(error) => {
+                    self.state.voice_recording = None;
+                    self.state.notice = Some(error);
+                }
+            },
             Event::InviteMade { room, result } => {
                 let made = result.is_ok();
                 self.invite_made(room.clone(), result);
