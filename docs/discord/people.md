@@ -325,8 +325,9 @@ threads](servers.md#a-channels-list-of-threads).
   typed it offers "Search for" them, then the people and the server's
   channels the word under the caret may be, three of each under "From
   User", "In Channel" and "Mentions User", which turn the word into that
-  filter. After a key it lists that filter's answers, ten at most with the
-  first lit: `@me` and people for `from:` and `mentions:` (the place's
+  filter. Whitespace, including full-width spaces, separates words for
+  these suggestions. After a key it lists that filter's answers, ten at
+  most with the first lit: `@me` and people for `from:` and `mentions:` (the place's
   members and authors and those the member search finds; in a one-to-one
   DM its other person), the server's channels, voice channels and threads
   for `in:` (the open one first), `has:`'s nine, `authorType:`'s three,
