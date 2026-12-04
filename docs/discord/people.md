@@ -1204,6 +1204,8 @@ the pipe name before accepting clients, so it never adds an instance to
 another program's pipe. Each connection has its own instance, and Windows
 releases the pipe when its last handle closes. Music players such as Liner
 can publish their current track as a Listening activity through this pipe.
+Apps such as DAWPresence that parse one response per pipe read receive the
+frame header and JSON payload together in a single write.
 
 On Linux, the socket is the first free `discord-ipc-0` to `discord-ipc-9` in
 `XDG_RUNTIME_DIR`, or else in `TMPDIR`, `TMP`, `TEMP` or `/tmp`. A socket
@@ -1215,14 +1217,18 @@ on both platforms. On Linux, `YAPFAST_DISCORD_RPC_DIR` puts it in another
 directory, for Wine or a sandboxed game that can't see the runtime directory;
 Yapfast doesn't change sandbox permissions or set up Wine's bridge.
 
-Yapfast answers the handshake with READY, PING with PONG, and CLOSE and
+Yapfast accepts RPC version 1 as a number or as the string `"1"` used by
+Seanime. It answers the handshake with READY, PING with PONG, and CLOSE and
 SET_ACTIVITY, where `activity: null` clears the activity; other commands get
 an error. As Discord's desktop client does when a game connects, it asks
 `GET /oauth2/applications/{id}/rpc` for the application's name, and the
 first time the game names an image, `GET /oauth2/applications/{id}/assets`
 for its images' ids. Images given by https address go to
 `POST /applications/{id}/external-assets` and show through the media proxy
-as `mp:` assets; each client's cache holds up to 32 addresses. When it fills,
+as `mp:` assets; each client's cache holds up to 32 addresses. An unknown
+image key or failed image lookup omits that image and its hover text. The
+activity still publishes with its details, timestamps and any resolved image.
+When the cache fills,
 older images are dropped while keeping both pictures the current activity
 uses. Timestamps in
 seconds become the gateway's milliseconds, and buttons become labels with

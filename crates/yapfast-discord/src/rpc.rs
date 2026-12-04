@@ -172,17 +172,23 @@ async fn read(stream: &mut (impl AsyncRead + Unpin)) -> Result<(u32, Vec<u8>)> {
 }
 
 async fn write(stream: &mut (impl AsyncWrite + Unpin), opcode: u32, payload: &[u8]) -> Result<()> {
-    tokio::time::timeout(WAIT, async {
-        stream.write_u32_le(opcode).await?;
-        stream.write_u32_le(payload.len() as u32).await?;
-        stream.write_all(payload).await
-    })
-    .await??;
+    let mut frame = Vec::with_capacity(8 + payload.len());
+    frame.extend_from_slice(&opcode.to_le_bytes());
+    frame.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    frame.extend_from_slice(payload);
+    tokio::time::timeout(WAIT, stream.write_all(&frame)).await??;
     Ok(())
 }
 
 async fn send(stream: &mut (impl AsyncWrite + Unpin), value: Value) -> Result<()> {
-    write(stream, 1, &serde_json::to_vec(&value)?).await
+    // Some Windows clients parse each pipe read as a complete frame.
+    let mut frame = vec![0; 8];
+    serde_json::to_writer(&mut frame, &value)?;
+    let payload_len = (frame.len() - 8) as u32;
+    frame[..4].copy_from_slice(&1u32.to_le_bytes());
+    frame[4..8].copy_from_slice(&payload_len.to_le_bytes());
+    tokio::time::timeout(WAIT, stream.write_all(&frame)).await??;
+    Ok(())
 }
 
 async fn connection(
@@ -196,7 +202,8 @@ async fn connection(
     let (opcode, payload) = tokio::time::timeout(WAIT, packets.read(&mut stream)).await??;
     let handshake: Value = serde_json::from_slice(&payload)?;
     let client = handshake["client_id"].as_str().unwrap_or_default();
-    if opcode != 0 || handshake["v"] != 1 || !snowflake(client) {
+    let version = &handshake["v"];
+    if opcode != 0 || (version != 1 && version != "1") || !snowflake(client) {
         write(
             &mut stream,
             2,
@@ -287,9 +294,14 @@ async fn connection(
                 .iter()
                 .filter_map(|key| pictures[key].as_str())
             {
+                if image.is_empty() {
+                    continue;
+                }
                 if web_address(image, usize::MAX) {
-                    ensure!(image.len() <= 512, "image address is too long");
-                    if !images.contains_key(image) && !addresses.contains(&image) {
+                    if image.len() <= 512
+                        && !images.contains_key(image)
+                        && !addresses.contains(&image)
+                    {
                         addresses.push(image);
                     }
                 } else {
@@ -299,15 +311,28 @@ async fn connection(
                 }
             }
             if assets.is_none() && named_assets {
-                let response = tokio::time::timeout(WAIT, api.rpc_assets(&client)).await??;
-                assets = Some(asset_lookup(&response)?);
+                let lookup = async {
+                    let response = tokio::time::timeout(WAIT, api.rpc_assets(&client)).await??;
+                    asset_lookup(&response)
+                };
+                match lookup.await {
+                    Ok(found) => assets = Some(found),
+                    Err(error) => {
+                        tracing::debug!(%error, "Discord RPC application assets unavailable")
+                    }
+                }
             }
             if !addresses.is_empty() {
                 // As the desktop client does, Discord's media proxy takes them.
-                let response =
-                    tokio::time::timeout(WAIT, api.rpc_external_assets(&client, &addresses))
-                        .await??;
-                remember_images(&mut images, &response, pictures)?;
+                let lookup = async {
+                    let response =
+                        tokio::time::timeout(WAIT, api.rpc_external_assets(&client, &addresses))
+                            .await??;
+                    remember_images(&mut images, &response, pictures)
+                };
+                if let Err(error) = lookup.await {
+                    tracing::debug!(%error, "Discord RPC external images unavailable");
+                }
             }
             normalize(&args["activity"], &client, &name, assets.as_ref(), &images)
                 .map(|value| Some(Arc::new(value)))
@@ -534,28 +559,35 @@ fn normalize(
     }
     if let Some(images) = input.get("assets").filter(|v| !v.is_null()) {
         ensure!(images.is_object(), "invalid assets");
-        let mut converted = json!({});
-        for key in ["large_image", "small_image", "large_text", "small_text"] {
-            if let Some(value) = images.get(key).filter(|v| !v.is_null()) {
+        let mut converted = serde_json::Map::new();
+        for (image_key, text_key) in [("large_image", "large_text"), ("small_image", "small_text")]
+        {
+            if let Some(value) = images.get(image_key).filter(|v| !v.is_null()) {
                 let text = value.as_str().context("asset must be text")?;
-                let text = if key.ends_with("_image") && web_address(text, usize::MAX) {
-                    addresses
-                        .get(text)
-                        .map(String::as_str)
-                        .context("Discord didn't take the image's address")?
-                } else if key.ends_with("_image") {
+                let resolved = if web_address(text, usize::MAX) {
+                    addresses.get(text).map(String::as_str)
+                } else if !text.is_empty() {
                     assets
                         .and_then(|lookup| lookup.get(text))
                         .map(String::as_str)
                         .or_else(|| snowflake(text).then_some(text))
-                        .context("unknown application asset")?
                 } else {
-                    text
+                    None
                 };
-                converted[key] = json!(text);
+                if let Some(resolved) = resolved {
+                    converted.insert(image_key.into(), json!(resolved));
+                    if let Some(value) = images.get(text_key).filter(|v| !v.is_null()) {
+                        converted.insert(
+                            text_key.into(),
+                            json!(value.as_str().context("asset must be text")?),
+                        );
+                    }
+                }
             }
         }
-        output["assets"] = converted;
+        if !converted.is_empty() {
+            output["assets"] = Value::Object(converted);
+        }
     }
     if let Some(buttons) = input.get("buttons").filter(|v| !v.is_null()) {
         let buttons = buttons.as_array().context("buttons must be an array")?;
@@ -688,8 +720,24 @@ mod tests {
             shown["assets"]["large_image"],
             "mp:external/abc/https/example.com/cover.png"
         );
-        let other = json!({"assets":{"large_image":"https://example.com/other.png"}});
-        assert!(normalize(&other, "42", "Game", None, &images).is_err());
+    }
+
+    #[test]
+    fn unavailable_images_preserve_activity_and_other_assets() {
+        for image in ["unknown", "", "https://example.com/missing.png"] {
+            let activity = json!({
+                "details":"Project", "state":"Editing", "timestamps":{"start":1700000000_u64},
+                "assets":{"large_image":image,"large_text":"Missing","small_image":"42","small_text":"DAW"}
+            });
+            let shown = normalize(&activity, "11", "Game", None, &Assets::new()).unwrap();
+            assert_eq!(shown["details"], "Project");
+            assert_eq!(shown["state"], "Editing");
+            assert_eq!(shown["timestamps"]["start"], 1700000000000_u64);
+            assert_eq!(
+                shown["assets"],
+                json!({"small_image":"42","small_text":"DAW"})
+            );
+        }
     }
 
     #[test]
@@ -750,7 +798,7 @@ mod tests {
             json!({"state":42}),
             json!({"details":"a".repeat(129)}),
             json!({"timestamps":{"start":-1}}),
-            json!({"assets":{"large_image":"unknown"}}),
+            json!({"assets":{"large_image":42}}),
             json!({"buttons":[{"label":"Click","url":"javascript:alert(1)"}]}),
         ] {
             assert!(

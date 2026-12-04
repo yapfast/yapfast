@@ -151,8 +151,15 @@ mod tests {
                     loading.send_replace(true);
                     std::future::pending::<()>().await;
                 }
-                assert!(request.starts_with("GET /oauth2/applications/"));
-                let body = br#"{"name":"Fixture"}"#;
+                let body: &[u8] = if request.starts_with("GET /oauth2/applications/11/assets ")
+                    || request.starts_with("POST /applications/11/external-assets ")
+                {
+                    // Neither endpoint returned an asset list.
+                    br#"{}"#
+                } else {
+                    assert!(request.starts_with("GET /oauth2/applications/"));
+                    br#"{"name":"Fixture"}"#
+                };
                 stream
                     .write_all(
                         format!(
@@ -202,11 +209,24 @@ mod tests {
             .unwrap();
         }
         let mut first = ClientOptions::new().open(&path).unwrap();
-        assert_eq!(
-            command(&mut first, 0, json!({"v":1,"client_id":"11"})).await["evt"],
-            "READY"
-        );
-        command(&mut first, 1, json!({"cmd":"SET_ACTIVITY","nonce":"first","args":{"pid":1,"activity":{"details":"First"}}})).await;
+        // Seanime sends the version as text. DAWPresence's RPC library
+        // expects the complete READY frame in its first pipe read.
+        super::super::write(&mut first, 0, br#"{"v":"1","client_id":"11"}"#)
+            .await
+            .unwrap();
+        let mut ready = [0; 4096];
+        let len = timeout(Duration::from_secs(1), first.read(&mut ready))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(len >= 8);
+        assert_eq!(&ready[..4], &1u32.to_le_bytes());
+        assert_eq!(&ready[4..8], &((len - 8) as u32).to_le_bytes());
+        let ready: Value = serde_json::from_slice(&ready[8..len]).unwrap();
+        assert_eq!(ready["evt"], "READY");
+        let response = command(&mut first, 1, json!({"cmd":"SET_ACTIVITY","nonce":"first","args":{"pid":1,"activity":{"details":"First","assets":{"large_image":"missing","small_image":"https://example.com/missing.png"}}}})).await;
+        assert!(response["evt"].is_null());
+        assert!(response["data"].get("assets").is_none());
         shows(&mut activity, "First").await;
         let mut second = ClientOptions::new().open(&path).unwrap();
         assert_eq!(
