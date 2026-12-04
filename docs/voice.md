@@ -59,14 +59,14 @@ Tests open no device.
 As in Discord's client, a meter of notches lights to the microphone's
 level while it plays, under "Playing back your beautiful voice"; after two
 seconds with nothing at all from the device it says it isn't detecting
-any input from your mic. Before it starts in a call, a note says the call
-will be muted and deafened. Started in a call that isn't deafened, it
-deafens it (and so mutes it), and as it ends it undeafens it and puts its
-mute back as it was. The call undeafened while it plays, or joined
-undeafened, ends it, as Discord's does; the change ends it, not the state,
-since a deafening asked for shows only once the backend says so.
-Connecting to a call stops playback and disables the test until the
-connection is ready.
+any input from your mic. Before it starts in a connected call, a note
+says the call will be muted and deafened. Started in a connected call
+that isn't deafened, it deafens it (and so mutes it), and as it ends it
+undeafens it and puts its mute back as it was. A call still joining is
+left alone, as Discord's client leaves it until the call connects. The
+call undeafened while it plays, or connecting undeafened, ends it, as
+Discord's does; the change ends it, not the state, since a deafening
+asked for shows only once the backend says so.
 
 ## Cameras
 

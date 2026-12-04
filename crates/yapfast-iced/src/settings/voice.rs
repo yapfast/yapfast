@@ -135,13 +135,12 @@ impl Settings {
         }
     }
 
-    /// Starts the mic test, as Discord's does: a call going on is
-    /// deafened (and so muted) while it runs, unless it already is.
+    /// Starts the mic test, as Discord's does: a connected call is
+    /// deafened (and so muted) while it runs, unless it already is. A
+    /// call still joining isn't; it ends the test once it connects
+    /// undeafened.
     fn start_mic_test(&mut self, cx: &mut Cx<'_>) {
         let voice = &cx.state().voice;
-        if voice.active() && !crate::call::voice_ready(voice) {
-            return;
-        }
         let ready = crate::call::voice_ready(voice);
         self.voice.test_saw = (ready, voice.deafened);
         if ready && !voice.deafened {
@@ -180,9 +179,7 @@ impl Settings {
         let now = (crate::call::voice_ready(voice), voice.deafened);
         let before = std::mem::replace(&mut self.voice.test_saw, now);
         let hears = now == (true, false);
-        if voice.phase == yapfast_core::voice::Phase::Joining
-            || (hears && (before == (true, true) || !before.0))
-        {
+        if hears && (before == (true, true) || !before.0) {
             // Undeafened by hand: nothing to put back.
             self.voice.test_deafened = false;
             self.end_mic_test(cx);
@@ -1086,10 +1083,6 @@ impl<'a> Page<'a> {
         let settings = self.s;
         let theme = self.cx.look.theme;
         let testing = settings.voice.testing;
-        let voice = &self.cx.state.voice;
-        let waiting = voice.active() && !crate::call::voice_ready(voice);
-        let has_audio =
-            self.cx.state.preview || (!voice.microphones.is_empty() && !voice.speakers.is_empty());
         let gate = settings.voice.gate.as_ref().filter(|_| testing);
         let (lit, unlit) = (theme.live, theme.button_default);
         let meter = crate::widgets::gauge(METER_EVERY, move |renderer, bounds| {
@@ -1130,13 +1123,11 @@ impl<'a> Page<'a> {
             theme,
             if testing {
                 "Stop testing"
-            } else if waiting {
-                "Connecting..."
             } else {
                 "Let's check"
             },
             Kind::Primary,
-            (testing || (!waiting && has_audio)).then(|| voice_message(Event::MicTest)),
+            Some(voice_message(Event::MicTest)),
         )
         .small();
         let mut group = vec![
@@ -1156,7 +1147,7 @@ impl<'a> Page<'a> {
             .align_y(Alignment::Start)
             .into(),
         ];
-        if !testing && self.cx.state.voice.active() {
+        if !testing && crate::call::voice_ready(&self.cx.state.voice) {
             group.push(form::note(
                 theme,
                 "You'll be muted and deafened in your call while you test.",
