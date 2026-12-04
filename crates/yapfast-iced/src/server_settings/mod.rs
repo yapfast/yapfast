@@ -352,6 +352,12 @@ fn dialog_cancel(core: Option<&ServerSettings>) -> Option<Event> {
         SettingsPage::Soundboard(page) if page.confirm.is_some() || page.draft.is_some() => {
             Some(Event::Soundboard(SoundInput::Cancel))
         }
+        SettingsPage::Integrations(page) if page.confirm.is_some() => {
+            Some(Event::Extra(ServerExtraInput::Cancel))
+        }
+        SettingsPage::Template(page) if page.confirm => {
+            Some(Event::Extra(ServerExtraInput::Cancel))
+        }
         _ => None,
     }
 }
@@ -452,6 +458,9 @@ impl<'a> View<'a> {
             Some(SettingsPage::Emoji(page)) => dialogs.extend(self.emoji_dialog(page)),
             Some(SettingsPage::Stickers(page)) => dialogs.extend(self.sticker_dialog(core, page)),
             Some(SettingsPage::Soundboard(page)) => dialogs.extend(self.soundboard_dialog(page)),
+            Some(SettingsPage::Integrations(_) | SettingsPage::Template(_)) => {
+                dialogs.extend(self.extras_dialog(core));
+            }
             _ => {}
         }
         if let Some(ownership) = &core.ownership {
@@ -461,8 +470,8 @@ impl<'a> View<'a> {
     }
 
     /// The pages' column: the server's name over the pages this account may
-    /// change, under Discord's Expression, People and Moderation, then
-    /// Delete Server after a line for its owner. A heading with nothing
+    /// change, under Discord's Expression, People, Apps and Moderation,
+    /// then after a line Server Template and, for its owner, Delete Server. A heading with nothing
     /// under it goes, as the server's name does for someone who may only
     /// manage roles.
     fn server_nav(self, core: &'a ServerSettings) -> Vec<Nav<'a, Message>> {
@@ -476,6 +485,7 @@ impl<'a> View<'a> {
             .unwrap_or_default();
         let mut rows = vec![Nav::Heading(name.into())];
         let mut group = "";
+        let mut lined = false;
         for section in app.settings_sections(&core.server) {
             let heading = match section {
                 SettingsSection::Emoji
@@ -488,10 +498,14 @@ impl<'a> View<'a> {
                 SettingsSection::Safety | SettingsSection::AuditLog | SettingsSection::Bans => {
                     "MODERATION"
                 }
-                SettingsSection::Template => "SERVER TEMPLATE",
                 _ => "",
             };
-            if heading != group {
+            if section == SettingsSection::Template {
+                // After a line with no heading, over Delete Server, as
+                // Discord's client has it.
+                rows.push(Nav::Line);
+                lined = true;
+            } else if heading != group {
                 group = heading;
                 rows.push(Nav::Heading(heading.into()));
             }
@@ -505,7 +519,9 @@ impl<'a> View<'a> {
             });
         }
         if app.may_give_up(&core.server) {
-            rows.push(Nav::Line);
+            if !lined {
+                rows.push(Nav::Line);
+            }
             rows.push(Nav::Page {
                 label: "Delete Server".into(),
                 icon: Icon::Trash,

@@ -1,5 +1,6 @@
 //! Integrations (webhooks, bots and apps) and Server Template in a Discord
-//! server's settings.
+//! server's settings, with the questions Discord's client asks before
+//! deleting a webhook or the template.
 
 use iced::{
     Alignment, Element, Length,
@@ -16,6 +17,8 @@ use crate::{
     style::rounded,
 };
 
+const CONFIRM_DIALOG: f32 = 440.0;
+
 fn extra(input: ServerExtraInput) -> Message {
     message(Event::Extra(input))
 }
@@ -30,11 +33,66 @@ fn webhook_kind_label(kind: u8) -> &'static str {
 }
 
 impl<'a> View<'a> {
-    /// Server Settings > Integrations (Webhooks & Bots).
+    /// Server Settings > Integrations: the webhooks with Manage Webhooks,
+    /// the bots and apps with Manage Server.
     pub(super) fn integrations_page(
         self,
         core: &'a ServerSettings,
         page: &'a IntegrationsPage,
+        screen: &'a Screen,
+    ) -> Element<'a, Message> {
+        let theme = self.cx.look.theme;
+        let mut parts = vec![
+            form::title(theme, "Integrations"),
+            form::note(
+                theme,
+                "Manage incoming webhooks and view bots or apps connected to this server.",
+            ),
+        ];
+        if let Some(webhooks) = &page.webhooks {
+            parts.push(self.webhooks_group(core, page, webhooks, screen));
+        }
+        if let Some(integrations) = &page.integrations {
+            let mut rows = column![].spacing(8).width(Length::Fill);
+            if integrations.is_empty() {
+                rows = rows.push(form::note(theme, "No apps or bots connected."));
+            }
+            for item in integrations {
+                let surface = theme.raised;
+                let mut detail = item.kind.clone();
+                if let Some(account) = &item.account_name {
+                    detail.push_str(" · ");
+                    detail.push_str(account);
+                }
+                if !item.enabled {
+                    detail.push_str(" · Disabled");
+                }
+                rows = rows.push(
+                    container(
+                        column![
+                            text(&item.name).size(14).font(BOLD).color(theme.text),
+                            text(detail).size(12).color(theme.muted),
+                        ]
+                        .spacing(2),
+                    )
+                    .padding([10, 12])
+                    .width(Length::Fill)
+                    .style(move |_| rounded(surface, 8)),
+                );
+            }
+            parts.push(form::group([
+                form::heading(theme, "BOTS AND APPS"),
+                rows.into(),
+            ]));
+        }
+        form::page(parts)
+    }
+
+    fn webhooks_group(
+        self,
+        core: &'a ServerSettings,
+        page: &'a IntegrationsPage,
+        webhooks: &'a [yapfast_core::chat::ServerWebhook],
         screen: &'a Screen,
     ) -> Element<'a, Message> {
         let theme = self.cx.look.theme;
@@ -87,105 +145,62 @@ impl<'a> View<'a> {
         .spacing(8)
         .align_y(Alignment::Center);
 
-        let mut webhook_rows = column![].spacing(8).width(Length::Fill);
-        if page.webhooks.is_empty() {
-            webhook_rows = webhook_rows.push(form::note(theme, "No webhooks in this server yet."));
-        } else {
-            for hook in &page.webhooks {
-                let surface = theme.raised;
-                let mut buttons: Vec<Element<'a, Message>> = Vec::new();
-                if let Some(token) = &hook.token {
-                    let url = format!("https://discord.com/api/webhooks/{}/{token}", hook.id);
-                    buttons.push(
-                        action(
-                            theme,
-                            "Copy URL",
-                            Kind::Plain,
-                            Some(message(Event::Copy(url))),
-                        )
-                        .into(),
-                    );
-                }
+        let mut rows = column![].spacing(8).width(Length::Fill);
+        if webhooks.is_empty() {
+            rows = rows.push(form::note(theme, "No webhooks in this server yet."));
+        }
+        for hook in webhooks {
+            let surface = theme.raised;
+            let mut buttons: Vec<Element<'a, Message>> = Vec::new();
+            if let Some(token) = hook.token.as_deref().filter(|token| !token.is_empty()) {
+                let url = format!("https://discord.com/api/webhooks/{}/{token}", hook.id);
                 buttons.push(
                     action(
                         theme,
-                        "Delete",
-                        Kind::Danger,
-                        ready.then(|| extra(ServerExtraInput::DeleteWebhook(hook.id.clone()))),
+                        "Copy Webhook URL",
+                        Kind::Plain,
+                        Some(message(Event::Copy(url))),
                     )
                     .into(),
                 );
-                let subtitle = format!(
-                    "{} · {}",
-                    webhook_kind_label(hook.kind),
-                    channel_name(hook.channel_id.as_deref())
-                );
-                webhook_rows = webhook_rows.push(
-                    container(
-                        row![
-                            column![
-                                text(&hook.name).size(14).font(BOLD).color(theme.text),
-                                text(subtitle).size(12).color(theme.muted),
-                            ]
-                            .spacing(2)
-                            .width(Length::Fill),
-                            form::buttons(buttons),
-                        ]
-                        .spacing(12)
-                        .align_y(Alignment::Center),
-                    )
-                    .padding([10, 12])
-                    .width(Length::Fill)
-                    .style(move |_| rounded(surface, 8)),
-                );
             }
-        }
-
-        let mut integration_rows = column![].spacing(8).width(Length::Fill);
-        if page.integrations.is_empty() {
-            integration_rows =
-                integration_rows.push(form::note(theme, "No apps or bots connected."));
-        } else {
-            for item in &page.integrations {
-                let surface = theme.raised;
-                let mut detail = item.kind.clone();
-                if let Some(account) = &item.account_name {
-                    detail.push_str(" · ");
-                    detail.push_str(account);
-                }
-                if !item.enabled {
-                    detail.push_str(" · Disabled");
-                }
-                integration_rows = integration_rows.push(
-                    container(
+            buttons.push(
+                action(
+                    theme,
+                    "Delete Webhook",
+                    Kind::Danger,
+                    ready.then(|| extra(ServerExtraInput::DeleteWebhook(hook.id.clone()))),
+                )
+                .into(),
+            );
+            let subtitle = format!(
+                "{} · {}",
+                webhook_kind_label(hook.kind),
+                channel_name(hook.channel_id.as_deref())
+            );
+            rows = rows.push(
+                container(
+                    row![
                         column![
-                            text(&item.name).size(14).font(BOLD).color(theme.text),
-                            text(detail).size(12).color(theme.muted),
+                            text(&hook.name).size(14).font(BOLD).color(theme.text),
+                            text(subtitle).size(12).color(theme.muted),
                         ]
-                        .spacing(2),
-                    )
-                    .padding([10, 12])
-                    .width(Length::Fill)
-                    .style(move |_| rounded(surface, 8)),
-                );
-            }
+                        .spacing(2)
+                        .width(Length::Fill),
+                        form::buttons(buttons),
+                    ]
+                    .spacing(12)
+                    .align_y(Alignment::Center),
+                )
+                .padding([10, 12])
+                .width(Length::Fill)
+                .style(move |_| rounded(surface, 8)),
+            );
         }
-
-        form::page([
-            form::title(theme, "Integrations"),
-            form::note(
-                theme,
-                "Manage incoming webhooks and view bots or apps connected to this server.",
-            ),
-            form::group([
-                form::heading(theme, "WEBHOOKS"),
-                create_row.into(),
-                webhook_rows.into(),
-            ]),
-            form::group([
-                form::heading(theme, "BOTS AND APPS"),
-                integration_rows.into(),
-            ]),
+        form::group([
+            form::heading(theme, "WEBHOOKS"),
+            create_row.into(),
+            rows.into(),
         ])
     }
 
@@ -202,9 +217,37 @@ impl<'a> View<'a> {
                 meta.push_str(" · Created by ");
                 meta.push_str(&template.creator_name);
             }
+            let mut buttons: Vec<Element<'a, Message>> = vec![
+                action(
+                    theme,
+                    "Copy Link",
+                    Kind::Primary,
+                    Some(message(Event::Copy(link.clone()))),
+                )
+                .into(),
+            ];
+            // Discord's client offers Sync only while the template is
+            // behind the server.
             if template.is_dirty {
-                meta.push_str(" · Unsynced changes");
+                buttons.push(
+                    action(
+                        theme,
+                        "Sync Template",
+                        Kind::Plain,
+                        ready.then(|| extra(ServerExtraInput::SyncTemplate)),
+                    )
+                    .into(),
+                );
             }
+            buttons.push(
+                action(
+                    theme,
+                    "Delete Template",
+                    Kind::Danger,
+                    ready.then(|| extra(ServerExtraInput::DeleteTemplate)),
+                )
+                .into(),
+            );
             let card = container(
                 column![
                     text(&template.name).size(16).font(BOLD).color(theme.text),
@@ -217,30 +260,20 @@ impl<'a> View<'a> {
                             .into()
                     },
                     text(meta).size(12).color(theme.muted),
-                    text(link.clone()).size(13).font(MEDIUM).color(theme.accent),
-                    form::buttons(vec![
-                        action(
-                            theme,
-                            "Copy Link",
-                            Kind::Primary,
-                            Some(message(Event::Copy(link))),
+                    text(link).size(13).font(MEDIUM).color(theme.accent),
+                    if template.is_dirty {
+                        Element::from(
+                            text(
+                                "* You have unsynced changes. Update the channels, roles and \
+                                 permissions in your template by syncing.",
+                            )
+                            .size(12)
+                            .color(theme.secondary),
                         )
-                        .into(),
-                        action(
-                            theme,
-                            "Sync Template",
-                            Kind::Plain,
-                            ready.then(|| extra(ServerExtraInput::SyncTemplate)),
-                        )
-                        .into(),
-                        action(
-                            theme,
-                            "Delete Template",
-                            Kind::Danger,
-                            ready.then(|| extra(ServerExtraInput::DeleteTemplate)),
-                        )
-                        .into(),
-                    ]),
+                    } else {
+                        Element::from(Space::new().height(0))
+                    },
+                    form::buttons(buttons),
                 ]
                 .spacing(8),
             )
@@ -254,7 +287,7 @@ impl<'a> View<'a> {
                     theme,
                     "Share a reusable blueprint of your server's channels, roles, and permissions.",
                 ),
-                card.into(),
+                form::group([form::heading(theme, "TEMPLATE LINK"), card.into()]),
             ]);
         }
 
@@ -266,16 +299,21 @@ impl<'a> View<'a> {
             ),
             form::group([
                 form::heading(theme, "TEMPLATE TITLE"),
-                form::entry(theme, "template-name", "e.g. Gaming Community", &page.new_name)
-                    .on_input_maybe(ready.then_some(|t| extra(ServerExtraInput::TemplateName(t))))
-                    .into(),
+                form::entry(
+                    theme,
+                    "template-name",
+                    "Who is this server for? E.g. School Club, Artists' Community",
+                    &page.new_name,
+                )
+                .on_input_maybe(ready.then_some(|t| extra(ServerExtraInput::TemplateName(t))))
+                .into(),
             ]),
             form::group([
                 form::heading(theme, "TEMPLATE DESCRIPTION"),
                 form::entry(
                     theme,
                     "template-desc",
-                    "Optional description",
+                    "What can people do in this server?",
                     &page.new_description,
                 )
                 .on_input_maybe(
@@ -287,9 +325,66 @@ impl<'a> View<'a> {
                 theme,
                 "Generate Template",
                 Kind::Primary,
-                ready.then(|| extra(ServerExtraInput::CreateTemplate)),
+                page.ready()
+                    .then(|| extra(ServerExtraInput::CreateTemplate)),
             )
             .into(),
         ])
+    }
+
+    /// The question Discord's client asks before deleting a webhook or the
+    /// template.
+    pub(super) fn extras_dialog(self, core: &'a ServerSettings) -> Option<Element<'a, Message>> {
+        let (title, body, confirm) = match core.page.as_ref()? {
+            yapfast_core::application::SettingsPage::Integrations(page) => {
+                let name = &page.webhook(page.confirm.as_deref()?)?.name;
+                (
+                    format!("Delete {name}"),
+                    format!(
+                        "Are you sure you want to delete the {name} webhook? This action \
+                         cannot be undone."
+                    ),
+                    "Delete",
+                )
+            }
+            yapfast_core::application::SettingsPage::Template(page) if page.confirm => (
+                "Delete Template".to_owned(),
+                "Are you sure you want to delete your template? This will prevent anyone \
+                 with the link from using it."
+                    .to_owned(),
+                "Delete Template",
+            ),
+            _ => return None,
+        };
+        let theme = self.cx.look.theme;
+        let body = column![
+            text(title).size(20).font(BOLD).color(theme.text),
+            text(body).size(15).color(theme.secondary),
+            row![
+                Space::new().width(Length::Fill),
+                action(
+                    theme,
+                    "Cancel",
+                    Kind::Ghost,
+                    Some(extra(ServerExtraInput::Cancel)),
+                ),
+                action(
+                    theme,
+                    confirm,
+                    Kind::Danger,
+                    Some(extra(ServerExtraInput::ConfirmDelete)),
+                ),
+            ]
+            .spacing(8),
+        ]
+        .spacing(12)
+        .padding(16);
+        Some(crate::theme_art::panel_dialog(
+            self.cx,
+            body,
+            CONFIRM_DIALOG,
+            None,
+            extra(ServerExtraInput::Cancel),
+        ))
     }
 }

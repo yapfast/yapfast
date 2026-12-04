@@ -910,16 +910,21 @@ fn manage_members_lists_adds_and_removes_members() {
     ));
 }
 
+/// The one Server Settings action an effect list holds.
+fn extra_action(effects: &[Effect]) -> Option<&crate::chat::ServerSettingsExtraAction> {
+    match effects {
+        [
+            Effect::Backend(Command::Discord(DiscordCommand::ServerSettingsExtra {
+                action, ..
+            })),
+        ] => Some(action),
+        _ => None,
+    }
+}
+
 #[test]
-fn remaining_server_settings_pages_load_and_dispatch_changes() {
-    use crate::chat::{
-        ServerSettingsExtraAction, ServerSettingsExtraOutcome, ServerTemplate, ServerWebhook,
-    };
-
-    let mut app = managing();
-    app.state.discord_online = true;
-
-    // Manage Webhooks alone exposes Integrations.
+fn integrations_asks_only_for_what_this_account_may_see() {
+    // Manage Webhooks alone: Integrations, with the webhooks only.
     let mut hooks_only = discord_server();
     change_server(&mut hooks_only, |server| {
         server.put_role(&serde_json::json!({
@@ -933,98 +938,189 @@ fn remaining_server_settings_pages_load_and_dispatch_changes() {
         hooks_only.settings_sections("discord:10"),
         [SettingsSection::Integrations]
     );
-
-    // Open server settings and switch to Integrations.
-    app.dispatch(Action::OpenServerSettings("discord:10".into()));
-    let effects = app.dispatch(Action::ServerSettingsSection(SettingsSection::Integrations));
+    hooks_only.state.discord_online = true;
     assert!(matches!(
-        effects.as_slice(),
+        hooks_only
+            .dispatch(Action::OpenServerSettings("discord:10".into()))
+            .as_slice(),
         [Effect::Backend(Command::Discord(
-            DiscordCommand::ServerSettings {
-                section: SettingsSection::Integrations,
+            DiscordCommand::ServerIntegrations {
+                webhooks: true,
+                integrations: false,
                 ..
             }
         ))]
     ));
+
+    // Manage Server alone: the bots and apps only.
+    let mut app = managing();
+    app.state.discord_online = true;
+    app.dispatch(Action::OpenServerSettings("discord:10".into()));
+    assert!(matches!(
+        app.dispatch(Action::ServerSettingsSection(SettingsSection::Integrations))
+            .as_slice(),
+        [Effect::Backend(Command::Discord(
+            DiscordCommand::ServerIntegrations {
+                webhooks: false,
+                integrations: true,
+                ..
+            }
+        ))]
+    ));
+}
+
+#[test]
+fn integrations_makes_webhooks_and_asks_before_deleting_one() {
+    use crate::chat::{ServerSettingsExtraAction, ServerSettingsExtraOutcome, ServerWebhook};
+
+    let mut app = managing();
+    app.state.discord_online = true;
+    app.dispatch(Action::OpenServerSettings("discord:10".into()));
+    app.dispatch(Action::ServerSettingsSection(SettingsSection::Integrations));
+    let hook = ServerWebhook {
+        id: "wh1".into(),
+        kind: 1,
+        channel_id: Some("100".into()),
+        name: "Deploy Bot".into(),
+        token: Some("tok".into()),
+    };
     app.apply(Event::ServerSettingsLoaded {
         server: "discord:10".into(),
         section: SettingsSection::Integrations,
         result: Ok(ServerSettingsPage::Integrations {
-            webhooks: vec![],
-            integrations: vec![],
+            webhooks: Some(vec![hook.clone()]),
+            integrations: None,
         }),
     });
-    app.dispatch(Action::ServerExtra(ServerExtraInput::WebhookName(
-        "Deploy Bot".into(),
-    )));
+
+    // No name typed: Discord's client names it itself.
     let effects = app.dispatch(Action::ServerExtra(ServerExtraInput::CreateWebhook));
     assert!(matches!(
-        effects.as_slice(),
-        [Effect::Backend(Command::Discord(
-            DiscordCommand::ServerSettingsExtra { action, .. }
-        ))] if matches!(
-            action.as_ref(),
-            ServerSettingsExtraAction::CreateWebhook { name, .. } if name == "Deploy Bot"
-        )
+        extra_action(&effects),
+        Some(ServerSettingsExtraAction::CreateWebhook { name, .. }) if name == "Captain Hook"
     ));
     app.apply(Event::ServerSettingsExtraDone {
         server: "discord:10".into(),
         result: Ok(ServerSettingsExtraOutcome::WebhookCreated(ServerWebhook {
-            id: "wh1".into(),
-            kind: 1,
-            channel_id: Some("100".into()),
-            name: "Deploy Bot".into(),
-            token: Some("tok".into()),
+            id: "wh2".into(),
+            name: "Captain Hook".into(),
+            ..hook
         })),
+    });
+
+    // Delete asks first; Cancel keeps it, Delete in the question sends.
+    let effects = app.dispatch(Action::ServerExtra(ServerExtraInput::DeleteWebhook(
+        "wh1".into(),
+    )));
+    assert!(effects.is_empty());
+    app.dispatch(Action::ServerExtra(ServerExtraInput::Cancel));
+    assert!(
+        app.dispatch(Action::ServerExtra(ServerExtraInput::ConfirmDelete))
+            .is_empty()
+    );
+    app.dispatch(Action::ServerExtra(ServerExtraInput::DeleteWebhook(
+        "wh1".into(),
+    )));
+    let effects = app.dispatch(Action::ServerExtra(ServerExtraInput::ConfirmDelete));
+    assert!(matches!(
+        extra_action(&effects),
+        Some(ServerSettingsExtraAction::DeleteWebhook { id }) if id == "wh1"
+    ));
+    app.apply(Event::ServerSettingsExtraDone {
+        server: "discord:10".into(),
+        result: Ok(ServerSettingsExtraOutcome::WebhookDeleted("wh1".into())),
     });
     let Some(SettingsPage::Integrations(page)) = &app.state.server_settings.as_ref().unwrap().page
     else {
-        panic!("expected Integrations page");
+        panic!("expected Integrations");
     };
-    assert_eq!(page.webhooks.len(), 1);
-    assert!(page.new_name.is_empty());
+    let left: Vec<_> = page
+        .webhooks
+        .iter()
+        .flatten()
+        .map(|w| w.id.as_str())
+        .collect();
+    assert_eq!(left, ["wh2"]);
+    assert!(page.confirm.is_none());
+}
 
-    // Switch to Server Template and create + sync + delete.
+#[test]
+fn server_template_makes_syncs_and_asks_before_deleting() {
+    use crate::chat::{ServerSettingsExtraAction, ServerSettingsExtraOutcome, ServerTemplate};
+
+    let mut app = managing();
+    app.state.discord_online = true;
+    app.dispatch(Action::OpenServerSettings("discord:10".into()));
     app.dispatch(Action::ServerSettingsSection(SettingsSection::Template));
     app.apply(Event::ServerSettingsLoaded {
         server: "discord:10".into(),
         section: SettingsSection::Template,
         result: Ok(ServerSettingsPage::Template(None)),
     });
+
+    // A title takes 2 characters, as in Discord's client.
+    app.dispatch(Action::ServerExtra(ServerExtraInput::TemplateName(
+        "S".into(),
+    )));
+    assert!(
+        app.dispatch(Action::ServerExtra(ServerExtraInput::CreateTemplate))
+            .is_empty()
+    );
     app.dispatch(Action::ServerExtra(ServerExtraInput::TemplateName(
         "Starter".into(),
     )));
     let effects = app.dispatch(Action::ServerExtra(ServerExtraInput::CreateTemplate));
     assert!(matches!(
-        effects.as_slice(),
-        [Effect::Backend(Command::Discord(
-            DiscordCommand::ServerSettingsExtra { action, .. }
-        ))] if matches!(
-            action.as_ref(),
-            ServerSettingsExtraAction::CreateTemplate { name, .. } if name == "Starter"
-        )
+        extra_action(&effects),
+        Some(ServerSettingsExtraAction::CreateTemplate { name, .. }) if name == "Starter"
     ));
+    let template = ServerTemplate {
+        code: "tpl123".into(),
+        name: "Starter".into(),
+        description: String::new(),
+        usage_count: 0,
+        creator_name: "Alice".into(),
+        is_dirty: false,
+    };
+    app.apply(Event::ServerSettingsExtraDone {
+        server: "discord:10".into(),
+        result: Ok(ServerSettingsExtraOutcome::TemplateChanged(Some(
+            template.clone(),
+        ))),
+    });
+
+    // Sync only while the template is behind the server.
+    assert!(
+        app.dispatch(Action::ServerExtra(ServerExtraInput::SyncTemplate))
+            .is_empty()
+    );
     app.apply(Event::ServerSettingsExtraDone {
         server: "discord:10".into(),
         result: Ok(ServerSettingsExtraOutcome::TemplateChanged(Some(
             ServerTemplate {
-                code: "tpl123".into(),
-                name: "Starter".into(),
-                description: String::new(),
-                usage_count: 0,
-                creator_name: "Alice".into(),
-                is_dirty: false,
+                is_dirty: true,
+                ..template
             },
         ))),
     });
     let effects = app.dispatch(Action::ServerExtra(ServerExtraInput::SyncTemplate));
     assert!(matches!(
-        effects.as_slice(),
-        [Effect::Backend(Command::Discord(
-            DiscordCommand::ServerSettingsExtra { action, .. }
-        ))] if matches!(
-            action.as_ref(),
-            ServerSettingsExtraAction::SyncTemplate { code } if code == "tpl123"
-        )
+        extra_action(&effects),
+        Some(ServerSettingsExtraAction::SyncTemplate { code }) if code == "tpl123"
+    ));
+    app.apply(Event::ServerSettingsExtraDone {
+        server: "discord:10".into(),
+        result: Err("Discord refused the change".into()),
+    });
+
+    // Delete asks first.
+    assert!(
+        app.dispatch(Action::ServerExtra(ServerExtraInput::DeleteTemplate))
+            .is_empty()
+    );
+    let effects = app.dispatch(Action::ServerExtra(ServerExtraInput::ConfirmDelete));
+    assert!(matches!(
+        extra_action(&effects),
+        Some(ServerSettingsExtraAction::DeleteTemplate { code }) if code == "tpl123"
     ));
 }

@@ -3824,6 +3824,14 @@ pub enum DiscordCommand {
     ServerSoundFile {
         path: PathBuf,
     },
+    /// Ask Discord for Integrations: the server's webhooks when `webhooks`,
+    /// its bots and apps when `integrations`;
+    /// [`Event::ServerSettingsLoaded`] follows.
+    ServerIntegrations {
+        server: String,
+        webhooks: bool,
+        integrations: bool,
+    },
     /// What Integrations or Server Template in Server Settings asks of
     /// Discord; [`Event::ServerSettingsExtraDone`] follows.
     ServerSettingsExtra {
@@ -4076,9 +4084,12 @@ pub enum ServerSettingsPage {
         sounds: Vec<ServerSound>,
         settings: GuildSettings,
     },
+    /// Each list is `None` when this account may not see it: webhooks take
+    /// Manage Webhooks, bots and apps Manage Server, as Discord's client
+    /// asks for them.
     Integrations {
-        webhooks: Vec<ServerWebhook>,
-        integrations: Vec<ServerIntegration>,
+        webhooks: Option<Vec<ServerWebhook>>,
+        integrations: Option<Vec<ServerIntegration>>,
     },
     Template(Option<ServerTemplate>),
 }
@@ -4118,23 +4129,11 @@ pub struct ServerTemplate {
 /// What Integrations and Server Template change.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ServerSettingsExtraAction {
-    CreateWebhook {
-        channel_id: String,
-        name: String,
-    },
-    DeleteWebhook {
-        id: String,
-    },
-    CreateTemplate {
-        name: String,
-        description: String,
-    },
-    SyncTemplate {
-        code: String,
-    },
-    DeleteTemplate {
-        code: String,
-    },
+    CreateWebhook { channel_id: String, name: String },
+    DeleteWebhook { id: String },
+    CreateTemplate { name: String, description: String },
+    SyncTemplate { code: String },
+    DeleteTemplate { code: String },
 }
 
 /// Result of a [`ServerSettingsExtraAction`].

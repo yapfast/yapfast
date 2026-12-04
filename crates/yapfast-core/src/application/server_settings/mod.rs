@@ -39,12 +39,12 @@ pub use audit_log::{
 pub use bans::{BANS_BATCH, BANS_PER_PAGE, BanInput, BansPage};
 pub use boost::BoostPage;
 pub use engagement::{AFK_TIMEOUTS, BOOSTED, EngagementPage, SETUP_TIPS, WELCOME, WELCOME_STICKER};
-pub use extras::{IntegrationsPage, ServerExtraInput, TemplatePage};
 pub use expressions::{
     EMOJI_NAME_LIMIT, EmojiInput, EmojiPage, EmojiUpload, ExpressionRules, LEVEL_BOOSTS,
     STICKER_DESCRIPTION_LIMIT, STICKER_NAME_LIMIT, StickerCard, StickerDraft, StickerInput,
     StickersPage, emoji_name,
 };
+pub use extras::{IntegrationsPage, ServerExtraInput, TemplatePage};
 pub use invites::{InviteInput, InvitesPage, PAUSE_HOURS, SecurityDraft};
 pub use members::{MEMBER_PAGE_SIZES, MEMBER_SORTS, MEMBERS_CHUNK, MemberInput, MembersPage};
 pub use ownership::{DeleteAsk, Ownership, OwnershipInput, TransferAsk};
@@ -290,7 +290,7 @@ impl Application {
             nudge: 0,
             ownership: None,
         });
-        load(server, section)
+        self.load_settings(server, section)
     }
 
     /// Goes to another page, unless the draft has changes, which the bar
@@ -322,7 +322,7 @@ impl Application {
         settings.page = None;
         settings.reading = None;
         settings.error = None;
-        load(server, section)
+        self.load_settings(server, section)
     }
 
     /// Closes the settings, unless the draft has changes.
@@ -896,9 +896,9 @@ impl Application {
                 | Page::Invites(_)
                 | Page::Integrations(_)
                 | Page::Safety(_)
-                    | Page::AuditLog(_)
+                | Page::AuditLog(_)
                 | Page::Bans(_)
-                    | Page::Template(_),
+                | Page::Template(_),
             )
             | None => {}
         }
@@ -986,9 +986,9 @@ impl Application {
                 | Page::Members(_)
                 | Page::Roles(_)
                 | Page::Integrations(_)
-                    | Page::AuditLog(_)
+                | Page::AuditLog(_)
                 | Page::Bans(_)
-                    | Page::Template(_),
+                | Page::Template(_),
             )
             | None => {}
         }
@@ -1025,6 +1025,20 @@ impl Application {
             page.follow(name, icon);
         }
         self.follow_emojis()
+    }
+
+    /// Asks Discord for a page. Integrations asks only for what this
+    /// account may see there.
+    fn load_settings(&self, server: String, section: SettingsSection) -> Vec<Effect> {
+        let command = match section {
+            SettingsSection::Integrations => DiscordCommand::ServerIntegrations {
+                webhooks: self.may(&server, Permission::ManageWebhooks),
+                integrations: self.may(&server, Permission::ManageServer),
+                server,
+            },
+            _ => DiscordCommand::ServerSettings { server, section },
+        };
+        vec![Effect::Backend(Command::Discord(command))]
     }
 
     /// The text channels a server's system messages may go to, or its
@@ -1102,11 +1116,4 @@ impl Page {
             _ => return None,
         })
     }
-}
-
-/// Asks Discord for a page.
-fn load(server: String, section: SettingsSection) -> Vec<Effect> {
-    vec![Effect::Backend(Command::Discord(
-        DiscordCommand::ServerSettings { server, section },
-    ))]
 }

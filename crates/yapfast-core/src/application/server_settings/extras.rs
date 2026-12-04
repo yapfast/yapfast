@@ -8,28 +8,42 @@ use crate::chat::{
     ServerWebhook,
 };
 
+/// A webhook's name, as Discord's client caps it.
+pub const WEBHOOK_NAME_LIMIT: usize = 80;
+/// A template's title and description, as Discord's client caps them.
+pub const TEMPLATE_NAME_LIMIT: usize = 100;
+pub const TEMPLATE_DESCRIPTION_LIMIT: usize = 120;
+/// The names Discord's client gives a new webhook when none is typed.
+const WEBHOOK_NAMES: [&str; 2] = ["Spidey Bot", "Captain Hook"];
+
 /// State for Server Settings > Integrations.
 #[derive(Clone, Debug, Default)]
 pub struct IntegrationsPage {
-    pub webhooks: Vec<ServerWebhook>,
-    pub integrations: Vec<ServerIntegration>,
+    /// `None` without Manage Webhooks.
+    pub webhooks: Option<Vec<ServerWebhook>>,
+    /// `None` without Manage Server.
+    pub integrations: Option<Vec<ServerIntegration>>,
     pub new_name: String,
     pub new_channel: Option<String>,
+    /// The webhook Delete asks about, by id.
+    pub confirm: Option<String>,
     pub busy: bool,
 }
 
 impl IntegrationsPage {
     pub(super) fn new(
-        webhooks: Vec<ServerWebhook>,
-        integrations: Vec<ServerIntegration>,
+        webhooks: Option<Vec<ServerWebhook>>,
+        integrations: Option<Vec<ServerIntegration>>,
     ) -> Self {
         Self {
             webhooks,
             integrations,
-            new_name: String::new(),
-            new_channel: None,
-            busy: false,
+            ..Self::default()
         }
+    }
+
+    pub fn webhook(&self, id: &str) -> Option<&ServerWebhook> {
+        self.webhooks.as_ref()?.iter().find(|hook| hook.id == id)
     }
 }
 
@@ -39,6 +53,8 @@ pub struct TemplatePage {
     pub template: Option<ServerTemplate>,
     pub new_name: String,
     pub new_description: String,
+    /// Delete Template's question is open.
+    pub confirm: bool,
     pub busy: bool,
 }
 
@@ -46,10 +62,14 @@ impl TemplatePage {
     pub(super) fn new(template: Option<ServerTemplate>) -> Self {
         Self {
             template,
-            new_name: String::new(),
-            new_description: String::new(),
-            busy: false,
+            ..Self::default()
         }
+    }
+
+    /// Generate Template takes a title of at least 2 characters, as
+    /// Discord's client has it.
+    pub fn ready(&self) -> bool {
+        !self.busy && self.new_name.trim().chars().count() >= 2
     }
 }
 
@@ -60,13 +80,19 @@ pub enum ServerExtraInput {
     WebhookName(String),
     WebhookChannel(String),
     CreateWebhook,
+    /// Delete Webhook on a webhook: asks first, as Discord's client does.
     DeleteWebhook(String),
-    // Template
+    // Server Template
     TemplateName(String),
     TemplateDescription(String),
     CreateTemplate,
     SyncTemplate,
+    /// Delete Template: asks first, as Discord's client does.
     DeleteTemplate,
+    /// Delete in the open question.
+    ConfirmDelete,
+    /// Closes the open question.
+    Cancel,
 }
 
 impl Application {
@@ -90,7 +116,7 @@ impl Application {
         settings.error = None;
         let action = match (&mut settings.page, input) {
             (Some(Page::Integrations(page)), ServerExtraInput::WebhookName(text)) => {
-                page.new_name = text.chars().take(80).collect();
+                page.new_name = text.chars().take(WEBHOOK_NAME_LIMIT).collect();
                 return vec![];
             }
             (Some(Page::Integrations(page)), ServerExtraInput::WebhookChannel(channel)) => {
@@ -98,14 +124,13 @@ impl Application {
                 return vec![];
             }
             (Some(Page::Integrations(page)), ServerExtraInput::CreateWebhook) => {
-                if page.busy {
+                let Some(hooks) = page.webhooks.as_ref().filter(|_| !page.busy) else {
                     return vec![];
-                }
-                let name = page.new_name.trim().to_owned();
-                if name.is_empty() {
-                    settings.error = Some("Enter a webhook name.".to_owned());
-                    return vec![];
-                }
+                };
+                let name = match page.new_name.trim() {
+                    "" => WEBHOOK_NAMES[hooks.len() % WEBHOOK_NAMES.len()].to_owned(),
+                    name => name.to_owned(),
+                };
                 let Some(channel_id) = page.new_channel.clone().or(default_channel) else {
                     settings.error = Some("Choose a text channel for this webhook.".to_owned());
                     return vec![];
@@ -114,50 +139,70 @@ impl Application {
                 ServerSettingsExtraAction::CreateWebhook { channel_id, name }
             }
             (Some(Page::Integrations(page)), ServerExtraInput::DeleteWebhook(id)) => {
-                if page.busy {
-                    return vec![];
+                if !page.busy && page.webhook(&id).is_some() {
+                    page.confirm = Some(id);
                 }
+                return vec![];
+            }
+            (Some(Page::Integrations(page)), ServerExtraInput::Cancel) => {
+                page.confirm = None;
+                return vec![];
+            }
+            (Some(Page::Integrations(page)), ServerExtraInput::ConfirmDelete) => {
+                let Some(id) = page.confirm.take().filter(|_| !page.busy) else {
+                    return vec![];
+                };
                 page.busy = true;
                 ServerSettingsExtraAction::DeleteWebhook { id }
             }
             (Some(Page::Template(page)), ServerExtraInput::TemplateName(text)) => {
-                page.new_name = text.chars().take(100).collect();
+                page.new_name = text.chars().take(TEMPLATE_NAME_LIMIT).collect();
                 return vec![];
             }
             (Some(Page::Template(page)), ServerExtraInput::TemplateDescription(text)) => {
-                page.new_description = text.chars().take(120).collect();
+                page.new_description = text.chars().take(TEMPLATE_DESCRIPTION_LIMIT).collect();
                 return vec![];
             }
             (Some(Page::Template(page)), ServerExtraInput::CreateTemplate) => {
-                if page.busy {
-                    return vec![];
-                }
-                let name = page.new_name.trim().to_owned();
-                if name.is_empty() {
-                    settings.error = Some("Enter a template title.".to_owned());
+                if page.template.is_some() || !page.ready() {
                     return vec![];
                 }
                 page.busy = true;
                 ServerSettingsExtraAction::CreateTemplate {
-                    name,
+                    name: page.new_name.trim().to_owned(),
                     description: page.new_description.trim().to_owned(),
                 }
             }
             (Some(Page::Template(page)), ServerExtraInput::SyncTemplate) => {
-                if page.busy {
-                    return vec![];
-                }
-                let Some(code) = page.template.as_ref().map(|t| t.code.clone()) else {
+                // Discord's client offers Sync only while the template is
+                // behind the server.
+                let Some(code) = page
+                    .template
+                    .as_ref()
+                    .filter(|template| template.is_dirty && !page.busy)
+                    .map(|template| template.code.clone())
+                else {
                     return vec![];
                 };
                 page.busy = true;
                 ServerSettingsExtraAction::SyncTemplate { code }
             }
             (Some(Page::Template(page)), ServerExtraInput::DeleteTemplate) => {
-                if page.busy {
-                    return vec![];
-                }
-                let Some(code) = page.template.as_ref().map(|t| t.code.clone()) else {
+                page.confirm = page.template.is_some() && !page.busy;
+                return vec![];
+            }
+            (Some(Page::Template(page)), ServerExtraInput::Cancel) => {
+                page.confirm = false;
+                return vec![];
+            }
+            (Some(Page::Template(page)), ServerExtraInput::ConfirmDelete) => {
+                let confirmed = std::mem::take(&mut page.confirm);
+                let Some(code) = page
+                    .template
+                    .as_ref()
+                    .filter(|_| confirmed && !page.busy)
+                    .map(|template| template.code.clone())
+                else {
                     return vec![];
                 };
                 page.busy = true;
@@ -191,11 +236,15 @@ impl Application {
                 page.busy = false;
                 match result {
                     Ok(ServerSettingsExtraOutcome::WebhookCreated(webhook)) => {
-                        page.webhooks.push(webhook);
+                        if let Some(hooks) = page.webhooks.as_mut() {
+                            hooks.push(webhook);
+                        }
                         page.new_name.clear();
                     }
                     Ok(ServerSettingsExtraOutcome::WebhookDeleted(id)) => {
-                        page.webhooks.retain(|w| w.id != id);
+                        if let Some(hooks) = page.webhooks.as_mut() {
+                            hooks.retain(|w| w.id != id);
+                        }
                     }
                     Err(error) => settings.error = Some(error),
                     _ => {}

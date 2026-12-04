@@ -188,25 +188,16 @@ pub(super) fn command(
                         .bans(&guild, None)
                         .await
                         .map(|bans| ServerSettingsPage::Bans(bans.into_iter().map(ban).collect())),
+                    // Its own command asks for it, by what this account
+                    // may see.
                     SettingsSection::Integrations => {
-                        let (webhooks, integrations) = tokio::join!(
-                            discord.guild_webhooks(&guild),
-                            discord.guild_integrations(&guild),
-                        );
-                        // Users with Manage Webhooks but not Manage Server may get 403 on
-                        // integrations; keep webhooks working cleanly in that case.
-                        webhooks.map(|webhooks| ServerSettingsPage::Integrations {
-                            webhooks: webhooks.into_iter().map(webhook).collect(),
-                            integrations: integrations
-                                .unwrap_or_default()
-                                .into_iter()
-                                .map(integration)
-                                .collect(),
+                        integrations(&discord, &guild, true, true).await
+                    }
+                    SettingsSection::Template => {
+                        discord.guild_templates(&guild).await.map(|list| {
+                            ServerSettingsPage::Template(list.into_iter().next().map(template))
                         })
                     }
-                    SettingsSection::Template => discord.guild_templates(&guild).await.map(|list| {
-                        ServerSettingsPage::Template(list.into_iter().next().map(template))
-                    }),
                 };
                 let result = result.map_err(|error| {
                     tracing::warn!(
@@ -309,6 +300,39 @@ pub(super) fn command(
             };
             let (discord, guild) = (discord.clone(), guild.to_owned());
             tokio::spawn(async move { bans(&discord, &guild, server, action, &events).await });
+        }
+        DiscordCommand::ServerIntegrations {
+            server,
+            webhooks,
+            integrations: bots,
+        } => {
+            let section = SettingsSection::Integrations;
+            let (Ok(discord), Some(guild)) = (discord, discord::parse_server(&server)) else {
+                let why = discord.err().unwrap_or(NOT_DISCORD);
+                let _ = events.send(Event::ServerSettingsLoaded {
+                    server,
+                    section,
+                    result: Err(why.into()),
+                });
+                return None;
+            };
+            let (discord, guild) = (discord.clone(), guild.to_owned());
+            tokio::spawn(async move {
+                let result = integrations(&discord, &guild, webhooks, bots)
+                    .await
+                    .map_err(|error| {
+                        tracing::warn!(
+                            error = format!("{error:#}"),
+                            "could not fetch server settings"
+                        );
+                        format!("Discord didn't send the server's settings: {error}")
+                    });
+                let _ = events.send(Event::ServerSettingsLoaded {
+                    server,
+                    section,
+                    result,
+                });
+            });
         }
         DiscordCommand::ServerSettingsExtra { server, action } => {
             let (Ok(discord), Some(guild)) = (discord, discord::parse_server(&server)) else {
@@ -514,6 +538,34 @@ fn profile_body(change: &ServerSettingsChange) -> Value {
         body.insert("icon".into(), picture(icon));
     }
     Value::Object(body)
+}
+
+/// Integrations: the webhooks and the bots and apps, each only when asked
+/// for, as Discord's client fetches each with its own permission.
+async fn integrations(
+    discord: &Discord,
+    guild: &str,
+    webhooks: bool,
+    bots: bool,
+) -> anyhow::Result<ServerSettingsPage> {
+    let (hooks, apps) = tokio::join!(
+        async {
+            match webhooks {
+                true => discord.guild_webhooks(guild).await.map(Some),
+                false => Ok(None),
+            }
+        },
+        async {
+            match bots {
+                true => discord.guild_integrations(guild).await.map(Some),
+                false => Ok(None),
+            }
+        },
+    );
+    Ok(ServerSettingsPage::Integrations {
+        webhooks: hooks?.map(|list| list.into_iter().map(webhook).collect()),
+        integrations: apps?.map(|list| list.into_iter().map(integration).collect()),
+    })
 }
 
 async fn extra(
