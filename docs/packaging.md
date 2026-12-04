@@ -263,8 +263,8 @@ About's "Install updates automatically" switch stays greyed out and off.
   until then.
 - **Windows' installer**, when `unins000.exe` is beside the program (the
   installer wrote it) and the folder can be written to. The release's
-  `Yapfast-VERSION-windows-x64-setup.exe` is downloaded to
-  `%TEMP%\yapfast-update` and checked the same way. Yapfast quits, and a
+  `Yapfast-VERSION-windows-x64-setup.exe` is downloaded to a unique
+  temporary file in `%TEMP%\yapfast-update` and checked the same way. Yapfast quits, and a
   hidden `cmd` runs the installer with `/SILENT /SUPPRESSMSGBOXES /NORESTART
   /CLOSEAPPLICATIONS`, waits for it, starts Yapfast again and deletes the
   installer; the installer's log stays beside it. A silent run of the
@@ -280,7 +280,9 @@ without `SHA256SUMS.txt` or its signature, and a folder that can't be written
 to. Any failure (no network, a signature or sum that doesn't match, a failed
 start-up check) is shown on the page with the old Yapfast still running and
 the downloaded file removed. Cancel stops the current download and cleans up
-its temporary file. An immediate retry uses its own file.
+its temporary file. An immediate retry uses its own file. A file left by an
+attempt that died (a crash, a power cut) is removed by a later update once it
+is an hour old.
 Before anything is downloaded, `src/update/signature.rs` checks the sums'
 signature, so a release someone changed on GitHub isn't installed; the sums
 then catch a broken or cut-off download.

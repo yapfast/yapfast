@@ -68,7 +68,8 @@ impl Target {
         }
     }
 
-    /// A file owned by this attempt, on the same filesystem as the AppImage.
+    /// A file owned by this attempt: beside the AppImage, so the rename stays
+    /// on one filesystem, or in the temporary folder for the installer.
     fn staging(&self) -> std::io::Result<tempfile::TempPath> {
         let folder = self.staging_dir();
         std::fs::create_dir_all(&folder)?;
@@ -76,11 +77,42 @@ impl Target {
             Target::AppImage { .. } => ".part",
             Target::Installer { .. } => ".exe",
         };
+        remove_stale_staging(&folder, suffix);
         tempfile::Builder::new()
-            .prefix(".yapfast-download-")
+            .prefix(STAGING_PREFIX)
             .suffix(suffix)
             .tempfile_in(&folder)
             .map(tempfile::NamedTempFile::into_temp_path)
+    }
+}
+
+/// How a download's file is named until it is checked, after a random part.
+const STAGING_PREFIX: &str = ".yapfast-download-";
+
+/// Removes the files attempts that died (a crash, a power cut) left in
+/// `folder`, as each attempt's file has a name of its own and none is reused.
+/// A download still going writes to its file all the time, so one untouched
+/// for an hour is no attempt's any more.
+fn remove_stale_staging(folder: &Path, suffix: &str) {
+    const STALE: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !(name.starts_with(STAGING_PREFIX) && name.ends_with(suffix)) {
+            continue;
+        }
+        let stale = entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age > STALE);
+        if stale {
+            let _ = std::fs::remove_file(entry.path());
+        }
     }
 }
 
@@ -564,6 +596,34 @@ mod tests {
     }
 
     #[test]
+    fn a_new_update_removes_only_files_left_long_ago() {
+        let folder = tempfile::tempdir().unwrap();
+        let target = Target::AppImage {
+            asset: asset("Yapfast.AppImage"),
+            current: folder.path().join("current.AppImage"),
+        };
+        let left = folder.path().join(format!("{STAGING_PREFIX}crashed.part"));
+        let going = folder.path().join(format!("{STAGING_PREFIX}going.part"));
+        let other = folder.path().join("notes.part");
+        for path in [&left, &going, &other] {
+            std::fs::write(path, b"x").unwrap();
+        }
+        let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 60 * 60);
+        for path in [&left, &other] {
+            std::fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(long_ago)
+                .unwrap();
+        }
+        let _new = target.staging().unwrap();
+        assert!(!left.exists());
+        assert!(going.exists());
+        assert!(other.exists());
+    }
+
+    #[test]
     fn a_cancelled_update_cannot_begin_installing() {
         let progress = Progress::default();
         assert!(progress.stage(Stage::Downloading).is_ok());
@@ -591,7 +651,7 @@ mod tests {
             .filter(|file| {
                 file.file_name()
                     .to_string_lossy()
-                    .starts_with(".yapfast-download-")
+                    .starts_with(STAGING_PREFIX)
                     && file
                         .path()
                         .extension()
