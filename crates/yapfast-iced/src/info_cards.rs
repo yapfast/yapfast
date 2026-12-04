@@ -298,7 +298,7 @@ impl<'a> View<'a> {
         let size = Size::new(side, side);
         let picture: Element<'a, Message> = match expression {
             Expression::Emoji(Target::Unicode(emoji)) => {
-                match emojis::get(emoji).map(emojis::Emoji::as_str) {
+                match yapfast_core::emoji::unicode_glyph(emoji) {
                     Some(key) if let Some(picture) = self.cx.emoji_picture(key, side as u32) => {
                         crate::widgets::Pic::square(picture, side).into()
                     }

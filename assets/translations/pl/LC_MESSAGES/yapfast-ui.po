@@ -1797,7 +1797,7 @@ msgstr "Tylko kolory, czcionki, kształty i odstępy: bez animacji tematycznej, 
 msgid "Complete"
 msgstr "Kompletny"
 
-#: crates/yapfast-iced/src/mfa.rs
+#: crates/yapfast-iced/src/mfa.rs crates/yapfast-iced/src/person_menu.rs
 msgid "Confirm"
 msgstr "Potwierdzenie"
 
@@ -3939,6 +3939,10 @@ msgstr ""
 msgid "Make a theme of your own"
 msgstr "Zrób sobie własny temat"
 
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Make Group Owner"
+msgstr ""
+
 #: crates/yapfast-iced/src/profile/editor/card.rs
 msgid "Make unique profiles for each server"
 msgstr "Stwórz unikalne profile dla każdego serwera"
@@ -5399,6 +5403,14 @@ msgstr "Członkowie pruni"
 msgid "Push to talk"
 msgstr "Wciśnij do rozmowy"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Push to talk activate"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Push to talk deactivate"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Push to talk is on, but no keybind is set, so your microphone sends nothing."
 msgstr "Wciskaj, żeby mówić jest włączone, ale nie ma przyczepy klucza, więc mikrofon nie wysyła nic."
@@ -5586,6 +5598,10 @@ msgstr "Usunięcie z listy kanałów"
 #: crates/yapfast-iced/src/call/popups/soundboard.rs crates/yapfast-iced/src/message/attachments.rs crates/yapfast-iced/src/picker/gifs.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Remove from Favorites"
 msgstr "Usuń z ulubionych"
+
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Remove From Group"
+msgstr ""
 
 #: crates/yapfast-iced/src/call/popout.rs
 msgid "Remove From Top"
@@ -7343,9 +7359,17 @@ msgstr ""
 msgid "Toon"
 msgstr ""
 
+#: crates/yapfast-iced/src/person_menu.rs
+msgid "Transfer Group Ownership"
+msgstr ""
+
 #: crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/server_settings/ownership.rs
 msgid "Transfer Ownership"
 msgstr "Przenoszenie własności"
+
+#: crates/yapfast-iced/src/person_menu.rs
+msgid "Transfer ownership of this group to {}?"
+msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/ownership.rs
 msgid "Transferring..."

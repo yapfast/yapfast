@@ -1797,7 +1797,7 @@ msgstr "Только цвета, шрифты, формы и отступы. А�
 msgid "Complete"
 msgstr "Завершить"
 
-#: crates/yapfast-iced/src/mfa.rs
+#: crates/yapfast-iced/src/mfa.rs crates/yapfast-iced/src/person_menu.rs
 msgid "Confirm"
 msgstr "Подтвердить"
 
@@ -3939,6 +3939,10 @@ msgstr ""
 msgid "Make a theme of your own"
 msgstr "Создайте свою тему"
 
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Make Group Owner"
+msgstr ""
+
 #: crates/yapfast-iced/src/profile/editor/card.rs
 msgid "Make unique profiles for each server"
 msgstr "Настройте отдельный профиль для каждого сервера"
@@ -5399,6 +5403,14 @@ msgstr "Удаление неактивных участников"
 msgid "Push to talk"
 msgstr "Режим рации"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Push to talk activate"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Push to talk deactivate"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Push to talk is on, but no keybind is set, so your microphone sends nothing."
 msgstr "Режим рации включён. Назначьте клавишу, чтобы передавать звук."
@@ -5586,6 +5598,10 @@ msgstr "Убрать из списка каналов"
 #: crates/yapfast-iced/src/call/popups/soundboard.rs crates/yapfast-iced/src/message/attachments.rs crates/yapfast-iced/src/picker/gifs.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Remove from Favorites"
 msgstr "Удалить из избранного"
+
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Remove From Group"
+msgstr ""
 
 #: crates/yapfast-iced/src/call/popout.rs
 msgid "Remove From Top"
@@ -7343,9 +7359,17 @@ msgstr ""
 msgid "Toon"
 msgstr ""
 
+#: crates/yapfast-iced/src/person_menu.rs
+msgid "Transfer Group Ownership"
+msgstr ""
+
 #: crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/server_settings/ownership.rs
 msgid "Transfer Ownership"
 msgstr "Передать права владельца"
+
+#: crates/yapfast-iced/src/person_menu.rs
+msgid "Transfer ownership of this group to {}?"
+msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/ownership.rs
 msgid "Transferring..."

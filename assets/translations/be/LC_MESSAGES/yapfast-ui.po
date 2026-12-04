@@ -1797,7 +1797,7 @@ msgstr "Толькі колеры, шрыфты, формы і адлеглас�
 msgid "Complete"
 msgstr "Поўны"
 
-#: crates/yapfast-iced/src/mfa.rs
+#: crates/yapfast-iced/src/mfa.rs crates/yapfast-iced/src/person_menu.rs
 msgid "Confirm"
 msgstr "Пацвердзіць"
 
@@ -3939,6 +3939,10 @@ msgstr ""
 msgid "Make a theme of your own"
 msgstr "Зрабіце сваю тэму"
 
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Make Group Owner"
+msgstr ""
+
 #: crates/yapfast-iced/src/profile/editor/card.rs
 msgid "Make unique profiles for each server"
 msgstr "Стварыць унікальныя профілі для кожнага сервера"
@@ -5399,6 +5403,14 @@ msgstr "Члены палоны"
 msgid "Push to talk"
 msgstr "Падштурхнуць да размовы"
 
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Push to talk activate"
+msgstr ""
+
+#: crates/yapfast-iced/src/settings/pages/sounds.rs
+msgid "Push to talk deactivate"
+msgstr ""
+
 #: crates/yapfast-iced/src/settings/voice.rs
 msgid "Push to talk is on, but no keybind is set, so your microphone sends nothing."
 msgstr "Падштурхнуць, каб гаварыць, але ніякіх клавіятуры не ўсталёўваецца, так што ваш мікрафон не адпраўляе нічога."
@@ -5586,6 +5598,10 @@ msgstr "Выключыць з спісу каналаў"
 #: crates/yapfast-iced/src/call/popups/soundboard.rs crates/yapfast-iced/src/message/attachments.rs crates/yapfast-iced/src/picker/gifs.rs crates/yapfast-iced/src/place_menus.rs
 msgid "Remove from Favorites"
 msgstr "Выдаліць з абранага"
+
+#: crates/yapfast-iced/src/place_menus.rs
+msgid "Remove From Group"
+msgstr ""
 
 #: crates/yapfast-iced/src/call/popout.rs
 msgid "Remove From Top"
@@ -7343,9 +7359,17 @@ msgstr ""
 msgid "Toon"
 msgstr ""
 
+#: crates/yapfast-iced/src/person_menu.rs
+msgid "Transfer Group Ownership"
+msgstr ""
+
 #: crates/yapfast-iced/src/place_menus.rs crates/yapfast-iced/src/server_settings/ownership.rs
 msgid "Transfer Ownership"
 msgstr "Перадача ўласнасці"
+
+#: crates/yapfast-iced/src/person_menu.rs
+msgid "Transfer ownership of this group to {}?"
+msgstr ""
 
 #: crates/yapfast-iced/src/server_settings/ownership.rs
 msgid "Transferring..."

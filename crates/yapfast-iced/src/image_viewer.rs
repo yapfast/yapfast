@@ -238,7 +238,10 @@ impl Viewed {
             }
             return Task::none();
         };
-        if state.message(&viewer.item).is_none() {
+        if !state
+            .message(&viewer.item)
+            .is_some_and(|message| viewer.showing(message))
+        {
             cx.dispatch(Action::CloseImage);
             self.size = None;
             self.zoom = PictureZoom::default();

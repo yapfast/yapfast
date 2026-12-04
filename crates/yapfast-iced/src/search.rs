@@ -259,8 +259,9 @@ pub fn header_search<'a>(
     cx: Ctx<'a>,
 ) -> Element<'a, Message> {
     let theme = cx.look.theme;
-    // The text set from outside the box: Ctrl+F, Clear, a filter added.
-    if searching.draft.text() != searching.text {
+    // The text set from outside the box: Ctrl+F, Clear, a filter added;
+    // not an input method's preedit, which isn't typed yet.
+    if !searching.draft.composing() && searching.draft.text() != searching.text {
         searching
             .draft
             .replace(&searching.text, searching.text.len());

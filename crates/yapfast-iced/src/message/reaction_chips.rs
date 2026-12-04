@@ -38,18 +38,7 @@ pub fn reaction_words(emoji: &str, names: &[String], count: usize) -> String {
 /// A reaction's emoji as Discord's client names it: `:name:` for a custom
 /// one, the first shortcode that's a word for a Unicode one.
 pub fn emoji_shortcode(key: &str) -> String {
-    if key.starts_with(':') && key.ends_with(':') && key.len() > 2 {
-        return key.to_owned();
-    }
-    let codes = || {
-        emojis::get(key)
-            .into_iter()
-            .flat_map(emojis::Emoji::shortcodes)
-    };
-    codes()
-        .find(|code| code.starts_with(|c: char| c.is_ascii_alphanumeric()))
-        .or_else(|| codes().next())
-        .map_or_else(|| key.to_owned(), |code| format!(":{code}:"))
+    yapfast_core::emoji::shortcode(key)
 }
 
 /// What reacting this account may do in row `index`'s timeline: the
@@ -273,9 +262,8 @@ pub(super) fn reaction_tip<'a>(
     let theme = ctx.look.theme;
     let names = tip_of.names.as_deref().unwrap_or_default();
     let words = reaction_words(&emoji_shortcode(key), names, reaction.count);
-    let picture = emojis::get(key)
-        .map(emojis::Emoji::as_str)
-        .and_then(|key| ctx.emoji_picture(key, 32));
+    let picture =
+        yapfast_core::emoji::unicode_glyph(key).and_then(|key| ctx.emoji_picture(key, 32));
     let face: Element<'a, Message> = match picture {
         Some(picture) => Pic::square(picture, 32.0).into(),
         None => text(key.to_owned()).size(26).into(),

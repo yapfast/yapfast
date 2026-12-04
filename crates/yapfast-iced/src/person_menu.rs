@@ -244,6 +244,9 @@ pub fn choose_person(
         MenuChoice::TransferOwnership => {
             Some(Action::Ownership(OwnershipInput::Transfer(user.clone())))
         }
+        // Discord's client removes them at once, with nothing asked first.
+        MenuChoice::RemoveFromGroup => Some(Action::RemoveFromGroup(user.clone())),
+        MenuChoice::TransferGroupOwnership => Some(ask(PersonAsk::TransferGroupOwnership)),
         MenuChoice::RemoveTimeout => place.map(|place| Action::ChangeMember {
             place,
             user: user.clone(),
@@ -543,6 +546,14 @@ fn prompt(state: &AppState, dialog: &yapfast_core::application::PersonDialog) ->
             tr("Block"),
             true,
         ),
+        // Make Group Owner's confirmation, in Discord's words.
+        PersonAsk::TransferGroupOwnership => (
+            tr("Transfer Group Ownership").to_owned(),
+            i18n::fill(tr("Transfer ownership of this group to {}?"), &[&name]),
+            "",
+            tr("Confirm"),
+            true,
+        ),
         PersonAsk::ServerNickname if me => (
             tr("Change your nickname").to_owned(),
             tr("Everyone in this server sees it. Leave it empty to go by your name.").to_owned(),
@@ -668,6 +679,8 @@ pub(crate) fn danger(choice: MenuChoice) -> bool {
             | MenuChoice::LeaveServer
             | MenuChoice::LeaveGroup
             | MenuChoice::TransferOwnership
+            | MenuChoice::RemoveFromGroup
+            | MenuChoice::TransferGroupOwnership
             | MenuChoice::RemoveFavorite
     )
 }
@@ -703,6 +716,8 @@ pub(crate) fn acts(choice: MenuChoice) -> bool {
             | MenuChoice::Ban
             | MenuChoice::RemoveTimeout
             | MenuChoice::TransferOwnership
+            | MenuChoice::RemoveFromGroup
+            | MenuChoice::TransferGroupOwnership
             | MenuChoice::Mention
             | MenuChoice::CopyLink
             | MenuChoice::CopyId
@@ -792,6 +807,9 @@ pub(crate) fn discord_rank(choice: MenuChoice) -> u8 {
         MenuChoice::AddNote => 5,
         MenuChoice::AddNickname | MenuChoice::EditNickname => 6,
         MenuChoice::EditServerProfile => 7,
+        // A group DM owner's, above Apps as in Discord's group DM menu.
+        MenuChoice::RemoveFromGroup => 8,
+        MenuChoice::TransferGroupOwnership => 9,
         MenuChoice::Apps => 10,
         MenuChoice::InviteToServer => 11,
         MenuChoice::AddFriend
