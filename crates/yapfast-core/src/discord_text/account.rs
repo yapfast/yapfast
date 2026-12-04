@@ -1096,7 +1096,10 @@ pub(super) fn command(
     }
     if let Command::Discord(DiscordCommand::StartVoiceRecording { room, device }) = command {
         if let Err(error) = crate::voice_recorder::start(room, device, events.clone()) {
-            tracing::warn!(error = format!("{error:#}"), "could not start voice recording");
+            tracing::warn!(
+                error = format!("{error:#}"),
+                "could not start voice recording"
+            );
             let _ = events.send(Event::VoiceRecordingEnded(Err(format!(
                 "Could not start recording: {error}"
             ))));
@@ -1135,9 +1138,7 @@ pub(super) fn command(
             let result = match (parsed, recorded) {
                 (Some((guild, channel)), Ok(recorded)) => {
                     let nonce = yapfast_discord::message::nonce();
-                    let reply_id = reply_to
-                        .as_deref()
-                        .and_then(|item| item.strip_prefix("d:"));
+                    let reply_id = reply_to.as_deref().and_then(|item| item.strip_prefix("d:"));
                     let options = yapfast_discord::api::Sending {
                         nonce: &nonce,
                         reply: reply_id,
