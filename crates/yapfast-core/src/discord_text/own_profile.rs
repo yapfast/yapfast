@@ -247,8 +247,10 @@ pub(super) fn command(
             };
             let discord = discord.clone();
             tokio::spawn(async move {
+                // Discord's client asks for two-factor authentication on
+                // any request Discord holds back for it, this one too.
                 let result = discord
-                    .change_username(&username, &password)
+                    .stepping_up(|| discord.change_username(&username, &password))
                     .await
                     .map_err(|error| {
                         tracing::warn!(
