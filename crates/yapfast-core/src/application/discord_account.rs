@@ -69,13 +69,11 @@ impl Application {
         match result {
             Ok(username) => {
                 self.state.username_error = None;
-                self.state.account_username = Some(username.clone());
+                // Only the username: with Matrix, the account's name and
+                // avatar shown are Matrix's, not this Discord account's.
                 #[cfg(feature = "discord")]
-                {
-                    let name = self.state.account_name.clone().unwrap_or_default();
-                    let avatar = self.state.account_avatar.clone().unwrap_or_default();
-                    self.describe_active_account(&username, &name, &avatar);
-                }
+                self.describe_active_account(&username, "", "");
+                self.state.account_username = Some(username);
             }
             Err(error) => {
                 self.state.username_error = Some(error);
