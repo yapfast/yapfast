@@ -573,6 +573,7 @@ pub enum Live {
         message: String,
         key: String,
         emoji: String,
+        animated: bool,
         me: bool,
         added: bool,
     },
@@ -625,6 +626,9 @@ pub enum Live {
         stream_key: String,
         reason: Option<String>,
     },
+    /// Discord asked for a captcha on an API request: `Some(url)` opens the
+    /// local challenge page in the browser, and `None` signals waiting ended.
+    Captcha(Option<String>),
     /// This account is in `channel`, a voice channel of `guild`: where it
     /// joined, or where someone such as a bot moved it.
     VoiceChannel {
@@ -742,6 +746,7 @@ struct ServerListWrite {
 }
 
 enum Request {
+    Reconnect,
     FileServer {
         server: String,
         source_folder: bool,
@@ -1045,7 +1050,11 @@ impl Discord {
     /// Connects on the current Tokio runtime and keeps reconnecting until
     /// Discord rejects the token.
     pub fn start(token: String) -> Result<Self> {
-        let api = Arc::new(Api::new(token.clone())?);
+        let (live, _) = broadcast::channel(LIVE_BACKLOG);
+        let captcha_live = live.clone();
+        let api = Arc::new(Api::new(token.clone())?.with_captcha(move |page| {
+            let _ = captcha_live.send(Live::Captcha(page.map(str::to_owned)));
+        }));
         let (requests, receiver) = mpsc::unbounded_channel();
         // The account as last seen shows while Yapfast connects.
         let key = crate::token::cache_key()
@@ -1070,7 +1079,6 @@ impl Discord {
         let mut cached = cached;
         cached.names = SharedNames::new(names.clone());
         let (snapshots, watcher) = watch::channel(Arc::new(cached));
-        let (live, _) = broadcast::channel(LIVE_BACKLOG);
         let notes = Notes::default();
         // Sharing waits for READY unless an earlier session's settings said.
         let (show_game, shown) = watch::channel(watcher.borrow().show_game);
@@ -1133,6 +1141,12 @@ impl Discord {
 
     pub fn snapshots(&self) -> watch::Receiver<Arc<Snapshot>> {
         self.snapshots.clone()
+    }
+
+    pub fn reconnect(&self) {
+        if matches!(&self.snapshots.borrow().status, Status::Offline(_)) {
+            let _ = self.requests.send(Request::Reconnect);
+        }
     }
 
     /// Message events for every channel, from now on.
@@ -1808,6 +1822,18 @@ impl Discord {
             self.api.add_recipient(channel, user).await?;
         }
         Ok(())
+    }
+
+    /// Removes `user` from a group DM owned by this account.
+    pub async fn remove_from_group(&self, channel: &str, user: &str) -> Result<()> {
+        self.api.remove_recipient(channel, user).await
+    }
+
+    /// Transfers ownership of a group DM to `owner`.
+    pub async fn transfer_group_ownership(&self, channel: &str, owner: &str) -> Result<()> {
+        self.api
+            .edit_channel(channel, &serde_json::json!({ "owner": owner }))
+            .await
     }
 
     /// Sends a message, or a reply in the same channel as `options` says,
