@@ -14,6 +14,8 @@ pub enum InlineInvite {
     Loading,
     Valid(InvitePreview),
     Invalid,
+    /// To a friend or a group DM, which get no card here.
+    NotAServer,
 }
 
 /// The Join a Server dialog, while it's open.
@@ -129,6 +131,7 @@ impl Application {
         if let Some(slot) = self.state.inline_invites.get_mut(&code) {
             *slot = match &result {
                 Ok(preview) => InlineInvite::Valid(preview.clone()),
+                Err(error) if not_a_server(error) => InlineInvite::NotAServer,
                 Err(_) => InlineInvite::Invalid,
             };
         } else if let Ok(preview) = &result {
@@ -259,6 +262,19 @@ impl Application {
         }
         self.pending_open = Some(room);
         vec![]
+    }
+}
+
+/// The lookup's error says the invite is to a friend or a group DM.
+fn not_a_server(error: &str) -> bool {
+    #[cfg(feature = "discord")]
+    {
+        error == yapfast_discord::invite::NOT_A_SERVER
+    }
+    #[cfg(not(feature = "discord"))]
+    {
+        let _ = error;
+        false
     }
 }
 

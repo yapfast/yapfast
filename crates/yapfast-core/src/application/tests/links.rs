@@ -234,6 +234,17 @@ fn inline_invite_cards_extract_deduplicate_cache_and_join() {
         app.state.inline_invites.get("dead"),
         Some(&InlineInvite::Invalid)
     );
+
+    // A friend's invite gets no card, rather than an Invalid Invite one.
+    app.dispatch(Action::ResolveInlineInvite("friend".into()));
+    app.apply(Event::InviteResolved {
+        code: "friend".into(),
+        result: Err(yapfast_discord::invite::NOT_A_SERVER.into()),
+    });
+    assert_eq!(
+        app.state.inline_invites.get("friend"),
+        Some(&InlineInvite::NotAServer)
+    );
 }
 
 #[test]
