@@ -12,6 +12,11 @@ release, and not one that was skipped. Restart Yapfast does what Settings →
 Advanced's button does: it leaves any call and opens a new Yapfast window
 with the saved settings.
 
+On macOS, the menu bar status item shows the number of unread mentions and
+DMs beside its icon. The count disappears when those messages are read and
+shows `99+` from 100 onward. Open Yapfast in the status item's menu brings
+the window back.
+
 Settings → Appearance uses the application icon's choice in the tray by
 default. Turn off “Use the application icon in the tray” to choose a
 separate icon while Yapfast runs. A custom image keeps the unread dot in

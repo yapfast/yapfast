@@ -92,8 +92,8 @@ pub const ABOUT: &str = "yapfast:about";
 pub trait Tray {
     /// A tray shows the icon now, so the window can close into it.
     fn available(&self) -> bool;
-    /// The unread dot, and Disconnect in its menu during a call.
-    fn show(&self, unread: bool, call: bool);
+    /// The unread indicator, and Disconnect in its menu during a call.
+    fn show(&self, unread: u8, call: bool);
     fn set_icon(&self, _root: &Path, _source: IconTarget, _choice: &IconChoice) {}
 }
 

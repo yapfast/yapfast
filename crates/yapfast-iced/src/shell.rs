@@ -180,10 +180,7 @@ impl App {
         self.shell.fixed_size = start.fixed_size;
         self.place_as_kept();
         if let Some(tray) = &self.shell.tray {
-            tray.show(
-                self.desktop_unread() > 0,
-                self.client.state().voice.active(),
-            );
+            tray.show(self.desktop_unread(), self.client.state().voice.active());
         }
         // Once at start with the check on.
         if self.layout.prefs.check_for_updates {
@@ -854,7 +851,13 @@ impl App {
     /// Discord already counts DM messages as mentions. Fall back to the
     /// unread state for unmuted DMs when there is no count.
     fn desktop_unread(&self) -> u8 {
-        let limit = if cfg!(windows) { 10 } else { 1 };
+        let limit = if cfg!(target_os = "macos") {
+            100
+        } else if cfg!(windows) {
+            10
+        } else {
+            1
+        };
         let mut total = 0;
         for room in &self.client.state().rooms {
             let unread_dm = if room.direct && !room.muted {
@@ -879,7 +882,7 @@ impl App {
             0
         };
         if let Some(tray) = &self.shell.tray {
-            tray.show(unread > 0, self.client.state().voice.active());
+            tray.show(unread, self.client.state().voice.active());
         }
         let mut tasks = Vec::new();
         #[cfg(windows)]

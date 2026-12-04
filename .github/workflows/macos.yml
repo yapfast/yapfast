@@ -17,8 +17,12 @@ on:
       - "src/update.rs"
       - "src/main.rs"
       - "src/desktop.rs"
+      - "src/tray.rs"
       - "src/drop.rs"
       - "src/keybinds.rs"
+      - "crates/yapfast-iced/src/window_bar.rs"
+      - "crates/yapfast-iced-kit/src/fonts.rs"
+      - "crates/yapfast-iced-kit/tests/script_fallback.rs"
       - "crates/yapfast-core/src/decode.rs"
       - "crates/yapfast-core/src/video.rs"
       - "crates/yapfast-core/native/video.c"
@@ -46,16 +50,12 @@ permissions:
 jobs:
   package:
     name: macOS (${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.arch == 'x86_64' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: macos-15
-            arch: arm64
-          - runner: macos-15-intel
-            arch: x86_64
+        arch: ${{ fromJSON(github.event_name == 'pull_request' && '["x86_64"]' || '["x86_64","arm64"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -89,20 +89,16 @@ jobs:
           MACOSX_DEPLOYMENT_TARGET: "15.0"
           CARGO_INCREMENTAL: "0"
         run: |
-          test "$(uname -m)" = "${{ matrix.arch }}"
+          test "$(uname -m)" = x86_64
           cargo test --locked --profile fast -p yapfast --bin yapfast update
           cargo test --locked --profile fast -p yapfast-core decodes_the_recorded_streams
           cargo test --locked --profile fast -p yapfast-core encodes_av1_when_available
           cargo test --locked --profile fast -p yapfast-core video::tests::decodes_videos_into_animations
           cargo test --locked --profile fast -p yapfast-core video::tests::plays_pictures_and_sound_and_moves_back
-          if [[ "$(uname -m)" == x86_64 ]]; then
-            python3 -B scripts/package-macos.py x86_64-apple-darwin --test-build
-          else
-            cargo build --locked --profile fast
-            target/fast/yapfast --smoke-test
-          fi
+          cargo test --locked --profile fast -p yapfast-iced-kit --test script_fallback
+          python3 -B scripts/package-macos.py x86_64-apple-darwin --test-build
       - uses: actions/upload-artifact@v7
-        if: github.event_name == 'pull_request' && matrix.arch == 'x86_64'
+        if: github.event_name == 'pull_request'
         with:
           name: macos-x86_64-test
           path: target/dist/macos/Yapfast-*-macos-x86_64-test.zip

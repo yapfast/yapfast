@@ -10,6 +10,14 @@ fn main() {
     match env::var("CARGO_CFG_TARGET_OS").as_deref() {
         Ok("windows") => windows_resources(),
         Ok("macos") => {
+            if env::var_os("CARGO_FEATURE_DESKTOP").is_some() {
+                println!("cargo:rerun-if-changed=src/tray/status-item-macos.m");
+                cc::Build::new()
+                    .file("src/tray/status-item-macos.m")
+                    .flag("-fobjc-arc")
+                    .compile("yapfast_status_item");
+                println!("cargo:rustc-link-lib=framework=AppKit");
+            }
             // Pull Objective-C categories out of the static WebRTC archive
             // when linking the app, including its codec factory extensions.
             println!("cargo:rustc-link-arg-bin=yapfast=-ObjC");

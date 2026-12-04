@@ -134,7 +134,9 @@ impl yapfast_iced::Tray for Tray {
         self.0.available()
     }
 
-    fn show(&self, unread: bool, call: bool) {
+    fn show(&self, unread: u8, call: bool) {
+        #[cfg(not(target_os = "macos"))]
+        let unread = unread > 0;
         self.0.show(crate::tray::Shown { unread, call });
     }
 
