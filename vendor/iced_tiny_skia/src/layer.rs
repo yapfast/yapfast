@@ -1,5 +1,6 @@
 use crate::Primitive;
 use crate::core::renderer::Quad;
+use crate::core::text::Paragraph as _;
 use crate::core::{
     self, Background, Color, Point, Rectangle, Svg, Transformation,
 };
@@ -40,6 +41,16 @@ impl Layer {
         clip_bounds: Rectangle,
         transformation: Transformation,
     ) {
+        // Yapfast port (patch 46): glyph ink can extend past the paragraph's
+        // advance and line boxes. Retain its drawing bounds in the layer even
+        // after the paragraph's weak reference expires, so stale pixels can
+        // still be cleared.
+        let metrics = paragraph.buffer().metrics();
+        let reach = Rectangle::new(position, paragraph.min_bounds())
+            .expand(metrics.font_size.max(metrics.line_height));
+        let Some(clip_bounds) = reach.intersection(&clip_bounds) else {
+            return;
+        };
         let paragraph = Text::Paragraph {
             paragraph: paragraph.downgrade(),
             position,
@@ -228,7 +239,7 @@ impl Layer {
             let transformation = item.transformation();
             item.as_slice()
                 .iter()
-                .filter_map(Text::visible_bounds)
+                .filter_map(text_reach)
                 .map(move |bounds| bounds * transformation)
         });
         let primitives = self.primitives.iter().flat_map(|item| match item {
@@ -284,7 +295,7 @@ impl Layer {
             |item| {
                 item.as_slice()
                     .iter()
-                    .filter_map(Text::visible_bounds)
+                    .filter_map(text_reach)
                     .map(|bounds| bounds * item.transformation())
                     .collect()
             },
@@ -293,7 +304,7 @@ impl Layer {
                     text_a.as_slice(),
                     text_b.as_slice(),
                     |text| {
-                        text.visible_bounds()
+                        text_reach(text)
                             .into_iter()
                             .map(|bounds| bounds * text_a.transformation())
                             .collect()
@@ -347,7 +358,11 @@ impl Layer {
             same_image,
         );
 
-        damage.extend(text);
+        // Yapfast port (patch 46): a paragraph's padded reach, inside the layer.
+        damage.extend(
+            text.into_iter()
+                .filter_map(|bounds| bounds.intersection(&current.bounds)),
+        );
         damage.extend(primitives);
         damage.extend(images);
         damage
@@ -445,6 +460,19 @@ fn image_reach(image: &Image) -> Option<Rectangle> {
         .bounds()
         .expand(1.0)
         .intersection(&clip_bounds.expand(1.0))
+}
+
+/// Yapfast port (patch 46): where text can draw. A paragraph's clip is its
+/// padded layout rectangle inside the widget's clip (`Layer::draw_paragraph`).
+fn text_reach(text: &Text) -> Option<Rectangle> {
+    match text {
+        Text::Paragraph {
+            clip_bounds,
+            transformation,
+            ..
+        } => Some(*clip_bounds * *transformation),
+        _ => text.visible_bounds(),
+    }
 }
 
 fn same_image(a: &Image, b: &Image) -> bool {

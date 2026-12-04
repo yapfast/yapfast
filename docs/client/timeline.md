@@ -229,6 +229,8 @@ slash command, where one may write, is written in the composer
   four reactions used most, Add reaction, View Reactions, Edit, Reply,
   Forward, Copy text, Copy selection, End Poll Now (asked about in the poll's card), Pin or
   Unpin, Mark Unread, Copy Message Link, Delete and Copy Message ID.
+  A double left click selects a word and a triple left click selects a
+  line of text. Dragging with the left button selects across messages.
   Copy selection and Ctrl+C put highlighted text on the system clipboard.
   On Wayland, copying highlighted text or a whole message tries data
   control first and falls back to the window's clipboard on error.
