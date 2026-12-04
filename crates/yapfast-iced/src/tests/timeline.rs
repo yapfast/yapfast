@@ -81,6 +81,27 @@ fn coloured_pixels(pixels: &[u8], width: u32, area: iced::Rectangle, colour: ice
 }
 
 #[test]
+fn selection_is_visible_over_an_inline_code_background() {
+    use crate::piece::{Part, Piece};
+    use iced::{Color, Font, widget::span};
+
+    let highlight = Color::from_rgb8(176, 0, 0);
+    let code = span("inline code")
+        .font(Font::MONOSPACE)
+        .background(Color::BLACK);
+    let piece = Piece::new(vec![code], 0, 0, Message::Link, Message::Select).selection(
+        Part::Range((0, 2), (0, 8)),
+        false,
+        highlight,
+    );
+    let frame = iced::Size::new(200.0, 40.0);
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), frame, piece);
+    let (width, _, pixels) = drawn(&mut ui);
+    let area = iced::Rectangle::new(iced::Point::ORIGIN, frame);
+    assert!(coloured_pixels(&pixels, width, area, highlight) > 80);
+}
+
+#[test]
 fn a_resolved_bubble_gel_is_drawn_around_virtual_timeline_content() {
     let (app, _folder) = themed_messages(serde_json::json!({
         "messages": "bubbles",
