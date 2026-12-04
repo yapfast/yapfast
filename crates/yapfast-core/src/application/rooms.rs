@@ -514,26 +514,13 @@ impl Application {
                 .find(|server| server.channels.contains(&id))
                 .map(|server| Navigation::Server(server.id.clone()))
         };
-        // An explicit destination opens directly, without showing the
-        // destination server's previously selected channel first.
-        let crossing = !self.state.nav_walking
-            && navigation
-                .as_ref()
-                .is_some_and(|navigation| *navigation != self.state.navigation);
-        if crossing {
-            let previous = self.state.place();
-            self.state
-                .record_visit(previous, &HistoryPlace::Room(id.clone()));
-            self.state.nav_walking = true;
-        }
+        // It shows at once, as Discord's client goes straight to a link's
+        // channel: the conversation last open there doesn't show on the
+        // way, so a forum there isn't read. Showing it notes the history.
         if let Some(navigation) = navigation {
             self.state.navigation = navigation;
         }
-        let effects = self.select_showing(id, chat);
-        if crossing {
-            self.state.nav_walking = false;
-        }
-        effects
+        self.select_showing(id, chat)
     }
 
     /// Opens the quick switcher with nothing searched for, unless a dialog
