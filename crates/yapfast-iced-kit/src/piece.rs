@@ -480,7 +480,10 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
         if state.stamp != self.stamp || state.version != version {
             let mut light_spans = self.spans.clone();
             for span in &mut light_spans {
-                span.color = None;
+                // Covered spoiler text stays invisible in the light passes.
+                if span.color.is_none_or(|color| color.a > 0.0) {
+                    span.color = None;
+                }
             }
             state.paragraph = Paragraph::with_spans(text::Text {
                 content: self.spans.as_slice(),
@@ -752,52 +755,6 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
         use iced::advanced::{Renderer as _, text::Renderer as _};
         let state = tree.state.downcast_ref::<State>();
         let bounds = layout.bounds();
-        let range = match self.selected {
-            Part::None => None,
-            Part::All => Some((
-                cosmic_text::Cursor::new(0, 0),
-                cosmic_text::Cursor::new(usize::MAX, usize::MAX),
-            )),
-            Part::Range(from, to) => Some((
-                cosmic_text::Cursor::new(from.0, from.1),
-                cosmic_text::Cursor::new(to.0, to.1),
-            )),
-        };
-        if let Some((from, to)) = range {
-            for run in state.paragraph.buffer().layout_runs() {
-                if let Some((x, width)) = run.highlight(from, to) {
-                    // An empty line in the middle of a selection shows a sliver.
-                    let width = if width < 1.0 && run.glyphs.is_empty() {
-                        4.0
-                    } else {
-                        width
-                    };
-                    let rect = Rectangle::new(
-                        Point::new(bounds.x + x, bounds.y + run.line_top),
-                        Size::new(width, run.line_height),
-                    );
-                    renderer.fill_quad(
-                        renderer::Quad {
-                            bounds: rect,
-                            ..Default::default()
-                        },
-                        self.highlight,
-                    );
-                } else if run.glyphs.is_empty() && from.line < run.line_i && to.line > run.line_i {
-                    let rect = Rectangle::new(
-                        Point::new(bounds.x, bounds.y + run.line_top),
-                        Size::new(4.0, run.line_height),
-                    );
-                    renderer.fill_quad(
-                        renderer::Quad {
-                            bounds: rect,
-                            ..Default::default()
-                        },
-                        self.highlight,
-                    );
-                }
-            }
-        }
         // Inline code's and spoilers' grounds, struck text's line, and the
         // line under the link the pointer is on, as iced's rich text draws
         // them.
@@ -867,6 +824,53 @@ impl<M> Widget<M, Theme, Renderer> for Piece<'_, M> {
                 }
                 if span.strikethrough {
                     line(baseline - size / 2.0 + size * 0.2);
+                }
+            }
+        }
+        // Draw selection over span backgrounds so it shows on inline code.
+        let range = match self.selected {
+            Part::None => None,
+            Part::All => Some((
+                cosmic_text::Cursor::new(0, 0),
+                cosmic_text::Cursor::new(usize::MAX, usize::MAX),
+            )),
+            Part::Range(from, to) => Some((
+                cosmic_text::Cursor::new(from.0, from.1),
+                cosmic_text::Cursor::new(to.0, to.1),
+            )),
+        };
+        if let Some((from, to)) = range {
+            for run in state.paragraph.buffer().layout_runs() {
+                if let Some((x, width)) = run.highlight(from, to) {
+                    // An empty line in the middle of a selection shows a sliver.
+                    let width = if width < 1.0 && run.glyphs.is_empty() {
+                        4.0
+                    } else {
+                        width
+                    };
+                    let rect = Rectangle::new(
+                        Point::new(bounds.x + x, bounds.y + run.line_top),
+                        Size::new(width, run.line_height),
+                    );
+                    renderer.fill_quad(
+                        renderer::Quad {
+                            bounds: rect,
+                            ..Default::default()
+                        },
+                        self.highlight,
+                    );
+                } else if run.glyphs.is_empty() && from.line < run.line_i && to.line > run.line_i {
+                    let rect = Rectangle::new(
+                        Point::new(bounds.x, bounds.y + run.line_top),
+                        Size::new(4.0, run.line_height),
+                    );
+                    renderer.fill_quad(
+                        renderer::Quad {
+                            bounds: rect,
+                            ..Default::default()
+                        },
+                        self.highlight,
+                    );
                 }
             }
         }
