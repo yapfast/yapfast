@@ -91,7 +91,7 @@ Matrix shares.
 `crates/yapfast-discord`, `discord_text` or the fake; while you work, name the
 area you changed, as `scripts/test-fake-discord forum`.
 
-On Windows, run the checks directly through Cargo. Say which additional
+On Windows and macOS, run the checks directly through Cargo. Say which additional
 checks you skipped in the pull request, so someone else can run them:
 
 ```sh
@@ -101,6 +101,10 @@ cargo test --locked --profile fast --workspace
 cargo build --locked --profile fast --workspace
 cargo run --locked --profile fast -- --smoke-test
 ```
+
+On macOS, follow [Testing a macOS package](docs/building.md#testing-a-macos-package)
+for changes to system notifications, links from other apps or other bundle
+integration. Report the architecture and any checks you could only run in CI.
 
 Run the packaging font notices test with `python -B testing/test_font_notices.py`.
 
