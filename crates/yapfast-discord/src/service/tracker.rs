@@ -1335,11 +1335,7 @@ impl Tracker {
         for user in channel["recipients"].as_array().into_iter().flatten() {
             self.learn_user(user);
         }
-        if let Some(known) = self
-            .private
-            .iter_mut()
-            .find(|known| known.id == updated.id)
-        {
+        if let Some(known) = self.private.iter_mut().find(|known| known.id == updated.id) {
             known.name = updated.name;
             known.icon = updated.icon;
             known.owner = updated.owner;
@@ -4460,7 +4456,10 @@ mod tests {
             .map(|member| member.user_id)
             .collect();
         assert!(ids.contains(&"1".to_owned()));
-        assert!(ids.contains(&"2".to_owned()), "former owner must stay listed");
+        assert!(
+            ids.contains(&"2".to_owned()),
+            "former owner must stay listed"
+        );
         assert!(ids.contains(&"3".to_owned()));
     }
 }

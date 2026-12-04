@@ -1105,16 +1105,18 @@ pub(super) fn command(
         let events = events.clone();
         tokio::spawn(async move {
             let result = match discord::parse_room(&room) {
-                Some((_, channel)) => discord
-                    .remove_from_group(channel, &user)
-                    .await
-                    .map_err(|error| {
-                        tracing::warn!(
-                            error = format!("{error:#}"),
-                            "could not remove member from group DM"
-                        );
-                        format!("Could not remove them from the group: {error}")
-                    }),
+                Some((_, channel)) => {
+                    discord
+                        .remove_from_group(channel, &user)
+                        .await
+                        .map_err(|error| {
+                            tracing::warn!(
+                                error = format!("{error:#}"),
+                                "could not remove member from group DM"
+                            );
+                            format!("Could not remove them from the group: {error}")
+                        })
+                }
                 None => Err(NOT_DISCORD.to_owned()),
             };
             let _ = events.send(Event::PersonSaved(result));
