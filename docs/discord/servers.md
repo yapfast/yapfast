@@ -213,7 +213,10 @@ without the field, even when the link's text says something else, instead
 of the browser. Either looks the invite up first and shows its server,
 icon, and how many members it has and how many are online, or the channel
 when it has fewer than five members and none online, as Discord's invite
-card does; nothing joins until the Join in Browser click.
+card does; nothing joins until the Join in Browser click. Editing the
+code in the manual join form clears the preview until the new code has
+been looked up, so a response for the discarded code cannot confirm the
+new invite.
 
 - `GET /invites/{code}?with_counts=true&with_expiration=true&with_permissions=true`,
   as Discord's client resolves an invite, with `&inputValue=` and what was
