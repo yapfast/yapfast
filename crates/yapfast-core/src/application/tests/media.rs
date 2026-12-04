@@ -453,16 +453,51 @@ fn a_closed_avatar_viewer_releases_its_picture_and_ignores_late_downloads() {
 #[test]
 #[cfg(feature = "discord")]
 fn voice_recording_starts_tracks_progress_cancels_and_sends() {
-    let mut app = connected();
-    app.state.discord_online = true;
-    app.state.preview = false;
-    let mut room = (*app.state.rooms[0]).clone();
-    room.id = "discord:10:11".into();
-    room.network = crate::network::Network::Discord;
-    room.can_attach = true;
-    app.state.rooms = vec![Arc::new(room)];
-    app.state.selected = Some("discord:10:11".into());
+    use yapfast_discord::{
+        ready::{self, permission},
+        service::{Snapshot, Status},
+    };
+    let bits = |bits: u64| bits.to_string();
+    // Send Voice Messages is asked in a server's channels, as Discord's
+    // client asks it; Attach Files isn't.
+    let server = ready::server(&serde_json::json!({
+        "id": "10", "owner_id": "99", "properties": {"name": "Test"},
+        "roles": [{"id": "10", "name": "@everyone", "position": 0, "permissions": bits(
+            permission::VIEW_CHANNEL | permission::SEND_MESSAGES
+                | permission::SEND_VOICE_MESSAGES)}],
+        "channels": [
+            {"id": "11", "type": 0, "name": "general", "position": 0},
+            {"id": "14", "type": 0, "name": "quiet", "position": 1,
+             "permission_overwrites": [{"id": "10", "type": 0, "allow": "0",
+                                        "deny": bits(permission::SEND_VOICE_MESSAGES)}]},
+        ],
+    }))
+    .unwrap();
+    let mut app = Application::default();
+    app.apply(Event::Discord(Arc::new(Snapshot {
+        status: Status::Online,
+        user_id: Some("1".into()),
+        servers: vec![MarkedServer::from(server)],
+        ..Default::default()
+    })));
+    app.dispatch(Action::Navigate(Navigation::Server("discord:10".into())));
+    let open = |app: &mut Application, room: &str| {
+        app.dispatch(Action::SelectRoom(room.into()));
+        app.apply(Event::Timeline {
+            room: room.into(),
+            messages: timeline(vec![]),
+        });
+    };
+    open(&mut app, "discord:10:14");
+    assert!(
+        !app.can_record_voice_messages(),
+        "Send Voice Messages is denied there"
+    );
+    assert!(app.dispatch(Action::StartVoiceRecording).is_empty());
+    assert!(app.state.voice_recording.is_none());
     let room = "discord:10:11".to_owned();
+    open(&mut app, &room);
+    assert!(app.can_record_voice_messages());
 
     assert!(matches!(
         app.dispatch(Action::StartVoiceRecording).as_slice(),
@@ -482,7 +517,9 @@ fn voice_recording_starts_tracks_progress_cancels_and_sends() {
 
     assert!(matches!(
         app.dispatch(Action::CancelVoiceRecording).as_slice(),
-        [Effect::Backend(Command::Discord(DiscordCommand::CancelVoiceRecording))]
+        [Effect::Backend(Command::Discord(
+            DiscordCommand::CancelVoiceRecording
+        ))]
     ));
     assert!(app.state.voice_recording.is_none());
 
@@ -495,4 +532,5 @@ fn voice_recording_starts_tracks_progress_cancels_and_sends() {
     assert!(app.state.voice_recording.as_ref().unwrap().sending);
     app.apply(Event::VoiceRecordingEnded(Ok(())));
     assert!(app.state.voice_recording.is_none());
+
 }

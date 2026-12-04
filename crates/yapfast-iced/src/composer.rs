@@ -1188,12 +1188,7 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
         tint(Tab::Emoji),
         opens(Tab::Emoji),
     )));
-    let can_voice = look.enabled
-        && !state.preview
-        && state.discord_online
-        && state.selected_room().is_some_and(|room| {
-            room.network == yapfast_core::network::Network::Discord && room.can_attach
-        });
+    let can_voice = look.enabled && ctx.app.can_record_voice_messages();
     if can_voice {
         buttons = buttons.push(lift(
             ctx.look
@@ -1249,7 +1244,11 @@ fn composer_box<'a>(ctx: crate::ctx::Ctx<'a>, look: &Look) -> Element<'a, Messag
                     .size(14)
                     .font(crate::fonts::SEMIBOLD)
                     .color(theme.text),
-                container(bars).width(Length::Fill).height(24).align_y(Alignment::Center).clip(true),
+                container(bars)
+                    .width(Length::Fill)
+                    .height(24)
+                    .align_y(Alignment::Center)
+                    .clip(true),
             ]
             .spacing(10)
             .align_y(Alignment::Center)

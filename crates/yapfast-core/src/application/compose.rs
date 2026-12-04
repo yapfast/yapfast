@@ -22,23 +22,29 @@ impl Application {
         }
     }
 
+    /// Whether a voice message can be recorded in the open conversation, as
+    /// Discord's client shows its button: a Discord DM, or a channel that
+    /// isn't a forum where this account may write and send voice messages.
+    pub fn can_record_voice_messages(&self) -> bool {
+        !self.state.preview
+            && self.state.conversation_that(|_| true).is_some_and(|room| {
+                room.network == crate::network::Network::Discord
+                    && self.state.discord_online
+                    && self.state.forum().is_none()
+                    && self.state.can_write_in(&room.id)
+                    && (room.direct
+                        || self.may(&room.id, crate::chat::Permission::SendVoiceMessages))
+            })
+    }
+
     /// Starts recording a Discord voice message in the open room.
     pub(super) fn start_voice_recording(&mut self) -> Vec<Effect> {
-        if self.state.preview || !self.state.discord_online || self.state.voice_recording.is_some()
-        {
+        if self.state.voice_recording.is_some() || !self.can_record_voice_messages() {
             return vec![];
         }
-        let Some(room) = self.state.selected_room().filter(|room| {
-            room.network == crate::network::Network::Discord
-                && room.has_text()
-                && !room.locked
-                && !room.read_only
-                && !room.request
-                && room.can_attach
-        }) else {
+        let Some(room_id) = self.state.selected.clone() else {
             return vec![];
         };
-        let room_id = room.id.clone();
         self.state.voice_recording = Some(VoiceRecording {
             room: room_id.clone(),
             ..VoiceRecording::default()
