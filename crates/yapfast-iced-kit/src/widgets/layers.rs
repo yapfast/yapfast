@@ -1,6 +1,8 @@
 //! Overlays and layers: a card placed in the window ([`Place`]), a layer
-//! of its own ([`Above`]), the room under the title bar ([`Below`]), and a
-//! bar floating at a row's corner ([`Corner`]).
+//! of its own ([`Above`]), the room under the title bar ([`Below`]), a
+//! child reaching past its place ([`Overhang`]), a height rounded up to a
+//! whole pixel ([`Whole`]), and a bar floating at a row's corner
+//! ([`Corner`]).
 
 use iced::{
     Element, Length, Point, Rectangle, Size, Theme, Vector,
@@ -368,6 +370,80 @@ impl<M> Hooks<M> for Below {
 
     fn shift(&self) -> Vector {
         Vector::new(0.0, self.top)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Reaching past its place
+
+/// Its child `x`, `y` from its place's corner, as large as it asks to be,
+/// taking no room itself: a ring round an avatar, which starts above and
+/// left of the avatar and ends past it. iced's `pin` (and negative padding)
+/// gives a child only the room left after its offset, so a 28 px ring at
+/// -3 over a 22 px avatar came out 25 px, up and left of the avatar.
+pub struct Overhang {
+    x: f32,
+    y: f32,
+}
+
+impl Overhang {
+    pub fn new<'a, M>(child: impl Into<Element<'a, M>>, x: f32, y: f32) -> Wrap<'a, Self, M> {
+        Wrap::new(child, Self { x, y })
+    }
+}
+
+impl<M> Hooks<M> for Overhang {
+    type State = Stateless;
+    const NESTS: bool = true;
+
+    fn size(&self, _: Size<Length>) -> Size<Length> {
+        Size::new(Length::Shrink, Length::Shrink)
+    }
+
+    fn layout(
+        &mut self,
+        limits: &layout::Limits,
+        child: &mut dyn FnMut(&layout::Limits) -> layout::Node,
+    ) -> layout::Node {
+        let laid =
+            child(&layout::Limits::new(Size::ZERO, Size::INFINITE)).move_to((self.x, self.y));
+        layout::Node::with_children(limits.min(), vec![laid])
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Whole pixels tall
+
+/// Its child stretched to the next whole pixel of height, so what's laid
+/// out under it stays on the pixel grid: a 14 px text line is 18.2 px
+/// tall, and a banner of one would leave a call's tiles a fifth of a pixel
+/// off, their speaking rings blurred at the top and cut at the foot.
+pub struct Whole;
+
+impl Whole {
+    pub fn new<'a, M>(child: impl Into<Element<'a, M>>) -> Wrap<'a, Self, M> {
+        Wrap::new(child, Self)
+    }
+}
+
+impl<M> Hooks<M> for Whole {
+    type State = Stateless;
+    const NESTS: bool = true;
+
+    fn layout(
+        &mut self,
+        limits: &layout::Limits,
+        child: &mut dyn FnMut(&layout::Limits) -> layout::Node,
+    ) -> layout::Node {
+        let laid = child(limits);
+        let size = laid.size();
+        let whole = size.height.ceil();
+        if whole == size.height || whole > limits.max().height {
+            return layout::Node::with_children(size, vec![laid]);
+        }
+        // Again, at least that tall, so its own ground fills the sliver.
+        let laid = child(&limits.min_height(whole));
+        layout::Node::with_children(laid.size(), vec![laid])
     }
 }
 

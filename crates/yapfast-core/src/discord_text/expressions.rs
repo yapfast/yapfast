@@ -5,10 +5,11 @@
 
 use std::path::Path;
 
+use base64::Engine;
 use image::{ImageFormat, imageops::FilterType};
 use yapfast_discord::{
     api,
-    server_settings::{BannedUser, GuildEmoji, GuildSticker},
+    server_settings::{BannedUser, GuildEmoji, GuildSoundboardSound, GuildSticker},
 };
 
 use super::{
@@ -17,8 +18,9 @@ use super::{
     *,
 };
 use crate::chat::{
-    EmojiAction, PickedPicture, Picture, Pixels, RoleMember, ServerEmoji, ServerPreview,
-    ServerSticker, StickerAction, StickerForm, TagServer, TagServerAnswer, file_size,
+    EmojiAction, PickedPicture, PickedSound, Picture, Pixels, RoleMember, ServerEmoji,
+    ServerPreview, ServerSound, ServerSticker, SoundAction, SoundForm, StickerAction, StickerForm,
+    TagServer, TagServerAnswer, file_size,
 };
 
 /// An emoji as Discord's client sends one: square, at most 128 pixels, and
@@ -33,6 +35,8 @@ const STICKER_PREVIEW: u32 = 160;
 const STICKER_LIMIT: usize = 512 * 1024;
 /// The largest file Yapfast reads for a sticker before it shrinks it.
 const STICKER_FILE: u64 = 10 * 1024 * 1024;
+/// Discord accepts soundboard audio up to 512 KiB (MP3 or OGG).
+const SOUND_LIMIT: usize = 512 * 1024;
 
 /// Discord's codes for a server out of emoji slots, static or animated, and
 /// for a picture too big.
@@ -48,6 +52,39 @@ pub(super) fn command(
     let (server, work) = match command {
         Command::Discord(DiscordCommand::Emoji { server, action }) => (server, Ok(action)),
         Command::Discord(DiscordCommand::Stickers { server, action }) => (server, Err(*action)),
+        Command::Discord(DiscordCommand::SoundboardAdmin { server, action }) => {
+            let action = *action;
+            let form = !matches!(action, SoundAction::Delete(_));
+            let (Ok(discord), Some(guild)) = (discord, discord::parse_server(&server)) else {
+                let _ = events.send(Event::SoundboardChanged {
+                    server,
+                    form,
+                    result: Err(discord.err().unwrap_or(NOT_DISCORD).to_owned()),
+                    sounds: None,
+                });
+                return None;
+            };
+            let (discord, guild, events) = (discord.clone(), guild.to_owned(), events.clone());
+            tokio::spawn(async move {
+                let result = soundboard_admin(&discord, &guild, action).await;
+                let sounds = sounds(&discord, &guild).await.ok();
+                let _ = events.send(Event::SoundboardChanged {
+                    server,
+                    form,
+                    result,
+                    sounds,
+                });
+            });
+            return None;
+        }
+        Command::Discord(DiscordCommand::ServerSoundFile { path }) => {
+            let events = events.clone();
+            tokio::task::spawn_blocking(move || {
+                let result = read_sound(&path);
+                let _ = events.send(Event::ServerSoundFile { path, result });
+            });
+            return None;
+        }
         // A server's preview, for the card that an emoji of it opens.
         Command::Discord(DiscordCommand::ServerPreview { server }) => {
             let (Ok(discord), Some(guild)) = (discord, discord::parse_server(&server)) else {
@@ -151,6 +188,9 @@ async fn tag_server(discord: &Discord, guild: &str) -> TagServerAnswer {
         members: profile.members,
         online: profile.online,
         created_ms: yapfast_discord::message::snowflake_ms(guild),
+        banner: profile.banner,
+        color: profile.color,
+        traits: profile.traits,
     }))
 }
 
@@ -235,6 +275,132 @@ pub(super) async fn emojis(discord: &Discord, guild: &str) -> anyhow::Result<Vec
 pub(super) async fn stickers(discord: &Discord, guild: &str) -> anyhow::Result<Vec<ServerSticker>> {
     let stickers = discord.guild_stickers(guild).await?;
     Ok(stickers.into_iter().map(server_sticker).collect())
+}
+
+pub(super) async fn sounds(discord: &Discord, guild: &str) -> anyhow::Result<Vec<ServerSound>> {
+    let sounds = discord.guild_soundboard_sounds(guild).await?;
+    Ok(sounds.into_iter().map(server_sound).collect())
+}
+
+async fn soundboard_admin(
+    discord: &Discord,
+    guild: &str,
+    action: SoundAction,
+) -> Result<(), String> {
+    let result = match action {
+        SoundAction::Upload { form, file } => {
+            let volume = f32::from(form.volume_pct.min(100)) / 100.0;
+            discord
+                .stepping_up(|| {
+                    discord.create_soundboard_sound(
+                        guild,
+                        &form.name,
+                        &file.data_uri,
+                        volume,
+                        form.emoji_name.as_deref(),
+                    )
+                })
+                .await
+        }
+        SoundAction::Edit { id, form, emoji_id } => {
+            let volume = f32::from(form.volume_pct.min(100)) / 100.0;
+            discord
+                .stepping_up(|| {
+                    discord.edit_soundboard_sound(
+                        guild,
+                        &id,
+                        &form.name,
+                        volume,
+                        emoji_id.as_deref(),
+                        form.emoji_name.as_deref(),
+                    )
+                })
+                .await
+        }
+        SoundAction::Delete(id) => {
+            discord
+                .stepping_up(|| discord.delete_soundboard_sound(guild, &id))
+                .await
+        }
+    };
+    result.map_err(|error| {
+        tracing::info!(
+            error = format!("{error:#}"),
+            "Discord refused a soundboard change"
+        );
+        error.to_string()
+    })
+}
+
+fn server_sound(sound: GuildSoundboardSound) -> ServerSound {
+    let emoji_picture = sound
+        .emoji_id
+        .as_deref()
+        .map(|id| yapfast_discord::ready::custom_emoji(id, false, crate::chat::EMOJI_PICTURE_SIZE));
+    ServerSound {
+        emoji_picture,
+        id: sound.id,
+        form: SoundForm {
+            name: sound.name,
+            volume_pct: (sound.volume.clamp(0.0, 1.0) * 100.0).round() as u8,
+            emoji_name: sound.emoji_name,
+        },
+        emoji_id: sound.emoji_id,
+        available: sound.available,
+        user_id: sound.user_id,
+        user: sound.user.map(uploader),
+    }
+}
+
+/// Validates and base64-encodes an MP3 or OGG audio file (<= 512 KiB) for upload.
+fn read_sound(path: &Path) -> Result<PickedSound, String> {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let unreadable = || format!("Yapfast could not read {name}.");
+    let size = std::fs::metadata(path)
+        .ok()
+        .filter(std::fs::Metadata::is_file)
+        .ok_or_else(unreadable)?
+        .len();
+    if size == 0 {
+        return Err("Sound file is empty.".to_owned());
+    }
+    if size > SOUND_LIMIT as u64 {
+        return Err(format!(
+            "Sound file is too big. Sounds must be under {}.",
+            file_size(SOUND_LIMIT as u64)
+        ));
+    }
+    let data = std::fs::read(path).map_err(|_| unreadable())?;
+    let mime = sound_mime(&data, path)
+        .ok_or_else(|| "Unsupported audio format. Choose an MP3 or OGG file.".to_owned())?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&data);
+    Ok(PickedSound {
+        data_uri: format!("data:{mime};base64,{encoded}"),
+        size: data.len(),
+    })
+}
+
+fn sound_mime(data: &[u8], path: &Path) -> Option<&'static str> {
+    if data.starts_with(b"OggS") {
+        return Some("audio/ogg");
+    }
+    if data.starts_with(b"ID3") || (data.len() >= 2 && data[0] == 0xff && (data[1] & 0xe0) == 0xe0)
+    {
+        return Some("audio/mpeg");
+    }
+    match path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("ogg") => Some("audio/ogg"),
+        Some("mp3") => Some("audio/mpeg"),
+        _ => None,
+    }
 }
 
 fn server_emoji(emoji: GuildEmoji) -> ServerEmoji {

@@ -493,7 +493,7 @@ fn emoji_at(text: &str) -> usize {
     text.char_indices()
         .map(|(index, character)| index + character.len_utf8())
         .take(12)
-        .filter(|&end| emojis::get(&text[..end]).is_some())
+        .filter(|&end| yapfast_core::emoji::unicode_glyph(&text[..end]).is_some())
         .last()
         .unwrap_or(0)
 }
@@ -512,7 +512,15 @@ fn shortcode_at(text: &str) -> Option<(usize, &'static str)> {
     if !shaped {
         return None;
     }
-    emojis::get_by_shortcode(name).map(|emoji| (end + 2, emoji.as_str()))
+    yapfast_core::emoji::glyph_by_shortcode(name).map(|glyph| (end + 2, glyph))
+}
+
+#[test]
+fn standalone_regional_indicators_are_recognized_alongside_flags() {
+    assert_eq!(emoji_at("🇫 text"), "🇫".len());
+    assert_eq!(emoji_at("🇫🇷 text"), "🇫🇷".len());
+    let shortcode = ":regional_indicator_f:";
+    assert_eq!(shortcode_at(shortcode), Some((shortcode.len(), "🇫")));
 }
 
 /// Text without Markdown, as typed, its web addresses linked.

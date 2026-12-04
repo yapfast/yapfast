@@ -264,7 +264,7 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   keep their size and their spacing as it widens, so what the width has over
   stays at the row's end. Each emoji is drawn from Twemoji's picture of it,
   which is the artwork Discord's client uses and which the program carries
-  (`vendor/twemoji`, CC-BY 4.0), taken once from the Twemoji font's PNG at
+  (`assets/twemoji`, CC-BY 4.0), taken once from the Twemoji font's PNG at
   its own 72px and shrunk by area to the pixels a cell draws
   (`paint::emoji`), in the renderer's own pixel format, so a frame copies it
   without scaling. It lists only the emoji Twemoji has a picture for. A
@@ -354,10 +354,10 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   from the frame they stopped on. Accessibility's "Play GIFs, emoji and stickers",
   at Always, plays them unfocused, but not while minimised, and at Never
   keeps them all still. An animated custom emoji plays in message text,
-  in its reaction, in the quick reactions over a message and in its menu,
-  in the emoji picker's grid and on its card; in a status, a bio, a
-  topic, a search's results, the picker's rail and foot and the `:`
-  suggestions it shows its first frame. Only those in view play, and an
+  in its reaction and the Reactions window, in the quick reactions over a
+  message and in its menu, in the emoji picker's grid and on its card; in a
+  status, a bio, a topic, a search's results, the picker's rail and foot and
+  the `:` suggestions it shows its first frame. Only those in view play, and an
   emoji shown many times at one size is decoded once.
 - Who reacted, as in Discord's client: half a second on a reaction shows a
   tooltip, ":tada: reacted by Ann, Bo, Cy, and 2 others", naming the first
@@ -632,7 +632,9 @@ The window follows Discord's arrangement:
   DMs show the person's avatar. Participants of the call you are in appear under
   its voice channel, with a green ring while they speak and a muted icon; for
   Discord, who is in every other voice channel shows too, with a LIVE tag for a
-  screen share and a camera icon. You, in a channel on another client such as
+  screen share and a camera icon; in the channel of your call, so does anyone its
+  voice server says is connected whom the gateway hasn't reported (see
+  [Who is in voice](discord/voice.md#who-is-in-voice-and-where-they-went-missing)). You, in a channel on another client such as
   your phone, show dimmed until hovered, without icons, and the tooltip says
   "Connected on another client". Every row takes the hover tone, and clicking
   someone opens their profile card beside the row, as Discord's popout does;
@@ -669,7 +671,7 @@ The window follows Discord's arrangement:
   channels leaves them out, but for the open one and those that mention you.
   Removing a friend and blocking ask first. Matrix links go through
   matrix.to. Arrow keys, Home and End move through the menu, Tab steps
-  down and Shift+Tab up, Right opens a submenu and Left leaves it, Enter
+  down and Shift+Tab up, Right opens a submenu and Left leaves or folds it, Enter
   chooses, and Escape closes it.
 - Inviting opens a dialog with a link Discord made at once, lasting 7 days
   and working any number of times, a button that copies it, and a line on
@@ -688,7 +690,9 @@ The window follows Discord's arrangement:
   `channel_settings.rs` beside it.
 - Menus (`crates/yapfast-iced/src/menus.rs`) are as wide as their rows'
   text needs, 224px at least, and each row may open a submenu of its own,
-  beside the menu, or on its left near the window's right edge. A row can
+  beside the menu, or on its left near the window's right edge, or, with
+  Settings > Appearance > Submenus on "Fold down", folded down under it
+  inside the menu, one at a time. A row can
   carry a second line under its text, such as the level a notification
   submenu has chosen, a check in place of its icon for the current choice,
   or a box to tick. Ticking leaves the menu open. A row can show greyed, as a
@@ -765,7 +769,7 @@ The window follows Discord's arrangement:
   and round mute, deafen and leave controls.
 
 DM Sans (SIL Open Font License, embedded in the binary; see
-`crates/yapfast-iced-kit/fonts/README.md`) sets all text in four weights and
+`docs/third-party/fonts.md`) sets all text in four weights and
 an italic. The default theme is Bonfire; Yap uses layered graphite with a
 marigold accent for selection and primary actions. See [themes](themes.md)
 for the built-in palettes and custom themes. Avatars get one of eight

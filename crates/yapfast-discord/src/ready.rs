@@ -57,6 +57,7 @@ pub mod permission {
     pub const MANAGE_MESSAGES: u64 = 1 << 13;
     pub const VIEW_CHANNEL: u64 = 1 << 10;
     pub const SEND_MESSAGES: u64 = 1 << 11;
+    pub const ATTACH_FILES: u64 = 1 << 15;
     pub const READ_MESSAGE_HISTORY: u64 = 1 << 16;
     pub const MENTION_EVERYONE: u64 = 1 << 17;
     pub const VIEW_GUILD_ANALYTICS: u64 = 1 << 19;
@@ -200,6 +201,14 @@ pub struct Server {
     /// [`crate::marked::MarkedServer::follows_only`].
     #[serde(default)]
     pub community: bool,
+    /// Server onboarding is active with prompts (`GUILD_ONBOARDING` and
+    /// `GUILD_ONBOARDING_HAS_PROMPTS`).
+    #[serde(default)]
+    pub onboarding: bool,
+    /// Membership verification / rules screening is enabled
+    /// (`MEMBER_VERIFICATION_GATE_ENABLED`).
+    #[serde(default)]
+    pub member_verification: bool,
     /// Its invites are paused with no end, a feature it lists as
     /// `INVITES_DISABLED`; see [`Server::invites_paused`].
     #[serde(default)]
@@ -856,6 +865,12 @@ impl Server {
     /// connecting to it.
     pub fn may_send(&self, channel: &Channel, user: &str, roles: &[String]) -> bool {
         self.roles.is_empty() || self.channel_permissions(channel, user, roles) & SEND_MESSAGES != 0
+    }
+
+    /// Whether `user`, holding `roles`, may attach files in `channel`.
+    pub fn may_attach(&self, channel: &Channel, user: &str, roles: &[String]) -> bool {
+        self.roles.is_empty()
+            || self.channel_permissions(channel, user, roles) & permission::ATTACH_FILES != 0
     }
 
     /// Whether `user`, holding `roles`, waits out `channel`'s slowmode
@@ -1577,6 +1592,8 @@ pub fn server(guild: &Value) -> Option<Server> {
         forwarding_disabled: has("FORWARDING_DISABLED"),
         verified: has("VERIFIED") || has("PARTNERED"),
         community: has("COMMUNITY"),
+        onboarding: has("GUILD_ONBOARDING") && has("GUILD_ONBOARDING_HAS_PROMPTS"),
+        member_verification: has("MEMBER_VERIFICATION_GATE_ENABLED"),
         invites_disabled: has("INVITES_DISABLED"),
         invites_paused_until: crate::server_settings::parse_incidents(
             if guild["incidents_data"].is_null() {
@@ -2531,6 +2548,47 @@ mod tests {
         );
         server.my_timeout.as_mut().unwrap().user = "99".into();
         assert!(server.may_send(&general, "99", &[]), "nor the owner");
+    }
+
+    #[test]
+    fn may_attach_follows_attach_files_and_overwrites() {
+        use permission::{ATTACH_FILES, SEND_MESSAGES, VIEW_CHANNEL};
+        let parent = Channel {
+            id: "20".into(),
+            overwrites: vec![Overwrite {
+                id: "10".into(),
+                member: false,
+                allow: 0,
+                deny: ATTACH_FILES,
+            }]
+            .into(),
+            ..Default::default()
+        };
+        let allowed = Channel {
+            id: "21".into(),
+            ..Default::default()
+        };
+        let thread = Channel {
+            id: "30".into(),
+            parent: Some("20".into()),
+            thread: Some(Box::new(Thread::default())),
+            ..Default::default()
+        };
+        let server = Server {
+            id: "10".into(),
+            owner_id: Some("99".into()),
+            roles: HashMap::from([("10".to_owned(), VIEW_CHANNEL | SEND_MESSAGES | ATTACH_FILES)])
+                .into(),
+            text_channels: vec![parent.clone(), allowed.clone()],
+            ..Default::default()
+        };
+        assert!(server.may_attach(&allowed, "1", &[]));
+        assert!(!server.may_attach(&parent, "1", &[]));
+        assert!(
+            !server.may_attach(&thread, "1", &[]),
+            "a thread inherits its parent channel's overwrites"
+        );
+        assert!(server.may_attach(&parent, "99", &[]), "owner may attach");
     }
 
     #[test]

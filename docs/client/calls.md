@@ -48,9 +48,31 @@ The call's views and what they do are in `call/`.
   about the pointer, from its fitted size up to 5 times, and a drag moves
   it while it's closer, never past its tile's edges (`media_zoom`). Its
   frames are then wanted that much larger, which a stream's worker holds
-  to the size the stream is sent at. The zoom holds into and out of full
-  screen and goes when another tile is shown large. A
-  right click opens the person's voice menu.
+  to the size the stream is sent at. Under the pointer it has Discord's
+  zoom controls: Zoom in, and while it's closer Zoom out and the zoom
+  level's slider between them, a magnifier stepping 0.25 about the
+  middle. The zoom holds into and out of full screen and goes when
+  another tile is shown large. A right click opens the person's voice
+  menu, with the tile's Pop Out before Copy ID (below); this account's
+  own screen opens this account's.
+- A tile pops out into a window of its own from its menu, as Discord's
+  client's: Pop Out Stream on a stream or the screen shared, Pop Out
+  Video on a camera, Pop Out User on someone without one
+  (`call/popout.rs`). The window opens at 854 by 480, named by whose it
+  is (Bob, Bob's Stream), and shows that one tile filling it: the call's
+  stage keeps the others, and the corner never shows it. A tile shown
+  large that pops out isn't large any more. Under the pointer it has a
+  stream's zoom controls (its own zoom, the wheel and a drag as on the
+  stage), Stay On Top (Remove From Top while it is), and Return to
+  Yapfast, which closes it; a right click opens the person's voice menu
+  in that window. A stream popped out that isn't watched is watched,
+  beside any others, and one stopped elsewhere offers Watch Stream in the
+  window. Someone sharing without a camera keeps their own tile, with
+  their picture, while their stream is out. Each tile has one window,
+  which closes, its tile back in the call, by Return or its own close, as
+  its tile goes (they leave, the stream or the share ends), and with the
+  call. With every tile out the stage says All Participants Are Popped
+  Out. A pop-out's frames are made at its size.
 - Participants whose speaking permission Discord denies show a red blocked
   microphone. The local microphone control shows the restriction in both
   the account panel and the call stage.
@@ -153,7 +175,10 @@ The call's views and what they do are in `call/`.
   left). The width is kept in `layout.json` (`corner_width`), narrowed
   while the window has less room, and its frames are made at it.
 - Sounds play as the core says (joining, leaving, muting, someone
-  streaming), and a DM's call rings while it's incoming.
+  streaming), and a DM's call rings while it's incoming. Push to talk's
+  sounds are the window's own (`call::push_to_talk`): it hears the key
+  through `yapfast_core::push_to_talk::changes` only during a push-to-talk
+  call.
 - Push to talk and the other keybinds (the root `src/keybinds.rs`,
   started by `keybinds.rs`, which runs with Settings closed): the
   keybinds kept in `layout.json` are watched through the
@@ -163,7 +188,7 @@ The call's views and what they do are in `call/`.
   to; every other key types as ever, held or not.
 
 Only what shows takes frames: a tile's video is mapped while its tile is
-in view or in the corner, at the size it shows in the window's pixels
+in view, in the corner or popped out, at the size it shows in the window's pixels
 (the display's scale, as the window says it as it opens and moves, times
 the zoom), as a message's video and the camera's preview in Settings
 are; `Video` lays a frame out in those pixels, so one made at its tile's

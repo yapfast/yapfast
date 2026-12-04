@@ -157,6 +157,18 @@ pub(super) fn command(
                             })
                         })
                     }
+                    SettingsSection::Soundboard => {
+                        let (sounds, settings) = tokio::join!(
+                            super::expressions::sounds(&discord, &guild),
+                            discord.guild_settings(&guild)
+                        );
+                        sounds.and_then(|sounds| {
+                            Ok(ServerSettingsPage::Soundboard {
+                                sounds,
+                                settings: guild_settings(settings?),
+                            })
+                        })
+                    }
                     SettingsSection::Invites => {
                         let (invites, settings) = tokio::join!(
                             super::people::list(&discord, &guild),

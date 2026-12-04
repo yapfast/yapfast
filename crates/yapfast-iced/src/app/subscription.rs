@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use iced::{
     Subscription,
+    futures::{Stream, StreamExt, stream},
     keyboard::{self, key},
 };
 
@@ -59,7 +60,7 @@ impl App {
         let mut subscriptions = vec![
             keys,
             fonts,
-            iced::system::theme_changes().map(Message::SystemTheme),
+            system_theme(),
             drops,
             Self::shell_subscription(),
         ];
@@ -202,7 +203,13 @@ impl App {
         }
         subscriptions.push(crate::away::away_subscription(self));
         subscriptions.extend(crate::peek::subscription(self));
+        subscriptions.extend(crate::menus::subscription(self));
         subscriptions.push(crate::keybinds::window_talk_keys());
+        if self.client.state().voice.active()
+            && self.layout.voice.input_mode == crate::layout::InputMode::PushToTalk
+        {
+            subscriptions.push(Subscription::run(push_to_talk_events).map(Message::PushToTalk));
+        }
         if self.call.grab.is_some() || self.call.resize.is_some() {
             subscriptions.push(iced::event::listen_with(|event, _, _| match event {
                 iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
@@ -258,6 +265,46 @@ fn shows_time(chrome: &yapfast_core::themes::chrome::Chrome) -> bool {
         .as_ref()
         .is_some_and(|line| line.text.contains("{time}"))
         || chrome.topbar.as_ref().is_some_and(|bar| bar.shows_time())
+}
+
+/// Yields push-to-talk key transitions while in a call in push-to-talk mode.
+fn push_to_talk_events() -> impl iced::futures::Stream<Item = bool> {
+    iced::futures::stream::unfold(
+        (
+            yapfast_core::push_to_talk::changes(),
+            yapfast_core::push_to_talk::held(),
+        ),
+        |(mut changes, mut last)| async move {
+            loop {
+                changes.changed().await.ok()?;
+                let held = yapfast_core::push_to_talk::held();
+                if held != last {
+                    last = held;
+                    return Some((held, (changes, last)));
+                }
+            }
+        },
+    )
+}
+
+/// The desktop's light or dark, as it is and as it changes: winit's, except
+/// on Linux, where winit doesn't say and the desktop portal does.
+fn system_theme() -> Subscription<Message> {
+    if cfg!(target_os = "linux") {
+        Subscription::run(desktop_color_schemes).map(Message::SystemTheme)
+    } else {
+        iced::system::theme_changes().map(Message::SystemTheme)
+    }
+}
+
+fn desktop_color_schemes() -> impl Stream<Item = iced::theme::Mode> {
+    crate::desktop::desktop()
+        .color_schemes()
+        .unwrap_or_else(|| stream::empty().boxed())
+        .map(|mode| match mode {
+            yapfast_core::themes::Mode::Light => iced::theme::Mode::Light,
+            yapfast_core::themes::Mode::Dark => iced::theme::Mode::Dark,
+        })
 }
 
 #[cfg(test)]

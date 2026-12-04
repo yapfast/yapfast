@@ -374,6 +374,8 @@ pub enum Icon {
     UserCircle,
     FolderPlus,
     CopyPlus,
+    /// A window with an arrow into it: a pop-out's Return.
+    WindowReturn,
 }
 
 impl Icon {
@@ -418,7 +420,7 @@ impl Icon {
     fn svg(self) -> &'static str {
         macro_rules! icon {
             ($file:literal) => {
-                include_str!(concat!("../icons/", $file))
+                include_str!(concat!("../../../assets/icons/ui/", $file))
             };
         }
         match self {
@@ -592,6 +594,7 @@ impl Icon {
             Icon::UserCircle => icon!("user-circle.svg"),
             Icon::FolderPlus => icon!("folder-plus.svg"),
             Icon::CopyPlus => icon!("copy-plus.svg"),
+            Icon::WindowReturn => icon!("window-return.svg"),
             Icon::VideoOff => icon!("video-off.svg"),
             Icon::Maximize => icon!("maximize.svg"),
             Icon::Minimize => icon!("minimize.svg"),

@@ -156,7 +156,12 @@ impl Application {
     /// which Discord's client asks even of Nitro. Until the server's roles
     /// are known, it may.
     pub(super) fn may_use_external(&self, permission: Permission) -> bool {
-        let Some(room) = self.state.selected.as_deref() else {
+        self.may_use_external_in(self.state.selected.as_deref(), permission)
+    }
+
+    /// Whether `room` lets this account use another server's emoji or stickers.
+    pub(super) fn may_use_external_in(&self, room: Option<&str>, permission: Permission) -> bool {
+        let Some(room) = room else {
             return true;
         };
         #[cfg(feature = "discord")]

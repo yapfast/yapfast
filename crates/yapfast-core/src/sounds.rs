@@ -71,14 +71,14 @@ const SAMPLE_RATE: f32 = 24_000.0;
 
 /// G4, a few cents sharp.
 static KALIMBA: Sample = Sample {
-    pcm: include_bytes!("../sounds/kalimba.pcm"),
+    pcm: include_bytes!("../../../assets/sounds/instruments/kalimba.pcm"),
     root: 67.06,
 };
 
 /// Recorded near C6 and played two octaves up from the score, its own register:
 /// from C4 the score sounds C6.
 static FLUTE: Sample = Sample {
-    pcm: include_bytes!("../sounds/flute.pcm"),
+    pcm: include_bytes!("../../../assets/sounds/instruments/flute.pcm"),
     root: 59.95,
 };
 
@@ -131,6 +131,10 @@ pub enum Sound {
     StreamStart,
     /// Someone else stopped streaming, staying in the call.
     StreamStop,
+    /// Push-to-talk started transmitting.
+    PttActivate,
+    /// Push-to-talk stopped transmitting.
+    PttDeactivate,
 }
 
 /// One replacement supplied by the active theme. Several files take turns,
@@ -164,7 +168,7 @@ fn themed(sound: Sound) -> Option<(Arc<[i16]>, f32)> {
 }
 
 impl Sound {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::Join,
         Self::Leave,
         Self::Mute,
@@ -177,6 +181,8 @@ impl Sound {
         Self::ViewerLeave,
         Self::StreamStart,
         Self::StreamStop,
+        Self::PttActivate,
+        Self::PttDeactivate,
     ];
 }
 
@@ -223,6 +229,9 @@ fn score(sound: Sound) -> (&'static [(f32, f32, f32)], f32, f32) {
             0.9,
             -3.5,
         ),
+        // Short, light clicks for push-to-talk: higher to open, lower to close.
+        Sound::PttActivate => (&[(0.0, C5, 0.55)], 0.38, -7.0),
+        Sound::PttDeactivate => (&[(0.0, A4, 0.45)], 0.38, -8.0),
     }
 }
 

@@ -33,12 +33,15 @@ and years), when the message renders, as messages render once; a tag with
 another style, or a time it can't place, shows as written. The profile
 editor's preview writes its bio's the same way. Custom emoji and
 stickers show as pictures, every attachment shows, images with previews
-scaled by Discord's media proxy, and channels the account can't send in are
-read-only. Reacting follows Add Reactions instead, as in Discord's
+scaled by Discord's media proxy, channels the account can't send in are
+read-only, and attaching files follows Attach Files. Reacting follows Add
+Reactions and Read Message History instead, as in Discord's
 client: a channel the account can't send in, such as an announcement channel,
-still takes reactions, and without Add Reactions it can add to a reaction
-already on a message or take its own back. A timeout, or an archived thread
-it couldn't open again, takes reacting away. A click on a reaction waits for
+still takes reactions, without Add Reactions it can add to a reaction
+already on a message or take its own back, and new custom emoji reactions
+from other servers also follow Use External Emojis. A timeout, missing Read
+Message History, or an archived thread it couldn't open again, takes
+reacting away. A click on a reaction waits for
 the one before it on the same reaction to reach Discord, and the account's own
 reaction counts once however its events arrive, so clicking fast can't push a
 count past the real one. Bots and webhooks have an APP tag after their name. An
@@ -274,7 +277,8 @@ Yapfast is back, rather than showing an error.
   open in the browser. Other pictures, the thumbnail beside the text too,
   open in the image viewer, where a right click on the picture
   offers Copy Image, Save Image, Copy Link and Open Link, as the message's
-  menu does. A linked image or GIF
+  menu does. Editing the message's attachment list closes its open viewer.
+  A linked image or GIF
   shows with the message's images, without its address when that's all the
   message says. A link straight to a video file, which Discord embeds as the
   video alone, plays under the message as an attached video does, its first
@@ -343,7 +347,8 @@ Yapfast is back, rather than showing an error.
   which moving back to it would hold up while playing. MP4, MOV and WebM
   play, with H264, VP8, VP9, AV1 or HEVC pictures in 4:2:0, 4:2:2 or 4:4:4
   at 8 or 10 bits, or 4:2:0 at 12, and AAC, Opus, MP3, Vorbis or FLAC sound.
-  HEVC uses the separate FFmpeg decoder on Windows and Linux x86-64.
+  HEVC uses the separate FFmpeg decoder on Windows, Linux x86-64 and Linux
+  aarch64, where it is built without assembly.
   MP4 and MOV display matrices with quarter turns and reflections are applied
   to the picture and its display size.
   A WebM's transparency shows, at 8 bits: it's a second video, in each block's
@@ -1250,7 +1255,9 @@ may send in, but not forums, whose posts start with a title, nor Matrix
 rooms. Once each conversation answers, Yapfast says "Message forwarded.",
 or opens the dialog again with those it failed in chosen, the message
 added kept, and Discord's reason, so Send retries them. If the forward went
-but the message added didn't, a notice says where.
+but the message added didn't, a notice says where. Each send tracks its
+own results even when multiple forwards to the same destination are in
+flight.
 
 The dialog lists places in the order Discord's client does. Before a
 search, it lists those chosen, the latest first, as they were when the

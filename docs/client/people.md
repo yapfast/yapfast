@@ -87,14 +87,17 @@ member list, the DMs, and the lists still to come build on it.
   More under the name, Member Since, Friends Since, the roles, connections
   and the note (saved on Enter, and as the profile closes, grows or goes
   to another person; Escape puts back what was kept), and its tabs on the
-  right: Board, Activity (with recent activity), Wishlist, Mutual Friends and
+  right: Board, Activity (the voice card of the call they're in first,
+  `profile::activity::voice_card`, then recent activity), Wishlist, Mutual
+  Friends (with a search over more than eight) and
   Mutual Servers (a server clicked shows its card over the profile:
   its banner and icon, name, members and
   channels, their nickname there, and Go to server; clicking its icon
   opens it in the image viewer), the tab settled as
   the profile opens or goes to another person, so a Board that comes with
   Discord's answer doesn't take over, rows the shape of
-  what's coming while Discord hasn't said, and Discord's words while a tab is empty. A one-to-one DM has the
+  what's coming while Discord hasn't said, and Discord's words while a tab is empty. A mutual tab
+  asks only for the pictures of the rows its scroll shows (`rows_shown`). A one-to-one DM has the
   card docked beside it, with what the DM list knows of them now, and
   View Full Profile at its foot, a 40 px button; the docked card of a
   private profile (not this account's own) has a "Private Profile" bar, 32
@@ -118,8 +121,9 @@ member list, the DMs, and the lists still to come build on it.
 - A server tag on a message or a profile card (`tag_card.rs`) opens a
   card about its server beside it, 300 px
   wide: the server's icon, name and tag at once where this account is in
-  it, then what `GET /guilds/{id}/profile` says (online and members,
-  "Est." and the month, the description), Discord's words for a private
+  it, then what `GET /guilds/{id}/profile` says (a banner or its colour
+  across the top, online and members, "Est." and the month, the
+  description, its words as pills), Discord's words for a private
   or unknown server with a retry, and Go to Server, which goes there.
   Escape or a click outside closes it. See
   [server tags](../discord/people.md#profiles).

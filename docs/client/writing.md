@@ -102,9 +102,11 @@ the emoji alone at the reaction popup's size (408 by 432). The emoji tab
 lists the Discord account's Favorites, its Frequently Used (for a
 reaction, the emoji it reacts with most), each server's custom emoji
 (those this account may not use here greyed with a lock), then Unicode's
-categories; the rail jumps between them, a search lists the matches, the
-foot names the emoji pointed at (or the rail's section, by its mark and
-name), and each emoji's star keeps it among the
+categories (Symbols ending as Discord's does with the 26 lone letters,
+`:regional_indicator_z:` to `:regional_indicator_a:`); the rail jumps
+between them, a search lists the matches, the foot names the emoji
+pointed at (or the rail's section, by its mark and name), and each
+emoji's star keeps it among the
 favourites as Discord's settings do. A click puts the emoji in and closes
 the picker; Shift and a click puts it in and keeps the picker open, as in
 Discord's client, for the composer, the edit and a reaction (a status or a

@@ -13,16 +13,19 @@ let
   llvmPackages = pkgs.llvmPackages_23;
   id = "io.github.yapfast.Yapfast";
   # glibc 2.43 and 2.44 changed the default versions of these libm symbols.
-  # Tail-call their x86-64 compatibility versions to keep the AppImage's ABI floor.
+  # Tail-call their compatibility versions to keep the AppImage's ABI floor.
+  isAarch64 = pkgs.stdenv.hostPlatform.isAarch64;
+  libmCompatVersion = if isAarch64 then "GLIBC_2.17" else "GLIBC_2.2.5";
+  libmTailCall = symbol: if isAarch64 then "b ${symbol}" else "jmp ${symbol}@PLT";
   libmSymbols = [ "acosf" "acoshf" "asinf" "atan2f" "cosh" "coshf" "log10f" "sinh" "sinhf" ];
   libmCompat = pkgs.writeText "appimage-libm.S" (''
     .text
   '' + lib.concatMapStrings (symbol: ''
-    .symver compat_${symbol}, ${symbol}@GLIBC_2.2.5
+    .symver compat_${symbol}, ${symbol}@${libmCompatVersion}
     .globl __wrap_${symbol}
-    .type __wrap_${symbol}, @function
+    .type __wrap_${symbol}, %function
     __wrap_${symbol}:
-      jmp compat_${symbol}@PLT
+      ${libmTailCall "compat_${symbol}"}
     .size __wrap_${symbol}, .-__wrap_${symbol}
   '') libmSymbols + ''
     .section .note.GNU-stack,"",@progbits
@@ -36,8 +39,7 @@ rustPlatform.buildRustPackage {
     root = ../.;
     fileset = lib.fileset.unions [
       ../Cargo.toml ../Cargo.lock ../build.rs ../src ../crates ../vendor ../packaging
-      # Built into yapfast-core for `yapfast theme new`.
-      ../themes/template
+      ../assets/fonts ../assets/icons ../assets/keybinds ../assets/sounds ../assets/themes ../assets/twemoji
       # A workspace member, which cargo reads even though the build leaves it out.
       ../testing/hosts/Cargo.toml ../testing/tray_host.rs ../testing/record_host.rs
     ];
@@ -58,7 +60,7 @@ rustPlatform.buildRustPackage {
     # Assembles x264's x86-64 code (vendor/x264-src).
     nasm
     makeWrapper (rustPlatform.bindgenHook.override { inherit (llvmPackages) clang; })
-  ];
+  ] ++ lib.optionals isAarch64 [ llvmPackages.lld ];
   buildInputs = native.libraries;
   # The AppImage links the native libraries selected by Cargo, including bundled AWS-LC.
   dontCargoUseSystemLibs = true;
@@ -74,6 +76,11 @@ rustPlatform.buildRustPackage {
     PROTOC = "${pkgs.protobuf}/bin/protoc";
     LK_CUSTOM_WEBRTC = "${native.webrtc}";
   }
+  // lib.optionalAttrs isAarch64 {
+    # lld links the ARM64 libwebrtc archive; see .cargo/config.toml.
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER = "${llvmPackages.clang}/bin/clang";
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS = "-C link-arg=--ld-path=${llvmPackages.lld}/bin/ld.lld";
+  }
   // lib.optionalAttrs (commit != "") { YAPFAST_COMMIT = commit; }
   // lib.optionalAttrs (date != "") { YAPFAST_COMMIT_DATE = date; }
   // lib.optionalAttrs release { YAPFAST_RELEASE = "1"; };
@@ -84,7 +91,7 @@ rustPlatform.buildRustPackage {
   # tables were 55 MB of the binary.
   stripAllList = [ "bin" ];
   postInstall = ''
-    install -Dm644 packaging/icon.svg "$out/share/icons/hicolor/scalable/apps/${id}.svg"
+    install -Dm644 assets/icons/app/icon.svg "$out/share/icons/hicolor/scalable/apps/${id}.svg"
     install -Dm644 packaging/linux/${id}.desktop -t "$out/share/applications"
     install -Dm644 packaging/linux/${id}.metainfo.xml -t "$out/share/metainfo"
     # The GPU, audio and screen capture libraries are loaded at runtime, and
@@ -101,6 +108,6 @@ rustPlatform.buildRustPackage {
     homepage = "https://github.com/yapfast/yapfast";
     license = lib.licenses.gpl3Plus;
     mainProgram = "yapfast";
-    platforms = [ "x86_64-linux" ];
+    platforms = [ "x86_64-linux" "aarch64-linux" ];
   };
 }

@@ -109,6 +109,9 @@ pub struct ChatRoom {
     /// Readable, but this account may not send here, such as a Discord
     /// announcement channel.
     pub read_only: bool,
+    /// Whether this account may attach files here, which a Discord channel
+    /// decides by Attach Files.
+    pub can_attach: bool,
     /// What reacting this account may do here, which a Discord channel
     /// decides apart from sending: a read-only channel may still take
     /// reactions.
@@ -532,6 +535,9 @@ pub struct VoicePerson {
     /// This account, in the call on another client, as Discord shows it:
     /// dimmed, without its icons.
     pub elsewhere: bool,
+    /// When Yapfast saw them join the call, in Unix seconds; none for those
+    /// already in it when it started.
+    pub joined: Option<u64>,
     /// How they draw their name in the call's server, or everywhere, and
     /// the server tag they wear by it, on Discord.
     pub style: Option<Arc<NameStyle>>,
@@ -562,6 +568,12 @@ pub struct ChatServer {
     /// A Discord Community server, whose channel list opens Browse
     /// Channels.
     pub community: bool,
+    /// Server onboarding is enabled with prompts (`GUILD_ONBOARDING_HAS_PROMPTS`).
+    pub onboarding: bool,
+    /// This account has not yet completed the server's onboarding prompts.
+    pub onboarding_needed: bool,
+    /// This account is still pending membership verification (rules gate).
+    pub pending_verification: bool,
     /// The room id of its inactive (AFK) voice channel, which the rail
     /// leaves out of who is in voice, as Discord's server list does.
     pub afk_channel: Option<String>,
@@ -708,6 +720,26 @@ pub struct Notifications {
     /// The level that applies when `level` is none, as a menu's subtitle
     /// shows it.
     pub inherited: NotifyLevel,
+}
+
+/// Effective privacy settings for one Discord server (true = allowed).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ServerPrivacy {
+    pub direct_messages: bool,
+    pub message_requests: bool,
+    pub activity_status: bool,
+    pub activity_joining: bool,
+}
+
+impl Default for ServerPrivacy {
+    fn default() -> Self {
+        Self {
+            direct_messages: true,
+            message_requests: true,
+            activity_status: true,
+            activity_joining: true,
+        }
+    }
 }
 
 /// How a Discord server notifies this account, and its switches.
@@ -1043,6 +1075,9 @@ pub struct RecentActivity {
     pub music: bool,
     /// When it ended, in Unix milliseconds.
     pub at: Option<u64>,
+    /// A game played, and how many days in a row, "13x Streak".
+    pub game: bool,
+    pub streak: Option<u32>,
 }
 
 /// A widget on a Discord board.
@@ -1065,6 +1100,8 @@ pub struct ProfileGame {
     pub icon: Option<String>,
     /// What they said about it.
     pub comment: Option<String>,
+    /// How they play it, in Discord's words: `intermediate`, `obsessed`.
+    pub tags: Vec<String>,
 }
 
 /// Where a Discord wishlist is.
@@ -2425,6 +2462,7 @@ pub enum Command {
     /// as a message of its own, if any. On Discord, `silent` notifies
     /// nobody of either, as `@silent` does.
     Forward {
+        request: u64,
         room: String,
         item: String,
         target: String,
@@ -2514,6 +2552,7 @@ pub enum Command {
     /// Download an image attachment at viewing size; it arrives as
     /// [`Event::Image`].
     ViewImage {
+        request: u64,
         room: String,
         item: String,
         index: usize,
@@ -2778,6 +2817,12 @@ pub struct TagServer {
     pub online: Option<u64>,
     /// When it was made, from its id, in Unix milliseconds.
     pub created_ms: u64,
+    /// The picture across its card's top, when it has one, and its accent
+    /// colour, which fills the top without one.
+    pub banner: Option<String>,
+    pub color: Option<u32>,
+    /// The words it describes itself with, each with its emoji, if any.
+    pub traits: Vec<(String, String)>,
 }
 
 /// What Discord answered for a server tag's card: the server's profile, none
@@ -2794,6 +2839,80 @@ pub struct JoinedServer {
     /// Whether the server asks new members to fill in its form, such as
     /// accepting its rules, before they may talk.
     pub form: bool,
+}
+
+/// What Discord returned for a server's onboarding and/or membership
+/// verification flow.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OnboardingData {
+    pub prompts: Vec<OnboardingPrompt>,
+    pub responses: Vec<String>,
+    pub verification: Option<VerificationForm>,
+}
+
+/// One onboarding question presented by a server.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OnboardingPrompt {
+    pub id: String,
+    pub title: String,
+    pub single_select: bool,
+    pub required: bool,
+    pub in_onboarding: bool,
+    pub options: Vec<OnboardingOption>,
+}
+
+/// One selectable answer to an [`OnboardingPrompt`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OnboardingOption {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub emoji: Option<ShownEmoji>,
+}
+
+/// A server's membership verification / rules screening form.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct VerificationForm {
+    pub version: Option<String>,
+    pub description: Option<String>,
+    pub fields: Vec<VerificationField>,
+}
+
+/// One field of a server's membership verification form.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerificationField {
+    pub kind: VerificationKind,
+    pub label: String,
+    pub required: bool,
+    pub values: Vec<String>,
+    pub choices: Vec<String>,
+    pub answer: Option<VerificationAnswer>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VerificationKind {
+    Terms,
+    TextInput,
+    Paragraph,
+    MultipleChoice,
+    Other(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VerificationAnswer {
+    Terms(bool),
+    Text(String),
+    Choice(usize),
+}
+
+/// Onboarding answers sent back to Discord when submitting.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OnboardingSubmission {
+    pub responses: Vec<String>,
+    pub prompts_seen: Vec<(String, u64)>,
+    pub responses_seen: Vec<(String, u64)>,
+    /// True when updating existing answers (`PUT`) rather than initial onboarding (`POST`).
+    pub update: bool,
 }
 
 /// What a Discord server's scheduled event shows from its link.
@@ -3164,12 +3283,15 @@ pub enum DiscordCommand {
     /// [`Event::RecentMentions`] follows.
     RecentMentions(MentionsQuery),
     /// A page of a Discord server channel's threads, by its room id, as its
-    /// list of threads shows them: the archived ones from the `offset`th,
-    /// or with a `query`, those of any kind whose name it finds.
+    /// list of threads or forum shows them: the archived ones from the
+    /// `offset`th, or with a `query`, those of any kind whose name it finds;
+    /// in a forum, those with some of its `tags`, or all with `match_all`.
     /// [`Event::Threads`] follows.
     Threads {
         room: String,
         query: Option<String>,
+        tags: Vec<String>,
+        match_all: bool,
         offset: u32,
     },
     /// The list of threads closed: forget what it found.
@@ -3206,6 +3328,20 @@ pub enum DiscordCommand {
         body: String,
         files: Vec<OutgoingFile>,
     },
+    /// Load a Discord server's onboarding prompts and/or membership
+    /// verification form; [`Event::OnboardingLoaded`] follows.
+    LoadOnboarding {
+        server: String,
+        prompts: bool,
+        verification: bool,
+    },
+    /// Submit onboarding answers and/or membership verification form for a
+    /// Discord server; [`Event::OnboardingSubmitted`] follows.
+    SubmitOnboarding {
+        server: String,
+        onboarding: Option<Box<OnboardingSubmission>>,
+        verification: Option<Box<VerificationForm>>,
+    },
     /// Look for messages a search box's `query`, filters and all, finds: in
     /// a Discord DM, by its room id, or a server, by its server id; a page
     /// in `sort`'s order from the `offset`th found. [`Event::Found`]
@@ -3221,6 +3357,18 @@ pub enum DiscordCommand {
     AddToGroup {
         room: Option<String>,
         users: Vec<String>,
+    },
+    /// Remove a member from a Discord group DM owned by this account;
+    /// [`Event::PersonSaved`] follows.
+    RemoveFromGroup {
+        room: String,
+        user: String,
+    },
+    /// Transfer ownership of a Discord group DM to another member;
+    /// [`Event::PersonSaved`] follows.
+    TransferGroupOwnership {
+        room: String,
+        user: String,
     },
     /// Mute a Discord DM or group DM, or unmute it.
     Mute {
@@ -3411,6 +3559,12 @@ pub enum DiscordCommand {
     LeaveServer {
         server: String,
     },
+    /// Save a Discord server's privacy settings (DMs, message requests,
+    /// activity status, activity joining); [`Event::ServerPrivacySaved`] follows.
+    SetServerPrivacy {
+        server: String,
+        privacy: ServerPrivacy,
+    },
     /// Leave a Discord group DM, by its room id, telling its other members
     /// or not; [`Event::Left`] follows, and its CHANNEL_DELETE takes it out
     /// of the DM list.
@@ -3486,6 +3640,8 @@ pub enum DiscordCommand {
     /// of the one running: after linking another, which becomes the active
     /// one. [`Event::DiscordAccounts`] follows.
     Start,
+    /// Retry a disconnected gateway without resetting its limits.
+    Reconnect,
     /// Make the linked Discord account with this id the active one and
     /// connect it in place of the one running; [`Event::DiscordSwitched`]
     /// and [`Event::DiscordAccounts`] follow, or [`Event::Error`] when it
@@ -3655,6 +3811,17 @@ pub enum DiscordCommand {
         /// bigger.
         action: Box<StickerAction>,
     },
+    /// What Soundboard in Server Settings asks of Discord;
+    /// [`Event::SoundboardChanged`] follows.
+    SoundboardAdmin {
+        server: String,
+        action: Box<SoundAction>,
+    },
+    /// Read an MP3 or OGG file chosen for a new server soundboard sound;
+    /// [`Event::ServerSoundFile`] follows.
+    ServerSoundFile {
+        path: PathBuf,
+    },
 }
 
 /// What Emoji asks of Discord. Each is followed by the server's emoji
@@ -3696,6 +3863,47 @@ pub struct StickerForm {
     pub name: String,
     pub tags: String,
     pub description: String,
+}
+
+/// What Soundboard in Server Settings asks of Discord.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SoundAction {
+    Upload {
+        form: SoundForm,
+        file: PickedSound,
+    },
+    Edit {
+        id: String,
+        form: SoundForm,
+        emoji_id: Option<String>,
+    },
+    Delete(String),
+}
+
+/// A soundboard sound's editable fields: name (2-32 chars), volume percentage
+/// (0-100), and optional emoji name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SoundForm {
+    pub name: String,
+    pub volume_pct: u8,
+    pub emoji_name: Option<String>,
+}
+
+impl Default for SoundForm {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            volume_pct: 100,
+            emoji_name: None,
+        }
+    }
+}
+
+/// An MP3 or OGG file validated and encoded as a data URI for upload.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PickedSound {
+    pub data_uri: String,
+    pub size: usize,
 }
 
 /// Which members Members asks Discord for: those named like `text`, in an
@@ -3798,6 +4006,7 @@ pub enum SettingsSection {
     BoostPerks,
     Emoji,
     Stickers,
+    Soundboard,
     Members,
     Roles,
     Invites,
@@ -3851,6 +4060,10 @@ pub enum ServerSettingsPage {
     },
     Stickers {
         stickers: Vec<ServerSticker>,
+        settings: GuildSettings,
+    },
+    Soundboard {
+        sounds: Vec<ServerSound>,
         settings: GuildSettings,
     },
 }
@@ -4070,6 +4283,19 @@ pub struct ServerSticker {
     pub user: Option<RoleMember>,
     /// Its picture's address; none for Lottie, which isn't drawn.
     pub picture: Option<String>,
+}
+
+/// A server's soundboard sound, as Soundboard in Server Settings lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServerSound {
+    pub id: String,
+    pub form: SoundForm,
+    pub emoji_id: Option<String>,
+    /// Its custom emoji's picture, when it has one.
+    pub emoji_picture: Option<String>,
+    pub available: bool,
+    pub user_id: Option<String>,
+    pub user: Option<RoleMember>,
 }
 
 /// An invite to a Discord server, as Invites lists it.
@@ -4540,6 +4766,7 @@ pub enum Event {
     VoiceMessage(Option<VoicePlayback>),
     /// An image [`Command::ViewImage`] asked for, or why it can't show.
     Image {
+        request: u64,
         room: String,
         item: String,
         index: usize,
@@ -4653,6 +4880,7 @@ pub enum Event {
     Threads {
         room: String,
         query: Option<String>,
+        tags: Vec<String>,
         offset: u32,
         result: Result<(Vec<ListedThread>, bool), String>,
         /// In a forum, its posts' first messages.
@@ -4856,6 +5084,20 @@ pub enum Event {
         server: String,
         stickers: Vec<ServerSticker>,
     },
+    /// What Soundboard in Server Settings asked of Discord, and the server's
+    /// sounds after it.
+    SoundboardChanged {
+        server: String,
+        form: bool,
+        result: Result<(), String>,
+        sounds: Option<Vec<ServerSound>>,
+    },
+    /// The audio file [`DiscordCommand::ServerSoundFile`] read, or why it was
+    /// refused.
+    ServerSoundFile {
+        path: PathBuf,
+        result: Result<PickedSound, String>,
+    },
     /// Whether Discord lifted a user's ban, or why not.
     Unbanned {
         server: String,
@@ -4892,6 +5134,11 @@ pub enum Event {
     /// server or room id, or why not.
     Left {
         place: String,
+        result: Result<(), String>,
+    },
+    /// Whether a Discord server's privacy settings were saved, or why not.
+    ServerPrivacySaved {
+        server: String,
         result: Result<(), String>,
     },
     /// Whether Discord deleted a server, or why not.
@@ -4934,11 +5181,24 @@ pub enum Event {
         code: String,
         page: String,
     },
+    /// Discord asked for a captcha on an API action: `Some(page)` opens the
+    /// challenge in the browser, and `None` clears the waiting notice.
+    Captcha(Option<String>),
     /// The server [`DiscordCommand::JoinServer`] joined by the invite with
     /// this code, or why it didn't.
     ServerJoined {
         code: String,
         result: Result<JoinedServer, String>,
+    },
+    /// What [`DiscordCommand::LoadOnboarding`] fetched for `server`.
+    OnboardingLoaded {
+        server: String,
+        result: Result<OnboardingData, String>,
+    },
+    /// Whether [`DiscordCommand::SubmitOnboarding`] succeeded for `server`.
+    OnboardingSubmitted {
+        server: String,
+        result: Result<(), String>,
     },
     /// What the scheduled event [`DiscordCommand::ResolveEvent`] looked
     /// up by its id shows, or why Discord showed nothing.
@@ -5056,6 +5316,7 @@ pub enum Event {
     /// A message was forwarded to `room`, with the message added to it, or
     /// what fell short.
     Forwarded {
+        request: u64,
         room: String,
         result: Result<(), ForwardFailure>,
     },
@@ -6126,6 +6387,7 @@ mod tests {
             files: vec![],
         };
         let forward = |room: &String, target: &String| Command::Forward {
+            request: 1,
             room: room.clone(),
             item: "1".into(),
             target: target.clone(),

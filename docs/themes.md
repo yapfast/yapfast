@@ -66,7 +66,10 @@ danger colours; danger text is darkened or lightened, keeping its hue, until
 it reads at 4.5:1 on the theme's chat. Started with `--default-theme`, Yapfast shows the default
 look for that run only, keeping the theme chosen (Back offers it). A package missing its preferred dark
 variant uses its light variant. A dual-variant package's Auto choice follows
-iced's live system light/dark mode without changing its persisted package id.
+the system's live light/dark mode without changing its persisted package id: iced's
+reading, or on Linux, where winit can't tell it, the desktop portal's
+`org.freedesktop.appearance` `color-scheme`. Until a portal answers, or where the desktop
+states no preference, as GNOME's Default style, Auto shows the dark variant.
 
 Only the themes showing (the chosen one, one on trial, the creator's
 preview) have their fonts, icons, sounds and art loaded; every other
@@ -284,7 +287,7 @@ A theme is a folder: `theme.json` and the files it names. Four commands work
 on one with no window (`crates/yapfast-iced/src/theme_cli.rs`):
 
 - `yapfast theme new NAME [--light] [--from THEME] [--author NAME] [--id ID]
-  [--dir FOLDER] [--data-dir PATH]` makes `NAME`'s folder from `themes/template/`, or with
+  [--dir FOLDER] [--data-dir PATH]` makes `NAME`'s folder from `assets/themes/template/`, or with
   `--from` from a built-in theme, one of the person's own or an installed
   one, checks it and says what to do next.
 - `yapfast --theme-dev FOLDER` shows the theme in `FOLDER` over the theme
