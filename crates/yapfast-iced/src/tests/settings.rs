@@ -2292,6 +2292,43 @@ fn testing(app: &App) -> bool {
 }
 
 #[test]
+fn a_call_still_joining_isnt_deafened_by_the_mic_test_as_discords_isnt() {
+    use yapfast_core::voice::Phase;
+    let (mut app, _folder) = preview();
+    open(&mut app, Section::Voice);
+    // Discord's MicTest deafens only a connected call
+    // (RTCConnectionStore.isConnected), and ends once it connects
+    // undeafened.
+    for deafened in [false, true] {
+        change(&mut app, |state| {
+            state.voice.phase = Phase::Joining;
+            state.voice.deafened = deafened;
+        });
+        assert!(!shows(
+            &app,
+            "You'll be muted and deafened in your call while you test."
+        ));
+        let _ = app.update(crate::app::settings(Event::Voice(VoiceEvent::MicTest)));
+        assert!(testing(&app), "it plays back while the call joins");
+        assert_eq!(app.client.state().voice.deafened, deafened, "untouched");
+        change(&mut app, |state| state.voice.phase = Phase::Connected);
+        assert_eq!(
+            testing(&app),
+            deafened,
+            "joined undeafened, it ends; deafened, it plays on"
+        );
+        if deafened {
+            let _ = app.update(crate::app::settings(Event::Voice(VoiceEvent::MicTest)));
+            assert!(!testing(&app));
+        }
+        change(&mut app, |state| {
+            state.voice.phase = Phase::Disconnected;
+            state.voice.deafened = false;
+        });
+    }
+}
+
+#[test]
 fn the_mic_test_deafens_a_call_while_it_plays_back_as_discords_does() {
     let (mut app, _folder) = preview();
     in_a_call(&mut app, false);

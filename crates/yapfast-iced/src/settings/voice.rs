@@ -135,12 +135,15 @@ impl Settings {
         }
     }
 
-    /// Starts the mic test, as Discord's does: a call going on is
-    /// deafened (and so muted) while it runs, unless it already is.
+    /// Starts the mic test, as Discord's does: a connected call is
+    /// deafened (and so muted) while it runs, unless it already is. A
+    /// call still joining isn't; it ends the test once it connects
+    /// undeafened.
     fn start_mic_test(&mut self, cx: &mut Cx<'_>) {
         let voice = &cx.state().voice;
-        self.voice.test_saw = (voice.active(), voice.deafened);
-        if voice.active() && !voice.deafened {
+        let ready = crate::call::voice_ready(voice);
+        self.voice.test_saw = (ready, voice.deafened);
+        if ready && !voice.deafened {
             self.voice.test_deafened = true;
             cx.dispatch(Action::Voice(Command::Deafen(true)));
         }
@@ -173,7 +176,7 @@ impl Settings {
             return;
         }
         let voice = &cx.state().voice;
-        let now = (voice.active(), voice.deafened);
+        let now = (crate::call::voice_ready(voice), voice.deafened);
         let before = std::mem::replace(&mut self.voice.test_saw, now);
         let hears = now == (true, false);
         if hears && (before == (true, true) || !before.0) {
@@ -1144,7 +1147,7 @@ impl<'a> Page<'a> {
             .align_y(Alignment::Start)
             .into(),
         ];
-        if !testing && self.cx.state.voice.active() {
+        if !testing && crate::call::voice_ready(&self.cx.state.voice) {
             group.push(form::note(
                 theme,
                 "You'll be muted and deafened in your call while you test.",
