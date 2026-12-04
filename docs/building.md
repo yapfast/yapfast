@@ -402,7 +402,7 @@ with nix-direnv, which caches the shell.
 ## macOS
 
 Use macOS 15 or newer and the Rust toolchain pinned by `rust-toolchain.toml`.
-Install Xcode and Rust through rustup, and use native Homebrew
+Install Xcode and Python 3, install Rust through rustup, and use native Homebrew
 (`/opt/homebrew` on Apple Silicon or `/usr/local` on Intel).
 Run these commands in a native terminal for your architecture:
 
@@ -416,6 +416,7 @@ cargo build --locked --profile fast
 cargo run --locked --profile fast -- --preview --renderer gpu
 cargo run --locked --profile fast -- --preview --renderer software
 cargo test --locked --profile fast --workspace
+cargo clippy --locked --profile fast --all-targets --workspace -- -D warnings
 ```
 
 Cargo downloads the pinned macOS WebRTC archive on the first build.
@@ -446,10 +447,40 @@ AV1 uses dav1d. The operating system determines which H.264 and HEVC
 profiles it can decode. AAC and Opus audio use Audio Toolbox and the Opus
 library in the WebRTC archive when the bundled FFmpeg lacks those decoders.
 
-For hardware testing, open a call with the system microphone and speakers,
-switch devices, turn the camera on and off, and share a screen with H.264
-hardware encoding enabled. For the first capture, grant the permissions
-for the app or the terminal that launched it in **Privacy & Security**.
+### Testing a macOS package
+
+Launch Services links and Notification Center require a packaged
+`Yapfast.app`. Run the package checks on both Intel and Apple Silicon when
+validating a release.
+
+With the fake server running, start the executable inside the extracted
+bundle with an isolated data folder. Substitute the path to your copy.
+
+```sh
+YAPFAST_DISCORD_TEST_SERVER=http://127.0.0.1:18400 \
+  "/path/to/Yapfast.app/Contents/MacOS/yapfast" --data-dir .local/fake-macos
+```
+
+- Open the extracted app from Finder and check its icon. In Appearance,
+  toggle the system title bar, change the Dock and menu bar icons, and
+  check Cyrillic and other text that needs a system fallback font.
+- With the fake Discord session connected, open `yapfast://channels/@me`
+  from another app. Test the `discord:` handler after enabling it in
+  Advanced, with Yapfast already running and again from a cold start.
+  Check close-to-tray and sign-in startup, including minimized mode.
+- While another window has focus, send a test message from the fake and
+  open its notification. Enable Sync with computer setting in Accessibility
+  and change macOS Reduce Motion while Yapfast is running.
+- Grant Input Monitoring in **Privacy & Security**, reopen the app and try
+  Push to Talk from another app with a key and with Mouse 4 or 5.
+  For a call, grant Microphone and Camera access, switch devices, and
+  share a screen with audio. Grant Screen & System Audio Recording to the
+  app or the terminal that launched it when macOS asks.
+
+For RPC unit tests, run `cargo test --locked --profile fast -p yapfast-discord
+--lib rpc::tests`. Fake-server runs leave Rich Presence off unless you
+set `YAPFAST_DISCORD_RPC_DIR` to a private directory. A normal session
+uses the desktop socket while game activity sharing is enabled.
 
 ## Windows
 

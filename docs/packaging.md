@@ -114,11 +114,17 @@ shared application artwork.
 The packager verifies the Mach-O architecture, checks that the binary links
 only to system libraries, verifies the signature and runs the app's smoke test.
 
-Pushing a release tag runs **macOS packages** on Apple Silicon and Intel.
-Download the two ZIP artifacts from that run and add them to the stable
+Release tags and nightlies build ZIPs for Apple Silicon and Intel. Pull
+requests that match the workflow's paths run the Intel tests and upload
+an Intel test ZIP, named `macos-x86_64-test` in Actions.
+
+Download the two ZIP artifacts from the tag run and add them to the stable
 release alongside the other platform packages and the source snapshot.
 Include both ZIPs in `SHA256SUMS.txt` before [signing the release](#signing-releases).
-The ZIPs use ad-hoc signing and ship without Apple notarization.
+The bundle's ad-hoc signature and the release checksum signature serve
+separate purposes. The packaging workflow has no Developer ID signing or
+Apple notarization step. The updater checks the signed release checksums
+before replacing an installed bundle.
 
 ## Stable releases
 

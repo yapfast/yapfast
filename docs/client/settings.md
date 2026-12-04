@@ -134,11 +134,12 @@ recording. Each change is kept at once in
   The files are WAV, Ogg, Opus or MP3, up to 1 MiB and four seconds, six
   for call tones, kept decoded on this device and loaded only while the
   switch is on; turning it off keeps them and the choices.
-  Advanced holds Discord's two startup switches on Windows and Linux
+  Advanced holds Discord's two startup switches on Windows, Linux and macOS
   outside the preview: Automatically open Yapfast when your computer starts
   up, and Start Yapfast minimized (to the tray), off until chosen and greyed
   out, shown off, while the first is off. Advanced also holds Open Discord
-  links in Yapfast (outside the preview), Close to tray, saying where
+  links in Yapfast (outside the preview and, on macOS, in the app bundle),
+  Close to tray, saying where
   there's no tray, and the renderer's switch: while it differs from the
   renderer drawing, when it takes effect and Restart Yapfast. Enhanced
   live preview quality lifts the local preview's 720p and 30 fps caps for the
@@ -189,9 +190,10 @@ recording. Each change is kept at once in
   JPEG or WebP files up to 8 MiB and 4096 × 4096 pixels.
   Yapfast keeps a 256 × 256 PNG copy in its data folder, preserving aspect
   ratio and adding transparent padding where needed.
-  The running window and tray update as soon as a choice is made. On Linux,
-  the window icon applies where the desktop uses X11 window icons. Desktops
-  that use the application's desktop entry show the launcher icon there.
+  Icon choices apply immediately. On macOS they update the Dock and menu bar
+  icons. Finder uses the icon shipped in the app bundle. On Linux, the window
+  icon applies where the desktop uses X11 window icons. Desktops that use
+  the application's desktop entry show the launcher icon there.
   The theme's Draw text glow switch turns off the soft edge a theme puts
   round text, which is drawing rather than data: the shadow, the outline
   and the ink stay. Then the system title bar's switch, where Yapfast can
