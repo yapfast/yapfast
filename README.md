@@ -145,9 +145,9 @@ each color.
 
 ### Games on your profile
 
-The game you play, found among your running programs on Linux, Windows and
-macOS, Steam's and Wine's included, and on Linux and Windows the Rich Presence
-games send, with details, elapsed time, images and buttons.
+On Linux, Windows and macOS, Yapfast detects running games and shows the Rich
+Presence that games and other apps send, with details, elapsed time, images
+and buttons. Game detection includes Steam and Wine.
 
 **Settings → Game activity** turns sharing on and off as Discord's own setting
 does, names games Yapfast doesn't know, and lists programs it never shows as a

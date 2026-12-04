@@ -35,6 +35,12 @@ on:
       - "crates/yapfast-core/native/video_hevc.h"
       - "crates/yapfast-core/src/camera.rs"
       - "crates/yapfast-core/src/picture.rs"
+      - "crates/yapfast-discord/src/rpc.rs"
+      - "crates/yapfast-discord/src/rpc/**"
+      - "crates/yapfast-discord/src/own_activity.rs"
+      - "crates/yapfast-discord/src/api.rs"
+      - "crates/yapfast-discord/src/lib.rs"
+      - "crates/yapfast-discord/Cargo.toml"
       - "crates/yapfast-core/build.rs"
       - "vendor/webrtc-sys/build.rs"
       - "vendor/x264-src/build.rs"
@@ -102,6 +108,7 @@ jobs:
           cargo test --locked --profile fast -p yapfast-core video::tests::decodes_videos_into_animations
           cargo test --locked --profile fast -p yapfast-core video::tests::plays_pictures_and_sound_and_moves_back
           cargo test --locked --profile fast -p yapfast-iced-kit --test script_fallback
+          cargo test --locked --profile fast -p yapfast-discord --lib rpc::tests
           python3 -B scripts/package-macos.py x86_64-apple-darwin --test-build
       - uses: actions/upload-artifact@v7
         if: github.event_name == 'pull_request'

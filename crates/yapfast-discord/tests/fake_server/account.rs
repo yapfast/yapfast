@@ -5,7 +5,7 @@ use super::*;
 /// A real SDK-shaped IPC exchange all the way to the fake Gateway, while
 /// Alice has a custom status. The normal service runner opts in with a private
 /// directory so this test never takes the desktop's Discord IPC socket.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 async fn plays_through_rpc(discord: &Discord, server: &str, directory: &std::path::Path) {
     use serde_json::{Value, json};
     use tokio::{
@@ -287,7 +287,7 @@ async fn shows_status_and_games() {
         presence["activities"][0]["state"] == "Testing Yapfast"
     })
     .await;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if let Some(directory) = std::env::var_os("YAPFAST_DISCORD_RPC_DIR") {
         plays_through_rpc(&discord, server, std::path::Path::new(&directory)).await;
     }

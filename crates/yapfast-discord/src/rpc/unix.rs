@@ -1,4 +1,4 @@
-//! The local user's Linux socket, with locked, identity-checked cleanup.
+//! The local user's Unix socket, with locked, identity-checked cleanup.
 
 use anyhow::{Result, bail, ensure};
 use std::{
@@ -47,7 +47,8 @@ impl Socket {
     }
 
     pub(super) async fn bind(directory: &Path) -> Result<Self> {
-        let uid = std::fs::metadata("/proc/self")?.uid();
+        // SAFETY: geteuid takes no arguments and only reads this process's UID.
+        let uid = unsafe { libc::geteuid() };
         for slot in 0..10 {
             let path = directory.join(format!("discord-ipc-{slot}"));
             let lock_path = directory.join(format!("yapfast-discord-ipc-{slot}.lock"));
