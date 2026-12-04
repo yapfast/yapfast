@@ -882,6 +882,11 @@ impl renderer::Headless for Renderer {
 }
 
 #[cfg(test)]
+#[allow(unused_results)]
+#[path = "../../../crates/yapfast-iced/src/emoji_font_tables.rs"]
+mod emoji_font_tables;
+
+#[cfg(test)]
 mod tests {
     use super::{Backdrop, Layer, Rectangle, Renderer, within_corners};
     use crate::core::renderer::{Quad, Renderer as _};
@@ -908,6 +913,64 @@ mod tests {
 
     const WIDTH: u32 = 400;
     const HEIGHT: u32 = 200;
+
+    #[test]
+    fn removing_a_paragraph_clears_emoji_ink_outside_its_layout() {
+        use crate::core::Point;
+        use crate::core::text::{Paragraph as _, Renderer as _, Text};
+        use crate::emoji_font_tables::{Joins, Strike, TWEMOJI, build_joined};
+
+        let png = include_bytes!("../../../assets/twemoji/72x72/1f64f.png");
+        let strike = Strike {
+            side: 72,
+            bearing_x: 1,
+            bearing_y: 54,
+            ..TWEMOJI
+        };
+        let family = "CPU Redraw Test Emoji";
+        let font = build_joined(
+            &strike,
+            family,
+            &[('🙏', png.to_vec())],
+            &[],
+            &Joins::default(),
+        );
+        crate::graphics::text::font_system()
+            .write()
+            .unwrap()
+            .load_font(font.into());
+        let content = "🙏".repeat(30);
+        let paragraph = crate::graphics::text::Paragraph::with_text(Text {
+            content: content.as_str(),
+            bounds: Size::new(220.0, 120.0),
+            size: Pixels(16.0),
+            line_height: crate::core::text::LineHeight::Absolute(Pixels(20.0)),
+            font: Font::with_name(family),
+            align_x: crate::core::text::Alignment::Left,
+            align_y: crate::core::alignment::Vertical::Top,
+            shaping: crate::core::text::Shaping::Advanced,
+            wrapping: crate::core::text::Wrapping::Glyph,
+        });
+        for scale in [1.0, 1.25] {
+            let area = rect(0.0, 0.0, WIDTH as f32 / scale, HEIGHT as f32 / scale);
+            let mut window = Window::new();
+            window.draw_scaled_with(scale, |renderer| {
+                renderer.reset(area);
+                renderer.fill_paragraph(
+                    &paragraph,
+                    Point::new(20.0, 20.0),
+                    Color::WHITE,
+                    area,
+                );
+            });
+            assert!(window.pixels.iter().any(|pixel| pixel & 0x00ff_0000 != 0));
+            window.draw_scaled_with(scale, |renderer| renderer.reset(area));
+            assert!(
+                window.pixels.iter().all(|&pixel| pixel == 0xff00_0000),
+                "scale {scale}"
+            );
+        }
+    }
 
     /// A frame: the root layer's quads, then each upper layer's (each the
     /// window's size, as overlays are).
