@@ -113,6 +113,21 @@ fn custom_sounds_show_call_tones_and_keep_files_when_turned_off() {
     assert!(shows(&reopened, "Uploaded file"));
 }
 
+/// Voice & video's switch for the dock's list of who's in the call is
+/// off until turned on, and kept.
+#[test]
+fn the_dock_people_switch_is_off_until_turned_on_and_kept() {
+    let (mut app, folder) = preview();
+    assert!(!app.layout.dock_people, "off by default");
+    open(&mut app, Section::Voice);
+    interact(&mut app, |ui| {
+        ui.click("Show who's in the call under Voice Connected")
+            .expect("the switch");
+    });
+    assert!(app.layout.dock_people, "on at once");
+    assert_eq!(stored(&folder)["dock_people"], true, "and kept");
+}
+
 /// The text glow switch stops a theme's soft edge, and is kept.
 #[test]
 fn the_text_glow_switch_stops_the_soft_edge_and_is_kept() {
