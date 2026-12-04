@@ -22,11 +22,6 @@ the desktop's primary selection, and a middle click pastes it at the
 pointer, taking no autoscroll; the field that took the keys last, by any
 button, holds them alone.
 
-The emoji picker and composer suggestions include the standalone regional
-indicator letters `:regional_indicator_a:` through `:regional_indicator_z:`.
-Search for `indi` in the picker or type `:indi` in the composer. Choosing a
-letter inserts its Unicode character.
-
 Typing with no field focused takes the text reported by the keyboard layout
 into the composer. A dead key waits for the next key to produce text.
 
@@ -104,9 +99,11 @@ the emoji alone at the reaction popup's size (408 by 432). The emoji tab
 lists the Discord account's Favorites, its Frequently Used (for a
 reaction, the emoji it reacts with most), each server's custom emoji
 (those this account may not use here greyed with a lock), then Unicode's
-categories; the rail jumps between them, a search lists the matches, the
-foot names the emoji pointed at (or the rail's section, by its mark and
-name), and each emoji's star keeps it among the
+categories (Symbols ending as Discord's does with the 26 lone letters,
+`:regional_indicator_z:` to `:regional_indicator_a:`); the rail jumps
+between them, a search lists the matches, the foot names the emoji
+pointed at (or the rail's section, by its mark and name), and each
+emoji's star keeps it among the
 favourites as Discord's settings do. A click puts the emoji in and closes
 the picker; Shift and a click puts it in and keeps the picker open, as in
 Discord's client, for the composer, the edit and a reaction (a status or a
