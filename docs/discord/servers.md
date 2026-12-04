@@ -202,9 +202,10 @@ client also offers a server without the permission when it has a vanity
 URL, and sends that instead; Yapfast doesn't keep servers' vanity codes, so it
 leaves those out.
 
-## Joining by invite
+## Joining by invite and creating a server
 
-The "+" at the foot of the server rail opens Join a Server, which takes an
+The "+" at the foot of the server rail opens Join a Server (with a **Create a
+Server** button to switch to server creation), which takes an
 invite link or a bare code, a server's vanity code too, as Discord's dialog
 does: `discord.gg/{code}`, or `/invite/{code}` on discord.com, discordapp.com,
 canary and ptb, with any query left off; otherwise the last part after a `/`
@@ -222,6 +223,12 @@ new invite.
   as Discord's client resolves an invite, with `&inputValue=` and what was
   typed into the dialog when it was. An invite that isn't to a server's
   channel, such as a friend invite, is refused.
+- **Create a Server** lets the user enter a server name (2–100 characters) and
+  optionally upload an icon (cropped to a 512×512 square off the UI thread with
+  live preview), then sends `POST /guilds` with Discord's default template
+  (`2TffvPucqHkN`), as Discord's "Create My Own" does. The name starts as
+  "{name}'s server" after the Discord account's name, as Discord's client
+  suggests, and the new server opens once its `GUILD_CREATE` lists it.
 
 An invite to a server the account is in opens the server instead of
 joining, at once for a link; the dialog says so and its button opens it.

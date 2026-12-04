@@ -881,6 +881,7 @@ impl Application {
         state.new_dm = None;
         state.invite = None;
         state.join = None;
+        state.create_server = None;
         state.oauth = None;
         state.scheduled_event = None;
         state.gift = None;
@@ -979,6 +980,7 @@ impl Application {
         self.state.browse = None;
         self.state.onboarding = None;
         self.pending_onboarding = None;
+        self.pending_server = None;
         self.dismissed_onboarding.clear();
         self.state.mfa.clear();
         self.state.friends.clear();

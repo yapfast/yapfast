@@ -1094,6 +1094,45 @@ pub(super) fn command(
         });
         return None;
     }
+    if let Command::Discord(DiscordCommand::ReadServerCreateIcon(path)) = command {
+        let events = events.clone();
+        tokio::spawn(async move {
+            let result = tokio::task::spawn_blocking(move || {
+                super::own_profile::read_shaped(&path, (512, 512), (128, 128), "a server icon")
+            })
+            .await
+            .map_err(|_| "Could not read the server icon.".to_owned())
+            .and_then(|res| res);
+            let _ = events.send(Event::ServerCreateIconRead(result));
+        });
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::CreateServer { name, icon }) = command {
+        let discord = match discord {
+            Ok(discord) => discord.clone(),
+            Err(why) => {
+                let _ = events.send(Event::ServerCreated(Err(why.into())));
+                return None;
+            }
+        };
+        let events = events.clone();
+        tokio::spawn(async move {
+            let encoded = icon.and_then(|picked| {
+                super::own_profile::picture(&Some(picked))
+                    .as_str()
+                    .map(str::to_owned)
+            });
+            let result = discord
+                .create_server(&name, encoded.as_deref())
+                .await
+                .map_err(|error| {
+                    tracing::warn!(error = format!("{error:#}"), "could not create server");
+                    format!("Could not create the server: {error}")
+                });
+            let _ = events.send(Event::ServerCreated(result));
+        });
+        return None;
+    }
     if let Command::Discord(DiscordCommand::StartVoiceRecording { room, device }) = command {
         if let Err(error) = crate::voice_recorder::start(room, device, events.clone()) {
             tracing::warn!(

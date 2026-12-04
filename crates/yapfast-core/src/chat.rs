@@ -3356,6 +3356,14 @@ pub enum DiscordCommand {
         sort: SearchSort,
         offset: u32,
     },
+    /// Read and shape an icon file chosen for a new server;
+    /// [`Event::ServerCreateIconRead`] follows.
+    ReadServerCreateIcon(std::path::PathBuf),
+    /// Create a new Discord server (`POST /guilds`); [`Event::ServerCreated`] follows.
+    CreateServer {
+        name: String,
+        icon: Option<PickedPicture>,
+    },
     /// Make a Discord group DM with these users, or with `room`, add them to
     /// that group; [`Event::GroupChanged`] follows.
     AddToGroup {
@@ -4997,6 +5005,10 @@ pub enum Event {
         room: String,
         topic: Option<Arc<Topic>>,
     },
+    /// The icon read by [`DiscordCommand::ReadServerCreateIcon`].
+    ServerCreateIconRead(Result<PickedPicture, String>),
+    /// The server id created by [`DiscordCommand::CreateServer`], or an error.
+    ServerCreated(Result<String, String>),
     /// The group [`DiscordCommand::AddToGroup`] made or added to, by room id,
     /// or why it couldn't.
     GroupChanged(Result<String, String>),

@@ -6,6 +6,19 @@
 use super::*;
 use crate::chat::{InvitePreview, JoinedServer};
 
+/// Maximum length of a Discord server name, in characters.
+pub const SERVER_NAME_LIMIT: usize = 100;
+
+/// The Create a Server dialog, while open.
+#[derive(Clone, Debug, Default)]
+pub struct CreateServerDialog {
+    pub name: String,
+    pub icon: Option<chat::PickedPicture>,
+    pub reading_icon: bool,
+    pub creating: bool,
+    pub error: Option<String>,
+}
+
 /// The Join a Server dialog, while it's open.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct JoinDialog {
@@ -28,7 +41,41 @@ impl Application {
     /// Opens Join a Server, empty; nothing without a linked Discord account.
     pub(super) fn open_join(&mut self) -> Vec<Effect> {
         if self.state.discord_online || self.state.preview {
+            self.state.create_server = None;
             self.state.join = Some(JoinDialog::default());
+        }
+        vec![]
+    }
+
+    /// Opens Create a Server, its name "{name}'s server" after the Discord
+    /// account's name, or empty without one, as Discord's client suggests.
+    pub(super) fn open_create_server(&mut self) -> Vec<Effect> {
+        if !self.state.discord_online || self.state.preview {
+            return vec![];
+        }
+        self.state.join = None;
+        let name = self
+            .state
+            .discord_accounts
+            .iter()
+            .find(|account| account.id == self.state.discord_active)
+            .map(|account| account.name.as_str())
+            .filter(|name| !name.is_empty())
+            .map(|name| format!("{name}'s server"))
+            .unwrap_or_default();
+        self.state.create_server = Some(CreateServerDialog {
+            name: name.chars().take(SERVER_NAME_LIMIT).collect(),
+            ..CreateServerDialog::default()
+        });
+        vec![]
+    }
+
+    pub(super) fn create_server_name(&mut self, name: String) -> Vec<Effect> {
+        if let Some(dialog) = &mut self.state.create_server
+            && !dialog.creating
+        {
+            dialog.name = name.chars().take(SERVER_NAME_LIMIT).collect();
+            dialog.error = None;
         }
         vec![]
     }
@@ -43,6 +90,97 @@ impl Application {
             *join = JoinDialog::default();
         }
         vec![]
+    }
+
+    pub(super) fn create_server_icon(&mut self, path: Option<PathBuf>) -> Vec<Effect> {
+        let Some(dialog) = self
+            .state
+            .create_server
+            .as_mut()
+            .filter(|dialog| !dialog.creating)
+        else {
+            return vec![];
+        };
+        dialog.error = None;
+        match path {
+            None => {
+                dialog.icon = None;
+                dialog.reading_icon = false;
+                vec![]
+            }
+            Some(path) => {
+                dialog.reading_icon = true;
+                vec![Effect::Backend(Command::Discord(
+                    DiscordCommand::ReadServerCreateIcon(path),
+                ))]
+            }
+        }
+    }
+
+    pub(super) fn server_create_icon_read(&mut self, result: Result<chat::PickedPicture, String>) {
+        let Some(dialog) = self.state.create_server.as_mut() else {
+            return;
+        };
+        dialog.reading_icon = false;
+        match result {
+            Ok(picture) => {
+                dialog.icon = Some(picture);
+                dialog.error = None;
+            }
+            Err(error) => dialog.error = Some(error),
+        }
+    }
+
+    pub(super) fn create_server(&mut self) -> Vec<Effect> {
+        let Some(dialog) = self
+            .state
+            .create_server
+            .as_mut()
+            .filter(|dialog| !dialog.creating && !dialog.reading_icon)
+        else {
+            return vec![];
+        };
+        let name = dialog.name.trim().to_owned();
+        if name.chars().count() < 2 {
+            dialog.error = Some("Server name must be at least 2 characters.".into());
+            return vec![];
+        }
+        dialog.creating = true;
+        dialog.error = None;
+        let icon = dialog.icon.clone();
+        vec![Effect::Backend(Command::Discord(
+            DiscordCommand::CreateServer { name, icon },
+        ))]
+    }
+
+    /// Closes Create a Server and opens the new server, now or once
+    /// Discord's GUILD_CREATE lists it, as Discord's client goes to it.
+    pub(super) fn server_created(&mut self, result: Result<String, String>) -> Vec<Effect> {
+        match result {
+            Ok(guild) => {
+                self.state.create_server = None;
+                let server_id = discord::server_id(&guild);
+                if self
+                    .state
+                    .servers
+                    .iter()
+                    .any(|server| server.id == server_id)
+                {
+                    return self.navigate(Navigation::Server(server_id));
+                }
+                self.pending_server = Some(server_id);
+                vec![]
+            }
+            Err(error) => {
+                if let Some(dialog) = &mut self.state.create_server {
+                    dialog.creating = false;
+                    dialog.error = Some(error);
+                } else {
+                    self.state.notice = Some(error);
+                }
+                vec![]
+            }
+        }
     }
 
     /// Looks up the invite in what someone typed or pasted into Join a
