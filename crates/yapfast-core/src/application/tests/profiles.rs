@@ -504,6 +504,19 @@ fn a_profile_card_messages_its_person_in_their_dm() {
         assert!(app.dispatch(message(user, text)).is_empty(), "{user}");
     }
 
+    // Waving or messaging from a profile also sends when that DM is already open.
+    assert_eq!(app.state.selected.as_deref(), Some("discord:@me:30"));
+    assert!(sends(
+        &app.dispatch(message("2", "\u{1F44B}")),
+        "discord:@me:30",
+        "\u{1F44B}"
+    ));
+    app.apply(Event::SendResult {
+        room: "discord:@me:30".into(),
+        body: "\u{1F44B}".into(),
+        result: Ok(()),
+    });
+
     // Without a DM, one starts, and the message goes once it opens; another
     // DM opening first gets nothing.
     app.dispatch(Action::OpenDmScreen(DmScreen::Friends));

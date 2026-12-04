@@ -907,7 +907,9 @@ pub fn group_of(choice: MenuChoice) -> u8 {
         | MenuChoice::RemoveTimeout
         | MenuChoice::Kick
         | MenuChoice::Ban => 5,
-        MenuChoice::TransferOwnership => 9,
+        MenuChoice::TransferOwnership
+        | MenuChoice::RemoveFromGroup
+        | MenuChoice::TransferGroupOwnership => 9,
         MenuChoice::ServerSettings
         | MenuChoice::EditServerProfile
         | MenuChoice::CreateChannel
@@ -962,9 +964,9 @@ pub fn icon(choice: MenuChoice) -> Icon {
         C::ServerNickname | C::EditChannel | C::EditServerProfile => Icon::Pencil,
         C::Roles | C::ServerPrivacy => Icon::Shield,
         C::Timeout | C::RemoveTimeout => Icon::Clock,
-        C::Kick => Icon::UserX,
+        C::Kick | C::RemoveFromGroup => Icon::UserX,
         C::Ban => Icon::Gavel,
-        C::TransferOwnership => Icon::Crown,
+        C::TransferOwnership | C::TransferGroupOwnership => Icon::Crown,
         C::LocalMute | C::SelfMute | C::ServerMute => Icon::MicOff,
         C::SoundboardMute => Icon::Soundboard,
         C::SelfDeafen | C::ServerDeafen => Icon::HeadphoneOff,
@@ -1016,6 +1018,8 @@ pub fn label(choice: MenuChoice) -> &'static str {
         MenuChoice::Kick => "Kick",
         MenuChoice::Ban => "Ban",
         MenuChoice::TransferOwnership => "Transfer Ownership",
+        MenuChoice::RemoveFromGroup => "Remove From Group",
+        MenuChoice::TransferGroupOwnership => "Make Group Owner",
         MenuChoice::LocalMute | MenuChoice::SelfMute => "Mute",
         MenuChoice::SoundboardMute => "Mute Soundboard",
         MenuChoice::SelfDeafen => "Deafen",

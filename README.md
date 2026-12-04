@@ -495,7 +495,8 @@ the same libwebrtc archive the Nix shell pins.
 
 | Read this | For |
 | --- | --- |
-| [Contributing](CONTRIBUTING.md) | What a pull request needs: checks, memory numbers, commit style |
+| [Contributing](CONTRIBUTING.md) | Planning a change, preparing a pull request, and reporting checks |
+| [Code style](docs/code-style.md) | Rust design principles and formatting tools |
 | [Development](docs/development.md) | Day-to-day work: the preview, local Matrix and LiveKit servers, voice tests |
 | [Architecture](docs/architecture.md) | How `yapfast-core` and the window fit together |
 | [Building](docs/building.md) | Toolchain, Cargo features, checks, releases |
