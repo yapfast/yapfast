@@ -1136,6 +1136,64 @@ fn riley_in_party(app: &mut App) {
     dm_screen(app, DmScreen::Friends);
 }
 
+/// The colour Active Now draws low in its empty column, under its one card.
+fn active_now_ground(app: &App) -> [u8; 3] {
+    let size = iced::Size::new(420.0, 600.0);
+    let mut ui = Simulator::with_size(
+        iced::Settings::default(),
+        size,
+        crate::active_now::view(app.ctx()),
+    );
+    let (width, _, pixels) = super::drawn(&mut ui);
+    // Drawn at twice the size: well clear of the card and the edge line.
+    let at = ((1000 * width + 400) * 4) as usize;
+    [pixels[at], pixels[at + 1], pixels[at + 2]]
+}
+
+fn rgb_bytes(colour: iced::Color) -> [u8; 3] {
+    let byte = |part: f32| (part * 255.0).round() as u8;
+    [byte(colour.r), byte(colour.g), byte(colour.b)]
+}
+
+/// Active Now lies on the chat's ground, as the member list does, not on
+/// the account panel's darker one.
+#[test]
+fn active_now_lies_on_the_chat_ground_like_the_member_list() {
+    let (mut app, _folder) = preview();
+    assert!(app.choose_theme("yap"));
+    riley_in_party(&mut app);
+    assert_ne!(app.theme.chat, app.theme.panel);
+    assert_eq!(active_now_ground(&app), rgb_bytes(app.theme.chat));
+    // Bonfire keeps Discord's measured shade.
+    assert!(app.choose_theme("bonfire"));
+    assert_eq!(
+        active_now_ground(&app),
+        rgb_bytes(crate::style::hex(0x1a1a1e))
+    );
+}
+
+/// A theme's art for the members surface shows in Active Now, as it does
+/// in the member list, rather than a solid ground hiding it.
+#[test]
+fn a_themes_members_art_shows_in_active_now() {
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([16, 56, 24, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .expect("a picture");
+    let (mut app, _folder) = super::themed(
+        serde_json::json!({
+            "art": { "surfaces": { "members": { "image": "moss.png", "fit": "cover" } } }
+        }),
+        &[("moss.png", &png)],
+    );
+    riley_in_party(&mut app);
+    assert!(app.themes.decorates(
+        &app.theme.id,
+        yapfast_core::themes::package::art::ArtSurface::Members
+    ));
+    assert_eq!(active_now_ground(&app), [16, 56, 24]);
+}
+
 #[test]
 fn a_friends_voice_channel_clicked_on_the_friends_screen_goes_to_it() {
     let (mut app, _folder) = preview();
