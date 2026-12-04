@@ -296,6 +296,13 @@ pub fn scroll_to_row(app: &mut App, index: usize, third: bool) -> Task<Message> 
     };
     let top = app.timeline.tops[index] - lead;
     let from_end = (app.timeline.total_height() - app.timeline.height - top).max(0.0);
+    move_to(app, from_end)
+}
+
+/// Moves the list to `from_end` from its end. Every move asked of the list
+/// goes through [`shift`], so an answer to an earlier one can't put the
+/// view's bookkeeping back where it was before this one.
+pub fn move_to(app: &mut App, from_end: f32) -> Task<Message> {
     let task = shift(app, Move::To(from_end));
     app.timeline.at_end = from_end <= super::TAIL;
     task
