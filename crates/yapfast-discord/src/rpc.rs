@@ -318,7 +318,7 @@ async fn connection(
                 match lookup.await {
                     Ok(found) => assets = Some(found),
                     Err(error) => {
-                        tracing::debug!(%error, "Discord RPC application assets unavailable")
+                        tracing::debug!(%error, "Discord RPC application assets unavailable");
                     }
                 }
             }
