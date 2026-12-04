@@ -6,6 +6,9 @@ each, and what each lists or makes is the core's. The frame stays 24 px
 inside the window each way, and a dialog built of parts (`Look::framed`)
 scrolls them when the window is shorter than they are.
 
+The account card draws the selected status emoji from Twemoji at the
+window's pixel density, beside the status text or activity icon.
+
 - The account's popover (`status.rs`), from the account card's picture
   or name: the account
   as Discord's own card shows it (the core's `account_profile`, asked for
