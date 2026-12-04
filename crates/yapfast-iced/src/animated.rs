@@ -157,6 +157,12 @@ impl Players {
         self.playing.borrow().keys().copied().collect()
     }
 
+    /// The frame `key`'s player is at.
+    #[cfg(test)]
+    pub fn index(&self, key: &PlayKey) -> Option<usize> {
+        self.playing.borrow().get(key).map(|p| p.player.index())
+    }
+
     /// Whether all frames are cached for `key`.
     #[cfg(test)]
     pub fn is_cached(&self, key: &PlayKey) -> bool {
@@ -559,6 +565,46 @@ mod tests {
         // Subsequent steps succeed using cached frames with dropped iterator
         let _due = animated.step(Point::ORIGIN, &viewport, now).expect("due");
         assert!(players.is_cached(&key));
+    }
+
+    #[test]
+    fn a_picture_out_of_view_waits_where_it_was_and_goes_on_when_it_shows() {
+        let gif = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../testing/fixtures/gifs/hello.gif"
+        );
+        let picture = Arc::new(
+            yapfast_core::chat::decode_picture_at(std::path::Path::new(gif), 64, 64)
+                .expect("decoded"),
+        );
+        let players = Players::default();
+        let size = Size::new(64.0, 64.0);
+        let at = Rectangle::with_size(size);
+        let animated = players.animated(&picture, size, at, false, MediaLook::default());
+        let key = animated.key();
+        let viewport = Rectangle::new(Point::ORIGIN, Size::new(500.0, 500.0));
+        let mut now = Instant::now();
+        for _ in 0..3 {
+            let due = animated.step(Point::ORIGIN, &viewport, now).expect("due");
+            now = now.max(due);
+        }
+        let waiting = players.index(&key).expect("it plays");
+        assert!(waiting >= 2, "it has played a few frames");
+        // Its row is built just beyond the view: nothing is due while it
+        // isn't shown, however long that is, and its player stays.
+        let beyond = Point::new(0.0, -200.0);
+        for _ in 0..20 {
+            now += Duration::from_millis(500);
+            assert!(animated.step(beyond, &viewport, now).is_none());
+        }
+        assert_eq!(players.index(&key), Some(waiting), "paused, not reset");
+        // Shown again, it goes on from the frame it was at.
+        let due = animated.step(Point::ORIGIN, &viewport, now).expect("due");
+        assert!(due >= now);
+        assert!(
+            players.index(&key).is_some_and(|index| index >= waiting),
+            "from frame {waiting}, not from the start"
+        );
     }
 
     #[test]
