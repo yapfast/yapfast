@@ -87,6 +87,11 @@ instance, starting at sign-in, Discord's links, the clipboard's pictures,
 updates, the window's icon and, on Wayland, files dragged over it. They
 tell the window what they hear through a `Tell`, from threads of their
 own, which a stream hands to the event loop as messages; nothing polls.
+On Wayland, a seat has one data device for both Iced's text clipboard
+and files dragged over the window. It belongs to Iced's clipboard
+connection, so closing the window to the tray releases the device and
+reopening makes a new one. File lists are read without blocking the
+clipboard worker.
 
 - The tray (`shell.rs`): its icon, with the unread dot for a mention or an
   unread DM, and Disconnect in its menu during a call; Open Yapfast, and a

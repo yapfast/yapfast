@@ -72,8 +72,6 @@ pub struct Shell {
     pub frame: Size,
     pub tray: Option<Box<dyn Tray>>,
     pub notifier: Option<Box<dyn Notifier>>,
-    /// Hands the desktop's words to the window's event loop.
-    pub tell: Option<Tell>,
     /// A Discord link handed to this start or a later one, kept until
     /// Discord is online and nothing is open over the window.
     pub pending_link: Option<String>,
@@ -173,8 +171,7 @@ impl App {
         desktop.start(tell.clone());
         let (source, choice) = self.layout.prefs.tray_artwork();
         self.shell.tray = desktop.tray(tell.clone(), self.client.root(), source, choice);
-        self.shell.notifier = desktop.notifier(self.client.root(), tell.clone());
-        self.shell.tell = Some(tell);
+        self.shell.notifier = desktop.notifier(self.client.root(), tell);
         self.shell.pending_link = start.link;
         self.shell.gpu_notice = start.gpu_failed;
         self.shell.fixed_size = start.fixed_size;
@@ -673,20 +670,12 @@ impl App {
         }
         self.shell.minimized = false;
         self.focus_changed(true);
-        let tell = self.shell.tell.clone();
         #[cfg(windows)]
         {
             self.shell.taskbar_unread = Some((id, self.desktop_unread()));
         }
-        let decorate = window::run(id, move |window| {
-            if let Some(tell) = tell {
-                desktop::desktop().decorate(window, tell);
-            }
-        })
-        .discard();
         let token = self.shell.token.take();
         let mut tasks = vec![
-            decorate,
             self.activate(id, token),
             self.open_pending_link(),
             crate::window_bar::read_window_state(self),
