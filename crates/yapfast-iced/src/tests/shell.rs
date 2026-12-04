@@ -1098,6 +1098,12 @@ fn the_windows_place_is_kept_where_the_desktop_says_it() {
     next.place_as_kept();
     assert_eq!(next.shell.position, Some([-1400, 60]));
     assert!(!next.window_settings().visible);
+    // Reading the place before the first Resized event keeps the saved size.
+    let next_id = window::Id::unique();
+    next.shell.window = Some(next_id);
+    at(&mut next, next_id, Some([-1400, 60]));
+    let kept_next = next.layout.placement.expect("kept");
+    assert_eq!((kept_next.width, kept_next.height), (1300, 900));
 }
 
 #[test]
