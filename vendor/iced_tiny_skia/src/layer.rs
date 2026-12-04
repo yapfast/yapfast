@@ -41,9 +41,10 @@ impl Layer {
         clip_bounds: Rectangle,
         transformation: Transformation,
     ) {
-        // Glyph ink can extend past the paragraph's advance and line boxes.
-        // Retain its drawing bounds in the layer even after the paragraph's
-        // weak reference expires, so stale pixels can still be cleared.
+        // Yapfast port (patch 46): glyph ink can extend past the paragraph's
+        // advance and line boxes. Retain its drawing bounds in the layer even
+        // after the paragraph's weak reference expires, so stale pixels can
+        // still be cleared.
         let metrics = paragraph.buffer().metrics();
         let reach = Rectangle::new(position, paragraph.min_bounds())
             .expand(metrics.font_size.max(metrics.line_height));
@@ -357,6 +358,7 @@ impl Layer {
             same_image,
         );
 
+        // Yapfast port (patch 46): a paragraph's padded reach, inside the layer.
         damage.extend(
             text.into_iter()
                 .filter_map(|bounds| bounds.intersection(&current.bounds)),
@@ -460,6 +462,8 @@ fn image_reach(image: &Image) -> Option<Rectangle> {
         .intersection(&clip_bounds.expand(1.0))
 }
 
+/// Yapfast port (patch 46): where text can draw. A paragraph's clip is its
+/// padded layout rectangle inside the widget's clip (`Layer::draw_paragraph`).
 fn text_reach(text: &Text) -> Option<Rectangle> {
     match text {
         Text::Paragraph {

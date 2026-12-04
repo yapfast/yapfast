@@ -548,6 +548,9 @@ impl Engine {
                     return;
                 };
 
+                // Yapfast port (patch 46): no cull by the paragraph's layout
+                // bounds; its clip is already its padded reach, which the
+                // intersection above tests.
                 self.text_pipeline.draw_paragraph(
                     paragraph,
                     *position,
