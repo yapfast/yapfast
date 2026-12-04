@@ -209,18 +209,21 @@ it. The status and the signal icon open the connection details instead.
 
 ## Who's in the call
 
-The dock lists who else is in the call under its status, so they can be seen
-from anywhere in the app: up to eight rows, each with the person's picture
+With Settings › Voice & video's "Show who's in the call under Voice
+Connected" turned on (off by default, kept in `layout.json` as
+`dock_people`), the dock lists who else is in the call under its status, so
+they can be seen from anywhere in the app: up to eight rows, each with the person's picture
 (ringed while they speak), their name (bold while they speak) and their mic
 and headphone marks (red when the server set them), faint while their
 connection is gone, then "and N more". A click opens their profile and a
 right click their voice menu, as from their tile. This account isn't listed,
 and alone in the call there is no list.
 
-The list is Yapfast's own, always shown. Discord's voice panel has only an
-opt-in row of faces (from its client's code): "Show Voice Users" in the menu
-on the panel's channel line turns it on, saved in the synced setting
-`debug.rtcPanelShowVoiceStates`, off by default. That row is one line of
+The named list is Yapfast's own; that it's opt-in and off by default follows
+Discord, whose voice panel has only an opt-in row of faces (from its client's
+code): "Show Voice Users" in the menu on the panel's channel line turns it
+on, saved in the synced setting `debug.rtcPanelShowVoiceStates`, off by
+default. Yapfast's switch is its own and isn't synced. That row is one line of
 24 px avatars without names, each with a speaking ring, one status icon and
 a tooltip with the name and status; it fits as many as the width allows,
 with a "Show All Users" button for the rest, and leaves out the current user

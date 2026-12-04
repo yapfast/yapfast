@@ -37,7 +37,9 @@ recording. Each change is kept at once in
   while it runs (see [Voice](../voice.md#microphone-test)); the camera's
   preview, filmed only while Test video
   is on (`camera:settings` among the window's video sources, at 400 by
-  225); then joining unmuted, evening out the voice, and in Discord calls
+  225); then joining unmuted, the dock's list of who's in the call (off
+  unless turned on; see [Who's in the call](../discord/voice.md#whos-in-the-call)),
+  evening out the voice, and in Discord calls
   noise suppression and its strength, the soundboard's volume (Discord
   keeps it; the slider follows a drag and what it's left at is sent), the entrance sound for every server or one (Choose, with
   Nitro, opens the sounds Discord has as the call's soundboard does,

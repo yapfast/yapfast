@@ -37,6 +37,7 @@ pub mod mfa;
 pub mod net;
 pub mod notifications;
 pub mod oauth;
+pub mod ogg_opus;
 pub mod onboarding;
 pub mod opus;
 pub mod own_activity;
