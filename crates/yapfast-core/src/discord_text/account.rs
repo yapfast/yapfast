@@ -1094,6 +1094,62 @@ pub(super) fn command(
         });
         return None;
     }
+    if let Command::Discord(DiscordCommand::RemoveFromGroup { room, user }) = command {
+        let discord = match discord {
+            Ok(discord) => discord.clone(),
+            Err(why) => {
+                let _ = events.send(Event::PersonSaved(Err(why.into())));
+                return None;
+            }
+        };
+        let events = events.clone();
+        tokio::spawn(async move {
+            let result = match discord::parse_room(&room) {
+                Some((_, channel)) => {
+                    discord
+                        .remove_from_group(channel, &user)
+                        .await
+                        .map_err(|error| {
+                            tracing::warn!(
+                                error = format!("{error:#}"),
+                                "could not remove member from group DM"
+                            );
+                            format!("Could not remove them from the group: {error}")
+                        })
+                }
+                None => Err(NOT_DISCORD.to_owned()),
+            };
+            let _ = events.send(Event::PersonSaved(result));
+        });
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::TransferGroupOwnership { room, user }) = command {
+        let discord = match discord {
+            Ok(discord) => discord.clone(),
+            Err(why) => {
+                let _ = events.send(Event::PersonSaved(Err(why.into())));
+                return None;
+            }
+        };
+        let events = events.clone();
+        tokio::spawn(async move {
+            let result = match discord::parse_room(&room) {
+                Some((_, channel)) => discord
+                    .transfer_group_ownership(channel, &user)
+                    .await
+                    .map_err(|error| {
+                        tracing::warn!(
+                            error = format!("{error:#}"),
+                            "could not transfer group DM ownership"
+                        );
+                        format!("Could not transfer group ownership: {error}")
+                    }),
+                None => Err(NOT_DISCORD.to_owned()),
+            };
+            let _ = events.send(Event::PersonSaved(result));
+        });
+        return None;
+    }
     if let Command::Discord(DiscordCommand::CreateInvite {
         room,
         max_age,

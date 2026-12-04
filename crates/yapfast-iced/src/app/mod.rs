@@ -783,6 +783,10 @@ impl App {
             Message::Settings(event) => self.settings_event(*event),
             Message::Updates(event) => crate::updates::update(self, event),
             Message::Keybinds(count, told) => crate::keybinds::keybinds_told(self, count, told),
+            Message::PushToTalk(held) => {
+                crate::call::push_to_talk(self, held);
+                Task::none()
+            }
             Message::ServerSettings(event) => self.server_settings_event(event),
             Message::ServerDialog(event) => {
                 let mut cx = crate::ctx::cx!(self);
