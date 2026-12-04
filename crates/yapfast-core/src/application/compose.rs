@@ -71,6 +71,16 @@ impl Application {
         ))]
     }
 
+    /// Throws away a voice message being recorded, as leaving its room or
+    /// account does, and lets go of the microphone; one already sending
+    /// goes on.
+    pub(super) fn drop_voice_recording(&mut self) -> Option<Effect> {
+        self.state
+            .voice_recording
+            .take_if(|recording| !recording.sending)
+            .map(|_| Effect::Backend(Command::Discord(DiscordCommand::CancelVoiceRecording)))
+    }
+
     /// Stops recording and uploads/sends the recorded voice message.
     pub(super) fn send_voice_recording(&mut self) -> Vec<Effect> {
         let Some(recording) = self

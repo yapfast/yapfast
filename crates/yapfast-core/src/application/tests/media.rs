@@ -533,4 +533,17 @@ fn voice_recording_starts_tracks_progress_cancels_and_sends() {
     app.apply(Event::VoiceRecordingEnded(Ok(())));
     assert!(app.state.voice_recording.is_none());
 
+    // Leaving the account lets go of the microphone too.
+    app.dispatch(Action::StartVoiceRecording);
+    assert!(app.state.voice_recording.is_some());
+    let cancels = |effects: &[Effect]| {
+        effects.iter().any(|effect| {
+            matches!(
+                effect,
+                Effect::Backend(Command::Discord(DiscordCommand::CancelVoiceRecording))
+            )
+        })
+    };
+    assert!(cancels(&app.apply(Event::DiscordUnlinked)));
+    assert!(app.state.voice_recording.is_none());
 }

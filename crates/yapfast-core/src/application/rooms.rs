@@ -1068,17 +1068,7 @@ impl Application {
         }
         self.state.add_people = None;
         let mut effects = self.close_threads();
-        if self
-            .state
-            .voice_recording
-            .as_ref()
-            .is_some_and(|recording| !recording.sending)
-        {
-            self.state.voice_recording = None;
-            effects.push(Effect::Backend(Command::Discord(
-                DiscordCommand::CancelVoiceRecording,
-            )));
-        }
+        effects.extend(self.drop_voice_recording());
         self.state.topic = None;
         self.searched.clear();
         // The list of threads goes, as the popout does in Discord's client,
@@ -1159,6 +1149,7 @@ impl Application {
         self.held_unread = None;
         let mut effects = self.close_threads();
         effects.extend(self.close_forum());
+        effects.extend(self.drop_voice_recording());
         self.remember_view();
         self.state.selected = None;
         self.state.confirm_delete = None;
