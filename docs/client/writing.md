@@ -8,9 +8,9 @@ with "@ On" or "@ Off" (whether the reply mentions its author) and its
 cancel; in a channel this account may not write in, Discord's one bar
 saying so; on the strip over it, why it can't send (timed out until a
 time in the clock Settings chose, Discord disconnected) when it can't,
-and in a build with Matrix whether the room is end-to-end encrypted (with
-a lock if it is; an unencrypted Matrix room is read only), which someone
-typing takes the place of. The field writes the core's
+and in a build with Matrix why a Matrix room can't be written in (this
+device not verified, or the room unencrypted and so read only). The
+field writes the core's
 draft for the open room, which
 also tells the room this account is typing; its outline lightens while
 it has the keys. Enter sends, Shift+Enter breaks the line, Up in an
