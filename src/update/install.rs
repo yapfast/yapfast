@@ -57,16 +57,61 @@ impl Target {
         }
     }
 
-    /// Where the download goes until it is checked: beside the AppImage, so the
-    /// rename stays on one filesystem; in the temporary folder for the installer.
-    pub fn part(&self) -> PathBuf {
+    fn staging_dir(&self) -> PathBuf {
         match self {
-            Target::AppImage { current, .. } => current.with_file_name(".yapfast-update.part"),
-            Target::Installer {
-                asset,
-                download_dir,
-                ..
-            } => download_dir.join(&asset.name),
+            Target::AppImage { current, .. } => current
+                .parent()
+                .filter(|dir| !dir.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."))
+                .to_owned(),
+            Target::Installer { download_dir, .. } => download_dir.clone(),
+        }
+    }
+
+    /// A file owned by this attempt: beside the AppImage, so the rename stays
+    /// on one filesystem, or in the temporary folder for the installer.
+    fn staging(&self) -> std::io::Result<tempfile::TempPath> {
+        let folder = self.staging_dir();
+        std::fs::create_dir_all(&folder)?;
+        let suffix = match self {
+            Target::AppImage { .. } => ".part",
+            Target::Installer { .. } => ".exe",
+        };
+        remove_stale_staging(&folder, suffix);
+        tempfile::Builder::new()
+            .prefix(STAGING_PREFIX)
+            .suffix(suffix)
+            .tempfile_in(&folder)
+            .map(tempfile::NamedTempFile::into_temp_path)
+    }
+}
+
+/// How a download's file is named until it is checked, after a random part.
+const STAGING_PREFIX: &str = ".yapfast-download-";
+
+/// Removes the files attempts that died (a crash, a power cut) left in
+/// `folder`, as each attempt's file has a name of its own and none is reused.
+/// A download still going writes to its file all the time, so one untouched
+/// for an hour is no attempt's any more.
+fn remove_stale_staging(folder: &Path, suffix: &str) {
+    const STALE: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !(name.starts_with(STAGING_PREFIX) && name.ends_with(suffix)) {
+            continue;
+        }
+        let stale = entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age > STALE);
+        if stale {
+            let _ = std::fs::remove_file(entry.path());
         }
     }
 }
@@ -108,8 +153,16 @@ pub fn target_for(
     appimage: Option<&Path>,
     flavour: &str,
 ) -> Result<Target, String> {
+    // Only Inno Setup leaves this uninstaller beside the executable.
+    let source = if source == Source::Installer && !program.with_file_name("unins000.exe").is_file()
+    {
+        Source::Other
+    } else {
+        source
+    };
     let suffix = match source {
         Source::AppImage if cfg!(target_arch = "x86_64") => "-x86_64.AppImage",
+        Source::AppImage if cfg!(target_arch = "aarch64") => "-aarch64.AppImage",
         Source::Installer if cfg!(target_arch = "x86_64") => "-windows-x64-setup.exe",
         Source::AppImage | Source::Installer => {
             return Err("There's no download for your system yet.".into());
@@ -145,14 +198,6 @@ pub fn target_for(
         }
         _ => {
             let folder = program.parent().ok_or("Yapfast has no folder.")?;
-            // The installer left its uninstaller there; a folder without one
-            // was unpacked by hand or installed by something else.
-            if !folder.join("unins000.exe").is_file() {
-                return Err(
-                    "This copy can't update itself. Get the new version from the release page."
-                        .into(),
-                );
-            }
             if !writable(folder) {
                 return Err("Yapfast can't write to its own folder.".into());
             }
@@ -230,6 +275,7 @@ pub enum Stage {
     Downloading,
     Testing,
     Installing,
+    Cancelled,
 }
 
 /// Progress the update task writes and About reads on a timer, so no event
@@ -242,8 +288,21 @@ pub struct Progress {
 }
 
 impl Progress {
-    fn stage(&self, stage: Stage) {
-        self.stage.store(stage as u8, Ordering::Relaxed);
+    fn stage(&self, stage: Stage) -> Result<(), String> {
+        self.stage
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+                (current != Stage::Cancelled as u8).then_some(stage as u8)
+            })
+            .map(|_| ())
+            .map_err(|_| "The update stopped partway.".to_owned())
+    }
+
+    pub fn cancel(&self) -> bool {
+        self.stage
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+                (current <= Stage::Downloading as u8).then_some(Stage::Cancelled as u8)
+            })
+            .is_ok()
     }
 
     /// The stage now, and how much of the download is done (0 to 1), or
@@ -253,6 +312,7 @@ impl Progress {
             1 => Stage::Downloading,
             2 => Stage::Testing,
             3 => Stage::Installing,
+            4 => Stage::Cancelled,
             _ => Stage::Starting,
         };
         let total = self.total.load(Ordering::Relaxed);
@@ -372,14 +432,14 @@ fn smoke_test(program: &Path) -> Result<(), String> {
 }
 
 /// What [`prepare`] left ready, for the program to finish once it has quit.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum Prepared {
     /// The AppImage was replaced; start this file.
     #[cfg_attr(not(unix), allow(dead_code, reason = "only Unix replaces an AppImage"))]
     Replaced(PathBuf),
     /// The installer is checked and waiting; running it replaces the program.
     Installer {
-        installer: PathBuf,
+        installer: tempfile::TempPath,
         program: PathBuf,
     },
 }
@@ -394,24 +454,7 @@ pub async fn prepare(
     target: &Target,
     progress: Arc<Progress>,
 ) -> Result<Prepared, String> {
-    let part = target.part();
-    let result = prepare_in(runtime, client, release, target, &part, &progress).await;
-    if result.is_err() {
-        let _ = std::fs::remove_file(&part);
-    }
-    result
-}
-
-async fn prepare_in(
-    runtime: &BackgroundRuntime,
-    client: &reqwest::Client,
-    release: &Release,
-    target: &Target,
-    part: &Path,
-    progress: &Arc<Progress>,
-) -> Result<Prepared, String> {
     let asset = target.asset();
-    progress.stage(Stage::Starting);
     let sums = sums_of(release).ok_or("This release doesn't publish SHA256SUMS.txt.")?;
     let signed = signature_of(release).ok_or(UNSIGNED)?;
     let sums = fetch_small(client, &sums.url, 1 << 20).await?;
@@ -424,8 +467,9 @@ async fn prepare_in(
             asset.name
         )
     })?;
-    progress.stage(Stage::Downloading);
-    let actual = download(client, &asset.url, part, asset.size, progress).await?;
+    progress.stage(Stage::Downloading)?;
+    let part = target.staging().map_err(|error| error.to_string())?;
+    let actual = download(client, &asset.url, &part, asset.size, &progress).await?;
     if &actual != expected {
         return Err(format!(
             "{} doesn't match the sum the release published.",
@@ -434,7 +478,7 @@ async fn prepare_in(
     }
     match target {
         Target::AppImage { current, .. } => {
-            progress.stage(Stage::Testing);
+            progress.stage(Stage::Testing)?;
             #[cfg(unix)]
             {
                 let (new, to) = (part.to_path_buf(), current.clone());
@@ -447,7 +491,7 @@ async fn prepare_in(
                     })
                     .await
                     .map_err(|_| "The update stopped partway.".to_owned())??;
-                progress.stage(Stage::Installing);
+                progress.stage(Stage::Installing)?;
                 Ok(Prepared::Replaced(current.clone()))
             }
             #[cfg(not(unix))]
@@ -456,12 +500,10 @@ async fn prepare_in(
                 Err("AppImages are for Linux.".into())
             }
         }
-        Target::Installer { asset, program, .. } => {
-            let installer = part.with_file_name(&asset.name);
-            std::fs::rename(part, &installer).map_err(|error| error.to_string())?;
-            progress.stage(Stage::Installing);
+        Target::Installer { program, .. } => {
+            progress.stage(Stage::Installing)?;
             Ok(Prepared::Installer {
-                installer,
+                installer: part,
                 program: program.clone(),
             })
         }
@@ -496,9 +538,10 @@ pub fn windows_command(
     }
     // Inno Setup's own switches: no pages, no message boxes, no restart, and
     // the running program closed (it has quit already, so it's belt and braces).
+    // Skip the startup task so the installer preserves the user's Run entry.
     let log_switch = format!("/LOG={log}");
     Some(format!(
-        "start \"\" /wait {installer} /SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS {log_switch} & start \"\" {program} & del /q {installer}"
+        "start \"\" /wait {installer} /SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /MERGETASKS=\"!startonsignin\" {log_switch} & start \"\" {program} & del /q {installer}"
     ))
 }
 
@@ -513,7 +556,7 @@ pub fn run_installer(installer: &Path, program: &Path, arguments: &[String]) -> 
         .ok_or("The update's path has a character the installer can't be started with.")?;
     // `/S` makes `cmd` strip the outer quotes only, leaving the inner ones.
     std::process::Command::new("cmd.exe")
-        .args(["/D", "/S", "/C"])
+        .args(["/D", "/V:OFF", "/S", "/C"])
         .raw_arg(format!("\"{line}\""))
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(std::process::Stdio::null())
@@ -536,12 +579,88 @@ mod tests {
     use crate::update::Version;
     use yapfast_core::runtime::BackgroundRuntime;
 
+    #[test]
+    fn aborting_an_update_cleans_only_its_own_staging_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let target = Target::AppImage {
+            asset: asset("Yapfast.AppImage"),
+            current: folder.path().join("current.AppImage"),
+        };
+        let first = target.staging().unwrap();
+        let retry = target.staging().unwrap();
+        let cancelled_path = first.to_path_buf();
+        assert_ne!(&*first, &*retry);
+        drop(first);
+        assert!(!cancelled_path.exists());
+        assert!(retry.exists());
+    }
+
+    #[test]
+    fn a_new_update_removes_only_files_left_long_ago() {
+        let folder = tempfile::tempdir().unwrap();
+        let target = Target::AppImage {
+            asset: asset("Yapfast.AppImage"),
+            current: folder.path().join("current.AppImage"),
+        };
+        let left = folder.path().join(format!("{STAGING_PREFIX}crashed.part"));
+        let going = folder.path().join(format!("{STAGING_PREFIX}going.part"));
+        let other = folder.path().join("notes.part");
+        for path in [&left, &going, &other] {
+            std::fs::write(path, b"x").unwrap();
+        }
+        let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 60 * 60);
+        for path in [&left, &other] {
+            std::fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(long_ago)
+                .unwrap();
+        }
+        let _new = target.staging().unwrap();
+        assert!(!left.exists());
+        assert!(going.exists());
+        assert!(other.exists());
+    }
+
+    #[test]
+    fn a_cancelled_update_cannot_begin_installing() {
+        let progress = Progress::default();
+        assert!(progress.stage(Stage::Downloading).is_ok());
+        assert!(progress.cancel());
+        assert!(progress.stage(Stage::Installing).is_err());
+
+        let progress = Progress::default();
+        assert!(progress.stage(Stage::Testing).is_ok());
+        assert!(!progress.cancel());
+    }
+
     fn asset(name: &str) -> Asset {
         Asset {
             name: name.into(),
             url: format!("https://example.test/{name}"),
             size: 1,
         }
+    }
+
+    fn staging_files(target: &Target) -> Vec<PathBuf> {
+        let mut files: Vec<_> = std::fs::read_dir(target.staging_dir())
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .filter(|file| {
+                file.file_name()
+                    .to_string_lossy()
+                    .starts_with(STAGING_PREFIX)
+                    && file
+                        .path()
+                        .extension()
+                        .is_some_and(|ext| ext == "exe" || ext == "part")
+            })
+            .map(|file| file.path())
+            .collect();
+        files.sort();
+        files
     }
 
     fn release() -> Release {
@@ -553,6 +672,8 @@ mod tests {
             assets: vec![
                 asset("Yapfast-0.4.1-x86_64.AppImage"),
                 asset("Yapfast-0.4.1-x86_64.AppImage.zsync"),
+                asset("Yapfast-0.4.1-aarch64.AppImage"),
+                asset("Yapfast-0.4.1-windows-arm64.zip"),
                 asset("Yapfast-0.4.1-windows-x64-setup.exe"),
                 asset("Yapfast-0.4.1-windows-x64.zip"),
                 asset("SHA256SUMS.txt"),
@@ -572,13 +693,16 @@ mod tests {
         };
         assert!(reason(Source::Manager("Scoop")).contains("Scoop"));
         assert!(reason(Source::Other).contains("can't update itself"));
-        if !cfg!(target_arch = "x86_64") {
+        if !cfg!(any(target_arch = "x86_64", target_arch = "aarch64")) {
             return;
         }
         // An AppImage in a folder that can be written to.
         let target = target_for(&release, Source::AppImage, &program, Some(&app), "").unwrap();
-        assert_eq!(target.asset().name, "Yapfast-0.4.1-x86_64.AppImage");
-        assert_eq!(target.part(), folder.path().join(".yapfast-update.part"));
+        assert_eq!(
+            target.asset().name,
+            format!("Yapfast-0.4.1-{}.AppImage", std::env::consts::ARCH)
+        );
+        assert_eq!(target.staging_dir(), folder.path());
         assert!(
             target_for(&release, Source::AppImage, &program, None, "")
                 .unwrap_err()
@@ -589,16 +713,15 @@ mod tests {
             reason(Source::Installer).contains("can't update itself"),
             "no uninstaller"
         );
+        if !cfg!(target_arch = "x86_64") {
+            return;
+        }
         std::fs::write(folder.path().join("unins000.exe"), b"").unwrap();
         let target = target_for(&release, Source::Installer, &program, None, "").unwrap();
         assert_eq!(target.asset().name, "Yapfast-0.4.1-windows-x64-setup.exe");
-        assert!(
-            target
-                .part()
-                .ends_with("yapfast-update/Yapfast-0.4.1-windows-x64-setup.exe")
-                || target
-                    .part()
-                    .ends_with(r"yapfast-update\Yapfast-0.4.1-windows-x64-setup.exe")
+        assert_eq!(
+            target.staging_dir(),
+            std::env::temp_dir().join("yapfast-update")
         );
     }
 
@@ -718,7 +841,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             line,
-            "start \"\" /wait \"C:\\Temp\\yapfast-update\\Setup.exe\" /SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /LOG=\"C:\\Temp\\yapfast-update\\Setup.log\" & start \"\" \"C:\\Users\\Jörg Müller\\AppData\\Local\\Programs\\Yapfast\\yapfast.exe\" & del /q \"C:\\Temp\\yapfast-update\\Setup.exe\""
+            "start \"\" /wait \"C:\\Temp\\yapfast-update\\Setup.exe\" /SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /MERGETASKS=\"!startonsignin\" /LOG=\"C:\\Temp\\yapfast-update\\Setup.log\" & start \"\" \"C:\\Users\\Jörg Müller\\AppData\\Local\\Programs\\Yapfast\\yapfast.exe\" & del /q \"C:\\Temp\\yapfast-update\\Setup.exe\""
         );
         for odd in [r"C:\100%\yapfast.exe", "C:\\a\"b\\yapfast.exe"] {
             assert_eq!(
@@ -833,12 +956,13 @@ mod tests {
                     download_dir: folder.path().join("download"),
                 };
                 let progress = Arc::new(Progress::default());
+                let before = staging_files(&target);
                 let result = prepare(&runtime, &client(), &release, &target, progress.clone())
                     .await
                     .unwrap_err();
                 assert!(result.contains(error), "{result}");
                 assert_eq!(progress.read().0, Stage::Starting, "nothing was downloaded");
-                assert!(!target.part().exists());
+                assert_eq!(staging_files(&target), before);
             }
         });
     }
@@ -891,6 +1015,9 @@ mod tests {
         let (stage, fraction) = progress.read();
         assert_eq!(stage, Stage::Installing);
         assert_eq!(fraction, Some(1.0));
+        let path = installer.to_path_buf();
+        drop(installer);
+        assert!(!path.exists());
     }
 
     #[test]
@@ -922,6 +1049,7 @@ mod tests {
             program: folder.path().join("yapfast.exe"),
             download_dir: folder.path().join("download"),
         };
+        let before = staging_files(&target);
         let error = prepare(
             runtime,
             &client(),
@@ -932,7 +1060,7 @@ mod tests {
         .await
         .unwrap_err();
         assert!(error.contains("doesn't match"), "{error}");
-        assert!(!target.part().exists());
+        assert_eq!(staging_files(&target), before);
         // A release that publishes no sum for the file isn't trusted either.
         let base = serve(vec![
             ("Yapfast-0.4.1-windows-x64-setup.exe", b"x".to_vec()),
@@ -997,9 +1125,9 @@ mod tests {
                 Arc::new(Progress::default()),
             )
             .await;
-            assert!(!target.part().exists());
+            assert!(staging_files(&target).is_empty());
             if works {
-                assert_eq!(result, Ok(Prepared::Replaced(current.clone())));
+                assert!(matches!(result, Ok(Prepared::Replaced(path)) if path == current));
                 assert_eq!(std::fs::read(&current).unwrap(), script);
                 assert_eq!(
                     std::fs::metadata(&current).unwrap().permissions().mode() & 0o111,

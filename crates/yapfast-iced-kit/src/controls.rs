@@ -793,6 +793,9 @@ pub enum Check {
     Box(bool),
     /// It opens a submenu: a chevron at its end.
     Submenu,
+    /// Its submenu folds down under it, inside the menu: the chevron at its
+    /// end turned this many hundredths of the way from right to down.
+    Folds(u8),
 }
 
 /// Which light a menu row shows: under the pointer, or only while the menu
@@ -854,17 +857,29 @@ impl crate::look::Look<'_> {
         light: Light,
         press: M,
     ) -> Element<'a, M> {
+        self.context_item_keyed(item, None, light, press)
+    }
+
+    /// A context menu's row with the key that chooses it at its end, in the
+    /// muted ink, as Slack's message menu shows them.
+    pub fn context_item_keyed<'a, M: Clone + 'a>(
+        self,
+        item: Item<'a>,
+        keys: Option<std::borrow::Cow<'a, str>>,
+        light: Light,
+        press: M,
+    ) -> Element<'a, M> {
         let iconic = item.icon.is_some() || matches!(item.check, Check::Current | Check::Box(_));
         let height = if item.subtitle.is_some() {
             51.0
         } else if iconic {
             36.0
-        } else if item.check == Check::Submenu {
+        } else if matches!(item.check, Check::Submenu | Check::Folds(_)) {
             34.0
         } else {
             ITEM
         };
-        let row = self.menu_item_sized(item, light, press, height);
+        let row = self.menu_row(item, None, keys, light, press, height);
         if iconic {
             row
         } else {
@@ -881,7 +896,7 @@ impl crate::look::Look<'_> {
         press: M,
         height: f32,
     ) -> Element<'a, M> {
-        self.menu_row(item, None, light, press, height)
+        self.menu_row(item, None, None, light, press, height)
     }
 
     /// A row that opens its choices, with the one chosen now after its
@@ -894,13 +909,14 @@ impl crate::look::Look<'_> {
         light: Light,
         press: M,
     ) -> Element<'a, M> {
-        self.menu_row(item, Some(value), light, press, ITEM)
+        self.menu_row(item, Some(value), None, light, press, ITEM)
     }
 
     fn menu_row<'a, M: Clone + 'a>(
         self,
         item: Item<'a>,
         value: Option<std::borrow::Cow<'a, str>>,
+        keys: Option<std::borrow::Cow<'a, str>>,
         light: Light,
         press: M,
         height: f32,
@@ -965,11 +981,27 @@ impl crate::look::Look<'_> {
                 .clip(true),
             ),
         };
+        if let Some(keys) = keys {
+            face = face.push(
+                text(keys)
+                    .size(12.0)
+                    .font(MEDIUM)
+                    .color(theme.muted)
+                    .wrapping(text::Wrapping::None),
+            );
+        }
         if let Check::Box(ticked) = item.check {
             face = face.push(self.checkbox(ticked, lit));
         }
         if item.check == Check::Submenu {
             face = face.push(self.glyph(Icon::ChevronRight, SUBMENU_ARROW, theme.text));
+        }
+        if let Check::Folds(turned) = item.check {
+            let turned = f32::from(turned.min(100)) / 100.0 * 90.0;
+            face = face.push(
+                self.glyph(Icon::ChevronRight, SUBMENU_ARROW, theme.text)
+                    .turn(turned),
+            );
         }
         let height = if tall { height.max(44.0) } else { height };
         let face = container(face)
@@ -1057,7 +1089,7 @@ impl crate::look::Look<'_> {
 #[must_use]
 pub struct IconButton<'a, M> {
     look: crate::look::Look<'a>,
-    face: Face,
+    face: Face<'a, M>,
     ink: Option<Color>,
     label: std::borrow::Cow<'a, str>,
     message: Option<M>,
@@ -1069,10 +1101,10 @@ pub struct IconButton<'a, M> {
     below: bool,
 }
 
-enum Face {
+enum Face<'a, M> {
     Icon(Icon),
     /// A face of its own, which shows once.
-    Own(Option<crate::widgets::Pic>),
+    Own(Option<Element<'a, M>>),
 }
 
 #[derive(Clone, Copy)]
@@ -1112,13 +1144,13 @@ impl<'a> crate::look::Look<'a> {
     /// An icon button showing `face` of its own, `side` across.
     pub fn face_button<M: Clone>(
         self,
-        face: crate::widgets::Pic,
+        face: impl Into<Element<'a, M>>,
         side: f32,
         label: impl Into<std::borrow::Cow<'a, str>>,
         message: impl Into<Option<M>>,
     ) -> IconButton<'a, M> {
         IconButton {
-            face: Face::Own(Some(face)),
+            face: Face::Own(Some(face.into())),
             side,
             ..self.icon_button(Icon::X, label, message)
         }
@@ -1195,10 +1227,9 @@ impl<'a, M: Clone + 'a> From<IconButton<'a, M>> for Element<'a, M> {
         // face is its glyph again in red, has none.
         let mut face_in = |ink: Color| match &mut face {
             Face::Icon(icon) => look.glyph(*icon, glyph, ink).boxed(side),
-            Face::Own(own) => own
-                .take()
-                .expect("a face of its own shows once")
-                .boxed(side),
+            Face::Own(own) => {
+                container(own.take().expect("a face of its own shows once")).center(side)
+            }
         };
         let pressed = |face, style| {
             button(face)
@@ -1419,7 +1450,9 @@ pub fn heading<'a, M: Clone + 'a>(theme: &Theme, label: &'a str, top: f32) -> El
 /// A volume slider: its label and the value as a percentage over a 4 px
 /// track, the accent filling it up to a round handle in the text's colour.
 /// Past 100% (a `maximum` over it) it marks 100% and snaps to it within
-/// four points, as Discord's does.
+/// four points, as Discord's does. With [`Slider::marks`] it marks those
+/// values instead, each labelled under the track, and stops only on them,
+/// as Discord's sliders that stick to their markers.
 pub struct Slider<'a, M> {
     label: std::borrow::Cow<'a, str>,
     value: u32,
@@ -1429,6 +1462,7 @@ pub struct Slider<'a, M> {
     step: u32,
     shown: Option<String>,
     mark: bool,
+    marks: Vec<(u32, String)>,
 }
 
 /// A [`Slider`] for `value` out of `maximum`.
@@ -1447,6 +1481,7 @@ pub fn slider<'a, M: Clone + 'a>(
         step: 5,
         shown: None,
         mark: maximum > 100,
+        marks: Vec::new(),
     }
 }
 
@@ -1475,6 +1510,14 @@ impl<'a, M: Clone + 'a> Slider<'a, M> {
         self
     }
 
+    /// The only values it stops on, each marked on the track and labelled
+    /// under it; a drag goes to the nearest. 100% is no longer marked.
+    pub fn marks(mut self, marks: Vec<(u32, String)>) -> Self {
+        self.marks = marks;
+        self.mark = false;
+        self
+    }
+
     pub fn view(self, theme: &Theme) -> Element<'a, M> {
         let Slider {
             label,
@@ -1485,6 +1528,7 @@ impl<'a, M: Clone + 'a> Slider<'a, M> {
             step,
             shown,
             mark,
+            marks,
         } = self;
         let head = row![
             text(label)
@@ -1498,8 +1542,11 @@ impl<'a, M: Clone + 'a> Slider<'a, M> {
                 .color(theme.text),
         ];
         let (field, accent, knob) = (theme.field, theme.accent, theme.text);
+        let stops: Vec<u32> = marks.iter().map(|(at, _)| *at).collect();
         let track = iced::widget::slider(0..=maximum, value, move |value| {
-            let value = if mark && value.abs_diff(100) <= 4 {
+            let value = if let Some(&stop) = stops.iter().min_by_key(|stop| stop.abs_diff(value)) {
+                stop
+            } else if mark && value.abs_diff(100) <= 4 {
                 100
             } else {
                 value
@@ -1525,36 +1572,80 @@ impl<'a, M: Clone + 'a> Slider<'a, M> {
             Some(message) => track.on_release(message),
             None => track,
         };
-        let track: Element<'a, M> = if mark {
-            // The handle travels the track less its own width; 100% sits
-            // where the handle's middle does there.
+        // The handle travels the track less its own width; a mark sits
+        // where the handle's middle does at its value.
+        let across =
+            move |width: f32, at: u32| 7.0 + (width - 14.0) * at as f32 / maximum.max(1) as f32;
+        let ticks: Vec<u32> = if marks.is_empty() {
+            if mark { vec![100] } else { Vec::new() }
+        } else {
+            marks.iter().map(|(at, _)| *at).collect()
+        };
+        let track: Element<'a, M> = if ticks.is_empty() {
+            track.into()
+        } else {
             let secondary = theme.secondary;
             iced::widget::stack![
                 iced::widget::responsive(move |size| {
-                    let x = 7.0 + (size.width - 14.0) * 100.0 / maximum as f32 - 1.0;
-                    container(bar(secondary, 2, 10))
-                        .padding(iced::Padding {
-                            left: x.max(0.0),
-                            top: 4.0,
-                            ..iced::Padding::ZERO
-                        })
-                        .into()
+                    iced::widget::Stack::with_children(ticks.iter().map(|&at| {
+                        container(bar(secondary, 2, 10))
+                            .padding(iced::Padding {
+                                left: (across(size.width, at) - 1.0).max(0.0),
+                                top: 4.0,
+                                ..iced::Padding::ZERO
+                            })
+                            .into()
+                    }))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .into()
                 })
                 .height(18),
                 track,
             ]
+            .width(Length::Fill)
             .into()
-        } else {
-            track.into()
         };
-        column![head, track].spacing(6).into()
+        if marks.is_empty() {
+            return column![head, track].spacing(6).into();
+        }
+        // Each mark's label centred under it, in a box wide enough for
+        // "24px" at 12 px.
+        const LABEL: f32 = 40.0;
+        let muted = theme.muted;
+        let labels = iced::widget::responsive(move |size| {
+            iced::widget::Stack::with_children(marks.iter().map(|(at, label)| {
+                let left = (across(size.width, *at) - LABEL / 2.0)
+                    .clamp(0.0, (size.width - LABEL).max(0.0));
+                container(
+                    text(label.clone())
+                        .size(12)
+                        .color(muted)
+                        .width(LABEL)
+                        .align_x(Alignment::Center),
+                )
+                .padding(iced::Padding {
+                    left,
+                    ..iced::Padding::ZERO
+                })
+                .into()
+            }))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+        })
+        .height(16);
+        column![head, track, labels]
+            .spacing(6)
+            .width(Length::Fill)
+            .into()
     }
 }
 
 /// A round control of the call's: 52 px across on `fill`, its glyph 22 px
 /// in `ink`, lifted under the pointer; its label in a tooltip over it.
 pub fn round_button<'a, M: Clone + 'a>(
-    face: crate::widgets::Pic,
+    face: impl Into<Element<'a, M>>,
     label: impl text::IntoFragment<'a>,
     fill: Color,
     theme: &Theme,
@@ -1565,7 +1656,7 @@ pub fn round_button<'a, M: Clone + 'a>(
     let radius = theme.surface_radius("button", ROUND / 2.0);
     let border = theme.surface_border("button", ROUND / 2.0, 0.0, Color::TRANSPARENT);
     let shadow = theme.surface_shadow("button", Shadow::default());
-    let face = button(face.boxed(ROUND))
+    let face = button(container(face).center(ROUND))
         .padding(0)
         .width(ROUND)
         .height(ROUND)
@@ -1920,6 +2011,7 @@ pub struct Tab<'a> {
     pub bar: Color,
     pub height: f32,
     pub rest_font: iced::Font,
+    pub reduced_motion: bool,
 }
 
 pub fn tab<'a, M: Clone + 'a>(tab: Tab<'a>, press: M) -> Element<'a, M> {
@@ -1931,6 +2023,7 @@ pub fn tab<'a, M: Clone + 'a>(tab: Tab<'a>, press: M) -> Element<'a, M> {
         bar,
         height,
         rest_font,
+        reduced_motion,
     } = tab;
     let words = text(label)
         .size(14)
@@ -1939,14 +2032,7 @@ pub fn tab<'a, M: Clone + 'a>(tab: Tab<'a>, press: M) -> Element<'a, M> {
     button(
         column![
             container(words).height(height).align_y(Alignment::Center),
-            container(Space::new())
-                .width(Length::Fill)
-                .height(2)
-                .style(move |_| if chosen {
-                    rounded(bar, 1)
-                } else {
-                    container::Style::default()
-                }),
+            tab_underline(chosen, bar, reduced_motion),
         ]
         .width(Length::Shrink),
     )
@@ -1957,6 +2043,36 @@ pub fn tab<'a, M: Clone + 'a>(tab: Tab<'a>, press: M) -> Element<'a, M> {
         ..Default::default()
     })
     .into()
+}
+
+pub(crate) fn tab_underline<'a, M: 'a>(
+    chosen: bool,
+    bar: Color,
+    reduced_motion: bool,
+) -> Element<'a, M> {
+    use crate::widgets::motion;
+    motion::transition(
+        Space::new().width(Length::Fill).height(2),
+        f32::from(chosen),
+        motion::duration(!reduced_motion, motion::SPRING),
+        crate::theme::Curve::Spring,
+        move |shown, renderer, at, _| {
+            let width = at.bounds.width * shown.clamp(0.0, 1.08);
+            if width > 0.0 {
+                motion::rounded_quad(
+                    renderer,
+                    iced::Rectangle {
+                        x: at.bounds.center_x() - width / 2.0,
+                        width,
+                        ..at.bounds
+                    },
+                    1.0,
+                    bar,
+                    shown.min(1.0),
+                );
+            }
+        },
+    )
 }
 
 struct TooltipArtWidget {

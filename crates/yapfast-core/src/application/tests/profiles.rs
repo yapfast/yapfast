@@ -239,8 +239,11 @@ fn profile_switches_that_are_off_ask_for_nothing() {
         let effects = app.dispatch(Action::ShowDmProfile("discord:@me:30".into()));
         let effect = effects.iter().find_map(|effect| match effect {
             Effect::Backend(Command::Discord(DiscordCommand::Profile {
-                effect, frame, ..
-            })) => Some((*effect, *frame)),
+                effect,
+                frame,
+                badges,
+                ..
+            })) => Some((*effect, *frame, *badges)),
             _ => None,
         });
         (app, effect)
@@ -250,24 +253,42 @@ fn profile_switches_that_are_off_ask_for_nothing() {
         decorations: false,
         moving: false,
         name_styles: false,
+        name_colours: false,
         server_tags: false,
+        badges: false,
         frames: false,
+        background: false,
     };
     let (app, effect) = open(off);
     assert_eq!(
         effect,
-        Some((false, false)),
-        "neither the effect nor the frame is asked about"
+        Some((false, false, false)),
+        "neither the effect, the frame nor the badge levels are asked about"
     );
     for url in ["ring.png", "mine.png", "plate.png"] {
         assert!(!app.requested_pictures.contains(url), "{url} isn't fetched");
     }
+    // A background that's off asks for no banner, and on asks for it.
+    let banner = |cosmetics: Cosmetics| {
+        let (mut app, _) = open(cosmetics);
+        app.apply(Event::Profile {
+            user: "7".into(),
+            result: Ok(Profile {
+                id: "7".into(),
+                banner: Some("ann-banner.png".into()),
+                ..Default::default()
+            }),
+        });
+        app.requested_pictures.contains("ann-banner.png")
+    };
+    assert!(!banner(off), "a background that's off isn't asked about");
+    assert!(banner(Cosmetics::default()), "the banner is asked about");
     // By default everything shows, as the stack draws it.
     let (app, effect) = open(Cosmetics::default());
     assert_eq!(
         effect,
-        Some((true, true)),
-        "the effect and frame are asked about"
+        Some((true, true, true)),
+        "the effect, the frame and the badge levels are asked about"
     );
     assert!(app.requested_pictures.contains("ring.png"));
     if cfg!(not(feature = "matrix")) {
@@ -281,7 +302,7 @@ fn profile_switches_that_are_off_ask_for_nothing() {
     });
     assert_eq!(
         effect,
-        Some((false, true)),
+        Some((false, true, true)),
         "an effect that may not play isn't asked about"
     );
     assert!(app.requested_pictures.contains("ring.png"));
@@ -482,6 +503,19 @@ fn a_profile_card_messages_its_person_in_their_dm() {
     for (user, text) in [("2", "  "), ("1", "hi me"), ("9", "hi")] {
         assert!(app.dispatch(message(user, text)).is_empty(), "{user}");
     }
+
+    // Waving or messaging from a profile also sends when that DM is already open.
+    assert_eq!(app.state.selected.as_deref(), Some("discord:@me:30"));
+    assert!(sends(
+        &app.dispatch(message("2", "\u{1F44B}")),
+        "discord:@me:30",
+        "\u{1F44B}"
+    ));
+    app.apply(Event::SendResult {
+        room: "discord:@me:30".into(),
+        body: "\u{1F44B}".into(),
+        result: Ok(()),
+    });
 
     // Without a DM, one starts, and the message goes once it opens; another
     // DM opening first gets nothing.

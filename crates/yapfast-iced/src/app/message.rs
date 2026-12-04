@@ -112,6 +112,8 @@ pub enum Message {
     ThemeDevTick,
     /// Frame tick for declared `Slot::Accent` colour animations.
     ThemeAccentTick(std::time::Instant),
+    ThemeCaptured(std::time::Instant, Option<iced::window::Screenshot>),
+    ThemeFadeFinished(std::time::Instant),
     /// A retained conversation reached the end of its theme transition.
     ThemeTransitionDone(std::time::Instant),
     /// Nothing to do: a click a backdrop takes.
@@ -154,6 +156,8 @@ pub enum Message {
     /// The keybinds' watcher told where they work, or of a toggling one's
     /// press, by the watch's count.
     Keybinds(u64, crate::keybinds::Told),
+    /// A push-to-talk keybind went down or came up while in a call.
+    PushToTalk(bool),
     /// Something done in a server's settings (`server_settings/`).
     ServerSettings(crate::server_settings::Event),
     /// Something done in the invite, join, channel or leave dialog
@@ -174,6 +178,7 @@ pub enum Message {
     Modal(crate::bot_modal::Event),
     Forum(crate::forum::Event),
     BrowseChannels(crate::browse_channels::Event),
+    Onboarding(crate::onboarding::Event),
     Search(crate::search::Event),
     /// The keys go to the field with this id.
     Focus(&'static str),

@@ -130,6 +130,7 @@ pub(super) fn found(
                 placement: Placement::Message,
                 spoiler: attachment.spoiler,
                 video: attachment.video_url.is_some(),
+                audio: attachment.audio,
                 gif: super::gifs::favorite_gif(attachment),
                 url: Some(
                     attachment
@@ -441,7 +442,7 @@ pub(super) fn custom_emoji(message: &Message) -> Vec<CustomEmoji> {
     }
     let reactions = message.reactions.iter().filter_map(|reaction| {
         let (_, id) = reaction.emoji.split_once(':')?;
-        Some((&reaction.key, id))
+        Some((&reaction.key, id, reaction.animated))
     });
     let answers = message
         .poll
@@ -449,18 +450,18 @@ pub(super) fn custom_emoji(message: &Message) -> Vec<CustomEmoji> {
         .flat_map(|poll| &poll.answers)
         .filter_map(|answer| {
             let (key, id) = answer.emoji.as_ref()?;
-            Some((key, id.as_deref()?))
+            Some((key, id.as_deref()?, false))
         });
-    for (key, id) in reactions.chain(answers) {
+    for (key, id, animated) in reactions.chain(answers) {
         if !found.iter().any(|known| known.id == id) {
             found.push(CustomEmoji {
                 text: key.clone(),
                 id: id.to_owned(),
-                animated: false,
+                animated,
                 usable: true,
                 picture: yapfast_discord::ready::custom_emoji(
                     id,
-                    false,
+                    animated,
                     crate::chat::EMOJI_PICTURE_SIZE,
                 ),
             });
@@ -793,6 +794,7 @@ pub(super) fn chat_profile(
                         name: game.name,
                         icon: game.icon,
                         comment: game.comment,
+                        tags: game.tags,
                     })
                     .collect(),
             })

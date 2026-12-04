@@ -66,6 +66,11 @@ pub enum MenuChoice {
     Ban,
     /// Give the server to them, from Members in its settings.
     TransferOwnership,
+    /// Take a member out of the open Discord group DM this account owns.
+    RemoveFromGroup,
+    /// Make another member of the open Discord group DM this account owns
+    /// its owner, Discord's Make Group Owner.
+    TransferGroupOwnership,
     // A member's in a voice channel, as its menu there offers them.
     /// Mute someone for this account alone, as a box to tick.
     LocalMute,
@@ -92,6 +97,9 @@ pub enum MenuChoice {
     UnmuteServer,
     /// A Discord server's notification level and its switches, in a submenu.
     ServerNotifications,
+    /// Open a Discord server's privacy settings (DMs, message requests,
+    /// activity status, activity joining).
+    ServerPrivacy,
     /// A box to tick that keeps a Discord server's muted channels out of
     /// its channel list.
     HideMuted,
@@ -135,6 +143,9 @@ pub enum MenuChoice {
     /// Open a Discord server's settings, to the pages this account may
     /// change.
     ServerSettings,
+    /// Show a Discord server's boosts, as its Server Boosts row does; first
+    /// in its header's dropdown, as in Discord's client.
+    ServerBoost,
 }
 
 /// How long [`MenuChoice::Mute`] mutes for, as Discord's client offers.
@@ -482,10 +493,14 @@ impl Application {
         self.state.navigation = navigation;
         // A room restored records the screen it replaces in the history, so
         // they go once it has.
-        let effects = self.restore_selection();
+        let mut effects = self.restore_selection();
         self.state.dm_screen = None;
         self.state.add_friend = None;
         self.state.browse = None;
+        self.state.onboarding = None;
+        if let Navigation::Server(id) = self.state.navigation.clone() {
+            effects.extend(self.maybe_open_onboarding(&id));
+        }
         effects
     }
 
@@ -504,27 +519,13 @@ impl Application {
                 .find(|server| server.channels.contains(&id))
                 .map(|server| Navigation::Server(server.id.clone()))
         };
-        // Crossing to another server or the direct messages restores a
-        // conversation there first, which is no stop of its own: the history
-        // notes the one that gives way to this conversation instead.
-        let crossing = !self.state.nav_walking
-            && navigation
-                .as_ref()
-                .is_some_and(|navigation| *navigation != self.state.navigation);
-        if crossing {
-            let previous = self.state.place();
-            self.state
-                .record_visit(previous, &HistoryPlace::Room(id.clone()));
-            self.state.nav_walking = true;
+        // It shows at once, as Discord's client goes straight to a link's
+        // channel: the conversation last open there doesn't show on the
+        // way, so a forum there isn't read. Showing it notes the history.
+        if let Some(navigation) = navigation {
+            self.state.navigation = navigation;
         }
-        let mut effects = navigation
-            .map(|navigation| self.dispatch(Action::Navigate(navigation)))
-            .unwrap_or_default();
-        effects.extend(self.select_showing(id, chat));
-        if crossing {
-            self.state.nav_walking = false;
-        }
-        effects
+        self.select_showing(id, chat)
     }
 
     /// Opens the quick switcher with nothing searched for, unless a dialog
@@ -610,6 +611,7 @@ impl Application {
     pub(super) fn thread_opened(&mut self, room: String, result: Result<(), String>) {
         if let Err(error) = result {
             let opening = self.pending_open.take_if(|pending| *pending == room);
+            self.pending_jump.take_if(|(target, _)| *target == room);
             let beside = self.pending_aside.take_if(|pending| *pending == room);
             if opening.is_some() || beside.is_some() {
                 self.state.notice = Some(super::Notice::Error(error));
@@ -660,12 +662,9 @@ impl Application {
     }
 
     pub(super) fn message_from_profile(&mut self, user: String, text: String) -> Vec<Effect> {
-        if text.trim().is_empty()
-            || !self
-                .state
-                .person_choices(&user)
-                .contains(&MenuChoice::Message)
-        {
+        let me = self.state.discord_user.as_deref() == Some(user.as_str())
+            || self.state.account.as_deref() == Some(user.as_str());
+        if text.trim().is_empty() || me || !self.state.can_message(&user) {
             return vec![];
         }
         self.state.profile = None;
@@ -736,6 +735,11 @@ impl Application {
             .any(|room| self.state.selected.as_deref() == Some(room.as_str()))
         {
             self.state.caught_up = true;
+        }
+        // The inbox's messages of a room read go: those it has next time
+        // are new.
+        for room in &rooms {
+            self.state.unreads.remove(room);
         }
         rooms
             .into_iter()
@@ -999,6 +1003,7 @@ impl Application {
         self.state.dm_screen = None;
         self.state.add_friend = None;
         self.state.browse = None;
+        self.dismiss_onboarding();
         // Showing another room forgets a stream to watch in another call.
         self.state.pending_watch.take_if(|(room, _)| *room != id);
         // Discord's client counts each conversation opened.
@@ -1051,6 +1056,7 @@ impl Application {
         self.state.selection_version = self.state.selection_version.wrapping_add(1);
         // Typing is followed only in the open conversation, so what's known of others is stale.
         self.state.typing.clear();
+        self.forget_matrix_typing();
         self.state.mention_query = None;
         self.state.mention_groups.clear();
         self.state.found_members.clear();
@@ -1172,10 +1178,21 @@ impl Application {
         self.state.members = None;
         self.state.topic = None;
         self.state.selection_version = self.state.selection_version.wrapping_add(1);
+        self.forget_matrix_typing();
         if !self.state.preview {
             effects.push(Effect::Backend(Command::CloseRoom));
         }
         effects
+    }
+
+    /// Matrix says who types only in the open room, and closing it ends
+    /// that without a word, so its DMs' typing goes as it closes. Discord
+    /// says who types in every channel, and when they stop, so its DMs'
+    /// rows keep theirs.
+    fn forget_matrix_typing(&mut self) {
+        self.state
+            .typing_dms
+            .retain(|room| Network::of(room) == Network::Discord);
     }
 
     /// Shows the Matrix and Discord lists together, leaving a server or

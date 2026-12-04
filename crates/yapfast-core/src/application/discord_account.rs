@@ -122,6 +122,7 @@ impl Application {
                 effect: self.state.cosmetics.effects,
                 // The DM's panel draws no frame, so nothing of one is fetched.
                 frame: false,
+                badges: self.state.cosmetics.badges,
             }))]
         } else {
             vec![]
@@ -405,6 +406,7 @@ impl Application {
         let Some(name) = name else {
             return vec![];
         };
+        let mut server = None;
         let text = match ask {
             PersonAsk::Note => None,
             PersonAsk::Nickname => match friend {
@@ -412,6 +414,16 @@ impl Application {
                 None => return vec![],
             },
             PersonAsk::Call | PersonAsk::Unfriend | PersonAsk::Block => Some(String::new()),
+            PersonAsk::TransferGroupOwnership => {
+                if !self.can_manage_group_member(&user) {
+                    return vec![];
+                }
+                let Some(room) = self.state.selected.clone() else {
+                    return vec![];
+                };
+                server = Some(room);
+                Some(String::new())
+            }
             PersonAsk::ServerNickname | PersonAsk::Timeout | PersonAsk::Kick | PersonAsk::Ban => {
                 return vec![];
             }
@@ -424,7 +436,7 @@ impl Application {
             text,
             saving: false,
             error: None,
-            server: None,
+            server,
             choice: 0,
         });
         if ask == PersonAsk::Note {
@@ -434,6 +446,21 @@ impl Application {
         } else {
             vec![]
         }
+    }
+
+    /// Takes `user` out of the open group DM this account owns, with no
+    /// dialog first: Discord's client removes them as soon as Remove From
+    /// Group is chosen. A failure shows as a notice.
+    pub(super) fn remove_from_group(&self, user: String) -> Vec<Effect> {
+        if !self.can_manage_group_member(&user) {
+            return vec![];
+        }
+        let Some(room) = self.state.selected.clone() else {
+            return vec![];
+        };
+        vec![Effect::Backend(Command::Discord(
+            DiscordCommand::RemoveFromGroup { room, user },
+        ))]
     }
 
     /// Carries out what the person dialog asks for: saving the note or
@@ -470,6 +497,12 @@ impl Application {
                 self.state.person_dialog = None;
                 // Discord's client names a confirmation by the menu it came from.
                 return self.change_relationship(user, change, location);
+            }
+            PersonAsk::TransferGroupOwnership => {
+                let Some(room) = dialog.server.clone() else {
+                    return vec![];
+                };
+                DiscordCommand::TransferGroupOwnership { room, user }
             }
             PersonAsk::ServerNickname | PersonAsk::Timeout | PersonAsk::Kick | PersonAsk::Ban => {
                 let Some(server) = dialog.server.clone() else {
@@ -605,6 +638,16 @@ impl Application {
             });
         }
         self.state.discord_linked = true;
+        // Set the initial destination before the room index can select a DM.
+        if self.state.discord_user.is_none()
+            && snapshot.user_id.is_some()
+            && self.state.navigation == Navigation::DirectMessages
+            && self.state.selected.is_none()
+            && self.state.dm_screen.is_none()
+            && self.pending_open.is_none()
+        {
+            self.state.dm_screen = Some(DmScreen::Friends);
+        }
         if self.state.discord_user != snapshot.user_id {
             self.forget_activity_links();
         }
@@ -653,6 +696,19 @@ impl Application {
             self.state.favorites_visible = snapshot.favorites.shown();
             self.state.favorites_muted = snapshot.favorites.muted;
             self.state.list_changes = self.state.list_changes.wrapping_add(1);
+        }
+        if changed(|a, b| Arc::ptr_eq(&a.privacy, &b.privacy))
+            && let Some(dialog) = self.state.server_privacy.as_mut()
+            && !dialog.saving
+            && let Some(guild) = discord::parse_server(&dialog.server)
+        {
+            let p = snapshot.privacy.for_server(guild);
+            dialog.privacy = chat::ServerPrivacy {
+                direct_messages: p.direct_messages,
+                message_requests: p.message_requests,
+                activity_status: p.activity_status,
+                activity_joining: p.activity_joining,
+            };
         }
         self.state.discord_ignored = snapshot.ignored.clone();
         self.state.discord_names = Some(snapshot.names.clone());
@@ -894,6 +950,27 @@ impl Application {
     /// became the active one: everything it showed goes, and the new
     /// account's snapshots fill it in again as they come.
     pub(super) fn switched_discord(&mut self) -> Vec<Effect> {
+        let active = self.state.discord_active.clone();
+        if !active.is_empty() {
+            let old = DiscordComposers {
+                drafts: self
+                    .state
+                    .drafts
+                    .extract_if(|id, _| Network::of(id) == Network::Discord)
+                    .collect(),
+                replies: self
+                    .state
+                    .compose
+                    .extract_if(|id, _| Network::of(id) == Network::Discord)
+                    .collect(),
+                files: self
+                    .state
+                    .staged
+                    .extract_if(|id, _| Network::of(id) == Network::Discord)
+                    .collect(),
+            };
+            self.discord_composers.insert(active, old);
+        }
         let state = &mut self.state;
         state.manage_accounts = None;
         state.add_friend = None;
@@ -927,15 +1004,12 @@ impl Application {
         state.pending_camera = None;
         // As in Discord's client, the switch goes Home, to the friends list,
         // with no way back to the account before's places. What was being
-        // written in its rooms goes too, so none of it is sent as this one.
-        let discord_room = |room: &str| Network::of(room) == Network::Discord;
-        state.drafts.retain(|room, _| !discord_room(room));
-        state.compose.retain(|room, _| !discord_room(room));
-        state.staged.retain(|room, _| !discord_room(room));
+        // written in its rooms waits above for that account, so none of it
+        // is sent as this one; an edit under way goes.
         if state
             .edit
             .as_ref()
-            .is_some_and(|edit| discord_room(&edit.room))
+            .is_some_and(|edit| Network::of(&edit.room) == Network::Discord)
         {
             state.edit = None;
         }
@@ -951,6 +1025,27 @@ impl Application {
 
     /// Forgets the Discord account after it was unlinked.
     pub(super) fn forget_discord(&mut self) -> Vec<Effect> {
+        self.state
+            .drafts
+            .retain(|id, _| Network::of(id) != Network::Discord);
+        self.state
+            .compose
+            .retain(|id, _| Network::of(id) != Network::Discord);
+        self.state
+            .staged
+            .retain(|id, _| Network::of(id) != Network::Discord);
+        if self
+            .state
+            .sending
+            .as_deref()
+            .is_some_and(|room| Network::of(room) == Network::Discord)
+        {
+            self.state.sending = None;
+            self.sent_draft = None;
+            self.sent_files.clear();
+        }
+        self.forwards
+            .retain(|sent| Network::of(&sent.forwarding.room) != Network::Discord);
         #[cfg(feature = "discord")]
         {
             self.discord = None;
@@ -960,6 +1055,7 @@ impl Application {
         }
         self.state.discord_linked = false;
         self.state.discord_online = false;
+        self.state.call_regions = None;
         self.state.discord_user = None;
         self.state.discord_friends = Arc::default();
         self.state.discord_blocked.clear();
@@ -973,9 +1069,13 @@ impl Application {
             self.state.discord_names = None;
         }
         self.state.person_dialog = None;
+        self.state.server_privacy = None;
         self.state.server_settings = None;
         self.state.channel_settings = None;
         self.state.browse = None;
+        self.state.onboarding = None;
+        self.pending_onboarding = None;
+        self.dismissed_onboarding.clear();
         self.state.mfa.clear();
         self.state.friends.clear();
         self.state.friend_requests.clear();
@@ -986,6 +1086,14 @@ impl Application {
         self.state.discord_activities = Default::default();
         self.state.join_sounds.clear();
         self.state.sound_catalog = None;
+        // Its typers' ends would come from the session that's gone, so
+        // they go now, as Discord's TypingStore empties when it connects.
+        self.state
+            .typing_dms
+            .retain(|room| Network::of(room) != Network::Discord);
+        self.state
+            .typing
+            .retain(|room, _| Network::of(room) != Network::Discord);
         self.show_lists()
     }
 }

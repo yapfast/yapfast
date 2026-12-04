@@ -55,6 +55,15 @@ impl Scroll {
         }
     }
 
+    /// Match the scrollable's offset clamp when its content shrinks, before
+    /// the next viewport report reaches the virtualized list.
+    pub fn within(self, content_height: f32) -> Self {
+        Self {
+            offset: self.offset.min((content_height - self.height).max(0.0)),
+            ..self
+        }
+    }
+
     /// The rows of `height` each, after `top`, to build out of `count`: those
     /// in view and [`MARGIN`] beyond.
     pub fn range(&self, count: usize, height: f32, top: f32) -> (usize, usize) {
@@ -122,6 +131,8 @@ pub fn lists_key(state: &yapfast_core::application::AppState, theme: &str) -> u6
     );
     (moving, state.busy, state.online, state.trusted).hash(&mut hasher);
     (state.people_changes, state.reading, theme).hash(&mut hasher);
+    // The DMs someone types in, which their rows show.
+    state.typing_dms.hash(&mut hasher);
     hasher.finish()
 }
 
@@ -184,6 +195,10 @@ impl App {
         let state = self.client.state();
         let head = crate::sidebar::side_header(&self.client.app);
         if self.sidebar.header != head {
+            // The boosts dialog is the server's it was opened for.
+            if self.sidebar.header.server != head.server {
+                self.sidebar.boosts_open = false;
+            }
             self.sidebar.header = head;
         }
         let header = crate::header::header(state, &self.header, rgb(self.theme.mention));
@@ -225,6 +240,13 @@ impl App {
         // A ping in an open room joins the inbox's Mentions tab, open or
         // not; the open inbox shows it at once.
         if crate::window_bar::mentions_sync(self) && self.inbox.is_some() {
+            crate::window_bar::inbox_sync(self);
+        }
+        // The Unreads tab's messages as they come, and let go of once it
+        // closes.
+        if self.inbox.as_ref().is_some_and(|inbox| inbox.waiting > 0)
+            || (self.inbox.is_none() && !self.client.state().unreads.is_empty())
+        {
             crate::window_bar::inbox_sync(self);
         }
         let state = self.client.state();
@@ -296,6 +318,13 @@ impl App {
         }
         if switched {
             self.selected = state.selected.clone();
+            // Spoilers cover what they hid again, as Discord's client's do
+            // when the channel opens again: it keeps them uncovered only
+            // while the messages stay on screen.
+            self.timeline
+                .revealed
+                .retain(|key| !crate::message::is_spoiler_key(key));
+            self.timeline.moves.clear();
             self.timeline.from_end = 0.0;
             self.timeline.at_end = true;
             self.timeline.latest_due = false;
@@ -364,7 +393,7 @@ impl App {
             let reading = if switched {
                 None
             } else {
-                crate::timeline::scroll::reading(self)
+                crate::timeline::scroll::reading_at(self)
             };
             let messages = self.client.state().messages.clone();
             let old = std::mem::replace(&mut self.timeline.messages, messages);
@@ -384,7 +413,7 @@ impl App {
         tasks.push(crate::timeline::scroll::follow_jumps(self));
         // Images of pictures the core let go of go too.
         self.win.pictures.prune();
-        crate::call::call_sync(self);
+        tasks.push(crate::call::call_sync(self));
         {
             let mut cx = crate::ctx::cx!(self);
             tasks.push(self.viewer.sync(&mut cx));
@@ -486,6 +515,18 @@ impl App {
             self.show_roster(false);
             return Task::none();
         }
+        // What this account shares changed (a new song): its own row
+        // shows it at once, the others' looks kept.
+        if same
+            && members.is_some()
+            && !Arc::ptr_eq(
+                &self.roster.own_activities,
+                &self.client.state().discord_activities,
+            )
+        {
+            self.show_roster(false);
+            return Task::none();
+        }
         if same || self.roster.waiting {
             return Task::none();
         }
@@ -535,13 +576,45 @@ impl App {
             .as_deref()
             .filter(|_| self.roster.made.as_ref() == Some(&made))
             .map(|members| (members.as_slice(), self.roster.lines.as_slice()));
-        self.roster.lines = match &members {
+        let lines = match &members {
             Some(members) => {
                 looks::member_lines(state, members, owner.as_deref(), self.theme.dark, before)
             }
             None => Vec::new(),
         };
+        // Rows fade by a cover in the list's solid ground, which would hide
+        // a theme's art or glass under it: there they come and go at once.
+        let fades = !self.layout.reduced_motion()
+            && !self.themes.decorates(
+                &self.theme.id,
+                yapfast_core::themes::package::art::ArtSurface::Members,
+            );
+        // The same members made again (a theme, what this account shares)
+        // end a fade at once: its leaving rows' places were in the lines
+        // before.
+        let churned = self
+            .roster
+            .members
+            .as_ref()
+            .zip(members.as_ref())
+            .is_some_and(|(old, new)| !Arc::ptr_eq(old, new));
+        self.roster.motion = if fades && churned && self.roster.room == state.selected {
+            crate::members::RosterMotion::between(
+                &self.roster.lines,
+                &lines,
+                &self.theme,
+                self.themes.member_rows(&self.theme.id),
+                &self.roster.scroll,
+            )
+        } else {
+            None
+        };
+        self.roster.lines = lines;
+        if self.roster.room != state.selected {
+            self.roster.room.clone_from(&state.selected);
+        }
         self.roster.made = members.is_some().then_some(made);
+        self.roster.own_activities = state.discord_activities.clone();
         self.roster.members = members;
         self.roster.shown = Some(Instant::now());
         crate::members::make_activity_cards(self);
@@ -661,7 +734,7 @@ impl App {
                     layout,
                     &self.theme,
                     self.theme
-                        .type_size("body", crate::settings::message_size(prefs.text_size)),
+                        .type_size("body", crate::settings::message_size(prefs)),
                 )
             });
         let heights: Vec<f32> = looks
@@ -711,11 +784,26 @@ impl App {
 
     /// The timeline's viewport moved or changed size.
     pub fn timeline_scrolled(&mut self, viewport: Viewport) -> Task<Message> {
-        self.timeline.from_end = viewport.absolute_offset().y;
-        self.timeline.height = viewport.bounds().height;
-        self.timeline.place.set(viewport.bounds());
-        self.timeline.at_end = self.timeline.from_end <= timeline::TAIL;
-        let width = viewport.bounds().width;
+        self.timeline_reported(viewport.absolute_offset().y, viewport.bounds())
+    }
+
+    /// The list is `from_end` from its end and takes `bounds`, as its last
+    /// report says.
+    pub(crate) fn timeline_reported(
+        &mut self,
+        from_end: f32,
+        bounds: iced::Rectangle,
+    ) -> Task<Message> {
+        self.timeline.height = bounds.height;
+        self.timeline.place.set(bounds);
+        // While a move asked of the list is in flight, this report was made
+        // before it ran: the list is somewhere else by now, and it says so
+        // as the move answers (`timeline::scroll::moved`).
+        if !self.timeline.moves.flying() {
+            self.timeline.from_end = from_end;
+            self.timeline.at_end = from_end <= timeline::TAIL;
+        }
+        let width = bounds.width;
         if (width - self.timeline.width).abs() > 1.0 {
             self.timeline.width = width;
             self.timeline.heights.clear();
@@ -726,7 +814,14 @@ impl App {
         // messages the last one was closed on, before the end is reported
         // as read.
         if let Some(left_at) = self.timeline.left_at.take() {
-            let back = crate::timeline::scroll::keep_reading(self, Some(left_at));
+            let back = crate::timeline::scroll::keep_reading(
+                self,
+                Some(crate::timeline::scroll::Reading {
+                    item: left_at.0,
+                    into: left_at.1,
+                    to_end: None,
+                }),
+            );
             self.timeline.at_end = self.timeline.from_end <= timeline::TAIL;
             return Task::batch([back, self.report(), self.ask()]);
         }
@@ -785,6 +880,10 @@ impl App {
             });
         let hide_nameplates =
             !crate::members::show_nameplate(nameplate_policy, state.hide_nameplates);
+        // A Nitro avatar's GIF is asked for only while it would play.
+        let plays = crate::pictures::plays(self);
+        let moving_avatar =
+            |url: Option<&str>| url.filter(|_| plays).and_then(looks::moving_avatar);
         let mut urls: Vec<String> = Vec::new();
         let mut want = |url: Option<&str>| {
             if let Some(url) = url
@@ -862,6 +961,9 @@ impl App {
                             .map(looks::animated_url)
                             .as_deref(),
                     );
+                }
+                if self.pointed.side.as_deref() == Some(room.id.as_str()) {
+                    want(moving_avatar(room.avatar.as_deref()).as_deref());
                 }
                 for person in &room.people {
                     want(person.avatar.as_deref());
@@ -960,15 +1062,22 @@ impl App {
         let (first, last) = self.timeline.in_view(MARGIN);
         let main = (first..last).map(|index| {
             (
+                index,
                 &self.timeline.messages[index],
                 self.timeline.looks.get(index),
             )
         });
         let aside = self.aside.iter().flat_map(|aside| {
-            crate::thread::aside_rows_in_view(self)
-                .map(move |index| (&aside.messages[index], aside.looks.get(index)))
+            crate::thread::aside_rows_in_view(self).map(move |index| {
+                (
+                    crate::timeline::ASIDE + index,
+                    &aside.messages[index],
+                    aside.looks.get(index),
+                )
+            })
         });
-        for (message, look) in main.chain(aside) {
+        let lanes = crate::timeline::lanes(self);
+        for (row, message, look) in main.chain(aside) {
             if let Some(reply) = &message.reply {
                 want(reply.avatar.as_deref());
                 for emoji in &reply.emoji {
@@ -992,8 +1101,9 @@ impl App {
                     .tag(message.tag.as_ref())
                     .and_then(|tag| tag.badge.as_deref()),
             );
-            if self.pointed.message.as_deref() == Some(message.item.as_str()) {
+            if lanes.group_pointed(row, self.pointed.message.as_deref()) {
                 want(decoration.map(looks::animated_url).as_deref());
+                want(moving_avatar(message.avatar.as_deref()).as_deref());
             }
         }
         for line in crate::members::lines_shown(self) {
@@ -1009,6 +1119,7 @@ impl App {
                     want(look.tag.as_ref().and_then(|(_, badge)| badge.as_deref()));
                     want(look.status.emoji.as_deref());
                     if self.pointed.member.as_ref() == Some(&look.id) {
+                        want(moving_avatar(look.avatar.as_deref()).as_deref());
                         want(
                             look.decoration
                                 .as_deref()
@@ -1033,6 +1144,7 @@ impl App {
         for url in crate::header_popovers::popover_pictures(self)
             .into_iter()
             .chain(crate::forum::forum_pictures(self))
+            .chain(crate::onboarding::onboarding_pictures(self))
         {
             want(Some(url));
         }
@@ -1049,6 +1161,9 @@ impl App {
         }
         for url in crate::profile::profile_pictures(self.ctx()) {
             want(Some(&url));
+        }
+        for url in self.viewer.avatar_urls() {
+            want(Some(url));
         }
         for url in self.status.activity_pictures() {
             want(Some(url));

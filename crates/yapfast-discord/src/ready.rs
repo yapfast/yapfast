@@ -57,6 +57,7 @@ pub mod permission {
     pub const MANAGE_MESSAGES: u64 = 1 << 13;
     pub const VIEW_CHANNEL: u64 = 1 << 10;
     pub const SEND_MESSAGES: u64 = 1 << 11;
+    pub const ATTACH_FILES: u64 = 1 << 15;
     pub const READ_MESSAGE_HISTORY: u64 = 1 << 16;
     pub const MENTION_EVERYONE: u64 = 1 << 17;
     pub const VIEW_GUILD_ANALYTICS: u64 = 1 << 19;
@@ -200,6 +201,22 @@ pub struct Server {
     /// [`crate::marked::MarkedServer::follows_only`].
     #[serde(default)]
     pub community: bool,
+    /// Server onboarding is active with prompts (`GUILD_ONBOARDING` and
+    /// `GUILD_ONBOARDING_HAS_PROMPTS`).
+    #[serde(default)]
+    pub onboarding: bool,
+    /// Membership verification / rules screening is enabled
+    /// (`MEMBER_VERIFICATION_GATE_ENABLED`).
+    #[serde(default)]
+    pub member_verification: bool,
+    /// Its invites are paused with no end, a feature it lists as
+    /// `INVITES_DISABLED`; see [`Server::invites_paused`].
+    #[serde(default)]
+    pub invites_disabled: bool,
+    /// When its invites resume, in Unix seconds, while its Security
+    /// Actions pause them for a while: its `incidents_data`.
+    #[serde(default)]
+    pub invites_paused_until: Option<u64>,
     /// The channel its rules are in, from `rules_channel_id`.
     #[serde(default)]
     pub rules_channel: Option<String>,
@@ -390,6 +407,9 @@ pub struct Channel {
     /// A stage channel, among the voice channels, where no join sound plays.
     #[serde(default)]
     pub stage: bool,
+    /// The participant limit of a regular voice channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_limit: Option<std::num::NonZeroU8>,
     /// A media channel: a forum whose posts lead with pictures and videos.
     #[serde(default)]
     pub media: bool,
@@ -847,6 +867,12 @@ impl Server {
         self.roles.is_empty() || self.channel_permissions(channel, user, roles) & SEND_MESSAGES != 0
     }
 
+    /// Whether `user`, holding `roles`, may attach files in `channel`.
+    pub fn may_attach(&self, channel: &Channel, user: &str, roles: &[String]) -> bool {
+        self.roles.is_empty()
+            || self.channel_permissions(channel, user, roles) & permission::ATTACH_FILES != 0
+    }
+
     /// Whether `user`, holding `roles`, waits out `channel`'s slowmode
     /// between messages, as those who may bypass it don't.
     pub fn slowed(&self, channel: &Channel, user: &str, roles: &[String]) -> bool {
@@ -1236,6 +1262,17 @@ impl Server {
         owner == Some(me) || self.top_position(my_roles) > self.top_position(target_roles)
     }
 
+    /// When its paused invites resume, in Unix seconds, while they're
+    /// paused at `now`: by `INVITES_DISABLED`, which has no end
+    /// ([`u64::MAX`]), or by its Security Actions until a time to come, as
+    /// Discord's client asks (its module 347951).
+    pub fn invites_paused(&self, now: u64) -> Option<u64> {
+        if self.invites_disabled {
+            return Some(u64::MAX);
+        }
+        self.invites_paused_until.filter(|&until| until > now)
+    }
+
     /// Whether `me`, holding `my_roles`, may give `role` to someone or take
     /// it away: it takes [`permission::MANAGE_ROLES`] and a highest role
     /// above it, unless `me` owns the server. Nobody grants @everyone, a
@@ -1555,6 +1592,17 @@ pub fn server(guild: &Value) -> Option<Server> {
         forwarding_disabled: has("FORWARDING_DISABLED"),
         verified: has("VERIFIED") || has("PARTNERED"),
         community: has("COMMUNITY"),
+        onboarding: has("GUILD_ONBOARDING") && has("GUILD_ONBOARDING_HAS_PROMPTS"),
+        member_verification: has("MEMBER_VERIFICATION_GATE_ENABLED"),
+        invites_disabled: has("INVITES_DISABLED"),
+        invites_paused_until: crate::server_settings::parse_incidents(
+            if guild["incidents_data"].is_null() {
+                &guild["properties"]["incidents_data"]
+            } else {
+                &guild["incidents_data"]
+            },
+        )
+        .0,
         rules_channel: guild["rules_channel_id"]
             .as_str()
             .or_else(|| guild["properties"]["rules_channel_id"].as_str())
@@ -1717,6 +1765,11 @@ fn parse_channel(channel: &Value) -> Option<Channel> {
         overwrites: Arc::new(overwrites(channel)),
         announcement: channel["type"].as_u64() == Some(GUILD_ANNOUNCEMENT),
         stage: channel["type"].as_u64() == Some(GUILD_STAGE_VOICE),
+        voice_limit: channel["user_limit"]
+            .as_u64()
+            .and_then(|limit| u8::try_from(limit).ok())
+            .and_then(std::num::NonZeroU8::new)
+            .filter(|_| !obfuscated && channel["type"].as_u64() == Some(GUILD_VOICE)),
         media: channel["type"].as_u64() == Some(GUILD_MEDIA),
         nsfw: channel["nsfw"].as_bool().unwrap_or(false),
         archive_after: channel["default_auto_archive_duration"]
@@ -2011,14 +2064,14 @@ mod tests {
                 "id": "10",
                 "properties": {"name": "Test", "icon": "abc"},
                 "channels": [
-                    {"id": "12", "name": "Second", "type": 2, "position": 2},
+                    {"id": "12", "name": "Second", "type": 2, "position": 2, "user_limit": 0},
                     {"id": "11", "name": "general", "type": 0, "position": 0},
-                    {"id": "13", "name": "Lounge", "type": 2, "position": 1},
+                    {"id": "13", "name": "Lounge", "type": 2, "position": 1, "user_limit": 4},
                 ],
             }],
         });
         assert_eq!(user_id(&ready), Some("1"));
-        let servers = servers(&ready);
+        let mut servers = servers(&ready);
         assert_eq!(servers[0].name, "Test");
         assert_eq!(
             servers[0].icon.as_deref(),
@@ -2030,6 +2083,12 @@ mod tests {
             .map(|c| c.name.as_str())
             .collect();
         assert_eq!(names, ["Lounge", "Second"]);
+        assert_eq!(servers[0].voice_channels[0].voice_limit.unwrap().get(), 4);
+        assert_eq!(servers[0].voice_channels[1].voice_limit, None);
+        servers[0].put_channel(
+            &json!({"id": "13", "name": "Lounge", "type": 2, "position": 1, "user_limit": 0}),
+        );
+        assert_eq!(servers[0].voice_channels[0].voice_limit, None);
     }
 
     /// A role whose name is a gradient gives its members' names the
@@ -2377,6 +2436,29 @@ mod tests {
     }
 
     #[test]
+    fn paused_invites_come_from_features_and_incidents() {
+        let paused = server(&json!({
+            "id": "10",
+            "properties": {
+                "name": "Test",
+                "incidents_data": {"invites_disabled_until": "2030-01-01T00:00:00+00:00"},
+            },
+        }))
+        .unwrap();
+        let until = 1_893_456_000;
+        assert_eq!(paused.invites_paused_until, Some(until));
+        assert_eq!(paused.invites_paused(until - 1), Some(until));
+        assert_eq!(paused.invites_paused(until), None, "resumed");
+        let disabled = server(&json!({
+            "id": "10", "properties": {"name": "Test", "features": ["INVITES_DISABLED"]},
+        }))
+        .unwrap();
+        assert_eq!(disabled.invites_paused(until), Some(u64::MAX), "no end");
+        let open = server(&json!({"id": "10", "properties": {"name": "Test"}})).unwrap();
+        assert_eq!(open.invites_paused(0), None);
+    }
+
+    #[test]
     fn slowmode_and_forwarding_follow_permissions_and_features() {
         use permission::{MANAGE_MESSAGES, READ_MESSAGE_HISTORY};
         let mut server = server(&json!({
@@ -2466,6 +2548,47 @@ mod tests {
         );
         server.my_timeout.as_mut().unwrap().user = "99".into();
         assert!(server.may_send(&general, "99", &[]), "nor the owner");
+    }
+
+    #[test]
+    fn may_attach_follows_attach_files_and_overwrites() {
+        use permission::{ATTACH_FILES, SEND_MESSAGES, VIEW_CHANNEL};
+        let parent = Channel {
+            id: "20".into(),
+            overwrites: vec![Overwrite {
+                id: "10".into(),
+                member: false,
+                allow: 0,
+                deny: ATTACH_FILES,
+            }]
+            .into(),
+            ..Default::default()
+        };
+        let allowed = Channel {
+            id: "21".into(),
+            ..Default::default()
+        };
+        let thread = Channel {
+            id: "30".into(),
+            parent: Some("20".into()),
+            thread: Some(Box::new(Thread::default())),
+            ..Default::default()
+        };
+        let server = Server {
+            id: "10".into(),
+            owner_id: Some("99".into()),
+            roles: HashMap::from([("10".to_owned(), VIEW_CHANNEL | SEND_MESSAGES | ATTACH_FILES)])
+                .into(),
+            text_channels: vec![parent.clone(), allowed.clone()],
+            ..Default::default()
+        };
+        assert!(server.may_attach(&allowed, "1", &[]));
+        assert!(!server.may_attach(&parent, "1", &[]));
+        assert!(
+            !server.may_attach(&thread, "1", &[]),
+            "a thread inherits its parent channel's overwrites"
+        );
+        assert!(server.may_attach(&parent, "99", &[]), "owner may attach");
     }
 
     #[test]

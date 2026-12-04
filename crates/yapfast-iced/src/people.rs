@@ -38,6 +38,10 @@ pub struct StatusInk {
 }
 
 impl StatusInk {
+    pub(crate) fn emoji_side(self) -> f32 {
+        (self.size + 3.0).round()
+    }
+
     /// Under a name in a list: 12 px in the muted ink, faded by `opacity`,
     /// the activity's icon first.
     pub fn under_name(theme: &crate::theme::Theme, opacity: f32) -> Self {
@@ -320,6 +324,28 @@ pub fn voice_spots(state: &AppState) -> HashMap<&str, (&str, &str, &str)> {
     spots
 }
 
+/// Where one person is in a voice channel of the account's servers, as
+/// [`voice_spots`] has them, without making the whole map: a profile asks
+/// it as it draws.
+pub fn voice_spot<'a>(state: &'a AppState, person: &str) -> Option<(&'a str, &'a str, &'a str)> {
+    let mut rooms = state
+        .rooms
+        .iter()
+        .filter(|room| room.voice && room.people.iter().any(|listed| listed.id == person))
+        .peekable();
+    rooms.peek()?;
+    let rooms: Vec<&ChatRoom> = rooms.map(|room| &**room).collect();
+    let mut spot = None;
+    for server in &state.servers {
+        for channel in &server.channels {
+            if let Some(room) = rooms.iter().find(|room| room.id == *channel) {
+                spot = Some((room.id.as_str(), room.name.as_str(), server.name.as_str()));
+            }
+        }
+    }
+    spot
+}
+
 impl<'a> crate::ctx::Ctx<'a> {
     /// What someone is up to on one line: the activity's icon (the game
     /// controller in the online green) and a bullet, a custom emoji's
@@ -329,10 +355,19 @@ impl<'a> crate::ctx::Ctx<'a> {
         status: impl Into<Cow<'a, Status>>,
         look: StatusInk,
     ) -> Element<'a, Message> {
+        self.status_line_with_emoji(status, look, None)
+    }
+
+    pub(crate) fn status_line_with_emoji(
+        self,
+        status: impl Into<Cow<'a, Status>>,
+        look: StatusInk,
+        unicode_emoji: Option<(iced::advanced::image::Handle, &'a str)>,
+    ) -> Element<'a, Message> {
         let status = status.into();
         let theme = &self.look.theme;
         let mut line = row![].spacing(4).align_y(Alignment::Center);
-        let side = (look.size + 3.0).round();
+        let side = look.emoji_side();
         let ink = faded(look.ink, look.opacity);
         if look.icon
             && let Some(icon) = Icon::activity(status.icon)
@@ -362,11 +397,17 @@ impl<'a> crate::ctx::Ctx<'a> {
         }
         let more = (look.icon && status.more > 0 && !status.bullet && status.icon > 0)
             .then_some(status.more);
-        if !status.words.is_empty() {
-            let words: Cow<'a, str> = match status {
+        let words = match unicode_emoji {
+            Some((picture, words)) => {
+                line = line.push(Pic::square(picture, side).opacity(look.opacity));
+                Cow::Borrowed(words)
+            }
+            None => match status {
                 Cow::Borrowed(status) => Cow::Borrowed(status.words.as_str()),
                 Cow::Owned(status) => Cow::Owned(status.words),
-            };
+            },
+        };
+        if !words.is_empty() {
             line = line.push(elide(words).size(look.size).font(look.font).color(ink));
         }
         if let Some(more) = more {
@@ -429,9 +470,9 @@ impl<'a> crate::ctx::Ctx<'a> {
         let color = if ink.fixed {
             ink.color
         } else {
-            content.map_or(own, |content| {
+            self.look.theme.legible_name(content.map_or(own, |content| {
                 themed_name_colour(&content.names, ink.key, own, self.look.theme)
-            })
+            }))
         };
         let shown = shown_name(&name, style.and_then(NameLook::font)).into_owned();
         let stock = style_font(style.and_then(NameLook::font), ink.weight);

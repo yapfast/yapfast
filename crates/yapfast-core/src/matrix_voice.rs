@@ -31,7 +31,7 @@ use crate::{
     session::SessionLease,
     voice::{
         CameraPhase, Chosen, Command, Participant, Phase, State, audio, collect_devices, device_id,
-        devices,
+        devices, said,
     },
 };
 
@@ -446,7 +446,7 @@ async fn connected(
                         }
                         if let Some(muted) = muted {
                             let result = set_muted(&call, &audio, &mut microphone, muted).await;
-                            match result { Ok(()) => { state.muted = muted; state.error = None; }, Err(error) => { state.muted = true; state.error = Some(error.to_string()); } }
+                            match result { Ok(()) => { state.muted = muted; state.error = None; }, Err(error) => { state.muted = true; state.error = Some(said(&error.to_string(), "Could not open your microphone. Check permissions or choose another device.", "Your microphone isn't connected. Choose another in Voice settings.")); } }
                         }
                     }
                     Some(command @ (Command::Deafen(true) | Command::DeafenUnmuted)) => {
@@ -495,7 +495,7 @@ async fn connected(
                                 state.camera_phase = CameraPhase::Starting;
                                 state.error = None;
                             }
-                            Err(error) => state.error = Some(error.to_string()),
+                            Err(error) => state.error = Some(said(&error.to_string(), "Could not start your camera.", "No camera found. Connect one and try again.")),
                         }
                     }
                     Some(Command::Video(false)) => {
@@ -507,8 +507,8 @@ async fn connected(
                         state.camera_phase = CameraPhase::Off;
                     }
                     Some(Command::StreamAudio(audio)) => { state.share_audio(audio); Chosen::write(remembered, state); },
-                    Some(Command::GoLive(_)) => state.error = Some("Screen sharing works in Discord calls for now.".into()),
-                    Some(Command::StopLive | Command::SwitchLive | Command::Watch(_) | Command::StopWatching | Command::Soundboard(_) | Command::PreviewSound(_) | Command::FavoriteSound(..) | Command::LeaveStale) => {}
+                    Some(Command::GoLive { .. }) => state.error = Some("Screen sharing works in Discord calls for now.".into()),
+                    Some(Command::StopLive | Command::SwitchLive | Command::Watch(_) | Command::StopWatching(_) | Command::Soundboard(_) | Command::PreviewSound(_) | Command::FavoriteSound(..) | Command::LeaveStale) => {}
                 },
                 result = camera::opened(&mut opening) => {
                     opening = None;
@@ -523,7 +523,7 @@ async fn connected(
                                 filming.pause();
                             }
                             state.camera_phase = CameraPhase::Off;
-                            state.error = Some(error.to_string());
+                            state.error = Some(said(&error.to_string(), "Could not start your camera.", "No camera found. Connect one and try again."));
                         }
                     }
                 }
@@ -739,7 +739,8 @@ fn set_volumes(call: &Call, users: &HashMap<String, String>, set: &mut HashMap<S
         let Some(user) = users.get(identity.as_str()) else {
             continue;
         };
-        let volume = crate::volume::heard(crate::volume::Kind::Voice, user);
+        // WebRTC accepts source gains up to 10, even when two boosts combine.
+        let volume = crate::volume::heard(crate::volume::Kind::Voice, user).min(10.0);
         for publication in participant.track_publications().values() {
             if let Some(RemoteTrack::Audio(track)) = publication.track() {
                 let id = track.rtc_track().id();

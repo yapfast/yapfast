@@ -8,7 +8,7 @@ fn forwarding_sends_a_message_to_the_conversations_chosen() {
     app.dispatch(Action::Preview);
     let item = app.state.messages[1].item.clone();
     let body = app.state.messages[1].body.clone();
-    app.dispatch(Action::StartForward(item));
+    app.dispatch(Action::StartForward(item.clone()));
     // Choosing again leaves it out; a voice channel can't be chosen.
     app.dispatch(Action::ChooseForward("games".into()));
     app.dispatch(Action::ChooseForward("general".into()));
@@ -24,8 +24,23 @@ fn forwarding_sends_a_message_to_the_conversations_chosen() {
         panic!("no forward");
     };
     assert!(forward.forwarded && forward.body == body);
+    let origin = forward.forward_origin.as_ref().expect("forward origin");
+    assert_eq!(origin.room, "general");
+    assert_eq!(origin.item, item);
     assert_eq!(note.body, "for you");
+    assert!(note.forward_origin.is_none());
     assert_eq!(app.state.notice.as_deref(), Some("Message forwarded."));
+    // Jumping from the forwarded message opens the original room and seeks to it.
+    let origin = origin.clone();
+    app.dispatch(Action::JumpInRoom {
+        room: origin.room,
+        item: origin.item.clone(),
+    });
+    assert_eq!(app.state.selected.as_deref(), Some("general"));
+    assert_eq!(
+        app.state.jump.as_ref().map(|(jumped, _)| jumped.as_str()),
+        Some(origin.item.as_str())
+    );
 
     let mut app = connected();
     let mut sent = message("e:$bob", false);
@@ -74,6 +89,7 @@ fn forwarding_sends_a_message_to_the_conversations_chosen() {
                 target,
                 note,
                 silent: false,
+                ..
             }) if room == "dm" && item == "e:$bob" && note.as_deref() == Some("look") => {
                 target.as_str()
             }
@@ -85,11 +101,13 @@ fn forwarding_sends_a_message_to_the_conversations_chosen() {
     // Once both answer, the dialog opens again for where it failed, with
     // the message added and why.
     app.apply(Event::Forwarded {
+        request: 1,
         room: "general".into(),
         result: Err(ForwardFailure::Forward("refused".into())),
     });
     assert!(app.state.forwarding.is_none());
     app.apply(Event::Forwarded {
+        request: 1,
         room: "c1".into(),
         result: Ok(()),
     });
@@ -108,6 +126,7 @@ fn forwarding_sends_a_message_to_the_conversations_chosen() {
     ));
     assert_eq!(app.state.selected.as_deref(), Some("general"));
     app.apply(Event::Forwarded {
+        request: 2,
         room: "general".into(),
         result: Err(ForwardFailure::Note("too fast".into())),
     });
@@ -118,6 +137,29 @@ fn forwarding_sends_a_message_to_the_conversations_chosen() {
     );
     app.dispatch(Action::Navigate(Navigation::Server("friends".into())));
     assert!(app.state.forwarding.is_none());
+}
+
+#[test]
+fn forward_results_match_their_own_request_even_in_the_same_room() {
+    let mut app = connected();
+    let forward = |item: &str, request: u64| ForwardSent {
+        request,
+        forwarding: Forwarding {
+            item: item.into(),
+            ..Default::default()
+        },
+        waiting: vec!["general".into()],
+        failed: vec![],
+        notes_unsent: vec![],
+    };
+    app.forwards = vec![forward("first", 1), forward("second", 2)];
+    app.apply(Event::Forwarded {
+        request: 2,
+        room: "general".into(),
+        result: Err(ForwardFailure::Forward("refused".into())),
+    });
+    assert_eq!(app.state.forwarding.as_ref().unwrap().item, "second");
+    assert_eq!(app.forwards[0].forwarding.item, "first");
 }
 
 #[test]

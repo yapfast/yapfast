@@ -1116,19 +1116,23 @@ pub(super) fn cost_line<'a, M: Clone + 'a>(
         .style(move |_| crate::style::rounded(dot_colour, 4));
     let (muted, ink) = (theme.muted, theme.text);
     let details = button(
-        row![
-            text("Details").size(13),
-            look.glyph(
-                if expanded {
-                    Icon::ChevronUp
-                } else {
-                    Icon::ChevronDown
-                },
-                14,
-                theme.muted
-            )
-        ]
-        .spacing(2)
+        container(
+            row![
+                text("Details").size(13),
+                look.glyph(
+                    if expanded {
+                        Icon::ChevronUp
+                    } else {
+                        Icon::ChevronDown
+                    },
+                    14,
+                    theme.muted
+                )
+            ]
+            .spacing(2)
+            .align_y(Alignment::Center),
+        )
+        .height(Length::Fill)
         .align_y(Alignment::Center),
     )
     .padding(0)

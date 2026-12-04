@@ -6,7 +6,11 @@
 
 #[cfg(feature = "desktop")]
 mod autostart;
+#[cfg(feature = "desktop")]
+mod blur;
 mod build_info;
+#[cfg(all(feature = "desktop", target_os = "linux"))]
+mod color_scheme;
 #[cfg(feature = "desktop")]
 mod copy;
 #[cfg(feature = "desktop")]
@@ -21,6 +25,8 @@ mod icon;
 mod instance;
 #[cfg(feature = "desktop")]
 mod keybinds;
+#[cfg(feature = "desktop")]
+mod motion;
 #[cfg(feature = "desktop")]
 mod notify;
 #[cfg(feature = "desktop")]
@@ -235,7 +241,7 @@ fn help() -> String {
         "Without arguments, opens Yapfast's window and restores a saved session.\n\
          --renderer selects tiny-skia (software) or wgpu (gpu) for this start, over the setting.\n\
          If wgpu fails to start, Yapfast restarts with tiny-skia.\n\
-         --background starts in the system tray with a saved session, as starting at sign-in does.\n\
+         --background starts in the system tray with a saved session.\n\
          LINK opens a Discord server, channel, message, profile or invite link in Yapfast.\n\
          --release-discord-links gives discord:// links back to the app that had them, as uninstalling does.\n"
     } else {
@@ -336,9 +342,16 @@ fn finish_update(prepared: update::install::Prepared, arguments: &[String]) -> R
     use update::install::Prepared;
     match prepared {
         Prepared::Replaced(program) => relaunch_program(&program, arguments, None, None),
-        Prepared::Installer { installer, program } => {
+        Prepared::Installer {
+            mut installer,
+            program,
+        } => {
             match update::install::run_installer(&installer, &program, arguments) {
-                Ok(()) => Ok(()),
+                Ok(()) => {
+                    // The installer command deletes the file once it has run.
+                    installer.disable_cleanup(true);
+                    Ok(())
+                }
                 Err(error) => {
                     tracing::error!(%error, "could not run the installer; starting the old version");
                     relaunch(arguments, None, None)

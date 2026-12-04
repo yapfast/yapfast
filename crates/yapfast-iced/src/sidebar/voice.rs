@@ -102,7 +102,8 @@ impl<'a> super::View<'a> {
         let theme = self.cx.look.theme;
         let id = format!("person:{room}:{}", person.id);
         let pointed = self.cx.pointed.side.as_deref() == Some(id.as_str());
-        let opacity = if person.elsewhere && !pointed {
+        let marks = Marks::of(person, live);
+        let opacity = if marks.elsewhere && !pointed {
             0.5
         } else {
             1.0
@@ -119,28 +120,32 @@ impl<'a> super::View<'a> {
             .cx
             .avatar(person.avatar.as_deref(), &person.name, 22.0, 11.0, opacity);
         // The ring of someone speaking, round the avatar, outside it.
-        let avatar: Element<'a, Message> =
-            if speaking {
-                let ring = theme.live;
-                iced::widget::stack![
-                    avatar,
-                    iced::widget::pin(container(Space::new()).width(28).height(28).style(
-                        move |_| iced::widget::container::Style {
-                            border: iced::Border {
-                                color: ring,
-                                width: 2.0,
-                                radius: 14.0.into(),
-                            },
-                            ..Default::default()
-                        }
-                    ))
-                    .x(-3.0)
-                    .y(-3.0),
-                ]
-                .into()
-            } else {
-                avatar
-            };
+        let avatar: Element<'a, Message> = if speaking {
+            let ring = theme.live;
+            iced::widget::stack![
+                avatar,
+                crate::widgets::Overhang::new(
+                    container(Space::new())
+                        .width(28)
+                        .height(28)
+                        .style(move |_| {
+                            iced::widget::container::Style {
+                                border: iced::Border {
+                                    color: ring,
+                                    width: 2.0,
+                                    radius: 14.0.into(),
+                                },
+                                ..Default::default()
+                            }
+                        }),
+                    -3.0,
+                    -3.0,
+                ),
+            ]
+            .into()
+        } else {
+            avatar
+        };
         // The name takes the room, its marks at the row's end: in its
         // display name style's font alone, in the row's own colour, as
         // names in a server show, then the server tag's chip.
@@ -166,11 +171,11 @@ impl<'a> super::View<'a> {
         let mut face = row![avatar, container(name).width(Length::Fill)]
             .spacing(8)
             .align_y(Alignment::Center);
-        if !person.elsewhere {
-            if person.video {
+        if !marks.elsewhere {
+            if marks.video {
                 face = face.push(self.cx.look.glyph(Icon::Video, 16, theme.muted));
             }
-            if person.streaming {
+            if marks.streaming {
                 let activity_themed = self
                     .cx
                     .themes
@@ -185,7 +190,7 @@ impl<'a> super::View<'a> {
                 });
                 face = face.push(controls::live_pill_in(theme, activity_themed, watch));
             }
-            if person.speaking_blocked {
+            if marks.speaking_blocked {
                 face = face.push(
                     tooltip(
                         self.cx.look.glyph(Icon::MicOff, 16, theme.danger),
@@ -194,16 +199,16 @@ impl<'a> super::View<'a> {
                     )
                     .gap(4),
                 );
-            } else if person.muted || person.deafened {
-                let ink = if person.server_muted {
+            } else if marks.muted || marks.deafened {
+                let ink = if marks.server_muted {
                     theme.danger
                 } else {
                     theme.muted
                 };
                 face = face.push(self.cx.look.glyph(Icon::MicOff, 16, ink));
             }
-            if person.deafened {
-                let ink = if person.server_deafened {
+            if marks.deafened {
+                let ink = if marks.server_deafened {
                     theme.danger
                 } else {
                     theme.muted
@@ -250,8 +255,22 @@ impl<'a> super::View<'a> {
             .drag(move |_| {
                 Message::Arrange(crate::arrange::Event::Take(room.clone(), user.clone()))
             });
-        if !person.elsewhere {
-            return drags.into();
+        if !marks.elsewhere {
+            // How long they've been in the channel, from when Yapfast saw
+            // them join; made only under the pointer, so no clock ticks
+            // for it.
+            let since = person.joined.filter(|_| pointed);
+            return match since {
+                Some(joined) => {
+                    let now = yapfast_core::clock::now_ms() / 1000;
+                    let words =
+                        format!("In voice for {}", yapfast_core::clock::lasted(joined, now));
+                    tooltip(drags, controls::tip(theme, words), tooltip::Position::Top)
+                        .gap(4)
+                        .into()
+                }
+                None => drags.into(),
+            };
         }
         // This account, in the call from another client.
         tooltip(
@@ -261,6 +280,54 @@ impl<'a> super::View<'a> {
         )
         .gap(4)
         .into()
+    }
+}
+
+/// What a person's row in a voice channel marks them with. This account's
+/// own row, in the call it is in, takes its marks from the call itself: its
+/// mute, deafening, camera and stream are known here before Discord's
+/// listing says so, if it does, and it is in the call on this client.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Marks {
+    pub video: bool,
+    pub streaming: bool,
+    pub muted: bool,
+    pub deafened: bool,
+    pub server_muted: bool,
+    pub server_deafened: bool,
+    pub speaking_blocked: bool,
+    pub elsewhere: bool,
+}
+
+impl Marks {
+    pub(crate) fn of(
+        person: &VoicePerson,
+        live: Option<&yapfast_core::voice::Participant>,
+    ) -> Self {
+        let listed = Self {
+            video: person.video,
+            streaming: person.streaming,
+            muted: person.muted,
+            deafened: person.deafened,
+            server_muted: person.server_muted,
+            server_deafened: person.server_deafened,
+            speaking_blocked: person.speaking_blocked,
+            elsewhere: person.elsewhere,
+        };
+        match live.filter(|live| live.local) {
+            Some(own) => Self {
+                video: listed.video || own.video.is_some(),
+                streaming: listed.streaming || own.streaming,
+                // Its own choice, which Discord's listing may not have caught up with.
+                muted: own.muted,
+                deafened: own.deafened,
+                server_muted: listed.server_muted || own.server_muted,
+                server_deafened: listed.server_deafened || own.server_deafened,
+                speaking_blocked: listed.speaking_blocked || own.speaking_blocked,
+                elsewhere: false,
+            },
+            None => listed,
+        }
     }
 }
 

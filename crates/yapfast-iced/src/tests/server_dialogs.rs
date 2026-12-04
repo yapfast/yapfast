@@ -279,6 +279,35 @@ fn join_a_server_shows_the_invites_server_and_a_link_opens_it() {
     ] {
         assert!(shows(&app, words), "{words}");
     }
+    let _ = app.update(Message::ServerDialog(
+        crate::server_dialogs::Event::JoinLink("other".into()),
+    ));
+    assert!(!shows(&app, "Builders"));
+    interact(&mut app, |ui| {
+        ui.click("Find Invite").expect("look up the edited invite");
+    });
+    let join = app.client.state().join.as_ref().expect("open");
+    assert_eq!(join.code.as_deref(), Some("other"));
+    assert!(!join.joining);
+
+    change(&mut app, |state| {
+        state.join = Some(JoinDialog {
+            code: Some("abc".into()),
+            preview: Some(InvitePreview {
+                code: "abc".into(),
+                server: "discord:20".into(),
+                name: "Builders".into(),
+                icon: None,
+                room: "discord:20:21".into(),
+                channel: "general".into(),
+                channel_type: 0,
+                voice: false,
+                members: Some(42),
+                online: Some(7),
+            }),
+            ..Default::default()
+        });
+    });
     interact(&mut app, |ui| {
         ui.click("Join in Browser").expect("Join in Browser");
     });
@@ -367,4 +396,54 @@ fn browse_channels_join_joins_a_voice_channels_call() {
         )
     });
     assert!(joins, "the Lounge's call joined");
+}
+
+#[test]
+fn onboarding_screen_shows_questions_and_verification_banner_when_dismissed() {
+    use yapfast_core::{
+        application::{Action, Navigation},
+        chat::{Event as ChatEvent, OnboardingData, OnboardingOption, OnboardingPrompt},
+    };
+    let (mut app, _folder) = discord_server(0, |server, marks| {
+        server.community = true;
+        server.onboarding = true;
+        marks.onboarding_needed = true;
+    });
+    app.client
+        .dispatch(Action::Navigate(Navigation::Server(SERVER.into())));
+    app.client.apply(ChatEvent::OnboardingLoaded {
+        server: SERVER.into(),
+        result: Ok(OnboardingData {
+            prompts: vec![OnboardingPrompt {
+                id: "p1".into(),
+                title: "Which system do you use?".into(),
+                single_select: false,
+                required: false,
+                in_onboarding: true,
+                options: vec![
+                    OnboardingOption {
+                        id: "o1".into(),
+                        title: "Windows".into(),
+                        ..Default::default()
+                    },
+                    OnboardingOption {
+                        id: "o2".into(),
+                        title: "Linux".into(),
+                        ..Default::default()
+                    },
+                ],
+            }],
+            responses: vec![],
+            verification: None,
+        }),
+    });
+    let _ = app.sync();
+    assert!(shows(&app, "Which system do you use?"));
+    assert!(shows(&app, "Windows"));
+    assert!(shows(&app, "Linux"));
+
+    interact(&mut app, |ui| {
+        ui.click("Dismiss").expect("Dismiss button");
+    });
+    assert!(shows(&app, "Start"), "banner offers to resume onboarding");
 }

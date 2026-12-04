@@ -350,6 +350,90 @@ fn deleting_ones_own_message_asks_first() {
 }
 
 #[test]
+fn a_messages_menu_shows_its_rows_keys_and_takes_them() {
+    let (mut app, _folder) = preview();
+    let press = |app: &mut crate::app::App, key: keyboard::Key| {
+        let _ = app.update(Message::Key(key, Default::default()));
+    };
+    let text = "Yep. I should be free after dinner.";
+    interact(&mut app, |ui| right_click(ui, text));
+    assert!(shows(&app, "R"), "Reply's key shows at its end");
+    press(&mut app, keyboard::Key::Character("r".into()));
+    assert!(app.win.menu.is_none());
+    match app.client.state().compose() {
+        Some(Compose::Reply { author, .. }) => assert_eq!(author, "Riley"),
+        _ => panic!("R didn't reply"),
+    }
+
+    // Delete asks first, as the row does.
+    let own = "Nice, let's get a game going.";
+    interact(&mut app, |ui| right_click(ui, own));
+    assert!(shows(&app, "Del"));
+    press(&mut app, keyboard::Key::Named(key::Named::Delete));
+    assert!(app.win.menu.is_none());
+    assert!(app.client.state().confirm_delete.is_some());
+}
+
+#[test]
+fn the_digits_pick_a_messages_menus_quick_reactions_when_turned_on() {
+    let (mut app, _folder) = preview();
+    let text = "Yep. I should be free after dinner.";
+    let mine = |app: &crate::app::App| -> Vec<String> {
+        let item = app
+            .timeline
+            .messages
+            .iter()
+            .find(|message| message.body == text)
+            .expect("the message")
+            .item
+            .clone();
+        app.client
+            .state()
+            .message(&item)
+            .expect("the message")
+            .reactions
+            .iter()
+            .filter(|reaction| reaction.mine)
+            .map(|reaction| reaction.key.clone())
+            .collect()
+    };
+    let quick = |app: &crate::app::App| app.win.menu.as_ref().expect("a menu").reactions.clone();
+    let two = |app: &mut crate::app::App| {
+        let _ = app.update(Message::Key(
+            keyboard::Key::Character("2".into()),
+            Default::default(),
+        ));
+    };
+    // Off unless Settings → Messages turns them on.
+    interact(&mut app, |ui| right_click(ui, text));
+    assert!(!shows(&app, "2"), "no digits while off");
+    two(&mut app);
+    assert!(app.win.menu.is_some(), "2 does nothing while off");
+    assert!(mine(&app).is_empty());
+    let _ = app.update(Message::Menu(crate::menus::Event::Close));
+
+    app.layout.reaction_digits = true;
+    interact(&mut app, |ui| right_click(ui, text));
+    assert!(shows(&app, "2"), "the second's key shows in its corner");
+    let second = quick(&app)[1].clone();
+    two(&mut app);
+    assert!(app.win.menu.is_none());
+    assert_eq!(mine(&app), std::slice::from_ref(&second));
+
+    // On a Czech layout the 3 key types š; it picks the third all the same.
+    interact(&mut app, |ui| right_click(ui, text));
+    let third = quick(&app)[2].clone();
+    let _ = app.update(Message::Pressed(
+        keyboard::Key::Character("š".into()),
+        Default::default(),
+        key::Physical::Code(key::Code::Digit3),
+        None,
+    ));
+    assert!(app.win.menu.is_none());
+    assert_eq!(mine(&app), [second, third]);
+}
+
+#[test]
 fn shift_and_a_click_on_the_menus_delete_deletes_without_asking() {
     let (mut app, _folder) = preview();
     let text = "Nice, let's get a game going.";
@@ -571,6 +655,7 @@ fn a_link_preview_and_a_file_show_in_their_cards() {
             placement: yapfast_core::chat::Placement::Message,
             spoiler: false,
             video: false,
+            audio: false,
             gif: None,
             url: None,
             description: None,
@@ -620,6 +705,141 @@ fn new_messages_leave_the_earlier_ones_being_read_where_they_are() {
     assert!(
         !shows(&app, "Message number 85"),
         "the newest is out of view"
+    );
+}
+
+#[test]
+fn a_report_made_before_a_move_ran_does_not_take_the_view_back() {
+    let (mut app, _folder) = preview();
+    long_history(&mut app, 80);
+    scroll_up(&mut app, 900.0);
+    let read = at_top(&app);
+    let (bounds, was) = (app.timeline.place.get(), app.timeline.from_end);
+    // Three messages come: the view is asked to move up from the end by
+    // their height, and the list hasn't run that move yet.
+    let new = numbered(&app, 80, 83);
+    change(&mut app, |state| {
+        let mut messages = (*state.messages).clone();
+        messages.extend(new);
+        state.messages = Arc::new(messages);
+    });
+    let asked = app.timeline.from_end;
+    assert!(asked > was, "the view is to move up by the new rows");
+    // The list's report from before it ran the move says where it was.
+    let _ = app.timeline_reported(was, bounds);
+    assert_eq!(
+        app.timeline.from_end, asked,
+        "it is not where the view goes"
+    );
+    assert_eq!(at_top(&app), read, "the view is still on what is read");
+    // Three more come: the move asked is the new rows' height, not that
+    // and the distance the stale report had taken the view back by.
+    let new = numbered(&app, 83, 86);
+    change(&mut app, |state| {
+        let mut messages = (*state.messages).clone();
+        messages.extend(new);
+        state.messages = Arc::new(messages);
+    });
+    assert!(
+        (app.timeline.from_end - (asked + (asked - was))).abs() < 1.0,
+        "three rows more are three rows' height more: {} from {asked} and {was}",
+        app.timeline.from_end
+    );
+    assert_eq!(at_top(&app), read, "and the view stays on it");
+    // The list ran both moves: its answers say where it is, and with no
+    // move left its own reports are the truth again.
+    let end = app.timeline.from_end;
+    crate::timeline::scroll::moved(&mut app, asked);
+    assert_eq!(app.timeline.from_end, end, "one move is still to come");
+    crate::timeline::scroll::moved(&mut app, end);
+    assert_eq!(app.timeline.from_end, end);
+    let _ = app.timeline_reported(end + 200.0, bounds);
+    assert_eq!(app.timeline.from_end, end + 200.0, "a wheel's move counts");
+    assert!(!app.timeline.at_end);
+}
+
+/// The newest message gets an animated attachment; returns its picture.
+fn animate_the_newest(app: &mut crate::app::App) -> Arc<yapfast_core::chat::Picture> {
+    use yapfast_core::chat::{Attachment, Placement};
+    let party = super::animated_emoji();
+    let shown = party.clone();
+    change(app, |state| {
+        let mut messages = (*state.messages).clone();
+        let newest = messages.len() - 1;
+        Arc::make_mut(&mut messages[newest]).attachments = vec![Attachment {
+            name: "moves.gif".into(),
+            size: None,
+            image: true,
+            dimensions: Some((64, 64)),
+            preview: Some(shown),
+            preview_failed: false,
+            placement: Placement::Message,
+            gif: None,
+            spoiler: false,
+            video: false,
+            audio: false,
+            url: None,
+            description: None,
+        }];
+        state.messages = Arc::new(messages);
+    });
+    app.layout.prefs.animate = crate::layout::Animate::Always;
+    party
+}
+
+/// The frame `picture`'s player is at after the window is drawn, if it has one.
+fn frame_of(app: &crate::app::App, picture: &Arc<yapfast_core::chat::Picture>) -> Option<usize> {
+    super::redraw(app);
+    let at = Arc::as_ptr(picture) as usize;
+    let key = app
+        .win
+        .pictures
+        .players
+        .keys()
+        .into_iter()
+        .find(|key| key.0 == at)?;
+    app.win.pictures.players.index(&key)
+}
+
+#[test]
+fn a_gif_being_read_keeps_playing_while_messages_come_and_a_stale_report_is_heard() {
+    let (mut app, _folder) = preview();
+    long_history(&mut app, 80);
+    // A little up from the end: reading, with the newest message still
+    // in the rows built.
+    scroll_up(&mut app, 60.0);
+    assert!(!app.timeline.at_end, "reading");
+    let party = animate_the_newest(&mut app);
+    let mut before = None;
+    for _ in 0..200 {
+        before = frame_of(&app, &party).filter(|&frame| frame >= 2);
+        if before.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let before = before.expect("the picture plays");
+    let (bounds, was) = (app.timeline.place.get(), app.timeline.from_end);
+    // Far more messages come than a view holds, so that where the view is
+    // taken to be matters; the list's report from before the move that
+    // keeps the view on what's read ran is heard in between.
+    let new = numbered(&app, 80, 160);
+    change(&mut app, |state| {
+        let mut messages = (*state.messages).clone();
+        messages.extend(new);
+        state.messages = Arc::new(messages);
+    });
+    let _ = app.timeline_reported(was, bounds);
+    // The row it plays in is among the rows built, as it was.
+    let (first, last) = app.timeline.in_view(crate::sync::MARGIN);
+    assert!(
+        (first..last).contains(&79),
+        "the view is taken to be on rows {first} to {last}, not where it is read"
+    );
+    let after = frame_of(&app, &party).expect("its row is still built, and it plays on");
+    assert!(
+        after >= before,
+        "it went on from frame {before}, not from the start: frame {after}"
     );
 }
 
@@ -1104,6 +1324,63 @@ fn a_right_click_on_an_authors_avatar_or_name_opens_their_menu() {
 }
 
 #[test]
+fn a_timed_out_author_has_a_clock_before_their_name_while_it_lasts() {
+    use iced::Point;
+    use iced_test::selector::Candidate;
+    let (mut app, _folder) = preview();
+    let text = "Yep. I should be free after dinner.";
+    // How far right of the body Riley's name starts on the line above it.
+    let indent = |app: &mut crate::app::App| {
+        let mut indent = None;
+        interact(app, |ui| {
+            let body = ui.find(text).expect("the message");
+            let body = body.visible_bounds().expect("in view");
+            let _ = ui.find(|candidate: Candidate<'_>| {
+                if let Candidate::Text {
+                    content: "Riley",
+                    visible_bounds: Some(bounds),
+                    ..
+                } = candidate
+                    && bounds.y < body.y
+                    && body.y - bounds.y < 40.0
+                    && bounds.x >= body.x - 4.0
+                {
+                    indent = Some(bounds.x - body.x);
+                }
+                None::<()>
+            });
+        });
+        indent.expect("Riley's name above the message")
+    };
+    assert!(indent(&mut app).abs() < 4.0, "no clock: the name leads");
+    // The core sets it only for an account that may time Riley out.
+    let now = super::now_ms();
+    alter(&mut app, text, |message| {
+        message.author_timed_out_until = Some(now + 10 * 60 * 1000);
+    });
+    let clocked = indent(&mut app);
+    assert!(clocked > 14.0, "the clock before the name, {clocked}");
+    // Its tooltip says only moderators see it.
+    interact(&mut app, |ui| {
+        let body = ui.find(text).expect("the message");
+        let body = body.visible_bounds().expect("in view");
+        // The author line's middle is its gap and half its height above
+        // the body; the 32 px tooltip ends 6 px above the clock.
+        let clock = Point::new(body.x + 7.0, body.y - 12.0);
+        let over = iced::Rectangle::new(
+            Point::new(body.x + 20.0, body.y - 55.0),
+            iced::Size::new(200.0, 18.0),
+        );
+        assert!(super::hover_draws(ui, clock, over), "the clock's tooltip");
+    });
+    // An ended timeout shows no clock, whatever the core last said.
+    alter(&mut app, text, |message| {
+        message.author_timed_out_until = Some(now - 1000);
+    });
+    assert!(indent(&mut app).abs() < 4.0, "ended: the name leads again");
+}
+
+#[test]
 fn who_used_an_apps_command_opens_their_card_and_the_command_is_written_in_the_composer() {
     let (mut app, _folder) = preview();
     let text = "Yep. I should be free after dinner.";
@@ -1302,7 +1579,7 @@ fn apps_are_left_out_of_the_menu_of_an_answer_only_this_account_sees_or_still_to
 }
 
 #[test]
-fn the_hover_bar_stays_while_the_menu_it_opened_is_open() {
+fn the_hover_bar_and_tint_stay_while_the_menu_it_opened_is_open() {
     let (mut app, _folder) = preview();
     let row = |app: &crate::app::App, body: &str| {
         app.timeline
@@ -1324,9 +1601,14 @@ fn the_hover_bar_stays_while_the_menu_it_opened_is_open() {
         iced::Point::new(list.x + list.width - 16.0 - 120.0, name.y - 12.0),
         iced::Size::new(110.0, 24.0),
     );
+    // The row's left edge, left of its avatar and of the menu: its tint.
+    let edge = iced::Rectangle::new(
+        iced::Point::new(list.x + 2.0, name.y),
+        iced::Size::new(10.0, 12.0),
+    );
     // A menu opened in the same place, of our message or the other's, with
     // the pointer off both.
-    let corner_drawn = |app: &mut crate::app::App, index| {
+    let drawn_at = |app: &mut crate::app::App, index, corner: iced::Rectangle| {
         let _ = crate::menus::open_menu(app, index, iced::Point::new(list.x + 20.0, 60.0));
         assert!(app.pointed.message.is_none());
         let (width, _, pixels) = drawn(&mut iced_test::Simulator::with_size(
@@ -1342,11 +1624,17 @@ fn the_hover_bar_stays_while_the_menu_it_opened_is_open() {
             .flat_map(|at| pixels[at..at + 4].to_vec())
             .collect::<Vec<u8>>()
     };
-    let kept = corner_drawn(&mut app, ours);
-    let elsewhere = corner_drawn(&mut app, other);
+    let kept = drawn_at(&mut app, ours, corner);
+    let elsewhere = drawn_at(&mut app, other, corner);
     assert_ne!(
         kept, elsewhere,
         "our message's bar shows with its menu open"
+    );
+    let kept = drawn_at(&mut app, ours, edge);
+    let elsewhere = drawn_at(&mut app, other, edge);
+    assert_ne!(
+        kept, elsewhere,
+        "our message keeps its tint with its menu open"
     );
 }
 
@@ -1977,4 +2265,131 @@ fn a_cards_ground_in_a_packaged_theme_stops_at_the_cards_edge() {
         at(past, said.center_y()),
         "beside the card, the chat's ground, as beside the message's text"
     );
+}
+
+#[test]
+fn a_follow_up_messages_clock_with_seconds_stays_clear_of_its_text() {
+    use yapfast_core::chat::ChatMessage;
+    let (mut app, _folder) = preview();
+    app.layout.prefs.clock_seconds = true;
+    let said = |item: &str, timestamp: u64| {
+        Arc::new(ChatMessage {
+            item: item.into(),
+            author: "Sam".into(),
+            sender: "7".into(),
+            body: format!("Then this one, {item}"),
+            timestamp,
+            ..Default::default()
+        })
+    };
+    change(&mut app, |state| {
+        state.messages = Arc::new(vec![said("i0", 1_790_000_000), said("i1", 1_790_000_045)]);
+    });
+    app.pointed.message = Some("i1".into());
+    let time = app.timeline.looks.last().expect("a message").time.clone();
+    let clock = time
+        .split_whitespace()
+        .find(|word| word.matches(':').count() == 2)
+        .unwrap_or_else(|| panic!("seconds in {time:?}"))
+        .to_owned();
+    let mut ui =
+        iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+    let found = |ui: &mut iced_test::Simulator<'_, Message>, text: &str| {
+        ui.find(text)
+            .unwrap_or_else(|_| panic!("{text:?} isn't there"))
+            .visible_bounds()
+            .expect("in view")
+    };
+    let clock = found(&mut ui, &clock);
+    let body = found(&mut ui, "Then this one, i1");
+    let (width, _, rgba) = drawn(&mut ui);
+    let scale = width as f32 / app.shell.frame.width;
+    let pixel = |x: f32, y: f32| {
+        let at = (((y * scale) as u32 * width + (x * scale) as u32) * 4) as usize;
+        [rgba[at], rgba[at + 1], rgba[at + 2]]
+    };
+    // Ink: a pixel far from the one just over the clock, in its column.
+    let inked = |from: f32, to: f32| {
+        let mut count = 0;
+        let mut x = from;
+        while x < to {
+            let ground = pixel(x, clock.y - 1.0);
+            let mut y = clock.y;
+            while y < clock.y + clock.height {
+                let here = pixel(x, y);
+                let off: i32 = (0..3)
+                    .map(|c| (i32::from(here[c]) - i32::from(ground[c])).abs())
+                    .sum();
+                count += usize::from(off > 60);
+                y += 0.5;
+            }
+            x += 0.5;
+        }
+        count
+    };
+    assert!(
+        inked(clock.x - 24.0, clock.x + clock.width) > 0,
+        "the clock shows"
+    );
+    // Between the avatar's edge and the text: nothing.
+    assert_eq!(
+        inked(clock.x + clock.width + 2.0, body.x - 2.0),
+        0,
+        "the clock {clock:?} runs into the text at {body:?}"
+    );
+}
+
+#[test]
+fn a_nitro_avatar_plays_while_any_message_of_its_group_is_pointed_at() {
+    use yapfast_core::chat::ChatMessage;
+    let (mut app, _folder) = preview();
+    let still = "https://cdn.discordapp.com/avatars/7/a_sam.png?size=128";
+    let gif = "https://cdn.discordapp.com/avatars/7/a_sam.gif?size=128";
+    let party = super::animated_emoji();
+    let said = |item: &str, timestamp: u64| {
+        Arc::new(ChatMessage {
+            item: item.into(),
+            author: "Sam".into(),
+            sender: "7".into(),
+            avatar: Some(still.into()),
+            body: format!("Message {item}"),
+            timestamp,
+            ..Default::default()
+        })
+    };
+    change(&mut app, |state| {
+        state.messages = Arc::new(vec![said("i0", 1_790_000_000), said("i1", 1_790_000_045)]);
+        state.pictures.insert(gif.into(), party.clone());
+    });
+    assert!(
+        app.timeline.looks[0].first && !app.timeline.looks[1].first,
+        "one group"
+    );
+    app.layout.prefs.animate = crate::layout::Animate::Always;
+    let plays = |app: &crate::app::App| {
+        super::redraw(app);
+        let at = Arc::as_ptr(&party) as usize;
+        app.win
+            .pictures
+            .players
+            .keys()
+            .iter()
+            .any(|key| key.0 == at)
+    };
+    let wanted = |app: &crate::app::App| app.pictures_shown(false).iter().any(|url| url == gif);
+    assert!(
+        !wanted(&app) && !plays(&app),
+        "held still and not asked for"
+    );
+    // The group's second message, under its first's avatar.
+    let _ = app.update(Message::Timeline(crate::timeline::Event::PointRow(
+        "i1".into(),
+        true,
+    )));
+    assert!(wanted(&app) && plays(&app), "playing for the group");
+    let _ = app.update(Message::Timeline(crate::timeline::Event::PointRow(
+        "i1".into(),
+        false,
+    )));
+    assert!(!wanted(&app) && !plays(&app), "still again once it's left");
 }

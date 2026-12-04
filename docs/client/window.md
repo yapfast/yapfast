@@ -109,8 +109,14 @@ own, which a stream hands to the event loop as messages; nothing polls.
   front (`App::reads`), said with each of the timeline's reports and as
   the focus changes, so what comes while Yapfast is behind stays unread.
 - New messages: a sound unless it's
-  the conversation in front; while Yapfast isn't in front the taskbar
-  flashes and a notification shows, as the settings allow. A click on the
+  the conversation in front; while Yapfast isn't in front a notification
+  shows, as the settings allow, and on Windows the taskbar flashes with
+  it ("Flash the taskbar", on by default), as Discord's client flashes
+  only on Windows and only with a notification. Linux asks the desktop
+  for nothing: on Wayland winit's `request_user_attention` is an
+  xdg-activation `activate`, which a compositor set to honour them
+  (Hyprland's `misc:focus_on_activate`, sway's focus) answers by focusing
+  the window and switching to its workspace. A click on the
   notification opens its conversation, closing Settings, and brings the
   window back.
   On Windows the taskbar icon counts the mentions and unread DMs that
@@ -125,6 +131,37 @@ own, which a stream hands to the event loop as messages; nothing polls.
   nothing is open over the window, as a link clicked in a message does.
   Each start installs the desktop entry and keeps the link handler and
   autostart entry pointing at this executable, outside the preview.
+- See-through (`see_through.rs`, `see_through` in `layout.json`):
+  Appearance's slider lets 0 to 100% of the desktop show through the
+  window's grounds (the rail, lists, conversation, call stage, fields and
+  row highlights; `Theme::see_through`), while text, outlines and what
+  rises over the window (menus, popouts, cards, dialogs, tooltips) stay
+  solid, and the grey inks lean toward the text's so they still read. At
+  0%, the default, the window is made solid as before; above it, it's made
+  transparent, so turning it on or off makes the window again (X11 picks a
+  window's visual as it's made). It needs the GPU: the CPU renderer's
+  buffer has no alpha, and the slider gives way to a note there. It's
+  hidden the same way on Windows for now (`see_through::AVAILABLE`):
+  wgpu 27 makes the Direct3D 12 surface from the window's HWND, iced_wgpu's
+  default `Dx12SwapchainKind::DxgiFromHwnd`, and that swapchain is only
+  ever opaque, so the faded grounds would show without their alpha rather
+  than the desktop. A swapchain from a DirectComposition visual
+  (`DxgiFromVisual`) takes alpha; once that is tried on real Windows, and
+  the backdrop below with it, See-through can come back there. Clear
+  shows the desktop as it is; Blurred and Frosted glass ask the desktop to
+  blur it (`Desktop::blur_behind`, `src/blur.rs`): on Wayland through
+  `ext-background-effect-v1`, or KDE's `org_kde_kwin_blur`, which winit asks
+  for the window's blur flag; on X11 through KWin's
+  `_KDE_NET_WM_BLUR_BEHIND_REGION` where the window manager lists it; on
+  Windows 11 through the system backdrop, Acrylic, Mica or Mica Alt,
+  which is the only blur setting a system lets an app choose (written,
+  and built, but unused while See-through is hidden there). Where none
+  answers, the setting says so and the frost shows alone. Frosted glass
+  lays, as themes' glass panes do, a light wash (Frost) and still grain
+  under each pane's content and a highlight, inset and rim over its edges,
+  each pane its own sheet or the whole window one. While see-through, the
+  sidebar's top-left corner is square: no ground lies under it then for
+  the rounding to show against.
 - The title bar (`window_bar.rs`): where the desktop doesn't frame windows
   (Windows, and desktops such as GNOME and KDE that `frame.rs` names),
   Yapfast draws its own; elsewhere it takes the system's.
@@ -132,8 +169,20 @@ own, which a stream hands to the event loop as messages; nothing polls.
   again to take the change. The bar holds Back and Forward through the
   conversations visited (16 px arrows in 24 px boxes), the place's name
   (on the Friends page "Friends", with the people icon), the Inbox
-  (Unreads, the rooms the core knows with unread messages, a click going
-  there; Mentions, the messages that pinged this account as cards, a
+  (560 px wide and at most 70% of the window's height, as Discord's; its
+  head the inbox icon, "Inbox", Mark All as Read or the Filter button and
+  View Friend Requests over the Unreads and Mentions tabs, underlined in the
+  accent while chosen. Unreads, the rooms with unread messages in
+  Discord's order, each under a header with its server's icon, its name and
+  "Server › Category", Notification Settings, Mark As Read (Ctrl+Z brings
+  the last one back) and a fold kept as `inbox_folded` in `layout.json`, and
+  its unread messages themselves, the oldest 25, each lit with Jump under
+  the pointer and "View all unreads" when there are more; the rooms near
+  the top are asked for as it opens and more as it's scrolled, see
+  [Unread messages in the inbox](../discord/messages.md#unread-messages-in-the-inbox);
+  Up and Down go from room to room, Enter opens one, Left and Right fold
+  it, and Ctrl+Shift+E marks the top one read; Mentions, the messages that
+  pinged this account as cards, a
   click jumping to the message, then the rooms with mentions but no
   message at hand, with Discord's Filter button at the head's right, whose
   menu shows over the inbox; see
@@ -146,7 +195,16 @@ own, which a stream hands to the event loop as messages; nothing polls.
   bar still shows, as Discord's client always has one, with Back, Forward,
   the place, Inbox and Help but without the window's buttons, and it
   neither moves nor resizes the window (`Shell::bar_under_frame`; the tests
-  lay the window out without it unless one asks). It goes while the
+  lay the window out without it unless one asks). Appearance's "Show
+  Discord's bar under it", on by default, turns it off there
+  (`window_bar::show_discord_bar`, `discord_bar` in `layout.json`); with
+  Yapfast's own bar the same setting, "Show Discord's bar in it", leaves a
+  22 px bar (`window_bar::SLIM`) with the window's buttons alone, which
+  still moves and resizes the window. With Discord's parts off either way,
+  the Inbox and Help sit in the conversation's header after its search
+  (and at the Friends page's header's end), as
+  Discord's header had them before its bar
+  (`window_bar::header_tools`), and the inbox opens under it. It goes while the
   window or a video is full screen. The content under it is laid out in
   the room below (`widgets::Below`), so overlays placed by the layout's
   sums or at the pointer needn't know it's there, and `App::window` is

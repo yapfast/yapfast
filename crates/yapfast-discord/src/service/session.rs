@@ -22,7 +22,7 @@ use crate::{
     api::Api,
     cache,
     event::Event,
-    gateway::{Closed, Dispatch, Gateway, Reconnects, TooManyIdentifies},
+    gateway::{Closed, Dispatch, Gateway, Invalidated, Reconnects, TooManyIdentifies},
     member_list::Presence,
     message::{self, Names},
     ready,
@@ -57,6 +57,9 @@ pub(super) struct Shared {
     /// kept through reconnecting.
     pub(super) viewing: Option<(String, String)>,
     pub(super) beside: Option<(String, String)>,
+    /// Who the voice server says is in this account's call, which outlasts
+    /// a new gateway session's voice states.
+    pub(super) heard: Option<super::tracker::Heard>,
 }
 
 pub(super) async fn run(
@@ -145,10 +148,15 @@ pub(super) async fn run(
         });
         let wait = tokio::time::sleep(reconnects.wait(&error, up));
         tokio::pin!(wait);
+        let earliest_retry = Instant::now() + Duration::from_secs(2);
         loop {
             tokio::select! {
                 () = &mut wait => break,
                 request = requests.recv() => match request {
+                    Some(Request::Reconnect) if !error.is::<Invalidated>() => {
+                        let deadline = wait.deadline().min(earliest_retry);
+                        wait.as_mut().reset(deadline);
+                    }
                     Some(request) => refuse(request, &mut shared),
                     None => return,
                 },
@@ -203,6 +211,7 @@ fn refuse(request: Request, shared: &mut Shared) {
         Request::Beside { guild, thread } => {
             shared.beside = thread.map(|thread| (guild, thread));
         }
+        Request::Heard(heard) => shared.heard = heard,
         // The next session shows it once it connects.
         Request::Inactive(since, show_idle) => {
             shared.inactive = since.map(|since| (since, show_idle));
@@ -261,6 +270,7 @@ async fn connected_session(
         tracker.view(guild, Some(channel));
     }
     tracker.beside(shared.beside.as_ref().map(|(_, thread)| thread.as_str()));
+    tracker.hear(shared.heard.clone());
     shared.snapshots.send_replace(Arc::new(tracker.snapshot()));
     // Discord's client counts every command index out of date in a new
     // session.
@@ -414,14 +424,13 @@ impl Session<'_> {
     async fn request(&mut self, request: Request) -> Result<()> {
         let gateway = &mut self.gateway;
         match request {
+            Request::Reconnect => Ok(()),
             Request::Join {
                 guild,
                 channel,
                 reply,
             } => {
-                let sent = gateway
-                    .update_voice_state(server(&guild), Some(&channel), true, false, false)
-                    .await;
+                let sent = gateway.join_voice(server(&guild), &channel).await;
                 self.join.start(guild, channel, reply);
                 sent
             }
@@ -464,6 +473,13 @@ impl Session<'_> {
                     self.shared.viewing = Some((guild, id));
                 }
                 self.publisher.changed();
+                Ok(())
+            }
+            Request::Heard(heard) => {
+                self.shared.heard.clone_from(&heard);
+                if self.tracker.hear(heard) {
+                    self.publisher.changed();
+                }
                 Ok(())
             }
             Request::Beside { guild, thread } => {
@@ -1045,6 +1061,7 @@ mod tests {
             inactive: None,
             viewing: None,
             beside: None,
+            heard: None,
         };
         let (requests, mut received) = mpsc::unbounded_channel();
         let session = tokio::spawn(async move {

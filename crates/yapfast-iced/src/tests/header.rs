@@ -223,6 +223,64 @@ fn in_search_box(app: &mut crate::app::App, keys: &dyn Fn(&mut iced_test::Simula
     }
 }
 
+#[test]
+fn the_search_box_accepts_japanese_text() {
+    let (mut app, _folder) = in_general();
+    in_search_box(&mut app, &|ui| {
+        ui.typewrite("あ");
+    });
+    assert_eq!(app.searching.text, "あ");
+    assert_eq!(app.searching.caret, "あ".len());
+    in_search_box(&mut app, &|ui| {
+        ui.tap_key(keyboard::Key::Named(key::Named::End));
+        ui.typewrite("\u{3000}日本語");
+    });
+    in_search_box(&mut app, &|ui| {
+        ui.tap_key(keyboard::Key::Named(key::Named::Enter));
+    });
+    assert_eq!(
+        app.client
+            .state()
+            .search
+            .as_ref()
+            .map(|search| search.query.as_str()),
+        Some("あ\u{3000}日本語")
+    );
+}
+
+/// An input method composes in the box over several frames, each drawn
+/// afresh, and then commits what it composed.
+#[test]
+fn the_search_box_takes_an_input_methods_text() {
+    use iced::advanced::input_method::Event as Ime;
+    let (mut app, _folder) = in_general();
+    let messages = {
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), app.shell.frame, app.view());
+        ui.click(iced::widget::Id::new(crate::search::FIELD))
+            .expect("the box");
+        ui.simulate([
+            iced::Event::InputMethod(Ime::Opened),
+            iced::Event::InputMethod(Ime::Preedit("あ".to_owned(), Some(3..3))),
+        ]);
+        // The next frame's view, which doesn't take the preedit out.
+        drop(app.view());
+        assert_eq!(app.searching.text, "", "a preedit isn't typed yet");
+        ui.simulate([iced::Event::InputMethod(Ime::Preedit(
+            "あい".to_owned(),
+            Some(6..6),
+        ))]);
+        drop(app.view());
+        ui.simulate([iced::Event::InputMethod(Ime::Commit("あい".to_owned()))]);
+        ui.into_messages().collect::<Vec<_>>()
+    };
+    for message in messages {
+        let _ = app.update(message);
+    }
+    assert_eq!(app.searching.text, "あい");
+    assert_eq!(app.searching.caret, "あい".len());
+}
+
 /// Discord's popout under the box: a filter's answers with the first lit,
 /// which Enter takes and searches; the search kept in the place's
 /// history, which the empty box offers.
@@ -255,6 +313,49 @@ fn the_search_popout_answers_a_filter_and_keeps_the_search_in_history() {
         app.layout.search_history.get(&place),
         Some(&vec!["has: image".to_owned()])
     );
+}
+
+/// The popout suggests the places the word names, as the regular client's
+/// box does, and picking one jumps there and ends the search instead of
+/// looking for messages. Enter alone still searches.
+#[test]
+fn the_search_popout_suggests_places_and_a_pick_jumps_to_one() {
+    use crate::search::Event;
+    use crate::search_popout::{self, PopoutEvent, Row, Shown};
+    let (mut app, _folder) = in_general();
+    in_search_box(&mut app, &|ui| {
+        ui.typewrite("lou");
+    });
+    // Where the box lies, which the popout hangs under.
+    app.searching.spot.set(iced::Rectangle::new(
+        iced::Point::new(600.0, 8.0),
+        iced::Size::new(240.0, 28.0),
+    ));
+    assert!(search_popout::open(&app.searching), "open while typing");
+    assert!(shows(&app, "Jump to"), "the suggestions lead");
+    assert!(shows(&app, "Channel"), "the place's kind beside it");
+    let state = app.client.state();
+    let Some(Shown::Rows(groups)) = search_popout::shown(&app.searching, state, &[]) else {
+        panic!("rows");
+    };
+    assert!(
+        matches!(&groups[0].rows[0], Row::Jump { name, .. } if name == "Lounge"),
+        "the place first"
+    );
+    assert!(
+        matches!(&groups[1].rows[0], Row::SearchFor(query) if query == "lou"),
+        "the search under it"
+    );
+    assert_eq!(app.searching.lit, None, "Enter still searches");
+    let _ = app.update(Message::Search(Event::Popout(PopoutEvent::Pick(0))));
+    let state = app.client.state();
+    assert_eq!(
+        state.selected.as_deref(),
+        Some("discord:10:14"),
+        "it went there"
+    );
+    assert_eq!(app.searching.text, "", "the search ended");
+    assert!(state.search_shown().is_none(), "no message search ran");
 }
 
 /// The box's filters as Discord's pills: keys and list-picked answers go

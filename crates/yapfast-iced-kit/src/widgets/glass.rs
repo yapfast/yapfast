@@ -202,40 +202,57 @@ pub fn draw_glass(renderer: &mut Renderer, pane: Rectangle, art: &BlurredWindow,
             },
             look.ground.scale_alpha(look.opacity.clamp(0.0, 1.0)),
         );
-        let rim_width = look.rim.map_or(0.0, |(_, width)| width.max(0.0));
-        let inner = Rectangle::new(
-            pane.position() + Vector::new(rim_width, rim_width),
-            Size::new(
-                (pane.width - rim_width * 2.0).max(0.0),
-                (pane.height - rim_width * 2.0).max(0.0),
-            ),
-        );
-        let inner_radii = radii.map(|radius| (radius - rim_width).max(0.0));
-        if let Some((colour, reach)) = look.inset {
-            glass_inset(renderer, inner, inner_radii, reach.max(1.0), colour);
-        }
-        if let Some(highlight) = look.highlight
-            && highlight.a > 0.0
-        {
-            glass_highlight(renderer, inner, inner_radii, highlight);
-        }
-        if let Some((rim, width)) = look.rim
-            && width > 0.0
-        {
-            renderer.fill_quad(
-                renderer::Quad {
-                    bounds: pane,
-                    border: iced::Border {
-                        color: rim,
-                        width,
-                        radius,
-                    },
-                    ..Default::default()
-                },
-                Color::TRANSPARENT,
-            );
-        }
+        draw_edges(renderer, pane, radii, look);
     });
+}
+
+/// A glass pane's inset, highlight and rim, as [`draw_glass`] finishes a
+/// pane, without its art or ground: for the see-through window's frosted
+/// panes, whose ground is the desktop the compositor blurs.
+pub fn draw_frost_edges(renderer: &mut Renderer, pane: Rectangle, look: &GlassLook) {
+    if pane.width <= 0.0 || pane.height <= 0.0 {
+        return;
+    }
+    let most = pane.width.min(pane.height) / 2.0;
+    let radii = look.radii.map(|radius| radius.clamp(0.0, most));
+    renderer.with_layer(pane, |renderer| draw_edges(renderer, pane, radii, look));
+}
+
+fn draw_edges(renderer: &mut Renderer, pane: Rectangle, radii: [f32; 4], look: &GlassLook) {
+    let radius = border_radius(radii);
+    let rim_width = look.rim.map_or(0.0, |(_, width)| width.max(0.0));
+    let inner = Rectangle::new(
+        pane.position() + Vector::new(rim_width, rim_width),
+        Size::new(
+            (pane.width - rim_width * 2.0).max(0.0),
+            (pane.height - rim_width * 2.0).max(0.0),
+        ),
+    );
+    let inner_radii = radii.map(|radius| (radius - rim_width).max(0.0));
+    if let Some((colour, reach)) = look.inset {
+        glass_inset(renderer, inner, inner_radii, reach.max(1.0), colour);
+    }
+    if let Some(highlight) = look.highlight
+        && highlight.a > 0.0
+    {
+        glass_highlight(renderer, inner, inner_radii, highlight);
+    }
+    if let Some((rim, width)) = look.rim
+        && width > 0.0
+    {
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds: pane,
+                border: iced::Border {
+                    color: rim,
+                    width,
+                    radius,
+                },
+                ..Default::default()
+            },
+            Color::TRANSPARENT,
+        );
+    }
 }
 
 fn border_radius(

@@ -6,6 +6,9 @@ each, and what each lists or makes is the core's. The frame stays 24 px
 inside the window each way, and a dialog built of parts (`Look::framed`)
 scrolls them when the window is shorter than they are.
 
+The account card draws the selected status emoji from Twemoji at the
+window's pixel density, beside the status text or activity icon.
+
 - The account's popover (`status.rs`), from the account card's picture
   or name: the account
   as Discord's own card shows it (the core's `account_profile`, asked for
@@ -21,6 +24,9 @@ scrolls them when the window is shorter than they are.
   another profile request. Their artwork is requested only while open;
   the plain detected game remains a fallback when no rich activity exists.
   The menu scrolls when its cards and actions exceed the window's height.
+  As it opens, closes, lists its statuses or folds them away, the next three
+  frames redraw the window whole (`iced_tiny_skia::redraw_whole`), so no
+  part of where it was drawn stays over the account card.
   Its 40 px rows follow: Edit Profile, the Discord status (its row shows the
   four to choose), Set or Change custom status, Switch Accounts, Copy User ID
   and User Settings. Switch Accounts shows once a Discord account is linked:
@@ -79,6 +85,11 @@ Escape closes it.
   core says while it saves and why it couldn't.
 - Leave a server or group, in red: a group's offers to leave without
   notifying its other members; Enter leaves.
+- Privacy settings, from a server's menu or header: the server's name and
+  Discord's four switches (Direct Messages, Message requests, Share my
+  activity, Activity joining), each saved as it flips; Message requests is
+  off and locked while Direct Messages is, the switches wait while one
+  saves, and a failed save puts the switch back with why. Done closes it.
 
 A clicked event, gift or authorization link opens its dialog
 (`link_dialogs.rs`), saying what the core's `event_prompt`, `gift_prompt`

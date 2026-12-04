@@ -321,6 +321,8 @@ pub fn friends_header<'a>(ctx: crate::ctx::Ctx<'a>, screen: DmScreen) -> Element
     } else {
         head = head.push(Space::new().width(Length::Fill));
     }
+    // With Discord's bar off, its Inbox and Help, as every header ends.
+    head = head.extend(crate::header::bar_tools(ctx));
     container(head)
         .padding([0, 16])
         .width(Length::Fill)

@@ -518,6 +518,60 @@ fn preview_and_voice_switching_need_no_backend_and_voice_survives_navigation() {
     assert!(!app.state.voice.active());
 }
 
+/// As Discord's client: watching a stream while one other is watched
+/// takes its place; beside it when asked to, and once two are watched,
+/// every next one goes beside them.
+#[test]
+fn a_second_stream_replaces_the_first_unless_watched_alongside() {
+    let mut app = connected();
+    let watching = |users: &[&str]| -> Vec<voice::Watching> {
+        users
+            .iter()
+            .map(|&user| voice::Watching {
+                user: user.into(),
+                name: user.into(),
+                opening: false,
+                frames: None,
+                viewers: vec![],
+            })
+            .collect()
+    };
+    let commands = |effects: Vec<Effect>| -> Vec<voice::Command> {
+        effects
+            .into_iter()
+            .filter_map(|effect| match effect {
+                Effect::Backend(Command::Voice(command)) => Some(command),
+                _ => None,
+            })
+            .collect()
+    };
+    let watch = |user: &str| Action::Voice(voice::Command::Watch(user.into()));
+    app.state.voice = voice::State {
+        phase: Phase::Connected,
+        room: Some("lounge".into()),
+        watching: watching(&["sam"]),
+        ..Default::default()
+    };
+    assert!(matches!(
+        commands(app.dispatch(watch("kim"))).as_slice(),
+        [voice::Command::StopWatching(sam), voice::Command::Watch(kim)] if sam == "sam" && kim == "kim"
+    ));
+    assert!(matches!(
+        commands(app.dispatch(Action::WatchAlongside("kim".into()))).as_slice(),
+        [voice::Command::Watch(kim)] if kim == "kim"
+    ));
+    app.state.voice.watching = watching(&["sam", "kim"]);
+    assert!(matches!(
+        commands(app.dispatch(watch("lee"))).as_slice(),
+        [voice::Command::Watch(lee)] if lee == "lee"
+    ));
+    app.state.voice.watching = watching(&[]);
+    assert!(matches!(
+        commands(app.dispatch(watch("lee"))).as_slice(),
+        [voice::Command::Watch(lee)] if lee == "lee"
+    ));
+}
+
 #[test]
 fn streams_sound_as_others_start_and_stop_watching() {
     let mut app = connected();
@@ -553,15 +607,16 @@ fn streams_sound_as_others_start_and_stop_watching() {
             frames: frames.clone(),
             viewers: viewers.iter().map(|&viewer| viewer.into()).collect(),
         }),
-        watching: watching.map(|viewers| {
-            Box::new(voice::Watching {
+        watching: watching
+            .map(|viewers| voice::Watching {
                 user: "sam".into(),
                 name: "sam".into(),
                 opening: false,
                 frames: None,
                 viewers: viewers.iter().map(|&viewer| viewer.into()).collect(),
             })
-        }),
+            .into_iter()
+            .collect(),
         ..Default::default()
     };
     let mut heard = |state: voice::State| sounds(&app.apply(Event::Voice(state)));
@@ -794,6 +849,7 @@ fn native_voice_switch_is_explicit_and_rechecks_trust_before_leaving() {
 fn discord_dm_calls_start_ring_and_are_answered() {
     use yapfast_discord::service::{Conversation, Snapshot, Status, VoiceMember};
     let person = |id: &str, name: &str| VoiceMember {
+        joined: None,
         user_id: id.into(),
         name: name.into(),
         avatar: format!("{id}.png"),
@@ -889,6 +945,7 @@ fn discord_dm_calls_start_ring_and_are_answered() {
 fn do_not_disturb_shows_a_call_without_notifying() {
     use yapfast_discord::service::{Conversation, DO_NOT_DISTURB, Snapshot, Status, VoiceMember};
     let ann = VoiceMember {
+        joined: None,
         user_id: "2".into(),
         name: "Ann".into(),
         avatar: "2.png".into(),
@@ -914,6 +971,7 @@ fn do_not_disturb_shows_a_call_without_notifying() {
             people: 2,
             person: Some("2".into()),
             ringing: vec![VoiceMember {
+                joined: None,
                 user_id: "1".into(),
                 name: "Me".into(),
                 ..ann.clone()

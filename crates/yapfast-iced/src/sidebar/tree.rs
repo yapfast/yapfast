@@ -812,7 +812,7 @@ impl<'a> super::View<'a> {
             .map(|row| height(&self.s.rows, row, theme, gap))
             .sum::<f32>()
             + super::END;
-        let viewport = self.s.scroll;
+        let viewport = self.s.scroll.within(total);
         let mut list = Rows::new(total);
         let mut top = 0.0;
         for row in &self.s.tree {
@@ -840,13 +840,8 @@ impl<'a> super::View<'a> {
         {
             top = top.push(self.boost_goal(boosts));
         }
-        if let Some(events) = self
-            .s
-            .header
-            .events
-            .filter(|_| self.s.header.server.is_some())
-        {
-            top = top.push(self.events_row(events));
+        if self.s.header.server.is_some() && super::links(&self.s.header) > 0.0 {
+            top = top.push(self.guild_links());
         }
         container(column![top, list])
             .width(super::width(self.cx.layout, theme))
@@ -1026,14 +1021,15 @@ impl<'a> super::View<'a> {
         } else {
             ink
         };
-        Some(
+        Some(crate::widgets::motion::pop(
             iced::widget::text(words)
                 .size(14)
                 .font(crate::fonts::BOLD)
                 .color(ink)
-                .wrapping(iced::widget::text::Wrapping::None)
-                .into(),
-        )
+                .wrapping(iced::widget::text::Wrapping::None),
+            badge,
+            !self.cx.layout.reduced_motion(),
+        ))
     }
 
     #[allow(

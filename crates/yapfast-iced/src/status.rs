@@ -154,6 +154,25 @@ impl Status {
     /// What's done in the popover and the dialog; User Settings and the
     /// emoji's button are the root's (`App::status_event`).
     pub fn update(&mut self, event: Event, cx: &mut Cx<'_>) -> Task<Message> {
+        let before = self.popover_shape();
+        let task = self.update_inner(event, cx);
+        if self.popover_shape() != before {
+            // The popover opened, closed, or grew or shrank in place over
+            // the account card: a few frames redraw the window whole, so
+            // none of where it was drawn before stays on screen.
+            iced_tiny_skia::redraw_whole(3);
+        }
+        task
+    }
+
+    /// Whether the popover is open, its statuses listed and its accounts.
+    fn popover_shape(&self) -> Option<(bool, bool)> {
+        self.popover
+            .as_ref()
+            .map(|popover| (popover.expanded, popover.switching))
+    }
+
+    fn update_inner(&mut self, event: Event, cx: &mut Cx<'_>) -> Task<Message> {
         match event {
             Event::Toggle => {
                 if self.popover.take().is_none() {
@@ -304,7 +323,9 @@ impl<'a> View<'a> {
         let status = state.discord_presence.as_deref().unwrap_or("online");
         let mut header = column![header];
         // Its badges, in Discord's pills.
-        if let Some(shown) = card.filter(|shown| !shown.look.profile().badges.is_empty()) {
+        if let Some(shown) = card.filter(|shown| {
+            self.cx.state.cosmetics.badges && !shown.look.profile().badges.is_empty()
+        }) {
             header = header.push(
                 container(crate::profile::body::badge_rows(self.cx, shown))
                     .padding(Padding::ZERO.left(16)),
@@ -318,10 +339,13 @@ impl<'a> View<'a> {
         });
         let custom = state.custom_status.is_some();
         if custom {
-            body = body.push(self.cx.status_line(
-                &account.status,
-                StatusInk::under_name(self.cx.look.theme, 1.0),
-            ));
+            // A status of emoji alone shows big, as the profile card's.
+            let ink = if crate::profile::body::emoji_alone(&account.status) {
+                StatusInk::words(29.0, crate::fonts::REGULAR, theme.text)
+            } else {
+                StatusInk::under_name(self.cx.look.theme, 1.0)
+            };
+            body = body.push(self.cx.status_line(&account.status, ink));
         }
         if !popover.cards.is_empty() {
             for activity in &popover.cards {
@@ -535,8 +559,10 @@ impl<'a> View<'a> {
         let state = self.cx.state;
         let account = self.cx.account;
         let profile = card.map(|shown| shown.look.profile());
-        let ground = card
-            .and_then(|shown| crate::profile::banner_ground(self.cx, shown))
+        let background = state.cosmetics.background;
+        let ground = background
+            .then(|| card.and_then(|shown| crate::profile::banner_ground(self.cx, shown)))
+            .flatten()
             .map(hex)
             .or(inks.themed.then_some(inks.primary))
             .unwrap_or(theme.sunken);
@@ -548,6 +574,7 @@ impl<'a> View<'a> {
                 .style(move |_| rounded(ground, top))
         ];
         if let Some(picture) = card
+            .filter(|_| background)
             .zip(profile.and_then(|profile| profile.banner.as_deref()))
             .and_then(|(shown, url)| {
                 crate::profile::profile_picture(
@@ -617,7 +644,7 @@ impl<'a> View<'a> {
         stack![
             Space::new().width(Length::Fill).height(156),
             banner,
-            placed(face, 12.0, 36.0),
+            placed(account.viewable_avatar(face), 12.0, 36.0),
             placed(
                 container(name).height(24).align_y(Alignment::Center),
                 16.0,

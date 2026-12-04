@@ -1,6 +1,4 @@
-//! An installed theme's channel-change transition. Slint could retain a
-//! compositor snapshot of the whole conversation; iced 0.14 exposes no
-//! window-snapshot command to application code, so this keeps the previous
+//! An installed theme's channel-change transition. This keeps the previous
 //! timeline and fades it through the theme's chat ground. Dissolve uses the
 //! same 96-block idea as the Slint renderer, with ground blocks uncovering
 //! the new conversation in a stable shuffled order.
@@ -81,7 +79,7 @@ fn wanted(app: &App) -> Option<Transition> {
     if !allowed(
         app.layout.theme_transitions,
         app.layout.theme_performance,
-        app.layout.reduce_motion,
+        app.layout.reduced_motion(),
         app.win.settings.is_open(),
     ) {
         return None;
@@ -157,6 +155,7 @@ fn timeline_copy(timeline: &Timeline) -> Timeline {
         marks_for: timeline.marks_for.clone(),
         edge_changed: false,
         from_end: timeline.from_end,
+        moves: Default::default(),
         height: timeline.height,
         width: timeline.width,
         at_end: timeline.at_end,

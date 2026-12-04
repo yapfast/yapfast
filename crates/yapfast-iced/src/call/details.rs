@@ -1,7 +1,8 @@
 //! The call's connection in detail: the ping as the signal's tooltip, and a
 //! click on the signal (or the dock's status) opens the popout: Connection
 //! (a graph of the last five minutes of pings, the average and last ping,
-//! the packets lost), Privacy (the voice privacy code, while the call is
+//! the packets lost, and in a Discord DM or group call its voice region,
+//! which anyone in the call can change), Privacy (the voice privacy code, while the call is
 //! end-to-end encrypted with someone else in it) and Stream (how this
 //! account's screen goes out, while it's live), over how the call is
 //! secured.
@@ -15,7 +16,10 @@ use iced::{
     advanced::{Layout, Widget, layout, mouse, renderer, widget::Tree},
     widget::{Space, column, container, mouse_area, row, stack, text, tooltip},
 };
-use yapfast_core::voice::LinkStats;
+use yapfast_core::{
+    chat::{ChatRoom, VoiceRegion},
+    voice::LinkStats,
+};
 
 use yapfast_core::call_details as words;
 
@@ -60,6 +64,8 @@ pub enum LinkEvent {
     Pointed(bool),
     Tab(Tab),
     Copy,
+    /// Everything the details show, as text for a bug report.
+    Diagnostics,
     CopiedDone,
 }
 
@@ -97,6 +103,33 @@ pub(super) fn link_event(app: &mut App, event: LinkEvent) -> Task<Message> {
             app.call.details.copied = true;
             return Task::batch([
                 iced::clipboard::write(code.join(" ")),
+                crate::after(
+                    COPIED_FOR,
+                    Message::Call(Event::Link(LinkEvent::CopiedDone)),
+                ),
+            ]);
+        }
+        // Read from the call as it is now, not the copy the tab shows.
+        LinkEvent::Diagnostics => {
+            let Some(stats) = app
+                .client
+                .state()
+                .voice
+                .link
+                .as_ref()
+                .map(|link| link.read())
+            else {
+                return Task::none();
+            };
+            app.call.details.copied = true;
+            return Task::batch([
+                iced::clipboard::write(words::diagnostics(
+                    &app.build.summary,
+                    &stats,
+                    region_room(app.ctx())
+                        .map(|room| region_name(app.ctx(), room))
+                        .as_deref(),
+                )),
                 crate::after(
                     COPIED_FOR,
                     Message::Call(Event::Link(LinkEvent::CopiedDone)),
@@ -262,7 +295,7 @@ pub(super) fn link_card<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let empty = LinkStats::default();
     let stats = details.stats.as_ref().unwrap_or(&empty);
     let code = privacy_code(ctx);
-    let streaming = stats.stream.is_some();
+    let streaming = stats.stream.is_some() || stats.watching.is_some();
     // Connection shows while the one picked isn't there.
     let shown = match details.tab {
         Tab::Privacy if code.is_some() => Tab::Privacy,
@@ -281,6 +314,7 @@ pub(super) fn link_card<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
                     bar: theme.accent,
                     height: 26.0,
                     rest_font: BOLD,
+                    reduced_motion: theme.reduced_motion,
                 },
                 Message::Call(Event::Link(LinkEvent::Tab(tab))),
             )
@@ -388,30 +422,133 @@ fn connection_page<'a>(ctx: crate::ctx::Ctx<'a>, stats: &LinkStats) -> Element<'
     if let Some(loss) = loss {
         page = page.push(detail_row(ctx, "Outbound packet loss rate:", loss));
     }
+    if let Some(room) = region_room(ctx) {
+        page = page.push(region_picker(ctx, room));
+    }
     page.push(detail_note(connection_note(known), theme.muted))
         .into()
 }
 
-fn stream_page<'a>(ctx: crate::ctx::Ctx<'a>, stats: &LinkStats) -> Element<'a, Message> {
-    let Some(stream) = &stats.stream else {
-        return Space::new().into();
+/// The Discord DM or group DM whose call this account is in: its region
+/// is the call's, and anyone in it can change it.
+fn region_room(ctx: crate::ctx::Ctx<'_>) -> Option<&ChatRoom> {
+    let state = ctx.state;
+    let id = state.voice.room.as_ref()?;
+    state.discord_online.then_some(())?;
+    state
+        .rooms
+        .iter()
+        .map(std::sync::Arc::as_ref)
+        .find(|room| &room.id == id && room.direct && room.capabilities.dm_calls)
+}
+
+/// The call's region by its name, else its id, else Automatic until
+/// someone in the call picks one.
+fn region_name(ctx: crate::ctx::Ctx<'_>, room: &ChatRoom) -> String {
+    let Some(region) = room.call_region.as_deref() else {
+        return "Automatic".to_owned();
     };
-    column![
-        detail_row(ctx, "Encoder:", words::encoder(&stream.engine)),
-        detail_row(ctx, "Codec:", stream.codec.clone()),
-        detail_row(ctx, "Resolution:", words::picture(stream)),
-        detail_row(ctx, "Sending:", words::rate(stream.sent_kbps)),
-        detail_row(ctx, "Aiming for:", words::rate(stream.target_kbps)),
-        detail_row(
-            ctx,
-            "Keyframes viewers asked for:",
-            stream.keyframe_requests.to_string()
-        ),
-        detail_row(ctx, "Packets resent:", stream.resent.to_string()),
-        detail_note(STREAM_NOTE.to_owned(), ctx.look.theme.muted),
+    call_regions(ctx)
+        .iter()
+        .find(|known| known.id == region)
+        .map_or_else(|| region.to_owned(), |known| known.name.clone())
+}
+
+fn call_regions<'a>(ctx: crate::ctx::Ctx<'a>) -> &'a [VoiceRegion] {
+    ctx.state
+        .call_regions
+        .as_ref()
+        .and_then(|result| result.as_ref().ok())
+        .map_or(&[][..], Vec::as_slice)
+}
+
+/// The call's region, and a menu of Discord's regions that changes it for
+/// everyone in the call; its regions load as it first opens.
+fn region_picker<'a>(ctx: crate::ctx::Ctx<'a>, room: &'a ChatRoom) -> Element<'a, Message> {
+    let theme = ctx.look.theme;
+    let state = ctx.state;
+    let open = ctx.call.region_picker.as_ref() == Some(&room.id);
+    let regions = call_regions(ctx);
+    let region = room.call_region.as_deref();
+    let mut names: Vec<_> = regions.iter().map(|known| known.name.clone()).collect();
+    let selected = region
+        .and_then(|id| regions.iter().position(|known| known.id == id))
+        .unwrap_or_else(|| {
+            names.push(region_name(ctx, room));
+            names.len() - 1
+        });
+    let toggle = Message::Call(Event::ToggleRegionPicker(room.id.clone()));
+    let picker = crate::form::dropdown(
+        names,
+        Some(selected),
+        open && !regions.is_empty(),
+        toggle,
+        |index| {
+            regions.get(index).map_or_else(
+                || Message::Call(Event::ToggleRegionPicker(room.id.clone())),
+                |known| Message::Call(Event::SetRegion(room.id.clone(), known.id.clone())),
+            )
+        },
+    )
+    .height(32.0)
+    .enabled(state.voice.phase == yapfast_core::voice::Phase::Connected)
+    .view(ctx.look);
+    let mut section = column![
+        row![text("Region:").size(14).color(theme.secondary), picker]
+            .spacing(8)
+            .align_y(Alignment::Center)
     ]
-    .spacing(8)
-    .into()
+    .spacing(4);
+    if open && regions.is_empty() {
+        let status = match &state.call_regions {
+            None => "Loading…",
+            Some(Ok(_)) => "No regions available",
+            Some(Err(_)) => "Couldn’t load regions",
+        };
+        section = section.push(text(status).size(13).color(theme.secondary));
+    }
+    section.into()
+}
+
+/// The Stream tab: how the screen this account shares goes out, how the
+/// stream it watches comes in, each under its name when there are both, and
+/// a button that copies it all for a bug report.
+fn stream_page<'a>(ctx: crate::ctx::Ctx<'a>, stats: &LinkStats) -> Element<'a, Message> {
+    let theme = ctx.look.theme;
+    let both = stats.stream.is_some() && stats.watching.is_some();
+    let sections = [
+        ("Sharing", stats.stream.as_ref().map(words::sharing_rows)),
+        (
+            "Watching",
+            stats.watching.as_ref().map(words::watching_rows),
+        ),
+    ];
+    let mut page = column![].spacing(8);
+    for (title, rows) in sections {
+        let Some(rows) = rows else { continue };
+        if both {
+            page = page.push(text(title).size(15).font(BOLD).color(theme.text));
+        }
+        for (label, value) in rows {
+            page = page.push(detail_row(ctx, label, value));
+        }
+    }
+    if stats.stream.is_some() {
+        page = page.push(detail_note(STREAM_NOTE.to_owned(), theme.muted));
+    }
+    let copy = controls::action(
+        theme,
+        if ctx.call.details.copied {
+            "Copied"
+        } else {
+            "Copy diagnostics"
+        },
+        Kind::Plain,
+        Some(Message::Call(Event::Link(LinkEvent::Diagnostics))),
+    )
+    .small()
+    .icon(ctx.look.icon(Icon::Copy, 16, crate::theme::rgb(theme.text)));
+    page.push(container(copy).center_x(Length::Fill)).into()
 }
 
 fn privacy_page<'a>(ctx: crate::ctx::Ctx<'a>, code: Vec<String>) -> Element<'a, Message> {

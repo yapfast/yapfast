@@ -173,6 +173,15 @@ pub trait Updates {
     fn ready(&self) -> bool;
 }
 
+/// How the desktop starts Yapfast at sign-in, as its entry has it: not at
+/// all, with the window, or minimized to the tray (`--background`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Autostart {
+    Off,
+    Window,
+    Tray,
+}
+
 /// The desktop's parts, which the root crate fills in.
 pub trait Desktop: Send + Sync {
     /// The window's app ID on Linux, which names its desktop entry.
@@ -203,6 +212,18 @@ pub trait Desktop: Send + Sync {
     fn activate(&self, _window: &dyn iced::window::Window, _token: &str) {}
     /// Follows files dragged over a new Wayland window.
     fn decorate(&self, _window: &dyn iced::window::Window, _tell: Tell) {}
+    /// Asks the desktop to blur what's behind the see-through `window`, with
+    /// Windows' material `backdrop`, or with none to stop; `fresh` is a
+    /// window just made. Whether the desktop blurs it, as far as it says;
+    /// none where it can't say.
+    fn blur_behind(
+        &self,
+        _window: &dyn iced::window::Window,
+        _backdrop: Option<crate::see_through::Backdrop>,
+        _fresh: bool,
+    ) -> Option<bool> {
+        Some(false)
+    }
     /// Updates the notification count on the window's taskbar icon on Windows.
     #[cfg(windows)]
     fn taskbar_unread(&self, _window: &dyn iced::window::Window, _unread: u8) {}
@@ -271,11 +292,11 @@ pub trait Desktop: Send + Sync {
     fn save_icon(&self, _root: &Path, _target: IconTarget, _png: &[u8]) -> Result<(), String> {
         Err("Custom icons are unavailable.".into())
     }
-    /// Whether Yapfast starts when the person signs in; none where it can't.
-    fn autostart(&self) -> Option<bool> {
+    /// How Yapfast starts when the person signs in; none where it can't.
+    fn autostart(&self) -> Option<Autostart> {
         None
     }
-    fn set_autostart(&self, _on: bool) -> Result<(), String> {
+    fn set_autostart(&self, _mode: Autostart) -> Result<(), String> {
         Err("this build can't start at sign-in".into())
     }
     /// Whether `discord:` links open here; none where they can't.
@@ -287,6 +308,18 @@ pub trait Desktop: Send + Sync {
     }
     /// Puts a picture, as it was downloaded, on the clipboard.
     fn copy_picture(&self, _bytes: Vec<u8>) {}
+    /// Whether the desktop asks apps for less motion, as browsers read
+    /// `prefers-reduced-motion`; none where it doesn't say. It may wait on
+    /// D-Bus, so the window asks off its thread.
+    fn reduced_motion(&self) -> Option<bool> {
+        None
+    }
+    /// Whether the desktop asks for light or dark, as it is and then each
+    /// time it changes, where winit can't tell: on Linux. None leaves the
+    /// mode at dark there.
+    fn color_schemes(&self) -> Option<ColorSchemes> {
+        None
+    }
     /// Gives back memory freed with the window.
     fn release_memory(&self) {}
     fn updates(&self) -> Option<&dyn Updates> {
@@ -322,6 +355,9 @@ pub trait Desktop: Send + Sync {
 
 /// See [`Desktop::paste_reader`].
 pub type PasteReader = Box<dyn FnOnce() -> Option<Vec<PathBuf>> + Send>;
+
+/// See [`Desktop::color_schemes`].
+pub type ColorSchemes = iced::futures::stream::BoxStream<'static, yapfast_core::themes::Mode>;
 
 /// Hears a toggling keybind's press, from any thread.
 pub type Toggled = Arc<dyn Fn(Action) + Send + Sync>;

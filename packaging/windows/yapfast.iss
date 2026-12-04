@@ -1,5 +1,5 @@
 ; Yapfast's Windows installer. scripts/package-windows.py compiles it with
-; Inno Setup 7 under Wine, from the same files as the portable ZIP.
+; Inno Setup 7 on Windows or under Wine, from the same files as the portable ZIP.
 ;
 ; It installs for the person running it, without administrator rights, and can
 ; start Yapfast in the tray when they sign in. That is the Run key value
@@ -37,7 +37,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 OutputBaseFilename=Yapfast-{#AppVersion}{#FileSuffix}-windows-x64-setup
-SetupIconFile=yapfast.ico
+SetupIconFile=..\..\assets\icons\app\yapfast.ico
 UninstallDisplayIcon={app}\yapfast.exe
 UninstallDisplayName={#DisplayName}
 WizardStyle=modern
