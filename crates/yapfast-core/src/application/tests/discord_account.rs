@@ -168,6 +168,23 @@ fn switches_between_linked_discord_accounts() {
     assert!(!app.state.can_go_back());
     assert_eq!(app.state.draft_in(&dm), "");
     assert_eq!(app.state.draft_in("!matrix:example.org"), "kept");
+    app.state
+        .drafts
+        .insert(dm.clone(), "account two's draft".into());
+    app.apply(Event::DiscordSwitched);
+    linked_accounts(&mut app, &["1", "2"], "1");
+    assert_eq!(app.state.draft_in(&dm), "from the account before");
+    // Each account has its own.
+    app.apply(Event::DiscordSwitched);
+    linked_accounts(&mut app, &["1", "2"], "2");
+    assert_eq!(app.state.draft_in(&dm), "account two's draft");
+    // An account logged out of takes its drafts with it, and unlinking
+    // takes the active one's.
+    linked_accounts(&mut app, &["2"], "2");
+    assert!(app.discord_composers.is_empty());
+    app.apply(Event::DiscordUnlinked);
+    assert_eq!(app.state.draft_in(&dm), "");
+    assert_eq!(app.state.draft_in("!matrix:example.org"), "kept");
 }
 
 #[test]
