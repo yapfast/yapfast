@@ -471,16 +471,31 @@ impl Application {
     }
 
     pub(super) fn view_image(&mut self, item: String, index: usize) -> Vec<Effect> {
-        if !self
-            .state
-            .message(&item)
-            .and_then(|message| message.attachments.get(index))
-            .is_some_and(|attachment| attachment.image)
+        let Some(message) = self.state.message(&item) else {
+            return vec![];
+        };
+        if !message
+            .attachments
+            .get(index)
+            .is_some_and(|file| file.image)
         {
             return vec![];
         }
+        let attachments = message
+            .attachments
+            .iter()
+            .map(|file| ViewedAttachment {
+                name: file.name.clone(),
+                size: file.size,
+                image: file.image,
+                url: attachment_address(file).map(str::to_owned),
+            })
+            .collect();
+        self.viewer_request = self.viewer_request.wrapping_add(1);
         self.state.viewer = Some(Viewer {
             item,
+            request: self.viewer_request,
+            attachments,
             index,
             pictures: HashMap::new(),
         });
@@ -761,6 +776,7 @@ impl Application {
         }
         viewer.pictures.insert(viewer.index, None);
         vec![Effect::Backend(Command::ViewImage {
+            request: viewer.request,
             room,
             item: viewer.item.clone(),
             index: viewer.index,
