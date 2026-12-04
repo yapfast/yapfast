@@ -5781,7 +5781,10 @@ impl Application {
         });
         let usable = |key: &String| match key.rsplit_once(':') {
             Some((_, id)) => by_id.get(id).is_some_and(|emoji| emoji.usable),
-            None => emojis::get(key).is_some_and(|emoji| crate::emoji::offered(emoji, |_| true)),
+            None => {
+                crate::emoji::regional_indicator(key).is_some()
+                    || emojis::get(key).is_some_and(|emoji| crate::emoji::offered(emoji, |_| true))
+            }
         };
         let mut frequent: Vec<String> = Vec::with_capacity(count);
         for key in synced

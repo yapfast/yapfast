@@ -350,9 +350,7 @@ impl<'a> View<'a> {
         {
             return Pic::square(picture, 20.0).into();
         }
-        match emojis::get(key)
-            .map(emojis::Emoji::as_str)
-            .and_then(|key| self.cx.emoji_picture(key, 20))
+        match yapfast_core::emoji::unicode_glyph(key).and_then(|key| self.cx.emoji_picture(key, 20))
         {
             Some(picture) => Pic::square(picture, 20.0).into(),
             None => text(emoji_shortcode(key)).size(12).into(),
