@@ -1217,6 +1217,12 @@ on both platforms. On Linux, `YAPFAST_DISCORD_RPC_DIR` puts it in another
 directory, for Wine or a sandboxed game that can't see the runtime directory;
 Yapfast doesn't change sandbox permissions or set up Wine's bridge.
 
+In the [logs](../building.md#logs), `Discord RPC listening` gives the exact
+socket or pipe Yapfast claimed. If it cannot bind, `Discord RPC could not bind`
+gives the directory and the reason, including why each attempted slot was
+skipped when none could be claimed. If Yapfast is listening on a numbered slot
+other than zero, apps that only try slot zero may be talking to another client.
+
 Yapfast accepts RPC version 1 as a number or as the string `"1"` used by
 Seanime. It answers the handshake with READY, PING with PONG, and CLOSE and
 SET_ACTIVITY, where `activity: null` clears the activity; other commands get
@@ -1245,18 +1251,19 @@ detection found. The activity lasts through reconnecting to the gateway and
 is never saved. Presence updates keep to Discord's limit, as every other
 presence change does.
 
-Disconnects and CLOSE are read while an image lookup is in flight, so closing
-an application restores the previous RPC activity without waiting for HTTP
-or the game detector's next scan. Completed clients are removed before queued
+Yapfast publishes validated activity with any cached images and replies to the
+app immediately. It adds newly resolved images to the current activity without
+changing which app has priority. A newer valid update, a clear, or a disconnect
+cancels the older lookup. Closing an application restores the previous RPC
+activity without waiting for HTTP or the game detector's next scan.
+Completed clients are removed before queued
 updates are applied. If no RPC activity remains, the process detector verifies
 its fallback immediately, and what shows stays until that scan replaces
 it. A closed application needs no second periodic scan before another running
 application takes its place. The local Playing label is reserved for
 activities of type Playing. Local cards follow these changes with the snapshot publisher's
 100 ms batching. Sending the update to other users still
-obeys the Gateway limit of five presence updates per 20 seconds. At most four
-commands and 64 KiB of payload wait behind an in-flight lookup per client;
-exceeding that bound closes the connection.
+obeys the Gateway limit of five presence updates per 20 seconds.
 
 ## Listening to Spotify
 

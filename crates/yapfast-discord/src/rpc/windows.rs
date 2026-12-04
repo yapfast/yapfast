@@ -22,14 +22,19 @@ impl Socket {
     }
 
     fn bind_prefix(directory: &Path, prefix: &str) -> Result<Self> {
+        let mut failures = Vec::new();
         for slot in 0..10 {
             let path = directory.join(format!("{prefix}-{slot}"));
             // Claim an unused name; never add an instance to Discord's pipe.
-            if let Ok(listener) = Self::instance(&path, true) {
-                return Ok(Self { listener, path });
+            match Self::instance(&path, true) {
+                Ok(listener) => return Ok(Self { listener, path }),
+                Err(error) => failures.push(format!("{}: {error}", path.display())),
             }
         }
-        bail!("no free Discord IPC pipe in {}", directory.display())
+        bail!(
+            "could not create a Discord IPC pipe: {}",
+            failures.join("; ")
+        )
     }
 
     fn instance(path: &Path, first: bool) -> std::io::Result<NamedPipeServer> {
@@ -64,6 +69,19 @@ mod tests {
         io::{AsyncReadExt, AsyncWriteExt},
         net::windows::named_pipe::ClientOptions,
     };
+
+    #[tokio::test]
+    async fn bind_failure_reports_pipe_name_and_os_error() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("discord-ipc-0");
+        let os_error = Socket::instance(&path, true).unwrap_err();
+        let error = Socket::bind_prefix(directory.path(), "discord-ipc")
+            .err()
+            .expect("a filesystem directory is not a named pipe namespace")
+            .to_string();
+        assert!(error.contains(&path.display().to_string()));
+        assert!(error.contains(&os_error.to_string()));
+    }
 
     #[tokio::test]
     async fn pipes_keep_their_slot_across_clients_and_release_on_drop() {
@@ -156,6 +174,8 @@ mod tests {
                 {
                     // Neither endpoint returned an asset list.
                     br#"{}"#
+                } else if request.starts_with("GET /oauth2/applications/22/assets ") {
+                    br#"[{"name":"cover","id":"1234"}]"#
                 } else {
                     assert!(request.starts_with("GET /oauth2/applications/"));
                     br#"{"name":"Fixture"}"#
@@ -233,8 +253,19 @@ mod tests {
             command(&mut second, 0, json!({"v":1,"client_id":"22"})).await["evt"],
             "READY"
         );
-        command(&mut second, 1, json!({"cmd":"SET_ACTIVITY","nonce":"second","args":{"pid":2,"activity":{"details":"Second"}}})).await;
+        command(&mut second, 1, json!({"cmd":"SET_ACTIVITY","nonce":"second","args":{"pid":2,"activity":{"details":"Second","assets":{"large_image":"cover"}}}})).await;
         shows(&mut activity, "Second").await;
+        timeout(
+            Duration::from_secs(1),
+            activity.wait_for(|value| {
+                value
+                    .as_ref()
+                    .is_some_and(|value| value["assets"]["large_image"] == "1234")
+            }),
+        )
+        .await
+        .unwrap()
+        .unwrap();
         drop(second);
         shows(&mut activity, "First").await;
         let mut second = ClientOptions::new().open(&path).unwrap();
@@ -249,7 +280,10 @@ mod tests {
         .await
         .unwrap()
         .unwrap();
+        shows(&mut activity, "New image").await;
         if close {
+            command(&mut second, 1, json!({"cmd":"SET_ACTIVITY","nonce":"latest","args":{"pid":2,"activity":{"details":"Latest"}}})).await;
+            shows(&mut activity, "Latest").await;
             super::super::write(&mut second, 2, &[]).await.unwrap();
             shows(&mut activity, "First").await;
             drop(second);
