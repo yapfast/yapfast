@@ -351,9 +351,12 @@ errors make it taller than the minimum window. SSO and OAuth are still pending.
   still on the frame they were showing, and go on from there when the
   window has the focus again. Animated emoji stop too when nobody has
   touched the window for 15 seconds and while it is minimised, and go on
-  from the frame they stopped on. Accessibility's "Play GIFs, emoji and stickers",
-  at Always, plays them unfocused, but not while minimised, and at Never
-  keeps them all still. An animated custom emoji plays in message text,
+  from the frame they stopped on. Accessibility's Animations choice, at
+  Always, plays them unfocused, but not while minimised; at Never keeps them
+  all still; and at On hover plays one only while the pointer is over it in
+  the focused window, showing a still frame otherwise. Its Animate GIFs,
+  Animate stickers, Animate emoji and Animate other images switches keep
+  each kind still on its own. An animated custom emoji plays in message text,
   in its reaction and the Reactions window, in the quick reactions over a
   message and in its menu, in the emoji picker's grid and on its card; in a
   status, a bio, a topic, a search's results, the picker's rail and foot and
