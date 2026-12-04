@@ -1699,9 +1699,11 @@ fn delivery_line<'a>(
         chat::Delivery::Sent => return None,
         chat::Delivery::Sending if message.attachments.is_empty() => return None,
         chat::Delivery::Sending => ("Sending...".into(), false, true),
-        chat::Delivery::Uploading(100) => ("Sending message…".into(), false, false),
+        // Discord's client words a finished upload "Processing..." until the
+        // message arrives.
+        chat::Delivery::Uploading(100) => ("Processing...".into(), false, false),
         chat::Delivery::Uploading(percent) => {
-            (format!("Uploading… {percent}%").into(), false, false)
+            (format!("Uploading... {percent}%").into(), false, false)
         }
         chat::Delivery::Waiting => (
             "Not sent yet. Yapfast sends it when the connection returns.".into(),
