@@ -157,8 +157,6 @@ pub enum Done {
     },
     /// An action failed; the reason is for the person.
     Failed { room: String, message: String },
-    /// Someone may have stopped typing.
-    Typing { room: String },
     /// A channel opened a while ago; its member list should have come by now.
     MembersLate { room: String },
 }
@@ -168,6 +166,7 @@ pub(crate) enum Wake {
     Snapshot(Option<Arc<Snapshot>>),
     Live(Option<Result<Live, RecvError>>),
     Finished(Done),
+    TypingExpired,
     /// Time to put changed channels on disk.
     Save,
     Video(crate::playback::Wake),
@@ -501,11 +500,13 @@ impl Chat {
 
     /// Waits for Discord. Cancel safe: the chat actor handles what it returns.
     pub(crate) async fn wait(&mut self) -> Wake {
+        let typing_deadline = self.channels.typing_deadline;
         tokio::select! {
             snapshot = changed(&mut self.states) => Wake::Snapshot(snapshot),
             event = next_live(&mut self.live) => Wake::Live(event),
             Some(finished) = self.finished.recv() => Wake::Finished(finished),
             _ = self.saving.tick() => Wake::Save,
+            () = wait_for_typing_expiry(typing_deadline) => Wake::TypingExpired,
             wake = next_video(&mut self.video) => Wake::Video(wake),
             report = next_voice_message(&mut self.voice_message) => Wake::VoiceMessage(report),
         }
@@ -560,6 +561,7 @@ impl Chat {
                 );
             }
             Wake::Save => self.channels.save(),
+            Wake::TypingExpired => self.channels.expire_typing(Instant::now(), events),
             Wake::Video(wake) => {
                 if let Some(playback) = &mut self.video {
                     playback.handle(wake);
@@ -580,6 +582,13 @@ impl Chat {
             }
             Wake::Snapshot(None) | Wake::Live(None) => {}
         }
+    }
+}
+
+async fn wait_for_typing_expiry(deadline: Option<Instant>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline.into()).await,
+        None => std::future::pending().await,
     }
 }
 

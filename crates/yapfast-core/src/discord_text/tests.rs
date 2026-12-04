@@ -2523,3 +2523,33 @@ fn earlier_pages_past_what_is_kept_make_a_window() {
         "the newest it keeps, the window's and those behind it together"
     );
 }
+#[test]
+fn typing_expires_at_the_earliest_current_deadline_across_rooms() {
+    let (events, mut received) = tokio::sync::mpsc::unbounded_channel();
+    let mut channels = Channels::default();
+    let first = Instant::now() + TYPING;
+    let later = first + TYPING;
+
+    channels.started_typing("one", "alice", "Alice", first, &events);
+    assert_eq!(channels.typing_deadline, Some(first));
+
+    channels.started_typing("one", "alice", "Alice", later, &events);
+    channels.started_typing("two", "bob", "Bob", first, &events);
+    assert_eq!(channels.typing_deadline, Some(first));
+    while received.try_recv().is_ok() {}
+
+    channels.expire_typing(first, &events);
+    assert!(matches!(
+        received.try_recv(),
+        Ok(Event::Typing { room, names }) if room == "two" && names.is_empty()
+    ));
+    assert!(received.try_recv().is_err());
+    assert_eq!(channels.typing_deadline, Some(later));
+
+    channels.expire_typing(later, &events);
+    assert!(matches!(
+        received.try_recv(),
+        Ok(Event::Typing { room, names }) if room == "one" && names.is_empty()
+    ));
+    assert_eq!(channels.typing_deadline, None);
+}

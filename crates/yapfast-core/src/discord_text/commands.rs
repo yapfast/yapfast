@@ -477,10 +477,6 @@ pub fn finished(
         | Done::Saved { room, .. }
         | Done::Copied { room, .. }
         | Done::Failed { room, .. } => room.clone(),
-        Done::Typing { room } => {
-            channels.typing_changed(room, events);
-            return;
-        }
         // The application keeps a list that came; otherwise this says why there's none.
         Done::MembersLate { room } => {
             if channels.is_open(room) {
@@ -639,7 +635,7 @@ pub fn finished(
             let _ = events.send(Event::RoomError { room, message });
         }
         // Handled above.
-        (Done::Typing { .. } | Done::MembersLate { .. }, Some(_)) => {}
+        (Done::MembersLate { .. }, Some(_)) => {}
     }
     // A page is said to have come once it's published, so the timeline has
     // it, but a window before it: until then the timeline stays as it was.
@@ -776,17 +772,7 @@ pub fn live(
             guild.as_deref().unwrap_or(yapfast_discord::ready::PRIVATE),
             channel,
         );
-        channels
-            .typing
-            .entry(room.clone())
-            .or_default()
-            .insert(user.clone(), (name.clone(), Instant::now() + TYPING));
-        channels.typing_changed(&room, events);
-        let done = done.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(TYPING).await;
-            let _ = done.send(Done::Typing { room });
-        });
+        channels.started_typing(&room, user, name, Instant::now() + TYPING, events);
         return;
     }
     // A message ends its author's typing.
