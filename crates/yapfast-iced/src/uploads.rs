@@ -454,6 +454,34 @@ fn drop_place(ctx: crate::ctx::Ctx<'_>) -> Place {
     }
 }
 
+/// Inserts dropped links using the same editor action as pasting text.
+pub fn drop_links(app: &mut App, links: String) -> Task<Message> {
+    drop(update(app, Event::Left));
+    let state = app.client.state();
+    let which = match drop_place(app.ctx()) {
+        Place::Aside
+            if state
+                .aside
+                .as_ref()
+                .is_some_and(|aside| state.can_write_in(&aside.room)) =>
+        {
+            Writing::Aside
+        }
+        Place::First if state.new_thread().is_some_and(|form| !form.starting) => Writing::NewThread,
+        Place::Channel if state.new_post().is_some_and(|post| !post.posting) => Writing::NewPost,
+        Place::Channel if crate::composer::composer_look(app.ctx()).enabled => Writing::Draft,
+        _ => return Task::none(),
+    };
+    if matches!(which, Writing::Draft | Writing::Aside) {
+        app.composer.writing_last = which;
+    }
+    let paste = crate::composer::update(app, Write::Pasted(which, Some(links)));
+    Task::batch([
+        paste,
+        iced::widget::operation::focus(crate::thread::field_id(which)),
+    ])
+}
+
 /// The files waiting, in a row that scrolls sideways; none without.
 pub fn tray<'a>(ctx: crate::ctx::Ctx<'a>) -> Option<Element<'a, Message>> {
     let state = ctx.state;
