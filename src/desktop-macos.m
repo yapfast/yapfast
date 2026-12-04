@@ -34,7 +34,7 @@ void yapfast_watch_reduced_motion(void (*changed)(bool)) {
                                                        queue:NSOperationQueue.mainQueue
                                                   usingBlock:^(NSNotification* notification) {
                                                     (void)notification;
-                                                    changed(workspace.accessibilityDisplayShouldReduceMotion);
+                                                    changed(yapfast_reduced_motion());
                                                   }];
     }
     changed(workspace.accessibilityDisplayShouldReduceMotion);
@@ -302,7 +302,7 @@ void yapfast_notification_show(const char* title, const char* body, const char* 
           case UNAuthorizationStatusProvisional:
               deliver_notification(center, request);
               break;
-          case UNAuthorizationStatusNotDetermined:
+          case UNAuthorizationStatusNotDetermined: {
               dispatch_async(dispatch_get_main_queue(), ^{
                 static UNNotificationRequest* pending;
                 bool asking = pending != nil;
@@ -325,6 +325,7 @@ void yapfast_notification_show(const char* title, const char* body, const char* 
                 }
               });
               break;
+          }
           default:
               break;
       }
