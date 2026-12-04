@@ -302,10 +302,21 @@ impl<'a> crate::ctx::Ctx<'a> {
             }
             Some(picture) if picture.animation.is_some() && plays => {
                 let cover = fit == Fit::Cover;
-                let still = if hover {
-                    self.fit(picture, width, height, cover)
-                } else {
+                // Played on hover, the still showing otherwise, made as a
+                // still picture's copy is: by the fitter, let go of once no
+                // view shows it.
+                let still = if !hover {
                     None
+                } else if [(width, height), pixels].contains(&(picture.width, picture.height)) {
+                    Some(self.own_size(picture))
+                } else {
+                    self.pictures.fitter.borrow_mut().get(
+                        picture,
+                        pixels.0,
+                        pixels.1,
+                        cover,
+                        self.media_look(),
+                    )
                 };
                 self.pictures
                     .animated(picture, size, at, cover, self.media_look())
