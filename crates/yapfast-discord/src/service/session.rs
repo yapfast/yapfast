@@ -160,10 +160,11 @@ pub(super) async fn run(
     }
 }
 
-/// Discord refreshed the login in READY, and the one Yapfast identified with
-/// is to go: requests, identifying again, the credential store and the
-/// files kept all take the new one. The gateway takes it from READY itself.
-async fn relogin(api: &Api, earlier: &str, token: &str) {
+/// Discord refreshed the login, in READY or in its answer to a changed
+/// username, and the one Yapfast identified with is to go: requests,
+/// identifying again, the credential store and the files kept all take the
+/// new one. The gateway takes it from READY itself.
+pub(super) async fn relogin(api: &Api, earlier: &str, token: &str) {
     tracing::info!("Discord refreshed the login");
     api.relogin(token);
     let (earlier, token) = (earlier.to_owned(), token.to_owned());

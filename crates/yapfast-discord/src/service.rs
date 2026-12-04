@@ -2688,13 +2688,7 @@ impl Discord {
             .as_str()
             .filter(|token| !token.is_empty() && *token != earlier)
         {
-            self.api.relogin(refreshed);
-            let refreshed = refreshed.to_owned();
-            let _ = tokio::task::spawn_blocking(move || {
-                cache::relogin(&earlier, &refreshed);
-                let _ = crate::token::refresh(&earlier, &refreshed);
-            })
-            .await;
+            session::relogin(&self.api, &earlier, refreshed).await;
         }
         self.forget_own_profile(None);
         Ok(answer["username"]
