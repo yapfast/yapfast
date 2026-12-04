@@ -228,11 +228,15 @@ impl<'a> Animated<'a> {
         self
     }
 
+    /// Plays only while the pointer is over it, showing its still
+    /// otherwise.
     pub fn on_hover(mut self, on: bool) -> Self {
         self.on_hover = on;
         self
     }
 
+    /// Whether it plays now, laid out at `origin`: always, or for one
+    /// that plays on hover, while `cursor` is over it in `viewport`.
     fn active(&self, origin: Point, viewport: &Rectangle, cursor: mouse::Cursor) -> bool {
         !self.on_hover
             || (cursor.is_over(*viewport)
@@ -330,8 +334,8 @@ impl<M> Widget<M, Theme, Renderer> for Animated<'_> {
 
 /// In a piece of text, over a custom emoji's span.
 impl crate::piece::Moving for Animated<'_> {
-    fn hover_sensitive(&self) -> bool {
-        self.on_hover
+    fn hovered(&self, at: Point, viewport: &Rectangle, cursor: mouse::Cursor) -> bool {
+        self.on_hover && self.active(at, viewport, cursor)
     }
 
     fn redraw(
