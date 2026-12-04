@@ -624,8 +624,8 @@ objects the list found, from which a thread opens without another `GET
 ### Starting a thread
 
 A thread starts as in Discord's client, from three places: Create Thread in
-a message's menu, the list of threads' Create button (and its empty
-list's Create Thread), and Create Thread in the composer's + menu, which
+a message's menu, the list of threads' Create button (which uses the
+channel named by the list, and its empty list's Create Thread), and Create Thread in the composer's + menu, which
 then also holds Upload a File. Each opens Discord's "New Thread" form beside
 the channel, in place of its member list (`application/threads.rs`,
 `new_thread_view` in `crates/yapfast-iced/src/thread.rs`): Thread Name, up
