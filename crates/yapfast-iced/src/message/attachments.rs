@@ -176,10 +176,10 @@ fn cells<'a>(
             .into();
         }
         // Discord marks an animated picture's corner with GIF while it
-        // isn't playing (animations off, or the window not in front) and
-        // the message isn't pointed at, when the favourite star takes its
+        // isn't playing (animations or GIFs off, the window not in front,
+        // or played only on hover) and the message isn't pointed at, when the favourite star takes its
         // place.
-        if !ctx.plays
+        if !(ctx.plays_kind(crate::layout::AnimationKind::Gif) && !ctx.plays_on_hover())
             && !pointed
             && !covered
             && !attachment.video
