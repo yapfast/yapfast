@@ -631,8 +631,9 @@ impl<'a> View<'a> {
         ))
     }
 
-    /// Create a Server: optional circular icon preview with Upload/Remove,
-    /// server name field, and Create button.
+    /// Create a Server, titled Customize Your Server as Discord's last step
+    /// is: optional circular icon preview with Upload/Remove, server name
+    /// field, and Create button.
     fn create_server_view(self) -> Option<Element<'a, Message>> {
         let dialog = self.cx.state.create_server.as_ref()?;
         let theme = self.cx.look.theme;
@@ -678,26 +679,22 @@ impl<'a> View<'a> {
             .spacing(14)
             .align_y(Alignment::Center);
         let can_create = !busy && dialog.name.trim().chars().count() >= 2;
-        let name_field = form::field(
-            theme,
-            CREATE_SERVER_FIELD,
-            "Server name",
-            &dialog.name,
-        )
-        .padding([8.0, 10.0])
-        .on_input(|name| message(Event::CreateServerName(name)));
+        let name_field = form::field(theme, CREATE_SERVER_FIELD, "Server name", &dialog.name)
+            .padding([8.0, 10.0])
+            .on_input(|name| message(Event::CreateServerName(name)));
         let name_field = if can_create {
             name_field.on_submit(message(Event::CreateServer))
         } else {
             name_field
         };
         let mut body = vec![
-            self.cx
-                .look
-                .dialog_head("Create a Server".to_owned(), message(Event::CloseCreate)),
+            self.cx.look.dialog_head(
+                "Customize Your Server".to_owned(),
+                message(Event::CloseCreate),
+            ),
             form::note(
                 theme,
-                "Give your new server a personality with a name and an icon.",
+                "Give your new server a personality with a name and an icon. You can always change it later.",
             ),
             icon_row.into(),
             form::heading(theme, "SERVER NAME"),
@@ -728,7 +725,11 @@ impl<'a> View<'a> {
             .into(),
             action(
                 theme,
-                if dialog.creating { "Creating..." } else { "Create" },
+                if dialog.creating {
+                    "Creating..."
+                } else {
+                    "Create"
+                },
                 Kind::Primary,
                 can_create.then(|| message(Event::CreateServer)),
             )
