@@ -445,14 +445,25 @@ isn't a Community server (`COMMUNITY` among its `features`) has neither the
 choice nor the filter, as in Discord's client.
 
 With Show All Channels off, the server's own `flags` in the user guild
-settings hold `OPT_IN_CHANNELS_ON`, `1 << 14`, and the list shows a text or voice
-channel only if its override, or its category's, holds `OPT_IN_ENABLED`,
-`1 << 12`; its threads go with it. One left out still shows while it, or a
-thread of it, is open or mentions the account, and a pinned channel shows
-in the pinned section all the same. A channel left out marks the server on
-the rail only with its mentions, not its unread messages. Yapfast keeps
-visible channels in their categories. A category's heading disappears
-when all of its channels are filtered out.
+settings hold `OPT_IN_CHANNELS_ON`, `1 << 14`, and a text or voice channel
+shows in its category only if its override, or its category's, holds
+`OPT_IN_ENABLED`, `1 << 12`; its threads go with it. One left out still
+shows while it, or a thread of it, is open or mentions the account, and a
+pinned channel shows in the pinned section all the same. A channel left
+out marks the server on the rail only with its mentions, not its unread
+messages. A category whose channels are all left out loses its heading.
+
+The voice channels left out list after the categories instead, as in
+Discord's client (the voice section of its guild channels store, folded
+by `ChannelListVoiceCategoryStore`): every one the account may see, under
+its category's name, then a Hide Voice Channels button. The section starts
+folded, showing under "Active Now" only the channels with people in them,
+and its button says Show All. Discord's client keeps the fold per server
+on the device; Yapfast keeps it with the folded categories. Discord's
+client puts a channel left out that's open or mentions the account in a
+"Suggested" section at the top, which also suggests new channels; Yapfast
+keeps it in its category, a voice channel only while the voice section is
+folded and nobody is in it.
 
 A channel's menu then offers Remove from channel list or Add to channel
 list, after pinning, by its own flag, or Unfollow channel category when its
@@ -472,7 +483,8 @@ onboarding's default channels, which Yapfast doesn't fetch.
 `ChatRoom::unlisted` marks a channel left out, and each thread of it, worked
 out with the pinned channels when the server's snapshot changes, rather than a
 list of their ids on the server. The channel list drops them as it drops muted
-channels in a server that hides them (`AppState::scoped_rooms`).
+channels in a server that hides them (`AppState::scoped_rooms`), and lists the
+voice ones `AppState::unfollowed_voice` gives in the voice section.
 
 ### Browse Channels
 

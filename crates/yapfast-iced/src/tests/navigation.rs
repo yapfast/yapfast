@@ -236,6 +236,107 @@ fn clicking_a_category_folds_it_and_it_stays_folded() {
 }
 
 #[test]
+fn unfollowed_voice_channels_list_after_the_categories_folded_to_the_busy_ones() {
+    use crate::sidebar::{SideRow, VOICE_SHOWN};
+    let (mut app, folder) = preview();
+    // The rows from the voice section's on.
+    let section = |app: &App| -> Vec<String> {
+        let rows = &app.sidebar.rows;
+        let from = rows
+            .iter()
+            .position(|row| {
+                matches!(
+                    row,
+                    SideRow::VoiceStart { .. } | SideRow::VoiceToggle { .. }
+                )
+            })
+            .unwrap_or(rows.len());
+        rows[from..]
+            .iter()
+            .map(|row| match row {
+                SideRow::VoiceStart { active, gap } => format!("line active={active} gap={gap}"),
+                SideRow::VoiceCategory { name, .. } => format!("category {name}"),
+                SideRow::Room(room) => room.name.clone(),
+                SideRow::VoiceToggle { open } => format!("button open={open}"),
+                other => format!("{other:?}"),
+            })
+            .collect()
+    };
+    let in_list = |app: &App| {
+        app.sidebar.rows.iter().any(|row| {
+            matches!(row, SideRow::Room(room) if room.id == "lounge" && !room.people.is_empty())
+        })
+    };
+    assert!(section(&app).is_empty());
+    // Lounge left off the list, in a category.
+    let lounge = |app: &mut App, people: usize| {
+        change(app, |state| {
+            for room in &mut state.rooms {
+                if room.id == "lounge" {
+                    let room = Arc::make_mut(room);
+                    room.unlisted = true;
+                    room.category = "Hangout".into();
+                    room.category_id = Some("hangout".into());
+                    room.people = (0..people)
+                        .map(|n| yapfast_core::chat::VoicePerson {
+                            id: format!("person-{n}"),
+                            name: format!("Person {n}"),
+                            ..Default::default()
+                        })
+                        .collect();
+                }
+            }
+        });
+    };
+    lounge(&mut app, 0);
+    // Folded with nobody in it: the button alone.
+    assert_eq!(section(&app), ["button open=false"]);
+    assert!(
+        !app.sidebar
+            .rows
+            .iter()
+            .any(|row| matches!(row, SideRow::Room(room) if room.id == "lounge"))
+    );
+    assert!(shows(&app, "Show All"));
+    // Someone in it: under "ACTIVE NOW", with no category name.
+    lounge(&mut app, 1);
+    assert_eq!(
+        section(&app),
+        ["line active=true gap=false", "Lounge", "button open=false"]
+    );
+    assert!(in_list(&app));
+    assert!(shows(&app, "ACTIVE NOW"));
+    // Show All lists them all under their category's name, and stays.
+    lounge(&mut app, 0);
+    interact(&mut app, |ui| {
+        ui.click("Show All").expect("the button");
+    });
+    assert_eq!(
+        section(&app),
+        [
+            "line active=false gap=false",
+            "category Hangout",
+            "Lounge",
+            "button open=true"
+        ]
+    );
+    assert!(start(&folder, true).layout.collapsed["friends"].contains(VOICE_SHOWN));
+    // They don't move by dragging.
+    let lounge_row = app
+        .sidebar
+        .rows
+        .iter()
+        .position(|row| matches!(row, SideRow::Room(room) if room.id == "lounge"))
+        .unwrap();
+    let places = crate::arrange::places(&app.sidebar.rows, true, false);
+    assert_eq!(places.of_row[lounge_row], None);
+    interact(&mut app, |ui| {
+        ui.click("Hide Voice Channels").expect("the button");
+    });
+    assert_eq!(section(&app), ["button open=false"]);
+}
+
+#[test]
 fn opening_an_unread_channel_clears_its_mark() {
     use crate::sidebar::SideRow;
     let (mut app, _folder) = preview();

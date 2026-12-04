@@ -170,13 +170,21 @@ fn a_community_server_lists_only_the_channels_followed_as_discords_client_does()
     ));
 
     // Following #general alone hides #news and Lounge. #memes stays
-    // because it mentions her.
+    // because it mentions her; Lounge, a voice channel, lists after the
+    // categories, as Discord's client lists those not followed.
     settings(&mut app, 16384 | 1, &[("11", 4096)]);
     assert_eq!(
         app.server_notifications("discord:10").unwrap().show_all,
         Some(false)
     );
     assert_eq!(listed(&app), ["general", "memes"]);
+    let unfollowed = |app: &Application| -> Vec<String> {
+        app.state
+            .unfollowed_voice(&app.state.navigation)
+            .map(|room| room.name.clone())
+            .collect()
+    };
+    assert_eq!(unfollowed(&app), ["Lounge"]);
     app.dispatch(Action::SelectRoom("discord:10:12".into()));
     assert_eq!(
         listed(&app),
