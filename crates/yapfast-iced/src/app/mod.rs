@@ -780,7 +780,11 @@ impl App {
                 Task::none()
             }
             Message::Call(event) => crate::call::update(self, event),
-            Message::Settings(event) => self.settings_event(*event),
+            Message::Settings(event) => {
+                let changed = self.settings_event(*event);
+                // Game Overlay turned on or off, or moved, at once.
+                Task::batch([changed, crate::call::overlay::sync(self)])
+            }
             Message::Updates(event) => crate::updates::update(self, event),
             Message::Keybinds(count, told) => crate::keybinds::keybinds_told(self, count, told),
             Message::PushToTalk(held) => {

@@ -227,6 +227,11 @@ pub trait Desktop: Send + Sync {
     /// Updates the notification count on the window's taskbar icon on Windows.
     #[cfg(windows)]
     fn taskbar_unread(&self, _window: &dyn iced::window::Window, _unread: u8) {}
+    /// Shows Game Overlay's window over every other without taking the
+    /// focus from the game, and keeps it from ever taking it or the
+    /// pointer, out of the taskbar and Alt+Tab.
+    #[cfg(windows)]
+    fn float_overlay(&self, _window: &dyn iced::window::Window) {}
     /// Asks where the pointer is over `window`, whose physical pixels are
     /// `scale` of its logical ones; none where the platform says itself
     /// (Wayland) or won't.

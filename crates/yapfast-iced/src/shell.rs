@@ -251,6 +251,10 @@ impl App {
                     crate::call::popout::closed(self, id);
                     return Task::none();
                 }
+                if crate::call::overlay::find(self, id) {
+                    crate::call::overlay::closed(self, id);
+                    return Task::none();
+                }
                 if self.shell.window == Some(id) {
                     self.shell.window = None;
                     return self.forget_window(crate::app::Keep::default());
@@ -993,6 +997,9 @@ impl App {
 
     /// Each window's view: Yapfast has one.
     pub fn view_of(&self, id: window::Id) -> iced::Element<'_, Message> {
+        if crate::call::overlay::find(self, id) {
+            return crate::call::overlay::view(self);
+        }
         if crate::call::popout::find(self, id).is_some() {
             return crate::call::popout::view(self, id);
         }
@@ -1010,6 +1017,9 @@ impl App {
         if crate::call::popout::find(self, id).is_some() {
             return crate::call::popout::title(self, id);
         }
+        if crate::call::overlay::find(self, id) {
+            return crate::call::overlay::TITLE.to_owned();
+        }
         let waiting: u64 = self
             .client
             .state()
@@ -1026,7 +1036,11 @@ impl App {
 
     /// The zoom, which iced multiplies the window's own scale by, and the
     /// monitor's scale over the window's where they differ.
-    pub fn scale_factor(&self, _: window::Id) -> f32 {
+    pub fn scale_factor(&self, id: window::Id) -> f32 {
+        // Game Overlay keeps its own size, whatever the window's zoom.
+        if crate::call::overlay::find(self, id) {
+            return 1.0;
+        }
         // iced hands a touchpad's moves on in the window's pixels; asked
         // for as each view is laid out, so this follows both scales.
         crate::widgets::set_pixel_scale(self.device_scale());

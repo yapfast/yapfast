@@ -21,6 +21,7 @@ pub mod corner;
 pub mod details;
 pub mod dm;
 pub mod dock;
+pub mod overlay;
 pub mod popout;
 pub(crate) mod popups;
 pub mod stage;
@@ -118,6 +119,8 @@ pub struct Call {
     pub screen: Option<(iced::window::Id, bool)>,
     /// The tiles popped out, each in a window of its own.
     pub popouts: Vec<popout::Popout>,
+    /// Game Overlay's window, while the call has one.
+    pub overlay: Option<overlay::Overlay>,
 }
 
 /// The corner picture's grip held: where the pointer took it, and how wide
@@ -208,6 +211,8 @@ pub enum Event {
     PopoutReturn(iced::window::Id),
     /// The pop-out's Stay On Top, on or off.
     PopoutOnTop(iced::window::Id),
+    /// Game Overlay's window made, and the size of the screen it's on.
+    OverlayPlaced(iced::window::Id, Option<iced::Size>),
     /// The pointer onto the pop-out's tile, or off it.
     PopoutPoint(iced::window::Id, bool),
     /// The pop-out laid out at this size.
@@ -417,6 +422,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::PopoutReturn(id) => return popout::close(app, id),
         Event::PopoutOnTop(id) => return popout::on_top(app, id),
+        Event::OverlayPlaced(id, monitor) => return overlay::placed(app, id, monitor),
         Event::PopoutPoint(id, pointed) => {
             if let Some(popout) = popout::find_mut(app, id) {
                 popout.pointed = pointed;
@@ -624,7 +630,7 @@ pub fn call_sync(app: &mut App) -> Task<Message> {
     crate::call::dock::time_call(app);
     ring(app);
     crate::call::stage::place_videos(app);
-    closed
+    Task::batch([closed, overlay::sync(app)])
 }
 
 /// Plays the push-to-talk activate or deactivate sound on key transitions

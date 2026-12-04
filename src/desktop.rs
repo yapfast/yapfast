@@ -238,6 +238,13 @@ impl yapfast_iced::Desktop for Shell {
         }
     }
 
+    #[cfg(windows)]
+    fn float_overlay(&self, window: &dyn yapfast_iced::Window) {
+        if let Some(hwnd) = win32(window) {
+            float_overlay(hwnd);
+        }
+    }
+
     fn window_place(&self, window: &dyn yapfast_iced::Window) -> Option<[i32; 2]> {
         #[cfg(windows)]
         {
@@ -406,6 +413,43 @@ impl yapfast_iced::Desktop for Shell {
 
     fn updates(&self) -> Option<&dyn yapfast_iced::Updates> {
         Some(self)
+    }
+}
+
+/// Game Overlay's window: never activated (its showing leaves the game in
+/// front), a tool window (out of the taskbar and Alt+Tab), the pointer
+/// passing through it (layered and transparent to it, with its layer
+/// fully opaque: winit's own passthrough sets no layer, and nothing it
+/// draws then shows), topmost, and shown without taking the focus. winit
+/// made it hidden.
+#[cfg(windows)]
+fn float_overlay(hwnd: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, LWA_ALPHA, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos,
+        ShowWindow, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    };
+    // SAFETY: `hwnd` is a live window of this thread's, as winit hands it.
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(
+            hwnd,
+            GWL_EXSTYLE,
+            style
+                | (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT)
+                    as isize,
+        );
+        SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+        SetWindowPos(
+            hwnd,
+            HWND_TOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     }
 }
 
