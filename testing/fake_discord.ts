@@ -7740,16 +7740,8 @@ async function api(req: Request, path: string, origin: string): Promise<Response
   if (method === "PATCH" && path === "/users/@me") {
     const body: any = await req.json().catch(() => ({}));
     const alice: any = users.alice;
-    if (typeof body.global_name === "string" && body.global_name.length > 32) return tooLong("global_name", 32);
-    if ("avatar" in body && body.avatar !== null) {
-      if (String(body.avatar).startsWith("data:image/gif") && !nitro) return premiumRequired("avatar");
-      const kept = keepPicture(body.avatar);
-      if ("error" in kept) return json({ message: "Invalid Form Body", code: 50035, errors: { avatar: { _errors: [{ code: "IMAGE_INVALID", message: kept.error }] } } }, 400);
-      alice.avatar = kept.hash;
-    } else if ("avatar" in body) {
-      alice.avatar = null;
-    }
-    if ("global_name" in body) alice.global_name = body.global_name || null;
+    // A new username takes her password, and Discord refuses the whole
+    // request, changing nothing, when either is wrong.
     if ("username" in body) {
       const next = String(body.username ?? "");
       const password = String(body.password ?? "");
@@ -7762,8 +7754,18 @@ async function api(req: Request, path: string, origin: string): Promise<Response
       if (next === "taken" || Object.values(users).some((u) => u.id !== ALICE && u.username === next)) {
         return json({ message: "Invalid Form Body", code: 50035, errors: { username: { _errors: [{ code: "USERNAME_ALREADY_TAKEN", message: "Username is unavailable." }] } } }, 400);
       }
-      alice.username = next;
     }
+    if (typeof body.global_name === "string" && body.global_name.length > 32) return tooLong("global_name", 32);
+    if ("avatar" in body && body.avatar !== null) {
+      if (String(body.avatar).startsWith("data:image/gif") && !nitro) return premiumRequired("avatar");
+      const kept = keepPicture(body.avatar);
+      if ("error" in kept) return json({ message: "Invalid Form Body", code: 50035, errors: { avatar: { _errors: [{ code: "IMAGE_INVALID", message: kept.error }] } } }, 400);
+      alice.avatar = kept.hash;
+    } else if ("avatar" in body) {
+      alice.avatar = null;
+    }
+    if ("global_name" in body) alice.global_name = body.global_name || null;
+    if ("username" in body) alice.username = String(body.username);
     const wire = { ...wireUser(users.alice), premium_type: nitro ? 2 : 0 };
     dispatch("USER_UPDATE", wire);
     return json(wire);
