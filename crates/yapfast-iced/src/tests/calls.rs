@@ -2,11 +2,11 @@
 //! device gone away, the share menu in a short window, its settings' rows
 //! with their choices beside them, the application remembered for the
 //! stream's audio, the microphone's level only while its menu shows, the
-//! dock's channel line, the call's hint closed for good, a
-//! voice channel's Join, someone's volumes and menu from their tile, a
-//! camera's tile before its first frame, the corner picture's grip resizing
-//! it, the call's own order under its channel, and a tile popped out into a
-//! window of its own.
+//! dock's channel line and who it lists once turned on, the call's hint
+//! closed for good, a voice channel's Join, someone's volumes and menu from
+//! their tile, a camera's tile before its first frame, the corner picture's
+//! grip resizing it, the call's own order under its channel, and a tile
+//! popped out into a window of its own.
 
 use iced::{Point, Rectangle, Size};
 use yapfast_core::{
@@ -778,7 +778,7 @@ fn the_calls_stays_connected_hint_closes_for_good() {
 }
 
 #[test]
-fn the_dock_does_not_list_call_participants() {
+fn the_dock_lists_whos_in_the_call_once_turned_on_and_opens_their_menu() {
     let (mut app, _folder, room) = in_call();
     super::change(&mut app, |state| {
         let mut bob = state.voice.participants[0].clone();
@@ -790,12 +790,41 @@ fn the_dock_does_not_list_call_participants() {
         bob.speaking = true;
         state.voice.participants.push(bob);
     });
-    assert!(shows(&app, "Bobbington"));
+    // Away from the channel, nothing lists them unless the dock's list
+    // is turned on.
     app.client
         .dispatch(Action::Navigate(Navigation::DirectMessages));
     let _ = app.sync();
     assert_ne!(app.client.state().selected.as_deref(), Some(room.as_str()));
+    assert!(!app.layout.dock_people, "off by default");
     assert!(!super::present(&app, "Bobbington"));
+    app.layout.dock_people = true;
+    assert!(shows(&app, "Bobbington"));
+    interact(&mut app, |ui| super::right_click(ui, "Bobbington"));
+    let volumes = app.win.menu.as_ref().and_then(|menu| menu.volumes.as_ref());
+    assert_eq!(
+        volumes.map(|volumes| volumes.name.as_str()),
+        Some("Bobbington")
+    );
+    // Nine others: the first eight, and how many more (this account
+    // isn't counted).
+    super::change(&mut app, |state| {
+        let bob = state.voice.participants[1].clone();
+        for n in 0..8 {
+            let mut more = bob.clone();
+            more.id = format!("preview-more-{n}");
+            more.person = format!("more-{n}");
+            more.user = format!("Guest {n}");
+            state.voice.participants.push(more);
+        }
+    });
+    app.win.menu = None;
+    assert!(shows(&app, "Guest 6"));
+    assert!(!super::present(&app, "Guest 7"));
+    assert!(shows(&app, "and 1 more"));
+    let _ = crate::call::update(&mut app, Event::Leave);
+    let _ = app.sync();
+    assert!(!super::present(&app, "Bobbington"), "gone with the call");
 }
 
 #[test]

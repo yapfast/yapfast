@@ -83,6 +83,7 @@ pub enum Event {
     MicTest,
     Volume(bool, u32, bool),
     UnmuteOnJoin(bool),
+    DockPeople(bool),
     LevelVoice(bool),
     Dereverb(bool),
     WindowsEffects(bool),
@@ -267,6 +268,10 @@ impl Settings {
             Event::UnmuteOnJoin(on) => {
                 cx.layout.unmute_on_join = Some(on);
                 crate::layout::store(&root, "unmute_on_join", on);
+            }
+            Event::DockPeople(on) => {
+                cx.layout.dock_people = on;
+                crate::layout::store(&root, "dock_people", on);
             }
             Event::LevelVoice(on) => {
                 voice.level_voice = Some(on);
@@ -542,6 +547,16 @@ impl<'a> Page<'a> {
                 Some(voice_message(Event::UnmuteOnJoin(!unmute))),
             )
             .description("Otherwise you join muted, and unmute when you're ready.")
+            .view(self.cx.look),
+        );
+        let people = self.cx.layout.dock_people;
+        parts.push(
+            switch(
+                "Show who's in the call under Voice Connected",
+                people,
+                Some(voice_message(Event::DockPeople(!people))),
+            )
+            .description("Lists the first eight people in your call at the sidebar's foot, so you can see them from anywhere in the app.")
             .view(self.cx.look),
         );
         let level = voice.level_voice.unwrap_or(true);
