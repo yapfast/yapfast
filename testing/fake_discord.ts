@@ -5157,7 +5157,7 @@ function voiceMessage(ws: Socket, text: string) {
         // The streamer's SSRCs, as Discord announces another client's video.
         const bob = 5000;
         reply(12, {
-          user_id: streamOf(ws.data.stream!).user, audio_ssrc: bob, video_ssrc: bob + 1, rtx_ssrc: bob + 2,
+          user_id: streamOf(ws.data.stream!).user, audio_ssrc: bob, video_ssrc: bob + 1,
           streams: [{ type: "video", rid: "100", ssrc: bob + 1, rtx_ssrc: bob + 2, active: true, quality: 100 }],
         });
         watchers.set(ws.data.ssrc, {

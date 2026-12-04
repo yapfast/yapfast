@@ -323,6 +323,8 @@ pub struct State {
     /// The call's connection, while it measures how it's doing, and how
     /// good it is.
     pub link: Option<Link>,
+    /// The Discord voice gateway host, while connected.
+    pub server_host: Option<Arc<str>>,
     pub link_quality: Quality,
     /// Media leaves end-to-end encrypted.
     pub end_to_end: bool,
@@ -391,6 +393,7 @@ impl Default for State {
             camera_phase: CameraPhase::Off,
             can_film: false,
             link: None,
+            server_host: None,
             link_quality: Quality::Unknown,
             end_to_end: false,
             soundboard: None,
@@ -434,6 +437,7 @@ impl State {
         self.camera_phase = CameraPhase::Off;
         self.can_film = false;
         self.link = None;
+        self.server_host = None;
         self.link_quality = Quality::Unknown;
         self.end_to_end = false;
         self.soundboard = None;

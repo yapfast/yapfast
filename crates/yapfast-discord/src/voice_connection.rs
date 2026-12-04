@@ -188,23 +188,32 @@ fn binary(bytes: &[u8]) -> Result<(u64, Event)> {
     Ok((u64::from(u16::from_be_bytes(*number)), event))
 }
 
-/// How long address discovery waits for an answer before it asks again,
-/// and how many times it asks. One lost packet, on the way there or back,
-/// no longer ends the connection; a voice server that never answers still
-/// fails after five seconds, as it did with a single ask.
-const DISCOVERY_WAIT: Duration = Duration::from_secs(1);
-const DISCOVERY_ASKS: u32 = 5;
+/// Waits after each of five discovery requests. The first retry comes sooner,
+/// with the same five-second limit for a silent server.
+const DISCOVERY_WAITS: [Duration; 5] = [
+    Duration::from_millis(250),
+    Duration::from_millis(1_000),
+    Duration::from_millis(1_250),
+    Duration::from_millis(1_250),
+    Duration::from_millis(1_250),
+];
+const DISCOVERY_ASKS: usize = DISCOVERY_WAITS.len();
 
 /// Discord's address discovery: the server tells the client its public
 /// address and port, which it then selects the protocol with.
 async fn discover(udp: &UdpSocket, ssrc: u32) -> Result<(IpAddr, u16)> {
-    discover_waiting(udp, ssrc, DISCOVERY_WAIT).await
+    crate::net::prime(udp).await;
+    discover_waiting(udp, ssrc, DISCOVERY_WAITS).await
 }
 
-/// Asks up to [`DISCOVERY_ASKS`] times, `wait` apart, and takes the first
+/// Asks up to [`DISCOVERY_ASKS`] times, with the given waits, and takes the first
 /// answer it can read. Anything else that arrives is passed over, so a
 /// stray packet can't end the connection either.
-async fn discover_waiting(udp: &UdpSocket, ssrc: u32, wait: Duration) -> Result<(IpAddr, u16)> {
+async fn discover_waiting(
+    udp: &UdpSocket,
+    ssrc: u32,
+    waits: [Duration; DISCOVERY_ASKS],
+) -> Result<(IpAddr, u16)> {
     let mut request = [0u8; 74];
     request[..2].copy_from_slice(&1u16.to_be_bytes());
     request[2..4].copy_from_slice(&70u16.to_be_bytes());
@@ -212,7 +221,8 @@ async fn discover_waiting(udp: &UdpSocket, ssrc: u32, wait: Duration) -> Result<
     // Room for any datagram: Windows fails a receive that doesn't fit.
     let mut answer = [0u8; 1500];
     let mut unreadable = None;
-    for ask in 1..=DISCOVERY_ASKS {
+    for (index, wait) in waits.into_iter().enumerate() {
+        let ask = index + 1;
         udp.send(&request)
             .await
             .context("couldn't send address discovery to the voice server")?;
@@ -256,7 +266,7 @@ async fn discover_waiting(udp: &UdpSocket, ssrc: u32, wait: Duration) -> Result<
         attempts = DISCOVERY_ASKS,
         "address discovery got no answer after {DISCOVERY_ASKS} attempts"
     );
-    let seconds = (wait * DISCOVERY_ASKS).as_secs_f32();
+    let seconds = waits.into_iter().sum::<Duration>().as_secs_f32();
     Err(match unreadable {
         Some(error) => error.context(format!(
             "the voice server's address discovery answer was malformed, after {DISCOVERY_ASKS} tries over {seconds} s"
@@ -265,14 +275,6 @@ async fn discover_waiting(udp: &UdpSocket, ssrc: u32, wait: Duration) -> Result<
             "the voice server didn't answer address discovery, asked {DISCOVERY_ASKS} times over {seconds} s"
         ),
     })
-}
-
-/// Before discovery, the packets Settings → Advanced → Network sends, if
-/// it's on ([`crate::net`]); nothing otherwise.
-async fn primed(udp: &UdpSocket) {
-    if let Some(prime) = crate::net::prime_setting() {
-        crate::net::prime(udp, &prime).await;
-    }
 }
 
 /// The address and port in an address discovery answer.
@@ -402,7 +404,6 @@ impl Connection {
 
             let udp = UdpSocket::bind(if ip.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" }).await?;
             udp.connect((ip, port)).await?;
-            primed(&udp).await;
             let (address, port) = discover(&udp, ssrc).await?;
             send_json(
                 &mut ws,
@@ -716,9 +717,9 @@ mod tests {
     #[tokio::test]
     async fn address_discovery_asks_again_until_answered() {
         let wait = Duration::from_millis(100);
-        for lost in [0, 1, DISCOVERY_ASKS as usize - 1] {
+        for lost in [0, 1, DISCOVERY_ASKS - 1] {
             let (server, asks) = voice_server(lost).await;
-            let found = discover_waiting(&client(server).await, 7, wait).await;
+            let found = discover_waiting(&client(server).await, 7, [wait; DISCOVERY_ASKS]).await;
             assert_eq!(
                 found.unwrap(),
                 ("203.0.113.5".parse().unwrap(), 50_000),
@@ -728,35 +729,13 @@ mod tests {
         }
     }
 
-    /// Off, the default, the first packet on the socket is discovery's 74
-    /// bytes, as before; on, Drover's two come first, then the pause.
-    /// One test, as the setting is the process's.
-    #[tokio::test]
-    async fn priming_follows_the_setting() {
-        for on in [false, true] {
-            crate::net::set_prime(on.then(crate::net::Prime::drover));
-            let server = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-            let udp = client(server.local_addr().unwrap()).await;
-            let started = std::time::Instant::now();
-            primed(&udp).await;
-            udp.send(&[0u8; 74]).await.unwrap();
-            let mut lengths = Vec::new();
-            let mut packet = [0u8; 1500];
-            loop {
-                let (length, _) = server.recv_from(&mut packet).await.unwrap();
-                lengths.push(length);
-                if length == 74 {
-                    break;
-                }
-            }
-            if on {
-                assert_eq!(lengths, [1, 1, 74]);
-                assert!(started.elapsed() >= crate::net::DROVER_DELAY);
-            } else {
-                assert_eq!(lengths, [74]);
-            }
-        }
-        crate::net::set_prime(None);
+    #[test]
+    fn address_discovery_retries_early_with_the_same_total_budget() {
+        assert_eq!(DISCOVERY_WAITS[0], Duration::from_millis(250));
+        assert_eq!(
+            DISCOVERY_WAITS.iter().sum::<Duration>(),
+            Duration::from_secs(5)
+        );
     }
 
     #[tokio::test]
@@ -764,7 +743,7 @@ mod tests {
         let wait = Duration::from_millis(100);
         let (server, asks) = voice_server(usize::MAX).await;
         let started = std::time::Instant::now();
-        let error = discover_waiting(&client(server).await, 7, wait)
+        let error = discover_waiting(&client(server).await, 7, [wait; DISCOVERY_ASKS])
             .await
             .unwrap_err();
         let took = started.elapsed();
@@ -773,10 +752,10 @@ mod tests {
             "the voice server didn't answer address discovery, asked 5 times over 0.5 s"
         );
         assert!(
-            took >= wait * DISCOVERY_ASKS && took < wait * (DISCOVERY_ASKS + 3),
+            took >= wait * DISCOVERY_ASKS as u32 && took < wait * (DISCOVERY_ASKS as u32 + 3),
             "{took:?}"
         );
-        assert_eq!(*lock(&asks), DISCOVERY_ASKS as usize);
+        assert_eq!(*lock(&asks), DISCOVERY_ASKS);
     }
 
     #[test]
