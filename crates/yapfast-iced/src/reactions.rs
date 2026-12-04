@@ -337,10 +337,17 @@ impl<'a> View<'a> {
         message: Option<&yapfast_core::chat::ChatMessage>,
         key: &str,
     ) -> Element<'a, Message> {
-        let custom = message
-            .and_then(|message| message.emoji.iter().find(|emoji| emoji.text == key))
-            .and_then(|emoji| self.cx.picture(&emoji.picture, 20, 20, false));
-        if let Some(picture) = custom {
+        let custom =
+            message.and_then(|message| message.emoji.iter().find(|emoji| emoji.text == key));
+        if let Some(playing) = custom.and_then(|emoji| {
+            self.cx
+                .playing_emoji(&emoji.picture, 20, &self.cx.pictures.players)
+        }) {
+            return playing.into();
+        }
+        if let Some(picture) =
+            custom.and_then(|emoji| self.cx.picture(&emoji.picture, 20, 20, false))
+        {
             return Pic::square(picture, 20.0).into();
         }
         match emojis::get(key)

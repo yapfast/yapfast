@@ -273,9 +273,6 @@ In rough order. The browser covers these until then.
 - Activities, and the rest of a server's settings.
 - [Mirroring into Matrix](#mirroring-into-matrix).
 - The blocked on the friends page, beside Online and All.
-- Animated custom emoji, which show their first frame.
-- Copying custom emoji: copied text has their private code points, not
-  `:name:`.
 - A custom status's end while Yapfast is closed, or set from a device whose
   clock is off: Yapfast trusts the time Discord gives.
 - Opening embed pictures from a card in the viewer with their neighbours.
