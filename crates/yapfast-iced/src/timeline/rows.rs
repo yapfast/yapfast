@@ -452,6 +452,7 @@ pub fn row_height(
     }) {
         content += 22.0;
     }
+    content += look.body.invites.len() as f32 * (crate::message::INVITE_CARD + 4.0);
     let gallery = Gallery::of(&message.attachments, Placement::Message, text_width);
     if !gallery.is_empty() {
         content += gallery.size.height + 4.0;

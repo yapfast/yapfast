@@ -241,6 +241,15 @@ pub fn message_content<'a>(
                 .color(theme.muted),
         );
     }
+    // Invite cards come before the files and the link previews, as in
+    // Discord's client.
+    if ctx.layout.prefs.link_previews.unwrap_or(true) {
+        for code in &look.body.invites {
+            if let Some(card) = invite_card(ctx, message.own, code) {
+                content = content.push(container(card).padding(Padding::ZERO.top(4)));
+            }
+        }
+    }
     let gallery = Gallery::of(
         &message.attachments,
         Placement::Message,
@@ -293,11 +302,6 @@ pub fn message_content<'a>(
                 content = content.push(crate::message::embed::embed(
                     ctx, index, message, place, embed, laid,
                 ));
-            }
-        }
-        for code in &look.body.invites {
-            if let Some(card) = invite_card(ctx, message.own, code) {
-                content = content.push(container(card).padding(Padding::ZERO.top(4)));
             }
         }
     } else if let Some(hidden) = embed::hidden_card(message) {
@@ -1501,42 +1505,66 @@ fn folding<'a>(
     Fold::new(body, more, !whole, (line * 15.0, line * 12.0, 3.0)).into()
 }
 
-/// An inline Discord server invite card shown under a message containing an
-/// invite link (`discord.gg/...` or `discord.com/invite/...`).
+/// An invite card's height, for a row worked out before it's built.
+pub const INVITE_CARD: f32 = 100.0;
+
+/// The card of a Discord invite linked in a message, as Discord's client
+/// shows it under the message: Resolving Invite while it's looked up, the
+/// server it's to with Join (Joined in a server this account is in), or
+/// Invalid Invite. None for an invite to a friend or a group DM.
 fn invite_card<'a>(
     ctx: crate::ctx::Ctx<'a>,
     own: bool,
     code: &'a str,
 ) -> Option<Element<'a, Message>> {
-    use yapfast_core::application::InlineInvite;
+    use yapfast_core::{application::InlineInvite, emoji::card::grouped};
     let theme = ctx.look.theme;
-    let state = ctx.state.inline_invites.get(code)?;
-    let (heading, body): (&str, Element<'a, Message>) = match state {
-        InlineInvite::Loading => return None,
+    let square = |inside: Element<'a, Message>| {
+        container(inside)
+            .width(48)
+            .height(48)
+            .center_x(48)
+            .center_y(48)
+            .style(move |_| crate::style::rounded(theme.raised, 12))
+    };
+    let (heading, body): (&str, Element<'a, Message>) = match ctx.state.inline_invites.get(code)? {
+        InlineInvite::NotAServer => return None,
+        InlineInvite::Loading => (
+            "RESOLVING INVITE",
+            row![
+                square(Space::new().into()),
+                container(Space::new().width(160).height(16))
+                    .style(move |_| crate::style::rounded(theme.raised, 8)),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center)
+            .into(),
+        ),
         InlineInvite::Invalid => {
-            let icon = container(ctx.look.glyph(Icon::Link, 24, theme.muted))
-                .width(48)
-                .height(48)
-                .center_x(48)
-                .center_y(48)
-                .style(move |_| crate::style::rounded(theme.raised, 12));
+            // Discord's client words it by who sent the invite.
+            let (heading, ask) = if own {
+                ("YOU SENT AN INVITE, BUT", "Try sending a new invite")
+            } else {
+                ("YOU'VE BEEN INVITED, BUT", "Ask for a new invite")
+            };
             let info = column![
                 text("Invalid Invite")
                     .size(15)
                     .font(SEMIBOLD)
                     .color(theme.text),
-                text("This invite may be expired, or you might not have permission to join.")
-                    .size(13)
-                    .color(theme.muted),
+                text(ask).size(13).color(theme.muted),
             ]
             .spacing(2)
             .width(Length::Fill);
             (
-                "INVALID INVITE",
-                row![icon, info]
-                    .spacing(12)
-                    .align_y(Alignment::Center)
-                    .into(),
+                heading,
+                row![
+                    square(ctx.look.glyph(Icon::Link, 24, theme.muted).into()),
+                    info
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center)
+                .into(),
             )
         }
         InlineInvite::Valid(preview) => {
@@ -1553,65 +1581,59 @@ fn invite_card<'a>(
                 Some(handle) => crate::widgets::Pic::new(handle, iced::Size::new(48.0, 48.0))
                     .radius(12.0)
                     .into(),
-                None => container(
+                None => square(
                     text(crate::pictures::initials(&preview.name))
                         .size(16)
                         .font(SEMIBOLD)
-                        .color(theme.text),
+                        .color(theme.text)
+                        .into(),
                 )
-                .width(48)
-                .height(48)
-                .center_x(48)
-                .center_y(48)
-                .style(move |_| crate::style::rounded(theme.raised, 12))
                 .into(),
             };
-            let mut stats = row![].spacing(10).align_y(Alignment::Center);
-            if let Some(online) = preview.online {
-                stats = stats.push(
-                    row![
-                        container(Space::new().width(8).height(8))
-                            .style(move |_| crate::style::rounded(theme.live, 4)),
-                        text(format!("{online} Online"))
-                            .size(13)
-                            .color(theme.muted),
-                    ]
-                    .spacing(5)
-                    .align_y(Alignment::Center),
-                );
-            }
-            if let Some(members) = preview.members {
-                stats = stats.push(
-                    row![
-                        container(Space::new().width(8).height(8))
-                            .style(move |_| crate::style::rounded(theme.faint, 4)),
-                        text(format!("{members} Members"))
-                            .size(13)
-                            .color(theme.muted),
-                    ]
-                    .spacing(5)
-                    .align_y(Alignment::Center),
-                );
+            let count = |dot: iced::Color, words: String| {
+                row![
+                    container(Space::new().width(8).height(8))
+                        .style(move |_| crate::style::rounded(dot, 4)),
+                    text(words).size(13).color(theme.muted),
+                ]
+                .spacing(5)
+                .align_y(Alignment::Center)
+            };
+            // Discord's client counts a server of five or more members, or
+            // with someone online, and names the channel of a smaller one.
+            let online = preview.online.filter(|&online| online > 0);
+            let mut detail = row![].spacing(10).align_y(Alignment::Center);
+            if online.is_some() || preview.members.is_some_and(|members| members >= 5) {
+                if let Some(online) = online {
+                    detail = detail.push(count(theme.live, format!("{} Online", grouped(online))));
+                }
+                if let Some(members) = preview.members {
+                    let noun = if members == 1 { "Member" } else { "Members" };
+                    detail =
+                        detail.push(count(theme.faint, format!("{} {noun}", grouped(members))));
+                }
+            } else if !preview.channel.is_empty() {
+                let channel = if preview.voice {
+                    preview.channel.clone()
+                } else {
+                    format!("#{}", preview.channel)
+                };
+                detail = detail.push(text(channel).size(13).color(theme.muted));
             }
             let info = column![
                 crate::elide::elide(preview.name.as_str())
                     .size(15)
                     .font(SEMIBOLD)
                     .color(theme.text),
-                stats,
+                detail,
             ]
             .spacing(3)
             .width(Length::Fill);
-            let button_label = if member { "Joined" } else { "Join" };
-            let button_kind = if member {
-                controls::Kind::Plain
-            } else {
-                controls::Kind::Success
-            };
+            // Green either way, as Discord's client has it.
             let join = controls::action(
                 theme,
-                button_label,
-                button_kind,
+                if member { "Joined" } else { "Join" },
+                controls::Kind::Success,
                 Some(Message::Timeline(crate::timeline::Event::AcceptInvite(
                     code.to_owned(),
                 ))),
