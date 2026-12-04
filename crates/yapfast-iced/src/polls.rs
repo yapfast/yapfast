@@ -515,8 +515,8 @@ fn poll_emoji<'a>(
     key: Option<&str>,
 ) -> Option<Element<'a, Message>> {
     let key = key?;
-    let picture = match emojis::get(key) {
-        Some(emoji) => ctx.emoji_picture(emoji.as_str(), ANSWER_EMOJI),
+    let picture = match yapfast_core::emoji::unicode_glyph(key) {
+        Some(glyph) => ctx.emoji_picture(glyph, ANSWER_EMOJI),
         None => message
             .emoji
             .iter()

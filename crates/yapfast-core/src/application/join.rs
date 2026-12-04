@@ -80,6 +80,18 @@ impl Application {
         vec![]
     }
 
+    /// A changed link invalidates the preview and any lookup still in flight.
+    pub(super) fn edit_invite(&mut self, typed: &str) -> Vec<Effect> {
+        if let Some(join) = &mut self.state.join
+            && !join.from_link
+            && !join.joining
+            && join.code != typed_code(typed)
+        {
+            *join = JoinDialog::default();
+        }
+        vec![]
+    }
+
     pub(super) fn create_server_icon(&mut self, path: Option<PathBuf>) -> Vec<Effect> {
         let Some(dialog) = self
             .state

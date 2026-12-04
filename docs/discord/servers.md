@@ -214,7 +214,10 @@ without the field, even when the link's text says something else, instead
 of the browser. Either looks the invite up first and shows its server,
 icon, and how many members it has and how many are online, or the channel
 when it has fewer than five members and none online, as Discord's invite
-card does; nothing joins until the Join in Browser click.
+card does; nothing joins until the Join in Browser click. Editing the
+code in the manual join form clears the preview until the new code has
+been looked up, so a response for the discarded code cannot confirm the
+new invite.
 
 - `GET /invites/{code}?with_counts=true&with_expiration=true&with_permissions=true`,
   as Discord's client resolves an invite, with `&inputValue=` and what was
@@ -564,7 +567,9 @@ and Windows, so Yapfast asks the X server, or Windows, while files hover. Its
 button shows it in place of the channel, and closing it, or opening another
 channel, brings the member list back. A thread the account isn't in is read
 with `GET /channels/{id}` and listed while it shows, so it reads and marks read
-like any other; writing in it joins it, as Discord does.
+like any other; writing in it joins it, as Discord does. The side panel
+acknowledges the thread only while its newest message shows in the focused
+window, as Discord's client acknowledges a channel only at its bottom.
 
 A thread's menu offers Join thread, or Leave thread for one the account is in,
 after Mark as read, as Discord's client does (its `thread-context` menu). So
@@ -628,8 +633,8 @@ objects the list found, from which a thread opens without another `GET
 ### Starting a thread
 
 A thread starts as in Discord's client, from three places: Create Thread in
-a message's menu, the list of threads' Create button (and its empty
-list's Create Thread), and Create Thread in the composer's + menu, which
+a message's menu, the list of threads' Create button (which uses the
+channel named by the list, and its empty list's Create Thread), and Create Thread in the composer's + menu, which
 then also holds Upload a File. Each opens Discord's "New Thread" form beside
 the channel, in place of its member list (`application/threads.rs`,
 `new_thread_view` in `crates/yapfast-iced/src/thread.rs`): Thread Name, up
